@@ -737,6 +737,15 @@ pub enum Request {
     /// was, `stuck` or `off` (`WakeMode`). It lowers what a Manager is told and nothing else: the person's windows still see every end. Answered with `Ok`; `Error`
     /// for a pane that is not there, and for one that no pane started (nobody is woken by it). Only a server that said `wake_mode` in `Welcome::reads` can read it.
     WakeMode { pane: u32, mode: WakeMode },
+    /// Takes a plugin away for good (`cursio plugin remove`, the Remove button of Settings -> Plugins): the host stops it, takes it out of the config
+    /// and deletes its folder, its approval and what it kept. Refused from an agent pane (`from_pane`), as turning one on is. Answered with `Plugins`
+    /// (the list without it) or `Error`. Only a server that said `plugin_remove` in `Welcome::reads` can read it.
+    PluginRemove {
+        #[serde(default)]
+        id: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        from_pane: bool,
+    },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -778,6 +787,7 @@ impl Request {
                 | Request::PluginRollback { .. }
                 | Request::PluginOutdated
                 | Request::PluginOpen { .. }
+                | Request::PluginRemove { .. }
         )
     }
 }
@@ -804,6 +814,7 @@ impl Request {
             Request::Restart { .. } => Some(READS_RESTART),
             Request::Notify { .. } => Some(READS_NOTIFY),
             Request::WakeMode { .. } => Some(READS_WAKE_MODE),
+            Request::PluginRemove { .. } => Some(READS_PLUGIN_REMOVE),
             _ => None,
         }
     }
@@ -817,10 +828,12 @@ pub const READS_RESTART: &str = "restart";
 pub const READS_NOTIFY: &str = "notify";
 /// A server that says this reads `Request::WakeMode` (`cursio agent start --notify`).
 pub const READS_WAKE_MODE: &str = "wake_mode";
+/// A server that says this reads `Request::PluginRemove` (`cursio plugin remove`).
+pub const READS_PLUGIN_REMOVE: &str = "plugin_remove";
 
 /// All of them: what a server of this build says.
 pub fn reads() -> Vec<String> {
-    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string(), READS_WAKE_MODE.to_string()]
+    vec![READS_FLOAT.to_string(), READS_RESTART.to_string(), READS_NOTIFY.to_string(), READS_WAKE_MODE.to_string(), READS_PLUGIN_REMOVE.to_string()]
 }
 
 /// When a helper wakes the Manager that started it: what `cursio agent start --notify` says, and what the row of a helper in a window can change. A wake is the report
@@ -2426,6 +2439,8 @@ mod tests {
             },
             Request::PluginOutdated,
             Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/my data/Orders 2024.SQLite".into(), pane: Some(3) },
+            Request::PluginRemove { id: "git-pulse".into(), from_pane: false },
+            Request::PluginRemove { id: "git-pulse".into(), from_pane: true },
             Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/a.db".into(), pane: None },
         ];
         for req in requests {

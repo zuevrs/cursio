@@ -131,6 +131,22 @@ pub(crate) fn shown_name(plugin: &PluginSummary) -> &str {
     if plugin.name.trim().is_empty() { &plugin.id } else { &plugin.name }
 }
 
+/// What the card that asks to remove a plugin says it does: it is stopped first if it runs, and what is deleted.
+pub(crate) fn removal_says(plugin: &PluginSummary) -> String {
+    let stops = if matches!(plugin.status, PluginStatus::Running | PluginStatus::Building) { "It is stopped first. " } else { "" };
+    format!("{stops}Its folder, its approval, its settings and the data and log it kept are deleted. This cannot be undone; to have it again, install it again.")
+}
+
+/// The plugin and the reason in the host's words for a removal that did not go through (`plugin host could not remove `demo`: cannot remove
+/// /p/demo: permission denied`): the reason begins with a capital, as the other reasons of the window do, and is cut.
+pub(crate) fn removal_failure(message: &str) -> Option<(String, String)> {
+    let rest = message.strip_prefix("plugin host could not remove `")?;
+    let (id, why) = rest.split_once("`: ")?;
+    let said = cut(why, 160);
+    let said: String = said.chars().next().map_or(String::new(), |first| first.to_uppercase().chain(said.chars().skip(1)).collect());
+    Some((id.to_string(), said))
+}
+
 /// What a person is told when a command of a plugin did not run, in plain words: the server's message starts with a small word
 /// that says why (`refused`, `busy_typing`, `timeout`, `not_yours` ...), and that word is never shown.
 pub(crate) fn failure_words(plugin: &str, command: &str, message: &str) -> String {
@@ -880,6 +896,22 @@ impl Workspace {
             PluginDo::CheckUpdates => {
                 self.session.request(&Request::PluginOutdated);
             }
+            PluginDo::Remove(id) => {
+                if self.session.serves(crate::wire::READS_PLUGIN_REMOVE) {
+                    self.session.request(&Request::PluginRemove { id, from_pane: false });
+                } else {
+                    // A server of an older build hangs up on a request it cannot read, so none is sent: the window says why, once.
+                    let name = self.plugins.iter().find(|plugin| plugin.id == id).map_or(id.clone(), |plugin| shown_name(plugin).to_string());
+                    self.plugin_say(
+                        (&id, &name),
+                        Level::Error,
+                        "This session cannot remove a plugin",
+                        Some("It was started by an older Cursio. Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again."),
+                        Some(window),
+                        cx,
+                    );
+                }
+            }
         }
     }
 
@@ -999,6 +1031,13 @@ impl Workspace {
 
     /// An error that came for a plugin's command, as plain words in a message of the window's own.
     pub(super) fn plugin_problem(&mut self, message: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // A removal that did not go through names its plugin itself: it is no command, and no command is waiting for it.
+        if let Some((plugin, why)) = removal_failure(message) {
+            let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
+            let title = format!("{name} was not removed");
+            self.plugin_say((&plugin, &name), Level::Error, &title, Some(&why), Some(window), cx);
+            return;
+        }
         let (plugin, command) = self.plugin_state.whose(message, Instant::now()).unwrap_or_default();
         let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.clone(), |known| shown_name(known).to_string());
         // A command is named by its title, and a button's command by the button's: the person pressed that, not a command.

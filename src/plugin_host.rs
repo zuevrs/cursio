@@ -154,6 +154,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::tsp;
 
 mod run_files;
+pub mod remove;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -3157,6 +3158,10 @@ pub trait HostBackend: Send + Sync + 'static {
     fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>);
     /// Persists `[plugins] enabled` in `config.toml` via `config_edit`.
     fn set_enabled_in_config(&self, id: &str, enabled: bool) -> Result<(), String>;
+    /// Takes everything `config.toml` says of a plugin out when it is removed: its id in `[plugins] enabled` and its `[plugin.<id>]` table.
+    fn forget_in_config(&self, _id: &str) -> Result<(), String> {
+        Ok(())
+    }
     /// Persists `[plugin.<id>] <key> = <value>` in `config.toml` via `config_edit`.
     fn set_setting_in_config(&self, id: &str, key: &str, value: &Value) -> Result<(), String>;
     /// Tells every window what a plugin's panel now holds (`Reply::PluginSurface`), and keeps it for a window that joins later.
@@ -3254,6 +3259,11 @@ enum ControlMsg {
         pane: Option<u32>,
         token: u64,
     },
+    Remove {
+        id: String,
+        from_pane: bool,
+        reply: Sender<Result<Vec<PluginSummary>, String>>,
+    },
 }
 
 struct LiveProcess {
@@ -3298,6 +3308,20 @@ impl Handle {
             .map_err(|_| "plugin host is not running".to_string())?;
         rx.recv_timeout(Duration::from_secs(5))
             .map_err(|_| "plugin host timed out".to_string())?
+    }
+
+    /// Takes a plugin away for good: it is stopped, forgotten by the config, and its approval, data and folder are deleted (`remove`).
+    /// Refused when `from_pane` is true, as turning one on is. Answers with the list that is left. The wait is long: the plugin is given
+    /// its shutdown grace before its folder goes.
+    pub fn remove(&self, id: &str, from_pane: bool) -> Result<Vec<PluginSummary>, String> {
+        if from_pane {
+            return Err("only a person outside an agent pane may remove a plugin".to_string());
+        }
+        let (tx, rx) = mpsc::channel();
+        self.tx
+            .send(ControlMsg::Remove { id: id.to_string(), from_pane, reply: tx })
+            .map_err(|_| "plugin host is not running".to_string())?;
+        rx.recv_timeout(Duration::from_secs(60)).map_err(|_| "plugin host timed out".to_string())?
     }
 
     /// Reloads an enabled, approved plugin.
@@ -3698,6 +3722,62 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     now,
                 );
                 let _ = reply.send(Ok(engine.summaries()));
+            }
+            Ok(ControlMsg::Remove { id, from_pane, reply }) => {
+                if from_pane {
+                    let _ = reply.send(Err("only a person outside an agent pane may remove a plugin".to_string()));
+                    continue;
+                }
+                if !is_valid_plugin_id(&id) {
+                    let _ = reply.send(Err(format!("`{id}` is not a valid plugin id")));
+                    continue;
+                }
+                let (enabled, settings) = setup.backend.load_config();
+                let held = remove::Kept {
+                    settings: enabled.contains(&id) || settings.contains_key(&id),
+                    ..remove::kept(&setup.plugins_dir, &setup.data_dir, &id, &approvals)
+                };
+                if !held.anything() {
+                    let _ = reply.send(Err(format!("no plugin is called `{id}`")));
+                    continue;
+                }
+                // Nothing may bring it back by itself: the config forgets it first, so that the look below stops it and nothing starts it
+                // again, and the folder, which the list is made of, goes last.
+                if let Err(why) = setup.backend.forget_in_config(&id) {
+                    let _ = reply.send(Err(format!("plugin host could not remove `{id}`: {why}")));
+                    continue;
+                }
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                // The links of its skills are found by where they point, so they go while the folder is there.
+                let _ = crate::library_skills::forget_plugin_skills(
+                    &crate::library::Library::current(),
+                    &crate::library::Folders::current(),
+                    &id,
+                );
+                let taken = remove::remove_files(&setup.plugins_dir, &setup.data_dir, &id, &mut approvals);
+                let effects = resync_all(&mut engine, &mut approvals, &setup, now);
+                apply_effects(
+                    effects,
+                    &mut engine,
+                    &mut procs,
+                    &mut pending_cmd_replies,
+                    &setup,
+                    &self_tx,
+                    now,
+                );
+                let _ = match taken {
+                    Ok(_) => reply.send(Ok(engine.summaries())),
+                    Err(why) => reply.send(Err(format!("plugin host could not remove `{id}`: {why}"))),
+                };
             }
             Ok(ControlMsg::Reload { id, reply }) => {
                 let sync_effects = resync_all(&mut engine, &mut approvals, &setup, now);
@@ -4443,6 +4523,8 @@ mod source_record_tests;
 mod approval_files_tests;
 #[cfg(test)]
 mod windows_path_tests;
+#[cfg(test)]
+mod remove_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
