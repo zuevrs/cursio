@@ -303,10 +303,10 @@ impl Held {
 pub(super) enum Pill {
     /// The end of what was said last is in plain view under the page: the reader is at the end, and there is nothing to go back to.
     Held,
-    /// The end was out of sight in the frame before too (under a page), or for `SETTLE` (where none owns it), or a hand moved the list: the pill may be drawn.
+    /// The end has been out of sight for `SETTLE` (under a page or where none owns it), or a hand moved the list: the pill may be drawn.
     Offered,
-    /// The end is out of sight and it is too soon to say that the reader went away from it: not yet, and one more frame is asked for to see whether it stays so.
-    /// Under a page that is the first frame of two; where none owns the end it is every frame until `SETTLE` has passed.
+    /// The end is out of sight and it is too soon to say that the reader went away from it: not yet, and one more frame is asked for to see whether it stays so,
+    /// in every frame until `SETTLE` has passed.
     Waits,
 }
 
@@ -336,6 +336,18 @@ enum Stand {
     Away,
 }
 
+/// What `Page::pill` saw of the frames in a row in which a page owned the end and the end of what was said last was not in plain view.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Unseen {
+    /// No such frame in a row: the end is in plain view, or no page owns it.
+    #[default]
+    No,
+    /// The first of them was at this time, and the way back is not offered yet: a box that gives the end back within `SETTLE` was a blink.
+    Since(Instant),
+    /// The way back was offered, because the end stayed out of sight for `SETTLE` or a hand moved the list; it stays up until the end is in plain view again.
+    Up,
+}
+
 /// What the view keeps of the page between frames.
 #[derive(Default)]
 pub(super) struct Page {
@@ -352,8 +364,8 @@ pub(super) struct Page {
     hand_over: bool,
     /// The move of the message to its line ended in this frame: the item and its margin, for the list to be put to stand on it (`take_settle`).
     settle: Option<(usize, f32)>,
-    /// In how many frames in a row, counted by `pill`, the page owned the end and the end of what was said last was not in plain view.
-    away: std::cell::Cell<u8>,
+    /// How the frames in a row in which the page owned the end and the end of what was said last was not in plain view stand, as `pill` saw them (`Unseen`).
+    unseen: std::cell::Cell<Unseen>,
     /// Where the reader stands for the way back where no page owns the end (`pill`), and where the list stood in the frame before.
     stand: std::cell::Cell<Stand>,
     stood: std::cell::Cell<Option<(usize, f32)>>,
@@ -445,11 +457,14 @@ impl Page {
     /// and a frame in which the end is not known is no proof that the reader went away from it: a row that came has no end drawn yet (the frame is built before
     /// its rows are drawn), and an answer that grew past the foot is handed to the follow by the next frame (`take_hand_over`). That one frame offered the pill
     /// and the kit began to bring it in, which is what is taken for the blink at every new row of the agent's work (the owner's A794; `pill_flips` records what a
-    /// real window does, for a test window does not draw the pill). It is offered when the end was out of sight in two frames in a row, and the first of them
-    /// asks for the second (`Pill::Waits`), so a reader who turned the wheel up has it one frame later.
+    /// real window does, for a test window does not draw the pill). It is offered when the end has been out of sight for `SETTLE` since the first frame of the
+    /// stretch, so never for two frames only (fix413, the owner's A817, the third time: when the agent's ask is answered and its dock goes, the box of the list grows
+    /// and the end is below the foot in exactly two frames, and the second of them offered the pill for the one frame that was left before the end was drawn again).
+    /// Every frame of the wait asks for the next (`Pill::Waits`), and one that has the end in plain view puts the wait out (`Held`). A hand that moved the list has
+    /// the way back at once under a page too, as below, so a reader who turns the wheel up does not wait, and it stays up until the end is in plain view again.
     ///
     /// Where no page owns the end the kit's word stood alone (fix399, the owner's A817, the second time: the blue pill came in for a moment when a row of commands
-    /// came and went and the box of the list changed for a few frames, and the end was below the foot in them). The same wait is `SETTLE` there, counted from the
+    /// came and went and the box of the list changed for a few frames, and the end was below the foot in them). The wait is the same `SETTLE` there, counted from the
     /// frame in which the end went out of sight, and `look` says what a frame knows: whether the end is in plain view, whether the list still follows it, and where it
     /// stands. A hand that moved the list (it does not follow, and it stands elsewhere than in the frame before) has the way back at once, as it always had, and it
     /// stays up until the reader is at the end again; a Thread whose first frame is already away from its end (it opened up in the conversation) has it at once too,
@@ -458,22 +473,29 @@ impl Page {
         // Where the list stands is told in every frame, so that a place that is not the one of the frame before is seen in the frame that it is.
         let moved = self.stood.replace(Some(look.top)).is_some_and(|was| was.0 != look.top.0 || (was.1 - look.top.1).abs() > MOVED);
         if reads {
-            self.away.set(0);
+            self.unseen.set(Unseen::No);
             self.stand.set(Stand::At);
             return Pill::Held;
         }
+        let hand = moved && !look.following;
         if self.owns_the_end() {
-            let frames = self.away.get().saturating_add(1);
-            self.away.set(frames);
-            if frames < 2 {
+            let since = match self.unseen.get() {
+                Unseen::Up => return Pill::Offered,
+                Unseen::Since(since) => since,
+                Unseen::No => now,
+            };
+            // The first frame of the stretch has had no time yet, so two frames in a row are never enough: the second has to come SETTLE after it.
+            if !hand && now.saturating_duration_since(since) < SETTLE {
+                self.unseen.set(Unseen::Since(since));
                 return Pill::Waits;
             }
             // A way back that a page offered stays up when the page lets go: nothing is waited for again.
+            self.unseen.set(Unseen::Up);
             self.stand.set(Stand::Away);
             return Pill::Offered;
         }
-        self.away.set(0);
-        if moved && !look.following {
+        self.unseen.set(Unseen::No);
+        if hand {
             self.stand.set(Stand::Away);
             return Pill::Offered;
         }
@@ -885,9 +907,9 @@ impl ChatView {
         !self.rest.page.reads_end(self.end_of_last())
     }
 
-    /// What the frame tells the kit's pill: `pill_allowed`, and where a page owns the end only once the end has been out of sight in two frames in a row, and
-    /// where none does only once it has been for `SETTLE` or a hand moved the list (`Page::pill`), the first frame of the wait asking for the next. `render` asks it
-    /// once in every frame, for it counts them. The word of `pill_allowed` itself is watched for a flip, and each flip is a line of the record of the pill
+    /// What the frame tells the kit's pill: `pill_allowed`, and then only once the end has been out of sight for `SETTLE`, under a page or where none owns the end,
+    /// or a hand moved the list (`Page::pill`), every frame of the wait asking for the next. `render` asks it once in every frame, for it keeps the first frame of
+    /// the wait and where the list stood in the frame before. The word of `pill_allowed` itself is watched for a flip, and each flip is a line of the record of the pill
     /// (`pill_flips`), with what the kit was told in that frame and what the list looked like.
     pub(super) fn pill_in_this_frame(&self, window: &Window, cx: &App) -> bool {
         let raw = self.pill_allowed();

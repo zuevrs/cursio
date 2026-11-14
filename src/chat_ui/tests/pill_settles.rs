@@ -1,5 +1,7 @@
-//! The way back to the latest, where no page owns the end, waits for the end to be out of sight for `SETTLE` (`fix399_latest_pill_settles`, the owner's A817, the second
-//! time after A794: the blue pill over the field came in for a moment when a row of commands came and went and the box of the list changed for a few frames).
+//! The way back to the latest waits for the end to be out of sight for `SETTLE`, where no page owns the end (`fix399_latest_pill_settles`, the owner's A817, the second
+//! time after A794: the blue pill over the field came in for a moment when a row of commands came and went and the box of the list changed for a few frames) and
+//! where a page owns it (`fix413_latest_pill_dock_frame`, the third time: the pill came in for ONE frame when the ask dock went, for the box of the list grew and the end
+//! was below the foot in exactly two frames, which was all that the wait under a page asked for).
 //! No window here: the frames and the clock are told by hand, as `ChatView::pill_in_this_frame` asks `Page::pill` in a window. A window of the tests orders its
 //! frames so that a pill that is offered for a moment is not seen drawn, so this pins the rule, and `pill-flips.jsonl` says what a real window does.
 
@@ -17,6 +19,20 @@ fn at_the_end() -> Look {
 /// The same list, and the end is below the foot: the box is shorter, and nothing moved the list.
 fn below_the_foot() -> Look {
     Look { in_sight: false, following: false, top: PLACE }
+}
+
+/// A page that holds, as in the turn in which the agent's ask is answered and its dock goes.
+fn holding() -> Page {
+    let mut page = Page::default();
+    page.begin(5, "the message", 0.0);
+    page
+}
+
+/// The room that a page gave, left as it was while the reader is up in the Thread: the page let go, and the end is still its own.
+fn room_left() -> Page {
+    let mut page = Page::default();
+    page.leaves_room(true);
+    page
 }
 
 #[test]
@@ -59,6 +75,51 @@ fn the_end_out_of_sight_for_a_blink_is_never_offered_and_for_300_ms_is_and_after
     assert_eq!(page.pill(false, scrolled, at(20)), Pill::Offered, "right after the wheel: at once");
     assert_eq!(page.pill(false, scrolled, at(36)), Pill::Offered, "and the pill stays up while the hand is still");
     assert_eq!(page.pill(false, Look { top: (30, 400.0), ..scrolled }, at(52)), Pill::Offered, "and when it goes on");
+}
+
+// The dock that goes (fix413, the owner's A817, the third time): the agent's ask is answered, the dock leaves, the box of the list grows and the end of what was
+// said last is below the foot in two frames, 16 ms apart, until it is drawn again. Under a page that was enough for the way back to be offered from the second
+// frame, and the kit began to bring the pill in for the one frame that was left. It is offered now when the end has been out of sight for `SETTLE` since the first
+// of the frames, as where no page owns the end, unless a hand moved the list.
+#[test]
+fn where_a_page_owns_the_end_the_pill_waits_for_two_frames_and_for_settle_and_a_hand_has_it_at_once() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let owners: [(&str, fn() -> Page); 2] = [("a page that holds", holding), ("the room that a page left", room_left)];
+
+    for (owner, page_of) in owners {
+        // The dock goes: the end is below the foot in two frames, and in plain view in the third. It is never offered, and the frames are asked for.
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: the reader is at the end, under the dock");
+        assert_eq!(page.pill(false, below_the_foot(), at(16)), Pill::Waits, "{owner}: the dock went and the end is below the foot: the first frame");
+        assert_eq!(page.pill(false, below_the_foot(), at(32)), Pill::Waits, "{owner}: 16 ms later, the second frame: two in a row are not the reader going away");
+        assert_eq!(page.pill(true, at_the_end(), at(48)), Pill::Held, "{owner}: the end is drawn again: it was a blink, and the way back was never offered");
+
+        // The end that stays out of sight for SETTLE since the first of the frames IS the reader going away: offered from then, and it stays up.
+        assert_eq!(page.pill(false, below_the_foot(), at(1000)), Pill::Waits, "{owner}: the end went out of sight");
+        assert_eq!(page.pill(false, below_the_foot(), at(1016)), Pill::Waits, "{owner}: the second frame");
+        assert_eq!(page.pill(false, below_the_foot(), at(1000) + SETTLE - Duration::from_millis(1)), Pill::Waits, "{owner}: one millisecond short of SETTLE");
+        assert_eq!(page.pill(false, below_the_foot(), at(1000) + SETTLE), Pill::Offered, "{owner}: SETTLE after the first frame");
+        assert_eq!(page.pill(false, below_the_foot(), at(9000)), Pill::Offered, "{owner}: and it stays up while the end is out of sight");
+        assert_eq!(page.pill(true, at_the_end(), at(9016)), Pill::Held, "{owner}: the end is in plain view again: the way back goes");
+        assert_eq!(page.pill(false, below_the_foot(), at(9032)), Pill::Waits, "{owner}: and the next stretch waits from its own first frame");
+        assert_eq!(page.pill(false, below_the_foot(), at(9048)), Pill::Waits, "{owner}: its second frame too");
+
+        // A hand that moved the list (it does not follow its end and stands elsewhere than in the frame before) has the way back in that frame, and keeps it while
+        // it is still: a reader who turns the wheel up under a page does not wait.
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: at the end");
+        let scrolled = Look { in_sight: false, following: false, top: (30, 4.0) };
+        assert_eq!(page.pill(false, scrolled, at(16)), Pill::Offered, "{owner}: right after the wheel: at once");
+        assert_eq!(page.pill(false, scrolled, at(32)), Pill::Offered, "{owner}: and it stays up while the hand is still");
+        assert_eq!(page.pill(true, Look { in_sight: true, ..scrolled }, at(48)), Pill::Held, "{owner}: back at the end it goes");
+
+        // A list that moved while it follows its end was moved by the page (the message going to its line), not by a hand: that frame waits.
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: at the end");
+        let carried = Look { in_sight: false, following: true, top: (30, 4.0) };
+        assert_eq!(page.pill(false, carried, at(16)), Pill::Waits, "{owner}: a list that follows its end and moved is not a hand's");
+    }
 }
 
 #[test]

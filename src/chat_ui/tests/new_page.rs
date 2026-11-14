@@ -1,7 +1,7 @@
 //! The page (`chat_ui/page.rs`): the rule that says which message rises to the top of the list, the room under the end, and what a page
 //! keeps between frames. No window here: the frames are told by hand, as `rest::State` tells them in a window.
 
-use super::page::{Frame, Look, Page, Pill, RESERVE, Sent, Why, gives_a_page, margin_for, room_for};
+use super::page::{Frame, Look, Page, Pill, RESERVE, SETTLE, Sent, Why, gives_a_page, margin_for, room_for};
 use super::*;
 
 /// The measures of a list whose box is 800 points tall from 100 on, 900 at its bottom.
@@ -444,25 +444,31 @@ fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_messa
 }
 
 // The way back to the latest under a page (fix392, the owner's A794: "when the agent works, a blue Latest button flickers over the field"): a frame in which the
-// end is not known is not the reader going away, so the pill waits for two frames in a row. This pins the rule of the wait, and no more: whether the blink is gone
-// in a real window is what `pill_flips` records.
-/// `Page::pill` in a frame in which the list follows its end and stands where it stood, with the end out of sight: what a page that owns the end is asked in the
-/// frames of these three tests (the wait of a list that no page owns is `pill_settles.rs`).
-fn quiet(page: &Page, reads: bool) -> Pill {
-    page.pill(reads, Look { in_sight: false, following: true, top: (0, 0.0) }, Instant::now())
+// end is not known is not the reader going away, so the pill waits. This pins the rule of the wait, and no more: whether the blink is gone in a real window is what
+// `pill_flips` records. Mended to the new fact (fix413_latest_pill_dock_frame, the owner's A817, the third time): these pins said that the end out of sight in two
+// frames in a row was enough and the second offered the way back, and it was that second frame, after the ask dock went, that blinked the pill. The wait under a
+// page is `SETTLE` since the first frame now, as where no page owns the end; `pill_settles.rs` pins it for a page that holds, for the room that a page left and for
+// a hand that moved the list.
+/// `Page::pill` at `now`, in a frame in which the list follows its end and stands where it stood, with the end out of sight: what a page that owns the end is asked in
+/// the frames of these three tests (the wait of a list that no page owns is `pill_settles.rs`).
+fn quiet(page: &Page, reads: bool, now: Instant) -> Pill {
+    page.pill(reads, Look { in_sight: false, following: true, top: (0, 0.0) }, now)
 }
 
 #[test]
-fn the_pill_waits_for_the_end_to_be_out_of_sight_in_two_frames_in_a_row_while_a_page_owns_the_end() {
+fn the_pill_waits_for_the_end_to_be_out_of_sight_for_settle_while_a_page_owns_the_end() {
     let page = holding();
-    assert_eq!(quiet(&page, true), Pill::Held, "the end is in plain view: the reader is at it");
-    assert_eq!(quiet(&page, false), Pill::Waits, "a row that came has no end drawn yet: one frame of that is not the reader going away");
-    assert_eq!(quiet(&page, true), Pill::Held, "and the next frame has the end in view again");
-    assert_eq!(quiet(&page, false), Pill::Waits, "a reader who went up: the first frame waits");
-    assert_eq!(quiet(&page, false), Pill::Offered, "the second offers the way back");
-    assert_eq!(quiet(&page, false), Pill::Offered, "and so does every one after it");
-    assert_eq!(quiet(&page, true), Pill::Held, "back at the end the count begins again");
-    assert_eq!(quiet(&page, false), Pill::Waits);
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    assert_eq!(quiet(&page, true, at(0)), Pill::Held, "the end is in plain view: the reader is at it");
+    assert_eq!(quiet(&page, false, at(16)), Pill::Waits, "a row that came has no end drawn yet: one frame of that is not the reader going away");
+    assert_eq!(quiet(&page, true, at(32)), Pill::Held, "and the next frame has the end in view again");
+    assert_eq!(quiet(&page, false, at(48)), Pill::Waits, "a reader who went up: the first frame waits");
+    assert_eq!(quiet(&page, false, at(64)), Pill::Waits, "the second waits too: two frames in a row are not enough");
+    assert_eq!(quiet(&page, false, at(48) + SETTLE), Pill::Offered, "SETTLE after the first frame the end is still out of sight: the way back is offered");
+    assert_eq!(quiet(&page, false, at(64) + SETTLE), Pill::Offered, "and so is every one after it");
+    assert_eq!(quiet(&page, true, at(80) + SETTLE), Pill::Held, "back at the end the wait begins again");
+    assert_eq!(quiet(&page, false, at(96) + SETTLE), Pill::Waits);
 }
 
 // Mended to the new fact (`fix399_latest_pill_settles`, the owner's A817): this pin said that where no page owns the end the pill is the kit's alone and no frame is
@@ -471,18 +477,22 @@ fn the_pill_waits_for_the_end_to_be_out_of_sight_in_two_frames_in_a_row_while_a_
 #[test]
 fn where_no_page_owns_the_end_a_thread_that_opens_away_from_its_end_has_the_way_back_at_once() {
     let page = Page::default();
-    assert_eq!(quiet(&page, false), Pill::Offered, "the first frame of a Thread has its end out of sight: it opened up in the conversation, and no frame is waited for");
-    assert_eq!(quiet(&page, true), Pill::Held);
+    let t0 = Instant::now();
+    assert_eq!(quiet(&page, false, t0), Pill::Offered, "the first frame of a Thread has its end out of sight: it opened up in the conversation, and no frame is waited for");
+    assert_eq!(quiet(&page, true, t0 + Duration::from_millis(16)), Pill::Held);
 }
 
+// Mended to the new fact (fix413_latest_pill_dock_frame): the second frame no longer offers the way back, SETTLE after the first does.
 #[test]
 fn the_room_that_a_page_left_is_the_pages_end_still_and_the_pill_waits_there_too() {
     let mut page = Page::default();
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
     page.leaves_room(true);
-    assert_eq!(quiet(&page, false), Pill::Waits, "the page let go and left its room while the reader is up: the end is still the page's");
-    assert_eq!(quiet(&page, false), Pill::Offered);
+    assert_eq!(quiet(&page, false, at(0)), Pill::Waits, "the page let go and left its room while the reader is up: the end is still the page's");
+    assert_eq!(quiet(&page, false, at(0) + SETTLE), Pill::Offered);
     page.leaves_room(false);
-    assert_eq!(quiet(&page, false), Pill::Offered, "the room is the rest's own again: the way back that was up stays up, with no count of frames kept from before");
+    assert_eq!(quiet(&page, false, at(300)), Pill::Offered, "the room is the rest's own again: the way back that was up stays up, with no wait kept from before");
     page.leaves_room(true);
-    assert_eq!(quiet(&page, false), Pill::Waits, "and a room that is left again begins the count again");
+    assert_eq!(quiet(&page, false, at(316)), Pill::Waits, "and a room that is left again begins the wait again");
 }
