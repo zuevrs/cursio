@@ -6665,7 +6665,7 @@ mod adoption_room_tests;
 #[path = "server_idem_real_tests.rs"]
 mod idem_real_tests;
 /// The pipe that the server's shutdown signals are written to: neither end reaches a program that a pane starts (b1420).
-#[cfg(test)]
+#[cfg(all(test, unix))]
 #[path = "server_signal_pipe_tests.rs"]
 mod signal_pipe_tests;
 
