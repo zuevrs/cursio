@@ -7,14 +7,14 @@ use super::*;
 use std::time::{Duration, Instant};
 
 /// Opens the file as a program that reads it does when it does not allow it to be replaced or taken away.
-fn hold(path: &Path) -> File {
+pub(super) fn hold(path: &Path) -> File {
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_SHARE_READ: u32 = 1;
     OpenOptions::new().read(true).share_mode(FILE_SHARE_READ).open(path).expect("to open the file for holding")
 }
 
 /// What is in the folder: nothing of the write itself may be left there.
-fn names_in(dir: &Path) -> Vec<String> {
+pub(super) fn names_in(dir: &Path) -> Vec<String> {
     let mut names: Vec<String> = std::fs::read_dir(dir).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
     names.sort();
     names

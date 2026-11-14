@@ -626,7 +626,8 @@ pub fn set_modified(path: &Path, when: std::time::SystemTime) -> io::Result<()> 
 /// new one and never half. A Windows refuses it for a moment when another writer is putting a file over the same one, or a program that
 /// reads the file (a virus scanner, a search index) holds it without letting it be replaced: the answer is `access denied` or `in use`, and
 /// the same rename a moment later goes through. So there it is tried again, for a second at most, before the refusal is told, and told in
-/// words that say what is likely (`windows_rename::HELD`). A Unix says what its rename says. Every place of Cursio that puts one of its own
+/// words that say what is likely (`windows_rename::HELD`); a file that is marked read-only is told at once, for no wait mends that
+/// (`windows_rename::READ_ONLY`). A Unix says what its rename says. Every place of Cursio that puts one of its own
 /// files or folders over another asks this and not `std::fs::rename` (`win_rules` counts the ones that do not).
 pub fn rename_over(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
     #[cfg(unix)]
@@ -635,7 +636,21 @@ pub fn rename_over(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<(
     }
     #[cfg(windows)]
     {
-        windows_rename::over(from.as_ref(), to.as_ref())
+        windows_rename::over(from.as_ref(), to.as_ref(), false)
+    }
+}
+
+/// `rename_over` for a write that is asked on the window's own thread and is made again by whatever comes next (`atomic_file::write_quick`): a
+/// refusal that a moment mends is tried again for a few milliseconds and no more, where `rename_over` waits a second and the window would stand
+/// still for as long, at every write, for a file that a program holds for good. A Unix says what its rename says, at once, in both.
+pub fn rename_over_quick(from: impl AsRef<Path>, to: impl AsRef<Path>) -> io::Result<()> {
+    #[cfg(unix)]
+    {
+        std::fs::rename(from, to)
+    }
+    #[cfg(windows)]
+    {
+        windows_rename::over(from.as_ref(), to.as_ref(), true)
     }
 }
 
@@ -735,30 +750,48 @@ mod windows_rename {
     use std::time::{Duration, Instant};
 
     /// How long a refusal is tried again: far longer than a writer or a scanner holds a file, and short enough for a refusal that does not go
-    /// away (a file that is read-only) to be told while the person still waits.
+    /// away (a program that holds the file for good) to be told while the person still waits.
     const PATIENCE: Duration = Duration::from_secs(1);
+    /// How long it is tried again for a write that is asked on the window's own thread (`rename_over_quick`): long enough for a second writer
+    /// that is putting its file over the same one (a rename takes well under a millisecond), too short for the window to be seen standing still.
+    const QUICK: Duration = Duration::from_millis(30);
     /// `ERROR_SHARING_VIOLATION` and `ERROR_LOCK_VIOLATION`: the file is in use by another program.
     const IN_USE: [i32; 2] = [32, 33];
 
     /// What a refusal that did not go away is told as, in words that go after a colon. The system's own text (`Access is denied`, or a
-    /// sentence in the language of the person's Windows) does not say that a program is holding the file, which is what it nearly always is
-    /// (a file that is read-only says the same, and is the other thing it can be).
+    /// sentence in the language of the person's Windows) does not say that a program is holding the file, which is what it nearly always is.
     const HELD: &str = "another program holds it, or it is read-only, and it did not let go for a second";
+    /// The same where the wait was for a few milliseconds (`QUICK`).
+    const HELD_QUICK: &str = "another program holds it, or it is read-only, and it did not let go at once";
+    /// What a file that is marked read-only is told as. Nothing that is waited for mends it, so it is told at once and not after the wait: a
+    /// Unix puts a file over one whose mode is 0444 (a rename asks the folder and not the file), a Windows will not.
+    const READ_ONLY: &str = "it is marked read-only";
 
     /// Whether the refusal is one that a moment mends: access denied (which is also what a file that is read-only says), or in use.
     fn for_the_moment(error: &io::Error) -> bool {
         error.kind() == io::ErrorKind::PermissionDenied || error.raw_os_error().is_some_and(|code| IN_USE.contains(&code))
     }
 
-    pub fn over(from: &Path, to: &Path) -> io::Result<()> {
+    /// Whether the file at `place` carries the read-only mark, which is the one cause of `access denied` that can be read before the wait.
+    fn is_read_only(place: &Path) -> bool {
+        std::fs::metadata(place).is_ok_and(|meta| meta.is_file() && meta.permissions().readonly())
+    }
+
+    /// `quick` is the rename of a write that is asked on the window's own thread: it waits `QUICK` and not `PATIENCE`, and asks more often in
+    /// that time (a second writer that has the file for a moment is let go of in a millisecond, and the few tries of a short wait are all it has).
+    pub fn over(from: &Path, to: &Path, quick: bool) -> io::Result<()> {
+        let (patience, pause, held) = if quick { (QUICK, Duration::from_millis(1), HELD_QUICK) } else { (PATIENCE, Duration::from_millis(5), HELD) };
         let began = Instant::now();
         loop {
             match std::fs::rename(from, to) {
                 // A folder where the file should go is no program that holds it, and no moment mends it: a Unix says `it is a folder` at once.
                 Err(error) if error.kind() == io::ErrorKind::PermissionDenied && to.is_dir() => return Err(io::Error::from(io::ErrorKind::IsADirectory)),
-                Err(error) if for_the_moment(&error) && began.elapsed() < PATIENCE => std::thread::sleep(Duration::from_millis(5)),
+                // A file that is read-only is refused for as long as the mark is on it, so no wait is spent on it (a second at every write is a window
+                // that stands still when the file is one that a writer on its thread asks for again and again).
+                Err(error) if error.kind() == io::ErrorKind::PermissionDenied && is_read_only(to) => return Err(io::Error::new(error.kind(), READ_ONLY)),
+                Err(error) if for_the_moment(&error) && began.elapsed() < patience => std::thread::sleep(pause),
                 // The kind stays what it was, for a caller that goes by it.
-                Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), HELD)),
+                Err(error) if for_the_moment(&error) => return Err(io::Error::new(error.kind(), held)),
                 done => return done,
             }
         }
