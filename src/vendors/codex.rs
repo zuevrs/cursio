@@ -24,7 +24,7 @@ pub static SESSIONS: CodexSessions = CodexSessions;
 pub struct CodexQuirks;
 pub static ACP_QUIRKS: CodexQuirks = CodexQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Codex keeps of the seven kinds of the Customize view and where (`customize.rs`). Skills: its own document (`codex_skills.txt`: `.agents/skills`
 /// from the working folder up to the repository root and in the home folder) and the `~/.codex/skills` that Cursio has always read; rules: the agent
 /// sheet's files; commands are its custom prompts. Its subagents and plugins are named in its documents and `--help`, with no folder that was read.
@@ -105,6 +105,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Disc,
         dark: Hue { base: 0x9A7BFA, glow: 0xD9D2FF },
         light: Hue { base: 0x6A3FD8, glow: 0x9A82F4 },
+        ramp: Ramp::Strokes,
     },
     power: POWER,
     // The latest release of openai/codex is a tag such as `rust-v0.164.0` (asked for on 2026-10-25); `update_version::from_tag` reads it.

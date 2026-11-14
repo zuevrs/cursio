@@ -35,7 +35,7 @@ pub const OMP_NON_REASONING_NOTE: &str = "This model has no thinking levels";
 /// a person has looked away from it.
 pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What omp keeps of the seven kinds of the Customize view and where (`customize.rs`), from its own document (`omp_cfg.md`, lines 284 to 300): skills
 /// from `<ancestor>/.omp/skills` and `~/.omp/agent/skills` (and the managed ones the agent learns), slash commands from `commands/*.md`, rules from
 /// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the folders of Claude Code, Codex and Gemini CLI. Its hooks (`hooks/pre`,
@@ -117,6 +117,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Disc,
         dark: Hue { base: 0xE0A526, glow: 0xFFE39A },
         light: Hue { base: 0xA67200, glow: 0xDDA21A },
+        ramp: Ramp::Dots,
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,

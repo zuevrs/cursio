@@ -19,7 +19,7 @@ pub static SESSIONS: CursorSessions = CursorSessions;
 pub struct CursorQuirks;
 pub static QUIRKS: CursorQuirks = CursorQuirks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Cursor Agent keeps of the seven kinds of the Customize view and where (`customize.rs`): skills from its own folders, `.agents/skills`, and, for
 /// compatibility, those of Claude Code and Codex (`cursor_skills.md`); `skills-cursor` is what its own installer fills. Its plugins are the ones it
 /// caches (`plugins/cache/<marketplace>/<plugin>`). It has subagents (`/create-subagent`, `cursor_skills.md`), with no folder that was read.
@@ -95,6 +95,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Square,
         dark: Hue { base: 0xB8B8B8, glow: 0xFFFFFF },
         light: Hue { base: 0x3A3A3A, glow: 0x8A8A8A },
+        ramp: Ramp::Dots,
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191). `approvalMode` is a key of its settings file and
     // not a word of a start line.

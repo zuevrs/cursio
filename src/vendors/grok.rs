@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 pub struct GrokHooks;
 pub static HOOKS: GrokHooks = GrokHooks;
 
-use super::effort_look::{EffortLook, Handle, Hue, Show};
+use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What Grok keeps of the seven kinds of the Customize view (`customize.rs`): only its hooks are read. Nobody has looked up the rest: it stays
 /// `Unknown`, which is drawn as a line that says Cursio does not read it, never as none.
 const CUSTOMIZE: super::customize::Customize = {
@@ -81,6 +81,7 @@ pub const SPEC: VendorSpec = VendorSpec {
         handle: Handle::Disc,
         dark: Hue { base: 0xB8E04A, glow: 0xF1FFB8 },
         light: Hue { base: 0x5C8A12, glow: 0x8DBE2A },
+        ramp: Ramp::Blocks,
     },
     // `unknown`: our code knows that Grok has permission prompts (its hook words) and nothing of what a start word of it changes. No help of
     // Grok was seen on a real machine (not seen on a real help), so no word is named; fix120 (d2) looked again and a flag is not guessed.

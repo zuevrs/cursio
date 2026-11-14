@@ -1,7 +1,7 @@
 //! The looks of the effort card (`effort_look`, one row on each agent's card): nine agents, two palettes each, and no two looks that a person
 //! could take for each other. The card that draws them is `chat_ui::effort_card`, whose own tests say how a look is painted.
 
-use super::effort_look::{EffortLook, Hue, Show};
+use super::effort_look::{EffortLook, Hue, Ramp, Show};
 use super::*;
 use std::collections::HashSet;
 
@@ -98,4 +98,55 @@ fn every_agent_has_a_handle_and_a_picture_for_a_handle_is_whole_and_only_claudes
     assert_eq!(pictures, [VendorId::Claude], "{pictures:?}");
     assert_eq!(VendorId::Claude.spec().effort_look.handle, Handle::Sprite(&CREATURE));
     assert_eq!(DEFAULT_EFFORT_LOOK.handle, Handle::Disc, "an agent with no card takes a plain knob");
+}
+
+/// The characters of the ramps from the lightest to the heaviest as a monospace font inks them, the rough order that a person would put them in:
+/// the characters of a ramp must go through it from left to right.
+const INK_ORDER: &str = ".:-~=+*xX#@";
+
+#[test]
+fn the_ramps_are_plain_ascii_one_cell_wide_and_each_goes_from_the_lightest_to_the_heaviest() {
+    for ramp in Ramp::ALL {
+        let chars = ramp.chars();
+        assert!((4..=7).contains(&chars.len()), "{ramp:?}: {} characters; fewer than four make a poor gradient and the wave of a level change is timed for seven at most (`glyph_fill::MOST_LEVELS`)", chars.len());
+        let mut last = None;
+        for &ch in chars {
+            assert!(ch.is_ascii_graphic(), "{ramp:?}: `{ch}` is not printable ASCII, or is a space");
+            let at = INK_ORDER.find(ch).unwrap_or_else(|| panic!("{ramp:?}: `{ch}` is not a character whose weight is known; add it to INK_ORDER in its place"));
+            assert!(last.is_none_or(|before| before < at), "{ramp:?}: `{ch}` is not heavier than the one before it");
+            last = Some(at);
+        }
+    }
+    assert_eq!(Ramp::ALL.iter().collect::<HashSet<_>>().len(), Ramp::ALL.len(), "no ramp is listed twice");
+    assert_eq!(Ramp::ALL.iter().map(|ramp| ramp.chars()).collect::<HashSet<_>>().len(), Ramp::ALL.len(), "and no two ramps are the same characters");
+}
+
+#[test]
+fn every_ramp_is_somebodys_two_or_three_ramps_serve_the_nine_agents_and_the_card_that_is_not_one_takes_the_calm_one() {
+    let used: HashSet<Ramp> = looks().iter().map(|(_, look)| look.ramp).collect();
+    assert_eq!(used, Ramp::ALL.iter().copied().collect::<HashSet<_>>(), "every ramp that the field knows is some agent's");
+    assert!((2..=3).contains(&used.len()), "two or three looks of the field in all, so that an agent's field is its own and the nine are not nine different scales");
+    assert_eq!(DEFAULT_EFFORT_LOOK.ramp, Ramp::Dots, "an agent with no card takes the calm specks");
+    assert!(DEFAULT_EFFORT_LOOK.ramp.chars().len() >= 4);
+}
+
+/// Which agent has which ramp, as a fact of the table: a change here is a deliberate one.
+#[test]
+fn each_agent_has_the_ramp_that_goes_with_its_show() {
+    let table: Vec<(VendorId, Ramp)> = looks().into_iter().map(|(vendor, look)| (vendor, look.ramp)).collect();
+    let expected = [
+        (VendorId::Claude, Ramp::Blocks),
+        (VendorId::Codex, Ramp::Strokes),
+        (VendorId::Omp, Ramp::Dots),
+        (VendorId::Pi, Ramp::Strokes),
+        (VendorId::Cursor, Ramp::Dots),
+        (VendorId::OpenCode, Ramp::Blocks),
+        (VendorId::Gemini, Ramp::Dots),
+        (VendorId::Grok, Ramp::Blocks),
+        (VendorId::Dsh, Ramp::Dots),
+    ];
+    for (vendor, ramp) in expected {
+        assert!(table.contains(&(vendor, ramp)), "{vendor:?} has the ramp {ramp:?}: {table:?}");
+    }
+    assert_eq!(table.len(), expected.len());
 }
