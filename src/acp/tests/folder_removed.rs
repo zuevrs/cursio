@@ -48,7 +48,13 @@ fn a_message_to_a_thread_whose_folder_was_removed_is_not_sent_and_the_thread_say
     let told = talk.heard();
     assert!(prompts_sent(&talk).is_empty(), "nothing is sent to an agent that has no folder to work in: {:?}", talk.sent_methods());
     let notes = notes_in(&told);
-    let shown = dir.to_string_lossy().into_owned();
+    // The folder as the Thread shows it (`tidy_home_in`, which `tidy_home.rs` tests): under the home it is `~/rest`. The scratch folder of a test is under the home where the
+    // temporary folder is (on Windows, in `AppData\Local\Temp`) and is not where it is not (a Mac's `/var/folders`), so it is told as it is shown and not as it is spelled.
+    let spelled = dir.to_string_lossy().into_owned();
+    let shown = match crate::os_paths::home_var().and_then(|home| home.into_string().ok()) {
+        Some(home) => crate::acp::engine::tidy_home_in(&spelled, &home),
+        None => spelled,
+    };
     // The first line is what is and what to do, and a narrow pane sets the first sentence and keeps the rest behind `Details`
     // (`window_tests/thread_calm.rs` has this very text in its table of the notes).
     let said = format!(
