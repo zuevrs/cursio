@@ -286,6 +286,8 @@ mod scheme_menus_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_note_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod notice_ebb_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod agent_door_tip_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod agent_list_fit_tests;

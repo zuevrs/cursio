@@ -10,6 +10,10 @@
 //! Archive): it is held for as long as the pointer is on it, so that the button is not taken from under the hand, and it takes no Esc,
 //! which a pane may be waiting for. What a line says and how long it stays is `Notices`, which knows no window, so that its rules are
 //! tests; the rest of this file is the window's side of it: the timer, the key, the click, the pointer and the drawing.
+//!
+//! A line that is held and goes by itself shows how long it has: a hairline along its foot that is whole when the line comes and shortens over the
+//! line's time (`Ebb`), so that a person who wants the Undo sees it. It stands where it is while the pointer is on the line, as the line does, goes
+//! on from there when the pointer leaves, and has run out when the line goes. A run that wants no motion has none.
 
 use super::pill::{AFTER_POINTER, Timer};
 use super::*;
@@ -85,6 +89,79 @@ impl Hold {
     }
 }
 
+/// How much of its time a line that is held has left, which is how long the hairline along its foot is (1.0 is the whole of it): a line that comes has all
+/// of it, and what is left shortens evenly to the end of the line. It stands where it is while the pointer is on the line, and goes on from there when the
+/// pointer leaves, over what the line has left: to the end that its own timer gives it, or, where its time had run out under the pointer, over the time
+/// that leaving gives it (`AFTER_POINTER`), so that the hairline has run out when the line goes and never before or after. It reads no clock: what time it
+/// is comes with each question.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Ebb {
+    /// What was left when the stretch that runs now began, and when it began.
+    from: f32,
+    since: Instant,
+    /// When the stretch has run out: the end of the line's own time, or the end of the time that leaving gave it.
+    until: Instant,
+    /// The end of the line's own time, which a stretch that begins before it runs to.
+    ends: Instant,
+    /// The pointer is on the line: what is left stands still.
+    held: bool,
+    /// Which stretch it is: the frames that draw it are asked for by this number, so that a stretch that begins again asks for its own.
+    pub stretch: u32,
+}
+
+impl Ebb {
+    /// A line that came at `now` and has `lasts`.
+    pub fn begin(now: Instant, lasts: Duration) -> Ebb {
+        Ebb { from: 1.0, since: now, until: now + lasts, ends: now + lasts, held: false, stretch: 0 }
+    }
+
+    /// What is left at `now`, from 1.0 down to 0.0.
+    pub fn left(&self, now: Instant) -> f32 {
+        if self.held {
+            return self.from;
+        }
+        let span = self.until.saturating_duration_since(self.since).as_secs_f32();
+        if span <= 0.0 {
+            return 0.0;
+        }
+        let gone = now.saturating_duration_since(self.since).as_secs_f32();
+        (self.from * (1.0 - gone / span)).clamp(0.0, 1.0)
+    }
+
+    /// The pointer came onto the line at `now`: what is left stands where it is.
+    pub fn hold(&mut self, now: Instant) {
+        if self.held {
+            return;
+        }
+        self.from = self.left(now);
+        self.since = now;
+        self.held = true;
+        self.stretch += 1;
+    }
+
+    /// The pointer left the line at `now`; `due` says that the line's time had run out while it was on, so that the line has only the time that leaving gives it.
+    /// What is left goes on from where it stands.
+    pub fn release(&mut self, now: Instant, due: bool) {
+        if !self.held {
+            return;
+        }
+        self.since = now;
+        self.until = if due { now + AFTER_POINTER } else { self.ends };
+        self.held = false;
+        self.stretch += 1;
+    }
+
+    /// Whether it stands still.
+    pub fn stands(&self) -> bool {
+        self.held
+    }
+
+    /// How long the stretch that runs now lasts from where it began: what the frames that draw it are asked for.
+    pub fn span(&self) -> Duration {
+        self.until.saturating_duration_since(self.since)
+    }
+}
+
 /// The line that is up.
 #[derive(Clone, Debug)]
 pub(super) struct Notice {
@@ -100,6 +177,8 @@ pub(super) struct Notice {
     pub lasts: Option<Duration>,
     /// What the pointer has done to it, when it is held (`holds`).
     pub hold: Hold,
+    /// What is left of its time, which the hairline along its foot shows (only a line that is held has one).
+    pub ebb: Ebb,
     /// The one timer that ends the line: the one that was started with it, or the later one that `Notices::pointed` starts when the
     /// pointer leaves a line that was kept. A timer that is not this one is of a time that has passed, and takes nothing.
     timer: u64,
@@ -176,6 +255,11 @@ impl Notices {
             return None;
         }
         notice.hold.on = on;
+        if on {
+            notice.ebb.hold(widgets::now());
+        } else {
+            notice.ebb.release(widgets::now(), notice.hold.due);
+        }
         if on || !notice.hold.due {
             return None;
         }
@@ -208,7 +292,8 @@ impl Notices {
             return None;
         }
         self.notes += 1;
-        self.shown = Some(Notice { id: self.notes, text, bad, action, lasts, hold: Hold::default(), timer: self.notes });
+        let ebb = Ebb::begin(widgets::now(), lasts.unwrap_or_default());
+        self.shown = Some(Notice { id: self.notes, text, bad, action, lasts, hold: Hold::default(), ebb, timer: self.notes });
         Some(self.notes)
     }
 
@@ -420,6 +505,9 @@ impl Workspace {
         // A button that the line has not got is not where it was last drawn: a script that clicks its name must not find a stale box.
         let own = notice.action.as_ref().map(Action::probe);
         Action::PROBES.iter().filter(|name| Some(**name) != own).for_each(|name| probe::forget_exact(name));
+        if !(notice.holds() && widgets::moves()) {
+            probe::forget_exact("window-notice-ebb");
+        }
         let id = notice.id;
         // The line stands over the foot of the panes by what it always stood: where the cards leave the gutter of 8 at the window's foot (a Mac, in either style, since design34) it is raised
         // by the 4 points they no longer leave of the rim of 12.
@@ -464,6 +552,23 @@ fn frame(theme: &Theme, button: bool) -> gpui_kit::Div {
         .text_color(theme.text)
 }
 
+/// The hairline along the foot of a line that is held and goes by itself: one point of the dim ink, in the room that the foot has between the two ends,
+/// as long as what is left of the line's time (`Ebb::left`) and shorter as it goes (`window-notice-ebb`). It is drawn under the button's well and not
+/// over it, and clear of the ring, in the 6 points that the frame leaves under its words. It stands, and asks for no frame, while the pointer is on the
+/// line; otherwise its frames are asked for as long as the stretch it is in lasts. Nothing where motion is not wanted: a hairline that did not move would
+/// say nothing, and a scripted run draws none.
+fn ebb_line(notice: &Notice, theme: &Theme) -> Option<gpui_kit::AnyElement> {
+    if !notice.holds() || !widgets::moves() {
+        return None;
+    }
+    let ebb = notice.ebb;
+    let stands = ebb.stands();
+    let bar = probe::named(div().h_full().bg(theme.text_dim), || "window-notice-ebb".to_string()).w(gpui_kit::relative(ebb.left(widgets::now())));
+    let key = (ElementId::from(("window-notice-ebb", notice.id)), ebb.stretch.to_string());
+    let bar = widgets::eased(!stands, bar, key, ebb.span(), move |bar, _| bar.w(gpui_kit::relative(ebb.left(widgets::now()))));
+    Some(div().absolute().left(px(design::MD)).right(px(design::MD)).bottom(px(1.0)).h(px(1.0)).child(bar).into_any_element())
+}
+
 /// The line as it is drawn: a floating banner of 28 points (a control's corner, 10) with the words, and the button when there is one, at the foot of the middle of
 /// `area`, `rise` points higher than the foot of the window's own `FOOT`. It takes the pointer where it is (what is under it is not clicked through it) and no keyboard:
 /// nothing in it can be focused.
@@ -497,6 +602,7 @@ fn line(
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .on_click(away)
         .when(notice.holds(), |body| body.on_hover(pointed))
+        .children(ebb_line(notice, &theme))
         .when(notice.bad, |body| body.child(glyph(assets::ALERT, controls::ICON, theme.danger)))
         .child(div().min_w_0().truncate().child(words))
         .children(button);
@@ -821,6 +927,100 @@ mod tests {
         assert_eq!(undo("claude:a").probe(), "session-archive-undo", "the name that scripts press: `ctl session-archive-undo`");
         assert_eq!(undo("claude:a").label(), "Undo");
         assert_eq!(remove("/p/w").probe(), "window-notice-action", "the name that the scripts of the cancelled task know");
+    }
+
+    fn after(start: Instant, secs: f32) -> Instant {
+        start + Duration::from_secs_f32(secs)
+    }
+
+    fn near(a: f32, b: f32) -> bool {
+        (a - b).abs() < 1e-4
+    }
+
+    #[test]
+    fn the_hairline_is_whole_when_the_line_comes_and_shortens_evenly_to_the_end_of_its_time() {
+        let start = Instant::now();
+        let ebb = Ebb::begin(start, READ);
+        for (secs, left) in [(0.0, 1.0), (2.0, 0.75), (4.0, 0.5), (6.0, 0.25), (8.0, 0.0), (30.0, 0.0)] {
+            assert!(near(ebb.left(after(start, secs)), left), "after {secs} s it is {}", ebb.left(after(start, secs)));
+        }
+        let archive = Ebb::begin(start, SETTLED);
+        assert!(near(archive.left(start + SETTLED / 2), 0.5), "half of Archive's own time is half of it, and not an eighth");
+        assert_eq!(Ebb::begin(start, Duration::ZERO).left(start), 0.0, "a line with no time has none to show");
+    }
+
+    #[test]
+    fn a_hairline_under_the_pointer_stands_and_goes_on_from_where_it_stood_to_the_end_of_the_line() {
+        let start = Instant::now();
+        let mut ebb = Ebb::begin(start, READ);
+        ebb.hold(after(start, 2.0));
+        assert!(ebb.stands());
+        for secs in [2.0, 3.5, 6.0, 7.9] {
+            assert!(near(ebb.left(after(start, secs)), 0.75), "it stands at {secs} s");
+        }
+        // The pointer leaves at 6 s, before the time is up: what is left (three quarters) is what two seconds are left for, so it is quicker than it was.
+        ebb.release(after(start, 6.0), false);
+        assert!(!ebb.stands());
+        assert!(near(ebb.left(after(start, 6.0)), 0.75), "no jump where it goes on");
+        assert!(near(ebb.left(after(start, 7.0)), 0.375));
+        assert!(near(ebb.left(after(start, 8.0)), 0.0), "it has run out when the line's own timer ends the line");
+    }
+
+    #[test]
+    fn where_the_time_ran_out_under_the_pointer_it_runs_over_the_time_that_leaving_gives() {
+        let start = Instant::now();
+        let mut ebb = Ebb::begin(start, READ);
+        ebb.hold(after(start, 3.0));
+        assert!(near(ebb.left(after(start, 40.0)), 0.625), "it stood while the time went by");
+        ebb.release(after(start, 40.0), true);
+        assert!(near(ebb.left(after(start, 40.0)), 0.625));
+        assert!(near(ebb.left(after(start, 41.0)), 0.3125), "half of it a second into the two seconds");
+        assert!(near(ebb.left(after(start, 40.0) + AFTER_POINTER), 0.0));
+        // Back on the line, and away again: it stands where it was, and has the two seconds again.
+        let mut again = ebb;
+        again.hold(after(start, 40.5));
+        let stood = again.left(after(start, 99.0));
+        assert!(stood > 0.3 && stood < 0.625, "{stood}");
+        again.release(after(start, 99.0), true);
+        assert!(near(again.left(after(start, 100.0)), stood / 2.0));
+    }
+
+    #[test]
+    fn a_pointer_that_leaves_after_the_end_finds_nothing_left_and_each_stretch_has_its_own_number() {
+        let start = Instant::now();
+        let mut ebb = Ebb::begin(start, READ);
+        assert_eq!(ebb.stretch, 0);
+        ebb.hold(after(start, 7.0));
+        assert_eq!(ebb.stretch, 1);
+        ebb.hold(after(start, 7.5));
+        assert_eq!(ebb.stretch, 1, "a second news of the same pointer is none");
+        // The line's timer has not fired yet when the pointer leaves, a moment after the end: nothing is left, and nothing runs.
+        ebb.release(after(start, 8.2), false);
+        assert_eq!(ebb.stretch, 2);
+        assert_eq!(ebb.left(after(start, 8.2)), 0.0);
+        assert_eq!(ebb.span(), Duration::ZERO);
+        ebb.release(after(start, 9.0), false);
+        assert_eq!(ebb.stretch, 2, "leaving a line that is not held is no news");
+    }
+
+    #[test]
+    fn a_line_that_is_offered_carries_a_hairline_that_the_pointer_holds_and_lets_go_and_words_have_none_to_run() {
+        let mut notices = Notices::default();
+        notices.offer_to_read("Deleted 3 merged branches", undo("claude:a")).expect("a timer");
+        let id = id_of(&notices);
+        let stretch = |notices: &Notices| notices.shown().map(|notice| notice.ebb.stretch).expect("a line");
+        assert_eq!(stretch(&notices), 0);
+        notices.pointed(id, true);
+        assert_eq!(stretch(&notices), 1);
+        assert!(notices.shown().is_some_and(|notice| notice.ebb.stands()));
+        notices.pointed(id, false);
+        assert_eq!(stretch(&notices), 2);
+        assert!(notices.shown().is_some_and(|notice| !notice.ebb.stands()));
+        // Words are not held: the pointer is nothing to them.
+        notices.say("Copied", false).expect("a timer");
+        let id = id_of(&notices);
+        notices.pointed(id, true);
+        assert_eq!(stretch(&notices), 0);
     }
 }
 
