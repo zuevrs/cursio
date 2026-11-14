@@ -2607,6 +2607,40 @@ pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
     (0..shown).find(|&slot| (at.1 - dot_level(rail, slot)).abs() <= DOT / 2.0)
 }
 
+/// The hand the pointer wears over the rail. A press on the glass between and round the tiles takes the rail along the edge, and the open hand says
+/// so; while it is being taken the hand is closed; a press on a tile picks it, and the tile keeps the pointing hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Hand {
+    Open,
+    Closed,
+    Pointing,
+}
+
+/// The hand for a pointer that is on a tile (`on_a_tile`) or on the glass, while the rail is taken along the edge (`carried`) or is not. A press that
+/// began on a tile and has moved is the rail's, so the closed hand is worn wherever the pointer is while it is carried.
+pub fn hand(on_a_tile: bool, carried: bool) -> Hand {
+    match (carried, on_a_tile) {
+        (true, _) => Hand::Closed,
+        (false, true) => Hand::Pointing,
+        (false, false) => Hand::Open,
+    }
+}
+
+thread_local! {
+    /// Whether a hand is taking the rail along the edge now (`Shell::grab_rail` says it): the pill reads it for the hand it wears.
+    static CARRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether a hand is taking the rail along the edge.
+pub fn carried() -> bool {
+    CARRIED.with(std::cell::Cell::get)
+}
+
+/// Says that a hand takes the rail along the edge, or lets go of it; whether that was news.
+pub fn set_carried(on: bool) -> bool {
+    CARRIED.with(|carried| carried.replace(on)) != on
+}
+
 /// What the bubble is made of, in points. The window cannot ask its content how big it is, so, as the card's is, the bubble
 /// is counted.
 /// They are the room of step 1 (`design::POP`: 12 across and `HALF` above and below), where the bubble had 9 above and below (build168, s8).
@@ -5084,3 +5118,5 @@ mod gone_tests;
 mod text_folding_tests;
 #[cfg(test)]
 mod held_lines_tests;
+#[cfg(test)]
+mod hand_tests;
