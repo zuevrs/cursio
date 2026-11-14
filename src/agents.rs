@@ -686,7 +686,8 @@ fn search_dirs_of_the_process() -> Vec<PathBuf> {
         }
     }
     // The folders of a Mac and of Linux. On Windows the folders the cards name under the profile are added (`OnWindows::program_dirs`, from
-    // the pages the plan kept: Claude Code's `.local\bin`), and nothing is guessed beyond them: the PATH is the rest of what it has.
+    // the pages the plan kept and a real PC: Claude Code's `.local\bin`, Cursor Agent's `AppData\Local\cursor-agent`), and nothing is guessed
+    // beyond them: the PATH is the rest of what it has.
     #[cfg(windows)]
     if let Some(home) = crate::os_paths::home_var().map(PathBuf::from).filter(|home| home.is_absolute()) {
         let cards: Vec<&crate::vendors::VendorSpec> = crate::vendors::all().iter().map(|id| id.spec()).collect();
