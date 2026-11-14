@@ -62,19 +62,23 @@ fn the_install_card_types_each_line_of_the_agents_card_into_a_new_tab_with_the_w
     click(cx, handle, "agent-install-terminal-codex");
     assert_eq!(*tabs.borrow(), [("npm install -g @openai/codex".to_string(), false)], "typed in a new tab, and not run");
 
-    // Claude Code has two lines, as its card has: the first one's button is named after the agent, the second one's has a 2 after it, and each
-    // types its own line, the card's first line first.
+    // Claude Code has two lines, as its card has, where a Unix shell runs both: the first one's button is named after the agent, the second one's has a 2 after it, and each
+    // types its own line, the card's first line first. On Windows the page shows the one line that its shells run (`install_with`: the npm line), and it is the first button.
     click(cx, handle, "catalogue-install-claude-code");
     let boxes = drawn(cx, handle);
-    assert!(boxes.has("agent-install-terminal-claude-code") && boxes.has("agent-install-terminal-claude-code-2"), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    let card = crate::vendors::windows::install_here(crate::vendors::VendorId::Claude.spec());
+    assert_eq!(card.len(), if cfg!(windows) { 1 } else { 2 }, "the lines that the card shows on this system");
+    let buttons: Vec<String> = (1..=card.len()).map(|at| if at == 1 { "agent-install-terminal-claude-code".to_string() } else { format!("agent-install-terminal-claude-code-{at}") }).collect();
+    assert!(buttons.iter().all(|button| boxes.has(button)), "{:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has(&format!("agent-install-terminal-claude-code-{}", card.len() + 1)), "a line that this system does not show has no button");
     tabs.borrow_mut().clear();
-    click(cx, handle, "agent-install-terminal-claude-code");
-    click(cx, handle, "agent-install-terminal-claude-code-2");
-    let card = crate::vendors::VendorId::Claude.spec().install;
+    for button in &buttons {
+        click(cx, handle, button);
+    }
     assert_eq!(
         *tabs.borrow(),
-        [(card[0].line.to_string(), false), (card[1].line.to_string(), false)],
-        "each line of the card, in the card's order, typed and not run"
+        card.iter().map(|way| (way.line.to_string(), false)).collect::<Vec<_>>(),
+        "each line of the card that this system shows, in the card's order, typed and not run"
     );
     assert!(tabs.borrow().iter().all(|(line, run)| !run && !line.ends_with('\n') && !line.contains('\r')), "no Return in a line");
 }
