@@ -443,10 +443,10 @@ impl ChatView {
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
             }
         };
-        // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin: the box of the text is
-        // `field::TEXT_INSET` in from the edge (the bar's own room in the one row, the box that holds it in the stacked card), and what the kit leaves
-        // at the side of its smallest textarea, inside the box, is the rest. The box is named for the lint of the edges, which reads the words
-        // `KIT_SIDE` inside it.
+        // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin, wherever nothing stands before them: the
+        // box of the text is `field::TEXT_INSET` in from the edge (the bar's own room in a one row that has no `+`, the box that holds it in the stacked card),
+        // and what the kit leaves at the side of its smallest textarea, inside the box, is the rest. In the one row with the `+` it is the `+` that stands
+        // `field::SIDE` in and the words follow it. The box is named for the lint of the edges, which reads the words `KIT_SIDE` inside it.
         let input = div()
             .min_w_0()
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
@@ -552,7 +552,7 @@ impl ChatView {
         // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
         // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
         // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
-        // In the one row the text is the bar's own control, the first of it, at the left of the `+` and the chips; in the stacked card it stands over
+        // In the one row the text is the bar's own control, between the `+` at the left and the chips at the right; in the stacked card it stands over
         // the bar, with nothing above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };

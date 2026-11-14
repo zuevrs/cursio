@@ -349,9 +349,10 @@ pub(super) const KEEPING: [&str; 8] = [
 /// What holds of the bar at any width that has one row of it: every control is as high as the send, and the round ones as wide (the stop is
 /// the send's own round button, with a square in it and no word), 8 in from the sides and the foot of the card, 4 from the next at the left and at
 /// the right, none over another and none out of the card; and what ends the bar is the ring, the voice and the send, in that order. Where the
-/// card is the ONE ROW (no higher than 44) the text stands at its left, 8 in from the card's edge, and every control (the `+` the first) at the right of
-/// it, in a row that is 4 from the next all the way to the send; the text has the room between (at least `field::TEXT_LEAST`) and is in the middle
-/// of the row; where it is stacked, the `+` and the chips are at the left of the bar.
+/// card is the ONE ROW (no higher than 44) the `+` stands at its left, 12 in from the card's edge (`field::SIDE`: where the words of every row begin), the text
+/// begins after it, a gap from it, and every other control stands at the right of the text, in a row that is 4 from the next all the way to the send; the
+/// text has the room between (at least `field::TEXT_LEAST`) and is in the middle of the row; where it is stacked, the `+` and the chips are at the left of
+/// the bar, 8 in.
 /// Returns the controls, from the left.
 pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     let field = boxes["chat-field"];
@@ -361,7 +362,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     bar.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
     let one_row = field.3 <= field::ONE_ROW + 0.5;
     let middle = field.1 + field.3 - field::BOTTOM - slots::HEIGHT / 2.0;
-    let right_of_the_bar = |name: &str| one_row || matches!(name, "chat-usage" | "chat-voice" | "chat-send" | "chat-stop");
+    let right_of_the_bar = |name: &str| if one_row { name != "chat-attach" } else { matches!(name, "chat-usage" | "chat-voice" | "chat-send" | "chat-stop") };
     for (at, (name, b)) in bar.iter().enumerate() {
         let high = slots::HEIGHT;
         assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
@@ -385,13 +386,20 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
         assert!((first.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5, "the bar begins 8 from the card's edge {when}: {first:?} {field:?}");
     }
     if one_row {
-        // The text is the first of the row: it begins where the bar does, 8 in from the card's edge (the kit's own 4 are inside its box), and all the
-        // controls, the `+` too, are after it.
+        // The `+` is the first of the row, `field::SIDE` in from the card's edge, and the text begins after it, a gap from it (the kit's own 4 are inside its
+        // box); where a Thread cannot attach the text is the first, 8 in from the card's edge. The other controls are all after the text.
         let input = *boxes.get("chat-input").unwrap_or_else(|| panic!("the text is in the row {when}: {boxes:?}"));
-        assert!((input.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5, "the text begins 8 from the card's edge {when}: {input:?} {field:?}");
+        let text_at = match boxes.get("chat-attach") {
+            Some(plus) => {
+                assert!((plus.0 - (field.0 + field::SIDE)).abs() <= 0.5, "the `+` is {} in from the card's edge, not {} {when}: {plus:?} {field:?}", plus.0 - field.0, field::SIDE);
+                plus.0 + plus.2 + slots::GAP
+            }
+            None => field.0 + field::SIDE_CONTROLS,
+        };
+        assert!((input.0 - text_at).abs() <= 0.5, "the text begins at {text_at}, a gap after the `+`, and not at {} {when}: {input:?} {field:?}", input.0);
         assert!(input.2 >= field::TEXT_LEAST - 0.5, "the text has {} points of room, and the least is {} {when}: {input:?}", input.2, field::TEXT_LEAST);
         assert!((input.1 + input.3 / 2.0 - middle).abs() <= 1.0, "the text is in the middle of the row {when}: {input:?} {field:?}");
-        for (name, b) in &bar {
+        for (name, b) in bar.iter().filter(|(name, _)| name.as_str() != "chat-attach") {
             let apart = b.0 - (input.0 + input.2);
             assert!(apart >= slots::GAP - 0.5, "{name} is {apart} from the text, and the least is {} {when}: {b:?} {input:?}", slots::GAP);
         }
