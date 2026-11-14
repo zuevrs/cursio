@@ -41,6 +41,7 @@ mod big_turn;
 mod media_row;
 mod model_menu_plan;
 mod form_calm_rule;
+mod attach_fill;
 mod start_pill;
 mod start_preparing;
 mod start_seconds;
