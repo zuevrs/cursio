@@ -5,7 +5,7 @@ use crate::chat_ui::pill_flips::{Flip, KEPT, Watch, keep_in};
 use crate::testkit::scratch::Scratch;
 
 fn flip(ms: u64) -> Flip {
-    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false }
+    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false, viewport: 618.0, content: 2400.5, following: false }
 }
 
 #[test]
@@ -30,7 +30,13 @@ fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_th
     keep_in(&file, &flip(7)).unwrap();
     let text = std::fs::read_to_string(&file).unwrap();
     assert_eq!(text.lines().count(), 1, "a flip makes a line");
-    assert_eq!(text, "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false}\n", "the six fields, in this order");
+    // Mended to the new fact (`fix399_latest_pill_settles`, A817): the line has nine fields and not six, the last three say how tall the box of the list was, how tall
+    // its rows were and whether the list followed its end, so that the cause of a blink is read off the record.
+    assert_eq!(
+        text,
+        "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false,\"viewport\":618.0,\"content\":2400.5,\"following\":false}\n",
+        "the nine fields, in this order"
+    );
     assert_eq!(serde_json::from_str::<Flip>(text.trim()).unwrap(), flip(7), "and the line reads back as it was written");
     assert!(!text.contains('/'), "no path in a line: {text}");
     for ms in 8..(KEPT as u64 + 50) {
@@ -40,4 +46,18 @@ fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_th
     assert_eq!(kept.len(), KEPT, "the file holds the newest {KEPT} and no more");
     assert_eq!(kept.first().unwrap().ms, 50, "the oldest fifty are gone");
     assert_eq!(kept.last().unwrap().ms, KEPT as u64 + 49, "and the newest is the last line");
+}
+
+#[test]
+fn a_line_that_an_older_window_wrote_with_six_fields_still_reads_and_is_kept_as_it_was() {
+    let home = Scratch::new("pill_flips_old");
+    let file = home.join("pill-flips.jsonl");
+    let old = "{\"ms\":5,\"raw\":true,\"frames\":3,\"offered\":true,\"owns_end\":false,\"end_known\":true}";
+    std::fs::write(&file, format!("{old}\n")).unwrap();
+    let read = serde_json::from_str::<Flip>(old).unwrap();
+    assert_eq!((read.viewport, read.content, read.following), (0.0, 0.0, false), "the three fields that it has not are nought and false");
+    keep_in(&file, &flip(6)).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.lines().next(), Some(old), "the line that was in the file stays as it is");
+    assert_eq!(text.lines().count(), 2);
 }

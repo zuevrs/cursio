@@ -125,6 +125,13 @@ impl MessageScrollerState {
         self.list_state.is_following_tail()
     }
 
+    /// How tall the box of the list was laid out, and how tall its rows are (the box's own height where they fit in it), in points: what the record of the way back
+    /// to the latest keeps of a frame (`pill_flips`).
+    pub fn extent(&self) -> (f32, f32) {
+        let height = f32::from(self.list_state.viewport_bounds().size.height);
+        (height, height + f32::from(self.list_state.max_offset_for_scrollbar().y))
+    }
+
     /// The list has `item_count` rows, and follows its end.
     pub fn reset(&mut self, item_count: usize, cx: &mut Context<Self>) {
         self.list_state.reset(item_count);
