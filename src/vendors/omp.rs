@@ -1034,6 +1034,22 @@ pub(crate) fn try_omp_role_slash(line: &str) -> Option<VendorSlashOutcome> {
     }
 }
 
+/// What the Thread says to a message that begins with `!!`. On omp's own screen `!!command` runs a command and keeps its output out of what the model
+/// reads (`!command` lets the model read it); omp 18.18.1 added the same to its RPC mode, as `excludeFromContext` on the command `bash`, which a runtime says it
+/// takes with `supportsBashExcludeFromContext: true` in its `ready` frame (read in the source of omp 18.18.6; older runtimes say nothing and must not be sent it).
+/// The Thread has no word for that yet, and what it did with the line was worse than nothing: the bridge takes off ONE `!` and runs `!command`, a command that
+/// does not exist, and the failure goes into what the model reads, which is what `!!` is typed to avoid. So the line is left to omp's own screen, as the commands
+/// that only that screen has are (`/hub`): it is not run, it is not sent, and the note says where it works and what a Thread does instead.
+fn held_for_the_screen(line: &str) -> Option<VendorSlashOutcome> {
+    line.trim_start().starts_with("!!").then(|| VendorSlashOutcome {
+        set_model: None,
+        set_preset: None,
+        force_tell_settings: false,
+        note: "!! is for omp's own screen, where a command's output stays out of what the model reads. In a Thread, !command runs it and the model reads what it prints.".to_string(),
+        bad: false,
+    })
+}
+
 /// The events of `omp --mode rpc` that the Thread has no word for, by their `type`: the frames of the recorded wire
 /// (`src/acp/tests/wires/omp-18.13.3-rpc-pong.jsonl`) that `RpcEvent` does not read. The list is short on purpose: a name is added when an
 /// event of omp is seen that the Thread has nothing to say of, and a test ties the list to that wire.
@@ -1120,7 +1136,7 @@ impl VendorAcpQuirks for OmpQuirks {
     }
 
     fn try_slash_command(&self, line: &str) -> Option<VendorSlashOutcome> {
-        try_omp_role_slash(line)
+        try_omp_role_slash(line).or_else(|| held_for_the_screen(line))
     }
 
     fn promote_queued_notice(&self, omp_rpc: bool, text: &str) -> Option<(&'static str, Value)> {
@@ -1238,5 +1254,20 @@ mod tests {
         );
 
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_message_that_begins_with_two_bangs_is_left_to_omps_own_screen_and_one_bang_still_goes_on_to_omp() {
+        // Before, `!!ls` went on to the bridge, which took off one `!` and ran the command `!ls`: the model read its failure.
+        for line in ["!!ls -la", "  !!ls", "!! ls", "!!"] {
+            let held = QUIRKS.try_slash_command(line).unwrap_or_else(|| panic!("`{line}` goes on to omp"));
+            assert!(held.note.starts_with("!! is for omp's own screen"), "{}", held.note);
+            assert!(held.note.contains("!command runs it"), "{}", held.note);
+            assert!(!held.bad && !held.force_tell_settings && held.set_model.is_none() && held.set_preset.is_none(), "{held:?}");
+        }
+        // One bang is the command that omp runs and the model reads; two bangs that are not at the start are words.
+        for line in ["!ls -la", "what does !!ls do", "say !! twice", "", "   "] {
+            assert!(QUIRKS.try_slash_command(line).is_none(), "`{line}` was held");
+        }
     }
 }
