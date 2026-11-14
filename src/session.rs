@@ -789,6 +789,9 @@ struct Shared {
     /// The words of the later requests that the server reads (`Reply::Welcome::reads`): `float`. A request that came after the first release is
     /// sent to no server that did not say its word.
     reads: Mutex<Vec<String>>,
+    /// The build that the server said it is (`Reply::Welcome::build`): none from a server of a build before the word. The ids have no order, so it can only be told
+    /// from the build of this window (`Session::server_build_against`).
+    build: Mutex<Option<String>>,
     /// Maps a child pane to its `parent_pane` when spawned as a subagent.
     parent_panes: Mutex<HashMap<u32, u32>>,
     /// The whole minutes that a helper at work has shown nothing, from the limit of 15, as the server says (`Reply::Info::quiet`): the cards
@@ -857,6 +860,8 @@ struct Open {
     park: bool,
     /// What the server said of the later requests that it reads (`Reply::Welcome::reads`).
     reads: Vec<String>,
+    /// What the server said of its own build (`Reply::Welcome::build`).
+    build: Option<String>,
     /// The server's main network interface MAC and broadcast address (`Reply::Welcome::wake`).
     wake: Option<crate::wake::WakeInfo>,
 }
@@ -914,10 +919,10 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
     .map_err(|error| no_welcome(error, wait, &late))?;
     let said = wire::read_raw(&mut reader).and_then(|raw| raw.into_outgoing());
     drop(welcomed);
-    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake) = match said.map_err(|error| no_welcome(error, wait, &late))? {
+    let (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake) = match said.map_err(|error| no_welcome(error, wait, &late))? {
         Outgoing::Reply(Reply::Welcome {
-            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake, ..
-        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, wake),
+            server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake, ..
+        }) => (server_id, panes, chat_tokens, parent_panes, plugins, manager, park, reads, build, wake),
         Outgoing::Reply(Reply::Error { message, .. }) => {
             return Err(std::io::Error::other(message));
         }
@@ -949,6 +954,7 @@ fn greet(stream: UnixStream, wait: Duration) -> std::io::Result<Open> {
         manager,
         park,
         reads,
+        build,
         wake,
     })
 }
@@ -1065,6 +1071,7 @@ impl Session {
             manager: AtomicBool::new(open.manager),
             park: AtomicBool::new(open.park),
             reads: Mutex::new(open.reads.clone()),
+            build: Mutex::new(open.build.clone()),
             parent_panes: Mutex::new(parent_panes),
             quiet_panes: Mutex::new(HashMap::new()),
             wake_panes: Mutex::new(wake_panes),
@@ -1364,6 +1371,7 @@ impl Session {
                 manager: AtomicBool::new(true),
                 park: AtomicBool::new(true),
                 reads: Mutex::new(wire::reads()),
+                build: Mutex::new(Some(crate::BUILD.to_string())),
                 parent_panes: Mutex::new(parent_panes),
                 quiet_panes: Mutex::new(HashMap::new()),
                 wake_panes: Mutex::new(HashMap::new()),
@@ -1528,6 +1536,22 @@ impl Session {
     /// Whether the server says that it reads the later request of this word (`Reply::Welcome::reads`), as it said when this window met it.
     pub fn serves(&self, word: &str) -> bool {
         lock(&self.shared.reads).iter().any(|said| said == word)
+    }
+
+    /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
+    /// running, so a new window meets the server of the build before it, and this is how it can tell. None where the server is of a build from before the word, which says nothing of it.
+    pub fn server_build(&self) -> Option<String> {
+        lock(&self.shared.build).clone()
+    }
+
+    /// The server's build against `ours`, in the words that a Computer's is told in (`remote::Build`): the same, another (the id it says), or older where it says none. The ids have no
+    /// order, so `Other` says only that it is not this build, never which of the two is newer.
+    pub fn server_build_against(&self, ours: &str) -> crate::remote::Build {
+        match self.server_build() {
+            Some(id) if id == ours => crate::remote::Build::Same,
+            Some(id) => crate::remote::Build::Other(crate::graphemes::head(&id, 40).to_string()),
+            None => crate::remote::Build::Older,
+        }
     }
 
     /// Tells the server that the pane floats over its tab, or no more: the word it keeps for `cursio ps` and for a window that comes up later.
@@ -1735,6 +1759,7 @@ impl Session {
         self.shared.manager.store(open.manager, Ordering::Release);
         self.shared.park.store(open.park, Ordering::Release);
         *lock(&self.shared.reads) = open.reads.clone();
+        *lock(&self.shared.build) = open.build.clone();
         *lock(&self.shared.stream) = Some(open.stream);
         if let Some(colors) = lock(&self.shared.palette).clone() {
             let _ = open.writer.send(wire::control(&Request::Palette { colors }));
@@ -2190,6 +2215,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
+        build,
     }
     {
         let mut map = lock(&shared.parent_panes);
@@ -2209,6 +2235,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // of their feeds (and of any parent with children) are asked for again below.
     let managers: Vec<u32> = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
     let mut feed_heads: Vec<u32> = managers
+    *lock(&shared.build) = build;
         .iter()
         .copied()
         .chain(lock(&shared.parent_panes).values().copied())
@@ -2761,6 +2788,7 @@ mod tests {
                 Ok(window)
             })
         };
+                        build: None,
         Fake { connect, heard, id, up, ends, panes, silent, delay, tokens, plugins, manager, park }
     }
 

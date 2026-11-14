@@ -321,6 +321,7 @@ fn a_server_that_is_older_or_newer_than_this_window_is_a_server_while_it_says_wh
             wake: None,
             park: true,
             reads: wire::reads(),
+            build: None,
         })
         .expect("a welcome as json");
         extra(&mut welcome);

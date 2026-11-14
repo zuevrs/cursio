@@ -30,6 +30,7 @@ fn greets_after(late: Duration) -> UnixStream {
                 wake: None,
                 park: true,
                 reads: Vec::new(),
+                build: None,
             };
             let _ = write.write_all(&wire::control(&welcome));
             while wire::read_raw(&mut read).is_ok() {}

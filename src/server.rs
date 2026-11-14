@@ -5587,6 +5587,7 @@ impl Server {
             wake: crate::wake::local_wake_info(),
             park: true,
             reads: wire::reads(),
+            build: Some(crate::BUILD.to_string()),
         });
         lock(&self.clients).push(client.clone());
         let (lag, mine, server) = (client.lag.clone(), Arc::downgrade(&client), Arc::downgrade(self));

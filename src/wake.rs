@@ -501,6 +501,7 @@ mod tests {
             wake: None,
             park: false,
             reads: Vec::new(),
+            build: None,
         };
         let bytes_without = wire::control(&without);
         assert!(
@@ -525,6 +526,7 @@ mod tests {
             wake: Some(info.clone()),
             park: false,
             reads: Vec::new(),
+            build: None,
         };
         let bytes_with = wire::control(&with);
         assert!(String::from_utf8_lossy(&bytes_with).contains("\"aa:bb:cc:dd:ee:ff\""));

@@ -42,6 +42,7 @@ pub(super) fn welcome_bytes(server_id: u64, panes: Vec<PaneInfo>) -> Vec<u8> {
         wake: None,
         park: true,
         reads: wire::reads(),
+        build: None,
     })
 }
 
