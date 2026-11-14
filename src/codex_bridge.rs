@@ -858,8 +858,15 @@ pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
 /// The command that runs the adapter, with what the bridge adds to its environment. An adapter that is started from its folder (`bin_dir`)
 /// has that folder first on its `PATH` and the compile cache of Node (`adapters::direct_env`, build89 s1: this is the start that Codex has,
 /// for its adapter goes through the bridge; `own` says whether the person has a cache of their own set); the line that was given gets neither.
+///
+/// The program is looked for as every other start of an agent looks for it (`agents::way_to`: a bare name in the folders of `search_dirs`, and in each of them a
+/// file that has an ending of a program). A name that is handed over as it stands finds `npx.exe` and no other file on Windows, where `npx` is `npx.cmd`, so the
+/// start of an adapter by `npx -y ...` ended with `cannot run npx` and 127 on a computer that has it. A name that no folder has is left as it was given, and
+/// starting it fails in the words that a missing program always failed in (the card of the Thread reads them as an agent that is not installed); a way is the
+/// caller's own, as the one of an adapter that starts from its folder is.
 fn adapter_command(argv: &[String], bin_dir: Option<&Path>, env: &[(&str, OsString)], cache_home: &Path, own: &dyn Fn(&str) -> bool) -> Command {
-    let mut run = crate::os_exec::command(&argv[0]);
+    let program = crate::agents::way_to(&argv[0], &crate::agents::search_dirs()).unwrap_or_else(|| PathBuf::from(&argv[0]));
+    let mut run = crate::os_exec::command(program);
     run.args(&argv[1..]);
     for (name, value) in env {
         run.env(name, value);
@@ -1201,6 +1208,10 @@ mod program_tests;
 /// The compile cache of Node on the start of the adapter from its folder (build89 s1).
 #[cfg(test)]
 mod compile_cache_tests;
+
+/// The program that the adapter is run as when it is given as a name (b1550).
+#[cfg(test)]
+mod adapter_program_tests;
 
 #[cfg(test)]
 mod tests {
