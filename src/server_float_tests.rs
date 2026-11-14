@@ -100,6 +100,7 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
         wake: None,
         park: true,
         reads: wire::reads(),
+        build: None,
     };
     let said = serde_json::to_string(&welcome).unwrap();
     // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` last.

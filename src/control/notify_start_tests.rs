@@ -27,6 +27,7 @@ fn line_greeted_with(reads: &[&str]) -> Line {
             wake: None,
             park: true,
             reads,
+            build: None,
         };
         let _ = stream.write_all(&control(&welcome));
         let mut rest = Vec::new();

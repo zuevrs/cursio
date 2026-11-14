@@ -49,6 +49,7 @@ fn line_greeted_with(reads: &[&str]) -> Line {
             wake: None,
             park: true,
             reads,
+            build: None,
         };
         let _ = stream.write_all(&control(&welcome));
         // The stream stays open until the line is dropped.

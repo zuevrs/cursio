@@ -1182,6 +1182,11 @@ pub enum Reply {
         /// before them says none, and it hangs up on a request that it cannot read, so a window sends none that is not said here.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         reads: Vec<String>,
+        /// The build of this server (`CURSIO_BUILD`: the commit it was made from). An update leaves the server and its panes running, so a new window meets the server of the
+        /// build before it, and this is how it can tell which one it has met. The ids have no order: they say the same or another, never which is newer. A server from before this
+        /// word says none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        build: Option<String>,
     },
     Panes(Vec<PaneInfo>),
     Info {
@@ -1843,6 +1848,7 @@ mod tests {
                 wake: None,
                 park: false,
                 reads: Vec::new(),
+                build: None,
             })
         };
         assert!(String::from_utf8_lossy(&hosting(true)).contains(r#""plugins":true"#));
@@ -2194,6 +2200,7 @@ mod tests {
             wake: None,
             park: false,
             reads: Vec::new(),
+            build: None,
         };
         // The greeting of the server of the build before the managers, as it was on the wire (the keys and the parents were there, the
         // word was not): a window of this build reads it, and takes it for a server that cannot be sent a manager request.
