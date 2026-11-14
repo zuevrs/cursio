@@ -920,6 +920,9 @@ pub enum ChatEvent {
     /// A choice about where the work of this Thread runs, in the chip over the field of the empty Thread or under the field while a worktree is made
     /// (`isolation`): the window keeps the choice for the pane, makes the worktree for the first message, and ends the making on a Cancel.
     Isolation(IsolationChoice),
+    /// The person carried the card of `Ask on the side`, made it wider or taller, or put it back (`side::grips`): what the hand made of it is in the memory
+    /// that the window gave the Thread (`set_side_memory`), and the window writes it to its layout.
+    SideCard,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

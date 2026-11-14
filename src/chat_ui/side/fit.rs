@@ -99,6 +99,13 @@ impl Fit {
         height
     }
 
+    /// The card has the height that the person's hand gave it, which is not what its rows come to: the card asks for exactly that, so that what the paint
+    /// sees of the list (`viewport_seen`: the card less the list is the room that is not the list's) is measured against the card that is drawn.
+    pub(in crate::chat_ui) fn given(&self, height: f32) -> f32 {
+        self.asked.set(Some(height));
+        height
+    }
+
     /// The sight of the paint that is being made: the first thing a paint tells begins it, when its render has a number the last sight does not.
     fn painting(&self) -> RefMut<'_, Sight> {
         let mut sight = self.sight.borrow_mut();

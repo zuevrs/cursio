@@ -12,7 +12,8 @@
 //!
 //! Here: `offer` (whether a Thread may have a side now, and what starts it), `line` (that start line), `phase` (the states a side goes through, as
 //! data), `layout` (where the card stands over its pane, as data), `slot` (what a Thread holds of its side and the doors into it), `card` (the card
-//! itself), `body` (its rows) and `words` (what a failed side says: one plain sentence, the agent's own text behind `Details`).
+//! itself), `grips` (the person's hand on it: the head carries the card, the edges size it), `body` (its rows) and `words` (what a failed side says: one plain
+//! sentence, the agent's own text behind `Details`).
 
 use super::*;
 
@@ -20,6 +21,8 @@ mod body;
 mod card;
 // The copy of a session that a side of omp ran in goes when the side ends.
 mod copies;
+// The person's hand on the card: its head carries it, its left and bottom edges and the corner size it (`build279_side_card_moves_and_resizes`).
+mod grips;
 // The card's place over its pane is pure arithmetic, which the tests of the Thread read (`chat_ui/tests/side.rs`).
 pub(in crate::chat_ui) mod layout;
 mod line;
@@ -39,8 +42,8 @@ pub(crate) use offer::{Plan, Thread, Why, folder_missing_words, offer};
 pub(crate) use phase::{Phase, STARTS_WITHIN, Seen, refusal, step};
 #[cfg(test)]
 pub(crate) use phase::sentence;
-pub(crate) use slot::{Made, Maker, PANE_NAME, Start};
-use card::{Again, Closed, SideCard};
+pub(crate) use slot::{Made, Maker, PANE_NAME, SideMemory, Start};
+use card::{Again, Closed, Kept, SideCard};
 pub(in crate::chat_ui) use slot::Slot;
 
 #[cfg(test)]
@@ -55,3 +58,5 @@ mod words_tests;
 mod flags_tests;
 #[cfg(test)]
 mod says_tests;
+#[cfg(test)]
+mod grips_tests;

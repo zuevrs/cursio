@@ -6,6 +6,15 @@
 //! pane keeps (`over_the_field`, `sheet_foot`), so that the field and its send button stay in view and in reach under either. The pane's size is what
 //! the last frame measured; before the first frame is measured the pane is taken as a roomy one, which is right for nearly every window, and the frame
 //! after puts it where it belongs.
+//!
+//! A card, and only a card, can be taken by the person's hand (`build279_side_card_moves_and_resizes`): carried by its head, and made wider by its left
+//! edge and taller by its bottom edge. `place` stays the place the card COMES at; what the hand made is a record (`SideCardState`) that `stand` lays over
+//! that place, every frame, within the pane less its margin: a pane made smaller holds the card back inside it without writing over the record, so a
+//! pane made big again gives the card back where it was put. `dragged` is the record that a press on the head or on an edge makes of where the pointer
+//! went. All of it is arithmetic of design points, and each rule is a test (`grips_tests`).
+
+use super::fit;
+use crate::config::SideCardState;
 
 /// A pane narrower than this has a sheet over the lower half of the pane in place of a card at its right.
 pub(in crate::chat_ui) const SHEET_BELOW: f32 = 480.0;
@@ -73,4 +82,128 @@ pub(in crate::chat_ui) fn place(room: (f32, f32), has_rows: bool) -> Place {
     let wide = (width * SHARE).clamp(CARD_LEAST, CARD_MOST).min(width - 2.0 * MARGIN);
     let tall = has_rows.then(|| over_the_field(height));
     Place::Card { width: wide, height: tall }
+}
+
+/// What the hand has hold of: the head, which carries the card, or the edge or the corner that sizes it. The card stands at the right of its pane and hangs
+/// from the top margin, so its right edge and its top stay where they are and only the left edge, the bottom edge and the corner between them move.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::chat_ui) enum Grip {
+    Head,
+    Left,
+    Bottom,
+    Corner,
+}
+
+/// What a press on the head or on an edge holds while the pointer is taken along (design points): where the pointer pressed, how big the card was drawn, how
+/// far it was carried from the place it comes at, and what the hand had made of it before. A drag measures from these and never from the card as it moves,
+/// so that the place under the pointer stays under it and a drag that goes back ends where it began.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::chat_ui) struct Held {
+    pub grip: Grip,
+    pub from: (f32, f32),
+    pub size: (f32, f32),
+    pub carried: (f32, f32),
+    pub before: Option<SideCardState>,
+}
+
+/// The room that a card is put in: the pane less the margin all round it (a pane smaller than its margins still has a point, never less).
+fn field(room: (f32, f32)) -> (f32, f32) {
+    let (width, height) = measured(room);
+    ((width - 2.0 * MARGIN).max(1.0), (height - 2.0 * MARGIN).max(1.0))
+}
+
+/// A number that a hand or a newer build wrote into the layout is only a number when it is one.
+fn number(value: f32) -> f32 {
+    if value.is_finite() { value } else { 0.0 }
+}
+
+/// The width the card has when the hand made it: that width between the least a card is wide and the room (the pane less the margin at each side), or the
+/// width the card comes with when the hand never took the edge.
+fn made_width(room: (f32, f32), own: f32, made: Option<&SideCardState>) -> f32 {
+    let most = field(room).0;
+    match made.and_then(|made| made.width).filter(|width| width.is_finite()) {
+        Some(width) => width.clamp(CARD_LEAST.min(most), most),
+        None => own,
+    }
+}
+
+/// The height the card has when the hand made it: between the least that a card with rows is high (`fit::LEAST`: its head, a row and its field) and the room
+/// (the pane less the margin over and under it). None when the hand never took the bottom edge: the card is as high as its rows. A card with no rows yet is
+/// lower than the least (its head and its field only), and is made that high as soon as its foot is taken.
+fn made_height(room: (f32, f32), made: Option<&SideCardState>) -> Option<f32> {
+    let most = field(room).1;
+    made.and_then(|made| made.height).filter(|height| height.is_finite()).map(|height| height.clamp(fit::LEAST.min(most), most))
+}
+
+/// How far a card `size` big (width, height) is carried from the place it comes at, as the pane holds it: to the left and down, never to the right of the
+/// right margin nor above the top margin, and never so far that the card is past the left margin or the margin at the foot. A card so big that it has no
+/// room to be carried is not carried at all.
+pub(in crate::chat_ui) fn carried(room: (f32, f32), made: Option<&SideCardState>, (width, height): (f32, f32)) -> (f32, f32) {
+    let (room_width, room_height) = field(room);
+    let made = made.copied().unwrap_or_default();
+    (number(made.dx).clamp(-(room_width - width).max(0.0), 0.0), number(made.dy).clamp(0.0, (room_height - height).max(0.0)))
+}
+
+/// Where a card stands once the hand's record is laid over the place it comes at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::chat_ui) struct Stand {
+    /// The card's width and height, as `Place` says them: the width the hand made, and a height that the hand made (exactly that) or the most that the
+    /// rows may come to (`fit` takes it down).
+    pub place: Place,
+    /// How far the card's right edge stands from the pane's right edge, and its top edge from the pane's top: the margin for each, less how far the card
+    /// was carried.
+    pub right: f32,
+    pub top: f32,
+    /// The height that the hand gave the card, when it did: the card is exactly that high, with rows or without.
+    pub given: Option<f32>,
+}
+
+/// `place` with the person's hand laid over it. `shown` is the size the card was drawn at in the last frame: a card that is as high as its rows has no height
+/// to say before it is drawn, and how far it may be carried down is measured with the height it has. A sheet is not touched: it stands as it did, wherever
+/// the card was put, and a pane made wide again gives the card back.
+pub(in crate::chat_ui) fn stand(place: Place, room: (f32, f32), made: Option<&SideCardState>, shown: (f32, f32)) -> Stand {
+    let Place::Card { width, height } = place else {
+        return Stand { place, right: MARGIN, top: MARGIN, given: None };
+    };
+    let room = measured(room);
+    let width = made_width(room, width, made);
+    let given = made_height(room, made);
+    let (dx, dy) = carried(room, made, (width, given.unwrap_or(shown.1)));
+    // A card with rows is no taller than the room under its top; one that the hand made is the height it was made.
+    let height = match given {
+        Some(given) => Some(given),
+        None => height.map(|most| most.min(field(room).1 - dy).max(1.0)),
+    };
+    Stand { place: Place::Card { width, height }, right: MARGIN - dx, top: MARGIN + dy, given }
+}
+
+/// What the hand has made of the card when the pointer, which pressed where `held` says, has gone to `to` (design points); None when that is the place and
+/// the size that the card comes with. The head carries the card; the left edge makes it wider (its right edge stays where it is, so the card grows to the
+/// left); the bottom edge makes it taller (its top stays); the corner does both. Every size is held to the least and the most that `stand` holds it to, and
+/// the card is never carried past the pane's margin.
+pub(in crate::chat_ui) fn dragged(room: (f32, f32), held: &Held, to: (f32, f32)) -> Option<SideCardState> {
+    let (room_width, room_height) = field(room);
+    // A pointer that is not anywhere (a number that is not one) has gone nowhere.
+    let (along, down) = (number(to.0 - held.from.0), number(to.1 - held.from.1));
+    let ((width, height), (dx, dy)) = (held.size, held.carried);
+    let before = held.before.unwrap_or_default();
+    let wider = || {
+        let most = (room_width + dx).max(1.0);
+        (width - along).clamp(CARD_LEAST.min(most), most)
+    };
+    let taller = || {
+        let most = (room_height - dy).max(1.0);
+        (height + down).clamp(fit::LEAST.min(most), most)
+    };
+    let made = match held.grip {
+        Grip::Head => SideCardState {
+            dx: (dx + along).clamp(-(room_width - width).max(0.0), 0.0),
+            dy: (dy + down).clamp(0.0, (room_height - height).max(0.0)),
+            ..before
+        },
+        Grip::Left => SideCardState { dx, dy, width: Some(wider()), height: before.height },
+        Grip::Bottom => SideCardState { dx, dy, width: before.width, height: Some(taller()) },
+        Grip::Corner => SideCardState { dx, dy, width: Some(wider()), height: Some(taller()) },
+    };
+    (made != SideCardState::default()).then_some(made)
 }

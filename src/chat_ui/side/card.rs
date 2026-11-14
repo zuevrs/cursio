@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::assets;
+use crate::config::SideCardState;
 use crate::controls;
 use crate::design::card as anatomy;
 use crate::design::{R_SMALL, Tone};
@@ -32,8 +33,12 @@ pub(in crate::chat_ui) struct Closed;
 /// when it is up: empty where nothing had been asked.
 pub(in crate::chat_ui) struct Again(pub String);
 
+/// The person's hand changed the card (carried it, sized it, or put it back): the Thread tells the window, which keeps the record in its layout. What the
+/// hand made is in the window's memory already (`SideCard::memory`); this says only that it changed.
+pub(in crate::chat_ui) struct Kept;
+
 pub(in crate::chat_ui) struct SideCard {
-    theme: Theme,
+    pub(super) theme: Theme,
     /// The program of the side and what it tells: held here, never in a tab.
     terminal: Entity<Terminal>,
     /// The view whose rows are drawn here (`body`): over the side's terminal and not drawn as a Thread.
@@ -74,9 +79,18 @@ pub(in crate::chat_ui) struct SideCard {
     /// What the field's placeholder says now: it is told to the field only when it changes.
     pub(super) placeholder: &'static str,
     /// The pane's size as the last frame measured it, shared with the Thread that holds the card.
-    room: Rc<Cell<(f32, f32)>>,
+    pub(super) room: Rc<Cell<(f32, f32)>>,
     /// What the paint saw of the list's height, which the card's own height follows once there are rows (`fit`).
     fit: Rc<fit::Fit>,
+    /// What the person's hand made of the card (carried, wider, taller), laid over the place the card comes at by `layout::stand` at every frame. None is the
+    /// card as it comes. Where the pane has no room for it, it is held back where it is drawn and this stays as it is (`grips`).
+    pub(super) made: Option<SideCardState>,
+    /// What the hand has hold of while it presses the head or an edge.
+    pub(super) held: Option<layout::Held>,
+    /// How big the card was drawn in the last frame (width and height, in design points), which a press on the head or an edge measures from.
+    pub(super) shown: Rc<Cell<(f32, f32)>>,
+    /// The window's memory of `made`, which every Thread of the window shares: a new card begins with it, and what the hand makes is put in it.
+    pub(super) memory: SideMemory,
     mark: Rc<dyn Fn()>,
     marked: bool,
     ended: bool,
@@ -86,10 +100,21 @@ pub(in crate::chat_ui) struct SideCard {
 
 impl EventEmitter<Closed> for SideCard {}
 impl EventEmitter<Again> for SideCard {}
+impl EventEmitter<Kept> for SideCard {}
 
 impl SideCard {
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn new(made: Made, plan: &Plan, parent: Entity<Terminal>, theme: Theme, mono: SharedString, room: Rc<Cell<(f32, f32)>>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub(super) fn new(
+        made: Made,
+        plan: &Plan,
+        parent: Entity<Terminal>,
+        theme: Theme,
+        mono: SharedString,
+        room: Rc<Cell<(f32, f32)>>,
+        memory: SideMemory,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
         let Made { terminal, mark } = made;
         let view = cx.new(|cx| ChatView::new(terminal.clone(), theme, mono.clone(), true, window, cx));
         let field = cx.new(|cx| TextareaState::new(window, cx).scroll_bounce(false).auto_grow(1, FIELD_LINES).submit_on_enter(true).placeholder(says::ASK));
@@ -161,6 +186,11 @@ impl SideCard {
             placeholder: says::ASK,
             room,
             fit,
+            // The card begins where the hand last put one in this window (none: where it comes).
+            made: memory.get(),
+            held: None,
+            shown: Rc::new(Cell::new((0.0, 0.0))),
+            memory,
             mark,
             marked: false,
             ended: false,
@@ -640,11 +670,22 @@ impl Render for SideCard {
             log.items.iter().any(|item| !failed || matches!(item, crate::chat::Item::User { .. }))
         });
         let place = layout::place(self.room.get(), has_rows);
+        // What the person's hand made of the card (carried, wider, taller) is laid over the place it comes at: a card only, and held to the pane at every frame,
+        // never written over, so that a pane made big again gives the card back where it was put (`layout::stand`).
+        let stood = layout::stand(place, self.room.get(), self.made.as_ref(), self.shown.get());
         // With rows the card is as tall as they are, and no taller than the room that `place` has for it; before there are rows it is as tall as its head
-        // and its field (a card) or the half of the pane (a sheet), as it was.
+        // and its field (a card) or the half of the pane (a sheet), as it was. A height that the hand gave is the card's height, rows or none.
         let count = self.view.read(cx).list.read(cx).item_count();
         self.fit.render(count);
-        let place = if has_rows { self.fit.place(place) } else { place };
+        let place = match stood.given {
+            Some(height) => {
+                self.fit.given(height);
+                stood.place
+            }
+            None if has_rows => self.fit.place(stood.place),
+            None => stood.place,
+        };
+        let sheet = matches!(place, layout::Place::Sheet { .. });
         let measure = {
             let room = self.room.clone();
             let card = cx.entity().downgrade();
@@ -669,17 +710,17 @@ impl Render for SideCard {
             .size_full()
         };
 
-        let close = div()
-            .id("chat-side-close-stop")
-            .track_focus(&self.close_focus)
-            .flex_none()
-            .child(named(
+        // A press on the close button is not a press on the head that carries the card: it stops here, over the button and its stop of the Tab key, and goes no
+        // further than this wrapper, so that the head neither holds the card nor counts the press for a double press.
+        let close = div().flex_none().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).child(
+            div().id("chat-side-close-stop").track_focus(&self.close_focus).flex_none().child(named(
                 controls::icon_button("chat-side-close", assets::CLOSE, theme)
                     .on(Tone::Floating)
                     .tip("Close", Some("Esc"))
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.close(cx))),
                 || "chat-side-close".to_string(),
-            ));
+            )),
+        );
         let uses = named(anatomy::sub(theme.text_dim).child(USES), || "chat-side-uses".to_string());
         let title = named(anatomy::head(&theme, "Ask on the side", [uses]), || "chat-side-title".to_string());
         // The agent's own mark, while an answer is on its way: it breathes as a working dot does (and sits still where motion is not wanted), so that the
@@ -689,6 +730,7 @@ impl Render for SideCard {
             named(div().flex_none().child(widgets::breathing(tile, "chat-side-mark-pulse")), || "chat-side-mark".to_string())
         });
         let header = div()
+            .id("chat-side-head")
             .flex_none()
             .flex()
             .items_start()
@@ -699,6 +741,8 @@ impl Render for SideCard {
             .child(div().flex_1().min_w_0().child(title))
             .children(mark)
             .child(close);
+        // The head of a card carries it (a sheet is not carried: it stands where a sheet does).
+        let header = named(if sheet { header } else { self.carry_by(header, cx) }, || "chat-side-head".to_string());
 
         let definite = !matches!(place, layout::Place::Card { height: None, .. });
         let rows = has_rows.then(|| {
@@ -732,7 +776,8 @@ impl Render for SideCard {
         let frame = anatomy::frame(&theme, Tone::Floating).occlude().overflow_hidden().absolute();
         let frame = match place {
             layout::Place::Card { width, height } => {
-                let frame = frame.top(px(layout::MARGIN)).right(px(layout::MARGIN)).w(px(width));
+                // Where the card comes at is the right margin and the top margin; where the hand carried it is less of the one and more of the other.
+                let frame = frame.top(px(stood.top)).right(px(stood.right)).w(px(width));
                 match height {
                     Some(height) => frame.h(px(height)),
                     None => frame,
@@ -748,24 +793,49 @@ impl Render for SideCard {
                 if says { frame.max_h(px(high)) } else { frame.h(px(high)) }
             }
         };
-        let sheet = matches!(place, layout::Place::Sheet { .. });
         // With a height of its own and nothing to list, what is under the head still goes to the foot of the card: the field is at the bottom.
         let spacer = (definite && !has_rows).then(|| div().flex_1().into_any_element());
-        let frame = named(frame.child(header).children(rows).children(spacer).children(live).children(state).children(note).children(field), || "chat-side-card".to_string());
-        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched.
-        let root = named(
-            div()
-                .id("chat-side")
-                .key_context("SideCard")
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full()
-                .on_key_down(cx.listener(Self::key_down))
-                .child(measure)
-                .child(frame),
-            move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() },
+        // The size the card is drawn at is told to the next frame (a press on the head or an edge measures from it, and a card that was carried is held to
+        // the pane by its own height); the strips of the edges come last, so that they lie over what the card holds at its edge. A sheet has neither.
+        let sized = {
+            let (shown, card, carried) = (self.shown.clone(), cx.entity().downgrade(), self.made.is_some());
+            canvas(
+                move |bounds, _, cx| {
+                    let now = (scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
+                    let was = shown.replace(now);
+                    // A card that was carried is held to the pane by its own size: it is drawn again with the size it came to.
+                    if carried && ((was.0 - now.0).abs() > 0.5 || (was.1 - now.1).abs() > 0.5) {
+                        let card = card.clone();
+                        cx.defer(move |cx| {
+                            card.update(cx, |_, cx| cx.notify()).ok();
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        };
+        let grips = if sheet { Vec::new() } else { self.grips(cx) };
+        let frame = named(
+            frame.child(header).children(rows).children(spacer).children(live).children(state).children(note).children(field).child(sized).children(grips),
+            || "chat-side-card".to_string(),
         );
+        // The root takes no mouse of its own: what is not the card is the Thread's, and goes on being touched. It listens to the drag of the card's head and edges
+        // (`grips`), which follows the pointer wherever it goes.
+        let root = div()
+            .id("chat-side")
+            .key_context("SideCard")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .on_key_down(cx.listener(Self::key_down))
+            .child(measure)
+            .child(frame);
+        let root = named(self.listen_to_the_hand(root, cx), move || if sheet { "chat-side-sheet".to_string() } else { "chat-side".to_string() });
         // It comes up from a little below, as the other cards docked over the field do (`design::motion::TRAY_IN`); the root fills the pane, so the root is what is lowered.
         crate::chat_ui::motion::tray_in(crate::chat_ui::motion::tray_moves(), root, "chat-side-in", |root, below| root.top(px(below)))
     }
