@@ -4277,6 +4277,7 @@ impl SettingsView {
                     "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                     None,
                 ),
+                (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),
             ]
             .into_iter()
             .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))

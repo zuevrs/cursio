@@ -377,11 +377,56 @@ pub enum Slot {
     NextWaiting = 5,
     /// The quick-entry bar.
     QuickEntry = 6,
+    /// The card of the first tile of the rail, and so on to the ninth: one slot for each, because a callback is told nothing of which key it is.
+    Tile1 = 7,
+    Tile2 = 8,
+    Tile3 = 9,
+    Tile4 = 10,
+    Tile5 = 11,
+    Tile6 = 12,
+    Tile7 = 13,
+    Tile8 = 14,
+    Tile9 = 15,
 }
 
 /// Every slot, in the order of their numbers: what a registration list and a test can walk through.
 #[cfg(any(not(windows), test))]
-pub const SLOTS: [Slot; 6] = [Slot::Window, Slot::Voice, Slot::Rail, Slot::Region, Slot::NextWaiting, Slot::QuickEntry];
+pub const SLOTS: [Slot; 15] = [
+    Slot::Window,
+    Slot::Voice,
+    Slot::Rail,
+    Slot::Region,
+    Slot::NextWaiting,
+    Slot::QuickEntry,
+    Slot::Tile1,
+    Slot::Tile2,
+    Slot::Tile3,
+    Slot::Tile4,
+    Slot::Tile5,
+    Slot::Tile6,
+    Slot::Tile7,
+    Slot::Tile8,
+    Slot::Tile9,
+];
+
+#[cfg(any(not(windows), test))]
+impl Slot {
+    /// The slot of the `number`th tile of the rail (counting from 1), where it has a key: the first nine do.
+    pub fn tile(number: usize) -> Option<Slot> {
+        const TILES: [Slot; 9] = [
+            Slot::Tile1,
+            Slot::Tile2,
+            Slot::Tile3,
+            Slot::Tile4,
+            Slot::Tile5,
+            Slot::Tile6,
+            Slot::Tile7,
+            Slot::Tile8,
+            Slot::Tile9,
+        ];
+        TILES.get(number.checked_sub(1)?).copied()
+    }
+}
 
 /// The system's own way to listen for a key everywhere. It needs no
 /// permission: the system tells us only about these combinations.
@@ -654,10 +699,18 @@ mod tests {
     fn the_key_that_goes_to_the_agent_that_waits_longest_is_one_of_the_keys_and_has_a_place_of_its_own() {
         // The example the config file gives for it.
         assert_eq!(parse("ctrl-alt-n"), Ok(Hotkey { code: 0x2D, modifiers: CTRL | ALT }));
-        // The system tells the keys apart by these numbers: none is used twice, and the callbacks have room for all.
+        // The system tells the keys apart by these numbers: none is used twice, and the callbacks have room for all. Mended to the NEW fact: the nine keys of the
+        // rail's tiles (Ctrl-Opt-1 to 9) come after the six of the window, one slot each, so the quick-entry bar's is no longer the last.
         let numbers: Vec<usize> = SLOTS.iter().map(|slot| *slot as usize).collect();
-        assert_eq!(numbers, [1, 2, 3, 4, 5, 6]);
-        assert_eq!(Slot::QuickEntry as usize, 6, "the quick-entry bar's key is the last of the slots");
+        assert_eq!(numbers, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]);
+        assert_eq!(Slot::QuickEntry as usize, 6, "the quick-entry bar's key is the last of the window's six");
+        assert_eq!(Slot::Tile1 as usize, 7, "the tiles' keys begin right after them");
+        assert_eq!(Slot::Tile9 as usize, SLOTS.len(), "and the ninth is the last of all");
+        for number in 1..=9 {
+            assert_eq!(Slot::tile(number).map(|slot| slot as usize), Some(6 + number), "the key of tile {number} has the slot after the one of tile {}", number - 1);
+        }
+        assert_eq!(Slot::tile(0), None, "tiles are counted from 1");
+        assert_eq!(Slot::tile(10), None, "and there is no key for a tenth");
     }
 
     #[test]

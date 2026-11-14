@@ -76,11 +76,12 @@ pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-const RAIL_ROWS: [&str; 5] = ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio"];
-const RAIL_CONTROLS: [&str; 5] = ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside"];
+// Mended to the NEW fact (build274, the keys of the tiles): the card of the rail has a sixth row, `Keys for the tiles`, after the one for the agents started outside Cursio.
+const RAIL_ROWS: [&str; 6] = ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio", "Keys for the tiles"];
+const RAIL_CONTROLS: [&str; 6] = ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside", "rail-tile-keys"];
 
 #[gpui_kit::test]
-fn the_rail_has_a_page_of_its_own_under_agents_with_its_five_rows_in_one_card(cx: &mut TestAppContext) {
+fn the_rail_has_a_page_of_its_own_under_agents_with_its_six_rows_in_one_card(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
@@ -89,10 +90,10 @@ fn the_rail_has_a_page_of_its_own_under_agents_with_its_five_rows_in_one_card(cx
     assert!(agents.bottom() <= rail.y + 1.0 && rail.bottom() <= tools.y + 1.0, "Agents, Rail, Tools in that order: {agents:?} {rail:?} {tools:?}");
     assert!(same(agents.x, rail.x), "{agents:?} {rail:?}");
     assert!(said(cx, &view).contains("page: rail\n"));
-    // The five rows are on it, each with the control it had on the Agents page (a script presses them by these names), in a card, and in no other.
+    // The six rows are on it, each with the control it had on the Agents page (a script presses them by these names; the sixth is new), in a card, and in no other.
     let card = boxes.at("settings-card-0");
     // Mended to the NEW fact (build117, t1 and t4): the rows of the vertical tabs' list stand under a heading of their own, in a second card, and
-    // the rows of the tabs (the strip's fill, the numbers, the hop of the icon) under another, in a third; the five rows of the rail are all still
+    // the rows of the tabs (the strip's fill, the numbers, the hop of the icon) under another, in a third; the six rows of the rail are all still
     // in the first one and nothing else is in it (`rex_rail.rs`).
     assert!(
         boxes.has("settings-card-2") && !boxes.has("settings-card-3"),

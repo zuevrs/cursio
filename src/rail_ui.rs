@@ -2452,7 +2452,9 @@ impl Render for TipView {
         forget_tip_probes();
         let state = self.state.read(cx);
         let (theme, side) = (state.theme, state.side);
+        let chip = self.tip.chip.clone();
         let lines = self.tip.lines.iter().enumerate().map(|(at, line)| {
+            let chip = chip.clone();
             let color = match line.tone {
                 // The sentence at the head is in the ink of a title whatever it says: how the agent stands is the DOT before it (build161 item 4).
                 rail::TipTone::Plain | rail::TipTone::State(_) => theme.text,
@@ -2481,7 +2483,9 @@ impl Render for TipView {
                     .font_weight(weight)
                     .text_color(color)
                     .children(dot.map(|colour| crate::probe::named(widgets::dot(colour, rail::TIP_DOT as f32), || "rail-tip-dot".into())))
-                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone()))),
+                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone())))
+                    // The key that opens the tile's card, as a small cap at the end of the first line.
+                    .children(chip.filter(|_| at == 0).map(|chip| crate::probe::named(crate::controls::key_cap(chip, &theme), || "rail-tip-key".into()))),
                 move || format!("rail-tip-{}", at + 1),
             )
         });
@@ -2955,7 +2959,7 @@ impl Host {
             let heads = rail::heads(&agents);
             let head = heads.get(slot).filter(|_| slot < rail::seats(heads.len()).0)?;
             let lines = rail::tip_lines(head, crate::limits::said_for(&head.name).as_ref());
-            Some((slot, rail::Tip { key: head.key.clone(), lines }, agents))
+            Some((slot, rail::Tip { key: head.key.clone(), lines, chip: rail::tile_key_chip(slot) }, agents))
         });
         // Where the pointer cannot rest (a card is open, the tile is gone), it has to start again.
         if shown.is_some() && tip.is_none() {
@@ -2964,7 +2968,7 @@ impl Host {
         match tip {
             Some((slot, tip, agents)) => {
                 let (area, ceiling) = panel::area(self.scripted);
-                let look = tip_look(area, self.side, self.at, &agents, slot, rail::tip_size(&tip.lines));
+                let look = tip_look(area, self.side, self.at, &agents, slot, rail::tip_size_with_chip(&tip.lines, tip.chip.as_deref()));
                 self.place_tip(look, tip, ceiling, cx);
             }
             None => self.close_tip(true, cx),
@@ -4186,6 +4190,7 @@ mod tests {
         let _turn = one_at_a_time();
         let line = |words: &str, tone| rail::TipLine { words: words.to_string(), tone };
         let four = rail::Tip {
+            chip: None,
             key: (None, 1),
             lines: vec![
                 line("Fix the build", rail::TipTone::Plain),
@@ -4194,7 +4199,7 @@ mod tests {
                 line("5 h limit 39%", rail::TipTone::Limit(rail::Level::Ok)),
             ],
         };
-        let three = rail::Tip { key: (None, 2), lines: four.lines[..3].to_vec() };
+        let three = rail::Tip { key: (None, 2), lines: four.lines[..3].to_vec(), chip: None };
         let state = cx.new(|_| RailState {
             theme: Theme::new(crate::theme::Appearance::Dark),
             mono: "Menlo".into(),
@@ -4248,6 +4253,7 @@ mod tests {
         let asking = rail::Tip {
             key: (None, 3),
             lines: vec![line("Codex needs you", rail::TipTone::State(Look::Waiting)), line("api", rail::TipTone::Quiet)],
+            chip: None,
         };
         view.update(cx, |view, cx| view.say(asking, cx));
         cx.update_window(handle, |_, window, cx| {

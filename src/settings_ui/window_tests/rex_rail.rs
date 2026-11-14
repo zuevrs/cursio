@@ -1,5 +1,5 @@
 //! The switches of the pack "the rail and the tabs" (`build117`) on the Rail page: each is off until the file says otherwise, stands under the
-//! heading of the vertical tabs in a card of its own after the five rows of the rail, says in its row what it does, and a press picks its own
+//! heading of the vertical tabs in a card of its own after the six rows of the rail, says in its row what it does, and a press picks its own
 //! key. The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
 
 use super::agent_list::found;
@@ -42,13 +42,13 @@ fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(
 }
 
 #[gpui_kit::test]
-fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_five_rows_of_the_rail(cx: &mut TestAppContext) {
+fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_six_rows_of_the_rail(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
-    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's five rows, the vertical tabs' rows and the tabs' rows");
+    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's six rows, the vertical tabs' rows and the tabs' rows");
     let (outside, switch) = (boxes.at("rail-outside"), boxes.at("activity-idle"));
-    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the five rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
+    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the six rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
     assert!(switch.y >= second.y && switch.bottom() <= second.bottom() + 1.0, "the switch is in the second: {switch:?} {second:?}");
     assert!(boxes.has("settings-header-vertical-tabs"), "the heading is drawn");
     assert!(boxes.at("settings-header-vertical-tabs").bottom() <= second.y + 1.0, "the heading is over the card of its rows");

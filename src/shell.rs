@@ -68,6 +68,7 @@ mod away_status_tests;
 mod dock_count;
 // The dialog of moving in hands the rest of the keys to the person's own agent.
 mod keys_agent;
+mod tile_keys;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
@@ -327,6 +328,9 @@ pub struct Shell {
     _region_registration: Option<hotkey::Registration>,
     #[cfg(target_os = "macos")]
     _waiting_registration: Option<hotkey::Registration>,
+    /// The keys of the rail's tiles that the system has given (`tile_keys.rs`).
+    #[cfg(target_os = "macos")]
+    tile_keys: tile_keys::Held,
     #[cfg(target_os = "macos")]
     status: Option<crate::statusbar::StatusItem>,
     /// The rail at the edge of the screen: the agents, and the card of one.
@@ -549,6 +553,8 @@ impl Shell {
             _region_registration: None,
             #[cfg(target_os = "macos")]
             _waiting_registration: None,
+            #[cfg(target_os = "macos")]
+            tile_keys: tile_keys::Held::default(),
             #[cfg(target_os = "macos")]
             status: None,
             rail,
@@ -1761,6 +1767,7 @@ impl Shell {
             || new.next_waiting != old.next_waiting
             || new.quick_entry.key != old.quick_entry.key
             || (new.rail.show == Show::Never) != (old.rail.show == Show::Never)
+            || new.rail.tile_keys != old.rail.tile_keys
             || new.menubar.icon != old.menubar.icon;
         if !changed || self.scripted {
             return;
@@ -1987,6 +1994,7 @@ impl Shell {
     /// another, and a new one is had at once.
     #[cfg(target_os = "macos")]
     fn register_shortcuts(&mut self) {
+        self.give_back_tile_keys();
         self._registration = None;
         self._voice_registration = None;
         self._inbox_registration = None;
@@ -2004,6 +2012,7 @@ impl Shell {
         self.waiting_problem = None;
         self.register_quick_entry_key();
         if self.shortcuts_paused {
+            self.keep_tile_keys(self.tiles_with_keys());
             return;
         }
         if self.config.hotkey.enabled {
@@ -2104,6 +2113,8 @@ impl Shell {
                 }
             }
         }
+        // The keys of the tiles come last: a key that a person gave to something else is theirs, and the tile that it was is shown without it.
+        self.keep_tile_keys(self.tiles_with_keys());
     }
 
     /// What is wrong with the shortcuts, for the menu to say.
@@ -2228,6 +2239,8 @@ impl Shell {
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
             #[cfg(any(not(windows), test))]
             Command::SystemLook => self.system_look_changed(window, cx),
+            #[cfg(any(not(windows), test))]
+            Command::Tile(number) => self.open_tile(usize::from(number), window, cx),
         }
     }
 
@@ -2698,6 +2711,9 @@ impl Shell {
         let in_front = self.visible && notify::window_active(window);
         let wanted = self.rail.wanted(&agents, in_front);
         let card = self.rail_card_of(&agents, cx);
+        // The keys of the tiles follow the tiles that are drawn.
+        #[cfg(target_os = "macos")]
+        self.keep_tile_keys(rail::drawn_tiles(&agents));
         self.rail.sync(agents, card, wanted, cx);
         self.keep_card_current(window, cx);
         self.keep_pointer_watched(window, cx);
@@ -3304,6 +3320,19 @@ impl Shell {
             }
             "next" => {
                 self.go_to_next_waiting(window, cx);
+                return;
+            }
+            // The key of a tile: `tile N` is Ctrl-Opt-N.
+            "tile" => {
+                if let Ok(number) = text.trim().parse::<usize>() {
+                    self.open_tile(number, window, cx);
+                }
+                return;
+            }
+            // A scripted run holds no key of the system: `keys on` shows the keys of the tiles on their bubbles as if it had them, `keys off` takes them away.
+            "keys" => {
+                #[cfg(target_os = "macos")]
+                self.pretend_tile_keys(text.trim() != "off", window, cx);
                 return;
             }
             "stop" => card.map(RailEvent::Interrupt),

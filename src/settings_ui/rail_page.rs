@@ -1,12 +1,18 @@
-//! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the five things to say about it
-//! (when it shows, which edge, where along the edge, how long an answer can be taken back, and whether the agents that were not
-//! started in Cursio are on it). They were the first section of the Agents page; that page is for the agents themselves, and the
+//! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the six things to say about it
+//! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
+//! started in Cursio are on it, and whether Ctrl-Opt-1 to 9 open the cards of the tiles). They were the first section of the Agents page; that page is for the agents themselves, and the
 //! rail has a page of its own.
 
 use super::*;
 
 // What the rows of the pack "the rail and the tabs" (`build117`) say: the title, the line under it, and the words that find it. The rows and the
 // index that a search looks through (`searchable_of`) both read these, so that a row cannot be listed with one set of words and found by another.
+/// The row of the keys of the tiles (`Ctrl-Opt-1` to `9`): a Mac's alone, as the keys that work from any app are, so a Windows page does not draw it (`mac_only::ABSENT`).
+pub(super) const TILE_KEYS_ROW: (&str, &str, &str) = (
+    "Keys for the tiles",
+    "Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app",
+    "keys for the tiles tile shortcut ctrl control opt option number card rail open one two three nine first nine from any app global key",
+);
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
     "Idle processes in activity",
     "Also a tab with a program running, and one whose program ended until you see it; what you have seen is forgotten when the window closes",
@@ -68,7 +74,7 @@ impl SettingsView {
         said
     }
 
-    /// The five rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
+    /// The six rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
     pub(super) fn rail_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let undo = config.rail.undo;
@@ -94,6 +100,7 @@ impl SettingsView {
             cx,
         );
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
+        let tile_keys = self.switch("rail-tile-keys", config.rail.tile_keys, Pick::RailTileKeys, cx);
         let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
         let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
@@ -126,6 +133,7 @@ impl SettingsView {
                 "outside elsewhere iterm cursor vscode terminal ssh under the others with the app they run in",
                 outside,
             ),
+            self.row(TILE_KEYS_ROW.0, TILE_KEYS_ROW.1, TILE_KEYS_ROW.2, tile_keys),
             Item::Heading("Vertical tabs"),
             Item::About("The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
             self.row(IDLE_ROW.0, IDLE_ROW.1, IDLE_ROW.2, activity_idle),
