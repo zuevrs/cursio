@@ -171,6 +171,7 @@ impl Workspace {
                         quiet_secs: quiet,
                     }),
                     how: None,
+                    plan: None,
                     gone: None,
                 }
             })

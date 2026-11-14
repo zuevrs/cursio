@@ -699,8 +699,9 @@ impl Workspace {
         })
     }
 
-    /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, except for the head of
-    /// a family, which counts the tabs it began where the others say how long they have been so.
+    /// What the foot of the card of the tab at `ix` says beside its picture: how long its agent has been as it is, and after that how far its
+    /// plan has come where it is a Thread with a plan at work (`running 4m · Plan 3/7`); except for the head of a family, which counts the tabs
+    /// it began where the others say how long they have been so.
     fn card_foot(&self, ix: usize, column: Column, kin: &Kin, stand: &Stand, agents: &[rail::Agent]) -> String {
         if let Kin::Head(count) = kin {
             return count.words();
@@ -711,9 +712,11 @@ impl Workspace {
         let agent = self.card_agent(self.card_pane(ix, stand), agents);
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
         // nothing has finished nothing.
-        steps::foot_words(column, stand.look.or(self.card_rest(ix, stand, agents)), agent.map(|agent| agent.for_secs))
+        let words = steps::foot_words(column, stand.look.or(self.card_rest(ix, stand, agents)), agent.map(|agent| agent.for_secs))
             .or_else(|| quiet_foot(column).map(str::to_string))
-            .unwrap_or_default()
+            .unwrap_or_default();
+        // A Thread that has a plan at work says how far it has come, after how long it has been so.
+        steps::foot_with_plan(words, agent.and_then(|agent| agent.plan))
     }
 
     /// The foot of the card of the tab at `ix`, in words for a script (`describe`): the picture it has (`alert`, `check`, `play`, `eye`)
@@ -1620,6 +1623,11 @@ mod perf_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "trays_names_tests.rs"]
 pub(super) mod names_tests;
+
+/// A Thread with a plan at work says how far it has come at the foot of its card on the Board.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_plan_tests.rs"]
+mod plan_tests;
 
 /// The Board in a window too narrow for its four trays: whole first tray, sideways scrolling, keys that bring a tray in.
 #[cfg(all(test, feature = "offscreen"))]

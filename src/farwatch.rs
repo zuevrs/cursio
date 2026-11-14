@@ -170,6 +170,7 @@ pub fn agents_of(machine: &str, rows: &[Row], for_secs: &dyn Fn(&Row) -> u64) ->
             mark: crate::mark::Mark::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         })
         .collect()
@@ -193,6 +194,7 @@ pub fn gone_agent(machine: &str, gone: Gone) -> Agent {
         mark: crate::mark::Mark::default(),
         outside: None,
         how: None,
+        plan: None,
         gone: Some(gone),
     }
 }
@@ -695,6 +697,7 @@ mod tests {
             mark: crate::mark::Mark::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         }
     }

@@ -2984,6 +2984,7 @@ mod tests {
             mark: crate::mark::Mark::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         };
         // Named tab wins when non-empty, but Some("") and Some("  ") fall through.

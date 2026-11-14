@@ -150,6 +150,9 @@ pub struct Agent {
     /// What its Thread runs on, in the agent's own words (`Sonnet 5.5 \u{b7} high`), where the Thread knows it (`family::how_words`). Nothing is made up for an
     /// agent in a terminal, whose screen says what it says and no more.
     pub how: Option<String>,
+    /// How far the plan of the turn that goes on has come, as (steps done, steps in all), where the agent's Thread has one at work
+    /// (`ChatLog::progress`). An agent in a terminal has no Thread and says none: its screen says what it says.
+    pub plan: Option<(usize, usize)>,
 }
 
 /// The pane number of the entry of a computer that cannot be reached: no pane has it (the panes a window asked for are
@@ -2680,6 +2683,7 @@ mod tests {
             mark: crate::mark::Mark::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         }
     }
