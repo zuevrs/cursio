@@ -389,6 +389,8 @@ run = ["target/release/my-plugin"]
 build = ["cargo", "build", "--release"]
 # Optional: plain words for what the plugin uses; the Turn on card shows them as "Declares: ..." (declared, not enforced).
 capabilities = ["panes.read", "ui.rail"]
+# Optional: the lowest Cursio build it runs on; Turn on refuses an older Cursio and says which one is needed.
+engines = { cursio = "0.1.0-alpha.1" }
 
 [[commands]]
 id = "sync"
@@ -409,16 +411,12 @@ key = "repo"
 kind = "text" # "switch" | "number" | "text" | "choice"
 title = "Repository"
 default = "owner/repo"
-
-# Optional: the lowest Cursio build it runs on; Turn on refuses an older Cursio and says which one is needed.
-[engines]
-cursio = "0.1.0"
 ```
 
 `capabilities` is optional: up to 24 plain words (lower case, digits, `.`, `-`, `_`, from a letter) for what the plugin uses. The Turn on card
 shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety.
 
-`[engines] cursio` is optional too: the lowest Cursio build the plugin runs on (a version such as `0.1.0`). Turn on refuses an older Cursio and says which
+`engines` is optional too, and goes above the first table: `engines.cursio` is the lowest Cursio build the plugin runs on (a version such as `0.1.0-alpha.1`). Turn on refuses an older Cursio and says which
 one is needed. The first line of `src/cursio_plugin.rs` is the stamp of the SDK (`// cursio-plugin-sdk: 1`, or `1.2` with a minor): a stamp that is not a number,
 or one newer than the SDK this Cursio has, is refused at Turn on in words.
 

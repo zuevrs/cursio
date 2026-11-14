@@ -75,6 +75,16 @@ fn a_removal_with_no_server_takes_the_same_places_and_the_config_forgets_the_plu
 }
 
 #[test]
+fn the_request_to_remove_is_asked_for_by_its_own_word_that_the_greeting_lists_last() {
+    use crate::wire::{self, Request};
+    assert_eq!(wire::READS_PLUGIN_REMOVE, "plugin_remove");
+    assert_eq!(Request::PluginRemove { id: "demo".into(), from_pane: false }.needs_read(), Some(wire::READS_PLUGIN_REMOVE));
+    assert_eq!(wire::reads().last().map(String::as_str), Some(wire::READS_PLUGIN_REMOVE), "a new word goes at the end of the list");
+    let turn_on = Request::PluginSetEnabled { id: "demo".into(), enabled: true, from_pane: false };
+    assert_eq!(turn_on.needs_read(), None, "what came before is not asked for by a word");
+}
+
+#[test]
 fn the_server_that_does_not_know_remove_is_told_in_the_words_every_such_command_uses() {
     assert!(OLDER_SERVER_FOR_PLUGIN_REMOVE.contains("`plugin remove`") && OLDER_SERVER_FOR_PLUGIN_REMOVE.contains("Quit and End All Panes"), "{OLDER_SERVER_FOR_PLUGIN_REMOVE}");
 }

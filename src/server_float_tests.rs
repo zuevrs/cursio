@@ -83,7 +83,8 @@ fn the_request_to_float_is_answered_ok_and_the_list_says_the_word_and_a_pane_nob
 fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_word() {
     // Mended in build81 (f6) to the new fact: the list of words gained `restart` after `float` (`server_restart_tests.rs` pins that word on its own).
     // Mended again in build109 (t5): it gained `notify` after `restart`; and in build214 (t3) `wake_mode` after `notify` (`server_wake_mode_tests.rs` pins that word on its own).
-    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string(), "wake_mode".to_string()]);
+    // And for taking a plugin away: it gained `plugin_remove` after `wake_mode` (`plugin_cmd_remove_tests.rs` pins that word on its own).
+    assert_eq!(wire::reads(), vec!["float".to_string(), "restart".to_string(), "notify".to_string(), "wake_mode".to_string(), "plugin_remove".to_string()]);
     assert_eq!(Request::Float { pane: 1, on: true }.needs_read(), Some(wire::READS_FLOAT));
     assert_eq!(Request::Park { pane: 1, on: true }.needs_read(), None, "what came before is not asked for by a word");
     assert_eq!(Request::List.needs_read(), None);
