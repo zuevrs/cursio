@@ -177,6 +177,8 @@ pub(super) const TABLE: &[Entry] = &[
     e("models", "\u{22a8}", Kind::Rel),
     // Operators between two things.
     e("pm", "\u{b1}", Kind::Bin),
+    e("therefore", "\u{2234}", Kind::Rel),
+    e("because", "\u{2235}", Kind::Rel),
     e("mp", "\u{2213}", Kind::Bin),
     e("times", "\u{d7}", Kind::Bin),
     e("div", "\u{f7}", Kind::Bin),

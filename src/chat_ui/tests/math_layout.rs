@@ -153,7 +153,8 @@ fn what_is_not_understood_is_refused_whole() {
         (r"\foo".to_string(), Refused::Unknown("\\foo".to_string())),
         (r"x + \unknowncommand{y}".to_string(), Refused::Unknown("\\unknowncommand".to_string())),
         (r"\begin{tabular} a \end{tabular}".to_string(), Refused::Unknown("\\begin{tabular}".to_string())),
-        (r"\displaystyle x".to_string(), Refused::Unknown("\\displaystyle".to_string())),
+        // `\displaystyle` was refused here before the styles were read; a command that sets a colour is still not in the subset.
+        (r"\color{red} x".to_string(), Refused::Unknown("\\color".to_string())),
         (r"x \\ y".to_string(), Refused::Unknown("\\\\".to_string())),
         (r"a & b".to_string(), Refused::Unknown("&".to_string())),
         (r"50% of x".to_string(), Refused::Unknown("%".to_string())),
@@ -608,13 +609,13 @@ impl Dice {
 const PIECES: &[&str] = &[
     "x", "y", "a", "1", "23", ".", "+", "-", "=", "<", ",", "(", ")", "[", "]", "|", "'", "{", "}", "^", "_", "&", "\\\\", " ", "\n", "\\frac", "\\sqrt", "\\sqrt[", "]", "\\left", "\\right", "\\left(", "\\right)", "\\left.", "\\right.",
     "\\sum", "\\int", "\\lim", "\\sin", "\\alpha", "\\Gamma", "\\infty", "\\le", "\\to", "\\cdot", "\\text{", "\\text{a b}", "\\mathbb{R}", "\\mathbb{", "\\mathbf{", "\\mathrm{", "\\mathcal{L}", "\\overline{", "\\hat{", "\\vec{", "\\binom{",
-    "\\begin{pmatrix}", "\\end{pmatrix}", "\\begin{cases}", "\\end{cases}", "\\begin{aligned}", "\\end{aligned}", "\\begin{matrix}", "\\end{matrix}", "\\unknown", "\\", "%", "$", "~", "\u{3b1}", "\u{2264}", "\u{1f600}", "\u{0}", "\u{202e}", "e\u{301}",
+    "\\begin{pmatrix}", "\\end{pmatrix}", "\\begin{cases}", "\\end{cases}", "\\begin{aligned}", "\\end{aligned}", "\\begin{matrix}", "\\end{matrix}", "\\unknown", "\\displaystyle", "\\textstyle", "\\limits", "\\nolimits", "\\boxed{", "\\pmod{", "\\textbf{", "\\bmod", "\\", "%", "$", "~", "\u{3b1}", "\u{2264}", "\u{1f600}", "\u{0}", "\u{202e}", "e\u{301}",
 ];
 
 #[test]
 fn ten_thousand_random_inputs_never_panic_and_take_no_time() {
     // On a small stack, so that a depth that is not bounded would show: the bound is what keeps reading from taking the stack.
-    let worker = std::thread::Builder::new().stack_size(1024 * 1024).spawn(|| {
+    let reader = std::thread::Builder::new().stack_size(1024 * 1024).spawn(|| {
         let mut dice = Dice(0x9e37_79b9_7f4a_7c15);
         let (mut understood, mut refused) = (0usize, 0usize);
         let started = std::time::Instant::now();
@@ -636,8 +637,8 @@ fn ten_thousand_random_inputs_never_panic_and_take_no_time() {
         }
         (understood, refused, started.elapsed(), slowest)
     });
-    let (understood, refused, took, slowest) = worker.expect("a thread with a small stack starts").join().expect("no input makes the model panic");
-    eprintln!("b1534 random inputs: {understood} laid out, {refused} refused, {took:?} in all, the slowest {slowest:?}");
+    let (understood, refused, took, slowest) = reader.expect("a thread with a small stack starts").join().expect("no input makes the model panic");
+    eprintln!("random inputs: {understood} laid out, {refused} refused, {took:?} in all, the slowest {slowest:?}");
     assert!(understood > 50, "some of the inputs are formulas ({understood})");
     assert!(refused > 200, "and some are not ({refused})");
     assert!(took < std::time::Duration::from_secs(60), "ten thousand inputs took {took:?}");
@@ -655,6 +656,9 @@ fn inputs_made_to_hurt_are_refused_or_laid_out_at_once() {
         "\\frac".repeat(MOST_CHARS / 5),
         "\\left(".repeat(MOST_CHARS / 6),
         "\\begin{matrix}".repeat(MOST_CHARS / 14),
+        "\\displaystyle ".repeat(MOST_CHARS / 14),
+        "\\boxed{".repeat(MOST_CHARS / 7),
+        "\\sum\\limits".repeat(MOST_CHARS / 12),
         "x^{".repeat(MOST_CHARS / 3),
         "\\\\".repeat(MOST_CHARS / 2),
         "&".repeat(MOST_CHARS),
@@ -675,4 +679,99 @@ fn inputs_made_to_hurt_are_refused_or_laid_out_at_once() {
     // Each of the plain ones above is refused and not guessed at.
     assert!(typeset(&"{".repeat(MOST_CHARS), false, &Table).is_err());
     assert!(typeset(&"\\sqrt".repeat(MOST_CHARS / 5), false, &Table).is_err());
+    // A style said again and again is a nesting, and the nesting is bounded like any other.
+    assert_eq!(typeset(&"\\displaystyle ".repeat(MOST_CHARS / 14), false, &Table).err(), Some(Refused::TooDeep));
+}
+
+// ---- what else a model writes ----------------------------------------------------------------------------------------------
+
+#[test]
+fn a_style_command_sets_the_rest_of_its_group_in_that_style() {
+    // In a line a fraction is small. After `\displaystyle` it is the fraction of a display, as large and as far from its bar.
+    let line = laid(r"\frac{a}{b}", false);
+    let styled = laid(r"\displaystyle \frac{a}{b}", false);
+    let display = laid(r"\frac{a}{b}", true);
+    assert!(styled.ascent > line.ascent);
+    close(styled.ascent, display.ascent);
+    close(styled.descent, display.descent);
+    close(at(&styled, "a").2, 1.0);
+    // It holds to the end of the group it is in and no further.
+    let grouped = laid(r"{\displaystyle \frac{a}{b}} \frac{c}{d}", false);
+    close(at(&grouped, "a").2, 1.0);
+    close(at(&grouped, "c").2, 0.7);
+    // `\scriptstyle` is the smaller one, and a style with nothing to set it on is no formula.
+    close(at(&laid(r"\scriptstyle x", false), "x").2, 0.7);
+    assert_eq!(parse(r"\displaystyle"), Err(Refused::Empty));
+    // A large operator is as large as in a display and has its limits over and under it.
+    let sum = laid(r"\displaystyle \sum_{i=1}^{n} i", false);
+    close(at(&sum, "\u{2211}").2, 1.4);
+    assert!(at(&sum, "n").1 < at(&sum, "\u{2211}").1);
+    // A style as the only thing in a script is not a formula (it has nothing to set).
+    assert!(parse(r"x^\displaystyle").is_err());
+}
+
+#[test]
+fn limits_and_nolimits_say_where_the_scripts_of_an_operator_stand() {
+    // In a line `\limits` puts them over and under the sign, where a line would have them at its side.
+    let plain = laid(r"\sum_{i=1}^{n}", false);
+    let forced = laid(r"\sum\limits_{i=1}^{n}", false);
+    let (side, over) = (at(&plain, "n"), at(&forced, "n"));
+    assert!(over.0 < side.0, "the top is not at the right of the sign");
+    assert!(at(&forced, "i").1 > at(&forced, "\u{2211}").1, "and the bottom is under it");
+    close(at(&forced, "\u{2211}").2, 1.0);
+    // In a display `\nolimits` keeps them at the side.
+    let kept = laid(r"\sum\nolimits_{i=1}^{n}", true);
+    let (sum, top) = (at(&kept, "\u{2211}"), at(&kept, "n"));
+    assert!(top.0 >= sum.0 + 0.65 * 1.4 - 1e-3, "the top is at the right of the sign");
+    // A name of a function has its limits under it too, and with no scripts there is nothing to place.
+    assert!(at(&laid(r"\max\limits_{x}", false), "x").1 > at(&laid(r"\max\limits_{x}", false), "max").1);
+    assert!(parse(r"\sum\limits x").is_ok());
+    // What is not an operator has no limits, and a second word about them is refused.
+    for refused in [r"x\limits^2", r"\sum\limits\limits^2", r"\sum\limits\nolimits_1"] {
+        assert!(matches!(parse(refused), Err(Refused::Unknown(_))), "{refused:?}");
+    }
+}
+
+#[test]
+fn a_boxed_thing_has_a_frame_a_fifth_of_an_em_from_it() {
+    let plain = laid("x", true);
+    let boxed = laid(r"\boxed{x}", true);
+    close(boxed.width, plain.width + 2.0 * (0.2 + 0.04));
+    close(boxed.ascent, plain.ascent + 0.2 + 0.04);
+    close(boxed.descent, plain.descent + 0.2 + 0.04);
+    assert_eq!(rules(&boxed).len(), 4, "one rule on each side");
+    for (x, y, w, h) in rules(&boxed) {
+        assert!(x >= -1e-3 && x + w <= boxed.width + 1e-3 && y >= -boxed.ascent - 1e-3 && y + h <= boxed.descent + 1e-3, "({x}, {y}, {w}, {h}) lies in the box");
+    }
+    close(at(&boxed, "x").0, 0.24);
+    // It is a thing like another: it takes scripts and sits in a sum.
+    assert!(parse(r"\boxed{x = \frac{1}{2}}^2 + 1").is_ok());
+    assert!(matches!(parse(r"\boxed"), Err(Refused::Missing)));
+}
+
+#[test]
+fn the_other_names_that_a_model_reaches_for_are_there() {
+    // The words of a text in a bold and in an italic face, and the two families that the Thread has no face for, set upright.
+    assert_eq!(at(&laid(r"\textbf{ab c}", false), "ab c").3, Face::Bold);
+    assert_eq!(at(&laid(r"\textit{ab c}", false), "ab c").3, Face::Italic);
+    assert_eq!(at(&laid(r"\mathsf{T}", false), "T").3, Face::Roman);
+    assert_eq!(at(&laid(r"\mathtt{x}", false), "x").3, Face::Roman);
+    // `a \bmod b` is spaced as an operator; `\pmod` has its word and the number in parentheses, a quad after what is before it.
+    let modulo = laid(r"a \bmod b", false);
+    close(at(&modulo, "mod").0 - (at(&modulo, "a").0 + 0.5), MEDIUM);
+    let pmod = laid(r"a \equiv b \pmod{n}", false);
+    for word in ["(", "mod", "n", ")"] {
+        at(&pmod, word);
+    }
+    assert!(at(&pmod, "(").0 - (at(&pmod, "b").0 + 0.5) >= 1.0 - 1e-3, "a quad before the parenthesis");
+    assert_eq!(math_symbols::lookup("therefore").map(|entry| entry.kind), Some(Kind::Rel));
+    assert_eq!(math_symbols::lookup("because").map(|entry| entry.kind), Some(Kind::Rel));
+    // The environments of one displayed equation are a grid with nothing round it.
+    for environment in ["equation", "equation*", "gather", "gather*", "split"] {
+        let source = format!(r"\begin{{{environment}}} a = b \\ c = d \end{{{environment}}}");
+        match parse(&source) {
+            Ok(Tex::Row(items)) => assert!(matches!(items.as_slice(), [Tex::Grid { open: None, close: None, .. }]), "{environment}: {items:?}"),
+            other => panic!("{environment}: {other:?}"),
+        }
+    }
 }
