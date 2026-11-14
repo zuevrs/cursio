@@ -163,17 +163,19 @@ impl Workspace {
 
     /// One chip of the row at `rect` (in what the row holds): the mark of its agent, its name and the dot of how it stands. It is a quiet raised chip, as the
     /// chips of the floats that are put away are, and rises two points under the pointer; a press deals the pane back and a press and a drag carries it.
-    /// The box that takes the pointer is the chip's own and stays where it is as the chip rises, so that the chip is not let go of at its lower edge.
+    /// The box that takes the pointer is the chip's own and stays where it is as the chip rises, so that the chip is not let go of at its lower edge. A hover
+    /// style can paint a thing but not move it (the layout is made before the pointer is asked), so the window keeps which chip is under the pointer
+    /// (`Park::hot`) and draws it risen.
     fn chip(&self, card: Card, rect: Rect, now: Instant, glides: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let id = card.id;
         let carried = self.carrying == Some(id);
+        let hot = self.park.hot == Some(id) && self.carrying.is_none();
         let arrival = self.park.arrived.get(&id).copied().filter(|(since, _)| glides && now.saturating_duration_since(*since) < glide::DROP_IN.time);
         let name = SharedString::from(crate::graphemes::head(&card.name, foot::NAME_CUT).to_string());
         let fill = super::super::float::frame::float_fill(&theme);
         let hover = Hsla { a: 1.0, ..crate::theme::over(theme.pill_hover, fill) };
         let tip = widgets::tip_with(card.name.clone(), if card.said.is_empty() { "Deal back".to_string() } else { card.said.clone() }, theme);
-        let group = SharedString::from(format!("park-chip-{id}"));
         let dot = card.status.map(|status| {
             let dot = widgets::dot(status.colour(theme), 6.0);
             probe::named(dot, move || format!("park-dot-{id}"))
@@ -192,7 +194,7 @@ impl Workspace {
                 .border_1()
                 .border_color(theme.card_border)
                 .shadow(design::shadow(&theme, design::Tone::Raised))
-                .group_hover(group.clone(), move |style| style.bg(hover).top(px(-foot::RISE)))
+                .when(hot, |face| face.bg(hover).top(px(-foot::RISE)))
                 .child(probe::named(
                     div().flex_none().child(mark::tile(foot::H - 8.0, card.tint, card.face, None, theme, ("park-mark", id as usize))),
                     move || format!("park-mark-{id}"),
@@ -203,7 +205,6 @@ impl Workspace {
         );
         let hit = div()
             .id(("park-chip", id as usize))
-            .group(group)
             .absolute()
             .left(px(rect.x))
             .top(px(rect.y))
@@ -216,9 +217,13 @@ impl Workspace {
             // it but not the wheel: the row is taken along sideways with the pointer on a chip as well as between two (`occlude` would stop it at every chip).
             .when(self.carrying.is_none(), |hit| hit.block_mouse_except_scroll())
             .tooltip(tip)
-            .on_hover(cx.listener(|this, over: &bool, _, cx| {
-                if this.park.pointed != *over {
-                    this.park.pointed = *over;
+            .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                // From one chip to the next the one that is left may say so after the one that is entered does: it only lets go of what is its own.
+                let hot = if *over { Some(id) } else { this.park.hot.filter(|hot| *hot != id) };
+                let pointed = hot.is_some();
+                if this.park.hot != hot || this.park.pointed != pointed {
+                    this.park.hot = hot;
+                    this.park.pointed = pointed;
                     cx.notify();
                 }
             }))

@@ -91,21 +91,21 @@ fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32), a
 fn crowd(cx: &mut TestAppContext, count: PaneId) -> super::park_window_tests::Scene {
     let ids: Vec<PaneId> = (1..=count).collect();
     let scene = open(cx, &[ids.as_slice()]);
-    cx.update_window(scene.1, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)))).expect("the window is open");
+    cx.update_window(scene.1, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     settle(cx, scene.1);
     scene
 }
 
-/// A pane is lifted by its head as a press and a drag lift it: it is the one that is carried and the window is told, so that the slot is drawn.
-fn lift(ws: &mut Workspace, pane: PaneId, cx: &mut Context<Workspace>) {
-    ws.lift_pane(pane);
-    cx.notify();
-}
-
-/// What a let go does to the carry: nothing is carried, and the window is told.
-fn lay_down(ws: &mut Workspace, cx: &mut Context<Workspace>) {
-    ws.put_down_pane();
-    cx.notify();
+/// Where the row of `count` parked panes stands in the window's panes' area: its box, which a probe of the row does not tell once the row is taken
+/// along (the probe of a thing that scrolls is where its content is).
+fn row_box(cx: &mut TestAppContext, view: &Entity<Workspace>, count: usize, below: foot::Below) -> Rect {
+    let area = area(cx, view);
+    foot::plan(area, count, below).expect("a row").band
 }
 
 #[gpui_kit::test]
@@ -143,18 +143,19 @@ fn no_pane_parked_is_no_row_one_is_one_chip_and_eight_are_eight_in_a_row_that_is
     let row = chips(cx, handle);
     assert_eq!(row.iter().map(|(pane, _)| *pane).collect::<Vec<_>>(), vec![2, 3, 4, 5, 6, 7, 8, 9], "eight chips, the oldest first");
     assert!(!seen.contains_key("park-more"), "eight are all of them: no count");
-    let (pile, first, last) = (seen["park-pile"], row[0].1, row[7].1);
+    let band = row_box(cx, &view, 8, foot::Below::Nothing);
+    let (first, last) = (row[0].1, row[7].1);
     assert!(row.windows(2).all(|pair| (pair[0].1[1] - pair[1].1[1]).abs() < 0.5), "one row: {row:?}");
-    assert!((pile[2] - (area.w - 24.0)).abs() < 0.5, "the box is as wide as the foot lets: {pile:?} in {area:?}");
-    assert!(first[0] < pile[0] - 1.0, "the oldest chip is out of sight at the left, as the row is taken along to the newest: {first:?} in {pile:?}");
-    assert!((last[0] + last[2] + 1.0 - (pile[0] + pile[2])).abs() < 1.0, "the newest ends at the box's right edge: {last:?} in {pile:?}");
+    assert!((band.w - (area.w - 24.0)).abs() < 0.5 && (seen["park-pile"][2] - band.w).abs() < 0.5, "the box is as wide as the foot lets: {band:?} in {area:?}");
+    assert!(first[0] < band.x - 1.0, "the oldest chip is out of sight at the left, as the row is taken along to the newest: {first:?} in {band:?}");
+    assert!((last[0] + last[2] + 1.0 - (band.x + band.w)).abs() < 1.0, "the newest ends at the box's right edge: {last:?} in {band:?}");
     // The wheel takes it back along: over a chip as well as between two, the first chip is at the left again and the newest is past the right edge.
     let over_chip = (last[0] + last[2] / 2.0, last[1] + last[3] / 2.0);
     wheel(cx, handle, over_chip, 4000.0);
     let row = chips(cx, handle);
     let (first, last) = (row[0].1, row[7].1);
-    assert!((first[0] - 1.0 - pile[0]).abs() < 1.0, "the wheel over a chip took the row along to its start: {first:?} in {pile:?}");
-    assert!(last[0] + last[2] > pile[0] + pile[2], "and the newest is past the edge now: {last:?} in {pile:?}");
+    assert!((first[0] - 1.0 - band.x).abs() < 1.0, "the wheel over a chip took the row along to its start: {first:?} in {band:?}");
+    assert!(last[0] + last[2] > band.x + band.w, "and the newest is past the edge now: {last:?} in {band:?}");
 }
 
 #[gpui_kit::test]
@@ -215,7 +216,10 @@ fn a_chip_rises_two_points_under_the_pointer_and_falls_when_it_leaves(cx: &mut T
 fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(cx: &mut TestAppContext) {
     let (_guard, handle, view) = crowd(cx, 3);
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot at rest");
-    run(cx, handle, &view, |ws, _, cx| lift(ws, 2, cx));
+    // A pane is taken by its head and carried a little way, as a hand does it: that is what the window is told.
+    let start = middle(cx, handle, "pane-drag-", "pane-drag-2");
+    pick_up(cx, handle, "pane-drag-", "pane-drag-2");
+    assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(2), "the pane is carried");
     let seen = spots(cx, handle, "park-");
     let slot = *seen.get("park-pocket").unwrap_or_else(|| panic!("the slot is drawn while a pane is carried: {:?}", seen.keys().collect::<Vec<_>>()));
     let area = area(cx, &view);
@@ -234,7 +238,9 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     assert!(alike(line, outline), "and its edge is the outline that the field and the cards have, which a dashed line can be seen in: {line:?} for {outline:?}");
     // The pointer comes over the slot: no box says where the pane would land (it lands on no pane), and the slot fills with the accent at 12 per cent.
     let over = (slot[0] + slot[2] / 2.0, slot[1] + slot[3] / 2.0);
-    run(cx, handle, &view, |ws, _, cx| ws.carry_over(gpui_kit::point(gpui_kit::px(over.0), gpui_kit::px(over.1)), cx));
+    drag_to(cx, handle, over);
+    settle(cx, handle);
+    drag_to(cx, handle, over);
     cx.update(|cx| {
         let ws = view.read(cx);
         assert!(ws.park.pocket.is_some_and(|(over, _)| over), "the slot knows it is over");
@@ -250,9 +256,9 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     assert!(!alike(line, outline), "which is not the edge it had");
     // A point a hand's width over it is the pull: still the slot's. A point far above is a pane's.
     let pull = (over.0, want.y - foot::PULL + 1.0);
-    run(cx, handle, &view, |ws, _, cx| ws.carry_over(gpui_kit::point(gpui_kit::px(pull.0), gpui_kit::px(pull.1)), cx));
+    drag_to(cx, handle, pull);
     cx.update(|cx| assert!(view.read(cx).park.pocket.is_some_and(|(over, _)| over), "within the pull it is still lit"));
-    run(cx, handle, &view, |ws, _, cx| ws.carry_over(gpui_kit::point(gpui_kit::px(over.0), gpui_kit::px(200.0)), cx));
+    drag_to(cx, handle, (over.0, 200.0));
     cx.update(|cx| {
         let ws = view.read(cx);
         assert!(ws.park.pocket.is_some_and(|(over, _)| !over), "over a pane it goes out");
@@ -261,24 +267,11 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     let seen = spots(cx, handle, "park-");
     let (fill, ..) = painted_in(cx, handle, seen["park-pocket"], 1.0);
     assert!(alike(fill.expect("a solid fill"), rest), "back to the quiet fill: {fill:?}");
-    // Let go: the slot is gone with the carry.
-    run(cx, handle, &view, |ws, _, cx| lay_down(ws, cx));
+    // Let go on the pane's own place, where it was taken: it lands on no pane, the carry is over, and with it the slot.
+    let_go(cx, handle, start);
+    assert_eq!(cx.update(|cx| view.read(cx).carrying), None, "nothing is carried");
+    assert!(parked(cx, &view).is_empty(), "and nothing was parked");
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot when nothing is carried");
-}
-
-#[gpui_kit::test]
-fn a_chip_that_is_carried_has_no_slot_to_be_dropped_in(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = crowd(cx, 3);
-    run(cx, handle, &view, |ws, window, cx| assert!(ws.park_pane(2, window, cx)));
-    run(cx, handle, &view, |ws, _, cx| lift(ws, 2, cx));
-    assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(2), "the chip is carried");
-    let seen = spots(cx, handle, "park-");
-    assert!(!seen.contains_key("park-pocket"), "the pane is parked already: {:?}", seen.keys().collect::<Vec<_>>());
-    let want = foot::slot_in(area(cx, &view));
-    run(cx, handle, &view, |ws, _, cx| {
-        ws.carry_over(gpui_kit::point(gpui_kit::px(want.x + want.w / 2.0), gpui_kit::px(want.y + 4.0)), cx)
-    });
-    cx.update(|cx| assert!(!view.read(cx).park.pocket.is_some_and(|(over, _)| over), "a pointer over where the slot would stand lights nothing"));
 }
 
 #[gpui_kit::test]
@@ -286,14 +279,17 @@ fn while_the_slot_is_there_the_chips_stand_one_lane_over_it_and_come_down_after(
     let (_guard, handle, view) = crowd(cx, 3);
     run(cx, handle, &view, |ws, window, cx| assert!(ws.park_pane(2, window, cx)));
     let rest = chips(cx, handle)[0].1;
-    run(cx, handle, &view, |ws, _, cx| lift(ws, 3, cx));
+    let start = middle(cx, handle, "pane-drag-", "pane-drag-3");
+    pick_up(cx, handle, "pane-drag-", "pane-drag-3");
+    assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(3), "the pane is carried");
     let seen = spots(cx, handle, "park-");
     let (up, slot) = (chips_of(&seen)[0].1, seen["park-pocket"]);
     // The air between two chips is between the chip and the slot (each box is a point in from its hairline, so the two points are in the gap as well).
     assert!(((slot[1] - 1.0) - (up[1] + up[3] + 1.0) - foot::GAP).abs() < 0.5, "the chip {up:?} stands over the slot {slot:?} by the air of a lane");
     assert!((rest[1] - up[1] - (foot::H + foot::GAP)).abs() < 0.5, "a lane higher than it stood: {rest:?} to {up:?}");
-    run(cx, handle, &view, |ws, _, cx| lay_down(ws, cx));
-    assert_eq!(chips(cx, handle)[0].1, rest, "and back on the foot when the carry is over");
+    let_go(cx, handle, start);
+    assert_eq!(cx.update(|cx| view.read(cx).carrying), None, "the carry is over");
+    assert_eq!(chips(cx, handle)[0].1, rest, "and the chip is back on the foot");
 }
 
 /// `chips`, from boxes that were read already.
@@ -332,11 +328,11 @@ fn more_than_the_row_draws_are_a_count_that_opens_the_hand(cx: &mut TestAppConte
     assert_eq!(chips_of(&seen).len(), foot::MOST_CHIPS, "the newest are drawn");
     assert!(seen.contains_key("park-more") && !seen.contains_key("park-card-2"), "and the oldest are the count: {:?}", seen.keys().take(4).collect::<Vec<_>>());
     // The count is the first thing of the row, and the row was taken along to the newest chip: the wheel, over the room above the chips, takes it back to the count.
-    let pile = seen["park-pile"];
-    assert!(seen["park-more"][0] < pile[0], "the count is out of sight at the left: {:?} in {pile:?}", seen["park-more"]);
-    wheel(cx, handle, (pile[0] + pile[2] / 2.0, pile[1] + 2.0), 30000.0);
+    let band = row_box(cx, &view, count as usize, foot::Below::Nothing);
+    assert!(seen["park-more"][0] < band.x, "the count is out of sight at the left: {:?} in {band:?}", seen["park-more"]);
+    wheel(cx, handle, (band.x + band.w / 2.0, band.y + 2.0), 30000.0);
     let more = spots(cx, handle, "park-")["park-more"];
-    assert!(more[0] >= pile[0] - 0.5, "the count is in sight: {more:?} in {pile:?}");
+    assert!(more[0] >= band.x - 0.5, "the count is in sight: {more:?} in {band:?}");
     click(cx, handle, "park-", "park-more");
     cx.update(|cx| assert!(view.read(cx).park.hand.is_some(), "the count opens the hand, where all of them are"));
     assert_eq!(drawn(cx, handle, "park-hand-card-").len(), count as usize);
@@ -454,6 +450,13 @@ fn a_chip_carried_by_a_press_and_a_drag_has_a_ghost_and_no_slot_and_a_drop_on_a_
     let seen = spots(cx, handle, "park-");
     assert!(seen.contains_key("park-ghost"), "the same card follows the pointer: {:?}", seen.keys().collect::<Vec<_>>());
     assert!(!seen.contains_key("park-pocket"), "a pane that is parked has no slot to be dropped in");
+    // A pointer over the place where the slot would stand lights nothing.
+    let want = foot::slot_in(area(cx, &view));
+    let there = (want.x + want.w / 2.0, want.y + 4.0);
+    drag_to(cx, handle, there);
+    settle(cx, handle);
+    drag_to(cx, handle, there);
+    cx.update(|cx| assert!(!view.read(cx).park.pocket.is_some_and(|(over, _)| over), "nothing is lit over the place of a slot that is not there"));
     // The left of the pane that is left: the pane is dealt there, left of it, and nothing is parked.
     let rect = cx.update(|cx| view.read(cx).layout.rect_of(1)).expect("pane 1 is laid out");
     let left = (f32::from(crate::scale::px(rect.x + rect.w * 0.1)), f32::from(crate::scale::px(rect.y + rect.h * 0.5)));

@@ -40,6 +40,8 @@ pub(super) struct Park {
     pub serial: u64,
     /// The pointer is over the pile: it stands clear of what is under it.
     pub pointed: bool,
+    /// The chip that is under the pointer, which rises a little (a hover can paint a thing but cannot move it, so the window keeps which one it is).
+    pub hot: Option<PaneId>,
     /// The pile stands clear until this time after a card came, so that the person sees where it went.
     pub clear_until: Option<Instant>,
     /// A carried pane is over the slot, since when; or it left, since when (None before it was ever over).
@@ -209,6 +211,9 @@ impl Workspace {
         };
         self.parked_panes.remove(at);
         self.park.arrived.remove(&id);
+        if self.park.hot == Some(id) {
+            self.park.hot = None;
+        }
         if self.parked_panes.is_empty() {
             self.park.hand = None;
             self.park.pointed = false;
