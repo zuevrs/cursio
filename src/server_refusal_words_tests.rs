@@ -82,6 +82,7 @@ fn refusals() -> Vec<Row> {
         row("permission_refusal", "what a helper asks to be allowed is the user's to allow", permission_refusal(7), "tell the user", false),
         row("TARGET_BUSY", "refused: target pane is busy", TARGET_BUSY.to_string(), "try again when it is idle", false),
         row("power::verdict_in", "refused: a helper does not get more power than its Manager", too_much_power, "ask the user to start it", false),
+        row("plugin_refusal", "refused: a plugin that names no agent as its Manager", power_cap::plugin_refusal("demo", crate::vendors::power::Level::Edits), "ask the user to start it", false),
         row("helper_worktree::refusal", "refused: no Worktree could be made for this helper", crate::helper_worktree::refusal("git said no"), "Tell the user", false),
         Row {
             builder: "own_pane_refusal (the server, and the tools as `tool: words`)",

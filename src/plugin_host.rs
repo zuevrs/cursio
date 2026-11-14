@@ -54,12 +54,15 @@
 //!   - `panes.read { pane, lines? }` -> `{ text: String }`
 //!   - `panes.send { pane, text, enter? }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
 //!   - `panes.keys { pane, keys }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
-//!   - `panes.spawn { name?, cwd?, command?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`)
+//!   - `panes.spawn { name?, cwd?, command?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`; a `command` that starts an agent is held as `agents.start` is)
 //!   - `panes.close { pane, subtree? }` -> `{ ok: true }` (only for a pane this plugin started or one below it; error `not_yours` otherwise)
-//!   - `agents.start { name?, cwd?, command, prompt?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`)
+//!   - `agents.start { name?, cwd?, command, prompt?, parent?, idem? }` -> `{ pane: u32 }` (subject to `[orchestration]` caps and 2 panes / 10 s; error `cap_reached`;
+//!     a helper never starts with more power than its Manager: the start is refused whole, with error `refused`, when it asks for more than the agent pane that `parent`
+//!     names has, and a start that names no agent as its parent may ask only for what an agent that asks before it acts does)
 //!   - `agents.prompt { pane, text }` -> `{ ok: true }` (subject to the human-typing guard; error `busy_typing`)
 //!   - `agents.wait { panes, states?, any?, timeout_ms? }` -> `{ pane, state, exit_code, timed_out }`
-//!   - `agents.answer { pane, option?, label? }` -> `{ ok: true, chosen }`
+//!   - `agents.answer { pane, option?, label? }` -> `{ ok: true, chosen }` (answers a question; what a helper asks to be allowed is the user's to allow, so an answer at a
+//!     permission ask is refused with error `refused`, as an agent's is)
 //!   - `agents.roster` -> `{ agents: [{ pane, name, process, cwd, state, message, parent }] }` (the agent panes of this server, by pane number)
 //!   - `agents.explain { pane }` -> `PaneExplain`
 //!   - `kv.get { key }` -> `{ value: Option<Value> }`

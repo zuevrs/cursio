@@ -2065,7 +2065,7 @@ impl Server {
     /// Executes a reverse RPC call from a plugin against this server.
     fn handle_plugin_call(
         self: &Arc<Self>,
-        _plugin_id: &str,
+        plugin_id: &str,
         call: crate::plugin_proto::HostCall,
     ) -> Result<serde_json::Value, (String, String)> {
         use crate::plugin_proto::{
@@ -2153,13 +2153,12 @@ impl Server {
                     return Err((ERR_CAP_REACHED.into(), orchestration_off_refusal()));
                 }
                 let input = command.map(|c| if c.ends_with('\n') { c } else { format!("{c}\n") });
-                match self.launch(wire::Launch {
-                    cwd,
-                    input,
-                    name,
-                    idem,
-                    parent_pane: parent,
-                }) {
+                let launch = wire::Launch { cwd, input, name, idem, parent_pane: parent };
+                // A command that starts an agent is held to the power of its Manager as any helper's start is (`check_plugin_power`).
+                if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
+                match self.launch(launch) {
                     Ok(pane) => Ok(serde_json::json!({ "pane": pane })),
                     Err(msg) => {
                         let code = if msg.contains("refused:") || msg.contains("orchestration") {
@@ -2203,13 +2202,12 @@ impl Server {
                     }
                     None => format!("{command}\n"),
                 };
-                match self.launch(wire::Launch {
-                    cwd,
-                    input: Some(line),
-                    name,
-                    idem,
-                    parent_pane: parent,
-                }) {
+                let launch = wire::Launch { cwd, input: Some(line), name, idem, parent_pane: parent };
+                // A plugin's request is an agent's: the start is held to the power of the agent pane that `parent` names (`check_plugin_power`).
+                if let Err(message) = self.check_plugin_power(plugin_id, &launch) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
+                match self.launch(launch) {
                     Ok(pane) => Ok(serde_json::json!({ "pane": pane })),
                     Err(msg) => {
                         let code = if msg.contains("refused:") || msg.contains("orchestration") {
@@ -2298,10 +2296,15 @@ impl Server {
                 }
             }
             HostCall::AgentsAnswer { pane, option, label } => {
+                let response = option.or(label).unwrap_or_default();
+                // What a helper asks to be allowed is the user's to allow, and a plugin can be written by an agent: the answer meets the guard
+                // of an agent's input before the typing guard lets it through a pane that waits (`guard_plugin_answer`).
+                if let Err(message) = self.guard_plugin_answer(pane, &response) {
+                    return Err((ERR_REFUSED.into(), message));
+                }
                 if let Err(msg) = self.gate_plugin_input(pane, true) {
                     return Err((ERR_BUSY_TYPING.into(), msg));
                 }
-                let response = option.or(label).unwrap_or_default();
                 let (tx, rx) = mpsc::channel();
                 self.say(pane, &response, true, move |res| {
                     let _ = tx.send(res);
@@ -6580,6 +6583,12 @@ mod quiet_tests;
 #[path = "server_answer_guard_tests.rs"]
 mod answer_guard_tests;
 
+/// The two doors a plugin had that an agent does not: its `agents.answer` at a helper's permission ask, and its `agents.start` and `panes.spawn`
+/// at the power of the agent that is the Manager (a plugin can be written by an agent, so its request is an agent's).
+#[cfg(test)]
+#[path = "server_plugin_doors_tests.rs"]
+mod plugin_doors_tests;
+
 /// Two helpers whose Worktrees changed one file (b28): who is asked and when, what the cards and the Manager are told, and how often.
 #[cfg(test)]
 #[path = "server_overlap_tests.rs"]
@@ -10527,7 +10536,9 @@ sleep 6
         assert_eq!(String::from_utf8_lossy(&sent_bytes), "hello");
 
         // 2. Seat a child agent pane (pane 2 with parent = 1, depth = 1): starting a grandchild from pane 2
-        // exceeds `[orchestration] max_depth` and is refused with `cap_reached` naming `max_depth`.
+        // exceeds `[orchestration] max_depth` and is refused with `cap_reached` naming `max_depth`. The start asks first (`plan`): a plugin's
+        // start meets the cap on a helper's power before the caps of `[orchestration]`, and a plain `claude` asks to change files, which
+        // pane 2, whose words cannot be read here, does not have.
         let mut spec2 = match spawn(2, Some("codex\r")) {
             Request::Spawn(spec) => spec,
             _ => unreachable!(),
@@ -10543,7 +10554,7 @@ sleep 6
                 HostCall::AgentsStart {
                     name: Some("grandchild".into()),
                     cwd: None,
-                    command: "claude".into(),
+                    command: "claude --permission-mode plan".into(),
                     prompt: Some("fix bug".into()),
                     parent: Some(2),
                     idem: None,
