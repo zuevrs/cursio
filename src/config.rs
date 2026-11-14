@@ -6000,10 +6000,33 @@ pub struct State {
     /// is the card where it comes: the right of its pane, as wide as its share and as high as its rows.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub side_card: Option<SideCardState>,
+    /// The keys of the file that this build has no field for, as they were read: a newer build wrote them (`Unknown`). The window never
+    /// has them, for it builds its layout from what it knows; a save puts them in from what this process read of the file (`save_to_in`).
+    #[serde(flatten)]
+    pub unknown: Unknown,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
     pub mended: mend::FileMended,
+}
+
+/// The keys of a layout file that this build has no field for: a newer build wrote them, and a build that is gone back to finds them where
+/// they were, with what was in them, after this one has saved the layout (b1621). Not `wake`, which is the wake map that the writer keeps.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Unknown(serde_json::Map<String, serde_json::Value>);
+
+impl<'de> Deserialize<'de> for Unknown {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let mut keys = serde_json::Map::<String, serde_json::Value>::deserialize(deserializer)?;
+        keys.remove("wake");
+        Ok(Unknown(keys))
+    }
+}
+
+impl Serialize for Unknown {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        self.0.serialize(serializer)
+    }
 }
 
 /// The ticks of a layout, as they are held and written again at once (`State::load_from` writes what it read before the window has
@@ -6337,9 +6360,17 @@ impl State {
             std::fs::create_dir_all(dir)?;
         }
         keep_what_cannot_be_read(path);
-        let clean = State { version: 0, restoring: 0, ..self.clone() };
-        let ours = serde_json::to_value(&clean).map_err(std::io::Error::other)?;
         let known = synced.lock().unwrap_or_else(|e| e.into_inner()).get(path).cloned();
+        // The keys of a newer layout that this process read are not in the memory of a window (it builds its layout from the fields it
+        // has): it is given them from what was read, or `merged_layout` would take their absence for the window's own doing and a save
+        // would take them out of the file (b1621).
+        let unknown = if self.unknown.0.is_empty() {
+            known.as_ref().and_then(|known| serde_json::from_value::<State>(known.clone()).ok()).map(|read| read.unknown).unwrap_or_default()
+        } else {
+            self.unknown.clone()
+        };
+        let clean = State { version: 0, restoring: 0, unknown, ..self.clone() };
+        let ours = serde_json::to_value(&clean).map_err(std::io::Error::other)?;
         let to_write = known.and_then(|known| clean.with_what_the_file_has_now(path, &known, &ours)).unwrap_or(clean);
         write_state_file(path, &to_write, write_bytes)?;
         synced.lock().unwrap_or_else(|e| e.into_inner()).insert(path.to_path_buf(), ours);
@@ -6563,6 +6594,9 @@ mod restore_config_tests;
 mod restore_state2_tests;
 
 #[cfg(test)]
+mod restore_leftovers_tests;
+
+#[cfg(test)]
 mod restore_config2_tests;
 
 #[cfg(test)]
@@ -6675,7 +6709,7 @@ mod tests {
     }
 
     #[test]
-    fn a_layout_from_the_days_the_overview_was_remembered_is_read_whole_and_its_word_is_not_written_again() {
+    fn a_layout_from_the_days_the_overview_was_remembered_is_read_whole_and_its_word_is_kept_as_it_was() {
         // What a Cursio that remembered how the overview was laid out kept: the word `overview` among the rest, whichever form it named,
         // among them the List, the Timeline and the Grid, which are gone: a word that names no form any more is no error and opens the Board, the one form.
         for word in ["board", "list", "timeline", "grid"] {
@@ -6686,7 +6720,10 @@ mod tests {
             assert_eq!((state.server_id, state.files), (9, true), "{word}: the rest of the layout is read, not lost with a word nobody reads");
             state.save_to(&path).unwrap();
             let written = std::fs::read_to_string(&path).unwrap();
-            assert!(!written.contains("overview"), "{word}: the next write leaves the word out: {written}");
+            // Mended for b1621 (it said that the next write leaves the word out): a key that this build has no field for is written back as it was,
+            // for this build cannot tell a key that a build gave up (the overview) from one that a newer build wrote, and a person who goes back to the
+            // build that reads it finds it. The word is still read as no form that is there.
+            assert_eq!(serde_json::from_str::<serde_json::Value>(&written).unwrap()["overview"], word, "{word}: the word was not written back as it was: {written}");
             assert_eq!(serde_json::from_str::<State>(&written).unwrap().server_id, 9, "{written}");
             let _ = std::fs::remove_dir_all(&dir);
         }
@@ -7764,6 +7801,7 @@ mod tests {
             last_editor: Some("zed".into()),
             task_worktree_told: true,
             side_card: Some(SideCardState { dx: -120.0, dy: 36.0, width: Some(520.0), height: Some(420.0) }),
+            unknown: Default::default(),
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();

@@ -152,6 +152,8 @@ impl Workspace {
             last_editor: self.last_editor.map(|editor| editor.word().to_string()),
             task_worktree_told: self.isolation.told(),
             side_card: self.files.side_card.get(),
+            // The keys of a newer layout are put in by the save, from what was read of the file (`State::save_to_in`): a window has none.
+            unknown: Default::default(),
             mended: Default::default(),
         }
     }
