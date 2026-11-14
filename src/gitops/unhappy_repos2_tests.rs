@@ -1326,6 +1326,9 @@ mod on_windows {
         let work = |name: &str, remote: &Path| -> PathBuf {
             let repo = project(&place, name);
             place.git(&repo, &["remote", "add", "origin", &remote.display().to_string()]);
+            // A pull goes where the branch follows: this is a project as a person leaves it who has published its branch once.
+            place.git(&repo, &["config", "branch.main.remote", "origin"]);
+            place.git(&repo, &["config", "branch.main.merge", "refs/heads/main"]);
             place.write(&repo, "a.txt", "one\ntwo\nthree\nfour\n");
             place.save(&repo, "second");
             repo
