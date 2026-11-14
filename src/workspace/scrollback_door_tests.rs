@@ -3,7 +3,7 @@
 //! tested on stand-in panes and a made-up editor (`editor::catching` takes the place of the process that would start); no editor is
 //! started and none that the machine has is looked at in a way that changes what a test says.
 
-use super::editor_door::{scrollback_file, scrollback_place};
+use super::editor_door::{scrollback_file, scrollback_place, scrollback_place_within};
 use super::popover_kit::window;
 use super::*;
 use crate::editor::{self, Editor, Found};
@@ -60,6 +60,21 @@ fn nothing_is_written_when_there_is_nothing_to_open_and_a_folder_that_cannot_be_
     let blocker = root.join("blocker");
     std::fs::write(&blocker, "x").expect("a file");
     assert!(scrollback_place(&blocker.join("inside"), 1, "text\n").is_err());
+}
+
+#[test]
+fn the_files_of_scrollback_among_the_temporary_files_stay_within_a_cap_however_many_are_written() {
+    // A Windows never clears the temporary folder and each run of Cursio writes files of its own name: three hundred come here in a blink, far faster than a week
+    // of use brings them, to a folder that may hold ten files of a kilobyte.
+    let folder = crate::testkit::scratch::fresh("scrollback-door-cap").join("made-by-the-door");
+    let text = format!("{}\n", "x".repeat(999));
+    let mut last = PathBuf::new();
+    for pane in 0..300 {
+        last = scrollback_place_within(&folder, pane, &text, 10_000).expect("it is written").expect("there is something to open").path;
+    }
+    let sizes: Vec<u64> = std::fs::read_dir(&folder).expect("the folder is there").map(|entry| entry.expect("an entry").metadata().expect("a size").len()).collect();
+    assert!(sizes.iter().sum::<u64>() <= 10_000, "{} files of {} bytes are in a folder that may hold 10000", sizes.len(), sizes.iter().sum::<u64>());
+    assert!(last.is_file(), "the file that was written last is the one that stays");
 }
 
 #[test]

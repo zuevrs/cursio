@@ -326,7 +326,7 @@ impl ChatView {
             return None;
         }
         let bytes = std::fs::read(&shot.path).ok().filter(|bytes| bytes.len() as u64 <= chat::MOST_FILE)?;
-        let path = keep_file(&bytes, "shot", "png", &context_dir()).ok()?;
+        let path = keep_context_file(&bytes, "shot", "png", &context_dir()).ok()?;
         // A picture that is among the files already takes no place (the same element again, with the same pixels); a new one takes its place
         // beside the words', and where there are not two the words say where it is.
         let known = path.to_str().is_some_and(|text| self.files.iter().any(|file| file.path == text));

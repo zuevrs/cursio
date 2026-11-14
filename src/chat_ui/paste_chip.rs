@@ -2,8 +2,8 @@
 //! theirs (`build15_paste_chip`; the owner, 2026-10-23, asked what a paste of 20 MB in one line should do, since the field's text area
 //! costs a quarter of a second a frame and most of a second a key at that size, and a message of more than 128 KB cannot be sent at all).
 //! The text is kept ONCE in a private file (`keep_file`, as the words of an `@` mention are) and the chip stands for it: the file goes along
-//! with the message as an attached file does, and the agent opens it as it opens any file. Nothing deletes it; it lives in the temporary
-//! folder, which the system clears, as the file of an element does.
+//! with the message as an attached file does, and the agent opens it as it opens any file. It lives in the temporary folder, which a macOS
+//! clears in time and a Windows never does, so the folder is held to a cap (`keep_context_file`), as it is for the file of an element.
 //!
 //! What is decided (when a paste is long, what the chip is called and what it says, what it shows when it is rested on) is a plain function
 //! with a test, at the top; the window's side is under it: `ChatView::paste_chip` (the key), `show_paste` (a press on the chip) and the
@@ -158,7 +158,7 @@ pub(super) struct Kept {
 pub(super) fn keep(words: String, dir: &Path) -> std::io::Result<Kept> {
     let first_lines = tip(&words);
     let bytes = words.into_bytes();
-    let path = keep_file(&bytes, Kind::Paste.word(), Kind::Paste.extension(), dir)?;
+    let path = keep_context_file(&bytes, Kind::Paste.word(), Kind::Paste.extension(), dir)?;
     let (size, lines) = (bytes.len() as u64, lines_in(&bytes));
     if let Some(name) = path.to_str() {
         note_preview(name, first_lines);

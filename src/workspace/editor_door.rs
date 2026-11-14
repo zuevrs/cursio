@@ -155,8 +155,8 @@ impl Workspace {
 /// words), so it stays short: `scrollback_alt_tests` pins its length.
 pub(super) const OWN_SCREEN_NOTE: &str = "A program has the whole screen: the file holds what it shows, not the scrollback";
 
-/// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person (which the system clears
-/// by itself; nothing here keeps what it wrote).
+/// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person. A macOS clears that folder in
+/// time and a Windows never does, so each file that is written in it holds it to a cap (`scrollback_place`).
 pub(super) fn scrollback_folder() -> PathBuf {
     std::env::temp_dir().join("cursio-scrollback")
 }
@@ -168,8 +168,14 @@ pub(super) fn scrollback_file(folder: &Path, pane: PaneId) -> PathBuf {
 }
 
 /// The scrollback of a pane written as text under `folder` (made for the person alone, as the file is), and what the editor is asked to
-/// open: that file at its last line. Nothing when there is no text to open.
+/// open: that file at its last line. Nothing when there is no text to open. The folder is held to `kept_pictures::MOST_TEMP_BYTES`.
 pub(super) fn scrollback_place(folder: &Path, pane: PaneId, text: &str) -> std::io::Result<Option<Place>> {
+    scrollback_place_within(folder, pane, text, crate::kept_pictures::MOST_TEMP_BYTES)
+}
+
+/// `scrollback_place` with the weight that the folder may have. Each run of Cursio writes files of its own name (`scrollback_file`), so the files of the runs
+/// that were over would stay for good where nothing clears the folder: the one that was written longest ago goes once the folder weighs more than `most`.
+pub(super) fn scrollback_place_within(folder: &Path, pane: PaneId, text: &str, most: u64) -> std::io::Result<Option<Place>> {
     if text.is_empty() {
         return Ok(None);
     }
@@ -178,5 +184,6 @@ pub(super) fn scrollback_place(folder: &Path, pane: PaneId, text: &str) -> std::
     crate::atomic_file::private_folder(folder)?;
     let path = scrollback_file(folder, pane);
     crate::atomic_file::write(&path, text.as_bytes(), crate::atomic_file::PRIVATE)?;
+    crate::kept_pictures::held_to(&path, folder, most);
     Ok(Some(Place { path, line: u32::try_from(text.lines().count()).ok(), there: None }))
 }
