@@ -129,6 +129,16 @@ impl LastAgents {
     }
 }
 
+/// Whether an agent of `entries` can be started with no sign-in to do. While there is one, an agent that asks for a sign-in (`State::NeedsSignIn`) stands aside wherever
+/// the agent of a Thread that is about to start is chosen (`agent_for_new_thread`, and the split of a Thread whose own agent asks, `start_tab::split_page_beside`): the Thread
+/// opened for it would meet the same card again. One rule for both, so that the two cannot part.
+pub(super) fn has_spare_agent(entries: &[catalogue::Entry], state_of: &dyn Fn(&catalogue::Entry) -> catalogue::State) -> bool {
+    entries.iter().filter(|entry| entry.kind == EntryKind::Acp).any(|entry| {
+        let state = state_of(entry);
+        state.can_start() && state != catalogue::State::NeedsSignIn
+    })
+}
+
 /// The agent that a new Thread takes: the one used last in the project (`last`), when it is in the catalogue, speaks ACP and can still be started;
 /// else the one used last anywhere (`anywhere`, `LastAgents::latest`: a project that has no memory takes what the person used last in any window,
 /// and not the first of the list, which was nowhere on the screen), under the same condition; else the one the config names (`default_chat_agent`);
@@ -148,7 +158,7 @@ pub(super) fn agent_for_new_thread<'a>(
     let usable = |entry: &&catalogue::Entry| entry.kind == EntryKind::Acp && state_of(entry).can_start();
     let asks = |entry: &catalogue::Entry| state_of(entry) == catalogue::State::NeedsSignIn;
     // Another agent can be started with no sign-in to do: then the one that asks for it stands aside.
-    let spare = entries.iter().filter(usable).any(|entry| !asks(entry));
+    let spare = has_spare_agent(entries, state_of);
     let wanted = |entry: &&catalogue::Entry| usable(entry) && !(spare && asks(entry));
     [last, anywhere]
         .into_iter()
