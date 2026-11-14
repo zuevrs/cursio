@@ -40,6 +40,8 @@ mod copy_tests;
 mod disk_failure_tests;
 #[cfg(all(test, windows))]
 mod windows_hold_tests;
+#[cfg(all(test, windows))]
+mod disk_failure_windows_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
@@ -96,7 +98,8 @@ pub fn write(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
 }
 
 /// The same, but it does not wait for the disk: a power cut may leave the file empty or as it was before. For a file that is written
-/// on the window's own thread or many times a second, or that is made again by whatever comes next.
+/// on the window's own thread or many times a second, or that is made again by whatever comes next. On Windows it does not wait for a
+/// program that holds the file either: it tries the rename for a few milliseconds and says that it could not (`os_fs::rename_over_quick`).
 pub fn write_quick(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
     put(path, mode, false, |file| file.write_all(bytes))
 }
@@ -111,6 +114,10 @@ pub fn write_quick(path: &Path, bytes: &[u8], mode: Mode) -> Result<()> {
 /// whole new one, a link at `copy` stays a link, and a file that is not there is an error with nothing made.
 pub fn keep_copy(file: &Path, copy: &Path, bytes: &[u8]) -> Result<()> {
     let mode = std::fs::metadata(file)?.permissions().mode() & 0o7777;
+    // The only mode that a Windows file has is its read-only mark, and a copy that carries it is refused by the rename of the next copy for
+    // as long as it is there (a Unix puts a file over a read-only one): the copy is the file's bytes, and the owner may write it.
+    #[cfg(windows)]
+    let mode = mode | 0o200;
     write(copy, bytes, Mode::Exact(mode))
 }
 
@@ -125,7 +132,7 @@ fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> R
     make_folder(folder)?;
     clean_after_crashes(&target);
     let staging = staging_beside(&target);
-    let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target));
+    let written = stage(&staging, mode, to_disk, fill).and_then(|()| take_place(&staging, &target, to_disk));
     if written.is_err() {
         let _ = std::fs::remove_file(&staging);
     }
@@ -172,13 +179,15 @@ pub(crate) fn folder_cause(folder: &Path, error: Error) -> Error {
 }
 
 /// The rename that puts the new file where the old one is. A test makes it fail with the error of a system call (`kit::RENAME_FAILS`:
-/// `EXDEV`, which a rename beside the file cannot meet on a disk of this Mac but a union or a network file system gives).
-fn take_place(staging: &Path, target: &Path) -> Result<()> {
+/// `EXDEV`, which a rename beside the file cannot meet on a disk of this Mac but a union or a network file system gives). A write that waits
+/// for the disk also waits, on Windows, for a program that holds the file to let go (`rename_over`, a second); one that does not wait
+/// for the disk is asked on the window's own thread and does not wait for that either (`rename_over_quick`).
+fn take_place(staging: &Path, target: &Path, to_disk: bool) -> Result<()> {
     #[cfg(test)]
     if let Some(code) = kit::RENAME_FAILS.with(Cell::take) {
         return Err(Error::from_raw_os_error(code));
     }
-    crate::os_fs::rename_over(staging, target)
+    if to_disk { crate::os_fs::rename_over(staging, target) } else { crate::os_fs::rename_over_quick(staging, target) }
 }
 
 /// The longest name that a file has on the disks that Cursio meets (APFS and ext4 both give 255 bytes).
