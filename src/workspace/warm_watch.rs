@@ -461,6 +461,16 @@ impl Warm {
         });
     }
 
+    /// What is held and what a Thread was told to take, as `(product, ready)` and `product`.
+    pub(super) fn held_and_lent(&self) -> (Vec<(Product, bool)>, Vec<Product>) {
+        (self.slots.iter().map(|slot| (slot.product, slot.ready.is_some())).collect(), self.lent.iter().map(|lent| lent.product).collect())
+    }
+}
+
+// The three below are used by the tests that lend a holder to a Thread, end one and cool an agent, and those are for Unix (`warm_watch_tests.rs`: a holder is kept on a
+// Unix socket, and a window on Windows holds none), so a build for a test on Windows has no use for them.
+#[cfg(all(test, unix))]
+impl Warm {
     /// A holder that a Thread was told to take, as a test makes one: `child` is what runs for it, or nothing.
     pub(super) fn lend(&mut self, product: Product, socket: &Path, at: Duration, child: Option<Child>) {
         self.lent.push(Lent { product, socket: socket.to_path_buf(), at, child });
@@ -469,11 +479,6 @@ impl Warm {
     /// Takes the cooling of every agent away.
     pub(super) fn uncool(&mut self) {
         self.cooling.clear();
-    }
-
-    /// What is held and what a Thread was told to take, as `(product, ready)` and `product`.
-    pub(super) fn held_and_lent(&self) -> (Vec<(Product, bool)>, Vec<Product>) {
-        (self.slots.iter().map(|slot| (slot.product, slot.ready.is_some())).collect(), self.lent.iter().map(|lent| lent.product).collect())
     }
 
     pub(super) fn is_cool(&self, product: Product) -> bool {
