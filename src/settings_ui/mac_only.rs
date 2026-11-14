@@ -117,7 +117,7 @@ impl MacOnly {
 /// above keep their title and show the one line, which says what the setting is to a person who looks for it; these are hidden, so that what a person
 /// looks for on Windows (`menu bar`, `login item`, `secure input`) is not found in a row that is not there. Each is `(the page, the title of the row)`,
 /// the title as the page says it.
-const ABSENT: [(Page, &str); 6] = [
+const ABSENT: [(Page, &str); 7] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
     (Page::General, MacOnly::MenuBarIcon.title()),
@@ -125,6 +125,8 @@ const ABSENT: [(Page, &str); 6] = [
     (Page::General, "Open Cursio at login"),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
     (Page::Rail, "Keys for the tiles"),
+    // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
+    (Page::Rail, "Taps for the pull"),
 ];
 
 /// Whether the row titled `title` on `page` is one that a window of Windows (`windows`) has not, and so does not draw or look through.
@@ -257,6 +259,8 @@ mod tests {
                 ("General", "Open Cursio at login"),
                 // Mended to the new fact (build274, the keys of the tiles): Ctrl-Opt-1 to 9 are a Mac's own call, so their row on the Rail page is hidden on Windows.
                 ("Rail", "Keys for the tiles"),
+                // Mended to the new fact (build275, the pull of the rail): the taps for the pull are the Mac's own call, so their row is hidden on Windows too.
+                ("Rail", "Taps for the pull"),
             ]
         );
         assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the ten too, and is named as they are");

@@ -1,6 +1,6 @@
-//! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the six things to say about it
+//! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the seven things to say about it
 //! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
-//! started in Cursio are on it, and whether Ctrl-Opt-1 to 9 open the cards of the tiles). They were the first section of the Agents page; that page is for the agents themselves, and the
+//! started in Cursio are on it, whether Ctrl-Opt-1 to 9 open the cards of the tiles, and whether the trackpad taps for a pull of the rail). They were the first section of the Agents page; that page is for the agents themselves, and the
 //! rail has a page of its own.
 
 use super::*;
@@ -12,6 +12,12 @@ pub(super) const TILE_KEYS_ROW: (&str, &str, &str) = (
     "Keys for the tiles",
     "Ctrl-Opt-1 to 9 open the card of the first nine tiles, from any app",
     "keys for the tiles tile shortcut ctrl control opt option number card rail open one two three nine first nine from any app global key",
+);
+/// The row of the taps for the pull of the rail (`rail::pull`): a Mac's alone, as the trackpad that taps is (`NSHapticFeedbackManager`), so a Windows page does not draw it (`mac_only::ABSENT`).
+pub(super) const HAPTICS_ROW: (&str, &str, &str) = (
+    "Taps for the pull",
+    "A soft tap on the trackpad when you pull the rail out far enough for it to stay, and when it is pinned or given back",
+    "taps haptic haptics feedback trackpad force touch feel vibrate pull pin pinned unpin keep stays out rail plate bell",
 );
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
     "Idle processes in activity",
@@ -74,7 +80,7 @@ impl SettingsView {
         said
     }
 
-    /// The six rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
+    /// The seven rows of the rail, in one card. Their titles, controls and the words that find them are what the Agents page had.
     pub(super) fn rail_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let config = &self.config;
         let undo = config.rail.undo;
@@ -101,6 +107,7 @@ impl SettingsView {
         );
         let outside = self.switch("rail-outside", config.rail.outside, Pick::RailOutside, cx);
         let tile_keys = self.switch("rail-tile-keys", config.rail.tile_keys, Pick::RailTileKeys, cx);
+        let haptics = self.switch("rail-haptics", config.rail.haptics, Pick::RailHaptics, cx);
         let activity_idle = self.switch("activity-idle", config.activity_idle, Pick::ActivityIdle, cx);
         let activity_each = self.switch("activity-each-process", config.activity_each_process, Pick::ActivityEachProcess, cx);
         let tabs_fill = self.switch("tabs-fill", config.tabs_fill, Pick::TabsFill, cx);
@@ -134,6 +141,7 @@ impl SettingsView {
                 outside,
             ),
             self.row(TILE_KEYS_ROW.0, TILE_KEYS_ROW.1, TILE_KEYS_ROW.2, tile_keys),
+            self.row(HAPTICS_ROW.0, HAPTICS_ROW.1, HAPTICS_ROW.2, haptics),
             Item::Heading("Vertical tabs"),
             Item::About("The funnel at the foot of the list shows only the tabs where something goes on. These say what counts as that, and how a tab shows it."),
             self.row(IDLE_ROW.0, IDLE_ROW.1, IDLE_ROW.2, activity_idle),

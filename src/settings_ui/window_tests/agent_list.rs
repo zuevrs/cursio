@@ -76,12 +76,15 @@ pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-// Mended to the NEW fact (build274, the keys of the tiles): the card of the rail has a sixth row, `Keys for the tiles`, after the one for the agents started outside Cursio.
-const RAIL_ROWS: [&str; 6] = ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio", "Keys for the tiles"];
-const RAIL_CONTROLS: [&str; 6] = ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside", "rail-tile-keys"];
+// Mended to the NEW fact (build274, the keys of the tiles; build275, the pull of the rail): the card of the rail has a sixth row, `Keys for the tiles`, after the one for
+// the agents started outside Cursio, and a seventh, `Taps for the pull`, after it.
+const RAIL_ROWS: [&str; 7] =
+    ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio", "Keys for the tiles", "Taps for the pull"];
+const RAIL_CONTROLS: [&str; 7] =
+    ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside", "rail-tile-keys", "rail-haptics"];
 
 #[gpui_kit::test]
-fn the_rail_has_a_page_of_its_own_under_agents_with_its_six_rows_in_one_card(cx: &mut TestAppContext) {
+fn the_rail_has_a_page_of_its_own_under_agents_with_its_seven_rows_in_one_card(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
@@ -127,6 +130,8 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
     click(cx, handle, "rail-outside");
     // The switch of the keys of the tiles is on from the start, so its press turns them off, and writes the key of its own and not the one beside it.
     click(cx, handle, "rail-tile-keys");
+    // The taps for the pull are on from the start too: a press turns them off, and writes the key of their own.
+    click(cx, handle, "rail-haptics");
     assert_eq!(
         *picked.borrow(),
         [
@@ -134,7 +139,8 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
             Pick::RailShow(config::RailShow::Never),
             Pick::RailUndo(2.5),
             Pick::RailOutside(false),
-            Pick::RailTileKeys(false)
+            Pick::RailTileKeys(false),
+            Pick::RailHaptics(false)
         ],
         "the same picks as the page of the agents gave, and the one of the new switch"
     );
@@ -150,6 +156,7 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
         ("iterm", "rail/Show agents started outside Cursio"),
         ("middle", "rail/Position"),
         ("tiles", "rail/Keys for the tiles"),
+        ("trackpad", "rail/Taps for the pull"),
     ] {
         let rows = found(cx, handle, &view, typed);
         assert!(rows.contains(&row.to_string()), "{typed:?} finds {row}: {rows:?}");
