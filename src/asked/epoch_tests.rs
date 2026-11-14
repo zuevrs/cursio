@@ -33,6 +33,19 @@ fn a_time_is_none_past_the_last_second_of_the_year_9999_as_the_reader_of_dates_i
 }
 
 #[test]
+fn a_time_in_milliseconds_is_none_past_the_last_second_of_the_year_9999_and_never_a_panic() {
+    assert_eq!(time_of_millis(0), Some(UNIX_EPOCH));
+    assert_eq!(time_of_millis(1_700_000_000_123), Some(UNIX_EPOCH + Duration::from_millis(1_700_000_000_123)));
+    let last = LAST_SECOND * 1000 + 999;
+    assert_eq!(time_of_millis(last), Some(UNIX_EPOCH + Duration::from_millis(last)), "the last millisecond of the last year is still itself");
+    // Microseconds that were counted as milliseconds, nanoseconds, and the numbers that no counter reaches. Windows ends its time in the year
+    // 30828, about 9.1e14 milliseconds from 1970, and `UNIX_EPOCH + Duration::from_millis(..)` panics past it.
+    for millis in [last + 1, 920_000_000_000_000, 1_700_000_000_000_000, 1_700_000_000_000_000_000, i64::MAX as u64, u64::MAX] {
+        assert_eq!(time_of_millis(millis), None, "{millis}");
+    }
+}
+
+#[test]
 fn what_the_days_of_the_spend_are_counted_on_cannot_wrap_for_a_time_that_time_of_gives() {
     use crate::sessions::{Usage, Used, spend};
     let now = UNIX_EPOCH + Duration::from_secs(20_000 * 86_400 + 12 * 3600);

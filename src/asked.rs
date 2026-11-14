@@ -156,6 +156,17 @@ pub fn time_of_millis(millis: u64) -> Option<SystemTime> {
     UNIX_EPOCH.checked_add(Duration::from_millis(millis))
 }
 
+/// The moment that a file of an agent kept as milliseconds since 1970 (`message.timestamp` of a session of Pi or omp), or none where no clock holds
+/// it. A file that counted microseconds or nanoseconds, or was damaged, says a number that is past the last second of the year 9999 (see `time_of`),
+/// and `UNIX_EPOCH + Duration::from_millis(..)` of it panics on Windows, whose time ends in the year 30828, where Linux and macOS hold `i64::MAX`
+/// seconds. The caller gives such a record the time that it has otherwise, or none.
+pub fn time_of_millis(millis: u64) -> Option<SystemTime> {
+    if millis / 1000 > LAST_SECOND {
+        return None;
+    }
+    UNIX_EPOCH.checked_add(Duration::from_millis(millis))
+}
+
 /// Whether an agent is to be asked again: it never answered, or it did long enough ago. An answer that is dated in the
 /// future (the clock was set back) is not believed.
 pub fn due(cache: Option<&Cache>, now: u64) -> bool {
