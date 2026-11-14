@@ -227,10 +227,14 @@ fn a_window_that_is_not_in_front_gets_the_settled_field_at_once_and_asks_for_no_
     card_open(cx, handle, &terminal, &view, "low");
     pass(cx, handle, Duration::from_millis(900));
     go(cx, handle, &terminal, "right", "medium");
-    pass(cx, handle, STEP * 3);
+    // The handle's glide (140 ms) and the name's change are the card's own and run in a window that is not in front too (motion is wanted), and the characters
+    // follow the handle while it glides. Once it has arrived the field is the settled one, where a wave would still be rolling its characters (it lasts 650 ms),
+    // and nothing changes it after, and once the name is in place no frame is asked for.
+    pass(cx, handle, Duration::from_millis(200));
     let early = lines_now();
-    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "nobody is looking at the window: no frame is asked for");
-    assert_eq!(lines_now(), early, "the field was the settled one from the first frame after the change");
+    pass(cx, handle, Duration::from_millis(900));
+    assert_eq!(lines_now(), early, "the field was the settled one as soon as the handle was in place");
+    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "nobody is looking at the window: no frame is asked for once the handle and the name are in place");
     shut(cx, handle);
 }
 
