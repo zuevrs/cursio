@@ -146,6 +146,8 @@ pub fn read(card: &VendorSpec, w: &Where) -> Found {
         version: program.map(PathBuf::as_path).and_then(version_at),
         place: program.and_then(|first| place_of(first, &programs[1..])),
         signed_in: if here { evidence(card, w) } else { None },
+        // Only the agent says that none is needed, and it is not asked here.
+        no_sign_in_needed: false,
         hooks: hooks_standing(card, &folder),
         adapter: super::adapter_of(card).map(|adapter| AdapterFound {
             disk: adapters::on_disk(&w.adapters, &adapter),

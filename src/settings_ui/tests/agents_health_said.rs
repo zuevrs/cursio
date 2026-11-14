@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::adapters::OnDisk;
-use crate::agents_health::{judge, AdapterFound, Fix, Found, Kind, Newest, Sessions};
-use crate::catalogue::State;
+use crate::agents_health::{judge, AdapterFound, Fix, Found, Grade, Kind, Newest, Sessions};
+use crate::catalogue::{Reply, State, Way};
 use crate::vendors::VendorId;
 use crate::welcome::stand::Stand;
 use crate::welcome::{Agent, Standing as Hooks};
@@ -19,6 +19,7 @@ fn fine() -> Found {
         version: Some("2.1.2".into()),
         place: None,
         signed_in: Some(true),
+        no_sign_in_needed: false,
         hooks: Some(Hooks::Done),
         adapter: None,
         sessions: Some(Sessions::Counted { n: 3, more: false }),
@@ -108,15 +109,42 @@ fn a_newer_version_that_the_head_tells_is_not_told_again_and_one_that_it_does_no
 fn what_the_page_knows_is_laid_over_what_the_look_at_the_computer_found() {
     let read = Found { here: false, signed_in: None, update: newest(), ..fine() };
     // A program that the page finds is here, whatever the look at the folders found, and how Check left it says whether it is signed in.
-    assert!(found_for(&read, &State::Found, None).here && !found_for(&read, &State::NotFound, None).here);
-    assert_eq!(found_for(&read, &State::NeedsSignIn, None).signed_in, Some(false));
-    assert_eq!(found_for(&read, &State::Ready, None).signed_in, Some(true));
-    assert_eq!(found_for(&read, &State::Found, None).signed_in, None, "a program that was not asked says nothing of it");
-    assert_eq!(found_for(&Found { signed_in: Some(true), ..read.clone() }, &State::Failed("no answer".into()), None).signed_in, Some(true), "a failed check changes nothing");
+    assert!(found_for(&read, &State::Found, None, None).here && !found_for(&read, &State::NotFound, None, None).here);
+    assert_eq!(found_for(&read, &State::NeedsSignIn, None, None).signed_in, Some(false));
+    assert_eq!(found_for(&read, &State::Ready, None, None).signed_in, Some(true));
+    assert_eq!(found_for(&read, &State::Found, None, None).signed_in, None, "a program that was not asked says nothing of it");
+    assert_eq!(found_for(&Found { signed_in: Some(true), ..read.clone() }, &State::Failed("no answer".into()), None, None).signed_in, Some(true), "a failed check changes nothing");
     // The newer version is the one that the About page's record says, which the head draws: none there is none here.
-    assert_eq!(found_for(&read, &State::Found, None).update, None);
+    assert_eq!(found_for(&read, &State::Found, None, None).update, None);
     let record = about_page::AgentNewer { vendor: VendorId::Claude, installed: "2.1.2".into(), newest: "2.1.9".into(), line: None };
-    assert_eq!(found_for(&read, &State::Found, Some(&record)).update, Some(Newest { installed: "2.1.2".into(), newest: "2.1.9".into() }));
+    assert_eq!(found_for(&read, &State::Found, None, Some(&record)).update, Some(Newest { installed: "2.1.2".into(), newest: "2.1.9".into() }));
+}
+
+#[test]
+fn an_agent_that_needs_no_sign_in_is_not_told_as_one_whose_sign_in_was_found() {
+    // b1472: how Check left an agent that answered `not_required` is `Ready`, which laid `signed_in` over the facts, and the details of its row said `A sign-in was found`
+    // while the card said only `ready`. The words of the Signed in line for each way that Check can leave an agent that is ready.
+    let way = Way { id: "login".into(), name: "Log in".into(), terminal: true };
+    let reply = |ways: &[Way], signed_in, not_required| Reply::Initialized { who: None, ways: ways.to_vec(), signed_in, not_required };
+    let none_needed = reply(&[way.clone()], Some(true), true);
+    let signed_in = reply(&[way.clone()], Some(true), false);
+    let no_ways = reply(&[], None, false);
+    let said_of_sign_in = |read: &Found, state: &State, said: Option<&Reply>| {
+        let health = judge(VendorId::Codex.spec(), &found_for(read, state, said, None), false);
+        (health.fact(Kind::SignedIn).grade.clone(), health.fact(Kind::SignedIn).details())
+    };
+    let ok = |words: &str| (Grade::Ok, words.to_string());
+    let read = Found { signed_in: None, ..fine() };
+    assert_eq!(said_of_sign_in(&read, &State::Ready, Some(&none_needed)), ok("No sign-in is needed"), "it said that none is needed");
+    assert_eq!(said_of_sign_in(&read, &State::Ready, Some(&no_ways)), ok("No sign-in is needed"), "it lists no way to sign in, and the card says ready");
+    assert_eq!(said_of_sign_in(&read, &State::Ready, Some(&signed_in)), ok("A sign-in was found"), "it said that it is signed in");
+    assert_eq!(said_of_sign_in(&read, &State::Ready, None), ok("A sign-in was found"), "ready with nothing said (the person signed in through Cursio)");
+    // A file or a variable of the card that finds a sign-in is a sign-in that was found, whatever the agent says besides.
+    let found_one = Found { signed_in: Some(true), ..fine() };
+    assert_eq!(said_of_sign_in(&found_one, &State::Ready, Some(&none_needed)), ok("A sign-in was found"));
+    // What is not ready never says that none is needed: it said it is signed out, or it was not asked.
+    assert_eq!(said_of_sign_in(&read, &State::NeedsSignIn, Some(&none_needed)).0, Grade::Missing("Signed out".into()));
+    assert_eq!(said_of_sign_in(&read, &State::Found, Some(&none_needed)).0, Grade::Unknown);
 }
 
 #[test]
@@ -128,11 +156,11 @@ fn the_first_screen_and_the_page_say_one_thing_of_how_an_agent_stands_for_every_
     for vendor in VendorId::ALL {
         let card = vendor.spec();
         for state in [State::NotFound, State::Found, State::NeedsSignIn, State::Ready] {
-            let health = judge(card, &found_for(&read, &state, None), false);
+            let health = judge(card, &found_for(&read, &state, None, None), false);
             assert_eq!(Dot::of(&health).stand(), Stand::of(&state, false), "{} {state:?}", card.key);
         }
         // `Failed` is the page's own state: the first screen never asks an agent through ACP, so it has no such row; the facts still say that the agent is here.
-        let health = judge(card, &found_for(&read, &State::Failed("no answer".into()), None), false);
+        let health = judge(card, &found_for(&read, &State::Failed("no answer".into()), None, None), false);
         assert_eq!(Dot::of(&health), Dot::Ready, "{}", card.key);
     }
 }

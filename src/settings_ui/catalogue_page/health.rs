@@ -140,13 +140,17 @@ pub(in crate::settings_ui) fn said_with_press(said: Option<Said>, told: Option<&
 
 /// What the model is given of an agent in this window: what the look at the computer found, with what the page knows laid over it. A program that the
 /// page finds (through the person's shell too) is here whatever the look at the programs' folders found, how Check left the agent says whether it is
-/// signed in, and a newer version is the one that the About page's own record says, which the head draws.
-pub(in crate::settings_ui) fn found_for(read: &Found, state: &State, newer: Option<&about_page::AgentNewer>) -> Found {
+/// signed in, and a newer version is the one that the About page's own record says, which the head draws. `said` is what the agent said when it was checked: an agent
+/// that said that no sign-in is needed (`Reply::needs_no_sign_in`) and whose card found no file or variable of one is told as that, and not as one whose sign-in was found.
+pub(in crate::settings_ui) fn found_for(read: &Found, state: &State, said: Option<&catalogue::Reply>, newer: Option<&about_page::AgentNewer>) -> Found {
     let mut found = read.clone();
     found.here = *state != State::NotFound;
     match state {
         State::NeedsSignIn => found.signed_in = Some(false),
-        State::Ready => found.signed_in = Some(true),
+        State::Ready => {
+            found.no_sign_in_needed = read.signed_in != Some(true) && said.is_some_and(catalogue::Reply::needs_no_sign_in);
+            found.signed_in = Some(true);
+        }
         State::NotFound | State::Found | State::Failed(_) => {}
     }
     found.update = newer.map(|newer| Newest { installed: newer.installed.clone(), newest: newer.newest.clone() });
@@ -183,7 +187,8 @@ impl SettingsView {
         }
         let vendor = crate::vendors::by_name(&entry.name)?;
         let read = self.catalogue.health_read(vendor)?;
-        let found = found_for(read, state, self.agent_newer(entry, stand));
+        let said = self.catalogue.checked.get(&entry.id).and_then(|checked| checked.reply.as_ref());
+        let found = found_for(read, state, said, self.agent_newer(entry, stand));
         Some(agents_health::judge(vendor.spec(), &found, crate::os_words::windows_words()))
     }
 

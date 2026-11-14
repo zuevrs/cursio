@@ -894,8 +894,9 @@ pub struct Way {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Reply {
     /// It answered `initialize`: what it calls itself, the ways it offers to sign in, and (where it said that it can, and was
-    /// asked) whether it is signed in, or needs no sign-in.
-    Initialized { who: Option<String>, ways: Vec<Way>, signed_in: Option<bool> },
+    /// asked) whether it is signed in, or needs no sign-in. `not_required` is the second of those said in so many words (`auth/status` answered `not_required`): `signed_in`
+    /// is `Some(true)` then too, for there is nothing left to do, and only this says that no sign-in was made either.
+    Initialized { who: Option<String>, ways: Vec<Way>, signed_in: Option<bool>, not_required: bool },
     /// It refused, and said that it wants signing in.
     AuthRequired(String),
     /// It refused.
@@ -908,6 +909,18 @@ pub enum Reply {
     NotAcp(String),
     /// It could not be started.
     Unstarted(String),
+}
+
+impl Reply {
+    /// Whether the agent said that there is no sign-in for a person to make: it answered `not_required` when it was asked, or it lists no way to sign in and said nothing
+    /// of being signed in (`state_after` takes that for ready, with nothing to do). What a person's Agents page says of the agent's sign-in then is that none is needed,
+    /// and not that one was found.
+    pub fn needs_no_sign_in(&self) -> bool {
+        match self {
+            Reply::Initialized { not_required, ways, signed_in, .. } => *not_required || (ways.is_empty() && signed_in.is_none()),
+            _ => false,
+        }
+    }
 }
 
 /// How an agent stands from what it said. `signed_here` is what is known besides: that the person signed in through Cursio, or a
@@ -1004,6 +1017,12 @@ fn signed_in_of(status: &Value) -> Option<bool> {
         Some(_) => None,
         None => status.get("authenticated").and_then(Value::as_bool),
     }
+}
+
+/// Whether the answer to `auth/status` says, by its `state`, that no sign-in is needed (`not_required`): `signed_in_of` reads that as a yes, as it does `authenticated`,
+/// and this is what tells the two apart.
+fn is_not_required(status: &Value) -> bool {
+    status.get("state").and_then(Value::as_str) == Some("not_required")
 }
 
 /// What the agent calls itself in the answer to `initialize`.
@@ -1227,13 +1246,15 @@ fn converse(
     let who = who_of(&result);
     // An agent that says that it can say whether it is signed in is asked, which is a question and changes nothing.
     let mut signed_in = None;
+    let mut not_required = false;
     if answers_status(&result)
         && writeln!(stdin, "{}", request(2, "auth/status", json!({}))).and_then(|()| stdin.flush()).is_ok()
         && let Wait::Answer(Ok(status)) = wait_for_answer(heard, 2, deadline, &mut printed, pid)
     {
         signed_in = signed_in_of(&status);
+        not_required = is_not_required(&status);
     }
-    Reply::Initialized { who, ways, signed_in }
+    Reply::Initialized { who, ways, signed_in, not_required }
 }
 
 enum Wait {
@@ -2106,6 +2127,7 @@ mod tests {
             who: None,
             ways: ways.iter().map(|(id, terminal)| Way { id: id.to_string(), name: id.to_string(), terminal: *terminal }).collect(),
             signed_in,
+            not_required: false,
         }
     }
 
@@ -2216,6 +2238,7 @@ mod tests {
             who: Some("Stand-in 1.0".into()),
             ways: vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }],
             signed_in: None,
+            not_required: false,
         };
         let talk = |launch: &Launch| {
             asked.borrow_mut().push(launch.clone());
@@ -2277,8 +2300,8 @@ mod tests {
         // nothing, so that the run that is talked to is not its first.
         crate::testkit::stage::first_run(&agent);
         let reply = talk_within(&launch(&agent, &[]), crate::testkit::slack_for(Duration::from_secs(10)));
-        let Reply::Initialized { who, ways, signed_in } = reply else { panic!("{reply:?}") };
-        assert_eq!((who.as_deref(), signed_in), (Some("Stand-in 1.0"), None));
+        let Reply::Initialized { who, ways, signed_in, not_required } = reply else { panic!("{reply:?}") };
+        assert_eq!((who.as_deref(), signed_in, not_required), (Some("Stand-in 1.0"), None, false));
         assert_eq!(ways, vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }]);
         let said = std::fs::read_to_string(&log).unwrap();
         let lines: Vec<Value> = said.lines().map(|line| serde_json::from_str(line).unwrap()).collect();

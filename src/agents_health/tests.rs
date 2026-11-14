@@ -26,6 +26,7 @@ fn fine(card: &VendorSpec) -> Found {
         version: Some("1.2.3".into()),
         place: None,
         signed_in: Some(true),
+        no_sign_in_needed: false,
         hooks: Some(if card.hooks.is_some() { Hooks::Done } else { Hooks::Itself }),
         adapter: Some(AdapterFound { disk: OnDisk::Installed { version: pin.or(Some("1.0.0".into())), trial: false }, cached: None }),
         sessions: Some(Sessions::Counted { n: 3, more: false }),
@@ -101,6 +102,23 @@ fn signed_out_is_missing_with_the_cards_sign_in_and_nothing_found_is_unknown_and
         let silent = judge(card, &Found { signed_in: None, ..fine(card) }, false);
         assert_eq!(silent.fact(Kind::SignedIn).grade, Grade::Unknown, "{}: a file that is not there does not say signed out", card.key);
         assert_eq!(silent.worst(), None, "{}", card.key);
+    }
+}
+
+#[test]
+fn an_agent_that_needs_no_sign_in_does_not_claim_that_one_was_found() {
+    for card in cards() {
+        let said = |found: Found| {
+            let fact = fact_of(card, found, Kind::SignedIn);
+            (fact.grade.clone(), fact.details())
+        };
+        // A file or a variable of the card says it, or the agent said that it is signed in: a sign-in was found.
+        assert_eq!(said(fine(card)), (Grade::Ok, "A sign-in was found".to_string()), "{}", card.key);
+        // The agent said that none is needed (`not_required`, or it lists no way to sign in): nothing is left to do, and nothing was found.
+        assert_eq!(said(Found { no_sign_in_needed: true, ..fine(card) }), (Grade::Ok, "No sign-in is needed".to_string()), "{}", card.key);
+        // What it said when it was asked that it is signed OUT is still the fact, and a card that has nothing that says it still does not guess.
+        assert_eq!(said(Found { signed_in: Some(false), no_sign_in_needed: true, ..fine(card) }).0, Grade::Missing("Signed out".into()), "{}", card.key);
+        assert_eq!(said(Found { signed_in: None, ..fine(card) }).0, Grade::Unknown, "{}", card.key);
     }
 }
 
