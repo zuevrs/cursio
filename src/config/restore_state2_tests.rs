@@ -178,6 +178,9 @@ fn every_key_of_the_newest_layout_is_written_again_by_the_next_save() {
 /// What one word that a newer build changed costs: the edit of the JSON, and the layout that is left of the newest fixture without it.
 type Case = (&'static str, fn(&mut Value), fn(&mut State));
 
+/// What one word of a pane that a newer build changed costs: the edit of the JSON of the newest fixture.
+type Spoil = (&'static str, fn(&mut Value));
+
 #[test]
 fn a_new_key_that_this_build_cannot_read_costs_that_key_and_nothing_else_and_the_file_is_kept() {
     let cases: [Case; 13] = [
@@ -217,7 +220,7 @@ fn a_new_key_that_this_build_cannot_read_costs_that_key_and_nothing_else_and_the
 fn a_float_or_an_agent_of_a_newer_shape_costs_that_pane_its_float_or_its_agent_and_not_its_tab() {
     let (good, good_path) = load("future-pane-good", newest());
     let _ = std::fs::remove_dir_all(good_path.parent().unwrap());
-    let cases: [(&str, fn(&mut Value)); 3] = [
+    let cases: [Spoil; 3] = [
         ("a float with a size that is a word", |value| value["tabs"][1]["floats"][0]["size"] = json!("big")),
         ("a float with a pane that is a name", |value| value["tabs"][1]["floats"][0]["pane"] = json!("six")),
         ("a pick that is a word", |value| value["tabs"][1]["agents"]["3"]["picks"] = json!("opus")),
