@@ -26,6 +26,8 @@ use crate::workspace::glyph;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::menu::PopupMenu;
 use gpui_kit::prelude::FluentBuilder as _;
+#[cfg(test)]
+use gpui_kit::TestSupportExt as _;
 use crate::scale::px;
 use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyView, App, Bounds, BoxShadow, Div, ElementId, Entity, FocusHandle, FontWeight, Hsla,
@@ -53,6 +55,9 @@ pub const RADIUS_CARD: f32 = design::R_CONTROL;
 pub const RADIUS_SHEET: f32 = design::R_PANEL;
 /// The corners of the biggest thing: the settings card.
 pub const RADIUS_BIG: f32 = design::R_PANEL;
+
+/// What `IconButton::shown_with` is given where the picture is to stay drawn: no group to wait for.
+pub const NO_GROUP: &str = "";
 
 /// How big an icon button is.
 pub const ICON_BUTTON: f32 = 24.0;
@@ -532,9 +537,10 @@ impl IconButton {
 
     /// Its picture shows only while the group is pointed at (the row or the header it is in). The button itself stays where it is,
     /// bound and clickable, so a script can press it and a hand that has come to the row needs no second look for it: only the
-    /// picture is left out of the frame, as a hidden thing is.
+    /// picture is left out of the frame, as a hidden thing is. `NO_GROUP` is no group to wait for: the picture stays, as it does for a
+    /// button that was not told to wait (a head whose menu is open has the pointer on the menu, and its buttons stay drawn).
     pub fn shown_with(mut self, group: impl Into<SharedString>) -> Self {
-        self.reveal = Some(group.into());
+        self.reveal = Some(group.into()).filter(|group| !group.is_empty());
         self
     }
 
@@ -624,6 +630,8 @@ impl RenderOnce for IconButton {
         // The box's own group, which `lit_face` names the same way: it is how the picture is told that the pointer is on the button, on any point of its
         // box and not only on the 16 points that are drawn.
         let box_group = SharedString::from(format!("{}-box", self.id));
+        #[cfg(test)]
+        let picture_id = ElementId::NamedChild(Arc::new(self.id.clone()), "picture".into());
         let el = if pointed.is_some() { self.el.group(box_group.clone()) } else { self.el };
         let fills = if self.lifted {
             (design::selected(&theme, self.on), design::pressed(&theme, self.on))
@@ -641,15 +649,21 @@ impl RenderOnce for IconButton {
             None => picture,
         };
         let picture = match self.reveal {
-            Some(group) => div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .invisible()
-                .group_hover(group, |style| style.visible())
-                .child(picture)
-                .into_any_element(),
+            Some(group) => {
+                let shown = div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .invisible()
+                    .group_hover(group, |style| style.visible())
+                    .child(picture);
+                // A window test asks GPUI whether the picture is drawn, which the group and the pointer decide: the picture has an id of its own to
+                // be observed by (inert outside a test).
+                #[cfg(test)]
+                let shown = shown.id(picture_id).test_support();
+                shown.into_any_element()
+            }
             None => picture.into_any_element(),
         };
         // What is picked is lit on the face where the box is bigger than what is drawn.

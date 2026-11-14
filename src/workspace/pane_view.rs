@@ -332,6 +332,87 @@ pub(super) fn link_chip(quiet: bool, dead: bool) -> Option<StateChip> {
     (quiet && !dead).then(|| StateChip { stand: Some(Stand::Link), text: Some(NO_ANSWER.to_string()) })
 }
 
+/// What of a pane that decides whether its head says anything while nobody has the pointer on it (`AtRest::of`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Asks {
+    /// The dot of the pane's tile.
+    pub dot: Option<mark::Status>,
+    /// How the head's chip of state says the pane stands.
+    pub chip: Option<Stand>,
+    /// The Thread's agent was let go of while it was quiet.
+    pub asleep: bool,
+    /// How many problems the list of notices has for this pane (the `...` wears a dot for them).
+    pub notices: usize,
+    /// The pane ended, lost its server, or is reaching it again: the quiet line says which.
+    pub ended: bool,
+    /// The pane's other form is on its way: the head says so.
+    pub switching: bool,
+    /// A menu or a card of this head is open: the pointer is on that and not on the head, and the head stays as it is.
+    pub open: bool,
+}
+
+/// What a pane's head draws while the pointer is not on it. The head is a place to take the pane by and to press its buttons on, and it is drawn only
+/// while it is pointed at (fix401); what is not drawn keeps its room, so nothing in the head moves when the pointer comes. The one thing that is
+/// drawn at rest is what asks the person for something, so that no pane that waits for them, failed, is dead, asleep, has lost its computer or has a
+/// problem in its notices is left to a pointer that has not come: its tile with the dot, its name, and the chip or the line that says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct AtRest {
+    /// The tile, which carries the dot, and the name.
+    pub who: bool,
+    /// The head's one chip of state.
+    pub state: bool,
+    /// The chip of a Thread that sleeps.
+    pub asleep: bool,
+    /// The quiet line, where its words are what became of the pane or what it waits for.
+    pub words: bool,
+    /// Everything else the head has (the Manager's badge, the zoom chip, a helper's door, what runs, the notes of silence and of a program that
+    /// looks like an agent): none of it asks, so it is drawn at rest only where the head is held open.
+    pub rest: bool,
+}
+
+impl AtRest {
+    pub(super) fn of(asks: Asks) -> AtRest {
+        // A pane that was stopped by the person is not asking, and neither is one that works or finished and was seen: their dots and their chips
+        // are said by the tab and the rail, and the head has them with the pointer.
+        let asking_dot = matches!(asks.dot, Some(mark::Status::Needs | mark::Status::Failed | mark::Status::Limit));
+        let asking_chip = matches!(asks.chip, Some(Stand::Needs | Stand::Failed | Stand::Limit | Stand::Link));
+        AtRest {
+            who: asks.open || asking_dot || asking_chip || asks.asleep || asks.notices > 0 || asks.ended || asks.switching,
+            state: asks.open || asking_chip,
+            asleep: asks.open || asks.asleep,
+            words: asks.open || asks.ended || asks.switching,
+            rest: asks.open,
+        }
+    }
+}
+
+/// A part of the head that is drawn while the head is pointed at (`group`, the head's own band) and not while the pointer is somewhere else, or
+/// that is `kept` drawn (`AtRest`). It is clear and not gone: its room is where it was and so is what a hand or a script finds by its name, so
+/// the name that is picked up by and the buttons are still there to be found, and nothing moves when the pointer comes.
+fn with_head<E: Styled + InteractiveElement>(part: E, group: &SharedString, kept: bool) -> E {
+    if kept { part } else { part.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)) }
+}
+
+/// The same for a chip that another module drew: it stands in a box of its own that takes its size, in the place it had.
+fn chip_with_head(chip: gpui_kit::AnyElement, group: &SharedString, kept: bool) -> gpui_kit::AnyElement {
+    if kept {
+        return chip;
+    }
+    with_head(div().flex_none().flex().items_center().child(chip), group, false).into_any_element()
+}
+
+/// A part of the head that the window test reads: GPUI's own account of whether it is drawn, given what the pointer is on (`test_support`, which
+/// is a part that has an id of its own). In the app, and in any build that is not a test, it is the part and nothing more.
+#[cfg(test)]
+fn seen<E: gpui_kit::TestSupportExt + gpui_kit::IntoElement + 'static>(part: E) -> gpui_kit::AnyElement {
+    part.test_support().into_any_element()
+}
+
+#[cfg(not(test))]
+fn seen<E: gpui_kit::IntoElement>(part: E) -> gpui_kit::AnyElement {
+    part.into_any_element()
+}
+
 /// What the tile says in its tooltip, in a line: how the pane stands and what the agent does (`activity::View::line`), what the head had
 /// no room for (the folder, the branch, the agent's last sentence), the subagents at work, what runs.
 pub(super) fn state_words(said: Option<&str>, folder: Option<&str>, branch: Option<&str>, helpers: usize, running: Option<&str>, sentence: Option<&str>) -> String {
@@ -1022,7 +1103,8 @@ impl Workspace {
     ///
     /// The chip that says the computer does not answer is also the way to try again at once (`Retry now`, the same as the button in the
     /// computer's chip in the bar, which the strip of tabs may cover): a press cuts the link that does not answer and makes a new one.
-    fn state_chip_view(&self, id: PaneId, chip: &StateChip, fit: ChipFit, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// `head` is the head's band and whether the chip is drawn while the pointer is not on it (`AtRest`).
+    fn state_chip_view(&self, id: PaneId, chip: &StateChip, fit: ChipFit, head: (&SharedString, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
         let ink = match chip.stand {
@@ -1038,113 +1120,124 @@ impl Workspace {
         let text_view = words.map(|text| div().min_w_0().truncate().child(SharedString::from(text.to_string())));
         let link = chip.stand == Some(Stand::Link);
         let name = if link { "pane-quiet" } else { "pane-state" };
-        probe::named(
-            div()
-                .id((name, id))
-                .flex_none()
-                // The words of the link are longer than the ones of a state: they are not cut where those are.
-                .max_w(px(if link { 232.0 } else { 180.0 }))
-                .h(px(20.0))
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .gap(px(5.0))
-                .rounded_full()
-                .bg(quiet.fill)
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(ink)
-                .when(link, |this| {
-                    this.cursor_pointer()
-                        .hover(move |style| style.bg(quiet.hover))
-                        .active(move |style| style.bg(quiet.pressed))
-                        .tooltip(widgets::tip(crate::machines::RETRY_NOW, None, None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                            cx.stop_propagation();
-                            this.reconnect_now(cx);
-                        }))
-                })
-                .children(text_view),
-            move || format!("{name}-{id}"),
-        )
-        .into_any_element()
+        seen(with_head(
+            probe::named(
+                div()
+                    .id((name, id))
+                    .flex_none()
+                    // The words of the link are longer than the ones of a state: they are not cut where those are.
+                    .max_w(px(if link { 232.0 } else { 180.0 }))
+                    .h(px(20.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.0))
+                    .rounded_full()
+                    .bg(quiet.fill)
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(ink)
+                    .when(link, |this| {
+                        this.cursor_pointer()
+                            .hover(move |style| style.bg(quiet.hover))
+                            .active(move |style| style.bg(quiet.pressed))
+                            .tooltip(widgets::tip(crate::machines::RETRY_NOW, None, None, theme))
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.reconnect_now(cx);
+                            }))
+                    })
+                    .children(text_view),
+                move || format!("{name}-{id}"),
+            ),
+            head.0,
+            head.1,
+        ))
     }
 
     /// The word that says how many programs run in the pane (`2 running`), quietly, in the colour of a warning when they hold a gigabyte
     /// or more. It opens the card of the pane's programs, the same one as the line `Processes` of the pane's menu does (`pane-proc-N`).
-    fn running_word(&self, id: PaneId, running: &Running, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// `head` is the head's band and whether the word is drawn while the pointer is not on it (`AtRest`).
+    fn running_word(&self, id: PaneId, running: &Running, head: (&SharedString, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
         // The card that the word has just opened, or the pane's own menu, is under the pointer's tooltip otherwise.
         let open = panes::pane_hud_popover() == Some(panes::PaneHudPopover::Processes(self.hud_key(id))) || self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
-        probe::named(
-            div()
-                .id(("pane-running", id))
-                .flex_none()
-                .h(px(20.0))
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(quiet.fill)
-                .hover(move |style| style.bg(quiet.hover))
-                .active(move |style| style.bg(quiet.pressed))
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(if running.heavy { theme.warn } else { theme.text_dim })
-                .when(!open, |word| word.tooltip(widgets::tip_with(crate::words_running::PROCESSES.in_this_pane.to_string(), crate::project::format_rss(running.memory), theme)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &MouseDownEvent, _, cx| {
-                        cx.stop_propagation();
-                        // The card's own press beside it comes first and has put it away already: the word was drawn with the card open, so
-                        // it only shuts, and a toggle here would open the card again.
-                        if open {
-                            this.close_pane_card(id, cx);
-                        } else {
-                            this.open_pane_proc_popover(id, cx);
-                        }
-                    }),
-                )
-                .child(SharedString::from(running.words())),
-            move || format!("pane-proc-{id}"),
-        )
-        .into_any_element()
+        seen(with_head(
+            probe::named(
+                div()
+                    .id(("pane-running", id))
+                    .flex_none()
+                    .h(px(20.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(quiet.fill)
+                    .hover(move |style| style.bg(quiet.hover))
+                    .active(move |style| style.bg(quiet.pressed))
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(if running.heavy { theme.warn } else { theme.text_dim })
+                    .when(!open, |word| word.tooltip(widgets::tip_with(crate::words_running::PROCESSES.in_this_pane.to_string(), crate::project::format_rss(running.memory), theme)))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, _: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            // The card's own press beside it comes first and has put it away already: the word was drawn with the card open, so
+                            // it only shuts, and a toggle here would open the card again.
+                            if open {
+                                this.close_pane_card(id, cx);
+                            } else {
+                                this.open_pane_proc_popover(id, cx);
+                            }
+                        }),
+                    )
+                    .child(SharedString::from(running.words())),
+                move || format!("pane-proc-{id}"),
+            ),
+            head.0,
+            head.1,
+        ))
     }
 
     /// The chip of a Thread whose agent was let go of while the Thread was quiet (`asleep.rs`): the word `Asleep`, quietly, in the colour of
     /// the pane's other quiet words (a state is said in words, and this is no dot). A press brings the agent back, as the line `Wake this
-    /// Thread` of the pane's menu does, with no message (a message does it by itself). It is `pane-asleep-N`.
-    fn asleep_chip(&self, id: PaneId, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// Thread` of the pane's menu does, with no message (a message does it by itself). It is `pane-asleep-N`. `head` is the head's band and
+    /// whether the chip is drawn while the pointer is not on it (`AtRest`).
+    fn asleep_chip(&self, id: PaneId, head: (&SharedString, bool), cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let quiet = design::quiet(&theme);
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
-        probe::named(
-            div()
-                .id(("pane-asleep", id))
-                .flex_none()
-                .h(px(20.0))
-                .px(px(8.0))
-                .flex()
-                .items_center()
-                .rounded_full()
-                .cursor_pointer()
-                .bg(quiet.fill)
-                .hover(move |style| style.bg(quiet.hover))
-                .active(move |style| style.bg(quiet.pressed))
-                .text_size(px(11.0))
-                .font_weight(gpui_kit::FontWeight::MEDIUM)
-                .text_color(theme.text_dim)
-                .when(!menu_open, |chip| chip.tooltip(widgets::tip(ASLEEP_TIP, Some(ASLEEP_TIP_MORE), None, theme)))
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.wake_thread(id, cx);
-                }))
-                .child("Asleep"),
-            move || format!("pane-asleep-{id}"),
-        )
-        .into_any_element()
+        seen(with_head(
+            probe::named(
+                div()
+                    .id(("pane-asleep", id))
+                    .flex_none()
+                    .h(px(20.0))
+                    .px(px(8.0))
+                    .flex()
+                    .items_center()
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(quiet.fill)
+                    .hover(move |style| style.bg(quiet.hover))
+                    .active(move |style| style.bg(quiet.pressed))
+                    .text_size(px(11.0))
+                    .font_weight(gpui_kit::FontWeight::MEDIUM)
+                    .text_color(theme.text_dim)
+                    .when(!menu_open, |chip| chip.tooltip(widgets::tip(ASLEEP_TIP, Some(ASLEEP_TIP_MORE), None, theme)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        this.wake_thread(id, cx);
+                    }))
+                    .child("Asleep"),
+                move || format!("pane-asleep-{id}"),
+            ),
+            head.0,
+            head.1,
+        ))
     }
 
     /// Handles a mouse-down on a split divider between panes: a double-click (`click_count >= 2`)
@@ -1272,7 +1365,9 @@ impl Workspace {
         let helpers = status.as_ref().map_or(0, |status| status.subagents.iter().filter(|sub| !sub.done).count());
         // A program that looks like an agent, and is not known to be one.
         let suggestion = self.suggestion(id).filter(|_| exited.is_none() && !lost);
-        let group = SharedString::from(format!("pane-{id}"));
+        // The head's own band: the head is drawn while the pointer is on it and not while the pointer is on the rest of the pane (`AtRest`). It is the
+        // head's box and no other: the card under it is not in it, and neither is the bar's row beside the part of a head that stands in the row.
+        let head_group = SharedString::from(format!("pane-head-{id}"));
         // The door of a hand-off, which is the name of the agent in the head: where there is one, and where it opens (design points, as
         // the rest of the head is: under the tile, a hair below the head).
         let door = self.head_name_is_door(id, cx);
@@ -1281,6 +1376,11 @@ impl Workspace {
         let door_words = if self.is_switchable_thread(id, cx) { "Switch agent\u{2026}" } else { "Hand off to\u{2026}" };
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
+        // The card of its programs or of its services hangs from the head too. With a menu or a card open the pointer is on that and not on the head,
+        // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group.
+        let card_open = panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id));
+        let held_open = menu_open || card_open;
+        let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
         // The problems in the list of the notices that this pane's `...` wears a dot for (`notices_list.rs`).
         let unseen_notices = self.notices_unseen_at(id);
         // Zoom: nothing for a pane that is alone in its tab, else whether this is the zoomed one.
@@ -1290,6 +1390,7 @@ impl Workspace {
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
         // What became of a pane that ended or lost its server is what its head says, and not a wait.
         let ended = ended_words(exited, lost, reconnecting, waits_for_a_person);
+        let ended_is_said = ended.is_some();
         // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
         let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
         // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait.
@@ -1312,6 +1413,19 @@ impl Workspace {
         let chip = limit_chip(active_said.map(|(word, _)| word), told_message, chip);
         let quiet_link = self.session.is_quiet() && !dead;
         let state = link_chip(quiet_link, dead).or_else(|| state_chip(active_said.map(|(word, _)| word), &chip, dead));
+        // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
+        // tile's tooltip, with what the chip used to fold away.
+        let tile_status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
+        // What the head draws while the pointer is not on it: what asks the person, and nothing else (`AtRest`).
+        let at_rest = AtRest::of(Asks {
+            dot: tile_status,
+            chip: state.as_ref().and_then(|chip| chip.stand),
+            asleep: asleep && !dead,
+            notices: unseen_notices,
+            ended: ended_is_said,
+            switching: waiting.is_some(),
+            open: held_open,
+        });
         let letters = |words: &Option<String>| words.as_deref().map_or(0, |words| words.chars().count());
         // What plugins put in the head: icons before its own buttons, as many as the head has room for (else the pane's menu has them).
         // The head draws what the person did not hide (`chrome_buttons`); the buttons of plugins that are hidden are lines of the pane's menu.
@@ -1417,19 +1531,20 @@ impl Workspace {
         let plugin_icons: Vec<gpui_kit::AnyElement> = if fit.plugins == ChipFit::Hidden {
             Vec::new()
         } else {
-            plugin_buttons.iter().enumerate().map(|(at, button)| self.pane_plugin_button(id, at, button, group.clone(), cx)).collect()
+            plugin_buttons.iter().enumerate().map(|(at, button)| self.pane_plugin_button(id, at, button, buttons.clone(), cx)).collect()
         };
-        // The head's right group, in one place for every pane: what a pane can do stands first (each shows while the pointer is on the pane:
-        // the buttons stay where they are, and only their pictures come), then the switch between the Thread and the agent's screen, then the
-        // `...`, then the close button. The `...` and the close button are drawn in every head, so the switch is always the third from the
-        // right edge and the `...` the second, whatever else is drawn: the switch is never alone in the middle of the head and the `...`
+        // The head's right group, in one place for every pane: what a pane can do stands first (each shows while the pointer is on the head, or a
+        // menu of it is open: the buttons stay where they are, and only their pictures come), then the switch between the Thread and the agent's
+        // screen, then the `...`, then the close button. The `...` and the close button are drawn in every head, so the switch is always the third
+        // from the right edge and the `...` the second, whatever else is drawn: the switch is never alone in the middle of the head and the `...`
         // does not move when a pane gains or loses its switch (build127, t4). The sign of Find is the first of the group, as it was.
-        let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, group.clone(), menu_open, cx));
+        let find_sign = (fit.find != ChipFit::Hidden).then(|| self.find_sign(id, buttons.clone(), menu_open, cx));
         // A helper that stands beside its Manager has the way back to a tab of its own before the head's buttons, in words (`helper_doors.rs`).
-        let to_tab_button = (doors == Some(Doors::ToTab) && fit.to_tab != ChipFit::Hidden).then(|| self.to_tab_button(id, menu_open, cx));
+        let to_tab_button = (doors == Some(Doors::ToTab) && fit.to_tab != ChipFit::Hidden)
+            .then(|| chip_with_head(self.to_tab_button(id, menu_open, cx), &head_group, at_rest.rest));
         // An agent that has both forms (Claude Code, Codex, omp, pi, Cursor Agent, OpenCode) can be switched between its thread and its
         // own screen; a thread-only agent has no terminal form to switch to. One button, 24 points, as the head's others are, that
-        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and shows with the pane as they do
+        // shows the place it goes to (the speech bubble in a terminal, the prompt in a thread) and shows with the head as they do
         // (`shown_with`): it alone stood at rest, a lone `>_` at the far right of an otherwise empty head (the owner's pictures 02 and 03).
         // A person may hide it (`pane-switch`: the calm set does), and its key, `switch-form`, the palette's line and the line of the `...`
         // menu are the other doors (`build133` t5). While the other form opens it still says the place it goes to, which is the one
@@ -1442,7 +1557,7 @@ impl Workspace {
             probe::named(
                 controls::icon_button(("pane-form", id), switch.picture, theme)
                     .chrome()
-                    .shown_with(group.clone())
+                    .shown_with(buttons.clone())
                     .disabled(no_way_back)
                     .when(!menu_open, |btn| btn.tip(if still_opening { forms::STILL_OPENING_TIP } else { switch.tip }, switch_keys))
                     .on_click(flip)
@@ -1463,13 +1578,13 @@ impl Workspace {
             .children(plugin_icons)
             .when_some(zoom.filter(|_| zoom_on), |this, zoomed| {
                 // A right press on the zoom button hides it: the wrapper takes the press that the button does not.
-                this.child(div().flex_none().on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-zoom", cx)).child(self.zoom_button(id, zoomed, group.clone(), cx)))
+                this.child(div().flex_none().on_mouse_down(MouseButton::Right, self.hide_on_right_press("pane-zoom", cx)).child(self.zoom_button(id, zoomed, buttons.clone(), cx)))
             })
             .when(split_right_on, |this| {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
                         .chrome()
-                        .shown_with(group.clone())
+                        .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split right", None, tip_keys("split-right", "\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -1484,7 +1599,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
                         .chrome()
-                        .shown_with(group.clone())
+                        .shown_with(buttons.clone())
                         .when(!menu_open, |btn| btn.tooltip(widgets::tip("Split down", None, tip_keys("split-down", "\u{21e7}\u{2318}D"), theme)))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
@@ -1499,7 +1614,7 @@ impl Workspace {
                 this.child(probe::named(
                     controls::icon_button(("pane-float", id), assets::PIP, theme)
                         .chrome()
-                        .shown_with(group.clone())
+                        .shown_with(buttons.clone())
                         .disabled(float_why.is_some())
                         .when(!menu_open, |btn| match float_why {
                             Some(why) => btn.tooltip(widgets::tip(why, None, None, theme)),
@@ -1519,7 +1634,7 @@ impl Workspace {
                 controls::icon_button(("pane-move", id), assets::MORE, theme)
                     .chrome()
                     // The `...` of a pane that has a problem in the list of the notices stays where it is without the pointer, and wears a quiet dot (`notices_list.rs`).
-                    .when(unseen_notices == 0, |btn| btn.shown_with(group.clone()))
+                    .when(unseen_notices == 0, |btn| btn.shown_with(buttons.clone()))
                     .when(unseen_notices > 0, |btn| {
                         btn.child(probe::named(
                             div().absolute().top(px(4.0)).right(px(4.0)).child(widgets::dot(theme.waiting, 6.0)),
@@ -1538,7 +1653,7 @@ impl Workspace {
             .child(probe::named(
                 controls::icon_button(("pane-close", id), assets::CLOSE, theme)
                     .chrome()
-                    .shown_with(group.clone())
+                    .shown_with(buttons.clone())
                     // The one button of the head that ends the pane is named like its neighbours, with the key that does the same.
                     .when(!menu_open, |btn| btn.tip("Close pane", keys_or("close-pane", "\u{2318}W")))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
@@ -1555,17 +1670,18 @@ impl Workspace {
         } else {
             chip.clone()
         };
-        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state, cx));
-        let running_view = running.as_ref().filter(|_| fit.running != ChipFit::Hidden).map(|running| self.running_word(id, running, cx));
-        let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, cx));
+        // Each chip is drawn with the head (`with_head`), and at rest only where it is what asks (`AtRest`).
+        let state_view = state.filter(|_| fit.state != ChipFit::Hidden).map(|chip| self.state_chip_view(id, &chip, fit.state, (&head_group, at_rest.state), cx));
+        let running_view = running.as_ref().filter(|_| fit.running != ChipFit::Hidden).map(|running| self.running_word(id, running, (&head_group, at_rest.rest), cx));
+        let asleep_view = (asleep && !dead && fit.asleep != ChipFit::Hidden).then(|| self.asleep_chip(id, (&head_group, at_rest.asleep), cx));
         // Whose helper the pane is, when it has a tab of its own and its Manager stands in another: a press goes to the Manager (`helper_doors.rs`).
         let parent_view = match &doors {
-            Some(Doors::Parent { manager, name }) if fit.parent != ChipFit::Hidden => Some(self.parent_chip(id, *manager, name, cx)),
+            Some(Doors::Parent { manager, name }) if fit.parent != ChipFit::Hidden => {
+                Some(chip_with_head(self.parent_chip(id, *manager, name, cx), &head_group, at_rest.rest))
+            }
             _ => None,
         };
-        // The pane's dot is the tile's: what the tab says of it, and that it ended when it did. What the head had no room for is the
-        // tile's tooltip, with what the chip used to fold away.
-        let tile_status = if dead { Some(mark::Status::Failed) } else { crate::notify::marks::keep(tile.status) };
+        // What the head had no room for is the tile's tooltip, with what the chip used to fold away.
         let shown = |on: ChipFit, words: &Option<String>| words.as_deref().filter(|_| on == ChipFit::Hidden).map(str::to_string);
         // A computer that does not answer is the first thing the tile says, with what the pane was doing when it last said.
         let tile_said = match (quiet_link, active_said) {
@@ -1607,6 +1723,8 @@ impl Workspace {
             .flex()
             .items_center()
             .gap(px(head_style.gap))
+            // The band that the head and its buttons are drawn with (`AtRest`, `with_head`).
+            .group(head_group.clone())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -1626,17 +1744,21 @@ impl Workspace {
             .children(corner.and_then(|corner| self.corner_drag(corner)))
             .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
             // The tile the tab has for the pane, before its name: an agent's own, or the picture of the program that runs in it, and how the
-            // pane stands as its dot.
-            .child(probe::named(
-                div()
-                    .id(("pane-head-tile", id))
-                    .flex_none()
-                    .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
-                    // While the pane's other form is on its way the mark breathes (`switch_wait`).
-                    .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
-                    .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
-                move || format!("pane-head-tile-{id}"),
-            ))
+            // pane stands as its dot. Drawn with the head, and at rest where the pane asks the person for something (`AtRest`).
+            .child(seen(with_head(
+                probe::named(
+                    div()
+                        .id(("pane-head-tile", id))
+                        .flex_none()
+                        .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
+                        // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
+                        .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
+                        .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
+                    move || format!("pane-head-tile-{id}"),
+                ),
+                &head_group,
+                at_rest.who,
+            )))
             // What the pane is called is what it is picked up by: carried to another tab, or against another pane. It is one element,
             // known to scripts as `pane-drag-N` and as `pane-head-name-N` (what a click on the name will do is the second one's).
             .child({
@@ -1648,7 +1770,7 @@ impl Workspace {
                     probe::forget_exact(&format!("pane-head-door-{id}"));
                 }
                 let text_max = if door { (fit.heading_max - NAME_CARET).max(20.0) } else { (fit.heading_max - NAME_SLACK).max(20.0) };
-                probe::named(
+                let name = probe::named(
                     probe::named(
                         div()
                             .id(("pane-drag", id))
@@ -1703,38 +1825,46 @@ impl Workspace {
                         move || format!("pane-drag-{id}"),
                     ),
                     move || format!("pane-head-name-{id}"),
-                )
+                );
+                // The name is drawn with the head, and at rest where the pane asks the person for something: it stays with the dot and the chip.
+                seen(with_head(name, &head_group, at_rest.who))
             })
             // Whose helper this pane is, when it stands in a tab of its own: the arrow and the name of its Manager, and a press goes there.
             .children(parent_view)
             // The person's word that this agent leads the panes it started: a small badge, which says nothing more.
-            .when(fit.manager != ChipFit::Hidden, |this| this.child(self.manager_badge(id, fit.manager == ChipFit::Icon)))
+            .when(fit.manager != ChipFit::Hidden, |this| {
+                this.child(chip_with_head(self.manager_badge(id, fit.manager == ChipFit::Icon), &head_group, at_rest.rest))
+            })
             // Said quietly, and a click puts the panes back.
             .when(zoom == Some(true) && fit.zoomed != ChipFit::Hidden, |this| {
                 match fit.zoomed {
-                    ChipFit::Full => this.child(self.zoomed_chip(id, cx)),
-                    ChipFit::Ellipsis | ChipFit::Icon => this.child(probe::named(
-                        div()
-                            .id(("pane-zoomed", id))
-                            .flex_none()
-                            .h(px(18.0))
-                            .px(px(if fit.zoomed == ChipFit::Icon { 5.0 } else { 7.0 }))
-                            .flex()
-                            .items_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .bg(quiet.fill)
-                            .hover(move |style| style.bg(quiet.hover))
-                            .text_size(px(11.0))
-                            .text_color(theme.text_dim)
-                            .tooltip(widgets::tip("Put the panes back", None, tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.toggle_zoom(id, window, cx);
-                            }))
-                            .when(fit.zoomed == ChipFit::Ellipsis, |chip| chip.child("Zoom\u{2026}"))
-                            .when(fit.zoomed == ChipFit::Icon, |chip| chip.child(glyph(assets::MINIMIZE, controls::ICON_SMALL, theme.text_dim))),
-                        move || format!("pane-zoomed-{id}"),
+                    ChipFit::Full => this.child(chip_with_head(self.zoomed_chip(id, cx).into_any_element(), &head_group, at_rest.rest)),
+                    ChipFit::Ellipsis | ChipFit::Icon => this.child(with_head(
+                        probe::named(
+                            div()
+                                .id(("pane-zoomed", id))
+                                .flex_none()
+                                .h(px(18.0))
+                                .px(px(if fit.zoomed == ChipFit::Icon { 5.0 } else { 7.0 }))
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(quiet.fill)
+                                .hover(move |style| style.bg(quiet.hover))
+                                .text_size(px(11.0))
+                                .text_color(theme.text_dim)
+                                .tooltip(widgets::tip("Put the panes back", None, tip_keys("zoom-pane", "\u{21e7}\u{2318}\u{21a9}"), theme))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.toggle_zoom(id, window, cx);
+                                }))
+                                .when(fit.zoomed == ChipFit::Ellipsis, |chip| chip.child("Zoom\u{2026}"))
+                                .when(fit.zoomed == ChipFit::Icon, |chip| chip.child(glyph(assets::MINIMIZE, controls::ICON_SMALL, theme.text_dim))),
+                            move || format!("pane-zoomed-{id}"),
+                        ),
+                        &head_group,
+                        at_rest.rest,
                     )),
                     ChipFit::Hidden => this,
                 }
@@ -1750,7 +1880,7 @@ impl Workspace {
                     rail::Silence::Restart(_) => "Restart it to see its state",
                 };
                 if fit.silence == ChipFit::Icon {
-                    this.child(
+                    this.child(with_head(
                         div()
                             .id(("pane-silent", id))
                             .flex_none()
@@ -1771,7 +1901,9 @@ impl Workspace {
                             })
                             .when(!is_setup, |chip| chip.tooltip(widgets::tip(full_note, None, None, theme)))
                             .child(glyph(assets::ALERT, controls::ICON_SMALL, theme.warn)),
-                    )
+                        &head_group,
+                        at_rest.rest,
+                    ))
                 } else {
                     let note = match (fit.silence, silence) {
                         (ChipFit::Ellipsis, rail::Silence::SetUp(_)) => "State\u{2026}",
@@ -1783,7 +1915,7 @@ impl Workspace {
                     } else {
                         format!("Set up {}", which.title())
                     };
-                    this.child(
+                    this.child(with_head(
                         div()
                             .id(("pane-silent", id))
                             .flex_none()
@@ -1817,34 +1949,40 @@ impl Workspace {
                                         })),
                                 )
                             }),
-                    )
+                        &head_group,
+                        at_rest.rest,
+                    ))
                 }
             })
             .when_some(suggestion.filter(|_| fit.suggestion != ChipFit::Hidden), |this, program| {
                 let track = program.clone();
                 if fit.suggestion == ChipFit::Icon {
-                    this.child(probe::named(
-                        div()
-                            .id(("pane-looks", id))
-                            .flex_none()
-                            .h(px(20.0))
-                            .px(px(5.0))
-                            .flex()
-                            .items_center()
-                            .rounded_full()
-                            .cursor_pointer()
-                            .bg(quiet.fill)
-                            .tooltip(widgets::tip("Looks like an agent", Some("Track it"), None, theme))
-                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                                cx.stop_propagation();
-                                this.teach(&track, id, cx);
-                            }))
-                            .child(glyph(assets::BOT, controls::ICON_SMALL, theme.text_dim)),
-                        move || format!("pane-track-{id}"),
+                    this.child(with_head(
+                        probe::named(
+                            div()
+                                .id(("pane-looks", id))
+                                .flex_none()
+                                .h(px(20.0))
+                                .px(px(5.0))
+                                .flex()
+                                .items_center()
+                                .rounded_full()
+                                .cursor_pointer()
+                                .bg(quiet.fill)
+                                .tooltip(widgets::tip("Looks like an agent", Some("Track it"), None, theme))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    cx.stop_propagation();
+                                    this.teach(&track, id, cx);
+                                }))
+                                .child(glyph(assets::BOT, controls::ICON_SMALL, theme.text_dim)),
+                            move || format!("pane-track-{id}"),
+                        ),
+                        &head_group,
+                        at_rest.rest,
                     ))
                 } else {
                     let note = if fit.suggestion == ChipFit::Ellipsis { "Agent\u{2026}" } else { "Looks like an agent" };
-                    this.child(
+                    this.child(with_head(
                         div()
                             .id(("pane-looks", id))
                             .flex_none()
@@ -1891,11 +2029,14 @@ impl Workspace {
                                 ),
                                 move || format!("pane-not-agent-{id}"),
                             )),
-                    )
+                        &head_group,
+                        at_rest.rest,
+                    ))
                 }
             })
             // The quiet line: where the pane is and its branch, as bright as the name is dim or bright (both follow the focus), then what the
-            // agent said last, quieter still. What had no room is the tile's tooltip. A pane that ended says what became of it here.
+            // agent said last, quieter still. What had no room is the tile's tooltip. A pane that ended says what became of it here. It is
+            // drawn with the head, and at rest only where what it says is what became of the pane or what it waits for (`AtRest`).
             .child({
                 let place = [
                     words.place.as_deref().filter(|_| fit.folder != ChipFit::Hidden),
@@ -1905,27 +2046,31 @@ impl Workspace {
                 .flatten()
                 .collect::<Vec<_>>()
                 .join(" \u{b7} ");
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .items_center()
-                    .gap(px(12.0))
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_size(px(12.5))
-                    // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
-                    .when(self.heads_the_window(id), crate::caption::drags_the_window)
-                    .when(!place.is_empty(), |line| {
-                        let said = div().min_w_0().truncate().text_color(if focused { theme.text_dim } else { theme.text_faint }).child(SharedString::from(place));
-                        // While the pane's other form is on its way these are the words of the wait, which a script reads as it read the card's (`switch-cover-card`).
-                        line.child(if waiting.is_some() { probe::named(said, || "switch-cover-card".to_string()) } else { said })
-                    })
-                    .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
-                        let said = div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence));
-                        // While the pane's other form is on its way this is the way out that the head says after the words, which a script reads (`switch-cover-hint`).
-                        line.child(if waiting.is_some() { probe::named(said, || "switch-cover-hint".to_string()) } else { said })
-                    })
+                with_head(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .items_center()
+                        .gap(px(12.0))
+                        .overflow_hidden()
+                        .whitespace_nowrap()
+                        .text_size(px(12.5))
+                        // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
+                        .when(self.heads_the_window(id), crate::caption::drags_the_window)
+                        .when(!place.is_empty(), |line| {
+                            let said = div().min_w_0().truncate().text_color(if focused { theme.text_dim } else { theme.text_faint }).child(SharedString::from(place));
+                            // While the pane's other form is on its way these are the words of the wait, which a script reads as it read the card's (`switch-cover-card`).
+                            line.child(if waiting.is_some() { probe::named(said, || "switch-cover-card".to_string()) } else { said })
+                        })
+                        .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
+                            let said = div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence));
+                            // While the pane's other form is on its way this is the way out that the head says after the words, which a script reads (`switch-cover-hint`).
+                            line.child(if waiting.is_some() { probe::named(said, || "switch-cover-hint".to_string()) } else { said })
+                        }),
+                    &head_group,
+                    at_rest.words,
+                )
             })
             .child(controls)
             .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)))
@@ -1989,11 +2134,10 @@ impl Workspace {
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
             .children(self.drop_zones(id, rect, cx));
         let outer = match in_row {
-            None => card.id(("pane", id)).group(group).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
+            None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge, and the card fills what is under the head.
             Some(row) => div()
                 .id(("pane", id))
-                .group(group)
                 .absolute()
                 .left(px(rect.x))
                 .top(px(rect.y - row.row))
@@ -3080,6 +3224,9 @@ mod asleep_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "pane_view_quiet_tests.rs"]
 mod quiet_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "pane_view_rest_tests.rs"]
+mod rest_tests;
 
 #[cfg(test)]
 #[path = "pane_view_veil_words_tests.rs"]
