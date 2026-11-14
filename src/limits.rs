@@ -99,13 +99,15 @@ fn percent(value: Option<&Value>) -> Option<f32> {
     number(value).map(|number| number.clamp(0.0, 100.0) as f32)
 }
 
-/// A time as Unix seconds. One that is too large to be a year is milliseconds.
+/// A time as Unix seconds. One that is too large to be a year is milliseconds. None for one that no calendar holds (past the year 9999): it is
+/// told as a time of day, and the sum of 1970 and a number of seconds that large panics on Windows.
 fn seconds(value: Option<&Value>) -> Option<i64> {
     let at = number(value)?;
     if at < 0.0 {
         return None;
     }
-    Some(if at > 100_000_000_000.0 { (at / 1000.0) as i64 } else { at as i64 })
+    let at = if at > 100_000_000_000.0 { (at / 1000.0) as i64 } else { at as i64 };
+    (at <= crate::asked::LAST_SECOND as i64).then_some(at)
 }
 
 /// What the status line command of Claude Code Pro and Max is given on standard input (Claude Code 2.1.80 and after):
@@ -1740,3 +1742,7 @@ mod sync_tests;
 
 #[cfg(test)]
 mod adapter_tests;
+
+/// A reset time that no calendar holds is no window (the audit `night_hostile_sessions`, second pass).
+#[cfg(test)]
+mod hostile_times_tests;
