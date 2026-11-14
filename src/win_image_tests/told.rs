@@ -72,7 +72,9 @@ fn what_the_read_me_says_of_closing_and_of_quitting_is_what_the_window_does() {
     // MENDED to the new fact (build238, item 4): what ends the session server is `end_panes` now, so that the update from the window can end the panes without ending the app
     // (it starts the new build in between). `quit_and_end` is still that and then the app, and `end_panes` is still the one place that shuts the server.
     let shuts = actions.split("fn end_panes(").nth(1).and_then(|rest| rest.split("\n    }\n").next()).expect("src/workspace/actions.rs has no end_panes");
-    assert!(shuts.contains("self.session.shutdown()"), "`end_panes` does not end the session server");
+    // MENDED again to the new fact (b1519, item 2): `end_panes` no longer pauses for a fixed time after `self.session.shutdown()`; it ends the server through `shutdown_and_wait`, which
+    // waits until the server's key file is gone. It is still the one place that shuts the server.
+    assert!(shuts.contains("self.session.shutdown_and_wait("), "`end_panes` does not end the session server and wait for it to be gone");
     assert!(ends.contains("self.end_panes()") && ends.contains("cx.quit()") && ends.find("self.end_panes()") < ends.find("cx.quit()"), "`Quit and end all panes` does not end the session server and then the app");
     let keys = read("src/keymap/windows.rs");
     let row = keys.lines().find(|line| line.trim_start().starts_with("keys(\"quit-and-end-sessions\"")).expect("the keys of Windows have no row for quit-and-end-sessions");
