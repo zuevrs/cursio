@@ -320,3 +320,30 @@ fn the_folders_of_a_tab_are_those_of_its_panes_in_order_and_then_the_floating_on
     let bare: TabState = serde_json::from_value(json!({ "root": { "leaf": { "pane": 1 } }, "focused": 1 })).unwrap();
     assert!(bare.folders().is_empty());
 }
+
+// ---- b1623: a Computer that the layout had open and the settings no longer have ----
+
+#[test]
+fn a_computer_that_the_settings_no_longer_have_is_named_and_said_to_be_gone_from_them() {
+    let one = computers_gone_words(&["devbox"]).unwrap();
+    assert_eq!(one, r#"The Computer "devbox" is no longer in your settings, so it was not opened"#);
+    let two = computers_gone_words(&["devbox", "dev lab"]).unwrap();
+    assert_eq!(two, r#"The Computers "devbox" and "dev lab" are no longer in your settings, so they were not opened"#);
+    let three = computers_gone_words(&["a", "b", "c"]).unwrap();
+    assert_eq!(three, r#"The Computers "a", "b" and "c" are no longer in your settings, so they were not opened"#);
+    for words in [&one, &two, &three] {
+        assert!(words.contains("no longer in your settings"), "{words}");
+        assert!(!words.contains('\n'), "a note is one line: {words:?}");
+    }
+}
+
+#[test]
+fn the_names_of_many_computers_are_three_and_a_count_and_a_name_is_said_once() {
+    let many = computers_gone_words(&["a", "b", "c", "d", "e", "f"]).unwrap();
+    assert_eq!(many, r#"The Computers "a", "b", "c" and 3 more are no longer in your settings, so they were not opened"#);
+    // A name that the layout has twice is one Computer, and a blank one is none.
+    let again = computers_gone_words(&["devbox", " devbox ", "", "  "]).unwrap();
+    assert_eq!(again, computers_gone_words(&["devbox"]).unwrap());
+    assert_eq!(computers_gone_words(&[]), None);
+    assert_eq!(computers_gone_words(&["", "   "]), None);
+}

@@ -2562,6 +2562,31 @@ pub struct MachineConfig {
     pub watch: bool,
 }
 
+/// What the window says, once, at its start, of the Computers that its layout had open and the settings no longer have (b1623): which they
+/// are, and that they are not in the settings any more. It said nothing, and a Computer that was open yesterday was not there today with no
+/// word of why. None where there is none; a name is said once however often the layout has it, and the names after the third are counted.
+pub fn computers_gone_words(names: &[&str]) -> Option<String> {
+    let mut named: Vec<&str> = Vec::new();
+    for name in names.iter().map(|name| name.trim()).filter(|name| !name.is_empty()) {
+        if !named.contains(&name) {
+            named.push(name);
+        }
+    }
+    let quoted: Vec<String> = named.iter().map(|name| format!("\"{name}\"")).collect();
+    let listed = match quoted.as_slice() {
+        [] => return None,
+        [one] => one.clone(),
+        [first, second] => format!("{first} and {second}"),
+        [first, second, third] => format!("{first}, {second} and {third}"),
+        [first, second, third, rest @ ..] => format!("{first}, {second}, {third} and {} more", rest.len()),
+    };
+    Some(if named.len() == 1 {
+        format!("The Computer {listed} is no longer in your settings, so it was not opened")
+    } else {
+        format!("The Computers {listed} are no longer in your settings, so they were not opened")
+    })
+}
+
 /// A port of another computer made a port of this one over ssh, for as long as that computer is open: one `[[forward]]`
 /// each. What is left out of the file is what Cursio says: the port is the same on both sides, and the forward is on.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
