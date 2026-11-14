@@ -4,9 +4,10 @@
 //! environment (`loopback_tests` starts the real one, against a server of its own on this computer's address). The file is the three bytes `abc`, whose
 //! SHA-256 is a number that everybody knows, so no sum in here is made by the code under test.
 
-use super::download::{self, Failure, Outcome, System, allowed, dmg_name, file_url, intel_dmg_name, read_sum, tag_for, updates_dir, whole_file};
+use super::download::{self, Failure, Outcome, allowed, dmg_name, file_url, intel_dmg_name, read_sum, tag_for, updates_dir, whole_file};
+// `System` is named only by the tests that run the `sh` stand-in for `curl` (`Net::fetch_as`), and none of them is built where there is no `sh`.
 #[cfg(unix)]
-use super::download::{MOST_BYTES, Tools, fetch, fetch_for};
+use super::download::{MOST_BYTES, System, Tools, fetch, fetch_for};
 use super::*;
 #[cfg(unix)]
 use crate::testkit::{slack_for, stage};
