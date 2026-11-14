@@ -75,15 +75,33 @@ fn a_new_file_and_a_copy_that_a_crash_left_beside_the_settings_are_replaced_and_
     let dir = kit::folder("install-crash");
     let path = dir.join("settings.json");
     std::fs::write(&path, OLD).unwrap();
-    // The new file that a crash cut off, and a copy of an earlier change.
-    std::fs::write(dir.join("settings.json.cursio-new"), "{\"half\": ").unwrap();
+    // The new file that a crash cut off (a piece of a process that is gone: no program has the number 3999999), and a copy of an earlier change.
+    std::fs::write(dir.join("settings.json.3999999-1.part"), "{\"half\": ").unwrap();
     std::fs::write(backup_path(&path), "an older copy").unwrap();
 
     let wrote = rewrite(&path, |text| Ok(Some(text.unwrap().replace("opus", "sonnet")))).unwrap();
     assert!(matches!(wrote, Wrote::Changed { backup: Some(_) }), "{wrote:?}");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), OLD.replace("opus", "sonnet"));
     assert_eq!(std::fs::read_to_string(backup_path(&path)).unwrap(), OLD, "the copy is what the person had, and the older one is gone");
-    assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup"], "the cut file was replaced, then taken by the rename");
+    assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup"], "the cut file was taken away by the first write of the file");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_new_file_that_another_writer_is_making_beside_the_settings_is_not_taken_away_or_written_into() {
+    let dir = kit::folder("install-other-writer");
+    let path = dir.join("settings.json");
+    std::fs::write(&path, OLD).unwrap();
+    // The writer of the MCP lists (and a Cursio of an earlier build) makes its new file at `settings.json.cursio-new`. One that is there is
+    // half written by a writer that is at work now: a writer that goes on with no turn (its wait is over, or the folder cannot be locked)
+    // must neither take it away nor put it in place, or the other one's change is lost and it says that it was written.
+    let theirs = dir.join("settings.json.cursio-new");
+    std::fs::write(&theirs, "{\"half\": ").unwrap();
+
+    rewrite(&path, |text| Ok(Some(text.unwrap().replace("opus", "sonnet")))).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), OLD.replace("opus", "sonnet"));
+    assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "{\"half\": ", "the other writer's new file is as it left it");
+    assert_eq!(names_in(&dir), ["settings.json", "settings.json.cursio-backup", "settings.json.cursio-new"], "and this writer left no piece of its own");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -111,7 +129,7 @@ fn a_settings_file_of_forty_megabytes_is_changed_whole_in_a_bounded_time_and_nev
         }
         Ok(Wrote::Nothing) => panic!("a file with no hooks in it had nothing to change"),
     }
-    assert!(!names_in(&dir).iter().any(|name| name.ends_with(".cursio-new")), "no new file is left");
+    assert!(!names_in(&dir).iter().any(|name| name.ends_with(".cursio-new") || name.ends_with(".part")), "no new file is left");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
