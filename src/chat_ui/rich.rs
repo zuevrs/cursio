@@ -590,9 +590,23 @@ fn plain(lines: &[Detail]) -> Vec<Detail> {
     }).collect()
 }
 
-/// How many lines a tool printed and how many were left out between them, as the way to all of them says it.
-fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
-    if tool.whole.is_empty() { chat::count_lines(lines) } else { tool.whole_lines() }
+/// How many lines a tool printed and how many were left out, as the way to all of them says it. What a print left out between its first lines and its
+/// last (`Detail::Left`) is counted by `count_lines`; what a change was cut short of (`Detail::Cut`, the lines it put in and took away, and
+/// `Detail::More`, the entries it left out at its end) is added here, because the card does not hold those lines: a rewrite of 3,000 lines of which the
+/// card keeps 37 rows says `Show 37 of 5,997 lines` and not `Show all 37 lines`. The unchanged lines that a diff folds (`Detail::Skip`) are no lines
+/// that it holds back. What the way opens to is the whole where the call told it, and it is that one which is counted.
+pub(super) fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
+    let held: &[Detail] = if tool.whole.is_empty() { lines } else { &tool.whole };
+    let (kept, left) = chat::count_lines(held);
+    let cut_short: usize = held
+        .iter()
+        .map(|detail| match detail {
+            Detail::More(count) => *count,
+            Detail::Cut { added, removed, .. } => added + removed,
+            _ => 0,
+        })
+        .sum();
+    (kept, left + cut_short)
 }
 
 // ---- a command ----------------------------------------------------------------------------------------------------------------
