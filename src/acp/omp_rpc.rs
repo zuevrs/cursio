@@ -3377,6 +3377,8 @@ pub struct OmpRpcBridge {
     host_tool_backends: Vec<HostToolBackend>,
     host_tool_routes: HashMap<String, usize>,
     in_flight_host_tools: HashMap<String, crate::mcp::Cancel>,
+    /// What the helpers said, which is kept between their frames until a block of it ends (`omp_helper`).
+    helper_words: super::omp_helper::Words,
 }
 
 impl Default for OmpRpcBridge {
@@ -3511,6 +3513,7 @@ impl OmpRpcBridge {
             host_tool_backends: Vec::new(),
             host_tool_routes: HashMap::new(),
             in_flight_host_tools: HashMap::new(),
+            helper_words: super::omp_helper::Words::default(),
         }
     }
 
@@ -4312,6 +4315,17 @@ impl OmpRpcBridge {
                     }
                     to_engine.push(session_update_notice(&self.session_id, update));
                 }
+                if val.get("type").and_then(Value::as_str) == Some("subagent_lifecycle")
+                    && let Some(id) = val.get("payload").and_then(|p| p.get("id")).and_then(Value::as_str)
+                    && let Some(agent) = self.roster.agents().iter().find(|a| a.id == id)
+                    && agent.status.is_over()
+                {
+                    // A helper that is over has said what it had: what it was saying when it ended is said now.
+                    let card = format!("{}:{id}", agent.parent_call.as_deref().unwrap_or(parent_call.as_str()));
+                    for update in self.helper_words.end(id, &card) {
+                        to_engine.push(session_update_notice(&self.session_id, update));
+                    }
+                }
                 if val.get("type").and_then(Value::as_str) == Some("subagent_event")
                     && let (Some(sub_id), Some(ev)) = (
                         val.get("subagentId")
@@ -4319,7 +4333,6 @@ impl OmpRpcBridge {
                             .or_else(|| val.get("payload").and_then(|p| p.get("id")).and_then(Value::as_str)),
                         val.get("event").or_else(|| val.get("payload").and_then(|p| p.get("event"))),
                     )
-                    && let Ok(sub_rpc_ev) = serde_json::from_value::<RpcEvent>(ev.clone())
                 {
                     let sub_parent = self
                         .roster
@@ -4329,16 +4342,25 @@ impl OmpRpcBridge {
                         .and_then(|a| a.parent_call.as_deref())
                         .unwrap_or(parent_call.as_str());
                     let sub_parent = format!("{sub_parent}:{sub_id}");
-                    for mut msg in translate_event_to_acp(&self.session_id, &sub_rpc_ev, self.next_elicit_id) {
-                        if let Message::Notice { params, .. } = &mut msg
-                            && let Some(upd) = params.get_mut("update").and_then(Value::as_object_mut)
-                            && matches!(upd.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update"))
-                        {
-                            if let Some(tc_id) = upd.get("toolCallId").and_then(Value::as_str).map(str::to_string) {
-                                upd.insert("toolCallId".to_string(), json!(format!("{sub_id}:{tc_id}")));
+                    // What the helper itself said stands in its card where it came, before the call that it makes next, so it is told first (`omp_helper`).
+                    // A helper that the roster has not been told of has no card to stand in.
+                    if self.roster.agents().iter().any(|a| a.id == sub_id) {
+                        for update in self.helper_words.event(sub_id, &sub_parent, ev) {
+                            to_engine.push(session_update_notice(&self.session_id, update));
+                        }
+                    }
+                    if let Ok(sub_rpc_ev) = serde_json::from_value::<RpcEvent>(ev.clone()) {
+                        for mut msg in translate_event_to_acp(&self.session_id, &sub_rpc_ev, self.next_elicit_id) {
+                            if let Message::Notice { params, .. } = &mut msg
+                                && let Some(upd) = params.get_mut("update").and_then(Value::as_object_mut)
+                                && matches!(upd.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update"))
+                            {
+                                if let Some(tc_id) = upd.get("toolCallId").and_then(Value::as_str).map(str::to_string) {
+                                    upd.insert("toolCallId".to_string(), json!(format!("{sub_id}:{tc_id}")));
+                                }
+                                upd.insert("parentToolCallId".to_string(), json!(sub_parent));
+                                to_engine.push(msg);
                             }
-                            upd.insert("parentToolCallId".to_string(), json!(sub_parent));
-                            to_engine.push(msg);
                         }
                     }
                 }

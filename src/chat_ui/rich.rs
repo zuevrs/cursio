@@ -1235,19 +1235,14 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
     let sub_id = tool.id.rsplit_once(':').map(|(_, sub)| sub).unwrap_or(tool.id.as_str()).to_string();
-    let (family, steps, locally_cancelled, can_stop) = look
+    let (family, (steps, cut), locally_cancelled, can_stop) = look
         .view
         .read_with(cx, |this, cx| {
             let cancelled = this.cancelled_subagents.contains(&sub_id);
             let Some(log) = this.terminal.read(cx).chat() else {
-                return (tools::Family::default(), Vec::new(), cancelled, false);
+                return (tools::Family::default(), (Vec::new(), None), cancelled, false);
             };
-            (
-                this.tree.family(&log.items, ix),
-                this.tree.steps(ix).iter().take(MOST_STEPS).copied().collect::<Vec<_>>(),
-                cancelled,
-                log.can_steer_subagents,
-            )
+            (this.tree.family(&log.items, ix), shown_steps(&log.items, this.tree.steps(ix)), cancelled, log.can_steer_subagents)
         })
         .unwrap_or_default();
     let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
@@ -1352,21 +1347,39 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
         parts,
         |_| {
             // The calls of the child, as they came, each as its row, in a little under the call.
-            let rows: Vec<AnyElement> = steps
+            let mut drawn_calls = 0usize;
+            let mut rows: Vec<AnyElement> = steps
                 .iter()
                 .filter_map(|at| {
                     let child = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| match log.items.get(*at) {
                         Some(Item::Tool(child)) => Some(child.clone()),
                         _ => None,
                     })).ok().flatten()?;
+                    // What the helper itself said is a row of words, and no call of it.
+                    if tools::is_words(&child.kind) {
+                        return helper_words(&child, *at, theme);
+                    }
+                    drawn_calls += 1;
                     Some(match depth < tools::DEPTH {
                         true => row(&child, (*at, root, depth + 1), theme, &mono, &view, cx).unwrap_or_else(|| super::tool_row(&child, *at, root, theme, &mono, &view, cx)),
                         false => super::tool_row(&child, *at, root, theme, &mono, &view, cx),
                     })
                 })
                 .collect();
-            let more = family.calls.saturating_sub(rows.len());
+            let more = family.calls.saturating_sub(drawn_calls);
             let waiting = rows.is_empty() && look.state == ToolState::Running;
+            // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
+            // calls stay below it, in the order that they came.
+            let more_line = |more: usize| {
+                div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls"))).into_any_element()
+            };
+            let mut more_at_end = more > 0;
+            if more > 0
+                && let Some(place) = cut
+            {
+                rows.insert(place.min(rows.len()), more_line(more));
+                more_at_end = false;
+            }
             Some(
                 div()
                     .w_full()
@@ -1377,13 +1390,61 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     .pl(px(S2))
                     .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child("Working\u{2026}")))
                     .children(rows)
-                    .when(more > 0, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls")))))
+                    .when(more_at_end, |this| this.child(more_line(more)))
                     .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(&lines), MOST_DETAIL, theme, &mono, None)).into_any_element()))
                     .into_any_element(),
             )
         },
         None,
         cx,
+    )
+}
+
+/// The steps of the card of a helper that are drawn, and where the line that counts the calls left out stands among them: the first `MOST_STEPS` calls as
+/// before, and every row of what the helper said where it came, so that the last words of a helper that made more calls than that are not lost behind that
+/// line. A row that holds nothing (the bound on a helper's words emptied it) has no place in the card.
+fn shown_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Option<usize>) {
+    let mut shown = Vec::with_capacity(steps.len().min(MOST_STEPS * 2));
+    let (mut calls, mut cut) = (0, None);
+    for at in steps {
+        let Some(Item::Tool(tool)) = items.get(*at) else { continue };
+        if tools::is_words(&tool.kind) {
+            if !tool.details.is_empty() {
+                shown.push(*at);
+            }
+        } else if calls < MOST_STEPS {
+            calls += 1;
+            shown.push(*at);
+        } else if cut.is_none() {
+            cut = Some(shown.len());
+        }
+    }
+    (shown, cut)
+}
+
+/// The row of the words of a helper where they came in its card: what it said in the ink of a row, what it thought and what its card was told about it in
+/// the quiet ink, a line for each paragraph (`tools::paragraphs`). It has no icon and no title, it is not pressed, and it is named for a script.
+fn helper_words(tool: &Tool, at: usize, theme: Theme) -> Option<AnyElement> {
+    let paragraphs = tools::paragraphs(&tool.details);
+    if paragraphs.is_empty() {
+        return None;
+    }
+    let ink = if tool.kind == tools::HELPER_TEXT { theme.text } else { dim(theme) };
+    Some(
+        named(
+            div()
+                .w_full()
+                .px(px(S2))
+                .flex()
+                .flex_col()
+                .gap(px(S1))
+                .text_size(px(THREAD_ROW))
+                .line_height(px(TOOL_LINE))
+                .text_color(ink)
+                .children(paragraphs.into_iter().map(|text| div().w_full().child(SharedString::from(text)))),
+            move || format!("chat-helper-words-{at}"),
+        )
+        .into_any_element(),
     )
 }
 

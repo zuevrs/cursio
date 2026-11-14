@@ -28,6 +28,8 @@ mod list;
 // A session copied for a fork of omp (`session/fork` by a session id): the copy, and the removing of it when a side ends.
 pub(crate) mod omp_copy;
 mod omp_facts;
+// What a helper of omp says in its card: its words, as rows of the card (the calls of it are told by `omp_rpc`).
+mod omp_helper;
 // What a start line of omp's own protocol is, in either of its two modes (`--mode rpc`, `--mode rpc-ui`): the one place that reads those words.
 pub(crate) mod omp_mode;
 pub mod omp_rpc;

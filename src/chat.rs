@@ -2109,6 +2109,7 @@ impl ChatLog {
                     (false, true) => ToolState::Stopped,
                     (false, false) => ToolState::Failed,
                 };
+                let mut words_of = None;
                 match self.tool_mut(&id) {
                     Some(tool) => {
                         if !title.trim().is_empty()
@@ -2122,8 +2123,15 @@ impl ChatLog {
                         tool.details = details;
                         // What it printed comes after, and is not what an earlier ending of it said.
                         tool.whole.clear();
+                        if crate::chat_tools::is_words(&tool.kind) {
+                            words_of = tool.parent.clone();
+                        }
                     }
                     None => self.add(Item::Tool(Tool { id, title, kind: "other".to_string(), state, details, whole: Vec::new(), parent: None, agent: None, args: None })),
+                }
+                // A helper holds a bounded amount of its own words: the oldest rows are emptied when it passes that.
+                if let Some(card) = words_of {
+                    self.bound_helper_words(&card);
                 }
             }
             Event::Output { id, lines } => {
@@ -2858,6 +2866,42 @@ impl ChatLog {
         match idx.and_then(|at| self.items.get_mut(at)) {
             Some(Item::Tool(tool)) => Some(tool),
             _ => None,
+        }
+    }
+
+    /// The most bytes of its own words that the card of one helper keeps (the lines of the rows of `chat_tools::HELPER_TEXT`, `HELPER_THOUGHT` and
+    /// `HELPER_NOTE`): a helper that talks for ever must not be what the Thread's memory goes to.
+    const MOST_HELPER_WORDS: usize = 64 << 10;
+
+    /// Keeps the words of the card `card` within `MOST_HELPER_WORDS`: the newest rows are kept whole and the oldest are emptied whole, never cut in the middle
+    /// of a row. An emptied row stays where it was (the places of the items are what the Thread's caches are keyed by) and has nothing to show.
+    fn bound_helper_words(&mut self, card: &str) {
+        let (mut kept, mut over) = (0usize, false);
+        let mut emptied: Vec<usize> = Vec::new();
+        for at in (0..self.items.len()).rev() {
+            let Item::Tool(tool) = &self.items[at] else { continue };
+            if tool.id == card && tool.starts_child() {
+                break;
+            }
+            if tool.parent.as_deref() != Some(card) || !crate::chat_tools::is_words(&tool.kind) || tool.state == ToolState::Running {
+                continue;
+            }
+            let size: usize = tool.details.iter().map(|detail| if let Detail::Output(line) = detail { line.len() } else { 0 }).sum();
+            over = over || kept + size > Self::MOST_HELPER_WORDS;
+            if !over {
+                kept += size;
+            } else if size > 0 {
+                emptied.push(at);
+            }
+        }
+        if let Some(&oldest) = emptied.last() {
+            self.touch(oldest);
+            for at in emptied {
+                if let Item::Tool(tool) = &mut self.items[at] {
+                    tool.details.clear();
+                    tool.whole.clear();
+                }
+            }
         }
     }
 
