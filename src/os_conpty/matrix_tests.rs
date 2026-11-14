@@ -139,7 +139,7 @@ const NONE: Case = Case {
 const SHIFT_ENTER_WIN32: &str = "\x1b[16;42;0;1;16;1_\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_\x1b[16;42;0;0;0;1_";
 
 const CASES: &[Case] = &[
-    // What the console says at its start and in answer to nothing: taken off the rows that follow.
+    // What the console says at its start and at its end, and in answer to nothing: taken off the rows that follow.
     Case { name: "nothing is written or typed", ..NONE },
     Case { name: "kitty keyboard: ask for the flags", expect: ("works", "works"), writes: "\x1b[?u", types: "\x1b[?0u", passes: &["\x1b[?u"], ..NONE },
     Case { name: "kitty keyboard: turn on, then ask", expect: ("works", "works"), writes: "\x1b[>1u\x1b[?u", types: "\x1b[?1u", passes: &["\x1b[>1u", "\x1b[?u"], ..NONE },
@@ -323,14 +323,19 @@ fn read_until_said(handle: &WinPtyHandle, all: &mut Vec<u8>, what: &str, done: i
     }
 }
 
-/// Reads what the console still has until it has been quiet for `quiet` milliseconds, or has ended.
-fn read_the_rest(handle: &WinPtyHandle, all: &mut Vec<u8>, quiet: i32) {
+/// Reads what the console still has until its screen has ended, which is when the program is over and the console host has said its own end (`ESC[?9001l ESC[?1004l`) and
+/// closed: the one state in which a row has all that the console says. It is not a time of quiet. The console's own end comes after the program has ended and its last words have
+/// settled, and a quiet of 200 milliseconds that passed before it left the end out of one run of a row and let it into the next, so that the same row read filtered in one run
+/// and garbled in another. A failure, with what came, if the screen has not ended when the patience runs out.
+fn read_to_the_end_of_the_screen(handle: &WinPtyHandle, all: &mut Vec<u8>) {
     let deadline = Instant::now() + patience();
     let mut buffer = [0u8; 4096];
-    while Instant::now() < deadline {
-        match handle.read_timeout(&mut buffer, quiet) {
-            Some(0) | None => break,
+    loop {
+        assert!(Instant::now() < deadline, "the screen of the program did not end: {:?}", plain(all));
+        match handle.read_timeout(&mut buffer, 100) {
+            Some(0) => break,
             Some(count) => all.extend_from_slice(&buffer[..count]),
+            None => {}
         }
     }
 }
@@ -438,7 +443,7 @@ fn shown(bytes: &[u8]) -> String {
 /// What was measured for a row.
 struct Measured {
     modes: String,
-    /// The sequences the console passed on, that its start did not make, as they came.
+    /// The sequences the console passed on, as they came: the first row's are what the console says of its own accord, at its start and at its end, and `without` takes those off the rows after it.
     came: Vec<Vec<u8>>,
     /// What the program was typed at once, before the terminal typed anything.
     early: Vec<String>,
@@ -455,7 +460,7 @@ fn run_row(number: usize) -> Measured {
         writer.write_all(CASES[number].types.as_bytes()).expect("the keys go in");
     }
     read_until_said(&handle, &mut all, "DONE", |text| text.contains("DONE"));
-    read_the_rest(&handle, &mut all, 200);
+    read_to_the_end_of_the_screen(&handle, &mut all);
     handle.kill();
     let _ = ended_within(&mut process, Duration::from_secs(10));
     let said = plain(&all);
@@ -463,7 +468,7 @@ fn run_row(number: usize) -> Measured {
     Measured { modes, came: sequences(&all).into_iter().filter(|sequence| interesting(sequence)).collect(), early: told(&said, "EARLY"), late: told(&said, "LATE") }
 }
 
-/// Takes off `came` what the console says at its start, once for each time it says it.
+/// Takes off `came` what the console says at its start and at its end, once for each time it says it.
 fn without(mut came: Vec<Vec<u8>>, start: &[Vec<u8>]) -> Vec<Vec<u8>> {
     for sequence in start {
         if let Some(at) = came.iter().position(|have| have == sequence) {
@@ -558,7 +563,7 @@ fn table(rows: &[(&Case, Measured)], start: &[Vec<u8>]) -> String {
             quoted(&pieces_shown(case.reader, &measured.early))
         ));
     }
-    text.push_str(&format!("\nSaid by the console at its start, in every row: {}\n", start.iter().map(|sequence| quoted(&shown(sequence))).collect::<Vec<_>>().join(" ")));
+    text.push_str(&format!("\nSaid by the console at its start and at its end, in every row: {}\n", start.iter().map(|sequence| quoted(&shown(sequence))).collect::<Vec<_>>().join(" ")));
     text
 }
 
