@@ -1075,7 +1075,7 @@ impl Render for Pill {
 /// casts, as a box that runs on past the edge (the window ends there), and it is drawn as a path, because no glass can be cut to its shape (`rail::plate`).
 fn plate_layer(theme: &Theme, parts: rail::plate::Parts, side: Side) -> gpui_kit::Div {
     let body = parts.body();
-    let line = rail::plate::outline(body, side, None);
+    let line = rail::plate::outline(body, side, parts.bell);
     let (fill, ring) = (design::fill(theme, Tone::Floating), design::edge(theme, Tone::Floating));
     let beyond = 40.0;
     let (x, w) = match side {
@@ -2767,6 +2767,11 @@ pub struct Host {
     hovered: bool,
     /// What the pill is now: the strip at the edge, or the pill.
     tucked: bool,
+    /// A hand that pulls the plate away from the edge, as the shell reads it (`rail::pull`): the plate is drawn stretched, with a bell, in a window that holds both.
+    pull: Option<rail::pull::Pull>,
+    /// Whether the rail is pinned out: a pull let go of past the threshold keeps it as the pill when the pointer leaves, and one more gives it back to its rest.
+    /// It is kept for the life of the process and not longer.
+    pinned: bool,
     /// The tile that files are dragged over, counted from the top: its bubble says what letting go does, at once, and the rest of the pointer is not waited for.
     dropping: Option<usize>,
     /// What the agents did when the rail was last drawn (`rail::doings_version`): it is not in `Agent`, and a card draws again for it.
@@ -2837,12 +2842,16 @@ pub fn looks(
 }
 
 /// The look of the plate's window: the pill's, widened to hold the card when one is open, with the parts that say where the column and the card are in
-/// it. The notch has no parts and is its own look.
-fn plate_look(pill: &PanelLook, card: Option<&PanelLook>, side: Side, tucked: bool) -> PanelLook {
+/// it, and stretched, with a bell, while a hand pulls it. The notch has no parts and is its own look.
+fn plate_look(pill: &PanelLook, card: Option<&PanelLook>, side: Side, tucked: bool, pull: Option<rail::pull::Pull>) -> PanelLook {
     if tucked {
         return pill.clone();
     }
-    let made = rail::plate::plate(pill.frame, card.map(|look| look.frame), side);
+    let mut made = rail::plate::plate(pill.frame, card.map(|look| look.frame), side);
+    // A hand that pulls the plate stretches it and grows a bell out of it toward the hand: the window grows to hold both.
+    if let Some(pull) = pull {
+        made = rail::plate::pulled(made, side, pull.shift(), pull.reach(), pull.level);
+    }
     PanelLook { frame: made.frame, shapes: Vec::new(), parts: Some(made.parts) }
 }
 
@@ -2896,6 +2905,8 @@ impl Host {
             forced: false,
             hovered: false,
             tucked: false,
+            pull: None,
+            pinned: false,
             dropping: None,
             doings: 0,
             // A scripted run on a real screen must not put windows on it; one
@@ -2933,6 +2944,41 @@ impl Host {
 
     pub fn hovered(&self) -> bool {
         self.hovered
+    }
+
+    /// A hand pulls the plate away from the edge (`Some`), or lets go of it (`None`): the plate is stretched and has its bell where the hand is, at once,
+    /// as the hand goes, and the window with it.
+    pub fn pull(&mut self, pull: Option<rail::pull::Pull>, cx: &mut Context<Shell>) {
+        if self.pull == pull {
+            return;
+        }
+        self.pull = pull;
+        self.follow(self.at, self.side, cx);
+        // The bell follows a hand that goes along the edge with the window as it is: nothing says that the plate is to be drawn again, so it is told.
+        if let Some(panel) = &self.pill {
+            let _ = panel.handle.update(cx, |_, window, _| window.refresh());
+        }
+    }
+
+    /// Whether the rail is pinned out (`rail::pull`).
+    pub fn pinned(&self) -> bool {
+        self.pinned
+    }
+
+    /// Pins the rail out, or gives it back to its rest. The rail is put in order again by the shell, which asks for it.
+    pub fn set_pinned(&mut self, on: bool) {
+        self.pinned = on;
+    }
+
+    /// Where the plate's window is now and what is drawn in it, the bell of a pull included: for the rail's report.
+    pub fn plate(&self) -> Option<PanelLook> {
+        self.pill.as_ref().map(|panel| panel.at.borrow().clone())
+    }
+
+    /// Where the column of tiles stands in the plate's window as it is now. With a card open the window is the card's too and the column is at the edge's side of it, not
+    /// at the corner, so whatever presses a tile asks; the notch has no column.
+    pub fn column(&self) -> Option<rail::plate::Rect> {
+        self.plate().and_then(|look| look.parts).map(|parts| parts.column)
     }
 
     /// Whether the pointer is to be looked for: the notch that the rail
@@ -3074,7 +3120,7 @@ impl Host {
             card.is_some(),
             self.forced,
             self.hovered,
-            false,
+            self.pinned,
         );
         let doings = std::mem::replace(&mut self.doings, rail::doings_version());
         let said_more = doings != self.doings;
@@ -3097,7 +3143,7 @@ impl Host {
         let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
         self.keep_boxes(&pill, card_look.as_ref());
-        let plate = plate_look(&pill, card_look.as_ref(), self.side, tucked);
+        let plate = plate_look(&pill, card_look.as_ref(), self.side, tucked, self.pull);
         self.place_pill(plate, ceiling, cx);
         if card_look.is_some() {
             self.watch_card(cx);
@@ -3292,10 +3338,43 @@ impl Host {
                 cx.notify();
             }
         });
-        let (area, _) = panel::area(self.scripted);
+        let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, side, self.at, &agents, card.as_ref(), self.tucked);
         self.keep_boxes(&pill, card_look.as_ref());
-        Self::put(&mut self.pill, plate_look(&pill, card_look.as_ref(), side, self.tucked));
+        let look = plate_look(&pill, card_look.as_ref(), side, self.tucked, self.pull);
+        // A window that the system cannot resize (a test has none) is opened again at the size that a pull gives it; one that the system resizes is
+        // changed from between two updates (`put_apart`), for it tells GPUI of its new size on the spot.
+        if Self::outgrown(&self.pill, &look) {
+            self.place_pill(look, ceiling, cx);
+        } else if self.pill.as_ref().is_some_and(|panel| {
+            let at = panel.at.borrow();
+            panel.native.is_some() && (at.frame.w != look.frame.w || at.frame.h != look.frame.h)
+        }) {
+            self.put_apart(look, cx);
+        } else {
+            Self::put(&mut self.pill, look);
+        }
+    }
+
+    /// Sets the pill's window where a pull is to have it at once, as `put` does, but for a window that changes its SIZE: the system tells GPUI of a new size
+    /// on the spot, and GPUI cannot take that in while the app is in the middle of an update (`macos::native`): the news would be lost and the plate would
+    /// be drawn in a window that GPUI still takes for the old size, clipped to it. So a task that does nothing else changes the window, after the update
+    /// that asked for it, and the plate is told where it is in the same step. A later look takes the place of one that was not yet given.
+    fn put_apart(&mut self, look: PanelLook, cx: &mut Context<Shell>) {
+        let Some(panel) = &mut self.pill else {
+            return;
+        };
+        let Some(native) = panel.native.clone() else {
+            return;
+        };
+        panel.target = look.clone();
+        let (at, alpha) = (panel.at.clone(), panel.alpha.clone());
+        panel.motion = Some(cx.spawn(async move |_, _| {
+            native.show(&look);
+            native.fade(1.0);
+            alpha.set(1.0);
+            *at.borrow_mut() = look;
+        }));
     }
 
     /// A hand takes the rail along the edge, or lets go of it: the pill draws the hand that says so (`rail::hand`).
@@ -3778,7 +3857,7 @@ mod tests {
                 let (pill, card) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
                 assert!(card.is_none());
                 assert!(pill.shapes.is_empty(), "{side:?} {n}: {:?}", pill.shapes);
-                let plate = plate_look(&pill, None, side, false);
+                let plate = plate_look(&pill, None, side, false, None);
                 assert!(plate.shapes.is_empty(), "{side:?} {n}: {:?}", plate.shapes);
                 let parts = plate.parts.expect("the plate says where its parts are");
                 // Nothing is above it: the window is its height and the margin above and below, and the margin on the inner side only.
@@ -3798,7 +3877,7 @@ mod tests {
         for side in [Side::Left, Side::Right] {
             let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
             assert!(notch.shapes.is_empty(), "{side:?}: {:?}", notch.shapes);
-            assert_eq!(plate_look(&notch, None, side, true), notch, "{side:?}: the notch is not drawn as a plate");
+            assert_eq!(plate_look(&notch, None, side, true, None), notch, "{side:?}: the notch is not drawn as a plate");
             assert!(notch.parts.is_none(), "{side:?}");
             assert_eq!((notch.frame.w, notch.frame.h), rail::notch_size(2), "{side:?}");
         }
@@ -3813,6 +3892,30 @@ mod tests {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
             let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
             assert!((pill.frame.y + pill.frame.h / 2.0 - (notch.frame.y + notch.frame.h / 2.0)).abs() < 0.01, "{side:?}");
+        }
+    }
+
+    // build275, the pull: a plate that a hand pulls is stretched toward the screen and has its bell in the same window, which grows on its inner side to hold both while the column
+    // stays where it was on the screen; a notch is no plate, and a hand cannot pull it.
+    #[test]
+    fn a_plate_that_is_pulled_has_a_window_that_holds_it_stretched_with_its_bell_and_the_notch_is_not_pulled() {
+        let agents = [agent(1, Look::Working), agent(2, Look::Idle)];
+        for side in [Side::Left, Side::Right] {
+            let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+            let rest = plate_look(&pill, None, side, false, None);
+            let pull = rail::pull::Pull { travel: 90.0, level: pill.frame.y + pill.frame.h / 2.0 };
+            let pulled = plate_look(&pill, None, side, false, Some(pull));
+            assert!((pulled.frame.w - (rest.frame.w + 90.0)).abs() < 1e-9, "{side:?}: {:?} then {:?}", rest.frame, pulled.frame);
+            assert_eq!((pulled.frame.y, pulled.frame.h), (rest.frame.y, rest.frame.h), "{side:?}");
+            let (before, after) = (rest.parts.expect("parts at rest"), pulled.parts.expect("parts pulled"));
+            assert!(before.bell.is_none() && after.bell.is_some(), "{side:?}: the bell comes with the pull");
+            // The column is where it was on the screen: against the edge, which is the window's edge on that side.
+            match side {
+                Side::Left => assert_eq!((pulled.frame.x, after.column.x), (rest.frame.x, before.column.x), "{side:?}"),
+                Side::Right => assert_eq!(pulled.frame.x + pulled.frame.w, rest.frame.x + rest.frame.w, "{side:?}"),
+            }
+            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+            assert_eq!(plate_look(&notch, None, side, true, Some(pull)), notch, "{side:?}: the notch is not pulled");
         }
     }
 
@@ -3833,7 +3936,7 @@ mod tests {
         let agents = [agent(1, Look::Working)];
         for side in [Side::Left, Side::Right] {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
-            let pill = plate_look(&pill, None, side, false);
+            let pill = plate_look(&pill, None, side, false, None);
             let push = if side == Side::Right { SLIDE } else { -SLIDE };
             let out = edge_start(&pill, side, true);
             assert_eq!(out.frame, Frame { x: pill.frame.x + push, ..pill.frame }, "{side:?}");
@@ -3867,7 +3970,7 @@ mod tests {
                 assert!(card.is_some(), "the card of an agent that is in the pill");
                 // Mended to the NEW fact (build275, one plate on the edge): the pill and the card are one window with one plate in it, so it is the plate's body that is laid on the pixels of the
                 // monitor, and it touches the edge of the free part that it is next to (it was a glass shape in each of two windows, the pill `EDGE` points from the edge).
-                let plate = plate_look(&pill, card.as_ref(), side, false);
+                let plate = plate_look(&pill, card.as_ref(), side, false, None);
                 let body = plate.parts.expect("the plate says where its parts are").body();
                 // The window as GPUI is asked to open it, and the pixels of the monitor that the plate in it is on.
                 let Some(gpui_kit::WindowBounds::Windowed(bounds)) = panel::options(plate.frame, ceiling, false).window_bounds else {
@@ -4747,7 +4850,7 @@ mod tests {
         assert!(nested.frame.h < flat.frame.h, "{nested:?} against {flat:?}");
         // Mended to the NEW fact (build275): the plate has no glass shape; its column is what is as tall as the pill (the glass shape was).
         assert!(nested.shapes.is_empty());
-        let column = plate_look(&nested, None, Side::Right, false).parts.expect("the plate says where its column is").column;
+        let column = plate_look(&nested, None, Side::Right, false, None).parts.expect("the plate says where its column is").column;
         assert_eq!(column.h, rail::pill_height(2));
         // The card of a pane under another opens level with the tile of the one above, where the card of that one does
         // (the cards are as tall as each other here, and the one of the pane on its own is by the second slot).

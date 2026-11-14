@@ -354,6 +354,10 @@ pub struct Shell {
     /// follows the pointer, and whether it has moved at all.
     rail_drag: Option<Task<()>>,
     rail_moving: bool,
+    /// A plate that was let go of under the threshold is going back to the edge: the task that moves it (`spring_back_rail`).
+    rail_spring: Option<Task<()>>,
+    /// The taps that the hand was given for pulling the rail, last sixteen: a script reads them in the rail's report (`feel`).
+    rail_taps: Vec<rail::pull::Tap>,
     /// When the last drag ended: the click that comes of the button going up
     /// on the rail is not one.
     rail_dragged: Option<Instant>,
@@ -568,6 +572,8 @@ impl Shell {
             rail_watch: None,
             rail_drag: None,
             rail_moving: false,
+            rail_spring: None,
+            rail_taps: Vec::new(),
             rail_dragged: None,
             rail_answers: 0,
             far: Watching::new(),
@@ -2821,23 +2827,29 @@ impl Shell {
         }));
     }
 
-    /// The button went down on the rail where nothing was to be clicked: the
-    /// rail follows the pointer, along the edge and to the other edge, until
-    /// the button is up. A press that does not move is a click, and is left to
-    /// be one.
+    /// The button went down on the rail where nothing was to be clicked: the rail is taken, and what the hand does with it is told by the first look that
+    /// finds it gone five points (`rail::pull::gesture`). Mostly along the edge, the rail follows the pointer along it and to the other edge until the
+    /// button is up. Mostly across it, the plate is pulled away from the edge (`pull_rail`). A press that does not move is a click, and is left to be one.
     fn grab_rail(&mut self, window: &Window, cx: &mut Context<Self>) {
         if self.rail_drag.is_some() || (self.scripted && !crate::panel::pretending()) {
             return;
         }
+        // A plate that is on its way back is let go of for the hand that takes it again, and begins from the edge.
+        self.rail_spring = None;
+        self.rail.pull(None, cx);
         let scripted = self.scripted;
         let Some(start) = crate::panel::pointer(scripted) else {
             return;
         };
         let (area, _) = crate::panel::area(scripted);
         let middle = rail::middle_of(area, self.rail.at);
+        let side = self.rail.side;
         self.rail_pointer.set(true);
         self.rail.set_hovered(true);
         self.rail_drag = Some(cx.spawn_in(window, async move |this, cx| {
+            // What the press turned out to be, and (for a pull) how far the hand had pulled at the last look and where along the edge it was.
+            let mut kind: Option<rail::pull::Gesture> = None;
+            let (mut travel, mut level) = (0.0, start.1);
             loop {
                 cx.background_executor().timer(Duration::from_millis(16)).await;
                 let go = this.update_in(cx, |this, window, cx| {
@@ -2848,7 +2860,16 @@ impl Shell {
                             this.rail_moving = false;
                             this.rail.carry(false, cx);
                             this.rail_dragged = Some(Instant::now());
-                            this.publish_extras(cx);
+                            if kind == Some(rail::pull::Gesture::Pull) {
+                                this.let_go_of_pull(travel, level, window, cx);
+                            } else {
+                                this.publish_extras(cx);
+                            }
+                        } else if this.rail.slot_under(start, cx).is_none()
+                            && let Some(release) = rail::pull::press(this.rail.pinned())
+                        {
+                            // A press that did not move, on a quiet place of a pinned plate: the rail is given back to its rest.
+                            this.pin_rail(release);
                         }
                         let inside = crate::panel::pointer(scripted).is_some_and(|at| this.rail.pointer_on(at));
                         this.rail_pointer.set(inside);
@@ -2861,16 +2882,32 @@ impl Shell {
                         return true;
                     };
                     let (across, along) = (now.0 - start.0, now.1 - start.1);
-                    if !this.rail_moving && across.hypot(along) < 5.0 {
-                        return true;
+                    if kind.is_none() {
+                        kind = rail::pull::gesture(across, along);
                     }
+                    let Some(kind) = kind else {
+                        return true;
+                    };
                     this.rail_moving = true;
                     this.rail.carry(true, cx);
                     // A card that is open would be left behind: it goes with it.
                     this.rail_pointer.set(true);
-                    let at = rail::at_of(area, middle + along);
-                    let side = rail::side_near(area, now.0);
-                    this.rail.follow(at, side, cx);
+                    match kind {
+                        rail::pull::Gesture::Drag => {
+                            let at = rail::at_of(area, middle + along);
+                            let side = rail::side_near(area, now.0);
+                            this.rail.follow(at, side, cx);
+                        }
+                        rail::pull::Gesture::Pull => {
+                            let before = travel;
+                            travel = rail::pull::travel(side, start.0, now.0);
+                            level = now.1;
+                            if let Some(tap) = rail::pull::crossing(before, travel) {
+                                this.feel(tap);
+                            }
+                            this.rail.pull(Some(rail::pull::Pull { travel, level }), cx);
+                        }
+                    }
                     true
                 });
                 if !go.unwrap_or(false) {
@@ -2878,6 +2915,70 @@ impl Shell {
                 }
             }
         }));
+    }
+
+    /// What letting go did to the pin (`rail::pull::release`, or `press` for a press on a quiet place): the rail is pinned out or given back to its rest, and the
+    /// hand is told.
+    fn pin_rail(&mut self, release: rail::pull::Release) {
+        let pinned = self.rail.pinned();
+        if let Some(tap) = release.tap() {
+            self.feel(tap);
+        }
+        self.rail.set_pinned(release.pinned(pinned));
+    }
+
+    /// The hand let go of a pull of `travel` points, level with `level`: past the threshold the rail is pinned out, or given back to its rest if it was
+    /// pinned; under it the plate goes back, on a spring where motion is wanted, and the pin is what it was (`rail::pull::release`).
+    fn let_go_of_pull(&mut self, travel: f64, level: f64, window: &Window, cx: &mut Context<Self>) {
+        let release = rail::pull::release(travel, self.rail.pinned());
+        self.pin_rail(release);
+        if release == rail::pull::Release::Back && travel > 0.0 && crate::widgets::moves() {
+            self.spring_back_rail(travel, level, window, cx);
+        } else {
+            self.rail.pull(None, cx);
+        }
+    }
+
+    /// The plate that was let go of under the threshold goes back to the edge on the window's soft spring, a frame at a time while it moves (`rail::pull::back`).
+    fn spring_back_rail(&mut self, from: f64, level: f64, window: &Window, cx: &mut Context<Self>) {
+        let way = rail::pull::back(from, Instant::now());
+        self.rail_spring = Some(cx.spawn_in(window, async move |this, cx| {
+            loop {
+                cx.background_executor().timer(Duration::from_millis(16)).await;
+                let more = this.update_in(cx, |this, _, cx| {
+                    let now = Instant::now();
+                    if way.settled(now) {
+                        this.rail.pull(None, cx);
+                        this.rail_spring = None;
+                        return false;
+                    }
+                    let travel = f64::from(way.drawn(now)[0]);
+                    this.rail.pull(Some(rail::pull::Pull { travel, level }), cx);
+                    true
+                });
+                if !more.unwrap_or(false) {
+                    break;
+                }
+            }
+        }));
+    }
+
+    /// A soft tap on the trackpad for what the hand has done to the rail, if the setting allows it. It is kept in the record that a script reads: a script
+    /// has no hand on a trackpad, and a window that is not the Mac's makes no tap.
+    fn feel(&mut self, tap: rail::pull::Tap) {
+        if !self.config.rail.haptics {
+            return;
+        }
+        if self.rail_taps.len() >= 16 {
+            self.rail_taps.remove(0);
+        }
+        self.rail_taps.push(tap);
+        #[cfg(target_os = "macos")]
+        {
+            if !self.scripted {
+                crate::macos::tap();
+            }
+        }
     }
 
     /// Whether a click is what the rail was told or is the end of a drag.
@@ -3146,7 +3247,7 @@ impl Shell {
     pub fn rail_report(&self, cx: &App) -> String {
         let state = self.rail.state.read(cx);
         let mut out = format!(
-            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\nat: {:.3}\ntheme: {}\nnotch: {}\nagents: {}\nsort: {}\n",
+            "rail: {}\nenabled: {}\ninbox: {}\nside: {:?}\nat: {:.3}\ntheme: {}\nnotch: {}\nagents: {}\nsort: {}\npinned: {}\ntaps: {}\n",
             if self.rail.visible() { "shown" } else { "away" },
             self.rail.enabled(),
             if self.rail_inbox { "yes" } else { "no" },
@@ -3155,7 +3256,9 @@ impl Shell {
             if state.theme.appearance == theme::Appearance::Dark { "dark" } else { "light" },
             if state.tucked { "yes" } else { "no" },
             state.agents.len(),
-            rail::sort_mode().word().to_lowercase()
+            rail::sort_mode().word().to_lowercase(),
+            if self.rail.pinned() { "yes" } else { "no" },
+            if self.rail_taps.is_empty() { "-".to_string() } else { self.rail_taps.iter().map(|tap| tap.word()).collect::<Vec<_>>().join(",") }
         );
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
         let chips = rail::host_chips(&state.agents);
@@ -3294,6 +3397,17 @@ impl Shell {
                 out.push_str(&format!("{name} frame: {:.0} {:.0} {:.0} {:.0}\n", frame.x, frame.y, frame.w, frame.h));
             }
         }
+        // The plate's own window as it is now (a pull makes it wider than the pill's box above) and the bell that grows out of it.
+        if let Some(plate) = self.rail.plate() {
+            let frame = plate.frame;
+            out.push_str(&format!("plate frame: {:.0} {:.0} {:.0} {:.0}\n", frame.x, frame.y, frame.w, frame.h));
+            if let Some(bell) = plate.parts.and_then(|parts| parts.bell) {
+                out.push_str(&format!("bell: reach {:.0} | half {:.0}\n", bell.reach, bell.half));
+            }
+        }
+        if let Some((x, y)) = self.rail_column() {
+            out.push_str(&format!("column: {x:.0} {y:.0}\n"));
+        }
         out.push_str(&self.watching_report(cx));
         out
     }
@@ -3306,6 +3420,12 @@ impl Shell {
     /// The rail's windows, for tests to look at and press.
     pub fn rail_windows(&self) -> (Option<gpui_kit::AnyWindowHandle>, Option<gpui_kit::AnyWindowHandle>) {
         (self.rail.pill_handle(), self.rail.card_handle())
+    }
+
+    /// Where the column of tiles begins in the pill's window (the plate's, which holds the card too when one is open), for tests that press a tile: the window's corner is
+    /// the column's only when no card is open.
+    pub fn rail_column(&self) -> Option<(f64, f64)> {
+        self.rail.column().map(|column| (column.x, column.y))
     }
 
     /// The window of the bubble beside a circle, when there is one, for tests to look at.
