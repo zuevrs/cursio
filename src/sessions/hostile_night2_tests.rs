@@ -370,7 +370,7 @@ impl Lab {
     /// What the Sessions panel lists of the project, for `product`.
     fn list(&self, product: Product) -> Vec<Past> {
         let store = product.spec().sessions.expect("an agent with files");
-        store.sessions(&[self.root.clone()], store.home_in(&self.homes), self.now, false, Reach::ALL)
+        store.sessions(std::slice::from_ref(&self.root), store.home_in(&self.homes), self.now, false, Reach::ALL)
     }
 
     /// What every cell asks once the damaged file lies among the good ones: the good ones are listed once each with their titles.
