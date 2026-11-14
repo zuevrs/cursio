@@ -16,7 +16,6 @@
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::HashMap;
-#[cfg(any(test, feature = "gui"))]
 use std::collections::HashSet;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
@@ -80,10 +79,8 @@ pub use live::past_here;
 pub use live::homes_here;
 #[cfg(test)]
 pub(crate) use live::homes_for_test;
-// The sessions of every folder, for the window's list of "All folders".
-#[cfg(feature = "gui")]
+// The sessions of every folder: the window's list of "All folders", and what `cursio sessions --find` looks through, so a build with no window has it too.
 mod everywhere;
-#[cfg(feature = "gui")]
 pub use everywhere::earlier_everywhere;
 // The sessions that run right now on this computer, whoever started them, for the group `Running` of the Sessions panel (design41):
 // what each source says as plain data, and the one `merge` that makes a list of them.
@@ -817,13 +814,11 @@ pub use crate::vendors::claude::project_folder as claude_folder;
 pub use crate::vendors::codex::{all_codex, all_codex_archived};
 #[cfg(test)]
 pub use crate::vendors::omp::project_folder as omp_folder;
-#[cfg(feature = "gui")]
 pub(crate) use crate::vendors::claude::{claude_head, claude_live};
 #[cfg(test)]
 pub(crate) use crate::vendors::claude::claude_sessions;
 #[cfg(test)]
 pub(crate) use crate::vendors::codex::codex_sessions;
-#[cfg(feature = "gui")]
 pub(crate) use crate::vendors::omp::omp_head;
 #[cfg(test)]
 pub(crate) use crate::vendors::omp::omp_sessions;

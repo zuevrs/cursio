@@ -1,27 +1,58 @@
 //! `cursio sessions`: the sessions that agents had before, as a list: a project's, or (`--all`) everything that Codex did in any
-//! folder. For scripts, and to see what Cursio finds on a computer without a window. It only reads; with `--machine NAME`
-//! (`main.rs` runs it there) it is the same on another computer.
+//! folder. For scripts, and to see what Cursio finds on a computer without a window. It only reads the agents' files; with
+//! `--machine NAME` (`main.rs` runs it there) it is the same on another computer.
+//!
+//! `--find WORDS` is the one search of the window without the window: the Threads in which you or an agent said the words, found
+//! through the same index of what was said (`session_index`), which is brought up to date first and kept where the window keeps its
+//! own. When the search of words is turned off, nothing is read and nothing is kept.
 
 use super::*;
 use crate::control::Args;
+use crate::session_index::{self, Hit, Index, Refreshed, Source, Who, Words};
 use crate::zone::Zone;
+use std::sync::Arc;
 
 const USAGE: &str = "\
 usage: cursio sessions [--root DIR] [--product NAME] [--within DAYS] [--limit N] [--json]
        cursio sessions --all [--archived] [--within DAYS] [--limit N] [--json]
+       cursio sessions --find WORDS [--product NAME] [--within DAYS] [--limit N] [--json]
            the sessions that agents had before, the newest first: id, agent, folder, when, title
            --root DIR    the project whose sessions they are (the current folder by default)
            --product     one agent: claude, codex, omp or pi
            --all         the sessions of Codex in every folder, not only a project's (the others are listed by project)
            --archived    with --all: the ones that Codex has put away as well
+           --find WORDS  instead, the Threads in every folder in which you or an agent said all of the words in one message (words of
+                         three letters or more): the ones that the search of the window gives, each with the line that says them
            --within DAYS only the ones written to in the last DAYS days
            --limit N     at most N (50 by default)
            --json        one object each: id, product, cwd, at (seconds), when, title, named, archived
+                         (with --find: id, product, cwd, at, when, title, who, said)
            --machine NAME  on another computer
 ";
 
 /// How many sessions are listed when no `--limit` says.
 const LISTED: usize = 50;
+
+/// What `--find` says when it has no words to look for.
+const NO_WORDS: &str = "--find wants the words to look for: words that you or an agent said in a Thread";
+
+/// What it says when the words are too short for the search to look for them: it keeps words of three letters or more.
+const TOO_SHORT: &str = "--find looks for words of three letters or more, and there is none in what was asked";
+
+/// What it says when the search of words is turned off in the settings: then nothing is read and nothing is kept.
+const SEARCH_OFF: &str = "searching the words of Threads is off: Settings, Agents turns it on (`search_threads_mb` in the settings file)";
+
+/// What it says when another Cursio is reading the Threads just now and there is no earlier reading to look through.
+const BUSY: &str = "another Cursio is reading the Threads just now: ask again in a moment";
+
+/// What it prints when no Thread says the words, as the list says `no sessions`.
+const NONE_SAY: &str = "no Thread says these words\n";
+
+/// Where the index of the words said in Threads is kept and the most it may take, in bytes: none is the search of words turned off.
+struct WordsAt {
+    file: PathBuf,
+    limit: Option<u64>,
+}
 
 pub fn command(args: &[String]) -> i32 {
     match run(args) {
@@ -40,15 +71,36 @@ fn run(args: &[String]) -> Result<i32, String> {
     }
     let homes = Homes::here().ok_or("there is no home folder to look in")?;
     let here = || std::env::current_dir().map_err(|error| format!("which folder is this? {error}"));
-    print!("{}", list(args, &homes, SystemTime::now(), here)?);
+    // The window's own index of the words, and the size that the settings allow it: asked only by `--find`.
+    let words = || {
+        let (config, _) = crate::config::Config::load();
+        WordsAt { file: session_index::path(), limit: session_index::limit_of(config.search_threads_mb()) }
+    };
+    print!("{}", list(args, &homes, SystemTime::now(), here, words)?);
     Ok(0)
 }
 
 /// What the command prints for these words, with the agents' folders as `homes` says, at `now`. `here` is the folder that a project
-/// is the one of when none is named.
-fn list(args: &[String], homes: &Homes, now: SystemTime, here: impl FnOnce() -> Result<PathBuf, String>) -> Result<String, String> {
-    let args = Args::read(args, &["--json", "--all", "--archived"], &["--root", "--product", "--limit", "--within"])?;
-    if let Some(word) = args.words.first() {
+/// is the one of when none is named, and `words` says where the index of the words said in Threads is kept (only `--find` asks it).
+fn list(
+    args: &[String],
+    homes: &Homes,
+    now: SystemTime,
+    here: impl FnOnce() -> Result<PathBuf, String>,
+    words: impl FnOnce() -> WordsAt,
+) -> Result<String, String> {
+    // `--find` with nothing after it, or with only another option, has no words: `Args` would take the option for them.
+    if let Some(at) = args.iter().position(|arg| arg == "--find")
+        && args.get(at + 1).is_none_or(|next| next.starts_with("--"))
+    {
+        return Err(NO_WORDS.to_string());
+    }
+    let args = Args::read(args, &["--json", "--all", "--archived"], &["--root", "--product", "--limit", "--within", "--find"])?;
+    // The words of `--find` are its own and the plain ones after it: `--find the lockfile` looks for both.
+    let find = args.option(&["--find"]).map(|first| std::iter::once(first).chain(args.words.iter().map(String::as_str)).collect::<Vec<_>>().join(" "));
+    if find.is_none()
+        && let Some(word) = args.words.first()
+    {
         return Err(format!("`{word}` is not something to ask of sessions\n\n{USAGE}"));
     }
     let product = match args.option(&["--product"]) {
@@ -70,6 +122,22 @@ fn list(args: &[String], homes: &Homes, now: SystemTime, here: impl FnOnce() -> 
             Some(Duration::from_secs(u64::from(days) * 86_400))
         }
     };
+    if let Some(query) = find {
+        if args.flag(&["--all"]) || args.flag(&["--archived"]) || args.option(&["--root"]).is_some() {
+            return Err("--find looks through the Threads of every folder: --root, --all and --archived do not go with it".to_string());
+        }
+        let mut hits = threads_that_say(&query, homes, now, words())?;
+        hits.retain(|hit| {
+            product.is_none_or(|product| hit.product == product)
+                && within.is_none_or(|within| now.duration_since(written(hit)).unwrap_or_default() <= within)
+        });
+        hits.truncate(limit);
+        if args.flag(&["--json"]) {
+            let rows: Vec<Value> = hits.iter().map(hit_row).collect();
+            return serde_json::to_string_pretty(&rows).map(|text| text + "\n").map_err(|error| error.to_string());
+        }
+        return Ok(if hits.is_empty() { NONE_SAY.to_string() } else { found_table(&hits) });
+    }
     let found = if args.flag(&["--all"]) {
         if product.is_some_and(|product| product != Product::Codex) {
             return Err("--all lists the sessions of Codex in every folder: the other agents' are listed by project".to_string());
@@ -126,6 +194,53 @@ fn row(past: &Past) -> Value {
     })
 }
 
+/// When the Thread of a hit was last written to.
+fn written(hit: &Hit) -> SystemTime {
+    UNIX_EPOCH.checked_add(Duration::from_secs(hit.at)).unwrap_or(UNIX_EPOCH)
+}
+
+/// The Threads that say the words, as the one search of the window finds them: the index of what was said is brought up to date from the
+/// files of the agents (and saved where the window keeps its own), and each Thread in it that says all the words in one message is a hit,
+/// the best first. The window's list also shows a Thread by its title, so a Thread that only its first ask says is a hit here and a row
+/// there; the Threads are the same.
+fn threads_that_say(query: &str, homes: &Homes, now: SystemTime, at: WordsAt) -> Result<Vec<Hit>, String> {
+    if query.trim().is_empty() {
+        return Err(NO_WORDS.to_string());
+    }
+    let words = Words::parse(query).ok_or(TOO_SHORT)?;
+    let limit = at.limit.ok_or(SEARCH_OFF)?;
+    let sources: Vec<Source> = earlier_everywhere(homes, session_index::MOST_THREADS, now).iter().filter_map(Source::of).collect();
+    let saved = Index::load(&at.file, limit);
+    let index = match session_index::refresh(&at.file, &sources, limit, saved.as_ref()) {
+        Refreshed::New(index) => index,
+        // Nothing has changed, or another Cursio is reading just now: the index that was saved is as good as can be had.
+        Refreshed::Same | Refreshed::Busy => Arc::new(saved.ok_or(BUSY)?),
+    };
+    Ok(index.search_beyond(&words, usize::MAX, &[]).hits)
+}
+
+/// Who said the words of a hit, as the output words it.
+fn who_of(hit: &Hit) -> &'static str {
+    match hit.who {
+        Who::You => "you",
+        Who::Agent => "agent",
+    }
+}
+
+/// A Thread that says the words as one object: what a session is, and who said the words and the line that says them.
+fn hit_row(hit: &Hit) -> Value {
+    serde_json::json!({
+        "id": hit.id,
+        "product": hit.product.key(),
+        "cwd": hit.cwd,
+        "at": hit.at,
+        "when": when(written(hit)),
+        "title": hit.title,
+        "who": who_of(hit),
+        "said": hit.sentence,
+    })
+}
+
 /// A folder as a person writes it, the home folder as `~` (the window's own `projects::shown`, which the headless build
 /// does not have).
 fn folder(path: &Path, home: Option<&Path>) -> String {
@@ -153,19 +268,45 @@ fn table(found: &[Past]) -> String {
             [past.id.clone(), past.product.key().to_string(), folder(&past.cwd, home.as_deref()), when(past.at), title].map(|cell| plain(&cell))
         })
         .collect();
-    // A width is in the cells of a terminal (a han takes two, a mark that goes on its letter none), and not in `char`s.
-    let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
-    let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| cells(&row[column])).max().unwrap_or(0)).collect();
+    aligned(&rows).into_iter().map(|line| line + "\n").collect()
+}
+
+/// The Threads that say the words as lines: the row that the list has for each (id, agent, folder, when, and the title last) and under it
+/// the line that says the words, with who said it.
+fn found_table(hits: &[Hit]) -> String {
+    let home = crate::procinfo::home();
+    let rows: Vec<[String; 5]> = hits
+        .iter()
+        .map(|hit| {
+            [hit.id.clone(), hit.product.key().to_string(), folder(Path::new(&hit.cwd), home.as_deref()), when(written(hit)), hit.title.clone()]
+                .map(|cell| plain(&cell))
+        })
+        .collect();
     let mut text = String::new();
-    for row in rows {
-        for (column, width) in widths.iter().enumerate() {
-            text.push_str(&row[column]);
-            text.push_str(&" ".repeat(width - cells(&row[column]) + 2));
-        }
-        text.push_str(&row[4]);
+    for (line, hit) in aligned(&rows).into_iter().zip(hits) {
+        text.push_str(&line);
         text.push('\n');
+        text.push_str(&format!("    {}: {}\n", who_of(hit), plain(&hit.sentence)));
     }
     text
+}
+
+/// Rows of five cells as lines: the first four padded to the widest of their column and two cells more, the last as it is (it is the one
+/// that is as long as it is). A width is in the cells of a terminal (a han takes two, a mark that goes on its letter none), and not in `char`s.
+fn aligned(rows: &[[String; 5]]) -> Vec<String> {
+    let cells = |text: &str| unicode_width::UnicodeWidthStr::width(text);
+    let widths: Vec<usize> = (0..4).map(|column| rows.iter().map(|row| cells(&row[column])).max().unwrap_or(0)).collect();
+    rows.iter()
+        .map(|row| {
+            let mut line = String::new();
+            for (column, width) in widths.iter().enumerate() {
+                line.push_str(&row[column]);
+                line.push_str(&" ".repeat(width - cells(&row[column]) + 2));
+            }
+            line.push_str(&row[4]);
+            line
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -175,7 +316,8 @@ mod tests {
 
     fn said(fixture: &Fixture, args: &[&str]) -> Result<String, String> {
         let args: Vec<String> = args.iter().map(|arg| arg.to_string()).collect();
-        list(&args, &fixture.homes(), fixture.now, || Ok(PathBuf::from(PROJECT)))
+        // No test here looks for words (`cli/find_tests.rs` does), so the index of words is never asked where it is.
+        list(&args, &fixture.homes(), fixture.now, || Ok(PathBuf::from(PROJECT)), || WordsAt { file: PathBuf::new(), limit: None })
     }
 
     fn json_of(text: &str) -> Vec<Value> {
@@ -266,3 +408,6 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod find_tests;
