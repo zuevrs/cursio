@@ -236,6 +236,8 @@ pub enum Pick {
     WatchMachine(String, bool),
     /// What the agent of a chat is given of Cursio's tools when the chat begins; none is off.
     ChatTools(config::ChatTools),
+    /// Whether a Thread tells its agent where it runs (`client_prompt`, b1544): on, or off.
+    ClientPrompt(bool),
     /// The tabs along the top of the window, or down its left side.
     Tabs(config::TabsLayout),
     /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
@@ -727,6 +729,7 @@ impl Pick {
                 value: Setting::Bool(*on),
             }],
             Pick::ChatTools(level) => one("", "chat_tools", Setting::Text(level.word().to_string())),
+            Pick::ClientPrompt(on) => one("", "client_prompt", Setting::Text(config::ClientPrompt::of(*on).word().to_string())),
             Pick::AgentIcons(icons) => one("", "agent_icons", Setting::Text(icons.word().to_string())),
             Pick::TabFacts(shown) => one("", "tab_facts", Setting::List(shown.words().into_iter().map(String::from).collect())),
             Pick::UiScale(percent) => one("", "ui_scale", Setting::Int(i64::from(config::UiScale::snapped(i64::from(*percent)).0))),
