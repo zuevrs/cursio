@@ -215,6 +215,8 @@ fn a_chip_rises_two_points_under_the_pointer_and_falls_when_it_leaves(cx: &mut T
 #[gpui_kit::test]
 fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(cx: &mut TestAppContext) {
     let (_guard, handle, view) = crowd(cx, 3);
+    // The colours are read as the slot stands, not on its way in or on its way to the accent: with less motion asked for it is at once what it will be.
+    let less = LessMotion::asked(cx);
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot at rest");
     // A pane is taken by its head and carried a little way, as a hand does it: that is what the window is told.
     let start = middle(cx, handle, "pane-drag-", "pane-drag-2");
@@ -275,9 +277,30 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     // Back to the pane's own place, where it was taken, and let go: it lands on no pane, the carry is over, and with it the slot.
     drag_to(cx, handle, start);
     let_go(cx, handle, start);
+    less.given_back(cx);
     assert_eq!(cx.update(|cx| view.read(cx).carrying), None, "nothing is carried");
     assert!(parked(cx, &view).is_empty(), "and nothing was parked");
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot when nothing is carried");
+}
+
+/// The system's word for less motion, which is the process's: given back by the test that asked, before it is over.
+struct LessMotion;
+
+impl LessMotion {
+    fn asked(cx: &mut TestAppContext) -> Self {
+        cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            crate::widgets::follow_the_system(cx);
+        });
+        LessMotion
+    }
+
+    fn given_back(self, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            cx.set_reduce_motion(false);
+            crate::widgets::follow_the_system(cx);
+        });
+    }
 }
 
 #[gpui_kit::test]
