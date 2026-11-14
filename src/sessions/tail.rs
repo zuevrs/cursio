@@ -191,6 +191,8 @@ fn rows_in(product: Product, bytes: &[u8], whole_start: bool) -> Vec<PreviewRow>
         if (at == 0 && !whole_start) || line.is_empty() || line.len() > MOST_LINE {
             continue;
         }
+        // A file that a Windows program saved begins with a mark, and a line that begins with it is not JSON (`os_fs::drop_mark`).
+        let line = if at == 0 { crate::os_fs::without_mark(line) } else { line };
         let Ok(value) = serde_json::from_slice::<Value>(line) else { continue };
         said_in(product, &value, &mut rows);
     }

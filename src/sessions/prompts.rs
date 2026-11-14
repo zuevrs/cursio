@@ -10,7 +10,7 @@ use super::{open_regular, title_of};
 use serde_json::Value;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 /// One thing that was typed, and when.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -42,14 +42,10 @@ pub fn omp_prompts(home: &Path, most: usize) -> Vec<Prompt> {
     }
     // A file that was touched later may still hold older words: the order is by the time of each prompt, and equal times keep the order they were found in.
     found.sort_by_key(|prompt| std::cmp::Reverse(prompt.at));
-    let mut seen: Vec<String> = Vec::new();
-    found.retain(|prompt| {
-        let fresh = !seen.contains(&prompt.text);
-        if fresh {
-            seen.push(prompt.text.clone());
-        }
-        fresh
-    });
+    // Each text once, at its newest: a look in a set for each, and not a look through all the texts before it (a file of 50,000 different prompts
+    // was 1,250,000,000 comparisons of text).
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    found.retain(|prompt| seen.insert(prompt.text.clone()));
     found.truncate(most);
     found
 }
@@ -80,11 +76,16 @@ fn prompts_of(file: &Path, modified: SystemTime) -> Vec<Prompt> {
     let mut reader = BufReader::new(opened.take(MOST_PER_FILE));
     let mut found = Vec::new();
     let mut line: Vec<u8> = Vec::new();
+    let mut first = true;
     loop {
         line.clear();
         match reader.read_until(b'\n', &mut line) {
             Ok(0) | Err(_) => break,
             Ok(_) => {}
+        }
+        // A file that a Windows program saved begins with a mark, and a line that begins with it is not JSON (`os_fs::drop_mark`).
+        if std::mem::take(&mut first) {
+            crate::os_fs::drop_mark(&mut line);
         }
         if line.len() > MOST_LINE {
             continue;
@@ -112,7 +113,8 @@ fn prompt_of(line: &str, modified: SystemTime) -> Option<Prompt> {
         return None;
     }
     let text = typed_words(message.get("content")?)?;
-    let at = message.get("timestamp").and_then(Value::as_u64).map_or(modified, |millis| UNIX_EPOCH + Duration::from_millis(millis));
+    // A time that no clock holds is not the prompt's: the file's own is (`UNIX_EPOCH` plus a number of milliseconds that large panics on Windows).
+    let at = message.get("timestamp").and_then(Value::as_u64).and_then(crate::asked::time_of_millis).unwrap_or(modified);
     Some(Prompt { text, at })
 }
 
@@ -146,6 +148,7 @@ mod tests {
     use super::*;
     use serde_json::json;
     use std::fs;
+    use std::time::{Duration, UNIX_EPOCH};
 
     fn folder(name: &str) -> PathBuf {
         let home = std::env::temp_dir().join(format!("cursio-prompts-{name}-{}", std::process::id()));

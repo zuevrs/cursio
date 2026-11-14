@@ -488,18 +488,17 @@ pub fn roots_of(root: &Path) -> Vec<PathBuf> {
 /// an agent that was never run here, the second is a list that cannot be read.
 fn markers_in(dir: &Path) -> std::io::Result<Vec<Marker>> {
     let entries = std::fs::read_dir(dir)?;
-    let mut found = Vec::new();
-    for entry in entries.flatten().take(MOST_MARKERS) {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
-        let written = entry.metadata().ok().and_then(|meta| meta.modified().ok());
-        if let Some(marker) = read_small(&path).and_then(|text| marker_of(&text, written)) {
-            found.push(marker);
-        }
-    }
-    Ok(found)
+    // The newest `MOST_MARKERS` of the `.json` files, and not the first that the folder lists: a folder that holds more than that has pid files
+    // that nobody cleared (a program that was killed leaves its own), and the programs that run now are the newer ones. What is not a `.json` file
+    // takes no place of one that is.
+    let mut files: Vec<(Option<SystemTime>, PathBuf)> = entries
+        .flatten()
+        .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .map(|entry| (entry.metadata().ok().and_then(|meta| meta.modified().ok()), entry.path()))
+        .collect();
+    files.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
+    files.truncate(MOST_MARKERS);
+    Ok(files.into_iter().filter_map(|(written, path)| read_small(&path).and_then(|text| marker_of(&text, written))).collect())
 }
 
 /// Claude Code's reader (`Way::Files`): the pid file of each program that runs, in its own folder, and the transcript of that session for the folder it
