@@ -61,19 +61,21 @@ fn going_back_to_a_session_names_the_folder_of_the_thread_and_the_whole_set_of_t
     let db = McpServerSpec { name: "db".into(), command: "/opt/db/server".into(), args: vec!["--quiet".into()], env: vec![("DB_HOST".into(), "localhost".into())] };
     let servers = vec![cursio_server(&["mcp", "--panes"]), db];
     let whole = Value::Array(servers.iter().map(McpServerSpec::to_json).collect());
+    // The Thread's own folder is a whole path where the test runs: `/work/project` has no drive, so on Windows it is none and the test is given `C:\work\project`.
+    let own = if cfg!(windows) { r"C:\work\project" } else { "/work/project" };
     let mut fresh = Talk::new(Options { mcp_servers: servers.clone(), ..chatty() });
     fresh.up();
     assert_eq!(fresh.sent[1]["method"], "session/new");
     assert_eq!(fresh.sent[1]["params"]["mcpServers"], whole, "a new session is told both");
     for (capabilities, method) in [(json!({"loadSession": true}), "session/load"), (json!({"sessionCapabilities": {"resume": {}}}), "session/resume")] {
-        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), mcp_servers: servers.clone(), ..chatty() });
+        let mut talk = Talk::new(Options { resume: Some("sess-9".into()), cwd: std::path::PathBuf::from(own), mcp_servers: servers.clone(), ..chatty() });
         up_with(&mut talk, capabilities);
         let sent = talk.sent_methods();
         let request = talk.sent.iter().find(|value| value["method"] == method).unwrap_or_else(|| panic!("{method} was not sent: {sent:?}"));
         assert_eq!(request["params"]["sessionId"], "sess-9");
         let folder = request["params"]["cwd"].as_str().unwrap_or_default();
         assert!(Path::new(folder).is_absolute(), "{method}: a folder is given by its whole path, and this one is `{folder}`");
-        assert_eq!(folder, "/work/project", "{method}: the Thread's own folder");
+        assert_eq!(folder, own, "{method}: the Thread's own folder");
         assert_eq!(request["params"]["mcpServers"], whole, "{method}: the complete set, the one that a new session is told");
     }
 }
