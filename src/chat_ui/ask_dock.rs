@@ -544,7 +544,12 @@ impl ChatView {
         if self.ask.lit.as_ref().is_some_and(|lit| lit.spec.id != ask.id) {
             self.ask.lit = None;
         }
-        let spec = self.ask_spec(&ask, ix, cx);
+        let mut spec = self.ask_spec(&ask, ix, cx);
+        // A card that asks to sign in has the limit line's way on, with the agent that is ready (`next_agent`, never the agent that asks). It is filled here, where the card is drawn:
+        // the keys read `ask_spec` too, and they have no button of it to count.
+        if spec.sign_in {
+            spec.continue_with = self.next_agent(cx).map(|next| (next.id, crate::chat_states::Action::ContinueWith(next.vendor).label().into_owned()));
+        }
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;
         // A card whose conversation was changed before `ask_sync` came to it is drawn from nothing.

@@ -191,6 +191,13 @@ pub(super) const STOP_FIRST: &str = "Stop the agent first, then choose another";
 
 /// Whether something was said in a conversation: a message of the person's or of the agent's, or something the agent did. A Thread that has only
 /// its notes is empty, and a switch of the agent in it needs no brief.
+/// Whether the Thread is at work in the sense of a choice of another agent (`chat_is_working`): a turn that goes on, or a question of the agent's that waits for
+/// its answer. The card that says the agent is not signed in is a question with nobody behind it, and the way out of it is another agent (`Continue with` on the
+/// card): it does not hold the Thread at work.
+fn is_at_work(log: &chat::ChatLog) -> bool {
+    chat_is_working(log) && !log.asked().is_some_and(|ask| ask.shape.sign_in)
+}
+
 pub(super) fn said_something(log: &chat::ChatLog) -> bool {
     log.items.iter().any(|item| matches!(item, chat::Item::User { .. } | chat::Item::Said(_) | chat::Item::Tool(_) | chat::Item::Plan(_) | chat::Item::Ask(_)))
 }
@@ -629,7 +636,7 @@ impl Workspace {
             let terminal = held.terminal.read(cx);
             let log = terminal.chat()?;
             let cwd = terminal.cwd.clone().or_else(|| log.folder());
-            Some((log.who.clone(), chat_is_working(log), said_something(log), cwd))
+            Some((log.who.clone(), is_at_work(log), said_something(log), cwd))
         }) else {
             return;
         };
@@ -819,7 +826,7 @@ impl Workspace {
         // that is at work is not cut.
         match self.panes.get(&pane).and_then(|held| held.terminal.read(cx).chat()) {
             None => return,
-            Some(log) if chat_is_working(log) => {
+            Some(log) if is_at_work(log) => {
                 self.say_why(pane, format!("{from_name} is at work. {STOP_FIRST}"), true, cx);
                 return;
             }
@@ -1077,6 +1084,34 @@ mod tests {
         let chosen = heard(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }]);
         assert!(!waits_for_a_sign_in(&chosen), "a way was chosen: the sign-in is gone through, and the next Thread need not step aside");
         let again = heard(vec![sign_in_card(1), chat::Event::Answered { id: 1, label: Some("Sign in".into()), ok: true }, sign_in_card(2)]);
+    #[test]
+    fn an_agent_with_only_its_own_screen_is_never_the_one_for_a_thread_and_with_none_found_there_is_none() {
+        let entries = [entry("aider", EntryKind::TerminalOnly), entry("codex", EntryKind::Acp)];
+        let all = [("aider", Standing::Ready), ("codex", Standing::NotFound)];
+        let state_of = standing_of(&all);
+        let config = Config::default();
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), Some("aider"), None, &state_of).is_none(), "a screen-only agent is no Thread's, even if it was noted");
+        assert!(agent_for_new_thread(&entries, config.default_chat_agent.as_deref(), None, None, &state_of).is_none(), "and with none that can be started there is none");
+        assert!(agent_for_new_thread(&[], config.default_chat_agent.as_deref(), Some("codex"), None, &state_of).is_none(), "an empty catalogue has none");
+    }
+
+    #[test]
+    fn the_card_that_says_an_agent_is_not_signed_in_does_not_hold_its_thread_at_work() {
+        let asking = heard(vec![sign_in_card(1)]);
+        assert!(chat_is_working(&asking) && !is_at_work(&asking), "a question stands there with nobody at work behind it: the way out of the card is another agent");
+        // What does hold a Thread at work stays so: a turn that goes on, and a question of the agent's own.
+        assert!(is_at_work(&heard(vec![chat::Event::Started])), "a turn that goes on");
+        let question = chat::Event::Ask {
+            id: 3,
+            what: chat::AskKind::Question,
+            title: "Which branch?".into(),
+            details: Vec::new(),
+            offers: vec!["main".into()],
+            shape: chat::Shape::default(),
+        };
+        assert!(is_at_work(&heard(vec![chat::Event::Started, question])), "a question of the agent's own");
+    }
+}
         assert!(waits_for_a_sign_in(&again), "the sign-in failed and the card came again: it is the newest sign of the agent");
         let spoke = heard(vec![sign_in_card(1), chat::Event::Said { text: "Hello".into(), fresh: true }]);
         assert!(!waits_for_a_sign_in(&spoke), "the agent said something after the card: it is signed in");
