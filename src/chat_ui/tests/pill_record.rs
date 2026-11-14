@@ -51,6 +51,7 @@ fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_th
 #[test]
 fn a_line_that_an_older_window_wrote_with_six_fields_still_reads_and_is_kept_as_it_was() {
     let home = Scratch::new("pill_flips_old");
+    home.create();
     let file = home.join("pill-flips.jsonl");
     let old = "{\"ms\":5,\"raw\":true,\"frames\":3,\"offered\":true,\"owns_end\":false,\"end_known\":true}";
     std::fs::write(&file, format!("{old}\n")).unwrap();
