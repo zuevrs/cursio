@@ -353,9 +353,10 @@ fn what_a_start_asks_for_is_looked_up_before_a_process_is_read() {
 }
 
 #[test]
-fn the_start_of_a_plugin_or_a_schedule_does_not_pass_the_cap() {
-    // A plugin's `agents.start` and a schedule call `Server::launch` itself, in the server's own process: not a request of a client. They stop
-    // at the name here, where a start that is let through would open a terminal. Whatever they say, the cap is not what answers.
+fn the_start_of_a_schedule_does_not_pass_the_cap() {
+    // A schedule calls `Server::launch` itself, in the server's own process: not a request of a client, and it has no Manager. It stops at the
+    // name here, where a start that is let through would open a terminal. Whatever it says, the cap is not what answers. (A plugin's start is no
+    // longer one of these: `handle_plugin_call` asks `check_plugin_power` before `launch`; `server_plugin_doors_tests.rs` says what it refuses.)
     let (server, ..) = &seat(Some(SAFE));
     let started = server.launch(Launch { cwd: None, name: Some(format!("pane-{MANAGER}")), input: Some(format!("{FULL_LINE}\r")), parent_pane: Some(MANAGER), idem: None });
     let said = started.unwrap_err();

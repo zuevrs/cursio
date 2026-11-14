@@ -1,11 +1,12 @@
 //! The cap on a helper's power (`build30_helper_power_down`; the owner's `orch_power` A of 2026-10-24: "a helper never starts with more
 //! power than its Manager"; the other half, that an agent may answer a helper's question but may not allow its permission ask, is
-//! `Server::gate_input`).
+//! `Server::gate_input`, and `guard_plugin_answer` here for a plugin's answer).
 //!
 //! Every door that starts an agent for an agent ends in `Server::handle` as `Request::Launch` or `Request::OpenTab` (`cursio agent start`,
 //! `spawn --run`, `tab new`, `worktree new --agent`, and the MCP tools over them); the window's own starts are `Request::Spawn` and do not
-//! pass here, and neither do a plugin's (`agents.start`: code that the person installed) or a schedule's (no Manager). So the cap is ONE
-//! look at the top of `handle`, and the person's palette, Board and plain shell are never capped.
+//! pass here, and neither does a schedule's (no Manager). So the cap is ONE look at the top of `handle`, and the person's palette, Board and
+//! plain shell are never capped. A plugin's start is not a request of a client: it comes by `handle_plugin_call`, and `check_plugin_power` is
+//! the same look for it (a plugin can be written by an agent in one turn, so its request is an agent's request).
 //!
 //! The cap only REFUSES, whole, with words (exit 5 for the command line, `Reply::Refused` for the windows as the caps of `[orchestration]`
 //! do), before anything is made: a tab refused for its last pane has made none. It never changes what a helper is given and never lowers
@@ -121,4 +122,67 @@ impl Server {
         }
         refused
     }
+
+    /// The guard of what a helper asks to be allowed, for a PLUGIN's `agents.answer` (`gate_input` is the door of an agent's input, and a plugin's
+    /// calls never meet it: `gate_plugin_input` lets an answer through a pane that waits). What the plugin says is typed at the helper, so it is
+    /// judged as an agent's typing is: at a permission ask it is refused in the words of that refusal, whatever it says (a plugin cannot tell the
+    /// ask's Yes from its No by a text, and the user allows on the Board or in the helper's pane); at a question, or a pane that asks nothing, it
+    /// is let through and the typing guard is asked as before. A pane that is not there is left to the typing guard, which says so.
+    pub(super) fn guard_plugin_answer(&self, target_id: u32, response: &str) -> Result<(), String> {
+        let Some(target) = self.pane(target_id) else {
+            return Ok(());
+        };
+        let now = Instant::now();
+        let held = HeldInput::Say { text: response.to_string(), enter: true };
+        let (human_typed_recently, seen) = {
+            let inner = lock(&target.inner);
+            let recent = inner.last_human_key_at.is_some_and(|at| now.saturating_duration_since(at) < HUMAN_TYPING_COOLDOWN);
+            // As `gate_input` reads it, under the one lock that read the state: the ask that the typed text would answer.
+            let seen = (target.target_input_state(&inner) == TargetInputState::WaitingForPerson).then(|| Pane::ask_seen(&inner, &held, None));
+            (recent, seen)
+        };
+        match seen.and_then(|seen| guard_answer(&seen, false, target_id, human_typed_recently)) {
+            Some(InputDecision::Refuse(words)) => Err(words),
+            _ => Ok(()),
+        }
+    }
+
+    /// The look of `check_power` at the start of a PLUGIN (`agents.start`, and `panes.spawn` with a command, which is the same start), before
+    /// anything is made. A plugin's request is an agent's request, so it is judged as a helper's start is:
+    /// - `parent` names an agent's pane (or a pane that is not there, as an agent's): that pane is the Manager, and `check_power` says what it
+    ///   may start, by the mode it is in now and the words it was started with, and tells the windows;
+    /// - `parent` names a plain shell, or none: nobody typed this line, so the person's own start does not excuse it (a plugin that names a
+    ///   shell as its parent would be the way round the cap), and no agent holds it. Such a start may ask for no more than a start that asks
+    ///   first does, which is the lowest of what a start from the palette gives: a plain start of most agents asks for nothing, and Claude Code's
+    ///   plain start (`PowerTable::bare`) changes files without asking, so the lowest is `Safe`. A start that names no agent of a card, or only
+    ///   agents whose cards say nothing, asks for nothing that is known and is never refused.
+    ///
+    /// The refusal is whole and its words are for the plugin to show: the plugin's own name, what it asked, and the one way that is its own.
+    pub(super) fn check_plugin_power(&self, plugin: &str, launch: &Launch) -> Result<(), String> {
+        let Some(line) = launch.input.as_deref() else {
+            return Ok(());
+        };
+        let asked = power::asked_by(line);
+        if !asked.above(Level::Safe) {
+            return Ok(());
+        }
+        let names_an_agent = match launch.parent_pane.map(|parent| self.pane(parent)) {
+            Some(Some(pane)) => pane.is_agent(&lock(&pane.inner), &config::Config::load().0),
+            Some(None) => true,
+            None => false,
+        };
+        if names_an_agent {
+            return self.check_power(&Request::Launch(launch.clone()));
+        }
+        Err(power::with_way_out(plugin_refusal(plugin, asked), [line], asked))
+    }
+}
+
+/// The words that refuse a plugin's start that asks for more than a start that asks first, where the plugin names no agent as its Manager. They
+/// end as every refusal of this cap does (`power::with_way_out` puts the way that a card names before the last words).
+pub(super) fn plugin_refusal(plugin: &str, asked: Level) -> String {
+    format!(
+        "refused: a plugin that names no agent as its Manager starts only agents that ask before they act: plugin {plugin} asked {}; ask the user to start it",
+        asked.asked_words()
+    )
 }
