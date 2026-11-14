@@ -12,6 +12,8 @@
 //!   so in words that carry nothing of the file (`Refusal::words`).
 //! - Before the first change of a day it keeps the text as it was, in Cursio's own folder (`settings-backups/<agent>/`, never beside the person's file),
 //!   and goes on only when that backup is on the disk. A later change of the same day does not replace it: it is how the file stood when the day began.
+//!   When a backup is kept, those of more than `KEEP_DAYS` days before it are taken away, by the day in their names; the folder does not grow for as long
+//!   as the program is used, and what is no backup of the file stays.
 //! - The new file is whole or not at all, and a link stays a link (`atomic_file::write`). If somebody else wrote the file after it was read (the agent
 //!   itself edits it), nothing is written.
 
@@ -305,14 +307,44 @@ fn save(place: &Place<'_>, disk: Option<&Disk>, new: String) -> Result<(), Refus
     atomic_file::write(place.file, new.as_bytes(), mode).map_err(|error| Refusal::Failed(io_words::why(&error)))
 }
 
+/// What the name of a backup of `file` has before its day and after it: `config-` and `.toml` for `config.toml`, `settings-` and nothing for a file that has
+/// no name of its own.
+fn copy_frame(file: &Path) -> (String, String) {
+    let stem = file.file_stem().map_or_else(|| "settings".to_string(), |stem| stem.to_string_lossy().into_owned());
+    let end = file.extension().map_or_else(String::new, |extension| format!(".{}", extension.to_string_lossy()));
+    (format!("{stem}-"), end)
+}
+
 /// The name of the day's backup: the file's own name with the day before its extension, so an editor still knows what it is.
 fn copy_name(file: &Path, day: &str) -> String {
-    let stem = file.file_stem().map_or_else(|| "settings".to_string(), |stem| stem.to_string_lossy().into_owned());
-    match file.extension() {
-        Some(extension) => format!("{stem}-{day}.{}", extension.to_string_lossy()),
-        None => format!("{stem}-{day}"),
-    }
+    let (before, after) = copy_frame(file);
+    format!("{before}{day}{after}")
 }
+
+/// The day that the name of a backup of `file` says, as a day number, and none for a name that is not one of its backups: another file's, one with an
+/// extension that is not the file's, or one whose day is not a day of the calendar.
+fn copy_day(file: &Path, name: &str) -> Option<i64> {
+    let (before, after) = copy_frame(file);
+    read_day(name.strip_prefix(before.as_str())?.strip_suffix(after.as_str())?)
+}
+
+/// The number of a day as `day_of` writes it, `2026-11-10` (four digits, two and two, with a dash between), counted from 1970-01-01; none for anything else,
+/// the 30th of February too.
+fn read_day(text: &str) -> Option<i64> {
+    let mut parts = text.split('-');
+    let (Some(year), Some(month), Some(day), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else { return None };
+    let digits = |part: &str, count: usize| part.len() == count && part.bytes().all(|byte| byte.is_ascii_digit());
+    if !(digits(year, 4) && digits(month, 2) && digits(day, 2)) {
+        return None;
+    }
+    let (year, month, day) = (year.parse::<i64>().ok()?, month.parse::<i64>().ok()?, day.parse::<i64>().ok()?);
+    ((1..=12).contains(&month) && (1..=crate::zone::days_in_month(year, month)).contains(&day)).then(|| crate::zone::days_from_civil(year, month, day))
+}
+
+/// How many days a backup is kept: when a new one is kept, the ones whose day is further back than this from the day of that change go, so the folder does not
+/// grow for as long as the program is used. A person may want how the file stood a while ago (an agent can spoil its own file and nobody sees it at once), so
+/// it is long, three months; a backup is only the size of a settings file, so it is not the disk that sets it. A backup of exactly this many days back stays.
+const KEEP_DAYS: i64 = 90;
 
 /// The text as it was before the first change of the day, in Cursio's folder: one file for each day, never replaced by a later change of that day.
 fn keep_the_days_copy(place: &Place<'_>, text: &[u8]) -> Result<(), Refusal> {
@@ -323,7 +355,33 @@ fn keep_the_days_copy(place: &Place<'_>, text: &[u8]) -> Result<(), Refusal> {
     if copy.exists() {
         return Ok(());
     }
-    atomic_file::keep_copy(place.file, &copy, text).map_err(|error| Refusal::NoBackup(io_words::why(&error)))
+    atomic_file::keep_copy(place.file, &copy, text).map_err(|error| Refusal::NoBackup(io_words::why(&error)))?;
+    // The change goes on for the backup that is on the disk: what could not be tidied after it is no reason to refuse it.
+    forget_old_copies(place, &copy);
+    Ok(())
+}
+
+/// Takes away the backups of `place.file` whose day is more than `KEEP_DAYS` before the day of `place`, once `written` (the backup that was just kept) is on the
+/// disk. Only a name that is a backup of this file (`copy_day`) is looked at, so what is not one stays, a folder of that name too; `written` and the newest
+/// backup there is stay whatever the clock says, and a backup that cannot be taken away stays. What comes back is how many went.
+fn forget_old_copies(place: &Place<'_>, written: &Path) -> usize {
+    let Some(today) = read_day(&place.day) else { return 0 };
+    let Ok(entries) = std::fs::read_dir(&place.copies) else { return 0 };
+    let copies: Vec<(i64, PathBuf)> = entries
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let day = copy_day(place.file, entry.file_name().to_str()?)?;
+            entry.metadata().ok()?.is_file().then(|| (day, entry.path()))
+        })
+        .collect();
+    let newest = copies.iter().map(|(day, _)| *day).max();
+    let mut gone = 0;
+    for (day, path) in copies {
+        if today - day > KEEP_DAYS && Some(day) != newest && path != written && std::fs::remove_file(&path).is_ok() {
+            gone += 1;
+        }
+    }
+    gone
 }
 
 // ---- the tree --------------------------------------------------------------------------------------------------------------------------

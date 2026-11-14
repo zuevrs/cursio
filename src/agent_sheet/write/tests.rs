@@ -76,6 +76,25 @@ impl Bench {
         names.sort();
         names
     }
+
+    /// The names in the folder of backups, in order.
+    pub fn copy_names(&self) -> Vec<String> {
+        let mut names: Vec<String> = std::fs::read_dir(&self.copies).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        names
+    }
+
+    /// The name that the backup of the day `age` days before `DAY` has.
+    pub fn copy_of(&self, age: i64) -> String {
+        let (year, month, day) = crate::zone::civil_from_days(crate::zone::days_from_civil(2026, 11, 10) - age);
+        copy_name(&self.file, &format!("{year:04}-{month:02}-{day:02}"))
+    }
+
+    /// A file in the folder of backups, as an earlier change left it or as somebody put it there.
+    pub fn leave(&self, name: &str) {
+        std::fs::create_dir_all(&self.copies).unwrap();
+        std::fs::write(self.copies.join(name), "an earlier text").unwrap();
+    }
 }
 
 #[test]
@@ -375,4 +394,78 @@ fn a_change_waits_for_the_turn_of_the_folder_that_another_cursio_has_and_writes_
     let said = changing.join().unwrap();
     assert!(said.is_ok(), "{said:?}");
     assert_eq!(bench.text(), RICH.replacen("approval_policy = \"on-request\"", "approval_policy = \"never\"", 1));
+}
+
+#[test]
+fn a_backup_that_is_kept_takes_away_the_backups_of_more_than_ninety_days_before_it_and_no_others() {
+    let bench = Bench::with("write-old-copies", RICH);
+    // A person who changed the file every day for four months: 120 backups, the newest of yesterday.
+    for age in 1..=120 {
+        bench.leave(&bench.copy_of(age));
+    }
+    bench.set(APPROVAL, Put::Word("never")).unwrap();
+    let mut kept: Vec<String> = (0..=90).map(|age| bench.copy_of(age)).collect();
+    kept.sort();
+    let names = bench.copy_names();
+    assert!(names == kept, "the backup of today and the ninety before it stay, the one of 91 days back and the ones before it go: {} are left, from {:?} to {:?}", names.len(), names.first(), names.last());
+    assert_eq!(std::fs::read_to_string(bench.copies.join(bench.copy_of(0))).unwrap(), RICH, "the backup that was just kept is the file as it stood");
+    // The limit moves with the day of the change: on the next day the one that was 90 days back is 91 days back.
+    change(&bench.place("2026-11-11"), EFFORT, Act::Set(Put::Word("low"))).unwrap();
+    let names = bench.copy_names();
+    assert_eq!(names.len(), 91, "one came and one went: {names:?}");
+    assert!(!names.contains(&bench.copy_of(90)) && names.contains(&bench.copy_of(89)) && names.contains(&"config-2026-11-11.toml".to_string()), "{names:?}");
+}
+
+#[test]
+fn what_is_not_a_backup_of_this_file_stays_in_the_folder_however_old_it_looks() {
+    let bench = Bench::with("write-odd-names", RICH);
+    let odd = [
+        "config-old.toml",
+        "config-2020-13-01.toml",
+        "config-2025-02-29.toml",
+        "config-2020-1-1.toml",
+        "config-20200101.toml",
+        "config-2020-01-01.toml.bak",
+        "config-2020-01-01.txt",
+        "other-2020-01-01.toml",
+        "notes.txt",
+        "2020-01-01.toml",
+    ];
+    for name in odd {
+        bench.leave(name);
+    }
+    // A folder that has the name of a backup is none either.
+    std::fs::create_dir_all(bench.copies.join("config-2020-01-02.toml")).unwrap();
+    // These are backups of days long ago, a leap day among them: they go.
+    let old = ["config-2020-01-03.toml", "config-2024-02-29.toml"];
+    for name in old {
+        bench.leave(name);
+    }
+    bench.set(APPROVAL, Put::Word("never")).unwrap();
+    let names = bench.copy_names();
+    for name in odd {
+        assert!(names.contains(&name.to_string()), "{name} was taken away: {names:?}");
+    }
+    assert!(bench.copies.join("config-2020-01-02.toml").is_dir(), "a folder is not taken away");
+    for name in old {
+        assert!(!names.contains(&name.to_string()), "{name} stayed: {names:?}");
+    }
+    assert!(names.contains(&"config-2026-11-10.toml".to_string()));
+}
+
+#[test]
+fn the_backup_just_kept_and_the_newest_one_stay_even_when_the_clock_says_that_all_are_old() {
+    let bench = Bench::with("write-clock", RICH);
+    let days = ["config-2026-01-01.toml", "config-2026-02-02.toml", "config-2026-03-03.toml", "config-2026-04-04.toml"];
+    for name in days {
+        bench.leave(name);
+    }
+    let written = bench.copies.join("config-2026-02-02.toml");
+    assert_eq!(forget_old_copies(&bench.place("2000-01-01"), &written), 0, "a clock that stands in the past makes no backup old");
+    assert_eq!(bench.copy_names(), days);
+    // A clock that jumped years ahead: each backup is more than ninety days back, and all go but the one just kept and the newest.
+    assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 2);
+    assert_eq!(bench.copy_names(), ["config-2026-02-02.toml", "config-2026-04-04.toml"]);
+    assert_eq!(forget_old_copies(&bench.place("2099-01-01"), &written), 0, "and nothing more goes the second time");
+    assert_eq!(forget_old_copies(&bench.place("a day"), &written), 0, "a day that is not one is no reason to take anything away");
 }
