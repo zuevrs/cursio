@@ -26,7 +26,7 @@ use crate::workspace::{glyph, round_button};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, Entity, EventEmitter,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, Entity, EventEmitter,
     FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
     Task, Transformation, Window, WindowId, div, percentage, px, relative,
@@ -718,10 +718,18 @@ fn slot(
             .flex()
             .flex_col()
             .items_center()
-            .cursor_pointer()
             .child(item(agent, chip, kids, ground, &group, theme, clock)),
         move || format!("rail-slot-{}", ix + 1),
     )
+}
+
+/// What GPUI calls the hands of the rail (`rail::hand` says which one is worn where).
+fn cursor_of(hand: rail::Hand) -> CursorStyle {
+    match hand {
+        rail::Hand::Open => CursorStyle::OpenHand,
+        rail::Hand::Closed => CursorStyle::ClosedHand,
+        rail::Hand::Pointing => CursorStyle::PointingHand,
+    }
 }
 
 /// The mark of an agent in the notch: a dot in the colour of how it stands (the ring that turns, a step at a time, for work), and a quiet
@@ -857,9 +865,15 @@ impl Render for Pill {
             let pill = pill.clone();
             move |_, _, cx| emit(&pill, RailEvent::Grab, cx)
         });
+        // The glass takes the rail along the edge under a press, and wears the hand that says so; a tile is picked by a press and keeps
+        // the pointing one; while a hand carries the rail it is closed wherever the pointer is (`rail::hand`).
+        let carried = rail::carried();
         if tucked {
             // The notch lies against the edge, and its window has no margin there.
-            return root.relative().overflow_hidden().child(notch(&agents, side, theme, clock));
+            return root
+                .relative()
+                .overflow_hidden()
+                .child(notch(&agents, side, theme, clock).cursor(cursor_of(rail::hand(false, carried))));
         }
 
         let chips = rail::host_chips(&agents);
@@ -871,6 +885,7 @@ impl Render for Pill {
             let hover_key = key.clone();
             let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
             slot(ix, agent, chips[ix].as_deref(), &kids, ground, theme, clock)
+                .cursor(cursor_of(rail::hand(true, carried)))
                 .on_hover(move |&hovered, _, cx| {
                     emit(&hover_pill, RailEvent::Over(ix, hovered), cx);
                     if hovered {
@@ -910,6 +925,7 @@ impl Render for Pill {
             .py(px(PILL_PAD as f32))
             .rounded(px(RADIUS as f32))
             .tone(&theme, Tone::Floating)
+            .cursor(cursor_of(rail::hand(false, carried)))
             .when(shown > 0, |this| {
                 this.child(
                     div()
@@ -3078,6 +3094,13 @@ impl Host {
         Self::put(&mut self.pill, pill);
         if let Some(look) = card_look {
             Self::put(&mut self.card, look);
+        }
+    }
+
+    /// A hand takes the rail along the edge, or lets go of it: the pill draws the hand that says so (`rail::hand`).
+    pub fn carry(&mut self, on: bool, cx: &mut Context<Shell>) {
+        if rail::set_carried(on) {
+            self.state.update(cx, |_, cx| cx.notify());
         }
     }
 

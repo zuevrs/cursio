@@ -2795,6 +2795,7 @@ impl Shell {
                         // after this: it is not a click if the rail moved.
                         if this.rail_moving {
                             this.rail_moving = false;
+                            this.rail.carry(false, cx);
                             this.rail_dragged = Some(Instant::now());
                             this.publish_extras(cx);
                         }
@@ -2813,6 +2814,7 @@ impl Shell {
                         return true;
                     }
                     this.rail_moving = true;
+                    this.rail.carry(true, cx);
                     // A card that is open would be left behind: it goes with it.
                     this.rail_pointer.set(true);
                     let at = rail::at_of(area, middle + along);
