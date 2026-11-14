@@ -605,6 +605,15 @@ impl Workspace {
         self.spawn_pane_with_program(cwd, input, None, window, cx)
     }
 
+    /// The line that a new pane is typed with: `input` with Cursio's tools as the settings say for its folder, and, where it starts a Thread whose agent has an adapter
+    /// ready in a holder for this folder, the word that takes it (`warm_take`), as a switch to a Thread does. The holder is asked for BEFORE the tools are put on the line:
+    /// `warm_take` works out the line the holder was started for from the line as it is given, and `thread_line` adds the tools to that itself, so the two must meet on
+    /// the same line. A holder that is not ready, or was started for other words, is not taken, and any line that starts no Thread is as it was.
+    pub(super) fn line_for_new_pane(&mut self, input: String, cwd: Option<&Path>) -> String {
+        let tools = self.settings_in(cwd).chat_tools;
+        crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools)
+    }
+
     /// `spawn_pane`, with the program that the pane runs in place of the login shell (`terminal_command`): only a new Terminal gives one.
     pub(super) fn spawn_pane_with_program(
         &mut self,
@@ -623,8 +632,8 @@ impl Workspace {
         // A chat that is started from here is given the tools the settings say for its folder: `panes` where nothing says otherwise (`ToolsSet::default()`), which is `cursio mcp` with
         // every group of the default, 44 tools in 42,105 bytes of list and 4,345 of instructions (`mcp/tests/list_budget.rs` pins both), and none where the person has turned them off;
         // a project may turn them down, never above the general level. The `--tools none` that `cursio acp` has by itself is the command line's alone.
-        let tools = self.settings_in(cwd.as_deref()).chat_tools;
-        let input = input.map(|input| crate::agents::with_chat_tools(&input, tools));
+        // A Thread that opens where an adapter of its agent stands ready for this folder takes it (`line_for_new_pane`).
+        let input = input.map(|input| self.line_for_new_pane(input, cwd.as_deref()));
         let tsp = crate::tsp::wanted(&self.config.tsp_agents, input.as_deref());
         // A line that starts a Thread is put on the clock of starts (`switch_timeline`); a switch that made the pane says it again at its press.
         let thread_agent = input.as_deref().and_then(Self::thread_agent_of);
