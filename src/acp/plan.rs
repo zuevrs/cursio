@@ -257,6 +257,24 @@ pub struct Glance {
     /// What it said it meant to do with the last tool.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub intent: Option<String>,
+    /// The step it says it is at (`Reading the loaders`), as one line.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stage: Option<String>,
+    /// The model it runs, as `provider/id`, without the thinking level that omp may add after a colon.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// What it has cost so far, in millionths of a dollar: a whole number, so that a glance stays one that two of them can be compared by.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_micros: Option<u64>,
+    /// The tokens that its context holds now.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<u64>,
+    /// How far it says it is, 0 to 100.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub percent: Option<u8>,
+    /// The try that it is at after a failure: the attempt that its record names.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retry: Option<u64>,
 }
 
 impl Glance {
@@ -265,6 +283,47 @@ impl Glance {
     /// (`describe_agents`), so that the two cannot part again (b989).
     pub fn counted(&self) -> Option<(u64, u64)> {
         (self.tool_count > 0 || self.tokens > 0).then_some((self.tool_count, self.tokens))
+    }
+
+    /// The facts of its record in ONE line of short words, and only the ones that are there (`Reading the loaders \u{b7} claude-sonnet-4-5 \u{b7} $0.04
+    /// \u{b7} 12k tokens \u{b7} 60% \u{b7} retry 2`): the step it is at, the model, what it cost, what its context holds, how far it says it is and the try it
+    /// is at. A helper that is `over` is at no step, has no way to go and sleeps in no retry, so it says the other three. The counts of its work are not
+    /// among them: they have the line that they had before.
+    pub fn facts_words(&self, over: bool) -> Option<String> {
+        let mut said: Vec<String> = Vec::new();
+        if !over {
+            said.extend(self.stage.clone());
+        }
+        said.extend(self.model.as_deref().map(|model| model.rsplit('/').next().unwrap_or(model).to_string()));
+        said.extend(self.cost_micros.map(cost_words));
+        said.extend(self.context.map(|tokens| format!("{} tokens", super::omp_rpc::compact_tokens(tokens))));
+        if !over {
+            said.extend(self.percent.map(|percent| format!("{percent}%")));
+            said.extend(self.retry.map(|attempt| format!("retry {attempt}")));
+        }
+        (!said.is_empty()).then(|| said.join(" \u{b7} "))
+    }
+}
+
+/// What a cost is in a line: dollars and cents, and `<$0.01` for what a cent would round to nothing.
+fn cost_words(micros: u64) -> String {
+    if micros < 10_000 { "<$0.01".to_string() } else { format!("${:.2}", micros as f64 / 1_000_000.0) }
+}
+
+/// omp's own words for how hard a model thinks (`--thinking`): what may follow the colon after a model's id in a record, and is no part of the model.
+const LEVELS: [&str; 8] = ["off", "minimal", "low", "medium", "high", "xhigh", "max", "auto"];
+
+/// The model a record says its helper runs: the identity omp resolved, which has no level in it, else the model it was given, with its level cut
+/// where the last colon is followed by one of omp's words for it (`provider/id:high`), and left where it is the model's own (`llama3:8b`).
+fn model_of(record: &Value) -> Option<String> {
+    let one_line = |key: &str| text(record, key).and_then(|model| crate::wire::tidy(model, 80));
+    if let Some(identity) = one_line("resolvedModelIdentity") {
+        return Some(identity);
+    }
+    let given = one_line("resolvedModel")?;
+    match given.rsplit_once(':') {
+        Some((model, level)) if LEVELS.contains(&level) && !model.is_empty() => Some(model.to_string()),
+        _ => Some(given),
     }
 }
 
@@ -282,6 +341,36 @@ fn glance_of(record: &Value) -> Option<Glance> {
         millis: whole(record, "durationMs").unwrap_or(0),
         tool,
         intent: words(record, "lastIntent", 200),
+        stage: text(record, "stage").and_then(|stage| crate::wire::tidy(stage, 80)),
+        model: model_of(record),
+        // A cost that is not above nothing says nothing (a model that is free is `$0.00` for ever), and one that is not a number is none.
+        cost_micros: record
+            .get("cost")
+            .and_then(Value::as_f64)
+            .filter(|cost| cost.is_finite() && *cost > 0.0)
+            .map(|cost| (cost * 1_000_000.0).round() as u64),
+        context: whole(record, "contextTokens").filter(|tokens| *tokens > 0),
+        percent: record.get("completionPercent").and_then(Value::as_f64).filter(|percent| percent.is_finite() && *percent >= 0.0).map(|percent| percent.min(100.0).round() as u8),
+        retry: record.get("retryState").and_then(|state| whole(state, "attempt")).filter(|attempt| *attempt > 0),
+    };
+    (glance != Glance::default()).then_some(glance)
+}
+
+/// A glance as the bridge tells it to the engine (`Glance` itself, as JSON), read as carefully as a record of omp's: what the bridge keeps of a helper
+/// is told to the engine as a list of helpers, and the engine reads that list with the readers of a record (`snapshot_of`).
+fn glance_told(told: &Value) -> Option<Glance> {
+    let glance = Glance {
+        tool_count: whole(told, "tool_count").unwrap_or(0),
+        tokens: whole(told, "tokens").unwrap_or(0),
+        millis: whole(told, "millis").unwrap_or(0),
+        tool: words(told, "tool", 80),
+        intent: words(told, "intent", 200),
+        stage: text(told, "stage").and_then(|stage| crate::wire::tidy(stage, 80)),
+        model: text(told, "model").and_then(|model| crate::wire::tidy(model, 80)),
+        cost_micros: whole(told, "cost_micros").filter(|micros| *micros > 0),
+        context: whole(told, "context").filter(|tokens| *tokens > 0),
+        percent: whole(told, "percent").map(|percent| percent.min(100) as u8),
+        retry: whole(told, "retry").filter(|attempt| *attempt > 0),
     };
     (glance != Glance::default()).then_some(glance)
 }
@@ -342,22 +431,23 @@ impl Subagent {
     }
 }
 
-/// A subagent as `get_subagents` lists it (`SubagentSnapshot` of omp's wire).
+/// A subagent as `get_subagents` lists it (`SubagentSnapshot` of omp's wire). The list that the bridge tells the engine (`Subagent` itself, as JSON) is
+/// read here too, by the names it has (`source`, `session_file`, `parent_call`, `glance`): what it kept of a helper reaches the window by this reader.
 fn snapshot_of(value: &Value) -> Option<Subagent> {
     let id = words(value, "id", 200)?;
     Some(Subagent {
         id,
         index: whole(value, "index").unwrap_or(0),
         agent: words(value, "agent", 200).unwrap_or_default(),
-        source: words(value, "agentSource", 40).unwrap_or_default(),
+        source: words(value, "agentSource", 40).or_else(|| words(value, "source", 40)).unwrap_or_default(),
         description: words(value, "description", MOST_WORDS).unwrap_or_default(),
         status: text(value, "status").and_then(AgentStatus::of).unwrap_or_default(),
         task: words(value, "task", MOST_WORDS).unwrap_or_default(),
         assignment: words(value, "assignment", MOST_ASSIGNMENT).unwrap_or_default(),
-        session_file: words(value, "sessionFile", 1000),
-        parent_call: words(value, "parentToolCallId", 200),
+        session_file: words(value, "sessionFile", 1000).or_else(|| words(value, "session_file", 1000)),
+        parent_call: words(value, "parentToolCallId", 200).or_else(|| words(value, "parent_call", 200)),
         detached: false,
-        glance: value.get("progress").and_then(glance_of),
+        glance: value.get("progress").and_then(glance_of).or_else(|| value.get("glance").and_then(glance_told)),
     })
 }
 
@@ -721,7 +811,7 @@ mod tests {
         assert!(roster.frame(&progress("a", "running", 1200)));
         let at = &roster.agents()[0];
         assert_eq!((at.task.as_str(), at.assignment.starts_with("Find where")), ("FindLoader", true));
-        assert_eq!(at.glance, Some(Glance { tool_count: 3, tokens: 1200, millis: 2500, tool: Some("grep".into()), intent: Some("Looking for the loader".into()) }));
+        assert_eq!(at.glance, Some(Glance { tool_count: 3, tokens: 1200, millis: 2500, tool: Some("grep".into()), intent: Some("Looking for the loader".into()), ..Default::default() }));
         // b339: a count from a thousand up has its comma in this line too (it said `1200 tokens`).
         assert_eq!(describe_agents(roster.agents()), vec!["subagents 1/1 running", "subagent running explore#0: Find the loader (3 tools, 1,200 tokens, at grep)"]);
 

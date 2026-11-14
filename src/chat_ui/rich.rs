@@ -1323,6 +1323,26 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     // The line rolls to a new status (held for 1200 ms, then 300 ms up), so that a child that makes calls in quick turns reads as one line
     // that goes on, and not as words that flicker.
     let line = (!said.is_empty()).then(|| motion::Rolling::new(("chat-subagent-line", ix), said, THREAD_META, dim).into_any_element());
+    // What the helper's record says besides that (the step it is at, its model, what it cost, what its context holds, how far it says it is, a retry) is ONE
+    // more quiet line under its name, in the same small ink and with only the facts that came: a helper that told none has no line, and a card that is over
+    // says what was true of the whole of it (`Glance::facts_words`).
+    let facts = look
+        .view
+        .read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.helper_facts(tool, eff_state != ToolState::Running)))
+        .ok()
+        .flatten()
+        .map(|facts| {
+            let slug = crate::probe::slug(&facts, || ix.to_string());
+            named(
+                div().min_w_0().truncate().text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(facts)),
+                move || format!("chat-subagent-facts-{ix}-{slug}"),
+            )
+            .into_any_element()
+        });
+    let line = match (line, facts) {
+        (Some(line), Some(facts)) => Some(div().min_w_0().flex().flex_col().child(line).child(facts).into_any_element()),
+        (line, facts) => line.or(facts),
+    };
     let (view, mono, root) = (look.view.clone(), look.mono.clone(), look.root);
     let lines = lines_of(&tool.details).to_vec();
     let has_body = !steps.is_empty() || !lines.is_empty() || family.calls > 0 || look.state == ToolState::Running;

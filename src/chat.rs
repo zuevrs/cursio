@@ -2650,6 +2650,14 @@ impl ChatLog {
         self.voices.iter().find(|(end, _)| ix < *end).map_or(self.who.as_str(), |(_, who)| who.as_str())
     }
 
+    /// The facts that the agent told of the helper whose card is `card` (the call `PARENT:HELPER`), as the one line that the card draws under its
+    /// name (`Glance::facts_words`); `over` is whether the card is at an end, and a helper that was told of in no roster has none.
+    pub fn helper_facts(&self, card: &Tool, over: bool) -> Option<String> {
+        let (_, helper) = card.id.rsplit_once(':')?;
+        let sub = self.subagents.iter().find(|sub| sub.id == helper)?;
+        sub.glance.as_ref()?.facts_words(over || sub.status.is_over())
+    }
+
     /// The places from which the head of an agent's turn is wanted: the first item, and each place from which another agent speaks (the end of
     /// each run of `voices` that the voice after it is not the same as; the voice after the last run is the Thread's own agent's). None for a
     /// log with nothing in it.

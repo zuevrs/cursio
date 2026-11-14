@@ -847,5 +847,6 @@ mod fork_settings;
 mod thread_corners;
 mod omp_form_kinds;
 mod omp_frames;
+mod omp_helper_card;
 mod client_rules;
 mod hostile_second;

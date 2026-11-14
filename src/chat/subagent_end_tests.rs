@@ -125,7 +125,7 @@ fn a_subagent_that_goes_on_after_its_turn_ended_is_at_work_again_when_it_is_told
     let mut log = two_at_work();
     log.apply(ends(How::Fine));
     let mut again = sub("a0", AgentStatus::Running);
-    again.glance = Some(crate::acp::plan::Glance { tool_count: 3, tokens: 100, millis: 900, tool: Some("grep".into()), intent: None });
+    again.glance = Some(crate::acp::plan::Glance { tool_count: 3, tokens: 100, millis: 900, tool: Some("grep".into()), intent: None, ..Default::default() });
     log.apply(roster(vec![again, sub("a1", AgentStatus::Running)]));
     assert_eq!(marks(&log), [AgentStatus::Running, AgentStatus::Aborted], "a0 says more than it said, so it is alive; a1 says nothing new and stays stopped");
 }
