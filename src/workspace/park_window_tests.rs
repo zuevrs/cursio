@@ -16,11 +16,11 @@ use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 /// A window with the tabs of `tabs` (each a row of its panes, the first pane with the keyboard), the first one in front, drawn once. The key
 /// map is the app's own.
-fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
     let tabs: Vec<Vec<PaneId>> = tabs.iter().map(|ids| ids.to_vec()).collect();
     let (guard, handle, view) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -41,7 +41,7 @@ fn open(cx: &mut TestAppContext, tabs: &[&[PaneId]]) -> Scene {
     (guard, handle, view)
 }
 
-fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -49,31 +49,31 @@ fn settle(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) {
     cx.simulate_keystrokes(handle, keys);
     settle(cx, handle);
 }
 
 /// Runs `f` on the workspace with its window, as a command of the window does.
-fn run<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
+pub(super) fn run<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>, f: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
     let out = cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| f(ws, window, cx))).expect("the window is open");
     settle(cx, handle);
     out
 }
 
-fn leaves(cx: &mut TestAppContext, view: &Entity<Workspace>, tab: usize) -> Vec<PaneId> {
+pub(super) fn leaves(cx: &mut TestAppContext, view: &Entity<Workspace>, tab: usize) -> Vec<PaneId> {
     cx.update(|cx| view.read(cx).tabs[tab].root.leaves())
 }
 
-fn parked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
+pub(super) fn parked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<PaneId> {
     cx.update(|cx| view.read(cx).parked_panes.clone())
 }
 
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<String> {
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) -> Vec<String> {
     spots(cx, handle, prefix).into_keys().collect()
 }
 
-fn at_work() -> PaneStatus {
+pub(super) fn at_work() -> PaneStatus {
     PaneStatus {
         state: AgentState::Working,
         message: Some("Running tests".to_string()),
@@ -87,7 +87,7 @@ fn at_work() -> PaneStatus {
     }
 }
 
-fn asks() -> PaneStatus {
+pub(super) fn asks() -> PaneStatus {
     PaneStatus { state: AgentState::Waiting, message: Some("May I run the tests?".to_string()), ..at_work() }
 }
 
@@ -265,9 +265,12 @@ fn a_click_on_a_card_of_the_pile_deals_it_back_and_one_on_the_dimmed_panes_puts_
     assert!(parked(cx, &view).is_empty(), "a card of the hand is dealt by a click");
 }
 
-/// Trap (g): many cards bury the screen. Only the six newest are drawn, the rest is a count that opens the hand.
+/// Trap (g): many cards bury the screen. Since `design44_park_calm` a parked pane is one chip of the bar's height in a row along the foot, which cannot bury
+/// anything (it was six tall cards and a count): the row draws every chip and is taken along sideways where they are longer than the foot, and only past
+/// `foot::MOST_CHIPS` are the oldest a count that opens the hand (`park_foot_tests.rs` has that case). This pin was "seven parked panes draw six cards and a
+/// count"; it is mended to the new fact.
 #[gpui_kit::test]
-fn seven_parked_panes_draw_six_cards_and_a_count_that_opens_the_hand(cx: &mut TestAppContext) {
+fn seven_parked_panes_draw_seven_chips_and_no_count_and_the_hand_has_all_seven(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2, 3, 4, 5, 6, 7, 8]]);
     run(cx, handle, &view, |ws, window, cx| {
         for id in 1..=7 {
@@ -276,11 +279,11 @@ fn seven_parked_panes_draw_six_cards_and_a_count_that_opens_the_hand(cx: &mut Te
     });
     let names = drawn(cx, handle, "park-");
     let cards: Vec<&String> = names.iter().filter(|name| name.starts_with("park-card-")).collect();
-    assert_eq!(cards.len(), 6, "{names:?}");
-    assert!(!names.contains(&"park-card-1".to_string()), "the oldest is the one that is not drawn");
-    assert!(names.contains(&"park-card-7".to_string()) && names.contains(&"park-more".to_string()), "{names:?}");
-    click(cx, handle, "park-", "park-more");
-    cx.update(|cx| assert!(view.read(cx).park.hand.is_some(), "the count opens the hand, where all of them are"));
+    assert_eq!(cards.len(), 7, "{names:?}");
+    assert!(names.contains(&"park-card-1".to_string()) && names.contains(&"park-card-7".to_string()), "the oldest is drawn as well as the newest: {names:?}");
+    assert!(!names.contains(&"park-more".to_string()), "no count: {names:?}");
+    press(cx, handle, "ctrl-shift-up");
+    cx.update(|cx| assert!(view.read(cx).park.hand.is_some()));
     assert_eq!(drawn(cx, handle, "park-hand-card-").len(), 7);
 }
 

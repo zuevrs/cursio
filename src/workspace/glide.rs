@@ -23,13 +23,18 @@ pub(super) const STRIP_GAP: Move = Move { time: ms(320), curve: OUT };
 pub(super) const LIFT_DIM: Move = Move { time: ms(200), curve: EASE };
 /// How clear a pane that is carried stays.
 pub(super) const LIFT_OPACITY: f32 = 0.5;
-/// A card comes to the pile from below (`pkArrive`, .42 s `--out`, from 70 points down and opacity 0).
+/// A card comes to the pile from below (`pkArrive`, .42 s `--out`, from 70 points down and opacity 0). The chip of a parked pane comes by `DROP_IN` from a
+/// few points down (`design44_park_calm`), so this is the old pile's, kept for the pin of the study's number.
+#[cfg(test)]
 pub(super) const CARD_ARRIVE: Move = Move { time: ms(420), curve: OUT };
 /// How far below its place a card starts when it comes to the pile.
+#[cfg(test)]
 pub(super) const CARD_ARRIVE_FROM: f32 = 70.0;
-/// The pocket under the pile that a pane is carried to grows to 1.45 of its size under it (`.pk-pile.drop`, .22 s `--out`).
+/// The pocket under the pile that a pane is carried to grows to 1.45 of its size under it (`.pk-pile.drop`, .22 s `--out`); the slot that took its place lights
+/// over the same time.
 pub(super) const POCKET: Move = Move { time: ms(220), curve: OUT };
-/// How much bigger the pocket is with a pane over it.
+/// How much bigger the pocket is with a pane over it (the disc of the old pile; the slot does not grow).
+#[cfg(test)]
 pub(super) const POCKET_GROWS_TO: f32 = 1.45;
 /// A card of the hand goes to its place (`left`, `top` and `transform`, .3 s `--out`).
 pub(super) const HAND_GLIDE: Move = Move { time: ms(300), curve: OUT };

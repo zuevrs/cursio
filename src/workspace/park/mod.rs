@@ -1,5 +1,6 @@
-//! Parking a pane: it leaves its tab and its program runs on. It stands as a card in a pile at the foot of the panes (`pile.rs`) and is
-//! dealt back by a key, by a click, or by dropping its card where it should stand (Tern 0.6 to 0.9: the study `research18_tern_tabs_panes`).
+//! Parking a pane: it leaves its tab and its program runs on. It stands as a chip in a row along the foot of the panes (`pile.rs`, the numbers `foot.rs`'s;
+//! it was a card in a pile before `design44_park_calm`) and is dealt back by a key, by a click, or by dropping its chip where it should stand (Tern 0.6 to
+//! 0.9: the study `research18_tern_tabs_panes`).
 //!
 //! The pane stays in `Workspace::panes` (so the rail, the Board, ⌘J and the tools of a Manager find it by its number, as they find any pane)
 //! and on the server, which is told that it is parked (`Request::Park`) so that a second window skips it when it comes up. A parked pane
@@ -10,6 +11,8 @@
 use super::*;
 use crate::layout::{Place, Side};
 
+pub(super) mod foot;
+pub(super) mod ghost;
 mod hand;
 mod pile;
 pub(super) mod plan;
@@ -39,12 +42,12 @@ pub(super) struct Park {
     pub pointed: bool,
     /// The pile stands clear until this time after a card came, so that the person sees where it went.
     pub clear_until: Option<Instant>,
-    /// A carried pane is over the pocket, since when; or it left, since when (None before it was ever over).
+    /// A carried pane is over the slot, since when; or it left, since when (None before it was ever over).
     pub pocket: Option<(bool, Instant)>,
 }
 
 impl Park {
-    /// A card came to the pile now: it rises into place (`CARD_ARRIVE`) and the pile stands clear for a moment.
+    /// A chip came to the row now: it rises into place (`DROP_IN`) and the row stands clear for a moment.
     fn comes(&mut self, id: PaneId) {
         self.serial += 1;
         let now = widgets::now();
@@ -274,14 +277,14 @@ impl Workspace {
         self.deal_back(id, window, cx);
     }
 
-    /// What the harness is told of the pile: how many panes are parked and how many cards are drawn, how each stands, and the hand. A window
+    /// What the harness is told of the row: how many panes are parked and how many chips are drawn, how each stands, and the hand. A window
     /// that parked nothing says nothing.
     pub(super) fn park_report(&self, cx: &gpui_kit::App) -> String {
         if self.parked_panes.is_empty() && self.park.hand.is_none() {
             return String::new();
         }
-        let (drawn, more) = plan::pile_cards(self.parked_panes.len());
-        let mut out = format!("parked: {} (drawn {}, more {})\n", self.parked_panes.len(), drawn.len(), more);
+        let (drawn, more) = foot::drawn(self.parked_panes.len());
+        let mut out = format!("parked: {} (drawn {drawn}, more {more})\n", self.parked_panes.len());
         for id in &self.parked_panes {
             let state = self.cards(&[*id], cx).first().map(|card| card.state.id()).unwrap_or("none");
             out.push_str(&format!("    parked pane {id}: {state} \"{}\"\n", self.pane_name(*id, cx)));

@@ -86,7 +86,8 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // MENDED to the new fact: the List is gone, and the 4 pt dot that stood in the margin of its rows went with it. The count is the one
     // capsule left in this file.
     ("src/workspace/overview/trays.rs", "count 1", "the count of the cards of a tray, in the head of its lane"),
-    ("src/workspace/park/pile.rs", "disc 1", "the pocket under the pile that a carried pane is dropped on is a disc, half of it below the foot of the panes"),
+    // MENDED to the new fact (`design44_park_calm`): the pocket under the pile, a disc half below the foot, is gone. The drop is a slot of 28 points with the corner of
+    // the ladder (`R_CONTROL`), a parked pane is a chip of the same height and corner, and the dot of how it stands is `widgets::dot`: `park/` draws no round thing of its own.
     // build54 (g_asleep): the chip `Asleep` is a state said in a word, the seventh state of a head.
     ("src/workspace/pane_view.rs", "state 7, count 1", "the chips of a pane's head say a state or how many are running"),
     ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),

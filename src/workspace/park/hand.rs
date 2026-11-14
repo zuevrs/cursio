@@ -1,9 +1,10 @@
 //! The hand: every parked card, large, fanned over the panes, which are dimmed behind. The keyboard is in the hand while it is open:
 //! Left and Right pick a card (the newest is picked when it opens), Up or Return deals the picked card into the tab in front, Down or Escape
 //! puts the cards away (Tern 0.6.2: "↑ brings the picked card back, ↓ puts them away"). A click on a card deals it, a click on the dimmed panes
-//! puts the cards away, and a card can be carried from here by a press and a drag like one from the pile. The cards come to their places from
-//! the pile over `HAND_GLIDE` when it opens.
+//! puts the cards away, and a card can be carried from here by a press and a drag like a chip of the row. The cards come to their places from
+//! the chips of the row over `HAND_GLIDE` when it opens.
 
+use super::foot;
 use super::plan::{self, HAND_H, HAND_TILE, HAND_W};
 use super::*;
 use crate::design;
@@ -17,18 +18,15 @@ impl Workspace {
         let glides = widgets::moves();
         let ids = self.parked_panes.clone();
         let slots = plan::hand_slots(ids.len(), area.w, area.h);
-        // The cards come from where the pile has them: the newest six, in the pile's own places, and the older ones from under the newest.
-        let pile = plan::pile_in(area);
-        let (range, _) = plan::pile_cards(ids.len());
-        let pile_slots = plan::pile_slots(range.len());
+        // The cards come from where the row has the chips: each from its own chip, and the older ones, which the row counts as `+N`, from the first.
+        let row = foot::plan(area, ids.len(), self.row_below());
         let cards = self.cards(&ids, cx);
         let mut children: Vec<gpui_kit::AnyElement> = Vec::new();
         for (n, (card, slot)) in cards.into_iter().zip(slots).enumerate() {
-            let from = n
-                .checked_sub(range.start)
-                .and_then(|place| pile_slots.get(place).copied())
-                .or_else(|| pile_slots.first().copied())
-                .map(|from| Rect::new(pile.x - area.x + from.x, pile.y - area.y + from.y, from.w, from.h));
+            let from = row.as_ref().and_then(|row| {
+                let chip = row.chip_at(n.saturating_sub(ids.len() - row.chips.len()))?;
+                Some(Rect::new(chip.x - area.x, chip.y - area.y, chip.w, chip.h))
+            });
             children.push(self.hand_card(card, slot, from, n == picked, pointed, opening, glides, cx));
         }
         Some(
@@ -61,7 +59,7 @@ impl Workspace {
         )
     }
 
-    /// One card of the hand. It is the card of the pile made big: the tile of the agent, the name, a word for how it stands, and what it said.
+    /// One card of the hand. It is the chip of the row made big: the tile of the agent, the name, a word for how it stands, and what it said.
     /// The card under the pointer rises 8 points and the picked one 16 (`HAND_RISE_*`); the picked one has the ring of where the keyboard is.
     #[allow(clippy::too_many_arguments)]
     fn hand_card(&self, card: Card, slot: Rect, from: Option<Rect>, picked: bool, pointed: Option<PaneId>, opening: u64, glides: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -118,15 +116,9 @@ impl Workspace {
                 .on_drag(DraggedPane { id, label: label.clone() }, {
                     let this = cx.entity().downgrade();
                     move |carried, _, _, cx| {
-                        let id = carried.id;
-                        this.update(cx, |this, cx| {
-                            // A card carried out of the hand puts the rest away, so that the panes are there to be dropped on.
-                            this.park.hand = None;
-                            this.lift_pane(id);
-                            cx.notify();
-                        })
-                        .ok();
-                        cx.new(|_| crate::tabs::TabGhost::new(carried.label.clone(), theme))
+                        // A card carried out of the hand puts the rest away, so that the panes are there to be dropped on.
+                        this.update(cx, |this, _| this.park.hand = None).ok();
+                        ghost::take_up(&this, carried, theme, cx)
                     }
                 })
                 .child(mark::tile(HAND_TILE, card.tint, card.face, card.status, theme, ("park-hand-mark", id as usize)))

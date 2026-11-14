@@ -1664,15 +1664,7 @@ impl Workspace {
                             })
                             .on_drag(DraggedPane { id, label: drag_label }, {
                                 let this = cx.entity().downgrade();
-                                move |carried, _, _, cx| {
-                                    let id = carried.id;
-                                    this.update(cx, |this, cx| {
-                                        this.lift_pane(id);
-                                        cx.notify();
-                                    })
-                                    .ok();
-                                    cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-                                }
+                                move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
                             })
                             .when(name_drawn, |name| {
                                 name.child(

@@ -75,7 +75,7 @@ fn free_stretches(band: Rect, avoid: &[Rect]) -> Vec<(f32, f32)> {
     free
 }
 
-/// Where the strip of `count` chips stands in the panes' `area`, standing clear of `avoid` (the floats that are drawn, the pile of parked panes). All
+/// Where the strip of `count` chips stands in the panes' `area`, standing clear of `avoid` (the floats that are drawn). All
 /// of the chips stand in ONE row, from the left of the widest free stretch of the foot (the leftmost of equals), each as wide as `CHIP_W` and no less
 /// than the room that is left when they share it. When even the least width of them all does not fit, as many as fit stand in it and the last place is
 /// a `+N` chip for the others. None where there is nothing to put (no chip) or no room even for the `+N` chip.
@@ -155,15 +155,12 @@ impl Workspace {
         self.float.minimized(tab.id).map(|float| Chip { pane: float.pane, look: self.float_look(float.pane, cx) }).collect()
     }
 
-    /// What the strip stands clear of: the boxes of the floats that are drawn (a tab too narrow for floats docks them, and has no frame to avoid)
-    /// and the pile of parked panes, which is drawn over the foot of the panes in the middle.
+    /// What the strip stands clear of: the boxes of the floats that are drawn (a tab too narrow for floats docks them, and has no frame to avoid). The
+    /// row of the parked panes does not stand on the strip: it stands one lane over it (`park::foot::row_top`).
     fn strip_avoids(&self, tab: &Tab, area: Rect) -> Vec<Rect> {
         let mut avoid: Vec<Rect> = Vec::new();
         if area.w >= NARROW {
             avoid.extend(self.float.drawn(tab.id).map(|float| float_rect(area, float.corner, float.size)));
-        }
-        if !self.parked_panes.is_empty() && self.park.hand.is_none() {
-            avoid.push(super::super::park::plan::pile_in(area));
         }
         avoid
     }
@@ -442,15 +439,17 @@ mod tests {
     }
 
     #[test]
-    fn the_pile_of_parked_panes_is_kept_clear_of_and_the_wider_side_is_taken() {
-        let pile = super::super::super::park::plan::pile_in(area());
-        let plan = plan_of(3, &[pile]);
-        assert!(placed(&plan).iter().all(|rect| !crosses(*rect, pile)), "{plan:?} under {pile:?}");
+    fn a_box_in_the_middle_of_the_foot_is_kept_clear_of_and_the_wider_side_is_taken() {
+        // What stood there was the pile of the parked panes (260 by 140, before `design44_park_calm` put them in a row of their own over the strip): the plan
+        // keeps clear of any box it is given.
+        let mid = Rect::new(area().x + (area().w - 260.0) / 2.0, area().bottom() - 140.0 - 8.0, 260.0, 140.0);
+        let plan = plan_of(3, &[mid]);
+        assert!(placed(&plan).iter().all(|rect| !crosses(*rect, mid)), "{plan:?} under {mid:?}");
         // The two sides are as wide as each other: the left one is taken.
         assert_eq!(plan.row.x, INSET);
         // A float in the bottom left makes the right side the wider: they stand there.
-        let plan = plan_of(3, &[pile, bottom_left()]);
-        assert!(plan.row.x >= pile.right(), "{plan:?}");
+        let plan = plan_of(3, &[mid, bottom_left()]);
+        assert!(plan.row.x >= mid.right(), "{plan:?}");
     }
 
     #[test]
