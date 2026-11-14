@@ -7,7 +7,7 @@ use super::*;
 use gpui_kit::TestAppContext;
 
 fn look(x: f64) -> PanelLook {
-    PanelLook { frame: Frame { x, y: 40.0, w: 56.0, h: 300.0 }, shapes: Vec::new() }
+    PanelLook { frame: Frame { x, y: 40.0, w: 56.0, h: 300.0 }, shapes: Vec::new(), parts: None }
 }
 
 /// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes its

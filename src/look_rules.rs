@@ -885,11 +885,13 @@ const CARD_FILES: &[(&str, usize, usize, &str)] = &[
         "the plan strip draws no border or shadow of its own; the three borders are the dot of a pending step and the two quiet buttons of a helper's row",
     ),
     // MENDED to the new fact (r205: build161 item 3 made it 4 -> 5, the fifth being the 1 px inset ring of the open tile (`open_ring`); build166 s3 took the four `cast` ones away: 5 -> 1, and the ring is the one left).
+    // MENDED to the new fact (build275, the one plate): 1 -> 2. The pill and the card are one plate that is drawn as a path, so no frame of the anatomy can cast for it: the
+    // plate casts what its tone casts (`design::shadow(theme, Tone::Floating)`, the same call as the frame's) from a box of its own size that runs on past the edge of the screen.
     (
         "src/rail_ui.rs",
         0,
-        1,
-        "the pill, the card and the tip take what their tone casts (the tight `SHADOW_POP`, under one per cent at the window's margin of 10 points) and no shadow of their own: the `cast` they had is gone; the one left is the 1 px ring of the open tile",
+        2,
+        "the plate (the pill and the card in one) and the tip take what their tone casts (the tight `SHADOW_POP`, under one per cent at the window's margin of 10 points) and no shadow of their own design: the plate asks for it once, from the box under its path, which runs on past the edge of the screen so that nothing is cast along it, because no frame can cast for a path; the other shadow is the 1 px ring of the open tile",
     ),
     (
         "src/rail_ui/runs.rs",

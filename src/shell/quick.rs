@@ -112,7 +112,7 @@ impl Shell {
         };
         // The system keeps a window where it can; the bar is to be where it was worked out to be.
         if let Ok(Some(native)) = handle.update(cx, |_, window, _| crate::panel::Native::of(window)) {
-            native.show(&crate::panel::Look { frame, shapes: Vec::new() });
+            native.show(&crate::panel::Look { frame, shapes: Vec::new(), parts: None });
         }
         let events = cx.subscribe_in(&view, window, Self::on_quick);
         let tick = cx.spawn(async move |this, cx| {

@@ -3867,7 +3867,7 @@ impl Shell {
         // The system keeps a window below the menu bar, where it can; the
         // frame is to cover all of the screen.
         if let Ok(Some(native)) = handle.update(cx, |_, window, _| crate::panel::Native::of(window)) {
-            native.show(&crate::panel::Look { frame: screen, shapes: Vec::new() });
+            native.show(&crate::panel::Look { frame: screen, shapes: Vec::new(), parts: None });
         }
         let subscription = cx.subscribe_in(&view, window, Self::on_region);
         self.region = Some(RegionPanel { handle, view, screen, main_height, window_had_keyboard, talk, _events: subscription });

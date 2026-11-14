@@ -30,7 +30,7 @@ use gpui_kit::{
     ExternalPaths, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
     Task, Transformation, Window, WindowId, div, percentage, px, relative,
-    white,
+    white, Bounds, PathBuilder, Pixels, canvas,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
@@ -240,6 +240,13 @@ pub struct Pill {
     over: Option<usize>,
     /// What the shell was last told of `over`: it is told when the frame is drawn, so that a drag that goes from one tile to the next is one change.
     told: Option<usize>,
+    /// Where the window of a host is now: the plate is drawn from the parts of this look, which the host moves with the window step by step. A pill that
+    /// no host moves (a test) is the column in a window as big as it, with no card.
+    at: Option<Rc<RefCell<PanelLook>>>,
+    /// The card, which is a part of the plate: the host makes it with the window; a pill that has none makes it when the first card opens.
+    card: Option<Entity<CardView>>,
+    /// Whether a card was open when the plate was drawn last: the keyboard goes to the card when it opens, and back to the plate when it goes.
+    card_was_open: bool,
     _watch: Subscription,
 }
 
@@ -257,9 +264,57 @@ impl Pill {
             cx.notify();
         });
         let focus = cx.focus_handle();
-        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, plate: None, over: None, told: None, _watch: watch };
+        let mut this = Pill {
+            state,
+            focus,
+            since: Instant::now(),
+            ticking: false,
+            plate: None,
+            over: None,
+            told: None,
+            at: None,
+            card: None,
+            card_was_open: false,
+            _watch: watch,
+        };
         this.keep_moving(cx);
         this
+    }
+
+    /// The plate of a host: drawn where the host's window is (`at`), with the card that the host made with the window.
+    fn hosted(mut self, at: Rc<RefCell<PanelLook>>, card: Entity<CardView>) -> Self {
+        self.at = Some(at);
+        self.card = Some(card);
+        self
+    }
+
+    /// Where the column and the card are in the window now.
+    fn parts(&self, side: Side, window: &Window) -> rail::plate::Parts {
+        if let Some(parts) = self.at.as_ref().and_then(|at| at.borrow().parts) {
+            return parts;
+        }
+        let size = window.viewport_size();
+        let frame = Frame { x: 0.0, y: 0.0, w: f64::from(f32::from(size.width)), h: f64::from(f32::from(size.height)) };
+        rail::plate::plate(frame, None, side).parts
+    }
+
+    /// Makes the card when the first one opens, and puts the keyboard where it belongs: in the card while one is open (the window is one, so
+    /// what the plate takes for itself must not be taken from the card's reply), and with the plate when it is not.
+    fn keep_the_card(&mut self, open: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if open && self.card.is_none() {
+            let state = self.state.clone();
+            self.card = Some(cx.new(|cx| CardView::new(state, window, cx)));
+        }
+        if open != self.card_was_open {
+            self.card_was_open = open;
+            let focus = match (&self.card, open) {
+                (Some(card), true) => card.read(cx).focus_handle(),
+                _ => self.focus.clone(),
+            };
+            window.focus(&focus, cx);
+        } else if !self.focus.contains_focused(window, cx) {
+            window.focus(&self.focus, cx);
+        }
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -848,9 +903,8 @@ fn forget_card_probes() {
 impl Render for Pill {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         forget_pill_probes();
-        if !self.focus.is_focused(window) {
-            window.focus(&self.focus, cx);
-        }
+        let card_open = self.state.read(cx).card.is_some();
+        self.keep_the_card(card_open, window, cx);
         let state = self.state.read(cx);
         let theme = state.theme;
         // A pane that another one began has no tile: it is a dot on its parent's, and a line in its parent's card. The
@@ -961,8 +1015,12 @@ impl Render for Pill {
             || "rail-more".into(),
         ));
 
+        // The column of tiles has no surface of its own: it stands on the plate, where the host's window says.
+        let parts = self.parts(side, window);
         let capsule = div()
-            .relative()
+            .absolute()
+            .left(px(parts.column.x as f32))
+            .top(px(parts.column.y as f32))
             .w(px(PILL_WIDTH as f32))
             .h(px(rail::pill_height(agents.len()) as f32))
             .flex_none()
@@ -970,8 +1028,6 @@ impl Render for Pill {
             .flex_col()
             .items_center()
             .py(px(PILL_PAD as f32))
-            .rounded(px(RADIUS as f32))
-            .tone(&theme, Tone::Floating)
             .cursor(cursor_of(rail::hand(false, carried)))
             .when(shown > 0, |this| {
                 this.child(
@@ -990,7 +1046,81 @@ impl Render for Pill {
                 )
             });
 
-        root.p(px(PAD as f32)).child(div().size_full().flex().flex_col().items_center().child(capsule))
+        // The card is the column widened: the same plate under it. It is laid out at its own width, from the side the plate stands against, and the
+        // room it is given clips it, so that it comes out of the column as the plate widens and goes back into it as the plate narrows.
+        let card = self.card.clone().filter(|_| card_open).map(|card| {
+            let room = parts.card;
+            let margin = PAD as f32;
+            let laid = div().absolute().top(px(-margin)).w(px(CARD_WIDTH as f32)).h(px(room.h as f32 + 2.0 * margin)).child(card);
+            let laid = match side {
+                Side::Left => laid.left(px(-margin)),
+                Side::Right => laid.right(px(-margin)),
+            };
+            div()
+                .absolute()
+                .left(px(room.x as f32))
+                .top(px(room.y as f32))
+                .w(px(room.w as f32))
+                .h(px(room.h as f32))
+                .overflow_hidden()
+                // A press in the card is the card's: it does not take the plate along the edge.
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .child(laid)
+        });
+        root.relative().child(plate_layer(&theme, parts, side)).child(capsule).children(card)
+    }
+}
+
+/// The plate under the column and the card: one surface of the floating tone that stands against the edge of the screen. It casts what a floating box
+/// casts, as a box that runs on past the edge (the window ends there), and it is drawn as a path, because no glass can be cut to its shape (`rail::plate`).
+fn plate_layer(theme: &Theme, parts: rail::plate::Parts, side: Side) -> gpui_kit::Div {
+    let body = parts.body();
+    let line = rail::plate::outline(body, side, None);
+    let (fill, ring) = (design::fill(theme, Tone::Floating), design::edge(theme, Tone::Floating));
+    let beyond = 40.0;
+    let (x, w) = match side {
+        Side::Left => (body.x - beyond, body.w + beyond),
+        Side::Right => (body.x, body.w + beyond),
+    };
+    div()
+        .absolute()
+        .size_full()
+        .child(
+            div()
+                .absolute()
+                .left(px(x as f32))
+                .top(px(body.y as f32))
+                .w(px(w as f32))
+                .h(px(body.h as f32))
+                .rounded(px(RADIUS as f32))
+                .shadow(design::shadow(theme, Tone::Floating)),
+        )
+        .child(canvas(|_, _, _| {}, move |bounds, (), window, _| paint_plate(bounds, &line, fill, ring, window)).absolute().size_full())
+}
+
+/// Paints the outline of the plate: filled, and with the ring of what floats on the sides that face the screen (not along the edge, where the line
+/// has no side to it: it is closed there by the fill alone).
+fn paint_plate(bounds: Bounds<Pixels>, line: &[(f64, f64)], fill: Hsla, ring: Hsla, window: &mut Window) {
+    let at = |(x, y): &(f64, f64)| gpui_kit::point(bounds.origin.x + px(*x as f32), bounds.origin.y + px(*y as f32));
+    let trace = |path: &mut PathBuilder| {
+        for (ix, point) in line.iter().enumerate() {
+            if ix == 0 {
+                path.move_to(at(point));
+            } else {
+                path.line_to(at(point));
+            }
+        }
+    };
+    let mut area = PathBuilder::fill();
+    trace(&mut area);
+    area.close();
+    if let Ok(path) = area.build() {
+        window.paint_path(path, fill);
+    }
+    let mut edge = PathBuilder::stroke(px(design::EDGE_WIDTH));
+    trace(&mut edge);
+    if let Ok(path) = edge.build() {
+        window.paint_path(path, ring);
     }
 }
 
@@ -1075,6 +1205,11 @@ impl CardView {
         };
         self.type_text(&words, window, cx);
         self.take_keyboard(true, window, cx);
+    }
+
+    /// Where the keyboard is while the reply is not being typed: the plate gives it here when a card opens.
+    fn focus_handle(&self) -> FocusHandle {
+        self.focus.clone()
     }
 
     /// Whether there are words in the reply field that would be lost if the card closed.
@@ -1325,23 +1460,11 @@ fn main_action(id: &'static str, icon: &'static str, text: &'static str, theme: 
         .text_color(quiet.ink)
 }
 
-/// The frame of the card, the one surface that fills its window but for the margins: the floating tone, the corner, the padding and the gap
-/// of the anatomy of the cards (`INSET`, `RADIUS` and `SECTION` are its `PAD`, `CORNER` and `GAP`), and the ring that every card has. What the
-/// tone casts (`SHADOW_POP`) is seen out to 11 points and the window leaves 10 of margin, where it is under one per cent (`halo_tests.rs`), so no
-/// line shows at the window's edge; the ring is said after the tone (a shadow said later would replace both).
+/// The frame of the card: what fills its window but for the margins, with the padding and the gap of the anatomy of the cards (`INSET` and
+/// `SECTION` are its `PAD` and `GAP`). It has no surface of its own: the card is a part of the plate (`rail::plate`), which is the floating
+/// tone, the corner and the ring that every card has, and what it casts.
 fn frame(theme: &Theme) -> gpui_kit::Div {
-    div()
-        .relative()
-        .size_full()
-        .overflow_hidden()
-        .flex()
-        .flex_col()
-        .gap(px(SECTION as f32))
-        .p(px(INSET as f32))
-        .rounded(px(RADIUS as f32))
-        .tone(theme, Tone::Floating)
-        .edge(theme, Tone::Floating)
-        .text_color(theme.text)
+    div().relative().size_full().overflow_hidden().flex().flex_col().gap(px(SECTION as f32)).p(px(INSET as f32)).text_color(theme.text)
 }
 
 /// The bubble of a tip is a tray of the anatomy of the cards, which is smaller than a card and has the corner of what stands in one
@@ -2429,7 +2552,6 @@ impl Render for CardView {
         forget_card_probes();
         let state = self.state.read(cx);
         let theme = state.theme;
-        let side = state.side;
         let mono = state.mono.clone();
         let Some(card) = state.card.clone() else {
             return div().size_full().into_any_element();
@@ -2471,7 +2593,6 @@ impl Render for CardView {
                     this.send(window, cx);
                 }
             }))
-            .child(card_beak(side, theme))
             .child(crate::probe::named(
                 frame(&theme).gap(px(rail::PART as f32)).child(header).when_some(body, |this, body| this.child(body)).child(composer),
                 || "rail-card".into(),
@@ -2617,8 +2738,12 @@ fn leaves_moving(animated: bool) -> bool {
 /// The shell's part of the rail.
 pub struct Host {
     pub state: Entity<RailState>,
+    /// The plate: ONE window for the column of tiles and, when a card is open, the card (`rail::plate`).
     pill: Option<Panel>,
-    card: Option<Panel>,
+    /// The pill's own window and the card's, as they are going to be: not windows, the boxes the plate is made of (`looks`).
+    boxes: Option<(Frame, Option<Frame>)>,
+    /// The card of the plate, which the plate makes (`Pill::keep_the_card`).
+    card_slot: Rc<RefCell<Option<Entity<CardView>>>>,
     /// The bubble beside the tile the pointer rests on, and what it says.
     tip: Option<Panel>,
     said: Option<rail::Tip>,
@@ -2626,7 +2751,7 @@ pub struct Host {
     rest: rail::Rest,
     began: Instant,
     rest_wake: Option<Task<()>>,
-    /// The target frames of the pill and card while a card is open, read by `card_watch`.
+    /// The pill's and the card's boxes while a card is open, read by `card_watch`.
     frames: Rc<Cell<Option<(Frame, Frame)>>>,
     card_watch: Option<Task<()>>,
     pub show: Show,
@@ -2650,28 +2775,6 @@ pub struct Host {
     panels_allowed: bool,
     scripted: bool,
     dark: bool,
-}
-
-/// The shapes of the pill's glass, for `n` agents: one rounded rectangle with the card's corner, as the slots are in. It is the corner
-/// the pill is drawn with (`Pill::render`): the blur behind a window on a real screen is cut to this, and a glass that is rounder or
-/// squarer than the drawn corner shows past it.
-pub fn pill_shapes(n: usize) -> Vec<Shape> {
-    vec![Shape { x: PAD, y: PAD, w: PILL_WIDTH, h: rail::pill_height(n), radius: RADIUS }]
-}
-
-/// The shapes of the glass of the notch the pill shrinks to, for `n` agents.
-/// There are as many as the pill has (one), so that when the rail grows and
-/// shrinks the glass runs from the one to the other.
-pub fn notch_shapes(side: Side, n: usize) -> Vec<Shape> {
-    let (x, y) = rail::notch_glass(side);
-    // The pill's corner on a box of which the half at the edge is outside the window, which is the end of the screen: it is flat there,
-    // and round where it faces in. It is the corner `notch` draws, as the pill's glass has the pill's.
-    vec![Shape { x, y, w: rail::NOTCH + rail::NOTCH / 2.0, h: rail::notch_height(n), radius: RADIUS }]
-}
-
-/// The shape of the card's glass, in a window of this size.
-pub fn card_shapes(size: (f64, f64)) -> Vec<Shape> {
-    vec![Shape { x: PAD, y: PAD, w: size.0 - 2.0 * PAD, h: size.1 - 2.0 * PAD, radius: RADIUS }]
 }
 
 /// The shape of the bubble's glass, in a window of this size: as round as a control is, for it is a small thing.
@@ -2701,9 +2804,11 @@ pub fn should_close_card_on_press(
     !typing_or_held && !began_inside && !in_rail_panels(at, pill, card)
 }
 
-/// Where the rail's pieces are for the given agents and card, `at` along the
-/// edge: the pill's look (or the notch's, when `tucked`) and, when a card is
-/// open, the card's.
+/// Where the rail's boxes are for the given agents and card, `at` along the
+/// edge: the pill's window (or the notch's, when `tucked`) and, when a card is
+/// open, the card's, which touches the pill's column: the plate is made of the
+/// two (`plate_look`), and none of them has glass, because the floating tone
+/// is solid and no glass can be cut to the plate's shape (`rail::plate`).
 pub fn looks(
     area: Frame,
     side: Side,
@@ -2715,20 +2820,30 @@ pub fn looks(
     // The pill has a slot for each pane that no other pane holds (see `rail::arrange`), and is as tall as that.
     let slots = rail::slot_count(agents);
     if tucked {
-        let notch = PanelLook { frame: rail::notch_frame(area, side, slots, at), shapes: notch_shapes(side, slots) };
+        let notch = PanelLook { frame: rail::notch_frame(area, side, slots, at), shapes: Vec::new(), parts: None };
         return (notch, None);
     }
     let size = rail::rail_size(slots);
     let frame = rail::rail_frame(area, size, side, at);
-    let pill = PanelLook { frame, shapes: pill_shapes(slots) };
+    let pill = PanelLook { frame, shapes: Vec::new(), parts: None };
     let card = card.map(|card| {
         // The card of a pane that stands under another opens level with the tile of the one it stands under.
         let at = rail::slot_of(agents, &card.agent.key).map_or(0, |at| at.min(rail::seats(slots).0.saturating_sub(1)));
         let size = (CARD_WIDTH, rail::card_height(card));
-        let frame = rail::card_frame(area, frame, size, side, rail::dot_level(frame, at));
-        PanelLook { frame, shapes: card_shapes((frame.w, frame.h)) }
+        let frame = rail::card_frame_with(area, frame, size, side, rail::dot_level(frame, at), 0.0);
+        PanelLook { frame, shapes: Vec::new(), parts: None }
     });
     (pill, card)
+}
+
+/// The look of the plate's window: the pill's, widened to hold the card when one is open, with the parts that say where the column and the card are in
+/// it. The notch has no parts and is its own look.
+fn plate_look(pill: &PanelLook, card: Option<&PanelLook>, side: Side, tucked: bool) -> PanelLook {
+    if tucked {
+        return pill.clone();
+    }
+    let made = rail::plate::plate(pill.frame, card.map(|look| look.frame), side);
+    PanelLook { frame: made.frame, shapes: Vec::new(), parts: Some(made.parts) }
 }
 
 /// Where a panel is opened: `SLIDE` out of its place toward the edge it is next to, for the system to move it in (`slides`), or in its place when
@@ -2741,7 +2856,7 @@ fn edge_start(look: &PanelLook, toward: Side, slides: bool) -> PanelLook {
         Side::Right => SLIDE,
         Side::Left => -SLIDE,
     };
-    PanelLook { frame: Frame { x: look.frame.x + push, ..look.frame }, shapes: look.shapes.clone() }
+    PanelLook { frame: Frame { x: look.frame.x + push, ..look.frame }, shapes: look.shapes.clone(), parts: look.parts }
 }
 
 /// Where the bubble of the tile at `slot` is, of a window as big as `size`: on the inner side of the rail and level with the
@@ -2749,7 +2864,7 @@ fn edge_start(look: &PanelLook, toward: Side, slides: bool) -> PanelLook {
 pub fn tip_look(area: Frame, side: Side, at: f64, agents: &[Agent], slot: usize, size: (f64, f64)) -> PanelLook {
     let (pill, _) = looks(area, side, at, agents, None, false);
     let frame = rail::card_frame(area, pill.frame, size, side, rail::dot_level(pill.frame, slot));
-    PanelLook { frame, shapes: tip_shapes(size) }
+    PanelLook { frame, shapes: tip_shapes(size), parts: None }
 }
 
 impl Host {
@@ -2765,7 +2880,8 @@ impl Host {
         Host {
             state,
             pill: None,
-            card: None,
+            boxes: None,
+            card_slot: Rc::default(),
             tip: None,
             said: None,
             rest: rail::Rest::default(),
@@ -2833,13 +2949,13 @@ impl Host {
         let Some(panel) = &self.pill else {
             return false;
         };
-        rail::on_the_rail(panel.target.frame, self.tucked, self.side, at)
+        rail::on_the_rail(panel.target.frame, self.side, at)
     }
 
     /// The tile of the pill (counted from the top) that the pointer, at `at`, is on, as the pill is where it is going.
     pub fn slot_under(&self, at: (f64, f64), cx: &App) -> Option<usize> {
-        let panel = self.pill.as_ref().filter(|_| !self.tucked)?;
-        rail::slot_at(panel.target.frame, rail::slot_count(&self.state.read(cx).agents), at)
+        let (pill, _) = self.boxes.filter(|_| !self.tucked && self.pill.is_some())?;
+        rail::slot_at(pill, self.side, rail::slot_count(&self.state.read(cx).agents), at)
     }
 
     /// Whether the pointer, at `at`, is near enough the rail to be on its way to it.
@@ -2874,7 +2990,7 @@ impl Host {
             return;
         }
         self.dark = dark;
-        for panel in [&self.pill, &self.card, &self.tip].into_iter().flatten() {
+        for panel in [&self.pill, &self.tip].into_iter().flatten() {
             if let Some(native) = &panel.native {
                 native.tint(self.dark);
             }
@@ -2888,7 +3004,7 @@ impl Host {
         crate::macos::set_rail_everywhere(on);
         #[cfg(not(target_os = "macos"))]
         let _ = on;
-        for panel in [&self.pill, &self.card, &self.tip].into_iter().flatten() {
+        for panel in [&self.pill, &self.tip].into_iter().flatten() {
             if let Some(native) = &panel.native {
                 native.apply_plan();
             }
@@ -2897,7 +3013,7 @@ impl Host {
 
     /// What the system has of the rail's windows that are open, for `cursio rail status`.
     pub fn panel_facts(&self) -> Vec<crate::railstatus::PanelFacts> {
-        [("pill", &self.pill), ("card", &self.card)]
+        [("pill", &self.pill)]
             .into_iter()
             .filter_map(|(which, panel)| panel.as_ref()?.native.as_ref()?.facts(which))
             .collect()
@@ -2973,16 +3089,19 @@ impl Host {
         self.tucked = tucked;
         if !wanted || !self.panels_allowed {
             self.close(true, cx);
-            self.close_card(true, cx);
+            self.close_card();
+            self.boxes = None;
             return;
         }
         let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
-        self.frames.set(card_look.as_ref().map(|look| (pill.frame, look.frame)));
-        self.place_pill(pill, ceiling, cx);
-        match card_look {
-            Some(look) => self.place_card(look, ceiling, cx),
-            None => self.close_card(true, cx),
+        self.keep_boxes(&pill, card_look.as_ref());
+        let plate = plate_look(&pill, card_look.as_ref(), self.side, tucked);
+        self.place_pill(plate, ceiling, cx);
+        if card_look.is_some() {
+            self.watch_card(cx);
+        } else {
+            self.close_card();
         }
         // The bubble follows its tile when the tiles move or change, and goes when a card opens.
         self.tell(self.rest.shown(), cx);
@@ -3074,20 +3193,22 @@ impl Host {
         start: &PanelLook,
         ceiling: f64,
         cx: &mut Context<Shell>,
-        build: impl FnOnce(Entity<RailState>, &mut Window, &mut App) -> Entity<V>,
+        build: impl FnOnce(Entity<RailState>, Rc<RefCell<PanelLook>>, &mut Window, &mut App) -> Entity<V>,
     ) -> Option<Panel> {
         let state = self.state.clone();
         let natives: Rc<RefCell<Option<Native>>> = Rc::new(RefCell::new(None));
         let options = panel::options(start.frame, ceiling, false);
+        // Where the window is now: what the plate draws itself from, and a new move starts from.
+        let at = Rc::new(RefCell::new(start.clone()));
         let made = {
-            let natives = natives.clone();
+            let (natives, at) = (natives.clone(), at.clone());
             panel::open(options, &start.shapes, self.dark, cx, move |window, cx| {
                 if let Some(native) = Native::of(window) {
                     // Nothing of it shows until it is in place.
                     native.fade(0.0);
                     *natives.borrow_mut() = Some(native);
                 }
-                build(state, window, cx)
+                build(state, at, window, cx)
             })
         };
         match made {
@@ -3101,7 +3222,7 @@ impl Host {
                     view: view.into_any(),
                     id,
                     native,
-                    at: Rc::new(RefCell::new(start.clone())),
+                    at,
                     target: start.clone(),
                     alpha: Rc::new(Cell::new(0.0)),
                     motion: None,
@@ -3136,8 +3257,12 @@ impl Host {
         }
         if self.pill.is_none() {
             let start = self.look_at_edge(&look, self.side);
-            self.pill = self.open(&start, ceiling, cx, |state, _, cx| {
-                cx.new(|cx| Pill::new(state, cx))
+            let slot = self.card_slot.clone();
+            self.pill = self.open(&start, ceiling, cx, move |state, at, window, cx| {
+                // The card is made with the window it is a part of, and is there for the host to type into as soon as a card is open.
+                let card = cx.new(|cx| CardView::new(state.clone(), window, cx));
+                *slot.borrow_mut() = Some(card.clone());
+                cx.new(|cx| Pill::new(state, cx).hosted(at, card))
             });
             let Some(panel) = &mut self.pill else {
                 return;
@@ -3168,11 +3293,8 @@ impl Host {
         });
         let (area, _) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, side, self.at, &agents, card.as_ref(), self.tucked);
-        self.frames.set(card_look.as_ref().map(|look| (pill.frame, look.frame)));
-        Self::put(&mut self.pill, pill);
-        if let Some(look) = card_look {
-            Self::put(&mut self.card, look);
-        }
+        self.keep_boxes(&pill, card_look.as_ref());
+        Self::put(&mut self.pill, plate_look(&pill, card_look.as_ref(), side, self.tucked));
     }
 
     /// A hand takes the rail along the edge, or lets go of it: the pill draws the hand that says so (`rail::hand`).
@@ -3197,27 +3319,11 @@ impl Host {
         *panel.at.borrow_mut() = look;
     }
 
-    fn place_card(&mut self, look: PanelLook, ceiling: f64, cx: &mut Context<Shell>) {
-        if Self::outgrown(&self.card, &look) {
-            self.close_card(false, cx);
-        }
-        if self.card.is_none() {
-            // It comes out of the rail: from a little nearer to it.
-            let start = self.look_at_edge(&look, self.side);
-            self.card = self.open(&start, ceiling, cx, |state, window, cx| {
-                cx.new(|cx| CardView::new(state, window, cx))
-            });
-            let Some(panel) = &mut self.card else {
-                return;
-            };
-            Self::glide(panel, look, cx);
-            self.watch_card(cx);
-            return;
-        }
-        if let Some(panel) = &mut self.card {
-            Self::glide(panel, look, cx);
-        }
-        self.watch_card(cx);
+    /// Remembers the boxes the plate is made of: the pill's own window and the card's. The pointer is asked against them, and so is a press that is to
+    /// put the card away.
+    fn keep_boxes(&mut self, pill: &PanelLook, card: Option<&PanelLook>) {
+        self.boxes = Some((pill.frame, card.map(|look| look.frame)));
+        self.frames.set(card.map(|look| (pill.frame, look.frame)));
     }
 
     /// Puts the bubble where it is to be, saying `tip`. The pointer going on from one tile to the next moves the bubble that is up
@@ -3230,7 +3336,7 @@ impl Host {
             // It comes out of the rail, as the card does.
             let start = self.look_at_edge(&look, self.side);
             let said = tip.clone();
-            self.tip = self.open(&start, ceiling, cx, move |state, _, cx| cx.new(|_| TipView::new(state, said)));
+            self.tip = self.open(&start, ceiling, cx, move |state, _, _, cx| cx.new(|_| TipView::new(state, said)));
         } else if let Some(view) = self.tip_view() {
             view.update(cx, |view, cx| view.say(tip.clone(), cx));
         }
@@ -3364,6 +3470,7 @@ impl Host {
                     let to = PanelLook {
                         frame: Frame { x: from.frame.x + push, ..from.frame },
                         shapes: from.shapes.clone(),
+                        parts: from.parts,
                     };
                     let steps = panel::glide(&from, &to, 7);
                     let count = steps.len();
@@ -3398,12 +3505,12 @@ impl Host {
         Self::take(self.pill.take(), cx, animated, toward);
     }
 
-    pub fn close_card(&mut self, animated: bool, cx: &mut Context<Shell>) {
+    /// The card is put away. It has no window: it is the part of the plate that the plate gives back (the window glides to the pill's size), and what
+    /// watches for a press outside it stops.
+    fn close_card(&mut self) {
         forget_card_probes();
         self.frames.set(None);
         self.card_watch = None;
-        let toward = Some(self.side);
-        Self::take(self.card.take(), cx, animated, toward);
     }
 
     /// The window handles, for a screenshot in a test.
@@ -3411,8 +3518,14 @@ impl Host {
         self.pill.as_ref().map(|panel| panel.handle)
     }
 
+    /// The window the card is in: the plate's, while a card is open.
     pub fn card_handle(&self) -> Option<AnyWindowHandle> {
-        self.card.as_ref().map(|panel| panel.handle)
+        self.card_is_open().then(|| self.pill.as_ref().map(|panel| panel.handle)).flatten()
+    }
+
+    /// Whether a card is open on the plate.
+    fn card_is_open(&self) -> bool {
+        self.pill.is_some() && self.boxes.is_some_and(|(_, card)| card.is_some())
     }
 
     #[cfg(feature = "offscreen")]
@@ -3431,7 +3544,7 @@ impl Host {
 
     /// The card's view, for a test to type into.
     pub fn card_view(&self) -> Option<Entity<CardView>> {
-        self.card.as_ref()?.view.clone().downcast::<CardView>().ok()
+        self.card_is_open().then(|| self.card_slot.borrow().clone()).flatten()
     }
 
     /// The numbers the system knows the windows by.
@@ -3442,16 +3555,18 @@ impl Host {
 
     #[cfg(not(feature = "offscreen"))]
     pub fn card_number(&self) -> Option<u32> {
-        self.card.as_ref()?.native.as_ref()?.number()
+        self.card_is_open().then(|| self.pill_number()).flatten()
     }
 
-    /// Where the pill is, or is going.
+    /// Where the pill's own window is going to be: the column's box with its margins (or the notch's window), which is the plate's window while no
+    /// card is open.
     pub fn pill_frame(&self) -> Option<Frame> {
-        self.pill.as_ref().map(|panel| panel.at.borrow().frame)
+        self.boxes.filter(|_| self.pill.is_some()).map(|(pill, _)| pill)
     }
 
+    /// Where the card's box is going to be (the plate's window has it inside).
     pub fn card_frame(&self) -> Option<Frame> {
-        self.card.as_ref().map(|panel| panel.at.borrow().frame)
+        self.boxes.and_then(|(_, card)| card)
     }
 
     pub fn tip_frame(&self) -> Option<Frame> {
@@ -3651,43 +3766,51 @@ mod tests {
         ]
     }
 
+    // Mended to the NEW fact (build275, one plate on the edge): the plate has no glass behind it (no glass can be cut to its shape, and the floating tone it is drawn in is
+    // solid: `rail::plate_tests`), so the looks of the rail have no shape; the window is the column and a margin on three sides, none at the edge, and the plate's parts say
+    // where the column is in it (this was one glass shape with the card's corner that filled the window but for its margins).
     #[test]
-    fn the_pills_glass_is_one_panel_with_the_cards_corner_that_fills_its_window_but_for_the_margins() {
-        for n in [0, 1, 3, 5, 8, 30] {
-            let agents: Vec<Agent> = (0..n).map(|ix| agent(ix as u32, Look::Working)).collect();
-            let (pill, card) = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false);
-            assert!(card.is_none());
-            let [glass] = pill.shapes[..] else { panic!("{n}: {:?}", pill.shapes) };
-            // Nothing is above it: the window is its height and the margin on either side.
-            assert_eq!((glass.x, glass.y), (PAD, PAD), "{n}");
-            assert_eq!((glass.w, glass.h), (PILL_WIDTH, rail::pill_height(n)), "{n}");
-            assert_eq!((pill.frame.w, pill.frame.h), (glass.w + 2.0 * PAD, glass.h + 2.0 * PAD), "{n}");
-            // The card's corner, 14: the corner the pill is drawn with (`Pill::render`), and on a real screen the blur is cut to this one.
-            assert_eq!(glass.radius, 14.0, "{n}");
+    fn the_plate_has_no_glass_and_its_window_is_the_column_and_a_margin_on_three_sides() {
+        for side in [Side::Left, Side::Right] {
+            for n in [0, 1, 3, 5, 8, 30] {
+                let agents: Vec<Agent> = (0..n).map(|ix| agent(ix as u32, Look::Working)).collect();
+                let (pill, card) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+                assert!(card.is_none());
+                assert!(pill.shapes.is_empty(), "{side:?} {n}: {:?}", pill.shapes);
+                let plate = plate_look(&pill, None, side, false);
+                assert!(plate.shapes.is_empty(), "{side:?} {n}: {:?}", plate.shapes);
+                let parts = plate.parts.expect("the plate says where its parts are");
+                // Nothing is above it: the window is its height and the margin above and below, and the margin on the inner side only.
+                assert_eq!((plate.frame.w, plate.frame.h), (PILL_WIDTH + PAD, rail::pill_height(n) + 2.0 * PAD), "{side:?} {n}");
+                assert_eq!((parts.column.w, parts.column.h), (PILL_WIDTH, rail::pill_height(n)), "{side:?} {n}");
+                assert_eq!(parts.column.y, PAD, "{side:?} {n}");
+                assert_eq!(parts.column.x, if side == Side::Left { 0.0 } else { PAD }, "{side:?} {n}: against the edge");
+                assert_eq!(parts.card.w, 0.0, "{side:?} {n}: no card, no room for one");
+            }
         }
     }
 
+    // Mended to the NEW fact (build275): the notch has no glass either, and no parts: it is drawn as it was, by its own view, and is its own look.
     #[test]
-    fn the_notchs_glass_has_the_pills_corner_and_half_of_it_is_past_the_edge_of_its_window() {
+    fn the_notch_has_no_glass_and_no_plate_and_its_window_has_no_margin_at_the_edge() {
         let agents = [agent(1, Look::Working), agent(2, Look::Idle)];
         for side in [Side::Left, Side::Right] {
             let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
-            let [glass] = notch.shapes[..] else { panic!("{side:?}: {:?}", notch.shapes) };
-            assert_eq!(glass.radius, 14.0, "{side:?}");
-            assert_eq!((glass.w, glass.h), (rail::NOTCH * 1.5, rail::notch_height(2)), "{side:?}");
-            // The corner is smaller than the least of the box's sides, or the glass would be a capsule of another size than the drawn tab.
-            assert!(glass.radius * 2.0 <= glass.h.min(glass.w), "{side:?}");
+            assert!(notch.shapes.is_empty(), "{side:?}: {:?}", notch.shapes);
+            assert_eq!(plate_look(&notch, None, side, true), notch, "{side:?}: the notch is not drawn as a plate");
+            assert!(notch.parts.is_none(), "{side:?}");
+            assert_eq!((notch.frame.w, notch.frame.h), rail::notch_size(2), "{side:?}");
         }
     }
 
+    // Mended to the NEW fact (build275): there are no shapes to run from one to the other (the glass ran from the pill to the notch shape to shape); what is left of it is that
+    // they stay level with each other in the middle of the edge, so that the window shrinks towards the middle.
     #[test]
-    fn the_glass_runs_from_the_pill_to_the_notch_and_back_shape_to_shape() {
+    fn the_pill_and_the_notch_are_level_with_each_other_in_the_middle_of_the_edge() {
         let agents = [agent(1, Look::Working), agent(2, Look::Waiting), agent(3, Look::Idle)];
         for side in [Side::Left, Side::Right] {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
             let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
-            assert_eq!(pill.shapes.len(), notch.shapes.len(), "{side:?}");
-            // Level with each other in the middle of the edge, so that the glass shrinks towards the middle.
             assert!((pill.frame.y + pill.frame.h / 2.0 - (notch.frame.y + notch.frame.h / 2.0)).abs() < 0.01, "{side:?}");
         }
     }
@@ -3709,10 +3832,12 @@ mod tests {
         let agents = [agent(1, Look::Working)];
         for side in [Side::Left, Side::Right] {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
+            let pill = plate_look(&pill, None, side, false);
             let push = if side == Side::Right { SLIDE } else { -SLIDE };
             let out = edge_start(&pill, side, true);
             assert_eq!(out.frame, Frame { x: pill.frame.x + push, ..pill.frame }, "{side:?}");
-            assert_eq!(out.shapes, pill.shapes, "{side:?}: the glass goes with the window");
+            // Mended to the NEW fact (build275): what goes with the window is the plate's parts, which are measured in it (the glass went with it).
+            assert_eq!((out.shapes, out.parts), (pill.shapes.clone(), pill.parts), "{side:?}: the plate goes with the window");
             // Nothing slides it in where the system has no hand on it: it is where it is to stay from the first.
             assert_eq!(edge_start(&pill, side, false), pill, "{side:?}");
         }
@@ -3738,31 +3863,31 @@ mod tests {
             let scale = pixels_per_point(monitor.dpi);
             for side in [Side::Left, Side::Right] {
                 let (pill, card) = looks(area, side, rail::MIDDLE, &agents, Some(&asked), false);
-                for (name, look) in [("pill", pill), ("card", card.expect("the card of an agent that is in the pill"))] {
-                    let [glass] = look.shapes[..] else { panic!("{what} {side:?} {name}: {:?}", look.shapes) };
-                    // The window as GPUI is asked to open it, and the pixels of the monitor that the glass in it is on.
-                    let Some(gpui_kit::WindowBounds::Windowed(bounds)) = panel::options(look.frame, ceiling, false).window_bounds else {
-                        panic!("{what} {side:?} {name}: a window");
-                    };
-                    let (x, y) = (f64::from(f32::from(bounds.origin.x)) + glass.x, f64::from(f32::from(bounds.origin.y)) + glass.y);
-                    let (left, top, right, bottom) = (x * scale, y * scale, (x + glass.w) * scale, (y + glass.h) * scale);
-                    let work = monitor.work;
-                    assert!(
-                        left >= f64::from(work.left) - 0.01
-                            && right <= f64::from(work.right) + 0.01
-                            && top >= f64::from(work.top) - 0.01
-                            && bottom <= f64::from(work.bottom) + 0.01,
-                        "{what}, {side:?}, {name}: the glass is at {left},{top} to {right},{bottom} pixels, and the free part is {work:?}"
-                    );
-                    if name == "pill" {
-                        // The pill is `EDGE` points from the edge of the free part that it is next to.
-                        let gap = match side {
-                            Side::Left => left - f64::from(work.left),
-                            Side::Right => f64::from(work.right) - right,
-                        };
-                        assert!((gap - rail::EDGE * scale).abs() < 0.01, "{what}, {side:?}: {gap} pixels from the edge");
-                    }
-                }
+                assert!(card.is_some(), "the card of an agent that is in the pill");
+                // Mended to the NEW fact (build275, one plate on the edge): the pill and the card are one window with one plate in it, so it is the plate's body that is laid on the pixels of the
+                // monitor, and it touches the edge of the free part that it is next to (it was a glass shape in each of two windows, the pill `EDGE` points from the edge).
+                let plate = plate_look(&pill, card.as_ref(), side, false);
+                let body = plate.parts.expect("the plate says where its parts are").body();
+                // The window as GPUI is asked to open it, and the pixels of the monitor that the plate in it is on.
+                let Some(gpui_kit::WindowBounds::Windowed(bounds)) = panel::options(plate.frame, ceiling, false).window_bounds else {
+                    panic!("{what} {side:?}: a window");
+                };
+                let (x, y) = (f64::from(f32::from(bounds.origin.x)) + body.x, f64::from(f32::from(bounds.origin.y)) + body.y);
+                let (left, top, right, bottom) = (x * scale, y * scale, (x + body.w) * scale, (y + body.h) * scale);
+                let work = monitor.work;
+                assert!(
+                    left >= f64::from(work.left) - 0.01
+                        && right <= f64::from(work.right) + 0.01
+                        && top >= f64::from(work.top) - 0.01
+                        && bottom <= f64::from(work.bottom) + 0.01,
+                    "{what}, {side:?}: the plate is at {left},{top} to {right},{bottom} pixels, and the free part is {work:?}"
+                );
+                // The plate touches the edge of the free part that it is next to: no air between.
+                let gap = match side {
+                    Side::Left => left - f64::from(work.left),
+                    Side::Right => f64::from(work.right) - right,
+                };
+                assert!(gap.abs() < 0.01, "{what}, {side:?}: {gap} pixels from the edge");
             }
         }
     }
@@ -4370,7 +4495,12 @@ mod tests {
                 assert_eq!(glass.radius, f64::from(design::R_CONTROL));
                 // The window, margins and all, covers no tile of the pill: a click on a tile is the pill's, bubble or none.
                 for other in 0..4 {
-                    let (mid, level) = (pill.frame.x + pill.frame.w / 2.0, rail::dot_level(pill.frame, other));
+                    // Mended to the NEW fact (build275): the column stands against the edge with the window's margin on its inner side only, so its middle is no longer the window's.
+                    let column_middle = match side {
+                        Side::Left => pill.frame.x + PILL_WIDTH / 2.0,
+                        Side::Right => pill.frame.x + pill.frame.w - PILL_WIDTH / 2.0,
+                    };
+                    let (mid, level) = (column_middle, rail::dot_level(pill.frame, other));
                     let covers = frame.x < mid + rail::DOT / 2.0
                         && frame.x + frame.w > mid - rail::DOT / 2.0
                         && frame.y < level + rail::DOT / 2.0
@@ -4611,11 +4741,13 @@ mod tests {
         let nested = looks(screen(), Side::Right, rail::MIDDLE, &agents, None, false).0;
         let heads = rail::heads(&agents);
         assert_eq!(heads.len(), 2);
-        // Two slots, and not four: the pill is as tall as it is for two agents, and the shapes of its glass with it.
+        // Two slots, and not four: the pill is as tall as it is for two agents, and the column of its plate with it.
         assert_eq!(nested.frame, looks(screen(), Side::Right, rail::MIDDLE, &heads, None, false).0.frame);
         assert!(nested.frame.h < flat.frame.h, "{nested:?} against {flat:?}");
-        assert_eq!(nested.shapes.len(), 1);
-        assert_eq!(nested.shapes[0].h, rail::pill_height(2));
+        // Mended to the NEW fact (build275): the plate has no glass shape; its column is what is as tall as the pill (the glass shape was).
+        assert!(nested.shapes.is_empty());
+        let column = plate_look(&nested, None, Side::Right, false).parts.expect("the plate says where its column is").column;
+        assert_eq!(column.h, rail::pill_height(2));
         // The card of a pane under another opens level with the tile of the one above, where the card of that one does
         // (the cards are as tall as each other here, and the one of the pane on its own is by the second slot).
         let card_at = |pane: u32| {

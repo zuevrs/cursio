@@ -57,20 +57,21 @@ fn the_card_keeps_the_numbers_of_the_anatomy_in_its_own_constants() {
     assert_eq!((INSET as f32, SECTION as f32, RADIUS as f32), (anatomy::PAD, anatomy::GAP, anatomy::CORNER));
 }
 
+// Mended to the NEW fact (build275, one plate on the edge): the card is a part of the plate (`rail::plate`, `plate_layer`), and the plate is the floating tone, the
+// corner and the ring, and what they cast, so the frame of the card has no surface of its own (it was the surface, and cast what its tone casts).
 #[test]
-fn the_frame_is_the_floating_tone_with_what_the_tone_casts_and_one_ring_after_it_and_no_border_in_both_looks() {
+fn the_frame_has_no_surface_of_its_own_for_the_plate_under_it_is_the_one_in_both_looks() {
     for appearance in [Appearance::Dark, Appearance::Light] {
         let theme = Theme::new(appearance);
         let style = told(frame(&theme));
-        // Mended by `halo_and_line`, as the bubble's: what the tone casts, in the place of the rail's own `cast`.
-        let mut wanted = design::shadow(&theme, Tone::Floating);
-        wanted.push(design::edge_ring(design::edge(&theme, Tone::Floating)));
-        assert_eq!(style.box_shadow, Some(wanted), "{appearance:?}: the card casts what its tone casts, and the ring is the last of it");
-        assert_eq!(style.background, Some(Fill::from(design::fill(&theme, Tone::Floating))), "{appearance:?}");
+        assert!(style.box_shadow.is_none(), "{appearance:?}: the plate casts, not the card");
+        assert!(style.background.is_none(), "{appearance:?}: the plate is the tone");
         let corner = &style.corner_radii;
-        let want = Some(AbsoluteLength::from(px(anatomy::CORNER)));
-        assert_eq!([corner.top_left, corner.top_right, corner.bottom_right, corner.bottom_left], [want; 4], "{appearance:?}: the corner of a card");
-        assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{appearance:?}: a ring, not a border");
+        assert!(
+            corner.top_left.is_none() && corner.top_right.is_none() && corner.bottom_right.is_none() && corner.bottom_left.is_none(),
+            "{appearance:?}: the plate has the corner of a card"
+        );
+        assert!(style.border_widths.top.is_none() && style.border_widths.left.is_none(), "{appearance:?}: and the ring is the plate's, not a border");
     }
 }
 
