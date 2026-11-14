@@ -804,6 +804,17 @@ fn too_many_bytes(limits: &Limits) -> String {
     format!("more than {} of files", size_words(limits.max_bytes))
 }
 
+/// The file that a note of a checkpoint says was not read, in the words that git has for it (`unable to index file 'a.txt'`, `open("a.txt"): Permission
+/// denied`); none for a note that is about no file.
+fn unread_file(note: &str) -> Option<&str> {
+    let note = note.strip_prefix("not read: ")?;
+    if let Some(rest) = note.strip_prefix("unable to index file ") {
+        return Some(rest.strip_prefix('\'').and_then(|quoted| quoted.strip_suffix('\'')).unwrap_or(rest));
+    }
+    let rest = note.strip_prefix("open(\"")?;
+    Some(&rest[..rest.rfind("\")")?])
+}
+
 /// The tree of the working tree as it is now. Nothing of the person's is touched: git works on a copy of the index.
 fn write_tree(repo: &Repo) -> Result<Tree> {
     let seen = survey(repo)?;
@@ -1567,7 +1578,14 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
     let since_start = differing(&git, &start.tree, &current.id)?;
     let newly_ignored_at_start: Vec<Vec<u8>> = newly_ignored_between(&repo, &current.id, &start.tree)?;
     let ignored_at_start = |path: &str| newly_ignored_at_start.binary_search_by(|cand| cand.as_slice().cmp(path.as_bytes())).is_ok();
-    let left_out = |path: &str| [start, end].iter().any(|one| one.left_out.iter().any(|left| left == path)) || current.left_out.iter().any(|left| left == path);
+    // A file that git could not read when one of the three was made (another program held it) is not in that tree as it was, so what differs
+    // there is not what the turn did: a new file of the person's would be taken for the agent's, and the edit of a tracked one would be put back to
+    // what the index had.
+    let left_out = |path: &str| {
+        [start, end].iter().any(|one| one.left_out.iter().any(|left| left == path) || one.notes.iter().any(|note| unread_file(note) == Some(path)))
+            || current.left_out.iter().any(|left| left == path)
+            || current.notes.iter().any(|note| unread_file(note) == Some(path))
+    };
 
     // A rename is two things: the old path comes back and the new one goes.
     let mut paths: Vec<(String, Option<Entry>, Option<Entry>, bool)> = Vec::new();

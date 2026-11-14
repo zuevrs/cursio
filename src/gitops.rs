@@ -1575,6 +1575,17 @@ pub fn hunks(root: &Path, path: &str, scope: Scope) -> Result<Vec<diff::Hunk>, E
     Ok(diff::parse(&diff_text(root, path, scope)?).hunks)
 }
 
+/// Whether a folder on the way to the path, below the project, is a link (a symbolic link, or a junction of Windows). The path itself may be one: a link
+/// that is thrown away is the link, and not what it leads to.
+fn behind_a_link(root: &Path, path: &str) -> bool {
+    let mut at = root.to_path_buf();
+    let names: Vec<&str> = path.trim_end_matches('/').split('/').collect();
+    names[..names.len() - 1].iter().any(|name| {
+        at.push(name);
+        std::fs::symlink_metadata(&at).is_ok_and(|meta| meta.file_type().is_symlink())
+    })
+}
+
 /// Throws away what has not been staged, and cannot be had back: a changed file is as the index has it, and a file
 /// that is not known to git is deleted (a folder, with what is in it, when it is all new; what the ignore files
 /// leave out is not touched). What is staged is left as it is: it is unstaged first, when it is to go too. Only with
@@ -1597,6 +1608,11 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
         if found.iter().any(|file| file.conflict.is_some()) {
             return Err(Error::Conflicts);
         }
+        // Git for Windows reads through a junction as through a folder, and lists a file that is behind one as a file of the project: `checkout` and
+        // `clean` would put it back, or delete it, where it really is, which is not in the project.
+        if found.iter().any(|file| behind_a_link(root, &file.path)) {
+            return Err(Error::BadPath { path: path.clone() });
+        }
         // As `File::here` says them: a name that begins with a dash is given as `./name`, the one way that `clean` takes it again.
         for file in found {
             if file.untracked {
@@ -1617,11 +1633,12 @@ pub fn discard(root: &Path, paths: &[String], confirmed: bool) -> Result<(), Err
 
 // ---- committing ------------------------------------------------------------------
 
-/// Whether the person has a hook of one of these names that could have stopped what git was doing.
+/// Whether the person has a hook of one of these names that could have stopped what git was doing. A hook is a file that is executable; git for
+/// Windows takes any file of the name (a file there has no executable mode, and it runs the file by the `#!` on its first line).
 fn has_hook(root: &Path, names: &[&str]) -> bool {
     let Ok(ran) = git(root, &["rev-parse", "--git-path", "hooks"], QUICK, true, None) else { return false };
     let dir = root.join(ran.out().trim());
-    names.iter().any(|name| dir.join(name).metadata().is_ok_and(|meta| meta.is_file() && meta.permissions().mode() & 0o111 != 0))
+    names.iter().any(|name| dir.join(name).metadata().is_ok_and(|meta| meta.is_file() && (cfg!(windows) || meta.permissions().mode() & 0o111 != 0)))
 }
 
 /// Whether git knows who to put on a commit: a name and an email that are in its config (or in what the environment
