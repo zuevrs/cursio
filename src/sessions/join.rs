@@ -74,8 +74,9 @@ pub fn server_answer(product: Product, id: &str, attach: &[&str], password: Opti
     Asked::Screen(format!("{} {}", product.binary(), words.join(" ")))
 }
 
-/// A name that is typed after `persist attach`: Cursor Agent's own pattern for the name of a persistent session.
-#[cfg_attr(windows, allow(dead_code))]
+/// A name that is typed after `persist attach`: Cursor Agent's own pattern for the name of a persistent session. Its one caller is the Unix reader of tmux
+/// (`persistent.rs`), so a Windows build has it only for the tests.
+#[cfg(any(unix, test))]
 fn name_to_type(name: &str) -> bool {
     let mut chars = name.chars();
     chars.next().is_some_and(|first| first.is_ascii_alphanumeric()) && name.len() <= 80 && chars.all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
@@ -84,7 +85,7 @@ fn name_to_type(name: &str) -> bool {
 /// Cursor Agent: the persistent sessions as tmux lists them just now, each as its name and the id of the chat that runs in it. The session that runs `chat` is
 /// attached to by its name, which a tmux client does without taking the session from the terminal that has it, so that two terminals see the one program. No session
 /// that runs it means it ended after the list that was shown was read.
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(unix, test))]
 pub fn attach_answer(list: Vec<(String, String)>, chat: &str, program: &str) -> Asked {
     match list.into_iter().find(|(_, held)| !held.is_empty() && held == chat) {
         Some((name, _)) if name_to_type(&name) => Asked::Screen(format!("{program} persist attach {name}")),
