@@ -1221,7 +1221,12 @@ impl HostCall {
             }
             "agents.answer" => {
                 let pane = u32_field("pane")?;
-                let option = opt_str("option");
+                // The SDK sends the number of an offer as a JSON number, and an agent's numbered menu is answered by typing it: a whole number from 0
+                // up is read as its digits. Any other number is no option, as it always was.
+                let option = match params.get("option") {
+                    Some(Value::Number(number)) => number.as_u64().map(|number| number.to_string()),
+                    _ => opt_str("option"),
+                };
                 let label = opt_str("label");
                 Ok(HostCall::AgentsAnswer { pane, option, label })
             }
