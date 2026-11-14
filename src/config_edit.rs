@@ -2892,7 +2892,7 @@ mod tests {
         let one_gone = apply(&text, &[Change::ForgetPlugin("ci-watch".into())]).unwrap();
         let cfg = Config::parse(&one_gone).unwrap();
         assert_eq!(cfg.plugins.enabled, vec!["git-pulse".to_string()], "{one_gone}");
-        assert!(cfg.plugin.get("ci-watch").is_none() && !one_gone.contains("ci-watch"), "{one_gone}");
+        assert!(!cfg.plugin.contains_key("ci-watch") && !one_gone.contains("ci-watch"), "{one_gone}");
         assert_eq!(cfg.plugin.get("git-pulse").and_then(|plugin| plugin.settings.get("poll_secs")), Some(&serde_json::json!(30)), "{one_gone}");
         assert!(one_gone.contains("[plugin.git-pulse]") && one_gone.contains("# my own settings"), "{one_gone}");
 
