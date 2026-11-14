@@ -1,7 +1,8 @@
-//! The track of the card in ONE canvas: the well, the fill, the stops, the cells of the show, the light round the handle, the handle (the agent's
-//! mark, which has no plate of its own) and what a landing throws. It is a painter and nothing else: where the handle is, which moment of which show
-//! is drawn and the colours are handed in, and the canvas takes no room in the layout, so it cannot push a row or hold one back. A cell is a quad of
-//! this canvas and never a view of its own (the show has up to 192 of them: 48 columns of 4).
+//! The track of the card in ONE canvas: the well, the strip of tint that the fill is, the stops, the characters that the fill is made of (two lines of text,
+//! `glyph_fill` says which characters), the cells of the show, the light round the handle, the handle (the agent's mark, which has no plate of its own) and
+//! what a landing throws. It is a painter and nothing else: where the handle is, which moment of which show and which moment of a change of level is drawn
+//! and the colours are handed in, and the canvas takes no room in the layout, so it cannot push a row or hold one back. A cell is a quad of this canvas and
+//! never a view of its own (the show has up to 192 of them: 48 columns of 4).
 //!
 //! The geometry is in points and is the card's. Every x is worked out from the width the track is PAINTED in, so that the stops, the handle and
 //! the cells are where the kit's slider maps a press to (it maps over the same box less `PAD` at both ends), whatever width the card was given.
@@ -13,17 +14,18 @@ use super::colours::{self, Colours};
 use super::drag;
 use super::name;
 use super::engine::{self, ROWS};
+use super::glyph_fill;
 use super::rays::{self, Ray};
 use super::signatures::{self, Piece, Thing, Tone};
 use super::sparkles::{self, DottedRay, Glyph, Twinkler};
 use super::sprite::{self, Cells};
 use crate::design;
 use crate::theme;
-use crate::vendors::effort_look::{Handle, Show, Sprite};
+use crate::vendors::effort_look::{Handle, Ramp, Show, Sprite};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, TAU};
 use gpui_kit::{
-    App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, Styled, TransformationMatrix, Window, canvas,
-    fill, hsla, linear_color_stop, linear_gradient, point, px, quad, size,
+    App, Bounds, BorderStyle, BoxShadow, ContentMask, Corners, Hsla, IntoElement, PathBuilder, Pixels, Point, SharedString, Styled, TextAlign, TextRun, TransformationMatrix, Window,
+    canvas, fill, font, hsla, linear_color_stop, linear_gradient, point, px, quad, size,
 };
 
 /// How wide the card is, and the room it keeps round what is in it.
@@ -43,6 +45,19 @@ pub const PITCH: f32 = 5.5;
 pub const CELL: f32 = 3.5;
 /// How round the corner of a cell is, in points.
 const CELL_RADIUS: f32 = 1.0;
+/// The characters of the fill (`glyph_fill`): how big they are, and how far apart the columns and the two rows stand, in points. A column is the advance of a
+/// monospace face at that size and the text system is asked for exactly that width, so every column of every row stands on a whole point; the rows are as far
+/// apart as leaves the band between them clear for the dots of the stops (a dot is 2.9 points high and the characters are some 7).
+pub const GLYPH_SIZE: f32 = 10.0;
+pub const GLYPH_PITCH: f32 = 6.0;
+pub const GLYPH_ROW: f32 = 12.0;
+/// How far short of the handle's mark the characters end, in points: the mark has no plate and stands on bare ground, with the field ending before it.
+const FIELD_AIR: f32 = 4.0;
+/// How much of its own colour a cell of the show has where it has no light, 0 to 1, and the light from which it has all of it. The grid lies over the field
+/// of characters at the top stop, and a cell that is off is nearly one with the ground, so it would hide the characters under it for nothing: it lets them
+/// through, and a cell that the show has lit is whole.
+const THROUGH_LEAST: f32 = 0.30;
+const THROUGH_FULL: f32 = 0.35;
 /// How wide the soft edge of a sweep's front is, in points: a cell is brought in over this much of the front's way past it.
 const SOFT: f32 = 26.0;
 /// The handle is at the top stop from this place on (0 the first stop, 1 the last): the light round it, the agent's mark on it and the grid are the
@@ -89,6 +104,27 @@ pub struct ShowFrame {
     pub rainbow: bool,
 }
 
+/// A change of level that the characters are still playing: the places (0 to 1, as `Track::place`) the handle went from and to, and the seconds since it was sent.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Wave {
+    pub from: f32,
+    pub to: f32,
+    pub t: f32,
+}
+
+/// The field of characters that is the fill (`glyph_fill`).
+#[derive(Clone)]
+pub struct Field {
+    /// The characters, from the lightest to the heaviest: the agent's own (`EffortLook::ramp`).
+    pub ramp: Ramp,
+    /// The number that makes the field this agent's own, as the show's seed does.
+    pub seed: u64,
+    /// The family of the window's monospace font, which the characters are set in.
+    pub family: SharedString,
+    /// The change of level being played, where there is one: none for a field at rest, which is one still grid.
+    pub wave: Option<Wave>,
+}
+
 /// What one frame of the track is.
 #[derive(Clone)]
 pub struct Track {
@@ -108,6 +144,8 @@ pub struct Track {
     /// How big the handle is next to its size at rest (smaller while a hand holds it), and how strong the halo of a held handle is, 0 to 1.
     pub press: f32,
     pub halo: f32,
+    /// The characters that the fill is made of.
+    pub field: Field,
 }
 
 /// The canvas that paints `track`: as big as the box it is put in and `ROOM` more on every side (the track is the middle of it).
@@ -186,6 +224,11 @@ pub(super) fn fall_of(kind: Show) -> (f32, f32) {
     }
 }
 
+/// How much of its colour a cell lit to `light` has over the characters of the field: `THROUGH_LEAST` where it is off, all of it from `THROUGH_FULL` of light.
+fn through(light: f32) -> f32 {
+    THROUGH_LEAST + (1.0 - THROUGH_LEAST) * (light / THROUGH_FULL).clamp(0.0, 1.0)
+}
+
 /// The grid of the show in `bounds`, which is the whole track: a cell for each light of `cells`, and over them the light that the hot cells give
 /// to what is round them (the window's own blurred shadow of a box, two layers of it for each cell that glows, kept inside the track). The ground
 /// the cells are lit on is the track's own (`paint` lays it first), and a sweep that has brought in only some of the grid clips this with a content mask.
@@ -210,7 +253,7 @@ fn grid(cells: &engine::Cells, c: &Colours, bounds: Bounds<Pixels>, front: f32, 
         }
         for row in 0..ROWS {
             let cell = boxed(origin, left + col as f32 * PITCH, top + row as f32 * PITCH, CELL, CELL);
-            window.paint_quad(fill(cell, faded(colour(col, row), brought_in)).corner_radii(px(CELL_RADIUS)));
+            window.paint_quad(fill(cell, faded(colour(col, row), brought_in * through(lit(col, row)))).corner_radii(px(CELL_RADIUS)));
         }
     }
     window.with_content_mask(Some(ContentMask { bounds }), |window| {
@@ -269,11 +312,10 @@ pub(super) fn passed_ink(reached: f32) -> f32 {
     1.0 - (1.0 - PASSED_SHARE) * r * r * (3.0 - 2.0 * r)
 }
 
-/// The fill `along` the fade (0 the thin end, 1 the handle): its colour and its strength on the curve, `left` of them while the dark ground of the
-/// show has not taken the place of the fill.
+/// The strip under the characters `along` the fade (0 the thin end, 1 the handle): its colour and its strength on the curve, `left` of them while the dark
+/// ground of the show has not taken the place of the fill. It is the fill's gradient at `colours::STRIP_SHARE` of its strength (`Colours::strip_at`).
 fn fill_at(c: &Colours, along: f32, left: f32) -> Hsla {
-    let shaped = along.clamp(0.0, 1.0).powf(FILL_CURVE);
-    faded(theme::mix(c.fill_from, c.fill_to, shaped), (colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * shaped) * left)
+    faded(c.strip_at(along.clamp(0.0, 1.0).powf(FILL_CURVE)), left)
 }
 
 /// One icon of `sparkles`, `centre` the middle of the handle it stands off from by its own `dx` and `dy`: the strokes of an asterisk, a plus or a
@@ -497,6 +539,73 @@ pub(super) fn stretch_about(x: f32, y: f32, by: f32) -> TransformationMatrix {
     TransformationMatrix { rotation_scale: [[by, 0.0], [0.0, by]], translation: [x * (1.0 - by), y * (1.0 - by)] }
 }
 
+/// How far (0 to 1 of the track's width) the characters reach with the handle at `place`: up to the air that is left before the handle's mark.
+fn reach_of(place: f32, width: f32) -> f32 {
+    if width <= 0.0 {
+        return 0.0;
+    }
+    ((x_of(place, width) - MARK / 2.0 - FIELD_AIR) / width).clamp(0.0, 1.0)
+}
+
+/// How many columns of characters a track `width` points wide has.
+pub fn field_cols(width: f32) -> usize {
+    (width.max(0.0) / GLYPH_PITCH).floor() as usize
+}
+
+/// The characters of the field as this frame draws them for a track `width` points wide with the handle drawn at `place`: one still grid at rest, and while
+/// a change of level plays the moment of it that `Wave::t` says. Nothing stands past the handle, or past the place where it was while a wave thins out the
+/// field behind a handle that went down (the characters that the handle has left dissolve where they stood, they do not vanish with its passing).
+pub fn field_grid(field: &Field, place: f32, width: f32) -> glyph_fill::Grid {
+    let cols = field_cols(width);
+    let rows = glyph_fill::ROWS;
+    let mut grid = match field.wave {
+        Some(wave) => glyph_fill::frame(cols, rows, reach_of(wave.from, width), reach_of(wave.to, width), wave.t, field.ramp, field.seed),
+        None => glyph_fill::cells(cols, rows, reach_of(place, width), field.ramp, field.seed),
+    };
+    let held = reach_of(place, width).max(field.wave.map_or(0.0, |wave| reach_of(wave.from, width))) * cols as f32;
+    for (row, line) in grid.iter_mut().enumerate() {
+        for (col, ch) in line.iter_mut().enumerate() {
+            if glyph_fill::middle(col, row) >= held {
+                *ch = ' ';
+            }
+        }
+    }
+    grid
+}
+
+/// The field of characters in `bounds`, which is the whole track: two lines of text, each shaped as ONE line of the window's monospace font at a forced
+/// column width and set on whole device pixels, a run for each character so that its ink is the one of its weight (`Colours::glyph`). A blank has no ink.
+fn paint_field(field: &Field, c: &Colours, place: f32, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+    let (width, height) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+    let grid = field_grid(field, place, width);
+    let lines = glyph_fill::lines(&grid);
+    #[cfg(test)]
+    FIELD.with(|drawn| *drawn.borrow_mut() = Some(lines.clone()));
+    let scale = window.scale_factor();
+    let snap = |points: f32| (points * scale).round() / scale;
+    let top = (height - GLYPH_ROW * glyph_fill::ROWS as f32) / 2.0;
+    // A coding font joins some pairs of these characters into one sign (`==`, `::`, `..`); the cells of the field stay what they are.
+    let mut face = font(field.family.clone());
+    face.features = gpui_kit::FontFeatures::disable_ligatures();
+    for (row, line) in lines.iter().enumerate() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let runs: Vec<TextRun> = grid[row]
+            .iter()
+            .map(|&ch| {
+                let ink = if ch == ' ' { Hsla { a: 0.0, ..c.glyph_dim } } else { c.glyph(glyph_fill::weight_of(field.ramp, ch)) };
+                TextRun { len: ch.len_utf8(), font: face.clone(), color: ink, background_color: None, underline: None, strikethrough: None }
+            })
+            .collect();
+        // The second row stands half a column to the right of the first, so that the field is woven.
+        let shift = if row % 2 == 1 { GLYPH_PITCH / 2.0 } else { 0.0 };
+        let origin = point(px(snap(f32::from(bounds.origin.x) + shift)), px(snap(f32::from(bounds.origin.y) + top + row as f32 * GLYPH_ROW)));
+        let shaped = window.text_system().shape_line(SharedString::from(line.clone()), px(GLYPH_SIZE), &runs, Some(px(GLYPH_PITCH)));
+        let _ = shaped.paint(origin, px(GLYPH_ROW), TextAlign::Left, None, window, cx);
+    }
+}
+
 fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
     #[cfg(test)]
     DRAWN.with(|drawn| drawn.set(track.show));
@@ -531,7 +640,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             // than that stays at the thin end.
             let blend = FADE_LEN.min(reach);
             let rest = reach - blend;
-            let from = faded(c.fill_from, colours::FILL_LEFT * fill_left);
+            let from = faded(c.strip_at(0.0), fill_left);
             if rest > 0.0 {
                 let far_end = Corners { top_left: radius, top_right: px(0.0), bottom_right: px(0.0), bottom_left: radius };
                 window.paint_quad(fill(boxed(origin, 0.0, 0.0, rest, height), from).corner_radii(far_end));
@@ -568,8 +677,7 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
                 let reach = (handle_x + HANDLE / 2.0 + GAP / 2.0).min(width);
                 let blend = FADE_LEN.min(reach);
                 let along = ((x - (reach - blend)) / blend).clamp(0.0, 1.0).powf(FILL_CURVE);
-                let ground = theme::over(Hsla { a: colours::FILL_LEFT + (1.0 - colours::FILL_LEFT) * along, ..theme::mix(c.fill_from, c.fill_to, along) }, c.well);
-                c.dot_over(ground)
+                c.dot_over(c.strip_ground(along))
             } else {
                 c.dot_on_well
             };
@@ -579,6 +687,10 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
             window.paint_quad(fill(boxed(origin, x - w / 2.0, middle - h / 2.0, w, h), faded(ink, fill_left * (1.0 - gone))).corner_radii(px(1.0)));
         }
     }
+
+    // The characters that the fill is made of, over the strip and between the dots (the rows stand clear of the band that the dots are in), and over the dark
+    // ground of the show at the top stop: the show plays over them, its dim cells letting them through (`through`).
+    paint_field(&track.field, c, track.place, bounds, window, cx);
 
     // The grid: all of the track at rest, and from the front of a sweep to the handle's end while one runs.
     if let (Some(cells), true) = (&cells, cover > 0.0) {
@@ -751,6 +863,15 @@ fn paint(track: &Track, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut Ap
 thread_local! {
     /// The show that the last frame of the track drew, for the tests that read what was drawn and not only what was asked for.
     static DRAWN: std::cell::Cell<Option<ShowFrame>> = const { std::cell::Cell::new(None) };
+    /// The lines of characters that the last frame of the track drew (the test text system lays out no glyphs, so what was drawn is read from here).
+    #[cfg(test)]
+    static FIELD: std::cell::RefCell<Option<Vec<String>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// The lines of characters that the last frame of the track drew, a text for each row: none before the first frame.
+#[cfg(test)]
+pub fn field_drawn() -> Option<Vec<String>> {
+    FIELD.with(|drawn| drawn.borrow().clone())
 }
 
 /// The show that the last frame of the track drew: none when that frame drew no grid and no handle at the top stop.

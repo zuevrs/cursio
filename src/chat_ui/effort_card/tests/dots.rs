@@ -2,7 +2,7 @@
 //! `Colours::dot_over` gives it, what is left of it, and that a stop which lies ahead of the handle is never dimmed. The video's dot over the fill
 //! reads about half as bright as one of ours at full ink, and the old line (`PASSED_DOT`, 0.35) could only raise a strength, never lower one.
 
-use crate::chat_ui::effort_card::colours::{FILL_LEFT, colours};
+use crate::chat_ui::effort_card::colours::colours;
 use crate::chat_ui::effort_card::paint::{PASSED_SHARE, passed_ink};
 use crate::theme::{self, Theme, schemes};
 use crate::vendors::{self, DEFAULT_EFFORT_LOOK, EffortLook};
@@ -47,7 +47,8 @@ fn a_dot_the_fill_has_passed_is_dimmer_than_the_ink_it_had_ahead_and_still_reads
                 let palette = colours(&theme, &look, place);
                 for k in 0..=8 {
                     let along = k as f32 / 8.0;
-                    let ground = theme::over(Hsla { a: FILL_LEFT + (1.0 - FILL_LEFT) * along, ..theme::mix(palette.fill_from, palette.fill_to, along) }, palette.well);
+                    // MENDED for design49_effort_ascii_track: the dot stands on the strip under the characters (the fill's gradient at half its strength).
+                    let ground = palette.strip_ground(along);
                     let ink = palette.dot_over(ground);
                     let passed = Hsla { a: ink.a * passed_ink(1.0), ..ink };
                     assert!(passed.a < ink.a, "{who} on {scheme}: a passed dot has {} of ink and the one ahead {}", passed.a, ink.a);

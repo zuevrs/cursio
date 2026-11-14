@@ -23,6 +23,13 @@ pub const WORDS: f32 = 4.5;
 /// look's colour towards the handle (`build64_effort_show_details`, s4). The dot of a stop takes the ink that reads on the fill where it stands
 /// (`Colours::dot_over`).
 pub const FILL_LEFT: f32 = 0.14;
+/// How much of the old fill's strength the strip under the characters has (`design49_effort_ascii_track`): the fill is a field of characters now, and the
+/// tint under it is only the ground they stand on, so it keeps this share of what the fill had along its fade. The dot of a stop stands on that ground
+/// (`Colours::strip_ground`).
+pub const STRIP_SHARE: f32 = 0.5;
+/// How much of its ink the lightest character has, 0 to 1: the characters rise from this to their full ink as they get heavier, so a field that is thin
+/// at its far end is also faint there.
+pub const GLYPH_FAINT: f32 = 0.30;
 /// How far along the track (0 to 1) the handle must be for `paint` to draw a fill under it: at the first stop it draws none, and the agent's mark
 /// stands on the bare well (`Colours::mark_at`).
 pub const FILLED_FROM: f32 = 0.001;
@@ -89,6 +96,10 @@ pub struct Colours {
     pub eye: Hsla,
     /// The light round the handle at the top stop.
     pub glow: Hsla,
+    /// The ink of the lightest and of the heaviest character of the field that is the fill (`glyph` mixes them): the look's own colour, and at the heavy
+    /// end its glow on a dark scheme or its deeper tone on a light one, moved only as far as it takes to read 3 : 1 on the strip at the handle.
+    pub glyph_dim: Hsla,
+    pub glyph_lit: Hsla,
     /// Whether the scheme is a dark one (the cells of a rainbow grid are lit lights on one and deep tints on the other).
     pub dark: bool,
     /// The name of the lit level in the head, read on the menu.
@@ -226,6 +237,11 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         theme::readable(theme::readable(mark_on_ground, lit_well, floor), well, floor)
     };
 
+    // The characters of the field stand on the strip, whose strongest part is at the handle: the heaviest of them reads there. The lightest are the look's
+    // own colour at a fraction of its ink and are not held to a ratio, they are the thin end of a gradient.
+    let strip_at_handle = theme::over(Hsla { a: STRIP_SHARE, ..fill_to }, well);
+    let glyph_lit = theme::readable(if dark { glow } else { theme::mix(base, black, 0.35) }, strip_at_handle, SEEN + SEEN_SLACK);
+
     let name = theme::readable(theme::mix(base, glow, 0.35 + 0.55 * lift), card, WORDS);
     // A stop's dot on the well is the theme's own text, as firm as it takes to read 3 : 1 there; on the fill it is white or a deep ink, whichever reads
     // on the fill where the dot stands (`dot_over`).
@@ -252,6 +268,8 @@ pub fn colours(theme: &Theme, look: &EffortLook, place: f32) -> Colours {
         plate,
         eye,
         glow,
+        glyph_dim: base,
+        glyph_lit,
         dark,
         name,
     }
@@ -273,6 +291,25 @@ impl Colours {
         let tinted = if self.dark { hsla(hue, 0.30 + 0.20 * light, 0.17 + 0.50 * light.powf(0.6), 1.0) } else { hsla(hue, 0.45 + 0.25 * light, 0.90 - 0.50 * light, 1.0) };
         let u = ((light - 0.65) / 0.35).clamp(0.0, 1.0);
         theme::mix(tinted, self.cell_hot, u * u * (3.0 - 2.0 * u))
+    }
+
+    /// The strip under the characters `along` the fade of the fill (0 the thin end, 1 the handle): its tint and the alpha that the tint has there, before
+    /// the dark ground of the show takes its place. It is the old fill's gradient at `STRIP_SHARE` of its strength.
+    pub fn strip_at(&self, along: f32) -> Hsla {
+        let along = along.clamp(0.0, 1.0);
+        Hsla { a: (FILL_LEFT + (1.0 - FILL_LEFT) * along) * STRIP_SHARE, ..theme::mix(self.fill_from, self.fill_to, along) }
+    }
+
+    /// What the strip is over the well `along` the fade: the ground that a stop's dot stands on, which `dot_over` reads.
+    pub fn strip_ground(&self, along: f32) -> Hsla {
+        theme::over(self.strip_at(along), self.well)
+    }
+
+    /// The ink of a character of weight `weight` (0 for none, 1 for the heaviest of its ramp): the dim colour at the faint share of its ink for the lightest,
+    /// and the lit colour at the whole of it for the heaviest.
+    pub fn glyph(&self, weight: f32) -> Hsla {
+        let weight = weight.clamp(0.0, 1.0);
+        Hsla { a: GLYPH_FAINT + (1.0 - GLYPH_FAINT) * weight, ..theme::mix(self.glyph_dim, self.glyph_lit, weight) }
     }
 
     /// The ink of a stop's dot over `ground`, whatever lies under it: the fill is nearly clear at its left end and bright near the handle, so no one
@@ -409,7 +446,8 @@ mod tests {
                     let palette = colours(&theme, &look, place);
                     for k in 0..=8 {
                         let along = k as f32 / 8.0;
-                        let ground = theme::over(Hsla { a: FILL_LEFT + (1.0 - FILL_LEFT) * along, ..theme::mix(palette.fill_from, palette.fill_to, along) }, palette.well);
+                        // MENDED for design49_effort_ascii_track: the dot stands on the strip under the characters, the fill's gradient at `STRIP_SHARE` of its strength.
+                        let ground = palette.strip_ground(along);
                         let seen = theme::contrast(theme::over(palette.dot_over(ground), ground), ground);
                         assert!(seen >= SEEN, "{who} on {scheme} at {place}: a dot reads {seen:.2} : 1 at {along} of the way along the fill");
                     }
@@ -434,6 +472,51 @@ mod tests {
         // s5, the finding: none of the nine marks needs a plate on any of the sixteen schemes, at the first, the middle and the last stop. A look
         // that gains one is a look whose mark no longer reads 3 : 1 on its own fill, and this is where it is found.
         assert!(plated.is_empty(), "{} places have a plate: {plated:?}", plated.len());
+    }
+
+    /// The least that the lightest character of the field is seen on the thin end of the strip, as the web counts contrast: it is the thin end of a gradient and
+    /// a decoration, so it is not held to the 3 : 1 of a mark, only to being there.
+    const FAINTEST_SEEN: f32 = 1.2;
+
+    #[test]
+    fn the_heaviest_character_reads_three_to_one_on_the_strip_at_the_handle_and_the_lightest_is_seen_on_every_scheme_for_every_look() {
+        let mut worst = (f32::MAX, String::new());
+        for (scheme, theme) in themes() {
+            for (who, look) in looks() {
+                for place in [0.25_f32, 0.5, 0.75, 1.0] {
+                    let palette = colours(&theme, &look, place);
+                    let at_handle = palette.strip_ground(1.0);
+                    let heavy = theme::contrast(theme::over(palette.glyph(1.0), at_handle), at_handle);
+                    assert!(heavy >= SEEN, "{who} on {scheme} at {place}: the heaviest character reads {heavy:.2} : 1 on the strip at the handle");
+                    let thin_end = palette.strip_ground(0.0);
+                    let faint = theme::contrast(theme::over(palette.glyph(1.0 / 8.0), thin_end), thin_end);
+                    if faint < worst.0 {
+                        worst = (faint, format!("{who} on {scheme} at {place}"));
+                    }
+                    assert!(faint >= FAINTEST_SEEN, "{who} on {scheme} at {place}: the lightest character reads {faint:.2} : 1 on the thin end of the strip (the worst so far {:.2}: {})", worst.0, worst.1);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn a_heavier_character_is_always_a_firmer_ink_and_the_strip_is_the_fills_gradient_at_its_share_of_the_strength() {
+        for (scheme, theme) in themes() {
+            for (who, look) in looks() {
+                let palette = colours(&theme, &look, 0.5);
+                let alphas: Vec<f32> = (0..=8).map(|k| palette.glyph(k as f32 / 8.0).a).collect();
+                assert!(alphas.windows(2).all(|pair| pair[1] > pair[0]), "{who} on {scheme}: the ink of the characters does not firm with their weight: {alphas:?}");
+                assert!((alphas[0] - GLYPH_FAINT).abs() < 1e-6 && (alphas[8] - 1.0).abs() < 1e-6, "{who} on {scheme}: {alphas:?}");
+                for k in 0..=8 {
+                    let along = k as f32 / 8.0;
+                    let strip = palette.strip_at(along);
+                    assert!((strip.a - (FILL_LEFT + (1.0 - FILL_LEFT) * along) * STRIP_SHARE).abs() < 1e-6, "{who} on {scheme}: the strip at {along} has {} of alpha", strip.a);
+                    assert!(strip.a <= FILL_LEFT + (1.0 - FILL_LEFT) * along, "{who} on {scheme}: the strip is never stronger than the old fill");
+                }
+                assert_eq!(palette.strip_at(-1.0).a, palette.strip_at(0.0).a, "a place before the thin end is the thin end");
+                assert_eq!(palette.strip_at(9.0).a, palette.strip_at(1.0).a, "and one past the handle is the handle");
+            }
+        }
     }
 
     #[test]
