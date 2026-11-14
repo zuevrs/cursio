@@ -125,10 +125,18 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
     click(cx, handle, "rail-show-off");
     click(cx, handle, "undo-up");
     click(cx, handle, "rail-outside");
+    // The switch of the keys of the tiles is on from the start, so its press turns them off, and writes the key of its own and not the one beside it.
+    click(cx, handle, "rail-tile-keys");
     assert_eq!(
         *picked.borrow(),
-        [Pick::RailSide(config::RailSide::Left), Pick::RailShow(config::RailShow::Never), Pick::RailUndo(2.5), Pick::RailOutside(false)],
-        "the same picks as the page of the agents gave"
+        [
+            Pick::RailSide(config::RailSide::Left),
+            Pick::RailShow(config::RailShow::Never),
+            Pick::RailUndo(2.5),
+            Pick::RailOutside(false),
+            Pick::RailTileKeys(false)
+        ],
+        "the same picks as the page of the agents gave, and the one of the new switch"
     );
 }
 
@@ -141,6 +149,7 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
         ("undo", "rail/Take an answer back for"),
         ("iterm", "rail/Show agents started outside Cursio"),
         ("middle", "rail/Position"),
+        ("tiles", "rail/Keys for the tiles"),
     ] {
         let rows = found(cx, handle, &view, typed);
         assert!(rows.contains(&row.to_string()), "{typed:?} finds {row}: {rows:?}");
