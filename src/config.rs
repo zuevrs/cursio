@@ -4033,7 +4033,7 @@ impl Config {
     /// `load` for the file at `path`: all that it does is done here, so that a test can give it a file of its own (and the import dialog, which
     /// reads the keys of the config that it writes to).
     pub(crate) fn load_from(path: &std::path::Path) -> (Config, Option<String>) {
-        let text = match std::fs::read_to_string(path) {
+        let text = match crate::os_fs::read_text(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
                 return (Config::default(), None);
@@ -6163,7 +6163,7 @@ impl State {
             keep_what_cannot_be_read(path);
             return State::default();
         };
-        let Ok(text) = String::from_utf8(bytes) else {
+        let Some(text) = layout_text(bytes) else {
             move_aside_bad(path);
             return State::default();
         };
@@ -6402,6 +6402,15 @@ fn move_aside_bad(path: &std::path::Path) {
     let _ = crate::atomic_file::set_aside(path, crate::atomic_file::Aside::Move);
 }
 
+/// The text of a layout file, as the layout is read from it: none where the bytes are not UTF-8. The three bytes that a Windows editor puts
+/// in front of the text (and PowerShell 5.1, told `-Encoding UTF8`) are not a part of it: a layout that was whole was set aside whole for
+/// them, with the person's tabs in it (`os_fs::drop_text_mark`). A Unix reads what it always read.
+fn layout_text(bytes: Vec<u8>) -> Option<String> {
+    let mut text = String::from_utf8(bytes).ok()?;
+    crate::os_fs::drop_text_mark(&mut text);
+    Some(text)
+}
+
 /// A layout file that cannot be read, or is not what this build reads (a newer one wrote it, or a crash cut it), would be taken
 /// away by the save that comes next, with the person's tabs in it: it is kept once as `NAME.json.bad` (a copy that is there is
 /// replaced, so there is never a pile) and that is said on standard error.
@@ -6409,8 +6418,7 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
     let unreadable = match std::fs::metadata(path) {
         Ok(meta) if meta.len() > STATE_MOST_BYTES => true,
         Ok(_) => match std::fs::read(path) {
-            Ok(bytes) => String::from_utf8(bytes)
-                .ok()
+            Ok(bytes) => layout_text(bytes)
                 .and_then(|text| serde_json::from_str::<State>(&text).ok())
                 .filter(|state| state.version <= STATE_VERSION)
                 .is_none(),
@@ -6501,6 +6509,12 @@ pub(crate) mod restore_state_tests;
 
 #[cfg(test)]
 mod restore_config_tests;
+
+#[cfg(test)]
+mod restore_state2_tests;
+
+#[cfg(test)]
+mod restore_config2_tests;
 
 #[cfg(test)]
 mod park_state_tests;
