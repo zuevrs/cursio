@@ -83,6 +83,13 @@ fn flow(dump: &Dump) -> Vec<Piece> {
         {
             piece.bottom = piece.bottom.max(y + h + 1.0);
         }
+        // The two buttons under a plan that was decided (`plan_door`) are a line of the plan's row, 4 under its border (the row's own gap): the row ends under
+        // them, and the answer after it stands 14 under that, as it does under a card that has no buttons (design47: its height is part of the row's).
+        if let Some(at) = number_after(&piece.name, "chat-plan-")
+            && let Some((_, y, _, h)) = dump.square(&format!("chat-plan-door-{at}"))
+        {
+            piece.bottom = piece.bottom.max(y + h);
+        }
     }
     pieces.retain(|piece| piece.height() > 0.01);
     pieces.sort_by(|a, b| a.top.total_cmp(&b.top).then(a.bottom.total_cmp(&b.bottom)).then(a.name.cmp(&b.name)));
@@ -151,6 +158,11 @@ fn the_gaps_are_read_between_the_lines_and_not_between_the_boxes_that_hang_over_
         vec![("row", "chat-tool-1".to_string(), 4.0), ("row", "chat-tool-3".to_string(), 4.0), ("row", "chat-plan-5".to_string(), 14.0), ("row", "chat-said-6".to_string(), 14.0)],
         "the lines are 4 apart, the mark is none of them, and the border of the card is part of the card"
     );
+    // The two buttons under a plan that was decided: the border of the card ends at 204, the buttons are 4 under it and 24 tall, and the answer after
+    // the row stands 14 under the buttons, not 42 under the card.
+    let door = drawn_by_hand(&[("chat-plan-5", 29.0, 165.0, 654.0, 38.0), ("chat-plan-door-5", 29.0, 208.0, 654.0, 24.0), ("chat-said-6", 28.0, 246.0, 656.0, 24.0)]);
+    let read: Vec<(&str, String, f32)> = gaps(&door).into_iter().map(|gap| (gap.level, gap.below, gap.pt)).collect();
+    assert_eq!(read, vec![("row", "chat-said-6".to_string(), 14.0)], "the buttons are a line of the plan's row, and the row's gap is read under them");
     // The blocks of an answer: a heading stands 24 under what is over it, and the block under a heading stands 4 under it; a paragraph has neither.
     let id = |at: usize| code_blocks::part_id(1, at);
     let (prose, heading, next) = (format!("chat-prose-{}", id(0)), format!("chat-heading-{}", id(1)), format!("chat-prose-{}", id(2)));
