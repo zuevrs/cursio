@@ -208,7 +208,27 @@ impl Lay<'_> {
             Tex::Accent { kind, body } => self.accent(*kind, body, style),
             Tex::Grid { rows, pattern, open, close } => self.grid(rows, *pattern, *open, *close, style),
             Tex::Space(em) => Boxed { w: (em * style.scale()).max(0.0), ..Boxed::default() },
+            Tex::Styled { style: asked, body } => self.lay(body, *asked),
+            Tex::Limits { op, sup, sub } => match &**op {
+                Tex::Op { text, big, .. } => self.limits(self.op(text, *big, style), sup.as_deref(), sub.as_deref(), style),
+                other => self.lay(other, style),
+            },
+            Tex::Framed(body) => self.framed(self.lay(body, style), style),
         }
+    }
+
+    /// `\boxed`: a frame of rules round the thing, a fifth of an em from it.
+    fn framed(&self, inner: Boxed, style: Style) -> Boxed {
+        let scale = style.scale();
+        let (gap, line) = (0.2 * scale, RULE * scale);
+        let (w, above, below) = (inner.w + 2.0 * (gap + line), inner.h + gap + line, inner.d + gap + line);
+        let mut out = Boxed { w, h: above, d: below, items: Vec::new() };
+        out.items.push(Item::Rule { x: 0.0, y: -above, w, h: line });
+        out.items.push(Item::Rule { x: 0.0, y: below - line, w, h: line });
+        out.items.push(Item::Rule { x: 0.0, y: -above, w: line, h: above + below });
+        out.items.push(Item::Rule { x: w - line, y: -above, w: line, h: above + below });
+        out.place(inner, gap + line, 0.0);
+        out
     }
 
     /// Things one after the other with the spaces that their classes ask for.
@@ -473,7 +493,7 @@ impl Lay<'_> {
                 Shape::Angle => 0.42,
                 Shape::Floor | Shape::Ceil => 0.36,
             };
-        Boxed { w: width, h: -top, d: bottom, items: shape_lines(shape, open, width, top, bottom, 0.07 * scale) }
+        Boxed { w: width, h: -top, d: bottom, items: shape_lines(shape, open, width, top, bottom, 0.08 * scale) }
     }
 
     fn accent(&self, kind: Accent, body: &Tex, style: Style) -> Boxed {

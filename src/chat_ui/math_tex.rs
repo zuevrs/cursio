@@ -2,8 +2,9 @@
 //! boxes and `math_draw` draws them.
 //!
 //! The subset is what a model writes in an answer: letters, digits and the symbols of `math_symbols`, scripts (`^` and `_`, nested), fractions, roots,
-//! `\text` and the fonts (`\mathrm`, `\mathbf`, `\mathbb`, `\mathcal`), `\left` ... `\right`, `\overline`, `\hat`, `\vec` and their likes, and the grids
-//! (`pmatrix`, `bmatrix`, `cases`, `aligned` ...). A formula is typeset only when all of it is understood: anything else (a name that is not in the table,
+//! `\text` and the fonts (`\mathrm`, `\mathbf`, `\mathbb`, `\mathcal`), `\left` ... `\right`, `\overline`, `\hat`, `\vec` and their likes, the styles
+//! (`\displaystyle` and its likes), `\limits`, `\boxed`, `\pmod`, and the grids (`pmatrix`, `bmatrix`, `cases`, `aligned` ...). A formula is typeset only
+//! when all of it is understood: anything else (a name that is not in the table,
 //! a brace that is not closed, more than `MOST_CHARS` characters, a nesting deeper than `MOST_DEPTH`) is `Refused`, and the one who asked shows the
 //! source as it always did. A guess at part of a formula would be a wrong formula that looks right.
 
@@ -163,6 +164,12 @@ pub(super) enum Tex {
     Grid { rows: Vec<Vec<Tex>>, pattern: Pattern, open: Option<Shape>, close: Option<Shape> },
     /// A space, in ems.
     Space(f32),
+    /// What `\displaystyle`, `\textstyle`, `\scriptstyle` and `\scriptscriptstyle` ask for: the rest of the row is set in that style.
+    Styled { style: Style, body: Box<Tex> },
+    /// A large operator whose scripts `\limits` put above and below it, whatever the style is.
+    Limits { op: Box<Tex>, sup: Option<Box<Tex>>, sub: Option<Box<Tex>> },
+    /// `\boxed`: the thing in a frame.
+    Framed(Box<Tex>),
 }
 
 impl Tex {
@@ -172,15 +179,17 @@ impl Tex {
             Tex::Sym { class, .. } => *class,
             Tex::Op { .. } => Class::Op,
             Tex::Scripts { base, .. } => base.class(),
+            Tex::Limits { .. } => Class::Op,
             Tex::Frac { .. } | Tex::Fenced { .. } => Class::Inner,
             Tex::Grid { open, close, .. } if open.is_some() || close.is_some() => Class::Inner,
-            Tex::Row(_) | Tex::Root { .. } | Tex::Accent { .. } | Tex::Grid { .. } | Tex::Space(_) => Class::Ord,
+            Tex::Row(_) | Tex::Root { .. } | Tex::Accent { .. } | Tex::Grid { .. } | Tex::Space(_) | Tex::Styled { .. } | Tex::Framed(_) => Class::Ord,
         }
     }
 
     fn is_blank(&self) -> bool {
         match self {
             Tex::Row(items) => items.iter().all(Tex::is_blank),
+            Tex::Styled { body, .. } => body.is_blank(),
             Tex::Space(_) => true,
             _ => false,
         }
@@ -189,6 +198,17 @@ impl Tex {
 
 fn sym(text: impl Into<String>, face: Face, class: Class) -> Tex {
     Tex::Sym { text: text.into(), face, class }
+}
+
+/// The style that a command of TeX asks for, where it is one of the four.
+fn style_of(name: &str) -> Option<Style> {
+    match name {
+        "displaystyle" => Some(Style::Display),
+        "textstyle" => Some(Style::Text),
+        "scriptstyle" => Some(Style::Script),
+        "scriptscriptstyle" => Some(Style::ScriptScript),
+        _ => None,
+    }
 }
 
 // ---- reading -------------------------------------------------------------------------------------------------------------
@@ -343,6 +363,16 @@ impl Parser {
                 (Tok::Cmd(name), Stop::Cell) if name == "\\" || name == "end" => break,
                 (Tok::Amp, _) => return Err(Refused::Unknown("&".to_string())),
                 (Tok::Cmd(name), _) if name == "end" => return Err(Refused::Unbalanced),
+                // A style holds to the end of the group it is in, so the rest of the row is read as the thing it is set on (and counts as one more level).
+                (Tok::Cmd(name), _) if style_of(name).is_some() => {
+                    let style = style_of(name).unwrap_or(Style::Text);
+                    self.at += 1;
+                    self.enter()?;
+                    let rest = self.row(stop)?;
+                    self.leave();
+                    items.push(Tex::Styled { style, body: Box::new(rest) });
+                    return Ok(Tex::Row(items));
+                }
                 _ => items.push(self.item()?),
             }
         }
@@ -362,8 +392,17 @@ impl Parser {
     fn scripts(&mut self, base: Tex) -> Result<Tex, Refused> {
         let (mut sup, mut sub): (Option<Tex>, Option<Tex>) = (None, None);
         let mut primes = 0usize;
+        let mut limits: Option<bool> = None;
         loop {
             match self.peek().cloned() {
+                // `\sum\limits_{i}^{n}`: where the scripts of an operator stand is said by the writer, and only an operator has them.
+                Some(Tok::Cmd(name)) if name == "limits" || name == "nolimits" => {
+                    self.at += 1;
+                    if limits.is_some() || !matches!(base, Tex::Op { .. }) {
+                        return Err(Refused::Unknown(format!("\\{name}")));
+                    }
+                    limits = Some(name == "limits");
+                }
                 Some(Tok::Sup) => {
                     self.at += 1;
                     if sup.is_some() {
@@ -405,7 +444,12 @@ impl Parser {
         if sup.is_none() && sub.is_none() {
             return Ok(base);
         }
-        Ok(Tex::Scripts { base: Box::new(base), sup: sup.map(Box::new), sub: sub.map(Box::new) })
+        let (sup, sub) = (sup.map(Box::new), sub.map(Box::new));
+        Ok(match (limits, base) {
+            (Some(true), op) => Tex::Limits { op: Box::new(op), sup, sub },
+            (Some(false), Tex::Op { text, big, .. }) => Tex::Scripts { base: Box::new(Tex::Op { text, big, limits: false }), sup, sub },
+            (_, base) => Tex::Scripts { base: Box::new(base), sup, sub },
+        })
     }
 
     /// What a command takes after it: a group, or a single thing.
@@ -560,7 +604,24 @@ impl Parser {
                 }
                 Ok(Tex::Op { text: word, big: false, limits: false })
             }
-            "mathrm" => self.with_font(Face::Roman),
+            // `a \bmod b`: a word that is spaced as an operator.
+            "bmod" => Ok(sym("mod", Face::Roman, Class::Bin)),
+            "textbf" => Ok(sym(self.raw_group()?, Face::Bold, Class::Ord)),
+            "textit" => Ok(sym(self.raw_group()?, Face::Italic, Class::Ord)),
+            // The two families that the Thread has no face for are set upright, which is the nearest that it has.
+            "mathrm" | "mathsf" | "mathtt" => self.with_font(Face::Roman),
+            "boxed" => Ok(Tex::Framed(Box::new(self.arg()?))),
+            "pmod" => {
+                let modulus = self.arg()?;
+                Ok(Tex::Row(vec![
+                    Tex::Space(1.0),
+                    sym("(", Face::Roman, Class::Open),
+                    sym("mod", Face::Roman, Class::Ord),
+                    Tex::Space(6.0 / 18.0),
+                    modulus,
+                    sym(")", Face::Roman, Class::Close),
+                ]))
+            }
             "mathbf" | "boldsymbol" => self.with_font(Face::Bold),
             "mathit" => self.with_font(Face::Italic),
             "mathbb" => self.alphabet(symbols::double_struck),
@@ -626,14 +687,14 @@ impl Parser {
     fn environment(&mut self) -> Result<Tex, Refused> {
         let name = self.raw_group()?;
         let (pattern, open, close) = match name.as_str() {
-            "matrix" | "gathered" => (Pattern::Centred, None, None),
+            "matrix" | "gathered" | "gather" | "gather*" | "equation" | "equation*" => (Pattern::Centred, None, None),
             "pmatrix" => (Pattern::Centred, Some(Shape::Paren), Some(Shape::Paren)),
             "bmatrix" => (Pattern::Centred, Some(Shape::Bracket), Some(Shape::Bracket)),
             "Bmatrix" => (Pattern::Centred, Some(Shape::Brace), Some(Shape::Brace)),
             "vmatrix" => (Pattern::Centred, Some(Shape::Bar), Some(Shape::Bar)),
             "Vmatrix" => (Pattern::Centred, Some(Shape::DoubleBar), Some(Shape::DoubleBar)),
             "cases" => (Pattern::Left, Some(Shape::Brace), None),
-            "aligned" | "align" | "align*" => (Pattern::Pairs, None, None),
+            "aligned" | "align" | "align*" | "split" => (Pattern::Pairs, None, None),
             _ => return Err(Refused::Unknown(format!("\\begin{{{name}}}"))),
         };
         self.enter()?;
