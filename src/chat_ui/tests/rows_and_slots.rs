@@ -271,6 +271,23 @@ use crate::testkit::mutate::thread_cpu_time;
     }
 
     #[test]
+    fn the_files_that_go_along_with_messages_among_the_temporary_files_stay_within_a_cap() {
+        // A Windows never clears the temporary folder: three hundred pasted texts of a kilobyte come here in a blink, far faster than a week of use brings
+        // them, to a folder that may hold ten.
+        let scratch = crate::testkit::scratch::Scratch::new("context-cap");
+        let dir = scratch.path().join("cursio-context");
+        let mut last = PathBuf::new();
+        for at in 0..300 {
+            last = keep_context_file_within(format!("{at:0>1000}").as_bytes(), "paste", "txt", &dir, 10_000).unwrap();
+        }
+        let sizes: Vec<u64> = std::fs::read_dir(&dir).unwrap().map(|entry| entry.unwrap().metadata().unwrap().len()).collect();
+        assert!(sizes.iter().sum::<u64>() <= 10_000, "{} files of {} bytes are in a folder that may hold 10000", sizes.len(), sizes.iter().sum::<u64>());
+        assert!(last.is_file(), "the file that was kept last is the one that stays");
+        // The same words again are the same file, kept again as the newest.
+        assert_eq!(keep_context_file_within(format!("{:0>1000}", 299).as_bytes(), "paste", "txt", &dir, 10_000).unwrap(), last);
+    }
+
+    #[test]
     fn the_parts_of_what_the_agent_said_are_told_apart_however_many_a_message_has() {
         // A message of 1,200 paragraphs, a list of 1,200 items in it, and the rows around: no two share an id, as the views keep
         // their selection by it.

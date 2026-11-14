@@ -499,7 +499,7 @@ impl ChatView {
         let (word, lead) = (snapshot.kind.word(), snapshot.kind.lead());
         let tip = snapshot.kind.tip(&snapshot.text);
         let bytes = snapshot.text.into_bytes();
-        let path = match keep_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
+        let path = match keep_context_file(&bytes, word, snapshot.kind.extension(), &context_dir()) {
             Ok(path) => path,
             Err(why) => {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: it could not be kept for the message: {}", crate::io_words::why(&why)), cx));
