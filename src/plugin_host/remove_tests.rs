@@ -3,6 +3,8 @@
 //! starts `sh` scripts that the test wrote, and nothing else.
 
 use super::remove::{Kept, kept, remove_files};
+// Only the tests that run a shell script start a host (they are for a Unix).
+#[cfg(unix)]
 use super::wait_tests::{budgets, run_host, wait_until};
 use super::*;
 use crate::testkit::scratch::Scratch;
