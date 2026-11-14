@@ -1818,6 +1818,8 @@ pub use shimmer::{Shimmer, pace as shimmer_pace};
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
 #[cfg(test)]
 pub(crate) use shimmer::painted as shimmer_painted;
+#[cfg(test)]
+pub(crate) use shimmer::painted_at as shimmer_painted_at;
 
 // A tooltip that follows another is the same card, moved on: one label glides along the bar and takes the size of what it says (`src/widgets/tip_travel.rs`, design42).
 mod tip_travel;

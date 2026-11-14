@@ -2,7 +2,7 @@
 //! its tab, the mark in its pane's head and the dot of its pill stand as one still dot of the working colour in the box that the turning dots had, and the pill keeps
 //! its place, its words and its time. A tab that is not in front keeps its dots turning, so does a pane whose Thread is not what it shows (the agent's own screen is) and
 //! a Thread whose line does not stand because omp waits to ask the provider again; and with the system asked for less motion nothing turns anywhere. What is read is the
-//! names that a frame draws (`probe`: `work-turning-ID` or `work-still-ID`, from `work_motion::dots`), the words that shimmer in it (`widgets::shimmer_painted`), and what asked for a frame
+//! names that a frame draws (`probe`: `work-turning-ID` or `work-still-ID`, from `work_motion::dots`), the words that shimmer in it and where they stand (`widgets::shimmer_painted`, `shimmer_painted_at`), and what asked for a frame
 //! (`widgets::idle_frames_tests`). Time is the window's own clock, pinned by the test. No agent runs: each Thread is told what a session would tell it.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -13,7 +13,7 @@ use crate::chat::Event;
 use crate::probe;
 use crate::widgets::idle_frames_tests::{frames_drawn, watch};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
 
 /// The pane of the Thread that is in front, and the pane of the one behind it.
 const FRONT: PaneId = 96;
@@ -100,16 +100,25 @@ fn hear(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, events: &[Event]) 
     cx.run_until_parked();
 }
 
-/// What a frame draws: the names of the controls in it, and how many words shimmered in it. The window is drawn once first, so that what the Thread
+/// What a frame draws: the names of the controls in it, how many times a word shimmered in it and the places where words did (each to the point, once: a word
+/// can be painted more than once in a frame, and then stands in the same place each time). The window is drawn once first, so that what the Thread
 /// lays out as it comes is laid; the names are forgotten and the shimmers counted from the frame after.
 struct Frame {
     names: String,
     shimmers: usize,
+    words: Vec<(i32, i32)>,
 }
 
 impl Frame {
     fn draws(&self, name: &str) -> bool {
         self.names.lines().any(|line| line.starts_with(&format!("{name}:")))
+    }
+
+    /// The box that the control `name` was drawn in, as its left, top, width and height.
+    fn box_of(&self, name: &str) -> Option<[f32; 4]> {
+        let line = self.names.lines().find(|line| line.starts_with(&format!("{name}:")))?;
+        let mut numbers = line[name.len() + 1..].split_whitespace().filter_map(|word| word.parse::<f32>().ok());
+        Some([numbers.next()?, numbers.next()?, numbers.next()?, numbers.next()?])
     }
 }
 
@@ -130,8 +139,12 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
     draw(cx);
     probe::forget();
     crate::widgets::shimmer_painted();
+    crate::widgets::shimmer_painted_at();
     draw(cx);
-    Frame { names: probe::all(), shimmers: crate::widgets::shimmer_painted().len() }
+    let mut words: Vec<(i32, i32)> = crate::widgets::shimmer_painted_at().into_iter().map(|(x, y)| (x.round() as i32, y.round() as i32)).collect();
+    words.sort_unstable();
+    words.dedup();
+    Frame { names: probe::all(), shimmers: crate::widgets::shimmer_painted().len(), words }
 }
 
 /// The name that `work_motion::dots` gives the mark of the tab at `ix`, the head of `pane`, and the pill, in the way it is drawn.
@@ -147,27 +160,6 @@ fn pill_dot(way: &str) -> String {
     format!("work-{way}-chat-working-spin")
 }
 
-/// A window with one word that shimmers and nothing else, so that a test knows how many times the program paints a lone shimmering word in a frame.
-struct OneWord;
-
-impl Render for OneWord {
-    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().child(crate::widgets::Shimmer::new("Working").id("one-working-calibration"))
-    }
-}
-
-/// How many paints of the band one word that shimmers has in one frame (the program paints a frame's elements more than once in a window of the test platform,
-/// and a count of paints is not a count of words until it is divided by this).
-fn paints_of_one_word(cx: &mut TestAppContext) -> usize {
-    let (handle, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| OneWord)).expect("a window"));
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    crate::widgets::shimmer_painted();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-    let paints = crate::widgets::shimmer_painted().len();
-    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
-    paints
-}
-
 #[gpui_kit::test]
 fn with_its_line_up_the_thread_in_front_has_a_still_mark_on_its_tab_and_its_head_and_a_still_pill_and_one_word_that_shimmers(cx: &mut TestAppContext) {
     let scene = open(cx, false);
@@ -178,9 +170,14 @@ fn with_its_line_up_the_thread_in_front_has_a_still_mark_on_its_tab_and_its_head
     assert!(seen.draws(&head_mark(FRONT, "still")) && !seen.draws(&head_mark(FRONT, "turning")), "the mark in its head stands still: {:?}", all());
     assert!(seen.draws(&pill_dot("still")) && !seen.draws(&pill_dot("turning")), "the dot of the pill stands still: {:?}", all());
     assert!(seen.draws("chat-edge-time"), "and the pill still says for how long: {:?}", all());
-    let one_word = paints_of_one_word(cx);
-    assert!(one_word >= 1, "a word that shimmers is painted in a frame");
-    assert_eq!(seen.shimmers, one_word, "one word shimmers in the window, the verb of the line, and the pill's words are plain: {} paints in the frame, {one_word} for a word alone", seen.shimmers);
+    // The words that shimmer are told by where they stand: the one word is the verb of the line and none is the pill's.
+    let verb = seen.box_of("chat-live-verb").expect("the verb of the line is drawn");
+    assert!(!seen.words.is_empty(), "the verb of the line shimmers");
+    for &(x, y) in &seen.words {
+        let (x, y) = (x as f32, y as f32);
+        let inside = x >= verb[0] - 1.5 && x <= verb[0] + verb[2] + 1.5 && y >= verb[1] - 1.5 && y <= verb[1] + verb[3] + 1.5;
+        assert!(inside, "a word shimmers at ({x}, {y}) that is not the verb of the line, whose box is {verb:?}: the places are {:?}", seen.words);
+    }
 }
 
 #[gpui_kit::test]
