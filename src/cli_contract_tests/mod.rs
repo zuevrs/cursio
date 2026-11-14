@@ -7,6 +7,7 @@ mod argv_tests;
 mod closed_pipe_tests;
 mod flags_tests;
 mod help_tests;
+mod hooks_help_tests;
 mod keys_tests;
 mod leaf_help_tests;
 mod os_error_tests;
