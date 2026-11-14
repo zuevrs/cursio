@@ -834,7 +834,7 @@ mod elsewhere {
     use super::super::Options;
     use super::super::cli::{Built, Start};
     use std::io::{Read, Write};
-    use std::path::{Path, PathBuf};
+    use std::path::PathBuf;
 
     pub(crate) struct Taken {
         pub(crate) pid: i32,
@@ -862,10 +862,14 @@ mod elsewhere {
     pub(crate) fn socket_for(_key: &str, _pid: u32) -> PathBuf {
         PathBuf::new()
     }
+    // Asked by the window's `may_hold` (`workspace/warm_watch.rs`), which a build for a test replaces with one that is told yes; the tests that ask it are for Unix.
+    #[cfg(all(feature = "gui", not(test)))]
     pub(crate) fn never_warm(_command: &[String], _omp_rpc: bool) -> Option<String> {
         Some("no adapter is held on this system".to_string())
     }
-    pub(crate) fn login_command(_program: &Path, _args: &[String], _folder: &Path) -> Option<std::process::Command> {
+    // Run by the window's `spawn_holder`, which a build for a test replaces with one that starts nothing; the test that runs it is for Unix.
+    #[cfg(all(feature = "gui", not(test)))]
+    pub(crate) fn login_command(_program: &std::path::Path, _args: &[String], _folder: &std::path::Path) -> Option<std::process::Command> {
         None
     }
     pub(crate) mod code {
