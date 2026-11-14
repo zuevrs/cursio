@@ -299,13 +299,14 @@ pub(super) fn kind_of(agent: Option<VendorId>, failure: &Failure) -> Option<Kind
 }
 
 fn said_by(agent: Option<VendorId>, text: &str) -> Option<Kind> {
-    ROWS.iter().find(|row| row.says(agent, text)).map(|row| row.kind)
+    // A block page of the edge is the service not letting this request through, and it is no row of the table: its words are not an agent's.
+    ROWS.iter().find(|row| row.says(agent, text)).map(|row| row.kind).or_else(|| is_edge_block(text).then_some(Kind::Server))
 }
 
 /// What a failure says that is never to be asked again, whatever else it says. It is looked for before the table is: a limit that
 /// is worded with an `overloaded_error` in it is a limit.
 fn never(failure: &Failure, text: &str) -> Option<Why> {
-    if failure.wants_signing_in() || crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) || says_any(text, SIGNED_OUT) {
+    if failure.wants_signing_in() || crate::vendors::is_signed_out_error(failure.code, failure.data.as_ref()) || says_signed_out(text) {
         return Some(Why::SignedOut);
     }
     if crate::accounts::is_rate_limit_error(text) || says_any(text, LIMIT) {
@@ -343,6 +344,27 @@ const SIGNED_OUT: &[&str] = &[
     "401",
     "403",
 ];
+
+/// How a refusal of the service and a block page of the edge in front of it both give their status: `403 Forbidden`.
+const REFUSAL_STATUS: &[&str] = &["403", "forbidden"];
+
+/// What a page of an edge network (Cloudflare) that blocks a request says besides its status: its own name, the id of the request that its
+/// header carries, and the titles of its two pages, the block (`Attention Required!`) and the check (`Just a moment...`).
+const EDGE_MARKS: &[&str] = &["cloudflare", "cf-ray", "attention required", "just a moment"];
+
+/// Whether the failure is the page that an edge network puts in front of a service when it blocks a request: a 403 that also says whose
+/// page it is. That is the edge's refusal of this one request and not the service's refusal of the person, and the same request a little
+/// later is let through, so, unlike a plain `403 Forbidden` (a key that is not taken), it is the kind that is sent again.
+fn is_edge_block(text: &str) -> bool {
+    says_any(text, REFUSAL_STATUS) && says_any(text, EDGE_MARKS)
+}
+
+/// Whether `text` says that the person is not signed in (`SIGNED_OUT`), where the 403 of an edge's block page is not such a word: only the
+/// words of its status are let through, so that a page that also says `invalid x-api-key` or `/login` is still a sign-in.
+fn says_signed_out(text: &str) -> bool {
+    let edge = is_edge_block(text);
+    SIGNED_OUT.iter().any(|phrase| !(edge && REFUSAL_STATUS.contains(phrase)) && has(text, phrase))
+}
 
 const LIMIT: &[&str] = &["429", "quota", "limit", "credits", "billing"];
 
@@ -722,6 +744,9 @@ impl Engine {
         self.queue.iter().map(|saying| saying.text.clone()).collect()
     }
 }
+
+#[cfg(test)]
+mod edge_block_tests;
 
 #[cfg(test)]
 mod tests {
