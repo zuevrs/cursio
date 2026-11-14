@@ -165,3 +165,66 @@ fn the_facts_are_said_in_one_quiet_line_of_short_words_for_the_ones_that_are_the
     assert_eq!(glance(json!({"context": 12_300})).facts_words(false).as_deref(), Some("12.3k tokens"));
     assert_eq!(glance(json!({"context": 900})).facts_words(false).as_deref(), Some("900 tokens"));
 }
+
+// ---- the IRC cards (b1541) ---------------------------------------------------------------------------------------------------------------------
+
+/// What omp's `irc-bridge.ts` makes of a message that reaches the agent: `customType` is `irc:incoming`, `content` is an envelope for the model and not
+/// for people, and the words are `details.message` (hand-made from that source as the study read it; no real omp ran).
+const IRC_IN: &str = r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:incoming","content":"<irc from=\"Scout\">found the loaders</irc>","display":true,"timestamp":1,"details":{"id":"m1","from":"Scout","message":"found the loaders in src/load.rs","replyTo":"main"},"attribution":"agent"}}"#;
+/// A relay between two helpers, which the main window sees and omp does not keep: `content` is `[IRC `a` -> `b`] body` and the words are in `details`.
+const IRC_RELAY: &str = r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:relay","content":"[IRC `Scout` -> `Reader`] check src/load.rs","display":true,"timestamp":2,"details":{"from":"Scout","to":"Reader","body":"check src/load.rs"},"attribution":"agent"}}"#;
+
+/// The notes that the window was told, in order, by whether they are an error.
+fn notes(told: &[chat::Event]) -> Vec<(String, bool)> {
+    told.iter().filter_map(|event| match event { chat::Event::Note { text, bad } => Some((text.clone(), *bad)), _ => None }).collect()
+}
+
+#[test]
+fn an_irc_message_that_reaches_the_agent_is_a_quiet_note_of_the_thread_with_who_sent_it() {
+    let (mut talk, mut bridge) = in_a_turn();
+    let told = tell(&mut talk, &mut bridge, IRC_IN);
+    assert_eq!(notes(&told), [("IRC from Scout: found the loaders in src/load.rs".to_string(), false)], "{told:?}");
+}
+
+#[test]
+fn a_relay_between_two_helpers_says_from_whom_to_whom() {
+    let (mut talk, mut bridge) = in_a_turn();
+    let told = tell(&mut talk, &mut bridge, IRC_RELAY);
+    assert_eq!(notes(&told), [("IRC Scout -> Reader: check src/load.rs".to_string(), false)], "{told:?}");
+}
+
+#[test]
+fn the_window_and_the_engine_word_an_irc_message_alike_and_one_with_no_words_is_no_note() {
+    use crate::acp::omp_rpc::{RpcEvent, RpcStdoutFrame, parse_stdout_frame, translate_event_to_chat};
+    let event = |line: &str| match parse_stdout_frame(line) {
+        Some(RpcStdoutFrame::Event(event)) => event,
+        other => panic!("{line} is an event of omp's, not {other:?}"),
+    };
+    assert_eq!(translate_event_to_chat(&event(IRC_IN), 1), [chat::Event::Note { text: "IRC from Scout: found the loaders in src/load.rs".into(), bad: false }]);
+    assert!(matches!(event(IRC_RELAY), RpcEvent::IrcMessage { .. }));
+    // The envelope is for the model: a card that has no `details` says nothing, and so does a card with no sender or empty words.
+    for line in [
+        r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:incoming","content":"<irc>hello</irc>","display":true,"timestamp":1}}"#,
+        r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:incoming","details":{"from":"Scout","message":"  \n "}}}"#,
+        r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:relay","details":{"from":"Scout","to":"Reader"}}}"#,
+        r#"{"type":"irc_message"}"#,
+    ] {
+        let (mut talk, mut bridge) = in_a_turn();
+        assert!(notes(&tell(&mut talk, &mut bridge, line)).is_empty(), "{line}");
+        assert!(translate_event_to_chat(&event(line), 1).is_empty(), "{line}");
+    }
+}
+
+#[test]
+fn what_a_peer_wrote_is_one_line_without_what_turns_it_round_and_is_cut_whole() {
+    let hostile = json!({"type": "irc_message", "message": {"role": "custom", "customType": "irc:incoming", "details": {
+        "from": "Sc\u{202e}out\u{7}", "message": format!("first line\nsecond line\u{1b}[2J {}", "word ".repeat(120))
+    }}})
+    .to_string();
+    let (mut talk, mut bridge) = in_a_turn();
+    let told = tell(&mut talk, &mut bridge, &hostile);
+    let [(said, false)] = <[(String, bool); 1]>::try_from(notes(&told)).expect("one note") else { panic!("{told:?}") };
+    assert!(said.starts_with("IRC from Scout: first line second line [2J word word"), "{said:?}");
+    assert!(!said.chars().any(|c| crate::wire::is_turning(c) || (c.is_control() && c != ' ')), "{said:?}");
+    assert!(said.chars().count() <= 300 && said.ends_with('\u{2026}'), "cut whole, with the mark of the cut: {} {said:?}", said.chars().count());
+}

@@ -1,8 +1,8 @@
 //! Ten events of omp's own protocol that the bridge dropped with no word (fix185 t4, b744). omp 18.6.1 names them in its wire table, the
 //! decoder read none of them, so each went to the engine as the agent's talk, was kept for the end of a run that went wrong and was shown
-//! there as omp's raw JSON. Now they are read. Three have words, because a person watching the Thread would otherwise see something change
-//! with no reason: the model that took the place of one that failed, the answer that a rule of omp's cut, and the list of todos that omp
-//! cleared. The other seven are read and say nothing. `advisor_cost_changed` stays unread on purpose (`omp_unworded_events.rs`).
+//! there as omp's raw JSON. Now they are read. Four have words, because a person watching the Thread would otherwise see something change
+//! with no reason: the model that took the place of one that failed, the answer that a rule of omp's cut, the list of todos that omp
+//! cleared, and an IRC message (b1541, `omp_helper_card.rs`). The other six are read and say nothing. `advisor_cost_changed` stays unread on purpose (`omp_unworded_events.rs`).
 
 use super::*;
 use crate::acp::omp_rpc::{OmpRpcBridge, RpcEvent, RpcStdoutFrame, parse_stdout_frame, translate_event_to_acp, translate_event_to_chat};
@@ -13,17 +13,18 @@ const SUCCEEDED: &str = r#"{"type":"retry_fallback_succeeded","model":"openai/gp
 const TTSR: &str = r#"{"type":"ttsr_triggered","rules":[{"name":"ts-no-local-is-record","path":"/home/me/.omp/rules/records.md","content":"Use the shared guards."}]}"#;
 const REMINDER: &str = r#"{"type":"todo_reminder","todos":[{"content":"Write the parser","status":"pending"}],"attempt":1,"maxAttempts":3}"#;
 const CLEARED: &str = r#"{"type":"todo_auto_clear"}"#;
-const IRC: &str = r#"{"type":"irc_message","message":{"role":"custom","customType":"irc","content":"hello from a peer","display":true,"timestamp":1}}"#;
+/// The frame as omp's own source makes it (`irc-bridge.ts`, as the study of its Agent Hub read it; hand-made, no real omp ran): the `customType` of a message that
+/// reaches the agent is `irc:incoming` and its words are `details.message`. This test used to say `irc`, which omp never sends; the words of it are pinned in `omp_helper_card.rs`.
+const IRC: &str = r#"{"type":"irc_message","message":{"role":"custom","customType":"irc:incoming","content":"<irc>hello from a peer</irc>","display":true,"timestamp":1,"details":{"from":"peer","message":"hello from a peer"}}}"#;
 const WARNINGS: &str = r#"{"type":"config_warnings_changed"}"#;
 const WARM_START: &str = r#"{"type":"cache_warming_start","phase":"idle","provider":"anthropic","model":"claude-sonnet-4-5"}"#;
 const WARM_END: &str = r#"{"type":"cache_warming_end","phase":"idle","provider":"anthropic","model":"claude-sonnet-4-5","outcome":"hit","warmingStopReason":"idle"}"#;
 const YIELDED: &str = r#"{"type":"advisor_yielded"}"#;
 
-/// The seven that are read and say nothing.
-const SILENT: [(&str, &str); 7] = [
+/// The six that are read and say nothing (a seventh, `irc_message`, has words since `b1541`).
+const SILENT: [(&str, &str); 6] = [
     ("retry_fallback_succeeded", SUCCEEDED),
     ("todo_reminder", REMINDER),
-    ("irc_message", IRC),
     ("config_warnings_changed", WARNINGS),
     ("cache_warming_start", WARM_START),
     ("cache_warming_end", WARM_END),
@@ -190,7 +191,7 @@ fn the_notes_reach_a_thread_as_notes_and_a_fallback_is_no_error() {
 }
 
 #[test]
-fn the_seven_that_have_no_words_are_read_and_say_nothing_to_anyone() {
+fn the_six_that_have_no_words_are_read_and_say_nothing_to_anyone() {
     for (name, line) in SILENT {
         let (to_omp, updates) = bridged(line);
         assert!(to_omp.is_empty() && updates.is_empty(), "{name} is read, and nothing is sent or said of it: {to_omp:?} {updates:?}");

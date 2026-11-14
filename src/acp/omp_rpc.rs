@@ -1046,9 +1046,12 @@ pub enum RpcEvent {
     /// omp cleared its todo list: the window clears its own and says so.
     #[serde(rename = "todo_auto_clear")]
     TodoAutoClear,
-    /// A message from another agent through omp's IRC. Read and not worded: nothing of this window shows it yet.
+    /// A message from another agent through omp's IRC: a custom message of the session, whose words are in its `details` (`irc_words`). It is a note of the Thread.
     #[serde(rename = "irc_message")]
-    IrcMessage,
+    IrcMessage {
+        #[serde(default)]
+        message: Value,
+    },
     /// The warnings about omp's configuration changed. Read and not worded: the settings sheet reads the file itself.
     #[serde(rename = "config_warnings_changed")]
     ConfigWarningsChanged,
@@ -1117,6 +1120,25 @@ pub const COMPACTION_FAILED: &str = "Compaction failed";
 /// `Engine::frame_left_out`). The bound in it is written from the constant, so the line and the bound cannot say two things.
 pub fn left_out_words() -> String {
     format!("\u{2026} a message of more than {} MiB from omp is left out", MAX_RPC_LINE_BYTES >> 20)
+}
+
+/// The longest note that an IRC message is, in characters: the words are another agent's and a note is one line of the Thread.
+const IRC_NOTE_MOST: usize = 300;
+
+/// What the Thread says of an IRC message that omp tells (`irc_message`): who wrote and what, as one quiet line. `irc:incoming` is a message that reached the
+/// agent (`IRC from Scout: ...`; the words are `details.message`) and `irc:relay` one that passed between two helpers (`IRC Scout -> Reader: ...`; the words
+/// are `details.body`). `content` is the envelope that the model reads, not words for people, and is not used. A card with no sender, no words or no
+/// details says nothing. They are another agent's words, so each piece is one line without what turns it round (`wire::tidy`) and the note is cut whole.
+pub(super) fn irc_words(message: &Value) -> Option<String> {
+    let details = message.get("details")?;
+    let one = |key: &str| details.get(key).and_then(Value::as_str).and_then(|text| crate::wire::tidy(text, IRC_NOTE_MOST));
+    let from = one("from")?;
+    let note = match message.get("customType").and_then(Value::as_str) {
+        Some("irc:incoming") => format!("IRC from {from}: {}", one("message")?),
+        Some("irc:relay") => format!("IRC {from} -> {}: {}", one("to")?, one("body")?),
+        _ => return None,
+    };
+    crate::wire::tidy(&note, IRC_NOTE_MOST)
 }
 
 /// What a Thread says when omp would not send the messages of the session that it went back to (a failed `get_messages`). In protocol 1 omp sends
@@ -2084,9 +2106,9 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
             session_update_notice(session_id, json!({"sessionUpdate": "todo_auto_clear"})),
             note_update(session_id, "info", TODOS_CLEARED_WORDS),
         ],
+        RpcEvent::IrcMessage { message } => irc_words(message).map(|words| vec![note_update(session_id, "info", &words)]).unwrap_or_default(),
         RpcEvent::RetryFallbackSucceeded
         | RpcEvent::TodoReminder
-        | RpcEvent::IrcMessage
         | RpcEvent::ConfigWarningsChanged
         | RpcEvent::CacheWarmingStart
         | RpcEvent::CacheWarmingEnd
@@ -2509,9 +2531,9 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
             chat::Event::Todos { phases: Vec::new() },
             chat::Event::Note { text: TODOS_CLEARED_WORDS.to_string(), bad: false },
         ],
+        RpcEvent::IrcMessage { message } => irc_words(message).map(|text| vec![chat::Event::Note { text, bad: false }]).unwrap_or_default(),
         RpcEvent::RetryFallbackSucceeded
         | RpcEvent::TodoReminder
-        | RpcEvent::IrcMessage
         | RpcEvent::ConfigWarningsChanged
         | RpcEvent::CacheWarmingStart
         | RpcEvent::CacheWarmingEnd
