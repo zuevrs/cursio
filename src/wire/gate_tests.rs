@@ -1,0 +1,89 @@
+//! A server that cannot read a request hangs up on it, and an update leaves the server and its panes running, so a window meets the server of the build
+//! before it. A request that came after the first release is sent only once the welcome allows it: a flag (`Request::is_plugin`, `needs_manager`,
+//! `needs_park`) or a word of `Welcome::reads` (`Request::needs_read`, `wire::reads()`). This puts every kind of request against those gates, so a request
+//! that is added with none of them fails here, by its name.
+
+use super::*;
+use std::collections::BTreeMap;
+
+/// The requests of the first release: every server that a window can meet reads them, so they wait at no gate. The list is closed, a new request is never added.
+const FIRST: &[&str] = &[
+    "Hello", "Spawn", "Launch", "Read", "Rename", "Say", "Keys", "Attach", "Detach", "Resize", "Close", "Palette", "List", "Status", "Shutdown", "Outside",
+    "RunSchedule", "Runs", "ReadRuns", "Explain", "CloseSubtree", "OpenTab", "ShowTab", "ReplacePane",
+];
+
+/// The gate a request waits at in this build: a flag of the welcome, a word of its `reads`, or `none`.
+fn gate_of(request: &Request) -> &'static str {
+    if request.is_plugin() {
+        "plugins"
+    } else if request.needs_manager() {
+        "manager"
+    } else if request.needs_park() {
+        "park"
+    } else {
+        request.needs_read().unwrap_or("none")
+    }
+}
+
+/// A request of each kind that came after the first release, with the gate it must wait at. The words are spelled out and not taken from the constants: a server that is
+/// out already says them, so changing one breaks it. `Ran` waits at none on purpose: only `cursio hook` sends it, and a hook does not mind being refused.
+fn later() -> Vec<(Request, &'static str)> {
+    let mut later: Vec<_> = tests::plugin_requests().into_iter().map(|request| (request, "plugins")).collect();
+    later.extend([
+        (Request::Manager { pane: 1, on: true }, "manager"),
+        (Request::Feed { pane: 1 }, "manager"),
+        (Request::Adopt { pane: 1, parent: 2 }, "manager"),
+        (Request::Park { pane: 1, on: true }, "park"),
+        (Request::Float { pane: 1, on: true }, "float"),
+        (Request::Restart { pane: 1 }, "restart"),
+        (Request::Notify { text: "t".into(), title: None, pane: None }, "notify"),
+        (Request::WakeMode { pane: 1, mode: WakeMode::default() }, "wake_mode"),
+        (Request::Ran { pane: 1, level: None }, "none"),
+    ]);
+    later
+}
+
+/// The name of a request's kind as it is on the wire: the one key of its object, or the whole string of a kind with no fields.
+fn kind_of(request: &Request) -> String {
+    match serde_json::to_value(request).unwrap() {
+        serde_json::Value::String(kind) => kind,
+        serde_json::Value::Object(object) => object.keys().next().cloned().unwrap(),
+        other => panic!("a request that is written as {other}"),
+    }
+}
+
+/// Every kind of request: what serde says of a kind it does not know lists the kinds that it does.
+fn kinds() -> Vec<String> {
+    let said = serde_json::from_str::<Request>("\"NoSuchRequest\"").unwrap_err().to_string();
+    let kinds: Vec<String> = said.split('`').skip(3).step_by(2).map(str::to_string).collect();
+    assert!(kinds.len() >= FIRST.len(), "the kinds of request were not read out of serde's message: {said}");
+    kinds
+}
+
+#[test]
+fn a_request_of_no_gate_that_the_first_release_did_not_read_fails_by_its_name() {
+    let gated: BTreeMap<String, &str> = later().iter().map(|(request, gate)| (kind_of(request), *gate)).collect();
+    let known = kinds();
+    for kind in &known {
+        let first = FIRST.contains(&kind.as_str());
+        assert!(first || gated.contains_key(kind), "`Request::{kind}` waits at no gate: give it a flag or a word in the welcome (`needs_read`, `wire::reads()`) and list it in `later()`, or, if every server reads it, in `FIRST`");
+        assert!(!(first && gated.contains_key(kind)), "`Request::{kind}` is listed as read by the first release and as waiting at a gate");
+    }
+    for kind in gated.keys().map(String::as_str).chain(FIRST.iter().copied()) {
+        assert!(known.iter().any(|known| known == kind), "`{kind}` is listed but is no request");
+    }
+}
+
+#[test]
+fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_other() {
+    for (request, gate) in later() {
+        assert_eq!(gate_of(&request), gate, "`Request::{}` waits at another gate than the one listed for it", kind_of(&request));
+    }
+    let mut words: Vec<&str> = later().into_iter().map(|(_, gate)| gate).filter(|gate| !["plugins", "manager", "park", "none"].contains(gate)).collect();
+    words.sort_unstable();
+    let mut said = reads();
+    said.sort_unstable();
+    assert_eq!(said, words, "`wire::reads()` is what a server says in its welcome: one word for each request that asks for one, and no other");
+    let none: Vec<String> = later().iter().filter(|(_, gate)| *gate == "none").map(|(request, _)| kind_of(request)).collect();
+    assert_eq!(none, ["Ran"], "only `Ran` waits at no gate");
+}
