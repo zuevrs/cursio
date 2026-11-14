@@ -118,3 +118,44 @@ fn the_wake_map_is_not_taken_for_a_key_of_a_newer_layout() {
     done(&path);
 }
 
+
+// ---- b1622: one bad entry among good ones ----
+
+#[test]
+fn one_spoiled_entry_costs_that_entry_and_not_its_list() {
+    let closed = |title: &str| json!({ "title": title, "cwd": "/Users/me/work/app" });
+    let wait = |thread: &str| json!({ "thread": thread, "name": "Fix the build", "resets_at": 1_761_999_999 });
+    let mut text = layout();
+    // A number, a word, nothing and a record of the wrong shape: each is one entry that cannot be read.
+    text["closed_tabs"] = json!([closed("one"), 7, null, { "title": 5 }, closed("two")]);
+    text["limit_waits"] = json!([wait("a"), { "thread": 7 }, wait("b")]);
+    text["muted"] = json!([1, "three", -1, 3]);
+    let original = text.to_string();
+    let path = put("spoiled-entry", original.as_bytes());
+    let state = State::load_from(&path);
+    assert_eq!(state.tabs.len(), 3, "the tabs are not what a list says");
+    let titles: Vec<&str> = state.closed_tabs.iter().map(|closed| closed.title.as_str()).collect();
+    assert_eq!(titles, ["one", "two"], "the good closed tabs");
+    let threads: Vec<&str> = state.limit_waits.iter().map(|wait| wait.thread.as_str()).collect();
+    assert_eq!(threads, ["a", "b"], "the good waits");
+    assert_eq!(state.muted, [1, 3], "the good numbers");
+    // What was left out is beside the layout, as it was; and the layout that is written next is read again as it is.
+    assert_eq!(std::fs::read_to_string(bad_of(&path)).unwrap_or_default(), original, "the file as it was is not kept");
+    state.save_to(&path).unwrap();
+    assert_eq!(State::load_from(&path), state, "the next save changed what was read");
+    done(&path);
+}
+
+#[test]
+fn a_list_with_no_entry_that_can_be_read_is_empty_and_the_rest_stays() {
+    let mut text = layout();
+    text["closed_tabs"] = json!([{ "title": 5 }, "x", 7, null]);
+    text["limit_waits"] = json!(["a", 1]);
+    text["muted"] = json!(["three"]);
+    let path = put("spoiled-all", text.to_string().as_bytes());
+    let state = State::load_from(&path);
+    assert_eq!((state.tabs.len(), state.closed_tabs.len(), state.limit_waits.len(), state.muted.len()), (3, 0, 0, 0));
+    assert_eq!(state.active, 1);
+    done(&path);
+}
+

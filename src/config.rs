@@ -6522,9 +6522,18 @@ where
     Ok(serde_json::Value::deserialize(deserializer).ok().and_then(|value| serde_json::from_value(value).ok()))
 }
 
+/// The entries of the list at `key` that read as a `T`, in their order: an entry that does not is left out and the rest stay. What is at the
+/// key and is no list is left as it is, for the key to be judged as a whole.
+fn keep_the_entries_that_read<T: serde::de::DeserializeOwned>(layout: &mut serde_json::Map<String, serde_json::Value>, key: &str) {
+    if let Some(serde_json::Value::Array(entries)) = layout.get_mut(key) {
+        entries.retain(|entry| serde_json::from_value::<T>(entry.clone()).is_ok());
+    }
+}
+
 /// What can be read of a layout that is not all in words this build knows: a newer build wrote a kind of pane, a way for the window
 /// to come or an agent that this one has never heard of, or a value changed its type. One tab that cannot be read is left out and the
-/// others stay; so is an agent's record of a pane, and a key of the layout; the person's other tabs are worth more than the one that
+/// others stay; so is an agent's record of a pane, one entry of the closed tabs, of the waits for a limit and of the muted tabs, and a
+/// key of the layout; the person's other tabs are worth more than the one that
 /// is not understood, and a layout that fell whole to nothing for one word was the worse way. Only when the text is not JSON, or not
 /// an object, is there nothing to read. The caller keeps the file as it was before it writes what was read (`keep_what_cannot_be_read`).
 fn read_what_can_be_read(text: &str) -> Option<State> {
@@ -6562,6 +6571,10 @@ fn read_what_can_be_read(text: &str) -> Option<State> {
         }
         parked.retain(|card| serde_json::from_value::<TabState>(card.clone()).is_ok());
     }
+    // These lists are read entry by entry, as the tabs are: one entry that cannot be read costs that entry and not the list (b1622).
+    keep_the_entries_that_read::<ClosedTab>(object, "closed_tabs");
+    keep_the_entries_that_read::<LimitWait>(object, "limit_waits");
+    keep_the_entries_that_read::<u32>(object, "muted");
     let keys: Vec<String> = object.keys().cloned().collect();
     for key in keys {
         let alone = Value::Object(std::iter::once((key.clone(), object[&key].clone())).collect());
