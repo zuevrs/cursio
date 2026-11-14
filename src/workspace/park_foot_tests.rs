@@ -32,8 +32,8 @@ fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
 }
 
 /// What the window painted in the box `inside` (a probe's box, which is inside the hairline of a thing that has one): its fill, whether its edge is
-/// dashed, its corner, and the width of its edge, all in points.
-fn painted_in(cx: &mut TestAppContext, handle: AnyWindowHandle, inside: [f32; 4], hairline: f32) -> (Option<Hsla>, bool, f32, f32) {
+/// dashed, its corner, the width of its edge in points, and the colour of its edge.
+fn painted_in(cx: &mut TestAppContext, handle: AnyWindowHandle, inside: [f32; 4], hairline: f32) -> (Option<Hsla>, bool, f32, f32, Hsla) {
     let (scale, quads) = cx.update_window(handle, |_, window, _| (window.scale_factor(), window.painted_quads())).expect("the window is open");
     let outer = [inside[0] - hairline, inside[1] - hairline, inside[2] + 2.0 * hairline, inside[3] + 2.0 * hairline];
     let quad = quads
@@ -45,7 +45,7 @@ fn painted_in(cx: &mut TestAppContext, handle: AnyWindowHandle, inside: [f32; 4]
             (x - outer[0]).abs() < 0.6 && (y - outer[1]).abs() < 0.6 && (w - outer[2]).abs() < 0.6 && (h - outer[3]).abs() < 0.6
         })
         .unwrap_or_else(|| panic!("nothing was painted in {outer:?}"));
-    (quad.background.as_solid(), quad.border_style == BorderStyle::Dashed, points(quad.corner_radii.top_left, scale), points(quad.border_widths.top, scale))
+    (quad.background.as_solid(), quad.border_style == BorderStyle::Dashed, points(quad.corner_radii.top_left, scale), points(quad.border_widths.top, scale), quad.border_color)
 }
 
 /// Whether two colours are the same to the eye (a thousandth of each part).
@@ -54,22 +54,58 @@ fn alike(a: Hsla, b: Hsla) -> bool {
     (a.r - b.r).abs() < 0.004 && (a.g - b.g).abs() < 0.004 && (a.b - b.b).abs() < 0.004
 }
 
-/// The pointer moves to this point of the window (what a hover is told by), and the frame is drawn again.
+/// The pointer moves to this point of the window (what a hover is told by), and the frame is drawn twice: what the pointer changed is drawn by the second.
 fn move_to(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) {
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
         let event = gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() };
         window.dispatch_event(gpui_kit::PlatformInput::MouseMove(event), cx);
         window.render_frame(cx);
+        window.render_frame(cx);
     })
     .expect("the window is open");
     cx.run_until_parked();
 }
 
-/// A window of one tab with `count` panes (the first has the keyboard) in a row.
+/// The wheel is turned, or a finger swiped, over this point of the window by `across` points sideways (a positive number takes what is under it to the
+/// right), and the frame is drawn twice.
+fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32), across: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        let event = gpui_kit::ScrollEvent {
+            position: gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y)),
+            delta: gpui_kit::ScrollDelta::Pixels(gpui_kit::point(gpui_kit::px(across), gpui_kit::px(0.0))),
+            modifiers: gpui_kit::Modifiers::none(),
+            touch_phase: gpui_kit::TouchPhase::Moved,
+            source: gpui_kit::ScrollSource::Pointer,
+        };
+        window.dispatch_event(gpui_kit::PlatformInput::Scroll(event), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// A window of 1000 by 700 (the size the pictures are drawn at: the panes' area is 984 wide) of one tab with `count` panes (the first has the keyboard) in a
+/// row.
 fn crowd(cx: &mut TestAppContext, count: PaneId) -> super::park_window_tests::Scene {
     let ids: Vec<PaneId> = (1..=count).collect();
-    open(cx, &[ids.as_slice()])
+    let scene = open(cx, &[ids.as_slice()]);
+    cx.update_window(scene.1, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(1000.0), gpui_kit::px(700.0)))).expect("the window is open");
+    settle(cx, scene.1);
+    scene
+}
+
+/// A pane is lifted by its head as a press and a drag lift it: it is the one that is carried and the window is told, so that the slot is drawn.
+fn lift(ws: &mut Workspace, pane: PaneId, cx: &mut Context<Workspace>) {
+    ws.lift_pane(pane);
+    cx.notify();
+}
+
+/// What a let go does to the carry: nothing is carried, and the window is told.
+fn lay_down(ws: &mut Workspace, cx: &mut Context<Workspace>) {
+    ws.put_down_pane();
+    cx.notify();
 }
 
 #[gpui_kit::test]
@@ -91,7 +127,12 @@ fn no_pane_parked_is_no_row_one_is_one_chip_and_eight_are_eight_in_a_row_that_is
     assert!((chip[0] - 1.0 - (area.x + 12.0)).abs() < 0.5, "from the left inset of the floats: {chip:?} in {area:?}");
     assert!((chip[1] + chip[3] + 1.0 - (area.bottom() - 12.0)).abs() < 0.5, "on the line the floats' strip stands on: {chip:?} in {area:?}");
     assert!((pile[2] - (foot::CHIP_W)).abs() < 0.5 && (pile[3] - (foot::H + foot::HEADROOM)).abs() < 0.5, "the row's box holds the chip and its room to rise: {pile:?}");
-    // Eight parked: eight chips in one row, the box as wide as the foot lets, and the last of them past the box's edge (taken along sideways).
+    // The mark of the agent is the chip's first thing: a tile of the chip's height less its hairline and a few points of air.
+    let mark = seen["park-mark-2"];
+    assert!((mark[2] - (foot::H - 8.0)).abs() < 0.5 && (mark[3] - (foot::H - 8.0)).abs() < 0.5, "the mark is a tile: {mark:?}");
+    assert!((mark[0] - chip[0]).abs() < 4.5 && (mark[1] + mark[3] / 2.0 - (chip[1] + chip[3] / 2.0)).abs() < 0.5, "at the chip's left, in the middle of its height: {mark:?} in {chip:?}");
+    // Eight parked: eight chips in one row that is longer than the foot (1226 points of chips for 960 of room): the box is as wide as the foot lets, and the row
+    // has been taken along to the newest chip, so the oldest is out of sight at the left and the newest ends at the box's right edge.
     run(cx, handle, &view, |ws, window, cx| {
         for pane in 3..=8 {
             assert!(ws.park_pane(pane, window, cx));
@@ -102,10 +143,18 @@ fn no_pane_parked_is_no_row_one_is_one_chip_and_eight_are_eight_in_a_row_that_is
     let row = chips(cx, handle);
     assert_eq!(row.iter().map(|(pane, _)| *pane).collect::<Vec<_>>(), vec![2, 3, 4, 5, 6, 7, 8, 9], "eight chips, the oldest first");
     assert!(!seen.contains_key("park-more"), "eight are all of them: no count");
-    let (pile, last) = (seen["park-pile"], row[7].1);
+    let (pile, first, last) = (seen["park-pile"], row[0].1, row[7].1);
     assert!(row.windows(2).all(|pair| (pair[0].1[1] - pair[1].1[1]).abs() < 0.5), "one row: {row:?}");
     assert!((pile[2] - (area.w - 24.0)).abs() < 0.5, "the box is as wide as the foot lets: {pile:?} in {area:?}");
-    assert!(last[0] + last[2] > pile[0] + pile[2], "the eighth chip is past the edge of the box and is reached by taking the row along: {last:?} in {pile:?}");
+    assert!(first[0] < pile[0] - 1.0, "the oldest chip is out of sight at the left, as the row is taken along to the newest: {first:?} in {pile:?}");
+    assert!((last[0] + last[2] + 1.0 - (pile[0] + pile[2])).abs() < 1.0, "the newest ends at the box's right edge: {last:?} in {pile:?}");
+    // The wheel takes it back along: over a chip as well as between two, the first chip is at the left again and the newest is past the right edge.
+    let over_chip = (last[0] + last[2] / 2.0, last[1] + last[3] / 2.0);
+    wheel(cx, handle, over_chip, 4000.0);
+    let row = chips(cx, handle);
+    let (first, last) = (row[0].1, row[7].1);
+    assert!((first[0] - 1.0 - pile[0]).abs() < 1.0, "the wheel over a chip took the row along to its start: {first:?} in {pile:?}");
+    assert!(last[0] + last[2] > pile[0] + pile[2], "and the newest is past the edge now: {last:?} in {pile:?}");
 }
 
 #[gpui_kit::test]
@@ -166,7 +215,7 @@ fn a_chip_rises_two_points_under_the_pointer_and_falls_when_it_leaves(cx: &mut T
 fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(cx: &mut TestAppContext) {
     let (_guard, handle, view) = crowd(cx, 3);
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot at rest");
-    run(cx, handle, &view, |ws, _, _| ws.lift_pane(2));
+    run(cx, handle, &view, |ws, _, cx| lift(ws, 2, cx));
     let seen = spots(cx, handle, "park-");
     let slot = *seen.get("park-pocket").unwrap_or_else(|| panic!("the slot is drawn while a pane is carried: {:?}", seen.keys().collect::<Vec<_>>()));
     let area = area(cx, &view);
@@ -177,10 +226,12 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     assert!((slot[1] + slot[3] + 1.0 - want.bottom()).abs() < 0.5, "along the foot, on the line of the floats' strip: {slot:?}");
     let theme = cx.update(|cx| view.read(cx).theme);
     let rest = crate::workspace::float::frame::float_fill(&theme);
-    let (fill, dashed, corner, edge) = painted_in(cx, handle, slot, 1.0);
+    let (fill, dashed, corner, edge, line) = painted_in(cx, handle, slot, 1.0);
     assert!(dashed && edge > 0.9 && edge < 1.1, "a hairline dashed edge");
     assert_eq!(corner, design::R_CONTROL, "the corner of a thing that is pressed on its own: a strip of 28 is a control's");
     assert!(alike(fill.expect("a solid fill"), rest), "at rest it is the quiet fill: {fill:?}");
+    let outline = theme.outline_of(rest);
+    assert!(alike(line, outline), "and its edge is the outline that the field and the cards have, which a dashed line can be seen in: {line:?} for {outline:?}");
     // The pointer comes over the slot: no box says where the pane would land (it lands on no pane), and the slot fills with the accent at 12 per cent.
     let over = (slot[0] + slot[2] / 2.0, slot[1] + slot[3] / 2.0);
     run(cx, handle, &view, |ws, _, cx| ws.carry_over(gpui_kit::point(gpui_kit::px(over.0), gpui_kit::px(over.1)), cx));
@@ -190,10 +241,13 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
         assert!(ws.drop_look.at.is_none(), "and no zone of a pane is");
     });
     let seen = spots(cx, handle, "park-");
-    let (fill, dashed, ..) = painted_in(cx, handle, seen["park-pocket"], 1.0);
+    let (fill, dashed, _, _, line) = painted_in(cx, handle, seen["park-pocket"], 1.0);
     let lit = crate::theme::over(design::drop_wash(&theme, design::DROP_PLACE_WASH), rest);
     assert!(dashed, "it is still dashed");
     assert!(alike(fill.expect("a solid fill"), lit), "lit: the accent at 12 per cent over the quiet fill: {fill:?}");
+    let ring = crate::theme::over(design::drop_wash(&theme, design::DROP_PLACE_RING), outline);
+    assert!(alike(line, ring), "and its edge takes the accent: {line:?} for {ring:?}");
+    assert!(!alike(line, outline), "which is not the edge it had");
     // A point a hand's width over it is the pull: still the slot's. A point far above is a pane's.
     let pull = (over.0, want.y - foot::PULL + 1.0);
     run(cx, handle, &view, |ws, _, cx| ws.carry_over(gpui_kit::point(gpui_kit::px(pull.0), gpui_kit::px(pull.1)), cx));
@@ -208,9 +262,7 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     let (fill, ..) = painted_in(cx, handle, seen["park-pocket"], 1.0);
     assert!(alike(fill.expect("a solid fill"), rest), "back to the quiet fill: {fill:?}");
     // Let go: the slot is gone with the carry.
-    run(cx, handle, &view, |ws, _, _| {
-        ws.put_down_pane();
-    });
+    run(cx, handle, &view, |ws, _, cx| lay_down(ws, cx));
     assert!(drawn(cx, handle, "park-").is_empty(), "no slot when nothing is carried");
 }
 
@@ -218,7 +270,8 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
 fn a_chip_that_is_carried_has_no_slot_to_be_dropped_in(cx: &mut TestAppContext) {
     let (_guard, handle, view) = crowd(cx, 3);
     run(cx, handle, &view, |ws, window, cx| assert!(ws.park_pane(2, window, cx)));
-    run(cx, handle, &view, |ws, _, _| ws.lift_pane(2));
+    run(cx, handle, &view, |ws, _, cx| lift(ws, 2, cx));
+    assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(2), "the chip is carried");
     let seen = spots(cx, handle, "park-");
     assert!(!seen.contains_key("park-pocket"), "the pane is parked already: {:?}", seen.keys().collect::<Vec<_>>());
     let want = foot::slot_in(area(cx, &view));
@@ -233,15 +286,13 @@ fn while_the_slot_is_there_the_chips_stand_one_lane_over_it_and_come_down_after(
     let (_guard, handle, view) = crowd(cx, 3);
     run(cx, handle, &view, |ws, window, cx| assert!(ws.park_pane(2, window, cx)));
     let rest = chips(cx, handle)[0].1;
-    run(cx, handle, &view, |ws, _, _| ws.lift_pane(3));
+    run(cx, handle, &view, |ws, _, cx| lift(ws, 3, cx));
     let seen = spots(cx, handle, "park-");
     let (up, slot) = (chips_of(&seen)[0].1, seen["park-pocket"]);
     // The air between two chips is between the chip and the slot (each box is a point in from its hairline, so the two points are in the gap as well).
     assert!(((slot[1] - 1.0) - (up[1] + up[3] + 1.0) - foot::GAP).abs() < 0.5, "the chip {up:?} stands over the slot {slot:?} by the air of a lane");
     assert!((rest[1] - up[1] - (foot::H + foot::GAP)).abs() < 0.5, "a lane higher than it stood: {rest:?} to {up:?}");
-    run(cx, handle, &view, |ws, _, _| {
-        ws.put_down_pane();
-    });
+    run(cx, handle, &view, |ws, _, cx| lay_down(ws, cx));
     assert_eq!(chips(cx, handle)[0].1, rest, "and back on the foot when the carry is over");
 }
 
@@ -280,6 +331,12 @@ fn more_than_the_row_draws_are_a_count_that_opens_the_hand(cx: &mut TestAppConte
     let seen = spots(cx, handle, "park-");
     assert_eq!(chips_of(&seen).len(), foot::MOST_CHIPS, "the newest are drawn");
     assert!(seen.contains_key("park-more") && !seen.contains_key("park-card-2"), "and the oldest are the count: {:?}", seen.keys().take(4).collect::<Vec<_>>());
+    // The count is the first thing of the row, and the row was taken along to the newest chip: the wheel, over the room above the chips, takes it back to the count.
+    let pile = seen["park-pile"];
+    assert!(seen["park-more"][0] < pile[0], "the count is out of sight at the left: {:?} in {pile:?}", seen["park-more"]);
+    wheel(cx, handle, (pile[0] + pile[2] / 2.0, pile[1] + 2.0), 30000.0);
+    let more = spots(cx, handle, "park-")["park-more"];
+    assert!(more[0] >= pile[0] - 0.5, "the count is in sight: {more:?} in {pile:?}");
     click(cx, handle, "park-", "park-more");
     cx.update(|cx| assert!(view.read(cx).park.hand.is_some(), "the count opens the hand, where all of them are"));
     assert_eq!(drawn(cx, handle, "park-hand-card-").len(), count as usize);

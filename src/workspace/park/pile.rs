@@ -193,7 +193,10 @@ impl Workspace {
                 .border_color(theme.card_border)
                 .shadow(design::shadow(&theme, design::Tone::Raised))
                 .group_hover(group.clone(), move |style| style.bg(hover).top(px(-foot::RISE)))
-                .child(div().flex_none().child(mark::tile(foot::H - 8.0, card.tint, card.face, None, theme, ("park-mark", id as usize))))
+                .child(probe::named(
+                    div().flex_none().child(mark::tile(foot::H - 8.0, card.tint, card.face, None, theme, ("park-mark", id as usize))),
+                    move || format!("park-mark-{id}"),
+                ))
                 .child(div().min_w_0().flex_1().overflow_hidden().whitespace_nowrap().text_ellipsis().text_size(px(12.0)).text_color(theme.text_dim).child(name.clone()))
                 .children(dot),
             move || format!("park-card-{id}"),
@@ -209,8 +212,9 @@ impl Workspace {
             .cursor_pointer()
             // A chip that is carried is half as clear as it was.
             .when(carried, |hit| hit.opacity(glide::LIFT_OPACITY * 0.7))
-            // While a pane is carried no chip blocks the pointer: the zones of the panes under it take the drop.
-            .when(self.carrying.is_none(), |hit| hit.occlude())
+            // While a pane is carried no chip blocks the pointer: the zones of the panes under it take the drop. At rest a chip keeps the pointer from the pane under
+            // it but not the wheel: the row is taken along sideways with the pointer on a chip as well as between two (`occlude` would stop it at every chip).
+            .when(self.carrying.is_none(), |hit| hit.block_mouse_except_scroll())
             .tooltip(tip)
             .on_hover(cx.listener(|this, over: &bool, _, cx| {
                 if this.park.pointed != *over {
@@ -260,7 +264,7 @@ impl Workspace {
                 .shadow(design::shadow(&theme, design::Tone::Raised))
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))
-                .when(self.carrying.is_none(), |more| more.occlude())
+                .when(self.carrying.is_none(), |more| more.block_mouse_except_scroll())
                 .tooltip(widgets::tip_with(format!("{count} more parked"), "Show them all".to_string(), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     cx.stop_propagation();
@@ -275,8 +279,9 @@ impl Workspace {
     }
 
     /// The slot: a quiet strip along the foot of the panes while a pane that is not parked is carried. At rest it is the card's own quiet fill with a
-    /// dashed edge and the word `Park` in the dim ink; with the carried pane over it (`Park::lit`) it fills with the accent at 12 %, its edge takes the accent
-    /// and the word takes the text's ink. The drop on it parks the pane. The box that takes the drop reaches `PULL` over the strip and down to the foot.
+    /// dashed edge (the outline of the field, `Theme::outline_of`) and the word `Park` in the dim ink; with the carried pane over it (`Park::lit`) it fills with
+    /// the accent at 12 %, its edge takes the accent and the word takes the text's ink. The drop on it parks the pane. The box that takes the drop reaches
+    /// `PULL` over the strip and down to the foot.
     fn render_slot(&mut self, area: Rect, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let now = widgets::now();
@@ -289,7 +294,9 @@ impl Workspace {
         let air = takes.bottom() - foot::slot_in(area).bottom();
         let rest = super::super::float::frame::float_fill(&theme);
         let fill = crate::theme::mix(rest, crate::theme::over(design::drop_wash(&theme, design::DROP_PLACE_WASH), rest), lit);
-        let edge = crate::theme::mix(theme.card_border, crate::theme::over(design::drop_wash(&theme, design::DROP_PLACE_RING), theme.card_border), lit);
+        // The edge at rest is the outline that the field and the cards of a Thread have: the rim of a card is too faint for a line that is dashed.
+        let line = theme.outline_of(rest);
+        let edge = crate::theme::mix(line, crate::theme::over(design::drop_wash(&theme, design::DROP_PLACE_RING), line), lit);
         let ink = crate::theme::mix(theme.text_dim, theme.text, lit);
         let drop_here = cx.listener(|this, carried: &DraggedPane, window, cx| {
             cx.stop_propagation();
