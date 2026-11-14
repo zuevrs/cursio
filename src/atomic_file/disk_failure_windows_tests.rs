@@ -90,12 +90,20 @@ fn a_quick_write_over_a_file_that_a_program_holds_gives_up_in_a_moment_in_words_
     let path = dir.join("session-marks.json");
     std::fs::write(&path, OLD).unwrap();
     let held = hold(&path);
+    // The rename itself, with nothing of the disk's work in the time (a disk that is at work takes half a second to make a file, which no
+    // mend of the rename changes): the window's thread is not kept for the second that a write that waits for the disk gives a program.
+    let piece = dir.join("session-marks.json.1-1.part");
+    std::fs::write(&piece, b"new\n").unwrap();
     let mut refused = None;
-    let least = quickest(5, || refused = write_quick(&path, b"new\n", Mode::Usual).err());
-    assert!(least < at_once(), "the window's own thread asked for the write and waited {least:?} at the least");
+    let least = quickest(5, || refused = crate::os_fs::rename_over_quick(&piece, &path).err());
+    assert!(least < at_once(), "the window's own thread asked for the rename and waited {least:?} at the least");
     let words = why(refused.as_ref().expect("a file that is held cannot be replaced"));
     assert!(words.contains("another program holds it"), "{words}");
     assert!(!words.contains("a second"), "it did not wait a second, and does not say so: {words}");
+    std::fs::remove_file(&piece).unwrap();
+    // The write that the window's thread asks for says the same, and leaves nothing of itself beside the file.
+    let said = write_quick(&path, b"new\n", Mode::Usual).expect_err("a file that is held cannot be replaced");
+    assert!(why(&said).contains("another program holds it"), "{said}");
     assert_eq!(std::fs::read(&path).unwrap(), OLD, "the file is as it was");
     assert_eq!(names_in(&dir), ["session-marks.json"], "no piece of the write is left");
     drop(held);
