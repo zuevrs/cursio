@@ -1174,6 +1174,8 @@ mod windows_usage_tests;
 /// Where the config of Cursio is on Windows, and what is said of an agent that is not found (b1553).
 #[cfg(test)]
 mod windows_config_tests;
+#[cfg(all(test, windows))]
+mod disk_failure_windows_tests;
 #[cfg(test)]
 mod disk_failure_line_ends_tests;
 
