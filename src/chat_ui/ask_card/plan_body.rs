@@ -196,7 +196,8 @@ pub(super) fn steps_height_at_least(steps: &Steps, wide: f32) -> f32 {
     let whole = steps_line_chars(wide, PROSE, 0.0);
     let heading = steps.title.as_deref().map_or(0.0, |title| lines(title, whole) * LINE_LEAST);
     let rows: f32 = steps.steps.iter().map(|step| lines(&step.text, words) * LINE_LEAST + step.notes.iter().map(|note| lines(note, small) * NOTE_LEAST).sum::<f32>()).sum();
-    heading + rows + steps.after.iter().map(|note| lines(note, small) * NOTE_LEAST).sum::<f32>()
+    let said_after = steps_line_chars(wide, THREAD_META, 0.0);
+    heading + rows + steps.after.iter().map(|note| lines(note, said_after) * NOTE_LEAST).sum::<f32>()
 }
 
 /// Whether the steps are too tall to be shown whole: they are cut at `fold` and have a button to show all of them.
@@ -283,7 +284,8 @@ fn steps_block(spec: &Spec, draft: &Draft, look: &Look<'_>, steps: &Steps) -> An
             .child(prose_view_shared(("ask-plan-title", id as usize), SharedString::from(plan_steps::plain(title)), theme, &look.door))
     });
     let rows = steps.steps.iter().enumerate().map(|(ix, step)| step_row(id, look, ix, steps.steps.len(), step));
-    let after = (!steps.after.is_empty()).then(|| div().w_full().flex_none().pl(px(GUTTER)).pt(px(design::MD)).child(quiet_lines(id, steps.steps.len(), look, &steps.after)));
+    // What was said after the steps stands at the card's edge, in the column of the heading and not in the steps' own, so that it is not read as a note of the last one.
+    let after = (!steps.after.is_empty()).then(|| div().w_full().flex_none().pt(px(design::MD)).child(quiet_lines(id, steps.steps.len(), look, &steps.after)));
     let words = div()
         .id(("ask-plan-words", id as usize))
         .relative()
