@@ -10,7 +10,7 @@ use super::ask_card::{self, Act, Look, On, Spec};
 use super::rich::TOOL_LINE;
 use super::*;
 use crate::design::{self, R_CONTROL, R_SMALL, Tone};
-use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, markdown_ast};
+use gpui_kit::component::text::{MarkdownNode, MarkdownParseContext, MarkdownPlugin, markdown_ast};
 use gpui_kit::{Image, ImageFormat, ImageSource, ObjectFit, StyledImage as _, img};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -413,7 +413,8 @@ fn is_remote(url: &str) -> bool {
 
 /// The words and the address of the picture that a paragraph is made of, when that is all it is, and the address is one that the Thread
 /// may draw from (`file:` or `data:`) or one that it can only name (`http` and `https`: nothing is fetched, so its words stand where it would, `Held::Remote`).
-/// A picture in the middle of a line is left to the library, which draws it as it did: not at all, since the window has nothing to fetch with.
+/// A picture in the middle of a line is not a block: one at a `file:` or `data:` address there is left to the library, which draws it as it did, and one on
+/// the web is the plugin's (`RemoteInline`), which sets its words in the line.
 fn picture_in(node: &markdown_ast::Node) -> Option<(&str, &str)> {
     let markdown_ast::Node::Paragraph(paragraph) = node else { return None };
     let [markdown_ast::Node::Image(image)] = paragraph.children.as_slice() else { return None };
@@ -502,8 +503,7 @@ const REMOTE_WORDS_MOST: usize = 160;
 /// end; a press opens the address as every link does. It was an empty gap that said nothing of what had been there.
 fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement {
     let place = crate::chat_tools::page(url, &[]).map_or_else(|| url.to_string(), |page| format!("{}{}", page.host, page.path));
-    let called = alt.split_whitespace().collect::<Vec<_>>().join(" ");
-    let called = if called.is_empty() { "Picture".to_string() } else { crate::graphemes::head(&called, REMOTE_WORDS_MOST).to_string() };
+    let called = alt_words(alt).unwrap_or_else(|| "Picture".to_string());
     let address = url.to_string();
     let line = div()
         .id(SharedString::from(name.clone()))
@@ -517,10 +517,76 @@ fn remote_words(alt: &str, url: &str, theme: Theme, name: String) -> AnyElement 
         .overflow_hidden()
         .cursor_pointer()
         .text_size(px(THREAD_ROW))
-        .child(div().min_w_0().max_w(px(420.0)).truncate().text_color(theme.text).child(SharedString::from(called)))
+        .child(div().min_w_0().max_w(px(REMOTE_WORDS_WIDTH)).truncate().text_color(theme.text).child(SharedString::from(called)))
         .child(div().min_w_0().flex_1().truncate().text_color(dim(theme)).child(SharedString::from(place)))
         .on_click(move |_: &ClickEvent, _, cx| crate::links::clicked(&address, cx));
     named(line, move || name).into_any_element()
+}
+
+/// The widest that the words of a picture on the web stand, in points, in a line of their own (`remote_words`) or in a sentence (`RemoteInline`).
+const REMOTE_WORDS_WIDTH: f32 = 420.0;
+
+/// What a person called a picture, set in one line: runs of blanks made one, the end cut at `REMOTE_WORDS_MOST` letters (`graphemes::head`). None when it was called nothing.
+fn alt_words(alt: &str) -> Option<String> {
+    let called = alt.split_whitespace().collect::<Vec<_>>().join(" ");
+    (!called.is_empty()).then(|| crate::graphemes::head(&called, REMOTE_WORDS_MOST).to_string())
+}
+
+/// The last part of an address on the web, for a picture that was called nothing: the last name in its path (`arch.png` of `https://example.com/docs/arch.png?v=2`), or
+/// its host where the path names nothing, and never the login that may stand before the host.
+fn address_tail(url: &str) -> &str {
+    let rest = url.split_once("://").map_or(url, |(_, rest)| rest);
+    let rest = rest.split(['?', '#']).next().unwrap_or_default();
+    let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+    path.rsplit('/').find(|part| !part.is_empty()).unwrap_or_else(|| host.rsplit('@').next().unwrap_or(host))
+}
+
+/// The words that stand in a sentence where a picture on the web would: what it was called, or else the last part of its address (`address_tail`), cut as
+/// `remote_words` cuts. Never nothing: one with no name and no address to read a name from is `Picture`, so a sentence is never left with an empty stretch.
+fn sentence_words(alt: &str, url: &str) -> String {
+    alt_words(alt).or_else(|| alt_words(address_tail(url))).unwrap_or_else(|| "Picture".to_string())
+}
+
+/// The words for a node of the Markdown that is a picture at an `http` or `https` address, none for any other node (a picture at a `file:` or `data:` address, a link, a word).
+fn inline_words_of(node: &markdown_ast::Node) -> Option<String> {
+    let markdown_ast::Node::Image(image) = node else { return None };
+    let url = image.url.trim();
+    is_remote(url).then(|| sentence_words(&image.alt, url))
+}
+
+/// The name of the node that stands for a picture on the web in the middle of a sentence.
+const INLINE: &str = "cursio-picture-inline";
+
+/// What the plugin below holds of a node: the words that stand for its picture.
+struct InlineWords(String);
+
+/// A picture on the web in the middle of a sentence, as the library's inline plugin (`MarkdownExtensions::plugin`). The library asks every plugin about each inline node
+/// before it makes its own of an image, and its own is a box that waits for a fetch that never comes: the sentence had an empty stretch in it (`picture_in` mends only a
+/// picture that is alone in its paragraph). The plugin claims such a picture and the library sets it as ONE object of the line, drawn as its words in the quiet ink, at
+/// most `REMOTE_WORDS_WIDTH` wide. A press on it does nothing of its own: a link round the picture still opens its address, as it always did. The node's text is left to
+/// the library, which fills it with what was written (`![alt](address)`), so a selection that takes it copies the writer's own text and never the words that stand in its
+/// place; a screen reader is told the words. A picture at a `file:` or `data:` address is not its business.
+pub(super) struct RemoteInline {
+    pub theme: Theme,
+}
+
+impl MarkdownPlugin for RemoteInline {
+    fn name(&self) -> &str {
+        INLINE
+    }
+
+    fn parse(&self, node: &markdown_ast::Node, _cx: &MarkdownParseContext<'_>) -> Option<MarkdownNode> {
+        let words = inline_words_of(node)?;
+        Some(MarkdownNode::new(INLINE, InlineWords(words.clone())).accessibility_label(words))
+    }
+
+    fn render(&self, node: &MarkdownNode, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
+        let words = node.data::<InlineWords>().map(|held| held.0.clone()).unwrap_or_default();
+        // The name that a script knows it by comes from its words, as a picture of its own has it (`block`); words that make no slug are named by where they stand.
+        let at = node.source_range().map_or(0, |range| range.start);
+        let name = crate::probe::slug(&words, || at.to_string());
+        named(div().max_w(px(REMOTE_WORDS_WIDTH)).truncate().text_color(dim(self.theme)).child(SharedString::from(words)), move || format!("chat-said-picture-{name}-inline"))
+    }
 }
 
 /// What a picture of the Thread's words does with a person's hands: the menu of the picture where the right button is let go
@@ -921,6 +987,53 @@ mod tests {
         // A picture on the web is held as the words that stand for it (5.2): its address is kept as it was written, and nothing is read or decoded.
         assert!(matches!(held_of("https://example.com/a.png"), Some(Held::Remote(url)) if url == "https://example.com/a.png"));
         assert!(matches!(held_of("HTTP://example.com/a.png"), Some(Held::Remote(_))));
+    }
+
+    #[test]
+    fn only_a_picture_at_an_address_on_the_web_is_words_in_a_sentence() {
+        for url in ["https://example.com/a.png", "http://example.com/a.png", "HTTPS://example.com/a.png", "  https://example.com/a.png"] {
+            assert_eq!(inline_words_of(&image_of("shot", url)).as_deref(), Some("shot"), "{url:?}");
+        }
+        // What the Thread draws itself from, and every other kind of address, is the library's, as it was.
+        let png = crate::mcp::base64(&crate::region::placeholder());
+        for url in ["file:///tmp/shot.png", "FILE:///tmp/shot.png", &format!("data:image/png;base64,{png}"), "a.png", "/tmp/shot.png", "ftp://example.com/a.png", "javascript:alert(1)", "//example.com/a.png", ""] {
+            assert_eq!(inline_words_of(&image_of("shot", url)), None, "{:?}", &url[..url.len().min(40)]);
+        }
+        // Only a picture is asked: not a word, and not the paragraph that holds one.
+        assert_eq!(inline_words_of(&text_of("![shot](https://example.com/a.png)")), None);
+        assert_eq!(inline_words_of(&paragraph_of(vec![image_of("shot", "https://example.com/a.png")])), None);
+    }
+
+    #[test]
+    fn what_a_picture_on_the_web_in_a_sentence_is_called_is_its_alt_text_or_the_last_part_of_its_address_and_never_nothing() {
+        // What its writer called it, as one line.
+        assert_eq!(sentence_words("shot", "https://example.com/a.png"), "shot");
+        assert_eq!(sentence_words("  The  shot\n of it ", "https://example.com/a.png"), "The shot of it");
+        // Called nothing: the last name in the path, with no query and no fragment; where the path names nothing, the host, and never a login before it.
+        assert_eq!(sentence_words("", "https://example.com/docs/arch.png?v=2#top"), "arch.png");
+        assert_eq!(sentence_words(" \n", "https://example.com/docs/arch.png"), "arch.png");
+        assert_eq!(sentence_words("", "https://example.com/dir/"), "dir");
+        assert_eq!(sentence_words("", "https://example.com/"), "example.com");
+        assert_eq!(sentence_words("", "https://example.com"), "example.com");
+        assert_eq!(sentence_words("", "https://example.com?x=1"), "example.com");
+        assert_eq!(sentence_words("", "https://user:secret@example.com/"), "example.com", "a login is never said");
+        assert_eq!(sentence_words("", "https://user:secret@example.com/a.png"), "a.png");
+        assert_eq!(sentence_words("", "HTTPS://EXAMPLE.COM/Logo@2x.png"), "Logo@2x.png", "an @ in the path is part of a name");
+        // Never nothing, so that a sentence has no empty stretch: no name, and no address to read one from, is `Picture`.
+        for url in ["https://", "https:///", ""] {
+            assert_eq!(sentence_words("", url), "Picture", "{url:?}");
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_picture_on_the_web_in_a_sentence_are_cut_at_a_hundred_and_sixty_chars_and_never_in_the_middle_of_a_family() {
+        assert_eq!(sentence_words(&"w".repeat(5000), "https://example.com/a.png"), "w".repeat(REMOTE_WORDS_MOST));
+        assert_eq!(sentence_words("", &format!("https://example.com/{}.png", "x".repeat(300))), "x".repeat(REMOTE_WORDS_MOST), "the end of an address is cut as a name is");
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let fits = format!("{}{family}", "a".repeat(REMOTE_WORDS_MOST - 5));
+        assert_eq!(sentence_words(&format!("{fits}z"), "https://example.com/a.png"), fits, "a family that fits is whole, and what comes after it is cut");
+        let torn = format!("{}{family}z", "a".repeat(REMOTE_WORDS_MOST - 4));
+        assert_eq!(sentence_words(&torn, "https://example.com/a.png"), "a".repeat(REMOTE_WORDS_MOST - 4), "a family that would be cut in two goes whole");
     }
 
     /// A PNG of this size, all of it one colour.
