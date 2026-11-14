@@ -174,6 +174,15 @@ fn the_folders_of_the_cards_come_under_the_profile_whichever_system_reads_them()
     assert_eq!(program_dirs_under(home, &twice).len(), 1, "a folder is listed once");
 }
 
+/// The installer of Cursor Agent puts `cursor-agent.cmd` and `cursor-agent.ps1` in `AppData\Local\cursor-agent` under the profile and that folder on the person's
+/// PATH (seen on a real PC, 2026-11-14). A window that was open before the install has the PATH it began with and never sees the folder, as it never saw
+/// `%APPDATA%\npm`, so the card names it. The list is the same on every system (a Unix reads it and never searches it: `agents::search_dirs` adds it on Windows).
+#[test]
+fn the_card_of_cursor_agent_names_the_folder_its_installer_makes_under_the_local_app_data() {
+    let home = Path::new(if cfg!(windows) { "C:\\Users\\a" } else { "/home/a" });
+    assert_eq!(program_dirs_under(home, &[VendorId::Cursor.spec()]), vec![home.join("AppData").join("Local").join("cursor-agent")]);
+}
+
 /// A program of an agent is found as Windows names it (the program `claude.exe` that the installer of Claude Code puts under `.local\bin`, a `.cmd` shim of
 /// npm for the rest), by the names of `os_exec::program_names` and the folders of `agents::search_dirs`.
 #[cfg(windows)]
