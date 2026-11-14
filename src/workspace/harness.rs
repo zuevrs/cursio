@@ -494,13 +494,14 @@ impl Workspace {
             out.push_str("schedules popover: open\n");
             out.extend(open.view().read(cx).describe(crate::schedule_words::unix_now()).lines().map(|line| format!("  {line}\n")));
         }
-        // What the strip of tabs shows: where it is, and how far it is moved.
+        // What the strip of tabs shows: where it is, and how far it is moved. Its place, not the box it clips to, which is wider by the room for shadows.
         let strip = self.tab_scroll.bounds();
+        let room = self.strip_shadow_room_real();
         out.push_str(&format!(
             "strip: {:.0} {:.0} {:.0} {:.0}, scrolled {:.0}\n",
-            f32::from(strip.origin.x),
+            f32::from(strip.origin.x) + room,
             f32::from(strip.origin.y),
-            f32::from(strip.size.width),
+            f32::from(strip.size.width) - 2.0 * room,
             f32::from(strip.size.height),
             -f32::from(self.tab_scroll.offset().x),
         ));

@@ -820,6 +820,9 @@ mod pane_focus_field_tests;
 mod chrome_pill;
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_pill_tests;
+// The picked tab's shadow is not cut at the pill's own edge: the strip's box reaches past its first and its last chip, and the layout reads the room as it did (`fix406`).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_shadow_room_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
