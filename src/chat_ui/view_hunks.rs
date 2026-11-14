@@ -351,6 +351,8 @@ impl ChatView {
         self.stops_pressed = self.stops_pressed.wrapping_add(1);
         let busy = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some());
         if busy && self.tell(&chat::Input::Cancel, cx) {
+            // The wait for the agent to hear it begins with the first Stop of the turn; a second one is no new wait (`StopWait`).
+            self.stop_wait = self.stop_wait.sent(self.stop_asked, widgets::now());
             self.stop_asked = true;
         }
     }

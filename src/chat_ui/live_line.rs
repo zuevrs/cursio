@@ -72,6 +72,9 @@ pub(super) struct LiveLine {
     /// That the agent's last word says that it waits for the person and it has told nothing since (`waits_words`). It counts as the time does, so it
     /// is never held.
     pub waits: Option<String>,
+    /// That a Stop of this window has gone unheard for `StopWait`'s ten seconds and the turn goes on (`not_stopped_words`). It counts as the time does, so
+    /// it is never held, and it is the only thing the line adds to the verb while it stands.
+    pub not_stopped: Option<String>,
 }
 
 /// What the line says of an agent that has been at work and has told nothing for `quiet_secs`: none before `QUIET_FROM`. `agent` is the name
@@ -89,6 +92,13 @@ pub(super) fn quiet_words(agent: &str, quiet_secs: u64) -> Option<String> {
 pub(super) fn waits_words(agent: &str) -> String {
     let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
     format!("{agent} may be waiting for your answer: press Stop, then write it in the field")
+}
+
+/// What the line says of an agent that has not stopped ten seconds after a Stop of this window (`Facts::not_stopped`): the button at the field is
+/// Force stop then, and the line says why. `agent` is the name of its card (`Claude Code`), and `The agent` where it has none.
+pub(super) fn not_stopped_words(agent: &str) -> String {
+    let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
+    format!("{agent} has not stopped")
 }
 
 /// The title of the last paragraph of a thought that is only a bold phrase (`**Waiting for your response**`): an agent that tells its reasoning in
@@ -123,6 +133,7 @@ pub(super) fn words(working: bool, doing: Option<&str>, secs: u64) -> Option<Liv
         stop: false,
         quiet: None,
         waits: None,
+        not_stopped: None,
     })
 }
 
@@ -261,6 +272,9 @@ pub(super) struct Facts {
     pub waits: bool,
     /// The line is the line of a START (`start_facts`): it comes `START_AFTER` after the start began, and not `COME_AFTER` after its first frame.
     pub start: bool,
+    /// A Stop of this window has gone unheard for `STOP_WAIT` and the turn goes on (`ChatView::stop_look` is Force stop): the line says that the agent
+    /// has not stopped, in the warning ink, and has no other words to add to the verb. Never of a start, which has no Stop.
+    pub not_stopped: bool,
     /// How long the start had gone on when the frame was drawn (`began_ago`, from `Terminal::start_age`): a Thread whose first frame comes late (a tab that was
     /// not in front when it opened) has been starting for that long, and its line must not wait for the quiet once more. Zero for a turn.
     pub began_ago: Duration,
@@ -272,6 +286,12 @@ impl Facts {
         if self.start {
             self.began_ago = age;
         }
+        self
+    }
+
+    /// These facts of a turn whose Stop of this window has gone unheard (`yes`); a start has no Stop to say it of.
+    pub(super) fn not_stopped(mut self, yes: bool) -> Facts {
+        self.not_stopped = yes && !self.start;
         self
     }
 }
@@ -311,6 +331,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         agent: card.map_or("", |card| card.display_name),
         waits,
         start: false,
+        not_stopped: false,
         began_ago: Duration::ZERO,
     })
 }
@@ -351,6 +372,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         agent,
         waits: false,
         start: true,
+        not_stopped: false,
         began_ago: Duration::ZERO,
     })
 }
@@ -497,6 +519,10 @@ impl Live {
                 let silent = now.saturating_duration_since(heard_at).as_secs();
                 self.waiting = facts.waits && !facts.steady && tries.is_none() && (self.waiting || silent >= WAITS_FROM);
                 let waits = self.waiting.then(|| waits_words(facts.agent));
+                // A Stop of this window that the agent has not heard for ten seconds: the line says so, as the time is said (told as it is, never held), and
+                // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
+                let not_stopped = facts.not_stopped.then(|| not_stopped_words(facts.agent));
+                let (quiet, waits) = if not_stopped.is_some() { (None, None) } else { (quiet, waits) };
                 if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
                     self.said = Some((said.clone(), now));
                 }
@@ -518,7 +544,7 @@ impl Live {
                     // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                     // should not have to look for the button that ends it.
                     let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits }, alpha }
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha }
                 })
             }
         };
@@ -601,6 +627,12 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             let says = crate::graphemes::head(&crate::probe::slug(&waits, || "waits".to_string()), 64).to_string();
             let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {waits}")));
             this.child(named(named(words, || "chat-live-waits".to_string()), move || format!("chat-live-waits-says-{says}")))
+        })
+        // A Stop that the agent has not heard: in the warning ink, which reads as text (`legible`), cut by an ellipsis in a narrow pane as the others are.
+        .when_some(line.not_stopped.clone(), |this, not_stopped| {
+            let says = crate::graphemes::head(&crate::probe::slug(&not_stopped, || "not-stopped".to_string()), 64).to_string();
+            let words = div().min_w_0().truncate().text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
+            this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
         .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))));
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
