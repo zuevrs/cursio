@@ -270,7 +270,8 @@ impl Workspace {
                     .h(px(from.h))
                     .overflow_hidden()
                     .rounded(px(CARD_RADIUS))
-                    .bg(theme.card)
+                    // The colour of a card on the window's ground, as the card is at rest (`card_on_ground`).
+                    .bg(theme.card_on_ground())
                     .child(card)
                     .with_animation(("pane-zooms", (run << 16) | u64::from(id)), Animation::new(time), move |boxed, done| {
                         let at = rect_of(glide.after(time.mul_f32(done.clamp(0.0, 1.0))));

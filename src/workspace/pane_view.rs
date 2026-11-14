@@ -2105,7 +2105,8 @@ impl Workspace {
             // A card shows what is in it and nothing past its edge: a Thread that is given less room than its card and its field ask for (a sign-in card has its least height) is
             // cut at the card and is not drawn over the card below (fix390, A790). A glide's box clips the same way (`split_motion::slide_card`).
             .overflow_hidden()
-            .bg(ground.unwrap_or(theme.card).opacity(clear))
+            // The card of the Glass lies on the window's ground, so it is painted with what the ground leaves of its share (`card_on_ground`), and a pane hides what the table says (`fix412`).
+            .bg(ground.unwrap_or(theme.card_on_ground()).opacity(clear))
             // The line that was chosen (`focus_border`) is drawn over the panes; the pane's own border is the faint one of every pane then.
             .border_color(self.card_edge(focused).opacity(clear))
             // A card of the Glass of a Mac casts nothing: Rex's is a fill and, in Dark, a line. Classic keeps its lift.

@@ -25,3 +25,87 @@ fn the_two_hand_made_looks_lay_the_same_ground_as_the_ones_made_from_a_scheme() 
         assert_eq!(theme.glassy().window_ground(), theme.glassy().glass_fills.side, "{appearance:?}: the Glass is the sidebar's fill");
     }
 }
+
+/// What a pane's card is painted with on the Glass (`Theme::card_on_ground`, `fix412`; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). The card lies on the window's ground,
+/// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (95.8 per cent in a dark look and 89.4 in a light one, where
+/// the table says 84 and 72). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
+/// has it. In every scheme, at the Calm glass and at the Clear one.
+#[test]
+fn a_card_painted_on_the_ground_of_the_glass_hides_what_the_table_says_in_every_scheme_at_both_strengths() {
+    use crate::glass_style::Strength;
+    for scheme in schemes::all() {
+        for strength in [Strength::Calm, Strength::Clear] {
+            let glass = Theme::from_scheme(scheme).glassy_with(strength);
+            let table = glass.card.a;
+            let (ground, card) = (glass.window_ground(), glass.card_on_ground());
+            let hidden = 1.0 - (1.0 - ground.a) * (1.0 - card.a);
+            assert!((hidden - table).abs() < 1e-5, "{} at {strength:?}: a ground of {} and a card of {} hide {hidden} of the glass, the table says {table}", scheme.name, ground.a, card.a);
+            assert!(card.a < table, "{} at {strength:?}: laid on the ground the card keeps less than the table's {table}, and has {}", scheme.name, card.a);
+            assert_eq!((card.h, card.s, card.l), (glass.card.h, glass.card.s, glass.card.l), "{} at {strength:?}: the painted card is the card's own colour", scheme.name);
+            for desktop in [white(), black()] {
+                assert_eq!(glass.pane_over(desktop), over(card, over(ground, desktop)), "{} at {strength:?}: the pane is its card on the ground on the desktop", scheme.name);
+                assert_eq!(glass.glass_surfaces(desktop)[0], glass.pane_over(desktop), "{} at {strength:?}: the first surface of the glass is the pane the screen draws", scheme.name);
+            }
+        }
+    }
+}
+
+/// A card that lies on no see-through ground is painted as it is: Classic's ground is solid.
+#[test]
+fn a_card_that_lies_on_no_see_through_ground_is_painted_as_it_is_in_classic() {
+    for scheme in schemes::all() {
+        let classic = Theme::from_scheme(scheme);
+        assert_eq!(classic.card_on_ground(), classic.card, "{}: Classic's card is the card", scheme.name);
+    }
+}
+
+/// A window of Windows lays no ground of its own (the acrylic is under its cards), so its cards are painted as the Windows table has them and the pane is read on the desktop itself.
+#[cfg(feature = "offscreen")]
+#[test]
+fn a_window_of_windows_paints_its_cards_as_they_are_because_it_lays_no_ground_under_them() {
+    use crate::glass_style::{Platform, Strength};
+    let _windows = crate::caption::pretend_windows();
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::Windows, Strength::Calm);
+        assert!(glass.glass, "{}: the window wears the glass", scheme.name);
+        assert_eq!(glass.card_on_ground(), glass.card, "{}: on Windows the card is painted as the table has it", scheme.name);
+        for desktop in [white(), black()] {
+            assert_eq!(glass.pane_over(desktop), over(glass.card, desktop), "{}: the pane is its card on the desktop", scheme.name);
+        }
+    }
+}
+
+/// Run it with `-- --nocapture`: one row for each look at the Calm glass. What the table says a pane keeps, the alpha its card is painted with on the ground, how much of the desktop shows through the
+/// pane, and how the words, the track of an off switch and the ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over
+/// the bare desktop), each on the worse of the two desktops. The track and the ink at rest are still held to the old reading, so a number under 3 in the new column is what that costs.
+#[test]
+fn the_table_of_the_pane_for_the_report() {
+    use crate::glass_style::Strength;
+    println!("{:<30} {:>5} {:>6} {:>6}   {:>8} {:>8}   {:>9} {:>9}   {:>8} {:>8}", "look", "table", "paint", "shows", "text new", "text old", "track new", "track old", "rest new", "rest old");
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
+        let (mut text, mut track, mut rest) = ([f32::MAX; 2], [f32::MAX; 2], [f32::MAX; 2]);
+        for desktop in [white(), black()] {
+            for (at, pane) in [glass.pane_over(desktop), over(glass.card, desktop)].into_iter().enumerate() {
+                text[at] = text[at].min(contrast(glass.text, pane));
+                track[at] = track[at].min(contrast(glass.off_track(), pane));
+                rest[at] = rest[at].min(contrast(over(glass.chrome_rest, pane), pane));
+            }
+        }
+        let paint = glass.card_on_ground().a;
+        let hidden = 1.0 - (1.0 - glass.window_ground().a) * (1.0 - paint);
+        println!(
+            "{:<30} {:>5.2} {:>6.3} {:>5.1}%   {:>8.2} {:>8.2}   {:>9.2} {:>9.2}   {:>8.2} {:>8.2}",
+            scheme.name,
+            glass.card.a,
+            paint,
+            (1.0 - hidden) * 100.0,
+            text[0],
+            text[1],
+            track[0],
+            track[1],
+            rest[0],
+            rest[1]
+        );
+    }
+}
