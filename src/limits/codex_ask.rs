@@ -10,9 +10,15 @@
 
 use super::{Limits, parse_codex_rate_limits_read};
 use serde_json::{Value, json};
-use std::io::{BufRead as _, BufReader, Read as _, Write};
-use std::path::PathBuf;
-use std::process::Stdio;
+use std::io::Write;
+// What `run` and `Launch` use: they are built where the question is asked, and for the tests of `run`, which start a stand-in of `sh` and are for Unix, so a build
+// for a test on Windows has none of them (nor `MOST_PRINTED`).
+#[cfg(any(not(test), unix))]
+use std::{
+    io::{BufRead as _, BufReader, Read as _},
+    path::PathBuf,
+    process::Stdio,
+};
 #[cfg(not(test))]
 use std::sync::Mutex;
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
@@ -22,7 +28,9 @@ use std::time::{Duration, Instant};
 /// (A build for a test starts no program, and its tests of `run` say their own time.)
 #[cfg(not(test))]
 const WITHIN: Duration = Duration::from_secs(15);
-/// How much of what the server prints is read: its answer is a kilobyte or two, and what comes before it (notices) is short.
+/// How much of what the server prints is read: its answer is a kilobyte or two, and what comes before it (notices) is short. Only `run` reads it, and it is built
+/// where `run` is.
+#[cfg(any(not(test), unix))]
 const MOST_PRINTED: u64 = 256 * 1024;
 /// How long what went wrong is said after it: the card says it where its age stands, and it is not for ever (a person who signed in meanwhile presses again).
 const FAILURE_STAYS: Duration = Duration::from_secs(30);
@@ -242,7 +250,10 @@ pub(crate) fn answer_in_test(outcome: Result<Limits, Failure>) -> Answering {
     Answering { before }
 }
 
+// `Launch` and `run` are built where a program is really started: by `ask`, which a build for a test does not use (it answers what the test said), and by the tests of
+// `run`, which start a stand-in of `sh` and are for Unix. A build for a test on Windows has neither of them, and nothing else uses them.
 /// A program and its words.
+#[cfg(any(not(test), unix))]
 #[derive(Clone, Debug)]
 pub(crate) struct Launch {
     pub program: PathBuf,
@@ -250,6 +261,7 @@ pub(crate) struct Launch {
 }
 
 /// Starts the program with no terminal and in a group of its own, talks to it (`talk`) and ends it with what it started, whatever the answer was. Gives up after `within`.
+#[cfg(any(not(test), unix))]
 pub(crate) fn run(launch: &Launch, within: Duration, now: i64) -> Result<Limits, Failure> {
     let deadline = Instant::now() + within;
     let mut command = crate::os_exec::command(&launch.program);
