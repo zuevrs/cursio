@@ -126,8 +126,8 @@ fn an_agent_that_needs_no_sign_in_is_not_told_as_one_whose_sign_in_was_found() {
     // while the card said only `ready`. The words of the Signed in line for each way that Check can leave an agent that is ready.
     let way = Way { id: "login".into(), name: "Log in".into(), terminal: true };
     let reply = |ways: &[Way], signed_in, not_required| Reply::Initialized { who: None, ways: ways.to_vec(), signed_in, not_required };
-    let none_needed = reply(&[way.clone()], Some(true), true);
-    let signed_in = reply(&[way.clone()], Some(true), false);
+    let none_needed = reply(std::slice::from_ref(&way), Some(true), true);
+    let signed_in = reply(std::slice::from_ref(&way), Some(true), false);
     let no_ways = reply(&[], None, false);
     let said_of_sign_in = |read: &Found, state: &State, said: Option<&Reply>| {
         let health = judge(VendorId::Codex.spec(), &found_for(read, state, said, None), false);
