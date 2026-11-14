@@ -19,7 +19,7 @@ use std::panic::Location;
 use std::rc::Rc;
 use std::time::Instant;
 
-use gpui_kit::{AnyElement, Bounds, ElementId, IntoElement, Pixels, Refineable as _, Style, Styled, Window, canvas, div, point, px, size};
+use gpui_kit::{AnyElement, Bounds, ElementId, IntoElement, Pixels, Refineable as _, Style, Styled, Window, canvas, point, px, size};
 
 use crate::design::springs::{self, Glide};
 use crate::scale;
