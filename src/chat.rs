@@ -2569,9 +2569,10 @@ impl ChatLog {
         self.show_mounts(true);
     }
 
-    /// When the session's own file says the item `ix` was said, if it does (`told_at`).
+    /// When the session's own file says the item `ix` was said, if it does (`told_at`): a time that no clock holds (a file that was written
+    /// by hand or damaged) is none, for the sum of it and 1970 panics on Windows.
     pub fn told_time(&self, ix: usize) -> Option<std::time::SystemTime> {
-        self.told_at.get(&ix).map(|millis| std::time::UNIX_EPOCH + std::time::Duration::from_millis(*millis))
+        self.told_at.get(&ix).and_then(|millis| crate::asked::time_of_millis(*millis))
     }
 
     /// Where the row `at` of the rows that the last replacement took away stands now: the row of the new list that says the same, or, where
@@ -3294,6 +3295,10 @@ mod preview_tests;
 /// The times that a preview's rows carry go to the rows of the replay that says the same, and to no other (b570).
 #[cfg(test)]
 mod preview_times_tests;
+
+/// A time that the file gave and no clock holds is no time (the audit `night_hostile_sessions`, second pass).
+#[cfg(test)]
+mod preview_hostile_times_tests;
 
 #[cfg(test)]
 mod interactions_tests;

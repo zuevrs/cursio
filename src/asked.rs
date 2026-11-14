@@ -134,7 +134,7 @@ pub fn unix_now() -> u64 {
 
 /// The last second of the year 9999 (`9999-12-31T23:59:59Z`): the last year that a calendar of four digits has, and as far as `acp::seconds_of`
 /// reads a date. A time that a file kept as more is not one that any clock made.
-const LAST_SECOND: u64 = 253_402_300_799;
+pub(crate) const LAST_SECOND: u64 = 253_402_300_799;
 
 /// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH`
 /// plus `Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are counted on a
@@ -144,6 +144,16 @@ pub fn time_of(secs: u64) -> SystemTime {
         return UNIX_EPOCH;
     }
     UNIX_EPOCH.checked_add(Duration::from_secs(secs)).unwrap_or(UNIX_EPOCH)
+}
+
+/// `time_of` for milliseconds, which is how omp and pi write the time of a message: none where the number is one that no clock or calendar
+/// holds, so that a caller that has a time of its own to go by (the time its file was written) goes by that, and not by 1970. `UNIX_EPOCH`
+/// plus `Duration::from_millis(18_446_744_073_709_551_615)` panics on Windows, whose clock ends in the year 30828.
+pub fn time_of_millis(millis: u64) -> Option<SystemTime> {
+    if millis / 1000 > LAST_SECOND {
+        return None;
+    }
+    UNIX_EPOCH.checked_add(Duration::from_millis(millis))
 }
 
 /// Whether an agent is to be asked again: it never answered, or it did long enough ago. An answer that is dated in the
@@ -1031,6 +1041,8 @@ mod epoch_tests;
 mod hostile_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+#[cfg(test)]
+mod hostile_night2_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
