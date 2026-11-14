@@ -119,3 +119,4 @@ mod block_gaps;
 pub(in crate::chat_ui) mod thread_set;
 mod isolation;
 mod math_layout;
+mod math_typeset;

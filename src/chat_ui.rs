@@ -271,6 +271,7 @@ mod math;
 mod math_symbols;
 mod math_tex;
 mod math_layout;
+mod math_draw;
 // A line of code that goes on past the edge of its block, and the soft edge that says so.
 mod code_fade;
 // A command's output in the colours that it printed.
