@@ -32,20 +32,21 @@ fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
 }
 
 /// What the window painted in the box `inside` (a probe's box, which is inside the hairline of a thing that has one): its fill, whether its edge is
-/// dashed, its corner, the width of its edge in points, and the colour of its edge.
+/// dashed, its corner, the width of its edge in points, and the colour of its edge. A thing that has a fill and an edge is painted as two quads of one
+/// box, the fill first and the edge after it (the edge's own quad has no fill), so the fill is read from the first and the edge from the last.
 fn painted_in(cx: &mut TestAppContext, handle: AnyWindowHandle, inside: [f32; 4], hairline: f32) -> (Option<Hsla>, bool, f32, f32, Hsla) {
     let (scale, quads) = cx.update_window(handle, |_, window, _| (window.scale_factor(), window.painted_quads())).expect("the window is open");
     let outer = [inside[0] - hairline, inside[1] - hairline, inside[2] + 2.0 * hairline, inside[3] + 2.0 * hairline];
-    let quad = quads
+    let here: Vec<_> = quads
         .iter()
-        .rev()
-        .find(|quad| {
+        .filter(|quad| {
             let (x, y) = (points(quad.bounds.origin.x, scale), points(quad.bounds.origin.y, scale));
             let (w, h) = (points(quad.bounds.size.width, scale), points(quad.bounds.size.height, scale));
             (x - outer[0]).abs() < 0.6 && (y - outer[1]).abs() < 0.6 && (w - outer[2]).abs() < 0.6 && (h - outer[3]).abs() < 0.6
         })
-        .unwrap_or_else(|| panic!("nothing was painted in {outer:?}"));
-    (quad.background.as_solid(), quad.border_style == BorderStyle::Dashed, points(quad.corner_radii.top_left, scale), points(quad.border_widths.top, scale), quad.border_color)
+        .collect();
+    let (first, last) = (here.first().unwrap_or_else(|| panic!("nothing was painted in {outer:?}")), here.last().expect("one at least"));
+    (first.background.as_solid(), last.border_style == BorderStyle::Dashed, points(last.corner_radii.top_left, scale), points(last.border_widths.top, scale), last.border_color)
 }
 
 /// Whether two colours are the same to the eye (a thousandth of each part).
