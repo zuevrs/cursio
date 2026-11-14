@@ -2712,6 +2712,65 @@ pub fn tile_key_chip(slot: usize) -> Option<String> {
     Some(tile_hotkey(slot + 1)?.describe())
 }
 
+// ---- files let go on a tile ------------------------------------------------
+
+/// What the bubble of a tile says while a file is dragged over it: what letting go does.
+pub const DROP_WORDS: &str = "Drop it in its reply";
+
+/// Whether a file that is let go on the tile of `agent` has anywhere to go: its card has a reply to write the path in. An agent that runs outside Cursio and
+/// the entry of a computer that cannot be reached have a row of buttons in place of one (`tools_of`), and the entry of the schedules' runs has none, so a drag
+/// over their tiles lights nothing and says nothing, and a drop on them is no drop.
+pub fn takes_a_drop(agent: &Agent) -> bool {
+    agent.key.1 != crate::runs_inbox::ENTRY && !tools_of(agent).is_empty()
+}
+
+/// The bubble of a tile that a file is dragged over: one line, what letting go does. The lit square says which tile it is.
+pub fn drop_tip_lines() -> Vec<TipLine> {
+    vec![TipLine { words: DROP_WORDS.to_string(), tone: TipTone::Plain }]
+}
+
+/// What the bubble of the tile at `slot` (counted from the top) says: while files are dragged over it (`dropping` is the place of that tile) what letting go
+/// does, with no key on it; else what the pointer's rest says, and the key that opens the card where it has one that works.
+pub fn tip_of(head: &Agent, slot: usize, dropping: Option<usize>, said: Option<&crate::limits::Said>) -> Tip {
+    if dropping == Some(slot) {
+        Tip { key: head.key.clone(), lines: drop_tip_lines(), chip: None }
+    } else {
+        Tip { key: head.key.clone(), lines: tip_lines(head, said), chip: tile_key_chip(slot) }
+    }
+}
+
+/// A path as it stands in a line of words: as it is, and in double quotes where a name in it has a space or another blank, so that it reads as ONE path.
+/// A path that has a double quote in it is put in single quotes instead, and one that has both is in double quotes with each of those marked by a backslash.
+pub fn quoted_path(path: &std::path::Path) -> String {
+    let name = path.to_string_lossy();
+    if !name.chars().any(char::is_whitespace) {
+        return name.into_owned();
+    }
+    match (name.contains('"'), name.contains('\'')) {
+        (false, _) => format!("\"{name}\""),
+        (true, false) => format!("'{name}'"),
+        (true, true) => format!("\"{}\"", name.replace('"', "\\\"")),
+    }
+}
+
+/// What the reply says after files were let go on a tile: each path (a folder is one too), quoted where its name has a blank, side by side as the one-line
+/// reply holds them, and a space after the last so that what the person writes next is not run into it. None for no path.
+pub fn drop_words(paths: &[std::path::PathBuf]) -> Option<String> {
+    if paths.is_empty() {
+        return None;
+    }
+    let words: Vec<String> = paths.iter().map(|path| quoted_path(path)).collect();
+    Some(format!("{} ", words.join(" ")))
+}
+
+/// What is typed into a reply that holds `typed` already, for a drop of `paths`: the words of `drop_words`, with a space before them when the reply
+/// has words that do not end in a blank (they are not run into the first path).
+pub fn drop_text(typed: &str, paths: &[std::path::PathBuf]) -> Option<String> {
+    let words = drop_words(paths)?;
+    let join = if typed.is_empty() || typed.ends_with(char::is_whitespace) { "" } else { " " };
+    Some(format!("{join}{words}"))
+}
+
 /// What the bubble is made of, in points. The window cannot ask its content how big it is, so, as the card's is, the bubble
 /// is counted.
 /// They are the room of step 1 (`design::POP`: 12 across and `HALF` above and below), where the bubble had 9 above and below (build168, s8).
@@ -5209,3 +5268,5 @@ mod held_lines_tests;
 mod hand_tests;
 #[cfg(test)]
 mod tile_keys_tests;
+#[cfg(test)]
+mod drop_tests;
