@@ -1714,4 +1714,13 @@ fn undo_neighbours_hand_edits_mode_changes_directories_and_renames_in_git_and_sh
     }
 }
 
+#[test]
+fn a_note_that_says_a_file_was_not_read_names_the_file_in_either_of_the_words_git_has_for_it() {
+    assert_eq!(unread_file("not read: unable to index file 'a b.txt'"), Some("a b.txt"));
+    assert_eq!(unread_file("not read: open(\"dir/a.txt\"): Permission denied"), Some("dir/a.txt"));
+    assert_eq!(unread_file("not read: open(\"a (1).txt\"): Permission denied"), Some("a (1).txt"));
+    assert_eq!(unread_file("not read: something that is no file"), None);
+    assert_eq!(unread_file("a note of another kind"), None);
+}
+
 
