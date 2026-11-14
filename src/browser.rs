@@ -252,8 +252,16 @@ fn route(value: Value, waiting: &Waiting, listeners: &Listeners) {
 // ---- the browser ------------------------------------------------------------------------
 
 /// Writes a screenshot either to the caller's chosen `out` path or into `default_dir` after checking that `default_dir` is a
-/// directory owned by `uid` with mode `0700`. The file itself is created with `create_new` and mode `0600`.
+/// directory owned by `uid` with mode `0700`. The file itself is created with `create_new` and mode `0600`. The default folder is
+/// held to `kept_pictures::MOST_TEMP_BYTES`.
 fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8]) -> Result<PathBuf, String> {
+    save_shot_within(out, default_dir, uid, stamp, bytes, crate::kept_pictures::MOST_TEMP_BYTES)
+}
+
+/// `save_shot_to` with the weight that the default folder may have as an argument. The folder is in the system's temporary files, which a
+/// Windows never clears, so each shot that is made there takes the place of the one that was made longest ago once the folder weighs more
+/// than `most` (a path that the caller chose with `out` is theirs, and is never taken away).
+fn save_shot_within(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8], most: u64) -> Result<PathBuf, String> {
     use crate::os_fs::{DirBuilderExt, OpenOptionsExt};
 
     if let Some(given) = out {
@@ -289,6 +297,8 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
         match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path) {
             Ok(mut file) => {
                 file.write_all(bytes).map_err(|error| format!("{}: {}", path.display(), crate::io_words::why(&error)))?;
+                drop(file);
+                crate::kept_pictures::held_to(&path, default_dir, most);
                 return Ok(path);
             }
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
@@ -3383,6 +3393,29 @@ mod tests {
         assert!(save_shot_to(None, &dir, uid, 44, b"no").is_err());
 
         let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn the_shots_that_are_kept_among_the_temporary_files_stay_within_a_cap_and_a_path_that_was_asked_for_is_never_taken() {
+        // A Windows never clears its temporary folder, so every shot stayed there for good: three hundred shots of a kilobyte come here in a blink, far faster
+        // than a week of use brings them, to a folder that may hold ten.
+        let place = crate::testkit::scratch::Scratch::new("browser-shots-cap");
+        let dir = place.path().join("cursio-browser-u");
+        let uid = crate::os_fs::effective_user();
+        let shot = vec![7u8; 1_000];
+        let mut last = PathBuf::new();
+        for stamp in 0..300_u128 {
+            last = save_shot_within(None, &dir, uid, stamp, &shot, 10_000).expect("saved");
+        }
+        let sizes: Vec<u64> = std::fs::read_dir(&dir).expect("folder").map(|entry| entry.expect("entry").metadata().expect("metadata").len()).collect();
+        assert!(sizes.iter().sum::<u64>() <= 10_000, "{} shots of {} bytes are in a folder that may hold 10000", sizes.len(), sizes.iter().sum::<u64>());
+        assert!(last.is_file(), "the shot that was made last is the one that stays");
+
+        // A path that was asked for with `-o` is the person's: it is written where it was said, whatever the folder weighs, and nothing takes it away.
+        let mine = place.path().join("mine.png");
+        save_shot_within(Some(mine.to_str().expect("a path of words")), &dir, uid, 9_999, &shot, 10_000).expect("saved");
+        save_shot_within(None, &dir, uid, 10_000, &shot, 10_000).expect("saved");
+        assert_eq!(std::fs::read(&mine).expect("kept"), shot);
     }
 
     #[test]

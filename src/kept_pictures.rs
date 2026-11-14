@@ -44,8 +44,22 @@ pub(crate) fn old_images_dir() -> PathBuf {
 /// The picture at `path`, which is in `dir`, was written or asked for just now: it is the newest of its folder and the last to go, and the folder is held to
 /// `MOST_BYTES`. None of it is the caller's matter: a picture that cannot be touched or a folder that cannot be read is left as it is.
 pub(crate) fn kept(path: &Path, dir: &Path) {
+    held_to(path, dir, MOST_BYTES);
+}
+
+/// The most that one of Cursio's folders among the system's temporary files weighs: the files that go along with a message (`chat::context_dir`), the copies of a
+/// pane's scrollback that an editor opens and the pictures of `cursio browser shot`. They were left there for the system to clear. macOS tidies a file some days
+/// after it was last used, but Windows never does, so there a file came for every paste, every scrollback that was opened and every shot, and none went for as
+/// long as the machine lived. Each of the folders is held to this many bytes now, the file that was used longest ago going first, which is what the other
+/// systems did anyway. It is thousands of pastes or dozens of pictures, more than a Thread looks back at, and half of what the pictures of the data may hold.
+pub(crate) const MOST_TEMP_BYTES: u64 = 256 << 20;
+
+/// The file at `path`, which is in `dir`, was written or asked for just now: it is the newest of its folder and the last to go, and the folder is held to `most`
+/// bytes (`MOST_BYTES` for the pictures of the data, `MOST_TEMP_BYTES` for a folder among the temporary files). None of it is the caller's matter: a file that cannot
+/// be touched or a folder that cannot be read is left as it is.
+pub(crate) fn held_to(path: &Path, dir: &Path, most: u64) {
     used_now(path);
-    tidy(dir, path, MOST_BYTES);
+    tidy(dir, path, most);
 }
 
 /// The picture at `path` was used just now (the same picture was pasted again): it is the newest of its folder, and the last to go.
@@ -160,5 +174,40 @@ mod tests {
         assert_eq!(tidy(dir, &files[2], 200), 1);
         assert!(files[0].exists() && !files[1].exists() && files[2].exists(), "the one that was pasted again outlived the one before it");
         used_now(&dir.join("not there"));
+    }
+
+    /// The weight of the files of a folder, and how many there are.
+    fn weight(dir: &Path) -> (u64, usize) {
+        let files: Vec<u64> = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().metadata().unwrap().len()).collect();
+        (files.iter().sum(), files.len())
+    }
+
+    #[test]
+    fn a_folder_among_the_temporary_files_stays_within_its_cap_however_many_files_come_to_it() {
+        // A folder that nothing sweeps (a Windows `%TEMP%`) got a file for every paste: here three hundred files of a kilobyte come in a blink, far faster than a
+        // week of heavy use would bring them, to a folder that may hold ten.
+        let place = Scratch::new("kept-pictures-temp-cap");
+        let dir = place.create();
+        let mut last = dir.join("none");
+        for at in 0..300 {
+            last = dir.join(format!("paste-{at:012x}.txt"));
+            std::fs::write(&last, vec![b'x'; 1_000]).unwrap();
+            held_to(&last, dir, 10_000);
+        }
+        let (bytes, files) = weight(dir);
+        assert!(bytes <= 10_000, "{files} files of {bytes} bytes are in a folder that may hold 10000");
+        assert!(last.is_file(), "the file that came last is the one that is never taken");
+    }
+
+    #[test]
+    fn a_file_of_the_temporary_folder_that_is_used_again_outlives_the_ones_that_came_after_it() {
+        let place = Scratch::new("kept-pictures-temp-used");
+        let dir = place.create();
+        let files = pictures(dir, 4, 100);
+        // The same text pasted again is the same file: it is written again and is the newest, though it is the first that was there.
+        held_to(&files[0], dir, 250);
+        assert!(files[0].is_file(), "the file that was asked for is kept");
+        assert_eq!(weight(dir).0, 200, "four files of 100 held to 250 are two");
+        assert!(!files[1].exists() && !files[2].exists() && files[3].is_file(), "the ones that were used longest ago went");
     }
 }
