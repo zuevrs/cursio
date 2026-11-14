@@ -100,6 +100,16 @@ impl Workspace {
         let history = history::Cache::new(history_place(&config, machine.as_deref()));
         let far = far_of(&config, machine.as_deref());
         let this_mac = machine.is_none();
+        // Whether the folders of the locks and the colours are there is asked of the disk together, for a moment at most in all (`projects::dirs_within`): a folder
+        // on a network share that is gone holds the one that asks for the system's own time-out, and the window stood still before it was on the screen (b1624).
+        // A folder that did not answer is kept as there, for a lock or a colour is the person's, and a share that is asleep is no reason to lose it.
+        let there = if this_mac {
+            let named: Vec<PathBuf> = state.locked.iter().cloned().chain(state.project_colours.keys().map(PathBuf::from)).collect();
+            projects::dirs_within(&named, projects::FOLDER_WITHIN)
+        } else {
+            HashMap::new()
+        };
+        let still_there = |root: &Path| there.get(root).copied().unwrap_or(true);
         // The kinds of link that the person said `Always open this kind` for are this Mac's, and the first window that opens gives them (`links::apps`).
         if this_mac && persist {
             crate::links::apps::restore(&state.trusted_link_schemes);
@@ -128,7 +138,7 @@ impl Workspace {
             folded: state.folded.iter().cloned().collect(),
             // A lock of a folder that is not there any more (the project was removed or renamed) is not kept; a Computer's folders cannot
             // be looked at from here.
-            locked: project_lock::kept(&state.locked, |root| !this_mac || root.is_dir()),
+            locked: project_lock::kept(&state.locked, |root| !this_mac || still_there(root)),
             strip_seen: (0.0, 0, false),
             strip_settling: false,
             strip_pass: Default::default(),
@@ -238,7 +248,7 @@ impl Workspace {
             awake: awake::Awake::default(),
             chosen: Default::default(),
             // A colour of a folder that is not there any more is not kept, as a lock is not; a Computer's folders cannot be looked at from here.
-            colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || root.is_dir()),
+            colours: project_colour::Colours::load(&state.project_colours, |root| !this_mac || still_there(root)),
             viewer: None,
             nav: nav_history::Nav::default(),
             areas: focus_areas::Areas::default(),
@@ -298,6 +308,16 @@ impl Workspace {
             Vec::new()
         };
         let saved: Vec<(&TabState, bool)> = put_right.iter().map(|(tab, parked)| (tab, *parked)).collect();
+        // The folders that the panes are to begin in, where a new server makes them again, are asked about together, for a moment at most in all
+        // (`projects::dirs_within`): a folder that does not answer is taken for gone, and its panes say so (b1624). Asked one by one, a share that is gone
+        // held the start of the window for the system's own time-out for each folder of it.
+        let there: HashMap<PathBuf, bool> = if self.machine.is_none() && !same_server {
+            let mut seen = HashSet::new();
+            let folders: Vec<PathBuf> = saved.iter().flat_map(|(tab, _)| tab.folders()).map(PathBuf::from).filter(|dir| seen.insert(dir.clone())).collect();
+            projects::dirs_within(&folders, projects::FOLDER_WITHIN)
+        } else {
+            HashMap::new()
+        };
         let mut all_mapped: HashMap<u32, PaneId> = HashMap::new();
         for (tab, parked) in saved {
             // What the user marked the panes with goes to the panes they are now.
@@ -361,7 +381,7 @@ impl Workspace {
                     // (b436). A folder on another computer is for its shell to say.
                     let gone_note = cwd
                         .map(Path::new)
-                        .filter(|dir| self.machine.is_none() && !dir.is_dir())
+                        .filter(|dir| self.machine.is_none() && !there.get(*dir).copied().unwrap_or(false))
                         .map(Self::folder_gone_words);
                     let starts_a_line = input.is_some();
                     let made = self.spawn_pane(cwd.map(PathBuf::from), input, window, cx);

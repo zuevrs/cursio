@@ -5513,6 +5513,15 @@ pub struct TabState {
     pub panel: Option<PanelState>,
 }
 
+impl TabState {
+    /// The folders that the panes of the tab were in: the panes of the tree from the first to the last, and then the floating ones.
+    pub fn folders(&self) -> Vec<String> {
+        let mut panes = Vec::new();
+        self.root.panes_in_order(&mut panes);
+        panes.into_iter().filter_map(|(_, cwd)| cwd).chain(self.floats.iter().filter_map(|float| float.cwd.clone())).collect()
+    }
+}
+
 /// What the panel at the right of the panes (the files and the changes) keeps for one tab (`workspace::panel_memory`): how wide it was
 /// made, and which page it showed. Each part is read alone: a width that is not a number costs the width and not the page.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
