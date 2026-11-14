@@ -141,14 +141,17 @@ impl Measure for Gauge<'_> {
     }
 }
 
+/// What a laid-out formula is kept under: the formula, whether it is a display, the size in hundredths of a point and the font.
+type Kept = (String, bool, u32, String);
+
 thread_local! {
-    /// The formulas that were laid out, by the formula, whether it is a display, the size and the font. None is a formula that was refused.
-    static MADE: RefCell<HashMap<(String, bool, u32, String), Option<Rc<Laid>>>> = RefCell::new(HashMap::new());
+    /// The formulas that were laid out. None is a formula that was refused.
+    static MADE: RefCell<HashMap<Kept, Option<Rc<Laid>>>> = RefCell::new(HashMap::new());
 }
 
 /// The formula laid out for `font` at `size`, once for a formula and a size: a frame that draws it again asks nothing of the text system.
 fn made(window: &Window, base: &Font, size: Pixels, tex: &str, display: bool) -> Option<Rc<Laid>> {
-    let key = (tex.to_string(), display, (f32::from(size) * 100.0).round() as u32, format!("{}/{:?}/{:?}", base.family, base.weight, base.style));
+    let key: Kept = (tex.to_string(), display, (f32::from(size) * 100.0).round() as u32, format!("{}/{:?}/{:?}", base.family, base.weight, base.style));
     if let Some(found) = MADE.with(|made| made.borrow().get(&key).cloned()) {
         return found;
     }

@@ -140,10 +140,11 @@ fn classes(items: &[Tex]) -> Vec<Option<Class>> {
     let mut before: Option<usize> = None;
     for at in 0..classes.len() {
         let Some(class) = classes[at] else { continue };
-        if let Some(prev) = before {
-            if matches!(class, Class::Rel | Class::Close | Class::Punct) && classes[prev] == Some(Class::Bin) {
-                classes[prev] = Some(Class::Ord);
-            }
+        if let Some(prev) = before
+            && matches!(class, Class::Rel | Class::Close | Class::Punct)
+            && classes[prev] == Some(Class::Bin)
+        {
+            classes[prev] = Some(Class::Ord);
         }
         if class == Class::Bin {
             let alone = !matches!(before.and_then(|prev| classes[prev]), Some(Class::Ord | Class::Close | Class::Inner));
@@ -153,10 +154,10 @@ fn classes(items: &[Tex]) -> Vec<Option<Class>> {
         }
         before = Some(at);
     }
-    if let Some(last) = before {
-        if classes[last] == Some(Class::Bin) {
-            classes[last] = Some(Class::Ord);
-        }
+    if let Some(last) = before
+        && classes[last] == Some(Class::Bin)
+    {
+        classes[last] = Some(Class::Ord);
     }
     classes
 }
@@ -599,7 +600,7 @@ impl Lay<'_> {
         let row_down: Vec<f32> = laid.iter().map(|row| row.iter().map(|cell| cell.d).fold(strut_down, f32::max)).collect();
         let column_width: Vec<f32> = (0..columns).map(|column| laid.iter().map(|row| row[column].w).fold(0.0, f32::max)).collect();
         // Between two columns: a quad, and nothing between the two halves of a pair.
-        let between = |column: usize| if pattern == Pattern::Pairs && column % 2 == 0 { 0.0 } else { scale };
+        let between = |column: usize| if pattern == Pattern::Pairs && column.is_multiple_of(2) { 0.0 } else { scale };
         let total: f32 = row_up.iter().zip(&row_down).map(|(up, down)| up + down).sum();
         let top = total / 2.0 + AXIS * scale;
         let mut out = Boxed::default();

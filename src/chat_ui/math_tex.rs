@@ -492,13 +492,15 @@ impl Parser {
         Ok(match c {
             '0'..='9' => {
                 let mut text = c.to_string();
-                while !single {
-                    match self.toks.get(self.at) {
-                        Some(Tok::Char(digit)) if digit.is_ascii_digit() => text.push(*digit),
-                        Some(Tok::Char('.')) if matches!(self.toks.get(self.at + 1), Some(Tok::Char(digit)) if digit.is_ascii_digit()) => text.push('.'),
-                        _ => break,
+                if !single {
+                    loop {
+                        match self.toks.get(self.at) {
+                            Some(Tok::Char(digit)) if digit.is_ascii_digit() => text.push(*digit),
+                            Some(Tok::Char('.')) if matches!(self.toks.get(self.at + 1), Some(Tok::Char(digit)) if digit.is_ascii_digit()) => text.push('.'),
+                            _ => break,
+                        }
+                        self.at += 1;
                     }
-                    self.at += 1;
                 }
                 sym(text, font.unwrap_or(Face::Roman), Class::Ord)
             }
