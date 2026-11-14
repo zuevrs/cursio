@@ -365,7 +365,8 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
         .border_color(theme.card_border)
         .overflow_hidden()
         .child(code_fade::SideScroll::new(id, lines, ground).into_any_element())
-        .child(div().absolute().top(px(S1)).right(px(S1)).child(toggle));
+        // The button has the card's own ground, so that a formula that is taken sideways under it does not run through its word.
+        .child(div().absolute().top(px(S1)).right(px(S1)).rounded(px(crate::controls::RADIUS)).bg(ground).child(toggle));
     named(card, move || format!("chat-math-{id}")).into_any_element()
 }
 

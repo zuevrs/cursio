@@ -473,7 +473,7 @@ impl Lay<'_> {
                 Shape::Angle => 0.42,
                 Shape::Floor | Shape::Ceil => 0.36,
             };
-        Boxed { w: width, h: -top, d: bottom, items: shape_lines(shape, open, width, top, bottom, 0.055 * scale) }
+        Boxed { w: width, h: -top, d: bottom, items: shape_lines(shape, open, width, top, bottom, 0.07 * scale) }
     }
 
     fn accent(&self, kind: Accent, body: &Tex, style: Style) -> Boxed {
@@ -639,10 +639,10 @@ fn shape_lines(shape: Shape, open: bool, width: f32, top: f32, bottom: f32, stro
     };
     match shape {
         Shape::Paren => {
-            let (edge, tip) = (0.82, 0.14);
+            let (edge, tip) = (0.76, 0.12);
             vec![line(curve((across(edge), top), (across(2.0 * tip - edge), middle), (across(edge), bottom)))]
         }
-        Shape::Bracket => vec![line(vec![(across(0.78), top), (across(0.3), top), (across(0.3), bottom), (across(0.78), bottom)])],
+        Shape::Bracket => vec![line(vec![(across(0.74), top), (across(0.26), top), (across(0.26), bottom), (across(0.74), bottom)])],
         Shape::Brace => {
             let (edge, stem, tip) = (across(0.84), across(0.5), across(0.14));
             let mut points = curve((edge, top), (stem, top), (stem, top + 0.16 * height));
