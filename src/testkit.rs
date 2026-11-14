@@ -5,6 +5,7 @@
 
 pub mod agent_program;
 pub mod alloc;
+pub mod confuse;
 pub mod git;
 pub mod hostile;
 #[cfg(feature = "gui")]

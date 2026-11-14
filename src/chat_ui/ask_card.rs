@@ -59,6 +59,10 @@ pub(super) const FIELD_LINES: usize = 5;
 pub(super) const FIELD_PAD: f32 = 4.0;
 /// How many rows a card shows before its list scrolls.
 const ROWS_SHOWN: usize = 7;
+/// The most rows that a card holds. Every row is an element that is built, laid out and painted in each frame, and an agent may offer as many choices
+/// as a message can hold (a hundred thousand in a few megabytes, which is seconds for each frame while the card is up): what is past the bound is left
+/// out of the card, as the rows of a surface that a program draws are (`tsp_view`), and the line for words of the person's own is still the row after the last.
+pub(super) const MOST_ROWS: usize = 400;
 /// What a window keeps for what is not the card when the card has pictures: the bars and the tabs over the thread, a few lines of the
 /// thread, and the field under the card (`room_of`).
 const ROOM_KEPT: f32 = 250.0;
@@ -827,6 +831,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             .iter()
             .enumerate()
             .filter(|(at, _)| Some(*at) != leave)
+            .take(MOST_ROWS)
             .map(|(at, offer)| Choice {
                 label: offer.clone(),
                 note: shape.notes.get(at).filter(|note| !note.is_empty()).cloned(),
@@ -1944,6 +1949,8 @@ pub(super) use plan_body::said_above as plan_said_above;
 pub(super) use plan_body::fold_height as plan_fold;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod long_lists_tests;
 #[cfg(test)]
 mod whole_command_tests;
 #[cfg(test)]

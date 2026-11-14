@@ -110,6 +110,8 @@ fn options_of(schema: &Value, list: &str) -> Option<Offers> {
     let entries = schema.get(list)?.as_array()?;
     let mut options: Vec<(String, String)> = Vec::new();
     let mut notes = Vec::new();
+    // The values that are in `options` already, kept by themselves so that a list of tens of thousands is read in the time of its length and not of its square.
+    let mut seen: std::collections::HashSet<&str> = std::collections::HashSet::new();
     for entry in entries {
         let (value, words, note) = match entry {
             Value::String(value) if !value.is_empty() => (value.as_str(), value.as_str(), ""),
@@ -119,7 +121,7 @@ fn options_of(schema: &Value, list: &str) -> Option<Offers> {
             },
             _ => continue,
         };
-        if options.iter().any(|(seen, _)| seen == value) {
+        if !seen.insert(value) {
             continue;
         }
         options.push((value.to_string(), words.to_string()));
@@ -143,8 +145,12 @@ fn number(schema: &Value, key: &str) -> Option<f64> {
 /// that is no list ticks nothing.
 fn ticked(default: Option<&Value>, options: &[(String, String)]) -> Vec<usize> {
     let wanted = default.and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
-    let mut places: Vec<usize> =
-        wanted.iter().filter_map(Value::as_str).filter_map(|value| options.iter().position(|(have, _)| have == value)).collect();
+    // The first place of each value, found by looking it up: a default of tens of thousands against as many options is no square.
+    let mut first: std::collections::HashMap<&str, usize> = std::collections::HashMap::new();
+    for (place, (have, _)) in options.iter().enumerate() {
+        first.entry(have.as_str()).or_insert(place);
+    }
+    let mut places: Vec<usize> = wanted.iter().filter_map(Value::as_str).filter_map(|value| first.get(value).copied()).collect();
     places.sort_unstable();
     places.dedup();
     places

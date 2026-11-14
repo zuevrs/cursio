@@ -23,6 +23,8 @@ pub struct Failure {
 pub(super) const AUTH_REQUIRED: i64 = -32000;
 /// The code of "there is no such method".
 pub(super) const NO_SUCH_METHOD: i64 = -32601;
+/// The code of a request that this side does not take as it is made (JSON-RPC's "invalid request"): one that is made under an id that is the Thread's own.
+pub(super) const INVALID_REQUEST: i64 = -32600;
 /// The code of a failure that is this side's and not the agent's (JSON-RPC's "internal error"): a line that could not be
 /// written, a sign-in that was given up on.
 pub(super) const INTERNAL_ERROR: i64 = -32603;
