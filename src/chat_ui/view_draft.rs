@@ -1281,6 +1281,67 @@ pub(super) fn stop_words(stopping: bool) -> &'static str {
     if stopping { "Stopping\u{2026}" } else { "Stop" }
 }
 
+/// What the Stop says once the agent has not heard it for `STOP_WAIT`: the press now is the second stop, which ends a program that does not stop.
+pub(super) const FORCE_STOP: &str = "Force stop";
+
+/// How long a Stop of this window may stand, with the turn still at work, before the Thread says that the agent has not stopped and the button
+/// offers the second stop. It is the wait of the engine (`CANCEL_TAKES`, ten seconds), after which the engine's own screen says that the agent is not
+/// stopping and that a second Stop leaves; a Thread does not show that screen, so it says it in its own words. A test reads the engine's line, so that
+/// the two do not part.
+pub(super) const STOP_WAIT: Duration = Duration::from_secs(10);
+
+/// When the first Stop of the turn that runs was sent, on the window's motion clock (`widgets::now`, which a test moves by hand), so that the wait
+/// of `STOP_WAIT` is plain data. It is read only while a Stop of this window stands (`ChatView::stop_asked`), and what an earlier turn left in it is
+/// written over by the first Stop of the next one (`sent`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct StopWait {
+    since: Option<Instant>,
+}
+
+impl StopWait {
+    /// The wait after a Stop that was sent at `now`. `standing` is whether a Stop of this turn stood already: the first Stop begins the wait, and a
+    /// second one (Escape, a press on Force stop) leaves it as it was, so that it never begins ten seconds again.
+    pub(super) fn sent(self, standing: bool, now: Instant) -> StopWait {
+        if standing && self.since.is_some() { self } else { StopWait { since: Some(now) } }
+    }
+
+    /// Whether a Stop that stands (`standing`) has gone unheard for `STOP_WAIT` at `now`: the turn goes on, and the next Stop is the second one.
+    pub(super) fn unheard(self, standing: bool, now: Instant) -> bool {
+        standing && self.since.is_some_and(|since| now.saturating_duration_since(since) >= STOP_WAIT)
+    }
+}
+
+/// What the button at the right end of the bar is while a turn runs: the Stop that asks, the Stopping of a stop that is on its way, and the Force
+/// stop that a stop becomes when the agent has not heard it for `STOP_WAIT`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum StopLook {
+    Stop,
+    Stopping,
+    Force,
+}
+
+impl StopLook {
+    /// `stopping` is whether a stop is on its way (`ChatView::stopping`) and `unheard` whether the one of this window has gone unheard for `STOP_WAIT`.
+    pub(super) fn of(stopping: bool, unheard: bool) -> StopLook {
+        if unheard {
+            StopLook::Force
+        } else if stopping {
+            StopLook::Stopping
+        } else {
+            StopLook::Stop
+        }
+    }
+
+    /// What its tip says and what a screen reader is told.
+    pub(super) fn words(self) -> &'static str {
+        match self {
+            StopLook::Stop => stop_words(false),
+            StopLook::Stopping => stop_words(true),
+            StopLook::Force => FORCE_STOP,
+        }
+    }
+}
+
 impl ChatView {
     /// Whether a stop is on its way: this window asked for it (`stop`), or the agent says that it is stopping what it does (another window
     /// asked, or the key did).
@@ -1294,10 +1355,17 @@ impl ChatView {
                 .is_some_and(|working| working.doing.as_deref() == Some(chat::CANCELLING))
     }
 
+    /// What the Stop button is now: the Stop that asks, the Stopping of a stop that is on its way, or, once the stop of this window has gone unheard
+    /// for `STOP_WAIT` and the turn goes on, the Force stop. Another window's or the key's stop is told by the agent and has no clock here.
+    pub(super) fn stop_look(&self, cx: &App) -> StopLook {
+        StopLook::of(self.stopping(cx), self.stop_wait.unheard(self.stop_asked, widgets::now()))
+    }
+
     /// A press on the Stop button: it asks the agent once, as Escape does (`stop`). While the stop is on its way a press sends nothing, so
-    /// that a hand that presses again does not do what a second Escape does, which is to leave a program that does not stop.
+    /// that a hand that presses again does not do what a second Escape does, which is to leave a program that does not stop. Once the stop has
+    /// gone unheard for `STOP_WAIT` the button is Force stop (`StopLook`), and a press is that second stop on purpose: the engine reads it as leave.
     pub(super) fn press_stop(&mut self, cx: &mut Context<Self>) {
-        if !self.stopping(cx) {
+        if self.stop_look(cx) != StopLook::Stopping {
             self.stop(cx);
         }
         cx.notify();
@@ -1308,16 +1376,26 @@ impl ChatView {
     /// picture and, where it was lit, its fill (`from` is the fill it came from and `epoch` which change this is: see `Morph`). The keys
     /// are only in its tip. From a press until the turn is over it is the same button with the square in the quieter ink, with no wash
     /// under the pointer, no hand and no press (a stop that takes seconds must look as if it had been heard), and its tip and its label
-    /// for a screen reader say `Stopping\u{2026}` (`stop_words`).
+    /// for a screen reader say `Stopping\u{2026}` (`stop_words`). Where the stop has gone unheard for `STOP_WAIT` it is the live square again
+    /// (`chat-force-stop`, the tip and the label say `Force stop`): a press is the second stop (`press_stop`).
     pub(super) fn stop_button(&mut self, colours: widgets::Colours, from: widgets::Colours, epoch: u32, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
-        let stopping = self.stopping(cx);
+        let look = self.stop_look(cx);
+        let stopping = look == StopLook::Stopping;
         // What a script reads as drawn is the state that is drawn: the square of Stop is gone from it once the button is Stopping, and the
-        // square of Stopping is gone when the turn is over or the next one begins.
+        // square of Stopping is gone when the turn is over, the next one begins or the stop has gone unheard (the square is the live one again).
         forget_named(if stopping { "chat-stop-mark" } else { "chat-stopping-mark" });
+        if look != StopLook::Force {
+            forget_named("chat-force-stop");
+        }
         // Stopping is a button of its own to GPUI, so that the tip that the pointer's rest brought up for Stop (`Stop`, `Esc`) is gone at
-        // the press and the one of Stopping comes after the usual wait if the pointer stays, and a screen reader meets a new button.
-        let id = if stopping { "chat-stopping" } else { "chat-stop" };
+        // the press and the one of Stopping comes after the usual wait if the pointer stays, and a screen reader meets a new button. Force
+        // stop is another one for the same reason.
+        let id = match look {
+            StopLook::Stop => "chat-stop",
+            StopLook::Stopping => "chat-stopping",
+            StopLook::Force => "chat-force-stop",
+        };
         // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
         let ink = if stopping { dim(theme) } else { colours.text };
         let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
@@ -1337,18 +1415,22 @@ impl ChatView {
             })
             .child(named(div().flex_none().child(crate::controls::stop_mark(ink)), || mark.to_string()));
         let button = if stopping {
-            button.cursor_default().tooltip(widgets::tip(stop_words(true), None, None, theme))
+            button.cursor_default().tooltip(widgets::tip(look.words(), None, None, theme))
         } else {
+            // Force stop has no key in its tip: its word says what the press does now, and Escape does the same as ever.
+            let key = (look == StopLook::Stop).then(|| "Esc".to_string());
             button
                 .cursor_pointer()
                 .hover(move |style| style.bg(colours.hover))
                 .active(move |style| style.bg(colours.press))
-                .tooltip(widgets::tip(stop_words(false), None, Some("Esc".to_string()), theme))
+                .tooltip(widgets::tip(look.words(), None, key, theme))
                 .aria_keyshortcuts("Escape")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_stop(cx)))
         };
         // A screen reader is told what the tip says: a button that has no word of its own must still have a name.
-        let button = button.role(gpui_kit::Role::Button).aria_label(stop_words(stopping));
+        let button = button.role(gpui_kit::Role::Button).aria_label(look.words());
+        // A script knows the Force stop by its own name (the Stop and the Stopping are known by the box round them, `chat-stop`).
+        let button = if look == StopLook::Force { named(button, || "chat-force-stop".to_string()) } else { button };
         // The keyboard stays on it while it changes from Send to Stop and back.
         let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme);
         // Only a button that changed fades; the first one is as it is.
