@@ -113,6 +113,13 @@ pub const SPEC: VendorSpec = VendorSpec {
     tools_door: super::ToolsDoor::Stdio,
     lacks_question_tool: false,
     install: &[super::first_hour::InstallWay { label: "npm", line: "npm install -g @earendil-works/pi-coding-agent" }],
+    // The bare program and not `pi auth login`. Since pi 1.5.1 `pi auth login <provider> [--api-key] [--no-browser]` signs in from the shell and ends, but the
+    // provider is not optional (read in the source of pi 1.5.2 on 2026-11-14, never run: `dist/cli/auth-login.js` prints `Usage: pi auth login <provider>
+    // [--api-key] [--no-browser]` and ends with 1 when none is given, and an unknown one prints the providers it knows; the help of `pi auth` in
+    // `dist/cli/auth-command.js` says the same), and a card cannot name the provider of a person. The first screen runs this line in a tab and comes back
+    // when its program ends, so a line that needs a word that the card has not would end at once with its usage and leave the person as signed out as
+    // before. `pi` asks on its own screen (`/login` lists every provider), and both write the one file that `first_screen` reads below (`auth.json` in
+    // its agent folder, `dist/config.js`).
     sign_in: "pi",
     // Found with a real pi on 2026-10-22: pi 0.73.1 under pi-acp 0.0.34 never answers `initialize` and says nothing at all, while pi 1.3.0 under the
     // same adapter starts at once. The adapter expects the newer pi. The old pi is the npm package `@mariozechner/pi-coding-agent` (npm calls it
