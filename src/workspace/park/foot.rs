@@ -269,7 +269,7 @@ mod tests {
     fn what_the_chips_are_sized_in_is_the_ladder_of_the_frame() {
         assert_eq!(H, crate::design::rhythm::CONTROL);
         // The shape that a chip of this height has is the control's corner: the ladder goes from 6 to 10 at 28.
-        assert!(H >= 28.0);
+        const { assert!(H >= 28.0) };
         assert_eq!(GAP, super::super::super::float::strip::CHIP_GAP, "the air of the strip of the floats, so that the two rows are one family");
     }
 }

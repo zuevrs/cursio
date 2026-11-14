@@ -220,6 +220,8 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     let start = middle(cx, handle, "pane-drag-", "pane-drag-2");
     pick_up(cx, handle, "pane-drag-", "pane-drag-2");
     assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(2), "the pane is carried");
+    // The slot comes in over a moment: the first frames of it are a clear one.
+    settle(cx, handle);
     let seen = spots(cx, handle, "park-");
     let slot = *seen.get("park-pocket").unwrap_or_else(|| panic!("the slot is drawn while a pane is carried: {:?}", seen.keys().collect::<Vec<_>>()));
     let area = area(cx, &view);
@@ -258,16 +260,20 @@ fn the_slot_is_there_only_while_a_pane_is_carried_and_lights_under_the_pointer(c
     let pull = (over.0, want.y - foot::PULL + 1.0);
     drag_to(cx, handle, pull);
     cx.update(|cx| assert!(view.read(cx).park.pocket.is_some_and(|(over, _)| over), "within the pull it is still lit"));
-    drag_to(cx, handle, (over.0, 200.0));
+    let rect = cx.update(|cx| view.read(cx).layout.rect_of(1)).expect("pane 1 is laid out");
+    let pane = (f32::from(crate::scale::px(rect.x + rect.w * 0.5)), f32::from(crate::scale::px(rect.y + rect.h * 0.5)));
+    drag_to(cx, handle, pane);
     cx.update(|cx| {
         let ws = view.read(cx);
         assert!(ws.park.pocket.is_some_and(|(over, _)| !over), "over a pane it goes out");
         assert!(ws.drop_look.at.is_some(), "and the pane's zone is the one that takes the drop");
     });
+    settle(cx, handle);
     let seen = spots(cx, handle, "park-");
     let (fill, ..) = painted_in(cx, handle, seen["park-pocket"], 1.0);
     assert!(alike(fill.expect("a solid fill"), rest), "back to the quiet fill: {fill:?}");
-    // Let go on the pane's own place, where it was taken: it lands on no pane, the carry is over, and with it the slot.
+    // Back to the pane's own place, where it was taken, and let go: it lands on no pane, the carry is over, and with it the slot.
+    drag_to(cx, handle, start);
     let_go(cx, handle, start);
     assert_eq!(cx.update(|cx| view.read(cx).carrying), None, "nothing is carried");
     assert!(parked(cx, &view).is_empty(), "and nothing was parked");
@@ -282,6 +288,8 @@ fn while_the_slot_is_there_the_chips_stand_one_lane_over_it_and_come_down_after(
     let start = middle(cx, handle, "pane-drag-", "pane-drag-3");
     pick_up(cx, handle, "pane-drag-", "pane-drag-3");
     assert_eq!(cx.update(|cx| view.read(cx).carrying), Some(3), "the pane is carried");
+    // The row makes way for the slot over a moment (`POCKET`): it is where it stands after that.
+    settle(cx, handle);
     let seen = spots(cx, handle, "park-");
     let (up, slot) = (chips_of(&seen)[0].1, seen["park-pocket"]);
     // The air between two chips is between the chip and the slot (each box is a point in from its hairline, so the two points are in the gap as well).
