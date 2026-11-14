@@ -6,7 +6,9 @@
 //! palette for Dark and for Light, the kind of show, the shape of the handle).
 //!
 //! The slices: `stops` (which agents' levels get the slider, in the agent's own order, and which stop is its own default), `engine` (the show as
-//! arithmetic: a seed and a time in, the lights of the cells out), `colours` (every colour of the card from the theme and the look), `paint`
+//! arithmetic: a seed and a time in, the lights of the cells out), `glyph_fill` (the fill as a field of small characters that thicken towards the handle, and
+//! the wave of characters that a change of level plays: the same arithmetic, a fill and a seed in, a grid of characters out; `design49_effort_ascii_track`),
+//! `colours` (every colour of the card from the theme and the look), `paint`
 //! (the one canvas of the track), `rhythm` (when a frame is asked for), `arrival` (what the track does as the handle comes to the top stop and
 //! leaves it: the sweep that brings the grid in and takes it out, the heat and the ring), `sparkles` (the little icons and the dotted rays that a landing throws and the trickle that goes on), `signatures` (the small things that each kind of show throws of its own) and `card` (the view that holds them and the
 //! keys, the hand and the choice). The slider replaces the row and its list only where the agent's levels have an order (`takes_a_card`); every
@@ -17,6 +19,7 @@ mod card;
 mod colours;
 mod drag;
 mod engine;
+mod glyph_fill;
 mod life;
 mod name;
 mod paint;
@@ -42,7 +45,9 @@ pub(super) use sprite::cell_pixels;
 #[cfg(test)]
 pub(super) use stops::Stops;
 #[cfg(test)]
-pub(super) use paint::{CARD_PAD, HANDLE, PITCH, drawn, x_of};
+pub(super) use paint::{CARD_PAD, GLYPH_PITCH, HANDLE, PITCH, drawn, field_cols, field_drawn, x_of};
+#[cfg(test)]
+pub(super) use glyph_fill::{DURATION as WAVE_DURATION, weight_of};
 #[cfg(test)]
 pub(super) use rhythm::frames_asked;
 pub(super) use stops::takes_a_card;

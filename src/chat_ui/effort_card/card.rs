@@ -24,8 +24,9 @@ use super::arrival;
 use super::colours::{self, Colours};
 use super::drag;
 use super::engine;
+use super::glyph_fill;
 use super::name::{self, Ink};
-use super::paint::{self, CARD_PAD, CARD_W, GAP, PAD, ShowFrame, TRACK_H, Track};
+use super::paint::{self, CARD_PAD, CARD_W, Field, GAP, PAD, ShowFrame, TRACK_H, Track, Wave};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
 use crate::chat::setting_notes::{Called, WHAT_THINKING};
@@ -126,6 +127,15 @@ struct Glide {
     since: Instant,
 }
 
+/// The change of level that the characters of the fill are playing: the places the handle was sent from and to, and when (`glyph_fill::frame` says what the field
+/// is at each moment of it, and `paint` draws that).
+#[derive(Clone, Copy)]
+struct Waving {
+    from: f32,
+    to: f32,
+    since: Instant,
+}
+
 /// The sweep that brings the grid of the show in (`inwards`) or takes it out, how much of the track the grid covered when it began, and when.
 #[derive(Clone, Copy)]
 struct Sweep {
@@ -150,6 +160,8 @@ pub struct EffortCard {
     /// shows no glide from the left end), and the glide it is on.
     at: Option<f32>,
     glide: Option<Glide>,
+    /// The wave of characters that the last change of level plays over the field of the fill, while it lasts (`glyph_fill::DURATION`).
+    wave: Option<Waving>,
     /// The stop whose name is drawn, and when it came, while it is still coming out of its blur.
     name_stop: Option<usize>,
     name_since: Option<Instant>,
@@ -215,6 +227,7 @@ impl EffortCard {
             sent: None,
             at: None,
             glide: None,
+            wave: None,
             name_stop: None,
             name_since: None,
             name_was: None,
@@ -334,7 +347,7 @@ impl EffortCard {
     fn placed(&mut self, target: f32, held: bool, motion: bool, now: Instant) -> f32 {
         let at = self.at.unwrap_or(target);
         if held || !motion {
-            self.glide = None;
+            (self.glide, self.wave) = (None, None);
             self.at = Some(target);
             return target;
         }
@@ -345,6 +358,8 @@ impl EffortCard {
                 return at;
             }
             self.glide = Some(Glide { from: at, to: target, since: now });
+            // A level that was sent is a change that the characters play, from where the handle was drawn to where it goes.
+            self.wave = Some(Waving { from: at, to: target, since: now });
         }
         let Some(glide) = self.glide else { return at };
         let elapsed = now.saturating_duration_since(glide.since);
@@ -513,7 +528,13 @@ impl Render for EffortCard {
         // A sweep is a motion too: a window that is not in front has its grid there or gone at once, as one that wants no motion does, and a sweep
         // that is under way when the window is left is carried to its end at once.
         let cover = self.covered(top, motion && in_front, now);
-        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some() || lately);
+        // The wave of characters that a change of level plays is a motion too, for `glyph_fill::DURATION` and only while it is seen: a window that wants no
+        // motion or is not in front has the settled field at once, and a field that is not changing asks for no frame.
+        let waving = self.wave.filter(|_| motion && in_front).map(|wave| (wave, now.saturating_duration_since(wave.since).as_secs_f32())).filter(|&(_, t)| t < glyph_fill::DURATION);
+        if waving.is_none() {
+            self.wave = None;
+        }
+        let moving = motion && (self.glide.is_some() || name_for.is_some() || self.sweep.is_some() || lately || waving.is_some());
         let beat = rhythm::beat(running, since, moving);
         self.pace.ask(beat.frames, window, cx);
         if running {
@@ -527,7 +548,8 @@ impl Render for EffortCard {
         // The name is coloured by the stop it names and the fill by where the handle is, which is between two stops while it glides or is held.
         let palette = {
             let (named_by, filled_by) = (colours::colours(&theme, &look, stops.place(shown)), colours::colours(&theme, &look, place));
-            Colours { fill_from: filled_by.fill_from, fill_to: filled_by.fill_to, ..named_by }
+            // The characters stand on the strip that the fill is, so their heaviest ink is the one that was picked against the strip where the handle IS.
+            Colours { fill_from: filled_by.fill_from, fill_to: filled_by.fill_to, glyph_lit: filled_by.glyph_lit, ..named_by }
         };
 
         // ---- the head: the title and the name of the lit level at the left, and at the right the arrow that puts the level back on the agent's own
@@ -608,6 +630,12 @@ impl Render for EffortCard {
             speed: if motion { self.speed } else { 0.0 },
             press: if motion { drag::press_scale(held_for, let_go_ago) } else { 1.0 },
             halo: if motion { drag::halo(held_for, let_go_ago) } else { f32::from(u8::from(held)) },
+            field: Field {
+                ramp: look.ramp,
+                seed: seed_of(&who),
+                family: self.view.upgrade().map(|view| view.read(cx).mono.clone()).unwrap_or_default(),
+                wave: waving.map(|(wave, t)| Wave { from: wave.from, to: wave.to, t }),
+            },
         };
         let body = Behaviour::new(&self.slider).w_full().h(px(TRACK_H)).child(named(
             SliderTrack::new(&self.slider).relative().w_full().h(px(TRACK_H)).cursor_pointer().child(paint::track(drawn)).child(way),
