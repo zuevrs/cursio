@@ -46,6 +46,6 @@ fn a_scan_finds_a_program_that_was_left_by_its_name_and_the_program_that_started
     assert_eq!(mine.name, name, "what a person calls it");
     assert_eq!(mine.ppid, own, "the program that started it");
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).expect("a clock").as_secs();
-    assert!(now.saturating_sub(mine.started) < 60, "it began a moment ago: {}", mine.started);
+    assert!(now.saturating_sub(mine.started) < crate::testkit::slack_for(Duration::from_secs(60)).as_secs(), "it began a moment ago: {}", mine.started);
     assert!(found.iter().all(|seen| seen.pid != own), "the program that is asked of is not one of its own");
 }

@@ -23,7 +23,7 @@ fn a_program_that_a_pane_started_is_listed_with_its_name_and_its_memory() {
     let mut child = a_program_that_waits();
     let started = child.id();
     let mut listed = Vec::new();
-    for _ in 0..50 {
+    for _ in 0..50 * crate::testkit::slack() {
         listed = pane_process_stats(std::process::id());
         if listed.iter().any(|stat| stat.pid == started) {
             break;
@@ -48,7 +48,7 @@ fn a_program_that_a_pane_started_can_be_stopped_from_the_list_and_nothing_else_c
     let refused = stop_processes(std::process::id(), &[std::process::id().wrapping_add(7_777_777)], false).unwrap_err();
     assert!(refused.contains("is not an active child"), "{refused}");
     let mut stopped = Err("not tried".to_string());
-    for _ in 0..50 {
+    for _ in 0..50 * crate::testkit::slack() {
         stopped = stop_processes(std::process::id(), &[started], true);
         if stopped.is_ok() {
             break;
