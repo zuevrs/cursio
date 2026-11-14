@@ -631,7 +631,14 @@ pub(crate) fn dsh_install(patch: &Path, plugin: &Path, dry: bool) -> (Vec<String
     };
     let patch_done = match change(patch, dry, plugins::dsh::add) {
         Ok(done) => done,
-        Err(problem) => return (Vec::new(), Some(problem)),
+        Err(problem) => {
+            // The check above could not know that the patch file would not take the block (another program holds it, and Windows does not let
+            // it be replaced): the plugin that this install has just made goes again, so that a refused install leaves the files as they were.
+            if matches!(plugin_done, crate::install::Done::Wrote(crate::install::Wrote::Changed { backup: None })) {
+                let _ = std::fs::remove_file(plugin);
+            }
+            return (Vec::new(), Some(problem));
+        }
     };
     let mut lines = vec![
         plugin_done.says(plugin, "put Cursio's plugin in", "has Cursio's plugin already"),

@@ -4,17 +4,13 @@
 //! nothing is left beside it; and neither says something went wrong, since the second only had to wait.
 
 use std::path::Path;
-#[cfg(unix)]
 use std::path::PathBuf;
 use std::sync::Barrier;
 use std::time::Duration;
-#[cfg(unix)]
 use std::time::Instant;
 
-#[cfg(unix)]
 use super::states::*;
 use crate::completions::{Plan, RcLines, Shell, put_in_place};
-#[cfg(unix)]
 use crate::plugins::Which;
 use crate::testkit::scratch::Scratch;
 
@@ -34,30 +30,25 @@ fn together<A: Send, B: Send>(first: impl FnOnce() -> A + Send, second: impl FnO
     })
 }
 
-#[cfg(unix)]
-struct Place {
+pub(super) struct Place {
     /// What the writer is given.
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
     /// The files that the writer changes, to compare.
-    files: Vec<PathBuf>,
+    pub(super) files: Vec<PathBuf>,
 }
 
 /// How a case makes its place in a home of the test's own.
-#[cfg(unix)]
 type Make = Box<dyn Fn(&Path) -> Place + Sync>;
 
 /// A verb on what the writer is given, and the one thing that went wrong with it.
-#[cfg(unix)]
 type Ask = Box<dyn Fn(&Place, &str) -> Option<String> + Sync>;
 
-#[cfg(unix)]
-struct Case {
-    name: &'static str,
-    make: Make,
-    ask: Ask,
+pub(super) struct Case {
+    pub(super) name: &'static str,
+    pub(super) make: Make,
+    pub(super) ask: Ask,
 }
 
-#[cfg(unix)]
 fn json_case(kind: Kind) -> Case {
     let trusts = kind.key == "codex";
     Case {
@@ -76,7 +67,6 @@ fn json_case(kind: Kind) -> Case {
     }
 }
 
-#[cfg(unix)]
 fn extension_case(which: Which) -> Case {
     Case {
         name: which.word(),
@@ -89,7 +79,6 @@ fn extension_case(which: Which) -> Case {
     }
 }
 
-#[cfg(unix)]
 fn dsh_case() -> Case {
     Case {
         name: "dsh",
@@ -103,7 +92,6 @@ fn dsh_case() -> Case {
     }
 }
 
-#[cfg(unix)]
 fn statusline_case() -> Case {
     Case {
         name: "claude status line",
@@ -118,7 +106,6 @@ fn statusline_case() -> Case {
     }
 }
 
-#[cfg(unix)]
 fn mcp_case() -> Case {
     Case {
         name: "cursor mcp.json",
@@ -136,8 +123,7 @@ fn mcp_case() -> Case {
     }
 }
 
-#[cfg(unix)]
-fn cases() -> Vec<Case> {
+pub(super) fn cases() -> Vec<Case> {
     let mut all: Vec<Case> = json_kinds().into_iter().map(json_case).collect();
     all.push(extension_case(Which::Pi));
     all.push(extension_case(Which::OpenCode));
@@ -149,15 +135,28 @@ fn cases() -> Vec<Case> {
 
 /// What the files say, with the home of the test written as `<home>` (Codex's trust tables name the path of `hooks.json`, and two homes
 /// of a test have two names): the file of the one install is compared with the file of two that ran together.
-#[cfg(unix)]
-fn bytes_of(place: &Place, home: &Path) -> Vec<Option<String>> {
+pub(super) fn bytes_of(place: &Place, home: &Path) -> Vec<Option<String>> {
     let plain = home.display().to_string();
     let real = crate::os_fs::canonical(home).map(|path| path.display().to_string()).unwrap_or_else(|_| plain.clone());
-    place.files.iter().map(|file| std::fs::read(file).ok().map(|bytes| String::from_utf8_lossy(&bytes).replace(&real, "<home>").replace(&plain, "<home>"))).collect()
+    // A TOML key spells a Windows path with each `\` doubled (Codex's trust tables name the path of `hooks.json`).
+    let escaped = |path: &str| path.replace('\\', "\\\\");
+    // The longest spelling first: the home as a verbatim path (`\\?\C:\...`) has the plain one inside it.
+    let mut spellings = vec![escaped(&real), escaped(&plain), real.clone(), plain.clone()];
+    spellings.sort_by_key(|spelling| std::cmp::Reverse(spelling.len()));
+    spellings.dedup();
+    place
+        .files
+        .iter()
+        .map(|file| {
+            std::fs::read(file).ok().map(|bytes| {
+                let text = String::from_utf8_lossy(&bytes).into_owned();
+                spellings.iter().fold(text, |text, spelling| text.replace(spelling.as_str(), "<home>"))
+            })
+        })
+        .collect()
 }
 
-#[cfg(unix)]
-fn leftovers_beside(place: &Place) -> Vec<String> {
+pub(super) fn leftovers_beside(place: &Place) -> Vec<String> {
     let mut found = Vec::new();
     for file in &place.files {
         if let Some(dir) = file.parent() {
@@ -172,10 +171,8 @@ fn leftovers_beside(place: &Place) -> Vec<String> {
     found
 }
 
-#[cfg(unix)]
 const ROUNDS: usize = 12;
 
-#[cfg(unix)]
 fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     let (original, installed) = {
         let scratch = Scratch::new("agent-files-race-ref");
@@ -211,7 +208,6 @@ fn round_of(case: &Case, verbs: (&str, &str)) -> Result<(), String> {
     Ok(())
 }
 
-#[cfg(unix)]
 #[test]
 fn two_installs_at_the_same_moment_leave_what_one_install_leaves() {
     let mut faults = Vec::new();
@@ -230,7 +226,6 @@ fn two_installs_at_the_same_moment_leave_what_one_install_leaves() {
     assert!(faults.is_empty(), "{faults:#?}");
 }
 
-#[cfg(unix)]
 #[test]
 fn an_install_and_an_uninstall_at_the_same_moment_leave_a_whole_file_in_one_state_or_the_other() {
     let mut faults = Vec::new();
@@ -255,9 +250,9 @@ fn an_install_and_an_uninstall_at_the_same_moment_leave_a_whole_file_in_one_stat
 /// Watches the two files of dsh from a thread of its own while `work` runs, and counts the moments in which it could take the turn of the
 /// folder and found one of the two files there and not the other: a moment in which a second Cursio would have been let in between the
 /// two steps. The state is read again under the turn, which nobody else can change then, so a file that was only on its way is not counted.
+/// (A Unix only: it asks for the lock of the folder itself, and a Windows has none: `install::open_turn`.)
 #[cfg(unix)]
 fn half_moments(place: &Place, work: impl FnOnce()) -> usize {
-    #[cfg(unix)]
     use std::os::fd::AsRawFd as _;
     use std::sync::atomic::{AtomicBool, Ordering};
     let (patch, plugin) = (place.files[0].clone(), place.files[1].clone());
