@@ -26,6 +26,9 @@
 //!
 //! The sixth is what a pill may hold (`capsule_tests.rs`). A pill says a state or a count; a choice, a label that is a control and a badge that names
 //! a kind are rectangles of the ladder. Every place that still draws a capsule is in a table with its kind and its reason, and a new one fails there.
+//!
+//! The seventh is what may move (`motion_tests.rs`, A829). The window tells an agent's work by ONE thing that moves, so every spinner, loader, shimmer and breathing
+//! dot of the program is in a table with its file, its count and the place of the window it stands for, and a new one fails there until it has a row and a reason.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -34,6 +37,8 @@ use std::path::{Path, PathBuf};
 mod capsule_tests;
 #[path = "look_rules/baseline_tests.rs"]
 mod baseline_tests;
+#[path = "look_rules/motion_tests.rs"]
+mod motion_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
