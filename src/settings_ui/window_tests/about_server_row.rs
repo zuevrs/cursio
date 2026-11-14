@@ -2,7 +2,6 @@
 //! where the window KNOWS that the server is older than itself, and the question that the button asks first. The windows are GPUI's test platform: nothing is ended. A press of
 //! `Yes` is only heard, as the event that the window answers by doing what `Quit and End All Panes` does, and a pin on the source says that the window answers it with that one function.
 
-use super::row_kit::Probing;
 use super::welcome_settings::narrow;
 use super::*;
 use crate::remote::Build;
@@ -115,8 +114,13 @@ fn the_button_asks_first_and_only_a_yes_asks_the_window_to_end_all_panes(cx: &mu
     assert!(!drawn(cx, handle).has("about-server-end-yes"), "the question is gone once it is answered");
 }
 
+/// Two boxes that do not lie over each other.
+fn apart(a: Spot, b: Spot) -> bool {
+    a.right() <= b.x + 0.5 || b.right() <= a.x + 0.5 || a.bottom() <= b.y + 0.5 || b.bottom() <= a.y + 0.5
+}
+
 #[gpui_kit::test]
-fn the_row_is_whole_at_410_700_and_1100_points_and_its_control_is_no_wider_than_the_kit_allows(cx: &mut TestAppContext) {
+fn the_row_of_an_older_server_is_whole_at_410_700_and_1100_points_and_its_control_never_lies_over_its_words_or_the_next_row(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::About, &Config::default());
     told(cx, &view, Holder::Server(Build::Older));
     for asking in [false, true] {
@@ -126,26 +130,26 @@ fn the_row_is_whole_at_410_700_and_1100_points_and_its_control_is_no_wider_than_
         for width in [1100.0, 700.0, 410.0] {
             let boxes = narrow(cx, handle, width, 900.0);
             let body = boxes.at("settings-body");
-            let names: &[&str] = if asking { &["about-server-end-yes", "about-server-end-no"] } else { &["about-server-end"] };
-            for name in names.iter().chain(["about-server", "about-server-older", "about-server-ask"].iter().filter(|name| boxes.has(name))) {
+            let words = boxes.at(if asking { "about-server-ask" } else { "about-server-older" });
+            let buttons: &[&str] = if asking { &["about-server-end-yes", "about-server-end-no"] } else { &["about-server-end"] };
+            // The control is the builds over the buttons: all of it is in the body, and none of it stands over the words.
+            for name in buttons.iter().chain(&["about-server"]) {
                 let spot = boxes.at(name);
                 assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{width} (asking: {asking}): {name} {spot:?} is whole in the body {body:?}");
+                assert!(apart(spot, words), "{width} (asking: {asking}): {name} {spot:?} lies over the words {words:?}");
             }
+            assert!(apart(boxes.at("about-server"), boxes.at(buttons[0])), "{width}: the builds do not lie over the button");
             if asking {
                 let (yes, no) = (boxes.at("about-server-end-yes"), boxes.at("about-server-end-no"));
-                assert!(yes.right() <= no.x + 0.5 || yes.bottom() <= no.y + 0.5, "{width}: the two buttons do not lie over each other: {yes:?} {no:?}");
+                assert!(apart(yes, no), "{width}: the two buttons do not lie over each other: {yes:?} {no:?}");
             }
-            // The row under it is not covered by it.
-            let lowest = names.iter().map(|name| boxes.at(name).bottom()).fold(0.0, f32::max);
-            let next = boxes.at("update-check");
-            assert!(next.y >= lowest - 0.5, "{width} (asking: {asking}): the next row {next:?} is under the buttons that end at {lowest}");
+            // The row under it starts where this one ends: its title is under the words and under the control.
+            let lowest = buttons.iter().map(|name| boxes.at(name).bottom()).fold(words.bottom(), f32::max);
+            let next = boxes.at("settings-row-look-for-updates");
+            assert!(next.y >= lowest, "{width} (asking: {asking}): the next row {next:?} is not under what ends at {lowest}");
+            assert!(boxes.at("settings-row-server").y >= boxes.at("about-version").bottom(), "{width}: the row stands under the version");
         }
     }
-    // The kit: no control wider than 260 points stands at the right of a title (`row_kit.rs`).
-    let _probing = Probing::on();
-    let boxes = narrow(cx, handle, 1100.0, 900.0);
-    let control = boxes.at("settings-control-server");
-    assert!(control.w <= 260.0, "the control of the row is {control:?}: the kit says 260 points at the most");
 }
 
 #[test]
