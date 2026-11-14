@@ -183,6 +183,9 @@ fn change(place: &Place<'_>, path: &[&str], act: Act<'_>) -> Result<Done, Refusa
         Act::Back(Was::Value(text)) => Some(scalar(text)?),
         Act::Back(Was::Unset) | Act::Unset => None,
     };
+    // `cursio hooks install codex` writes its trust tables into this same file under the turn of the folder (`install::hold`): this waits for that
+    // turn, and that waits for this, so that neither writes over what the other did between its reading and its writing.
+    let _turn = crate::install::hold(&atomic_file::resolved(place.file).unwrap_or_else(|_| place.file.to_path_buf()));
     let Some(disk) = read(place.file)? else {
         // No file: taking a key out of nothing is nothing, and putting one in makes the file, in a folder that is there.
         let Some(value) = wanted else { return Ok(Done { was: Was::Unset, changed: false }) };
