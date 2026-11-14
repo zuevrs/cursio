@@ -111,6 +111,9 @@ pub(crate) struct AgentList {
     /// person who opened a Thread and wants a shell. A Thread that has said something has no such row (its head has the `>_` that shows the
     /// agent's own screen).
     pub terminal: bool,
+    /// The tile `Terminal` of the new tab's page is the lit one, and no agent is: the page of a split of a Terminal, where what is new is the kind of the pane that was split.
+    /// Only the page's tiles read it (`start_page::tiles`); the list of the head's menu does not.
+    pub shell_lit: bool,
 }
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.

@@ -339,7 +339,8 @@ pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
     if agents.is_empty() {
         return Vec::new();
     }
-    agents.into_iter().chain(list.terminal.then(Tile::of_shell)).collect()
+    // The shell is lit where the page is that of a split of a Terminal (`AgentList::shell_lit`): Return gives what the split gave before.
+    agents.into_iter().chain(list.terminal.then(|| Tile { lit: list.shell_lit, ..Tile::of_shell() })).collect()
 }
 
 /// What the page shows of where it will run: the name of the folder, its branch where it is known, and the Computer (none for this Mac, which `this_mac` names).
@@ -512,7 +513,8 @@ impl StartPage {
             return false;
         }
         let Some(current) = self.current(cx) else { return false };
-        let at = self.ring_at(&current).filter(|at| !current.tiles[*at].shell).or(current.lit());
+        // Where the Terminal is the lit tile (a split of a Terminal) there is no agent for the letters, and they are not taken.
+        let at = self.ring_at(&current).filter(|at| !current.tiles[*at].shell).or(current.lit().filter(|at| !current.tiles[*at].shell));
         let Some(at) = at else { return false };
         let id = current.tiles[at].id.clone();
         self.chose(id, false, text.to_string(), cx);
@@ -906,7 +908,8 @@ impl ChatView {
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
-        if !alt && lit.as_deref() == Some(id.as_str()) {
+        // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane).
+        if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL {
             self.page = None;
             window.focus(&self.focus, cx);
             cx.emit(ChatEvent::PageDone);

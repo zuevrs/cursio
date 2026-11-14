@@ -216,7 +216,8 @@ impl Workspace {
         self.busy_in(&children, cx).into_iter().map(|(state, _)| state).collect()
     }
 
-    /// Split right, down and best fit: the pane that holds a Thread gets the new tab's page beside it (`start_tab::split_as_page`), any other pane a shell.
+    /// Split right, down and best fit: the new pane is the new tab's page (`start_tab::split_as_page`), with the kind of the pane that was split lit (a Thread's agent, or the
+    /// Terminal); a plain shell only where there is no page to show.
     pub(super) fn split(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) {
         if self.split_as_page(axis, window, cx) {
             return;
