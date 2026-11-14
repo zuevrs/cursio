@@ -45,12 +45,13 @@ pub const PITCH: f32 = 5.5;
 pub const CELL: f32 = 3.5;
 /// How round the corner of a cell is, in points.
 const CELL_RADIUS: f32 = 1.0;
-/// The characters of the fill (`glyph_fill`): how big they are, and how far apart the columns and the two rows stand, in points. A column is the advance of a
-/// monospace face at that size and the text system is asked for exactly that width, so every column of every row stands on a whole point; the rows are as far
-/// apart as leaves the band between them clear for the dots of the stops (a dot is 2.9 points high and the characters are some 7).
-pub const GLYPH_SIZE: f32 = 10.0;
-pub const GLYPH_PITCH: f32 = 6.0;
-pub const GLYPH_ROW: f32 = 12.0;
+/// The characters of the fill (`glyph_fill`): how big they are, and how far apart the columns and the two rows stand, in points. They are small and airy, a
+/// texture more than text: a column is the advance of a monospace face at that size, rounded to a whole point (5 for the 8 points of the size), and the text
+/// system is asked for exactly that width, so every column of every row stands on a whole point at 1x and at 2x; the rows are as far apart as leaves the band
+/// between them clear for the dots of the stops (a dot is 2.9 points high and the characters are some 6).
+pub const GLYPH_SIZE: f32 = 8.0;
+pub const GLYPH_PITCH: f32 = 5.0;
+pub const GLYPH_ROW: f32 = 10.0;
 /// How far short of the handle's mark the characters end, in points: the mark has no plate and stands on bare ground, with the field ending before it.
 const FIELD_AIR: f32 = 4.0;
 /// How much of its own colour a cell of the show has where it has no light, 0 to 1, and the light from which it has all of it. The grid lies over the field
