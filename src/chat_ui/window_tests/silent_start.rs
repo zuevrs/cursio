@@ -77,6 +77,9 @@ fn an_agent_that_has_said_nothing_for_a_while_gets_one_more_line_in_the_words_of
     }
     // Which agent says what: the card's words for pi and OpenCode, the general ones for the rest (the Terminal named where the agent has one).
     let _dsh = crate::vendors::dsh::TestHome::new("silent-start");
+    // The wait is counted from the start on the motion clock (`start_age`), and this test says how far that goes: pinned, only `advance_clock` moves it. On the clock of the
+    // wall a window that took a second to draw in a loaded gate was a second into the wait that the test thought it was not yet in (b1501).
+    let _clock = widgets::step_clock_in_test();
     // Mended to the new fact (fix209, item 3): the wait is what the card calls a typical start, so omp's line comes at 45 s and not at 20 like the others'.
     for (who, words, wait) in [
         ("pi", WITH_A_DOOR, 20),
@@ -139,6 +142,8 @@ fn the_wait_is_what_the_agents_card_says_unless_a_script_shortens_it() {
 
 #[gpui_kit::test]
 fn the_line_goes_with_the_agents_first_word(cx: &mut TestAppContext) {
+    // The first frame of a start has no line, and the wait is over after a time that the test states: on the motion clock, which only this test moves (b1501).
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = starting(cx, "pi");
     cx.update_window(handle, |_, window, cx| {
         drawn_with_the_line(window, cx);
@@ -160,6 +165,8 @@ fn the_wait_counts_from_the_start_and_begins_again_for_a_start_that_follows(cx: 
     if steady() {
         return;
     }
+    // The motion clock is pinned before the start begins, so that the wait is the time the test states and not a loaded gate's second more (b1501).
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, _view) = starting(cx, "pi");
     cx.update_window(handle, |_, window, cx| {
         drawn_with_the_line(window, cx);
@@ -209,6 +216,10 @@ fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext
 /// and `step`, which lets a time go by as it does in a run: the executor's clock (the timers) and the motion clock (the line's own) move together
 /// and the window is drawn as it is when it has been told.
 fn watched_start(cx: &mut TestAppContext, events: Vec<Event>, body: impl FnOnce(&mut TestAppContext, &Rc<Cell<usize>>, &mut dyn FnMut(&mut TestAppContext, Duration))) {
+    // The count of the start is told on the motion clock from the moment the terminal of the Thread is made, so the clock is pinned before it is (b1501): `step` is the
+    // only thing that moves it. On the clock of the wall a window that takes a second to draw in a loaded gate was a second more into the start than the test had stepped,
+    // and the count, and the frames that it asks for, came a second early.
+    let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, events);
     without_motion(cx, |cx| {
         let looks = Rc::new(Cell::new(0usize));
@@ -298,7 +309,10 @@ fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and
     let dir = scratch.create().to_path_buf();
     crate::catalogue::search_in_tests(Some(vec![dir.clone()]));
     for (says, words) in [("0.73.1", PI_WORDS), ("pi 0.9.2", PI_WORDS), ("1.3.0", WITH_A_DOOR), ("pi 2.0.0", WITH_A_DOOR), ("nonsense", WITH_A_DOOR), ("", WITH_A_DOOR)] {
-        stage::executable(&dir.join("pi"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{says}'; exit 0; fi\nexit 1\n"));
+        let pi = stage::executable(&dir.join("pi"), format!("#!/bin/sh\nif [ \"$1\" = \"--version\" ]; then echo '{says}'; exit 0; fi\nexit 1\n"));
+        // The window reads the version with the patience of a list (`VERSION_WITHIN`), and the system looks at a program that was never run the first time it is: that look
+        // is paid here, in the time of the test, and not in the patience of the read (`stage::first_run`).
+        stage::first_run(&pi);
         let (_guard, handle, _terminal, view) = starting(cx, "pi");
         cx.update_window(handle, |_, window, cx| {
             drawn(window, cx);
@@ -308,7 +322,7 @@ fn a_pi_whose_version_is_in_the_window_of_its_card_gets_the_words_of_the_row_and
         assert_eq!(cx.update(|cx| view.read(cx).silent_describe(cx)).as_deref(), Some(words), "a pi that says {says:?}");
     }
     // An agent whose card has no row is not asked at all: a Claude Code that is on the path says nothing about versions.
-    stage::executable(&dir.join("claude"), "#!/bin/sh\necho '0.0.1'\n");
+    stage::first_run(&stage::executable(&dir.join("claude"), "#!/bin/sh\necho '0.0.1'\n"));
     let (_guard, handle, _terminal, view) = starting(cx, "Claude Code");
     cx.update_window(handle, |_, window, cx| {
         drawn(window, cx);
