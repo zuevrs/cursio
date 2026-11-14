@@ -121,6 +121,15 @@ mod harness {
         spots(cx, handle, prefix).into_keys().collect()
     }
 
+    /// What comes up in a window (the one search, a menu, a card) arrives rather than appears (`controls::arrive`): it fades in and rises a few points over 100 ms of the
+    /// motion clock, and a probe writes where a box stands in whole points, so a read that catches it on its way can differ by a point or two from the one that comes after
+    /// it, or from a box that was worked out for its place. The frame is drawn once, which starts the arrival, and the clock goes past the end of it: every read after
+    /// this is of what has arrived. A test that reads where a control stands calls this first (b1458, b1473).
+    pub(in crate::workspace) fn arrived(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str) {
+        spots(cx, handle, prefix);
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
+    }
+
     /// A click on the middle of the control of this name, as the mouse would make it. Another test that clears the whole registry between
     /// two frames can take a name away: the frame is drawn again a few times before it is said that the control is not there.
     pub(in crate::workspace) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, prefix: &str, name: &str) {
