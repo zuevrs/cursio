@@ -221,6 +221,16 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`state.moving()` is true only while the card is on its way to its place and false when it stands there",
     },
+    // Mended to the new fact (`fix392_latest_pill_two_frames`, r272): the way back to the latest is offered only when the end was out of sight in two frames in
+    // a row, and the first of them asks for the second.
+    Row {
+        file: "src/chat_ui/page.rs",
+        calls: 1,
+        what: "the way back to the latest: one more frame, to see whether the end of the Thread is still out of sight, before the kit is told to bring the pill in",
+        when: When::Change,
+        rate: Rate::Once,
+        reason: "`Page::pill` says `Waits` only in the first frame after the end went out of sight while a page owns it, and the frame after says `Offered` or `Held`, so a Thread at rest asks nothing",
+    },
     Row {
         file: "src/chat_ui/prompt_walk.rs",
         calls: 1,
