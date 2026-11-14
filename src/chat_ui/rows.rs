@@ -295,6 +295,8 @@ pub(super) fn signature_at(
             tree.signature(&log.items, at).hash(&mut hasher);
             // The card that rests on its row has what the child was sent to do: a row that was made before that was told is made again when it comes.
             log.assigned.get(&tool.id).map(String::len).hash(&mut hasher);
+            // The line of facts under a helper's name is a line more in its row: a row that was measured before the facts came is measured again.
+            (log.helper_facts(tool, false).is_some(), log.helper_facts(tool, true).is_some()).hash(&mut hasher);
         }
         (tree.state(&log.items, at) as u8).hash(&mut hasher);
     }

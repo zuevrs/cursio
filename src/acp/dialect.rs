@@ -1334,6 +1334,7 @@ fn subagent_from_entry(entry: &Value, index: usize) -> Option<plan::Subagent> {
             millis,
             tool,
             intent,
+            ..plan::Glance::default()
         })
         .or_else(|| {
             entry

@@ -340,6 +340,7 @@ mod family_how;
 mod day_line;
 mod kept_breaks;
 mod subagent_card;
+mod helper_card_facts;
 mod new_room_menu;
 mod scroll_scan;
 mod scroll_proof;

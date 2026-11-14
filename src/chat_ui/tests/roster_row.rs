@@ -11,7 +11,7 @@ fn sub(status: AgentStatus, glance: Option<Glance>) -> Subagent {
 }
 
 fn glance(tool_count: u64, tokens: u64, millis: u64) -> Option<Glance> {
-    Some(Glance { tool_count, tokens, millis, tool: None, intent: None })
+    Some(Glance { tool_count, tokens, millis, tool: None, intent: None, ..Default::default() })
 }
 
 #[test]

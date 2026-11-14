@@ -637,6 +637,7 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
                 millis: 1200,
                 tool: Some("rg".into()),
                 intent: Some("Locate composer".into()),
+                ..Default::default()
             }),
         },
         Subagent {
@@ -657,6 +658,7 @@ fn todos_phase_drawer_and_subagents_roster_render_and_steer_cancel_in_window(cx:
                 millis: 600,
                 tool: None,
                 intent: None,
+                ..Default::default()
             }),
         },
     ];

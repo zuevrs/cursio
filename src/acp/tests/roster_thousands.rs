@@ -11,7 +11,7 @@ fn at_work(tools: u64, tokens: u64, tool: Option<&str>) -> Subagent {
         agent: "explore".into(),
         description: "Find the loader".into(),
         status: AgentStatus::Running,
-        glance: Some(Glance { tool_count: tools, tokens, millis: 2500, tool: tool.map(str::to_string), intent: None }),
+        glance: Some(Glance { tool_count: tools, tokens, millis: 2500, tool: tool.map(str::to_string), intent: None, ..Default::default() }),
         ..Subagent::default()
     }
 }
