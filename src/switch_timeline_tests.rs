@@ -91,6 +91,30 @@ fn the_composer_that_another_program_noted_never_ends_a_start_that_the_window_ga
 }
 
 #[test]
+fn what_cursio_acp_noted_of_the_first_message_is_never_a_mark_of_a_start() {
+    // A Thread that begins with a message (a task, a start prompt) notes `user_said` in the very moment the agent is ready, before the window's next look takes the
+    // notes: the record must still end at the composer, so its total and the doctor's table do not move by what came after the start.
+    for way in [Way::NewThread, Way::ToThread] {
+        let mut clock = Clock::press(way, "claude", 10_000);
+        assert!(clock.external(Stage::Ready, 12_000));
+        for stage in [Stage::UserSaid, Stage::PromptSent, Stage::FirstReply] {
+            assert!(stage.is_of_the_first_message());
+            assert!(!clock.external(stage, 12_005), "{way:?}: {stage:?} is not a stage of the start");
+        }
+        assert!(clock.mark(Stage::ComposerReady, 2_040));
+        let record = clock.finish();
+        assert_eq!(record.marks.last().map(|mark| mark.stage), Some(Stage::ComposerReady), "{way:?}: {:?}", record.marks);
+        assert_eq!(record.total(), 2_040);
+    }
+    // Every other stage is a stage of a start, and the pane's notes still hold the three words for whoever times the first words.
+    assert_eq!(Stage::ALL.iter().filter(|stage| stage.is_of_the_first_message()).count(), 3);
+    let home = Scratch::new("timeline_first_words");
+    note_in(&home, 8, &[(Stage::Ready, 9_000), (Stage::UserSaid, 9_050), (Stage::PromptSent, 9_400), (Stage::FirstReply, 10_700)], None).unwrap();
+    assert_eq!(last_note_in(&home, 8), Some((Stage::FirstReply, 10_700)), "`agent explain` says how far the first message has come");
+    assert_eq!(take_in(&home, 8).stages.len(), 4);
+}
+
+#[test]
 fn the_last_note_of_a_pane_is_what_a_helper_without_a_window_says_of_its_start() {
     let home = Scratch::new("timeline_last_note");
     assert_eq!(last_note_in(&home, 4), None, "no file, no stage");

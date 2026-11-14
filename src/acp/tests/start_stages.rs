@@ -220,3 +220,24 @@ fn what_the_engine_tells_the_window_besides_hello_is_no_stage() {
     stages.told(&chat::Event::Over, Duration::from_millis(30));
     assert_eq!(order(&marks), [Stage::AcpStarted], "only the two kinds of hello are stages: the start of the program is all that was noted");
 }
+
+#[test]
+fn the_first_message_the_first_prompt_and_the_first_row_of_the_answer_are_noted_once_and_only_after_the_agent_is_ready() {
+    let (mut stages, marks) = watcher();
+    stages.sent(r#"{"id":1,"jsonrpc":"2.0","method":"initialize","params":{}}"#, Duration::from_millis(5));
+    stages.sent(r#"{"id":2,"jsonrpc":"2.0","method":"session/new","params":{}}"#, Duration::from_millis(6));
+    // A session that is gone back to tells its old messages and answers before the agent is ready: they are no news.
+    stages.told(&chat::Event::User { text: "old".into(), queued: false, files: Vec::new() }, Duration::from_millis(10));
+    stages.told(&chat::Event::Said { text: "old".into(), fresh: true }, Duration::from_millis(11));
+    stages.told(&chat::Event::Hello { who: "Claude".into(), cwd: "/work".into(), ready: true, session: None }, Duration::from_millis(900));
+    assert_eq!((at(&marks, Stage::UserSaid), at(&marks, Stage::FirstReply)), (None, None));
+    stages.told(&chat::Event::User { text: "hi".into(), queued: false, files: Vec::new() }, Duration::from_millis(3_000));
+    stages.told(&chat::Event::Said { text: "early".into(), fresh: true }, Duration::from_millis(3_001));
+    assert_eq!(at(&marks, Stage::FirstReply), None, "words that come before the prompt was said are not its answer");
+    stages.sent(r#"{"id":3,"jsonrpc":"2.0","method":"session/prompt","params":{"sessionId":"s"}}"#, Duration::from_millis(3_400));
+    stages.told(&chat::Event::Said { text: "hello".into(), fresh: true }, Duration::from_millis(4_700));
+    stages.told(&chat::Event::Said { text: "more".into(), fresh: false }, Duration::from_millis(4_800));
+    stages.sent(r#"{"id":4,"jsonrpc":"2.0","method":"session/prompt","params":{"sessionId":"s"}}"#, Duration::from_millis(9_000));
+    let (said, prompted, replied) = (at(&marks, Stage::UserSaid), at(&marks, Stage::PromptSent), at(&marks, Stage::FirstReply));
+    assert_eq!((said, prompted, replied), (Some(3_000), Some(3_400), Some(4_700)), "the first of each, and no later one");
+}

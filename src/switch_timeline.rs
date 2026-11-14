@@ -11,6 +11,10 @@
 //! marks: they are all times of the one clock of this computer. A Computer that is far away has no such file, and its record has the
 //! window's stages only.
 //!
+//! The first words of a Thread are timed the same way but are no part of a start: `cursio acp` notes when its engine took the first message
+//! (`UserSaid`), wrote the first prompt to the agent (`PromptSent`, what the engine held the message for) and told the window the first row of the
+//! answer (`FirstReply`). They stay in the pane's notes, where whoever times the first words reads them, and never become a mark of a record.
+//!
 //! No conversation text and no path goes into a record or a note: the names of stages, numbers, and the word of the agent.
 //! `CURSIO_TRACE_SWITCH=1` also prints each stage as it is noted, to the standard error of the program that saw it (the server's log
 //! for the standalone server).
@@ -84,11 +88,17 @@ pub enum Stage {
     ComposerReady,
     /// The first screen of the agent in its own form is up (the way to a Terminal).
     TuiFirstScreen,
+    /// The engine took the first message of a Thread that is ready (`Event::User` told). Time from `Ready` to here is the person's, or the wait of a message that was held.
+    UserSaid,
+    /// The first `session/prompt` was written to the agent. From `UserSaid` to here is what the engine held the message for (the snapshot of the folder, `acp/engine/keep.rs`).
+    PromptSent,
+    /// The first row that the answer makes (words, a thought or a tool) was told to the window. From `PromptSent` to here is the agent's: its request, the model's first token.
+    FirstReply,
 }
 
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each; `from_word` reads it).
-    pub const ALL: [Stage; 19] = [
+    pub const ALL: [Stage; 22] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
@@ -108,6 +118,9 @@ impl Stage {
         Stage::FirstRow,
         Stage::ComposerReady,
         Stage::TuiFirstScreen,
+        Stage::UserSaid,
+        Stage::PromptSent,
+        Stage::FirstReply,
     ];
 
     /// The word of the file and of the trace.
@@ -132,6 +145,9 @@ impl Stage {
             Stage::FirstRow => "first_row",
             Stage::ComposerReady => "composer_ready",
             Stage::TuiFirstScreen => "tui_first_screen",
+            Stage::UserSaid => "user_said",
+            Stage::PromptSent => "prompt_sent",
+            Stage::FirstReply => "first_reply",
         }
     }
 
@@ -157,6 +173,9 @@ impl Stage {
             Stage::FirstRow => "first row drawn",
             Stage::ComposerReady => "composer ready",
             Stage::TuiFirstScreen => "first screen of the agent",
+            Stage::UserSaid => "first message taken",
+            Stage::PromptSent => "prompt handed to the agent",
+            Stage::FirstReply => "first row of the answer",
         }
     }
 
@@ -171,6 +190,12 @@ impl Stage {
             Way::ToTerminal => Stage::TuiFirstScreen,
             Way::ToThread | Way::NewThread => Stage::ComposerReady,
         }
+    }
+
+    /// Whether the stage is of the first message and not of the start: `cursio acp` notes it for the pane after what a start waits for, and whoever times the
+    /// first words reads it from the pane's notes. It is never a mark of a start's own record (`Clock::external`).
+    pub fn is_of_the_first_message(self) -> bool {
+        matches!(self, Stage::UserSaid | Stage::PromptSent | Stage::FirstReply)
     }
 }
 
@@ -320,6 +345,12 @@ impl Clock {
         // What another program noted never ends a start: the stage that does is what the window itself saw (`advance`). `cursio acp` notes
         // `ComposerReady` as well since fix209, for a Thread that no window watches, and a start that the window gave up on is not `done` by it.
         if stage == Stage::last_for(self.way) {
+            return false;
+        }
+        // The first message, its prompt and the first row of the answer come after what the start waits for. A Thread that begins with a message (a task, a start
+        // prompt) notes the first of them in the very moment it is ready, before the window's next look takes the notes: the record still ends at the composer, and
+        // holds only stages that a start goes through, which a build that does not know the new words can read.
+        if stage.is_of_the_first_message() {
             return false;
         }
         self.mark(stage, at_unix_ms.saturating_sub(self.press_unix_ms))
