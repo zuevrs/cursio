@@ -1,4 +1,4 @@
-# Scene 14: the rail beside a Thread that asks: the stand-in asks for a permission before it goes on and the rail opens its card with the question; the card is hovered, clicked and typed in, and refuses a reply that is not one of the offers; the circle is picked (the card shuts); the question is allowed from its banner and the Thread goes on; the rail is then taken along its edge.
+# Scene 14: the rail beside a Thread that asks: the stand-in asks for a permission before it goes on and the rail opens its card with the question; the card is hovered, clicked and typed in, and refuses a reply that is not one of the offers; the mark is picked (the card shuts); the question is allowed from its banner and the Thread goes on; the rail is then taken along its edge.
 #@ size 1180 760
 #@ config theme = "dark"
 wait 1500

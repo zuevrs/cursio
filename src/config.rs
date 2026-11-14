@@ -1616,10 +1616,10 @@ impl Default for VoiceConfig {
 }
 
 /// When the rail is on the screen. It is a notch against the edge with a
-/// mark for each agent; the pointer on it opens it into the pill with a circle
-/// for every agent; and it opens by itself for what cannot wait (an agent
-/// asks, or fails). An agent that is done is a mark that turned green: the
-/// rail does not open for it.
+/// mark for each agent; the pointer on it opens it into the pill with a quiet
+/// rounded mark and a dot for every agent; and it opens by itself for what
+/// cannot wait (an agent asks, or fails). An agent that is done is a mark that
+/// turned green: the rail does not open for it.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RailShow {
@@ -4795,11 +4795,12 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # send = false
 # on_device = true
 
-# The rail: a slim pill of glass at the edge of the screen with a circle for
-# every coding agent that runs in Cursio, wherever it is. A ring says how it
-# is (turning: working; breathing: it needs you; still: done or failed), and
-# a click opens a card with what it was asked, what it said, its screen, the
-# choices it offers, and a field to answer it without going to the window.
+# The rail: a slim pill of glass at the edge of the screen with a quiet rounded
+# mark and a dot for every coding agent that runs in Cursio, wherever it is. A
+# ring says how it is (turning: working; breathing: it needs you; still: done
+# or failed), and a click opens a card with what it was asked, what it said,
+# its screen, the choices it offers, and a field to answer it without going to
+# the window.
 # Agents say how they are through hooks (`cursio hooks`); for the rest the
 # rail goes by their screens falling quiet. The show setting is "auto" (the
 # rail is there while agents run and Cursio's window is not in front),

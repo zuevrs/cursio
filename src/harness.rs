@@ -154,7 +154,7 @@
 //!                     calls the function that the system's callback calls (`Shell::banner_pressed`); a banner that is no longer on
 //!                     show is dead to it, as to a hand
 //! rail /tmp/r.txt     what the rail shows: the agents, the card, the windows
-//! railpick 2          click the second circle of the pill
+//! railpick 2          click the second mark of the pill
 //! railclick card 200 40   click in a window of the rail (`pill` or `card`)
 //! railkey card enter  press a key in a window of the rail
 //! gallery            the design gallery over the window (`gallery off` puts it away; an offscreen or scripted run only)

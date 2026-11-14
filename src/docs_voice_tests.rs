@@ -374,6 +374,20 @@ fn no_sentence_of_security_md_is_over_45_words() {
     assert!(told.is_empty(), "a sentence of more than {MOST_WORDS} words is not read to its end. Cut it in two:\n{}", told.join("\n"));
 }
 
+/// The rail's mark is a quiet rounded mark with a dot, as the reference says. The template of the config file, which a person opens to change the rail, went on saying "a circle
+/// for every coding agent" after the pages had been mended, so the template and the row of the reference tell the mark in the same words.
+#[test]
+fn the_template_and_the_reference_tell_the_mark_of_the_rail_in_the_same_words() {
+    let mark = "a quiet rounded mark and a dot for every coding agent";
+    let reference = page("docs/REFERENCE.md");
+    let row = reference.lines().find(|line| line.starts_with("| `[rail]` |")).expect("docs/REFERENCE.md has a row for [rail]");
+    assert!(row.contains(mark), "the [rail] row of docs/REFERENCE.md does not say {mark:?}: {row}");
+    let lines: Vec<&str> = crate::config::TEMPLATE.lines().collect();
+    let at = lines.iter().position(|line| line.starts_with("# The rail:")).expect("the template tells the rail");
+    let paragraph = lines[at..].iter().take_while(|line| line.starts_with("# ") && !line.starts_with("# [")).map(|line| &line[2..]).collect::<Vec<_>>().join(" ");
+    assert!(paragraph.contains(mark), "the paragraph of the template that tells the rail does not say {mark:?}: {paragraph}");
+}
+
 #[test]
 fn every_page_of_the_docs_folder_is_read_or_left_alone_on_purpose() {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");

@@ -154,7 +154,7 @@ You get a checkout of its own for each job, so agents never trip over each other
 
 A Worktree that cannot be made says why in the Thread and leaves your words in the field. Cancel, or Escape, stops the making and keeps what git had made. `cursio worktree` does the same from the command line, and `.cursio/worktree.toml` lets a project name more files to copy and a setup to run ([REFERENCE.md](REFERENCE.md#a-worktrees-own-setup)).
 
-<img alt="A task from words to a pull request. A card takes the words Fix the failing parser test and the Worktree name fix-parser. An agent changes three files in ~/projects/alpha-worktrees/fix-parser, and the Changes panel lists them. They are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="img/gif/new-task-pr.gif">
+<img alt="A task from words to a pull request. In a New Thread whose chip says New worktree, the words Fix the failing parser test make the worktree fix-the-failing-parser-test, and the Thread goes on in it. An agent changes three files, and the Changes panel lists them. They are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="img/gif/new-task-pr.gif">
 
 **Next:** [Find anything](#find-anything).
 
