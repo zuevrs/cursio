@@ -170,7 +170,7 @@ fn a_plain_empty_thread_has_the_creature_in_its_lower_right_corner_under_everyth
 
         // Its box is clear of what the room drew, by the clearance, in one direction at least.
         let at = creature.at;
-        for name in ["chat-field", "chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests", "chat-new-folder", "chat-new-agent"] {
+        for name in ["chat-field", "chat-new-folder", "chat-new-agent"] {
             let Some((x, y, w, h)) = box_of(name) else { continue };
             let apart = at.x - (x + w) >= CLEAR || x - at.right() >= CLEAR || at.y - (y + h) >= CLEAR || y - at.bottom() >= CLEAR;
             assert!(apart, "{name} at {:?} is within {CLEAR} points of the creature at {at:?}", (x, y, w, h));
@@ -314,12 +314,15 @@ fn the_creature_stands_where_the_room_leaves_the_corner_free_and_not_where_it_wo
     cx.update_window(handle, |_, window, cx| {
         // The sizes that the owner's brief names: wide and short has it, a phone's size does not.
         assert!(sized(&view, window, cx, 1440.0, 400.0).is_some(), "1,440 by 400: the column is beside the corner");
-        assert!(sized(&view, window, cx, 410.0, 500.0).is_none(), "410 by 500: the starters stand in the corner's rows");
+        // Mended to the new fact (fix394, his A801): the three starters hung under the field of this agent (it told no commands) down to the corner's rows, so at a phone's
+        // width the creature was hidden at 410 by 500; the room ends at the field now, and the corner is free from 420 (measured: 410 by 410 has none, 410 by 420 has it).
+        assert!(sized(&view, window, cx, 410.0, 380.0).is_none(), "410 by 380: the field stands in the corner's rows");
+        assert!(sized(&view, window, cx, 410.0, 460.0).is_some(), "410 by 460: the field ends over the corner, 24 points clear of it, and nothing hangs under the field");
         // In a short pane the room reaches the creature's rows and the width decides: the box is clear of the column from 1,050 points.
         assert!(sized(&view, window, cx, 1050.0, 300.0).is_some(), "1,050 by 300: the column ends 24 points from the box");
         assert!(sized(&view, window, cx, 1049.0, 300.0).is_none(), "and a point less is too near");
         // In a tall pane the corner is under the room and the width does not matter.
-        assert!(sized(&view, window, cx, 410.0, 900.0).is_some(), "410 by 900: the starters end well over the corner");
+        assert!(sized(&view, window, cx, 410.0, 900.0).is_some(), "410 by 900: the field ends well over the corner");
         // A pane too short for the box in it does not have it.
         assert!(sized(&view, window, cx, 1440.0, 160.0).is_none(), "160 high: there is no room for 96 over 44 with the clearance under the top");
         // And it is there again at once when the pane is as it was, drawn from where it comes (one creature, not two).
@@ -333,7 +336,8 @@ fn a_creature_that_the_room_hides_asks_for_no_frames_and_a_wake_that_finds_it_hi
     let _clock = creature_alone();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
-    cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 410.0, 500.0).is_none())).unwrap();
+    // Mended to the new fact (fix394): 410 by 380 is a size where the field stands in the corner's rows (410 by 500 was, while the starters hung under it).
+    cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 410.0, 380.0).is_none())).unwrap();
     let (asked, _watching) = asked_for_frames(cx, &view);
     let mut at = Duration::ZERO;
     let frames = live(cx, handle, &asked, &mut at, Duration::from_secs(30));
@@ -595,9 +599,10 @@ fn a_script_knows_the_creature_by_its_box_while_it_stands_and_by_nothing_in_the_
         for (got, want, what) in [(x, at.x * k, "left"), (y, at.y * k, "top"), (w, at.w * k, "width"), (h, at.h * k, "height")] {
             assert!((got - want).abs() < 0.01, "the {what} of the name is the box of the creature: {got} and {want}");
         }
-        // A pane that the creature does not fit in has no creature, and none of its name, in the frame that it is made small.
-        assert!(sized(&view, window, cx, 410.0, 500.0).is_none());
-        assert!(box_of(MARK).is_none(), "410 by 500: no creature is drawn and the name is gone with it");
+        // A pane that the creature does not fit in has no creature, and none of its name, in the frame that it is made small (mended in fix394: 410 by 380, which the
+        // field stands in the corner's rows of; 410 by 500 was such a size while the starters hung under the field).
+        assert!(sized(&view, window, cx, 410.0, 380.0).is_none());
+        assert!(box_of(MARK).is_none(), "410 by 380: no creature is drawn and the name is gone with it");
         assert!(sized(&view, window, cx, 1440.0, 900.0).is_some());
         assert!(box_of(MARK).is_some(), "and it is known again when the pane is as it was");
         // The first message takes the name away in the frame that it comes in, as it takes the creature.
@@ -643,4 +648,3 @@ fn a_script_that_pretends_the_window_is_in_front_or_behind_is_believed_and_one_t
     assert!(asleep(cx, &view), "and a script that stops pretending leaves it to the window: in front, it moves");
     let _ = other;
 }
-

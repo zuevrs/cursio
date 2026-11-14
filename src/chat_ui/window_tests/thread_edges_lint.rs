@@ -60,7 +60,6 @@ const EXPECT: &[Expect] = &[
     expect("chat-day-line-", &["box"], true),
     expect("chat-review-card-", &["words"], true),
     expect("chat-new-folder", &["box"], false),
-    expect("chat-state-starter-explain", &["words"], false),
 ];
 
 /// What `EXPECT` looks at, besides what the rows, the blocks and the items of a list are.
@@ -73,7 +72,6 @@ const EXTRA: &[Family] = &[
     // words, and the `+` in the one row, which has the words after it (`edges`).
     Family::once_inset("chat-input", field::KIT_SIDE),
     Family::once("chat-new-folder"),
-    Family::once("chat-state-starter-explain"),
     Family::once("chat-new-line"),
     Family::plain("chat-day-line-"),
     Family::plain("chat-review-card-"),

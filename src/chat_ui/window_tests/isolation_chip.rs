@@ -246,7 +246,7 @@ fn while_the_worktree_is_made_the_line_under_the_field_says_so_and_cancel_and_es
         let (line, field) = (at(&boxes, "chat-isolation-making"), at(&boxes, "chat-field"));
         assert!(line.1 >= field.1 + field.3 - 0.5, "the line hangs under the field: {line:?} {field:?}");
         assert!(boxes.contains_key("chat-isolation-cancel"), "with a Cancel");
-        assert!(!boxes.keys().any(|name| name.starts_with("chat-state-starter")), "in the place of the starters: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.keys().any(|name| name.starts_with("chat-state-starter")), "no starter stands under it either: {:?}", boxes.keys().collect::<Vec<_>>());
         click_named(window, cx, "chat-isolation-cancel");
     })
     .unwrap();

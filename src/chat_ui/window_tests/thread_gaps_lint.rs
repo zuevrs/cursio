@@ -4,7 +4,7 @@
 //! - `row`: from one thing of the list to the next, line to line (a row of work is read without the point that its box has over and under it).
 //! - `block`: from one block of an answer to the next; a heading has room of its own over it.
 //! - `item`: from one item of a list that Cursio draws to the next.
-//! - `dock`: from what stands over the field to the field, and from the field to the starters that hang under it.
+//! - `dock`: from what stands over the field to the field (the starters that hung under it are gone: fix394).
 //! - `width`: a gap that is not the same at every width, which a number of the type cannot be: the type has no number that depends on the width.
 //!
 //! Every gap outside its set is printed with the state, the width and the two things; the lint is red while there is one that `KNOWN` does not name.
@@ -16,16 +16,13 @@ use super::*;
 use crate::chat_ui::tests::thread_set::{Allowed, BLOCK_GAPS, BULLET_GAPS, DOCK_GAPS, ROW_GAPS, TOLERANCE, find, said};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// What stands over the field and under it: the card that asks, the row of the empty Thread (where it is held) and the starters.
+/// What stands over the field: the card that asks and the row of the empty Thread (where it is held).
 const DOCK: &[Family] = &[
     Family::plain("chat-ask-"),
     Family::once("chat-field"),
     Family::once("chat-new-folder"),
     Family::once("chat-new-where"),
     Family::once("chat-new-agent"),
-    Family::once("chat-state-starter-explain"),
-    Family::once("chat-state-starter-review"),
-    Family::once("chat-state-starter-tests"),
 ];
 
 /// Offenders that are known and not mended: the two rooms round the card of a review, which is a card of the window's anatomy and stands in the column of the answer

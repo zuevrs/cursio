@@ -1,16 +1,13 @@
 //! The line that the first Task says under its field (`isolation::COPY_NOTE`) in a pane that is low. It hangs from the foot of the field's block and takes no
-//! room of its own, as the starters do (`new_room_starters.rs`), so in a pane with less room under the field than its lines need it ran past the pane's foot,
-//! where nothing scrolls: the layout hunt found it 6 points outside an 800 x 290 window and over the foot of its card (the pane there is 470 x 190). It gives way as the
-//! starters do: where the room under the block is less than its lines need it is not drawn (the starters stand in its place if they have the room), and the field,
+//! room of its own, as the three starters of an agent that told no commands did (they are gone, fix394: nothing else hangs there), so in a pane with less room under
+//! the field than its lines need it ran past the pane's foot, where nothing scrolls: the layout hunt found it 6 points outside an 800 x 290 window and over the foot of
+//! its card (the pane there is 470 x 190). It gives way where the room under the block is less than its lines need: it is not drawn, and the field,
 //! the row over it and the pane stay as they were; where the pane has the room it is as it was. The window of these tests is the Thread alone (no head over
 //! it), so the "pane" is the window and its foot is the window's.
 
 use super::edit_and_revert::Boxes;
 use super::isolation_chip::{a_project, drawn, thread_with};
 use super::*;
-
-/// The three starters, in the order they are drawn.
-const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
 
 /// The widths that the room is walked at: a phone's, the pane that the Changes panel leaves in an 800 point window (470), a middle pane's and a wide one's.
 const WIDTHS: [f32; 4] = [320.0, 470.0, 520.0, 900.0];
@@ -37,8 +34,9 @@ fn bottom(one: (f32, f32, f32, f32)) -> f32 {
     one.1 + one.3
 }
 
+/// How many starters stand in `boxes`: none, for every agent (fix394), and the note's walk reads it so that none comes back under or beside the line.
 fn standing(boxes: &Boxes) -> usize {
-    CHIPS.iter().filter(|name| boxes.contains_key(**name)).count()
+    boxes.keys().filter(|name| name.starts_with("chat-state-starter")).count()
 }
 
 /// The names of the Thread's own controls in `boxes`, for a message that says what was drawn.
@@ -53,16 +51,14 @@ fn the_line_of_the_first_task_stands_whole_inside_the_pane_or_is_not_drawn_and_t
     for ((width, height, boxes), (_, _, bare)) in with.iter().zip(&without) {
         match boxes.get("chat-isolation-note").copied() {
             Some(note) => {
-                // Whole inside the pane, with the air under it that the starters keep (the field keeps the same from the foot), and in the place of the starters.
+                // Whole inside the pane, with the air under it that the field keeps from the foot, and alone under the field.
                 assert!(note.0 >= -0.5 && note.0 + note.2 <= width + 0.5, "{width}x{height}: the line leaves the pane at its sides: {note:?}");
                 assert!(bottom(note) <= height - 8.0 + 1.5, "{width}x{height}: the line ends at {} under a foot at {height}: {note:?}", bottom(note));
-                assert_eq!(standing(boxes), 0, "{width}x{height}: the starters stand under the line: {:?}", names(boxes));
+                assert_eq!(standing(boxes), 0, "{width}x{height}: a starter stands beside the line: {:?}", names(boxes));
             }
             None => {
-                // What gave way is gone as it was never there: what hangs in its place is what hangs for a Thread that has no line to say.
-                for name in CHIPS {
-                    assert_eq!(boxes.get(name), bare.get(name), "{width}x{height}: {name} is not where it is for a Thread with no line to say");
-                }
+                // What gave way is gone as it was never there: what stands is what stands for a Thread that has no line to say (nothing hangs: fix394).
+                assert_eq!(names(boxes), names(bare), "{width}x{height}: what stands is not what stands for a Thread with no line to say");
             }
         }
         // The field, the row and the block are where they are with no line at all: what hangs takes no room, and what gives way moves nothing.

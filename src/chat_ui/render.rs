@@ -725,17 +725,13 @@ impl ChatView {
         .pr(px(margin))
         .pb(px(S2));
 
-        // What hangs under the field in the middle of the pane: the starters (not while a list of offers is open over the field), or the line
-        // of the start. A Thread that began anew keeps its room in the box of the list, as it was.
-        // While a worktree is made for the first message the line that says so hangs there and the starters do not (`isolation`), also in a pane that is too low for the line (it is
-        // not drawn there, and the starters are for a Thread that has said nothing yet); so does the note of the first Task, where the pane has the room for it.
+        // What hangs under the field in the middle of the pane: nothing of its own for any agent (the starters are gone, fix394: the empty Thread is the same for every one;
+        // the view of the states is held there empty, as it was for an agent that told its commands, so that nothing of the room moves), or the line of the start. A Thread
+        // that began anew keeps its room in the box of the list, as it was.
+        // While a worktree is made for the first message the line that says so hangs there (`isolation`); so does the note of the first Task, where the pane has the room for it.
+        // In a pane that is too low for the making line (it is not drawn there) nothing hangs in its place, not even the empty view of the states: the first message is said already.
         let making = if middle { self.isolation_line(window, cx) } else { None };
         let hanging = plain_fresh && middle && self.offering.is_none() && making.is_none() && !self.isolation_busy(cx);
-        // The starters are told the room they have under the field and read it when they are drawn, in this same frame: a pane too low for them has none (`starters::stand`).
-        if hanging {
-            let room = self.starters_room();
-            self.states.update(cx, |states, _| states.set_starters_room(room));
-        }
         let states_in_list = !plain_fresh && !room_under_offers;
         if !hanging && !states_in_list {
             forget_named("chat-state-");

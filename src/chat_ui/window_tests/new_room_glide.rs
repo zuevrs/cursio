@@ -73,7 +73,7 @@ struct Seen {
     field: (f32, f32),
     /// The top and the bottom of the list of offers over it, where one is open.
     list: Option<(f32, f32)>,
-    /// Whether the block of the room (the row, the card and the starters) is drawn: the field is laid out in the middle.
+    /// Whether the block of the room (the row and the card) is drawn: the field is laid out in the middle.
     room: bool,
     /// The list of messages: its top and its height.
     transcript: (f32, f32),
@@ -169,7 +169,7 @@ fn the_first_message_glides_the_field_down_from_where_it_stood_while_the_list_is
                 timeline(&view, window, cx, &TIMES)
             })
             .unwrap();
-        // The frame of the message: the layout is the foot's (no row, no starters), and the card is drawn where it stood.
+        // The frame of the message: the layout is the foot's (no row), and the card is drawn where it stood.
         let first = moved[0].1;
         assert!(!first.room && !drawn("chat-new-folder"), "{width}x{height}: the room is not laid out: {first:?}");
         assert!((first.field.0 - middle.field.0).abs() <= NEAR, "{width}x{height}: drawn where it stood: {first:?} and {middle:?}");

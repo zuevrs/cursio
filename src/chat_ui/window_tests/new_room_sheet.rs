@@ -17,16 +17,9 @@ use std::time::Duration;
 /// The window of these tests: 120 points wider than the room's column, so that the column is wider than both sheets.
 const WINDOW: (f32, f32) = (900.0, 700.0);
 
-/// What the room draws that a point of its old box can belong to, by the names that a script knows them by. The starters are there only for
-/// an agent that has not told its own commands, so a name that is not drawn is left out.
-const ROOM: [&str; 6] = [
-    "chat-state-room",
-    "chat-field",
-    "chat-new-agent",
-    "chat-state-starter-explain",
-    "chat-state-starter-review",
-    "chat-state-starter-tests",
-];
+/// What the room draws that a point of its old box can belong to, by the names that a script knows them by. (The three starters of an agent that had not told
+/// its own commands were in it, down to the foot of the room; they are gone, fix394.)
+const ROOM: [&str; 3] = ["chat-state-room", "chat-field", "chat-new-agent"];
 
 /// A length of the painted scene (scaled pixels) in points.
 fn points(pixels: impl Into<f64>, scale: f32) -> f32 {
@@ -114,7 +107,7 @@ fn exact(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> Option
 }
 
 /// The box `(left, top, right, bottom)` of the room: its column, which is the field's width (the block of the row and the field runs the
-/// pane's width, with the column in the middle of it), from the top of the row over the field to the bottom of the starters under it.
+/// pane's width, with the column in the middle of it), from the top of the row over the field to the bottom of the field.
 fn room_box(cx: &mut TestAppContext, handle: AnyWindowHandle, what: &str) -> [f32; 4] {
     let mut room = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
     for name in ROOM {

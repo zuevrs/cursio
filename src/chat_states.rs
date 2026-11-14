@@ -6,11 +6,12 @@
 //! `state_of`, from what the program told (`chat::ChatLog`); `States` is the view that draws it over the list of messages.
 //!
 //! A conversation that is new and empty is the one place where this takes the greeting over: the agent and the folder it works in, as one
-//! calm group, and, where they help, a few things to begin with (at most three, each one click from being said; none for an agent that
-//! has told its commands, which the slash lists). The model, the branch and what Cursio's tools give are said where they already are:
-//! the head of the pane and the bar under the field. What the field takes (`/`, `@`) is said once, by the field's own placeholder.
+//! calm group, and nothing else, for every agent (it offered three things to begin with to an agent that told no commands and none to one
+//! that did, so one empty Thread differed from another by a rule of data: fix394). The model, the branch and what Cursio's tools give are
+//! said where they already are: the head of the pane and the bar under the field. What the field takes (`/`, `@`) is said once, by the
+//! field's own placeholder.
 
-use crate::chat::{ChatLog, Input, Item};
+use crate::chat::{ChatLog, Item};
 use crate::design::{self, Surface as _, Tone};
 use crate::probe::{forget_named, named};
 use crate::sessions::{self, Product};
@@ -18,7 +19,7 @@ use crate::terminal::Terminal;
 use crate::theme::Theme;
 use crate::widgets;
 use gpui_kit::component::button::{Button, ButtonCustomVariant, ButtonVariants as _};
-use gpui_kit::component::{Disableable as _, Sizable as _, Size};
+use gpui_kit::component::{Sizable as _, Size};
 use gpui_kit::prelude::FluentBuilder as _;
 use crate::scale::px;
 use gpui_kit::{
@@ -225,7 +226,7 @@ pub fn starts_empty(log: &ChatLog) -> bool {
 /// (`plain_fresh`), and so does the start of a Thread in which nothing was said (`starting`: `starts_empty`) that no state covers (`covered`) and
 /// that did not begin anew (`anew`: that room has its field at the foot and no animation of this kind, whether the agent is up or not). Until this
 /// the room of a start was bare for as long as the agent took to come up (dsh needs 5 to 10 s) and the animation came with everything else; now
-/// it is there from the first frame, and what the agent's coming up adds is only what hangs under the field (the starters) and the footer's words.
+/// it is there from the first frame, and what the agent's coming up adds is only the footer's words (nothing hangs under the field of an empty Thread: fix394).
 pub fn room_is_alive(plain_fresh: bool, starting: bool, covered: bool, anew: bool) -> bool {
     plain_fresh || (starting && !covered && !anew)
 }
@@ -600,53 +601,10 @@ pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> Stri
     }
 }
 
-// ---- the empty conversation: what to begin with ------------------------------------------------------------------------
-
-/// One thing to begin with, offered as a quiet line of words. `name` is how a script knows it (`chat-state-starter-NAME`), `label` what it
-/// says, `prompt` what the agent is told when it is clicked: one line, as a person would type it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Starter {
-    pub name: &'static str,
-    pub label: &'static str,
-    pub prompt: &'static str,
-}
-
-/// What a new conversation offers to begin with, in the order of the lines. Three, because a fourth is a list to choose from and not a
-/// start, and each is what any agent can do with what it has: none asks for Cursio's own browser, which a chat has only where its tools
-/// are on.
-pub const STARTERS: [Starter; 3] = [
-    Starter {
-        name: "explain",
-        label: "Explain this project",
-        prompt: "Explain this project: what it is for, how the code is laid out, and how to build, run and test it.",
-    },
-    Starter {
-        name: "review",
-        label: "Review uncommitted changes",
-        prompt: "Review my uncommitted changes (git status and git diff): point out bugs, risks and anything that could be simpler.",
-    },
-    Starter {
-        name: "tests",
-        label: "Fix failing tests",
-        prompt: "Run the tests, find the ones that fail, work out why, and fix them.",
-    },
-];
-
-/// The starters that a conversation is offered, given whether its agent has told its commands (`/compact`, `/review`): an agent that has
-/// told them has what the slash lists, and the starters would say it a second time.
-pub fn starters_for(told: bool) -> &'static [Starter] {
-    if told { &[] } else { &STARTERS }
-}
-
-impl Starter {
-    /// What the agent is told when the line is clicked.
-    pub fn said(&self) -> Input {
-        Input::Say { text: self.prompt.to_string(), files: Vec::new() }
-    }
-}
+// ---- the empty conversation ------------------------------------------------------------------------------------------
 
 /// Whether the room above the field has nothing in it yet and nothing else is told of it: the conversation is up, and nothing was
-/// said in it. That is what `chat_ui` greets, and what `States` offers a start from in its place. A quiet note that the start put there
+/// said in it. That is what `chat_ui` greets. A quiet note that the start put there
 /// by itself, and the notice of an extension of omp that the bridge words as a thought in brackets, are not something said (`untouched`):
 /// the field stands in the middle of the room, and a row that nobody asked for must not be what sends it down to the foot while no word
 /// was typed (a new Thread whose field went down by itself was reported on 2026-10-23, and for omp again that night).
@@ -654,11 +612,6 @@ impl Starter {
 pub fn is_fresh(log: &ChatLog, state: &State) -> bool {
     matches!(state, State::Plain | State::Anew) && log.ready && !log.over && untouched(log)
 }
-
-/// What is said under the starters when one could not be sent, for the two reasons that the field (`chat_ui`) gives too. The
-/// conversation gets no note for it: a note would end the empty room, and the starters with it.
-const NOT_SENT_RECONNECTING: &str = "Not sent: reconnecting. Try again when it is back.";
-const NOT_SENT_SIGNING_IN: &str = "Not sent: the agent is signing in.";
 
 /// What the colours of the conversation are, which `chat_ui` decides: the quiet words and the red of a failure.
 #[derive(Clone, Copy)]
@@ -711,12 +664,6 @@ pub struct States {
     looking: bool,
     /// Whether what the program printed is open under the failure.
     open: bool,
-    /// Whether a starter was sent: a second click before the program has answered it would say it twice.
-    sent: bool,
-    /// What is said under the starters: why one was not sent.
-    trouble: Option<&'static str>,
-    /// The room that the pane gives the starters (`starters::Room`): none until a frame has measured it, and in a window that holds the room alone.
-    room: Option<starters::Room>,
     _subscriptions: Vec<Subscription>,
     /// Whether the line that installs a program that was not found is shown under the band (see `ended`).
     how: bool,
@@ -886,9 +833,6 @@ impl States {
         let subscriptions = vec![cx.observe(&terminal, |this, _, cx| {
             this.find_out(cx);
             this.find_summary(cx);
-            if !this.fresh(cx) {
-                (this.sent, this.trouble) = (false, None);
-            }
             cx.notify();
         })];
         let mut states = States {
@@ -899,9 +843,6 @@ impl States {
             content: None,
             looking: false,
             open: false,
-            sent: false,
-            trouble: None,
-            room: None,
             _subscriptions: subscriptions,
             how: false,
             focus: cx.focus_handle(),
@@ -955,12 +896,6 @@ impl States {
         cx.notify();
     }
 
-    /// The room that the pane has for the starters in this frame (see `starters`). It is told while the pane is drawn and read by the draw that follows in the same frame, so it
-    /// does not ask for another.
-    pub fn set_starters_room(&mut self, room: Option<starters::Room>) {
-        self.room = room;
-    }
-
     fn state(&self, cx: &App) -> State {
         let terminal = self.terminal.read(cx);
         let state = terminal.chat().map_or(State::Plain, |log| match state_of(log, self.content, terminal.began_anew()) {
@@ -1005,7 +940,7 @@ impl States {
 
     /// Whether the empty room is the plain one: nothing is in the conversation and nothing else is told of it, and it did not begin anew (that
     /// one has a line of its own, and keeps the room it always had: `anew`). It is the room that the field stands in the middle of
-    /// (`chat_ui::newroom`), and what is drawn here for it is only what hangs under the field: the starters.
+    /// (`chat_ui::newroom`), and nothing is drawn here for it: nothing hangs under the field, for any agent (fix394).
     pub fn plain_fresh(&self, cx: &App) -> bool {
         self.fresh(cx) && matches!(self.state(cx), State::Plain)
     }
@@ -1117,23 +1052,6 @@ impl States {
             });
         })
         .detach();
-    }
-
-    /// A starter was clicked: what it stands for is said to the agent, as if it had been typed and sent. Where it cannot be sent, nothing
-    /// is said to the agent, and the words under the starters say why.
-    fn begin_with(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(starter) = STARTERS.get(ix) else { return };
-        if self.sent {
-            return;
-        }
-        self.trouble = None;
-        let terminal = self.terminal.read(cx);
-        if terminal.send_chat(&starter.said()) {
-            self.sent = true;
-        } else {
-            self.trouble = Some(if terminal.signing_in() { NOT_SENT_SIGNING_IN } else { NOT_SENT_RECONNECTING });
-        }
-        cx.notify();
     }
 
     fn centred() -> Div {
@@ -1515,99 +1433,12 @@ impl States {
         .into_any_element()
     }
 
-    /// A starter: a line of quiet words that is a step lit when it is pointed at. It has no fill at rest, so that the three of them are
-    /// no louder than the name of the folder over them.
-    fn starter(&self, ix: usize, starter: &Starter, cx: &mut Context<Self>) -> AnyElement {
-        let Look { theme, dim, .. } = self.look;
-        let name = starter.name;
-        let look = ButtonCustomVariant::new(cx)
-            .color(gpui_kit::transparent_black())
-            .foreground(dim)
-            .hover(design::hover(&theme, Tone::Raised))
-            .active(design::pressed(&theme, Tone::Raised));
-        let line = Button::new(("chat-state-starter", ix))
-            .label(starter.label)
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(24.0))
-            .px(px(S2))
-            .rounded(px(design::R_CONTROL))
-            .text_size(px(META))
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(format!("chat-state-starter-{name}")))
-            .disabled(self.sent)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.begin_with(ix, cx)));
-        named(line, move || format!("chat-state-starter-{name}")).into_any_element()
-    }
-
-    /// A starter as a chip under the field of the new room (`chat_ui::newroom`): a small rectangle, as a label that is a control is, in the
-    /// tone of the chips of the strip, with no line round it, so that it is a thing to press and no louder than the field over it. The
-    /// words, the name for a script and the click are those of `starter`.
-    fn starter_chip(&self, ix: usize, starter: &Starter, cx: &mut Context<Self>) -> AnyElement {
-        let Look { theme, dim, .. } = self.look;
-        let name = starter.name;
-        let look = ButtonCustomVariant::new(cx).color(theme.chip).foreground(dim).hover(theme.pill_hover).active(design::press(&theme));
-        let chip = Button::new(("chat-state-starter", ix))
-            .label(starter.label)
-            .custom(look)
-            .compact()
-            .with_size(Size::XSmall)
-            .h(px(crate::controls::HIT))
-            // A chip is as wide as its line at most (the button cuts its label with an ellipsis): in a row that wraps, a chip wider than the line does not shrink, and in a
-            // pane of 200 points the longest starter hung out of the Thread (`build160_thread_narrow_rest`, item 9).
-            .max_w_full()
-            .px(px(S3))
-            .rounded(px(crate::controls::RADIUS))
-            .text_size(px(META))
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(format!("chat-state-starter-{name}")))
-            .disabled(self.sent)
-            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.begin_with(ix, cx)));
-        named(chip, move || format!("chat-state-starter-{name}")).into_any_element()
-    }
-
-    /// What hangs under the field of the new room: the starters as chips in a row that wraps (stacked in a pane as narrow as the
-    /// phone's), and under them what could not be sent. None where the agent has told its commands: the slash lists what can be asked.
-    /// A pane with less room under the field than the chips need has none of them (`starters::stand`: they would hang past its foot, where nothing
-    /// scrolls), and what could not be sent is still said where they were.
-    fn starters_row(&mut self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let Look { red, .. } = self.look;
-        let told = self.terminal.read(cx).chat().is_some_and(|log| !log.commands.is_empty());
-        let starters = starters_for(told);
-        if starters.is_empty() {
-            return None;
-        }
-        let widths: Vec<f32> = starters.iter().map(|starter| starters::chip_width(window, starter.label)).collect();
-        let chips: Vec<AnyElement> = if starters::stand(self.room, &widths) {
-            starters.iter().enumerate().map(|(ix, starter)| self.starter_chip(ix, starter, cx)).collect()
-        } else {
-            Vec::new()
-        };
-        if chips.is_empty() && self.trouble.is_none() {
-            return None;
-        }
-        Some(
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .gap(px(S2))
-                .when(!chips.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().gap(px(S2)).children(chips)))
-                .children(
-                    self.trouble
-                        .map(|trouble| named(div().w_full().text_size(px(META)).text_color(red).child(trouble), || "chat-state-trouble".to_string())),
-                )
-                .into_any_element(),
-        )
-    }
-
     /// The conversation before anything is said, in the place of the greeting that `chat_ui` draws when nothing covers the room: the mark,
-    /// the name of the agent and the folder it works in as one calm group, and under it, only where they help, the starters. What the
-    /// field takes is the field's own to say (its placeholder tells `/` and `@` once), and the model, the branch and the tools are said
-    /// where they already are, so none of that is here.
-    fn room(&self, who: &str, cwd: &str, commands: bool, cx: &mut Context<Self>) -> AnyElement {
-        let Look { theme, dim, red } = self.look;
+    /// the name of the agent and the folder it works in as one calm group, and nothing under it, for every agent. What the field takes is the
+    /// field's own to say (its placeholder tells `/` and `@` once), and the model, the branch and the tools are said where they already are,
+    /// so none of that is here.
+    fn room(&self, who: &str, cwd: &str) -> AnyElement {
+        let Look { theme, dim, .. } = self.look;
         let name = if who.is_empty() { "The agent".to_string() } else { who.to_string() };
         let home = crate::os_paths::home_var().map(|home| home.to_string_lossy().into_owned()).filter(|home| !home.is_empty());
         let folder = match home {
@@ -1617,8 +1448,6 @@ impl States {
             Some(home) if cwd.starts_with(&format!("/private{home}/")) => format!("~{}", &cwd[("/private".len() + home.len())..]),
             _ => cwd.to_string(),
         };
-        let starters = starters_for(commands);
-        let lines: Vec<AnyElement> = starters.iter().enumerate().map(|(ix, starter)| self.starter(ix, starter, cx)).collect();
         named(
             Self::centred()
                 .child(Self::mark(who, 36.0, theme))
@@ -1626,16 +1455,7 @@ impl States {
                 // The folder stands close under the name: they are one thing said in two lines.
                 .when(!folder.is_empty(), |this| {
                     this.child(div().mt(px(-S1)).max_w_full().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(folder)))
-                })
-                .when(!lines.is_empty(), |this| {
-                    this.child(div().mt(px(S4)).max_w(px(520.0)).flex().flex_wrap().justify_center().gap(px(S1)).children(lines))
-                })
-                .children(self.trouble.map(|trouble| {
-                    named(
-                        div().max_w(px(420.0)).text_center().text_size(px(META)).text_color(red).child(trouble),
-                        || "chat-state-trouble".to_string(),
-                    )
-                })),
+                }),
             || "chat-state-room".to_string(),
         )
         .into_any_element()
@@ -2049,18 +1869,18 @@ pub fn stopped_line_words(raw_words: &str) -> String {
 }
 
 impl Render for States {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
         forget_named("chat-state-");
         forget_named("chat-ended-install");
         let state = self.state(cx);
-        let (who, cwd, commands, loaded, total) = {
+        let (who, cwd, loaded, total) = {
             let terminal = self.terminal.read(cx);
-            let (who, cwd, commands, loaded, total) = terminal
+            let (who, cwd, loaded, total) = terminal
                 .chat()
                 .map(|log| {
                     let (loaded, total) = loading_counts(log);
-                    (log.who.trim().to_string(), log.cwd.clone(), !log.commands.is_empty(), loaded, total)
+                    (log.who.trim().to_string(), log.cwd.clone(), loaded, total)
                 })
                 .unwrap_or_default();
             let who = if who.is_empty() {
@@ -2068,16 +1888,15 @@ impl Render for States {
             } else {
                 who
             };
-            (who, cwd, commands, loaded, total)
+            (who, cwd, loaded, total)
         };
         let fresh = self.fresh(cx);
         match state {
-            // The room of a Thread that has nothing in it is the field in the middle of the pane (`chat_ui::newroom`); what is drawn here is
-            // what hangs under it, and nothing for an agent that told its commands.
-            State::Plain if fresh => self.starters_row(window, cx).unwrap_or_else(|| div().into_any_element()),
+            // The room of a Thread that has nothing in it is the field in the middle of the pane (`chat_ui::newroom`), and nothing hangs under
+            // it, for every agent (fix394): what is drawn here is nothing, as it already was for an agent that told its commands.
             State::Plain => div().into_any_element(),
             // The line that says why it is empty goes under the room, where it stood under the greeting.
-            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd, commands, cx)).child(self.anew(&who)).into_any_element(),
+            State::Anew if fresh => div().absolute().inset_0().child(self.room(&who, &cwd)).child(self.anew(&who)).into_any_element(),
             State::Anew => self.anew(&who),
             // A Thread on its way back to a session whose last rows are being read from the agent's file draws nothing for the first moments:
             // they are there in a few tens of milliseconds, and the card of the wait that goes in two frames is a flash. The field is where it
@@ -2304,23 +2123,6 @@ mod tests {
         // Mended again (the voice pack, `voice.md`): "session" is the program's word, a person reads the messages of a Thread and of a screen.
         assert_eq!(anew_line("Codex"), "Codex could not find the earlier messages, so this Thread starts a new one.");
         assert_eq!(describe(&State::Anew, ""), "new: The agent could not find the earlier messages, so this Thread starts a new one.");
-    }
-
-    #[test]
-    fn a_new_conversation_offers_its_starters_each_a_line_that_the_program_takes_whole() {
-        let labels: Vec<_> = STARTERS.iter().map(|starter| starter.label).collect();
-        assert_eq!(labels, ["Explain this project", "Review uncommitted changes", "Fix failing tests"]);
-        // Each is known to a script by a name of its own.
-        let mut names: Vec<_> = STARTERS.iter().map(|starter| starter.name).collect();
-        names.sort_unstable();
-        names.dedup();
-        assert_eq!(names.len(), STARTERS.len());
-        for starter in STARTERS {
-            assert!(!starter.prompt.trim().is_empty() && !starter.prompt.contains('\n'), "{}: one line", starter.name);
-            assert!(!crate::chat::too_long_to_say(&starter.said()), "{}: short enough", starter.name);
-            // It is said as a message is: the text, and no files.
-            assert_eq!(starter.said(), Input::Say { text: starter.prompt.to_string(), files: Vec::new() });
-        }
     }
 
     #[test]
@@ -2762,21 +2564,6 @@ mod tests {
             describe_with(&held_failed, "Codex", Some("Tab 1")),
             "failed: This Thread did not open: This conversation is open in Tab 1. Codex lets only one write to it. [2 lines]"
         );
-    }
-
-    #[test]
-    fn a_new_conversation_offers_at_most_three_starters_and_none_of_them_asks_for_cursios_own_browser() {
-        assert!(STARTERS.len() <= 3, "{} starters: {:?}", STARTERS.len(), STARTERS.iter().map(|starter| starter.name).collect::<Vec<_>>());
-        for starter in STARTERS {
-            assert!(!starter.prompt.to_lowercase().contains("browser"), "{}: any agent can do it with what it has", starter.name);
-        }
-    }
-
-    #[test]
-    fn an_agent_that_told_its_commands_is_offered_no_starters_and_one_that_told_none_is_offered_them_all() {
-        assert!(starters_for(true).is_empty(), "the slash lists what the agent can be asked: the starters would say it again");
-        assert_eq!(starters_for(false).len(), STARTERS.len());
-        assert_eq!(starters_for(false)[0].name, "explain", "in the order they were written in");
     }
 
     #[test]

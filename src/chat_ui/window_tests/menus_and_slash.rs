@@ -1478,8 +1478,8 @@ fn stop_returns_waiting_messages_to_composer_after_existing_text(cx: &mut TestAp
 #[gpui_kit::test]
 fn the_room_stays_where_it_is_while_the_list_of_offers_is_over_it_in_a_tall_window_and_nothing_is_left_behind_when_it_is_gone(cx: &mut TestAppContext) {
     let commands = vec![chat::Command { name: "review".into(), about: "Review a change".into(), hint: None }];
-    // A conversation that nothing was said in: the room is the field in the middle with a row over it (the agent told its commands, so
-    // it has no starters).
+    // A conversation that nothing was said in: the room is the field in the middle with a row over it (the agent told its commands, which
+    // the list of offers is made of).
     let (_guard, handle, _terminal, view) = slash_window(cx, vec![claude_settings("default"), Event::Commands { items: commands }]);
     let field_at = cx
         .update_window(handle, |_, window, cx| {

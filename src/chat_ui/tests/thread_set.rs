@@ -80,12 +80,9 @@ pub(in crate::chat_ui) const BLOCK_GAPS: &[Allowed] = &[
 /// The room between two items of one list that Cursio draws.
 pub(in crate::chat_ui) const BULLET_GAPS: &[Allowed] = &[allowed(LIST_GAP, "LIST_GAP", "Cursor's list item gap, a step of the S scale (`LIST_GAP`)")];
 
-/// The room between what stands over the field and the field, and what hangs under it: a card of a question, the row that says where the Thread
-/// is held, the starters.
-pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[
-    allowed(S2, "S2", "the card that asks, and the row of the empty Thread, stand a step over the field; the rows of the starters stand a step apart"),
-    allowed(S3, "S3", "the starters hang a step of the turn's rhythm (`S3`) under the field"),
-];
+/// The room between what stands over the field and the field: a card of a question, the row that says where the Thread is held. (The starters that
+/// hung under the field, a step of the turn's rhythm from it and a step from one another, are gone for every agent: fix394.)
+pub(in crate::chat_ui) const DOCK_GAPS: &[Allowed] = &[allowed(S2, "S2", "the card that asks, and the row of the empty Thread, stand a step over the field")];
 
 /// Where a box or the words of a row begin, as the distance from the column's left edge (the field's, which is where his box stands).
 pub(in crate::chat_ui) const LEFTS: &[Allowed] = &[
@@ -146,7 +143,7 @@ fn the_sets_hold_the_numbers_of_the_type_table_and_each_has_its_reason() {
     // A new number is a new row, and a person who adds one changes the count here on purpose.
     assert_eq!(
         (ROW_GAPS.len(), BLOCK_GAPS.len(), BULLET_GAPS.len(), DOCK_GAPS.len(), LEFTS.len(), RIGHTS.len()),
-        (6, 4, 1, 2, 4, 1),
+        (6, 4, 1, 1, 4, 1),
         "the sets are small: a number that is new has its reason written in its set"
     );
 }
