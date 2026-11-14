@@ -480,17 +480,22 @@ fn a_restart_that_is_due_is_made_when_it_is_due_and_not_at_the_next_resync() {
     // waited for for half a minute, and a host that woke when it was due makes it in a second and a little, whatever the load.
     let running = run_host_resyncing("restart", &[("flaky", "exit 1")], budgets(ms(1000)), Some(Duration::from_secs(120)));
     running.host.set_enabled("flaky", true, false, "cli").expect("a person turns it on");
-    let failed_then_on = |statuses: &[(Instant, PluginStatus)]| {
-        let failed = statuses.iter().position(|(_, status)| matches!(status, PluginStatus::Failed(_)))?;
-        let on = statuses[failed..].iter().find(|(_, status)| !matches!(status, PluginStatus::Failed(_)))?;
-        Some(on.0.saturating_duration_since(statuses[failed].0))
+    // The time between the two starts, and not from the word that the plugin failed to the second start: the host says that it failed after the
+    // line about it is in the log and the programs it left are ended, which on a disk and a system as slow as a Windows with a program that
+    // looks at every file and every process takes most of the second, and the restart that is due a second after the end was seen then comes
+    // soon after the word of it.
+    let started_again = |statuses: &[(Instant, PluginStatus)]| {
+        let first = statuses.iter().position(|(_, status)| matches!(status, PluginStatus::Running))?;
+        let failed = first + statuses[first..].iter().position(|(_, status)| matches!(status, PluginStatus::Failed(_)))?;
+        let again = failed + statuses[failed..].iter().position(|(_, status)| matches!(status, PluginStatus::Running))?;
+        Some(statuses[again].0.saturating_duration_since(statuses[first].0))
     };
-    let restarted = wait_until(Duration::from_secs(30), || failed_then_on(&running.probe.statuses("flaky")).is_some());
+    let restarted = wait_until(Duration::from_secs(30), || started_again(&running.probe.statuses("flaky")).is_some());
     let statuses = running.probe.statuses("flaky");
     running.stop();
-    let gap = failed_then_on(&statuses)
+    let gap = started_again(&statuses)
         .unwrap_or_else(|| panic!("the plugin was not started again within 30 s: the host slept through the deadline, to its next resync (restarted: {restarted}): {statuses:?}"));
-    assert!(gap >= ms(500), "restarted {gap:?} after it failed, long before its second was over");
+    assert!(gap >= ms(500), "started again {gap:?} after it was started, long before its second was over: {statuses:?}");
 }
 
 #[test]
