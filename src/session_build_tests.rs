@@ -1,6 +1,6 @@
 //! The build that a server names in its welcome (`Reply::Welcome::build`), and what a window makes of it (`Session::server_build`, `server_build_against`). An update leaves the server and
 //! its panes running, so a new window meets the server of the build before it. The ids have no order, so only "the same" is known, and a server that names none is older than the word.
-//! This is data: nothing of it is shown in the window yet.
+//! The `Server` row of Settings, About tells it (`Session::holder`, `settings_ui/about_page.rs`).
 
 use super::*;
 use crate::remote::Build;
@@ -52,6 +52,21 @@ fn a_server_of_another_build_is_another_and_one_that_names_none_is_older() {
         let session = Session::over(says_build(said), false, None).expect("a session");
         assert_eq!(session.server_build().as_deref(), said);
         assert_eq!(session.server_build_against(crate::BUILD), against, "a server that names {said:?}");
+        session.close();
+    }
+}
+
+#[test]
+fn a_window_that_runs_its_panes_itself_is_the_holder_and_a_server_that_outlives_it_is_told_by_its_build() {
+    use super::Holder;
+    // The window's own server goes with it: there is no other server to be older than the window.
+    let own = Session::connect(false).expect("the window's own server");
+    assert_eq!(own.holder(), Holder::ThisWindow);
+    own.close();
+    // A server that outlives the window: what it said of its build, against this window's.
+    for (said, holds) in [(Some(crate::BUILD), Build::Same), (Some("0123abcde"), Build::Other("0123abcde".to_string())), (None, Build::Older)] {
+        let session = Session::over(says_build(said), true, None).expect("a session");
+        assert_eq!(session.holder(), Holder::Server(holds), "a server that names {said:?}");
         session.close();
     }
 }

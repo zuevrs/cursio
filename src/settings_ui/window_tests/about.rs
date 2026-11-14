@@ -147,10 +147,11 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
     let titles: Vec<&str> = rows.iter().map(|(title, ..)| *title).collect();
     // The page has one row more at its end since `build132_rex_small_parity` (b649): `Settings file`, whose button copies the path of the file. Since
     // `build135_updates_download` it has two more, `Download updates` and `Update channel`, between the look and the file (`about_updates.rs`), and since
-    // `build139_agent_update_follows` one more, the switch `Press Return for me when I update an agent`, after the channel.
+    // `build139_agent_update_follows` one more, the switch `Press Return for me when I update an agent`, after the channel. MENDED to the new fact (`build281_about_server_row`):
+    // the row `Server` stands under `Version` (`about_server_row.rs`).
     assert_eq!(
         titles,
-        ["Version", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"],
+        ["Version", "Server", "Look for updates", "Download updates", "Update channel", "Press Return for me when I update an agent", "Settings file"],
         "no row of a newer version while none is known"
     );
     let look = rows.iter().find(|(title, ..)| *title == "Look for updates").unwrap();
@@ -162,6 +163,7 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
         rows.iter().map(|(title, ..)| *title).collect::<Vec<_>>(),
         [
             "Version",
+            "Server",
             "A newer version is out",
             "Look for updates",
             "Download updates",
@@ -169,7 +171,8 @@ fn a_search_for_update_finds_the_page_and_the_words_of_the_switch_are_those_of_t
             "Press Return for me when I update an agent",
             "Settings file"
         ],
-        "the row of a newer version comes second, and the row of the file stays the last"
+        // MENDED to the new fact (`build281_about_server_row`): the row `Server` stands under `Version`, so the row of a newer version is third.
+        "the row of a newer version comes after the version and the server, and the row of the file stays the last"
     );
 }
 

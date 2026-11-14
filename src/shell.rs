@@ -1379,9 +1379,9 @@ impl Shell {
     fn open_the_settings(&mut self, sheet: Option<(Option<crate::vendors::customize::Kind>, Option<crate::vendors::VendorId>)>, window: &mut Window, cx: &mut Context<Self>) {
         self.close_welcome(window, cx);
         let local = self.local();
-        let (theme, choice, standing, updates, last_editor) = {
+        let (theme, choice, standing, updates, last_editor, server) = {
             let workspace = local.read(cx);
-            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor())
+            (workspace.theme, workspace.theme_choice(), workspace.update_standing(), workspace.agent_update_said(), workspace.last_editor(), workspace.server_holder())
         };
         let config = self.config.clone();
         let trouble = self.problems();
@@ -1409,6 +1409,8 @@ impl Shell {
                 view.set_subscriptions(source, month, cx);
             }
             view.set_last_editor(last_editor, cx);
+            // What holds this Mac's panes: the About page's `Server` row says its build, and where it is older than the window, offers to end it.
+            view.set_server(server, cx);
             if let Some((sort, agent)) = sheet {
                 view.show_customize(sort, agent, window, cx);
                 view.customize_set_computer(computer, cx);
@@ -1573,6 +1575,12 @@ impl Shell {
                 }
                 let what = what.clone();
                 self.local().update(cx, |workspace, cx| workspace.plugin_do(what, window, cx));
+            }
+            SettingsEvent::QuitAndEnd => {
+                // What `Quit and End All Panes` does, by the one function that does it. The settings are put away first, so that what it says (it asks again where an agent
+                // is working) is in the window to be read.
+                self.close_settings(window, cx);
+                self.quit_and_end(window, cx);
             }
         }
     }
