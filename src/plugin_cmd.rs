@@ -18,6 +18,8 @@ usage: cursio plugin list [--json]
            approve and turn a plugin on (it refuses in an agent pane and asks for the id typed in a terminal)
        cursio plugin disable ID
            turn a plugin off
+       cursio plugin remove ID
+           stop a plugin and delete its folder, approval, settings and data (it refuses in an agent pane and asks for the id typed in a terminal)
        cursio plugin reload ID
            restart a plugin that is on and approved
        cursio plugin logs ID [-n COUNT]
@@ -74,6 +76,7 @@ pub const SUBCOMMANDS: &[(&str, Subcommand)] = &[
     ("rollback", rollback_plugin_cmd),
     ("outdated", outdated_plugin_cmd),
     ("search", search_plugin_cmd),
+    ("remove", remove_plugin_cmd),
 ];
 
 pub fn command(args: &[String]) -> i32 {
@@ -435,6 +438,117 @@ fn disable(rest: &[String]) -> Result<i32, String> {
             Ok(0)
         }
     }
+}
+
+/// Why `cursio plugin remove` refuses before it looks at anything: taking a plugin away is a person's, as turning one on is, so an agent pane is
+/// refused and so is a `--yes` that would answer in the person's place.
+fn remove_refusal(in_pane: bool, rest: &[String]) -> Option<String> {
+    if in_pane {
+        return Some("only a person outside an agent pane may remove a plugin".to_string());
+    }
+    rest.iter()
+        .any(|word| word == "--yes" || word == "-y")
+        .then(|| "`cursio plugin remove` has no --yes: a person must confirm by typing the plugin id".to_string())
+}
+
+/// The facts that `cursio plugin remove` prints before it asks for the id: which plugin, where it lives and what is taken.
+fn remove_lines(id: &str, dir: &std::path::Path, kept: &plugin_host::remove::Kept) -> Vec<String> {
+    vec![format!("Plugin:  {id}"), format!("Folder:  {}", dir.display()), format!("Takes:   {}", kept.words())]
+}
+
+/// What `remove` says to a session server that was started by a build that cannot read the request.
+const OLDER_SERVER_FOR_PLUGIN_REMOVE: &str = "the session server was started by an older Cursio that does not know `plugin remove`. \
+     Quit Cursio with \u{201c}Quit and End All Panes\u{201d} and open it again";
+
+/// Takes a plugin away when no session server runs: the config forgets it, then the places of files are taken, as the host does it (nothing is
+/// running, so nothing needs stopping). Says what was taken, or that there was nothing.
+fn remove_without_server_in(
+    config_file: &std::path::Path,
+    plugins_dir: &std::path::Path,
+    data_dir: &std::path::Path,
+    id: &str,
+) -> Result<plugin_host::remove::Kept, String> {
+    if !plugin_host::is_valid_plugin_id(id) {
+        return Err(format!("`{id}` is not a valid plugin id"));
+    }
+    let mut approvals = ApprovalStore::load(data_dir);
+    let held = plugin_host::remove::kept(plugins_dir, data_dir, id, &approvals);
+    let wrote = config_edit::forget_plugin_in(config_file, id)?;
+    let settings = matches!(wrote, crate::install::Wrote::Changed { .. });
+    if !held.anything() && !settings {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    let taken = plugin_host::remove::remove_files(plugins_dir, data_dir, id, &mut approvals)?;
+    Ok(plugin_host::remove::Kept { settings, ..taken })
+}
+
+fn remove_plugin_cmd(rest: &[String]) -> Result<i32, String> {
+    let in_pane = control::current_pane().is_some() || std::env::var_os("CURSIO_PANE").is_some();
+    if let Some(refusal) = remove_refusal(in_pane, rest) {
+        return Err(refusal);
+    }
+    let args = Args::read(rest, &[], &[])?;
+    let [id] = args.words.as_slice() else {
+        return Err("which plugin? `cursio plugin remove ID`".to_string());
+    };
+    if !plugin_host::is_valid_plugin_id(id) {
+        return Err(format!("`{id}` is not a valid plugin id"));
+    }
+    let (plugins_dir, data_dir) = (config::plugins_dir(), config::data_dir());
+    let (cfg, _) = Config::load();
+    let held = plugin_host::remove::Kept {
+        settings: cfg.enabled_plugins_set().contains(id.as_str()) || cfg.plugin.contains_key(id.as_str()),
+        ..plugin_host::remove::kept(&plugins_dir, &data_dir, id, &ApprovalStore::load(&data_dir))
+    };
+    if !held.anything() {
+        return Err(format!("no plugin is called `{id}`"));
+    }
+    if !stdin_is_interactive() {
+        return Err("`cursio plugin remove` requires a terminal on standard input (only a person may remove a plugin)".to_string());
+    }
+    for line in remove_lines(id, &plugins_dir.join(id), &held) {
+        println!("{line}");
+    }
+    println!();
+    println!("Removing {id} stops it if it runs and deletes what is listed above. It cannot be undone.");
+    print!("Type `{id}` to remove: ");
+    let _ = std::io::stdout().flush();
+
+    let mut typed = String::new();
+    std::io::stdin()
+        .lock()
+        .read_line(&mut typed)
+        .map_err(|e| format!("failed to read confirmation: {}", crate::io_words::why(&e)))?;
+    if typed.trim() != id {
+        return Err("confirmation did not match: plugin was not removed".to_string());
+    }
+
+    let taken = match Line::open(false) {
+        Ok(mut line) => {
+            if !line.serves(crate::wire::READS_PLUGIN_REMOVE) {
+                return Err(OLDER_SERVER_FOR_PLUGIN_REMOVE.to_string());
+            }
+            match line
+                .call(&Request::PluginRemove { id: id.clone(), from_pane: false })
+                .map_err(|e| control::server_words(&e))?
+            {
+                Reply::Plugins { .. } => held,
+                Reply::Error { message, .. } => return Err(message),
+                _ => return Err("the session server answered something else".to_string()),
+            }
+        }
+        Err(_) => {
+            let taken = remove_without_server_in(&config::config_path(), &plugins_dir, &data_dir, id)?;
+            let _ = crate::library_skills::forget_plugin_skills(
+                &crate::library::Library::current(),
+                &crate::library::Folders::current(),
+                id,
+            );
+            taken
+        }
+    };
+    println!("{id}: removed ({})", taken.words());
+    Ok(0)
 }
 
 fn reload(rest: &[String]) -> Result<i32, String> {
@@ -1017,7 +1131,7 @@ mod tests {
             names,
             vec![
                 "list", "enable", "disable", "reload", "logs", "doctor", "new", "build", "dev", "run", "install",
-                "update", "rollback", "outdated", "search"
+                "update", "rollback", "outdated", "search", "remove"
             ]
         );
 
@@ -1197,6 +1311,10 @@ mod plugin_turn_on_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_words_tests.rs"]
 mod plugin_cmd_words_tests;
+
+#[cfg(test)]
+#[path = "plugin_cmd_remove_tests.rs"]
+mod plugin_cmd_remove_tests;
 
 // The texts that teach the plugin path name only commands and flags that the binary has (fix132 r7).
 #[cfg(test)]

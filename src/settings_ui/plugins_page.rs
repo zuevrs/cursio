@@ -34,6 +34,8 @@ pub enum PluginDo {
     DismissRolledBack(String),
     /// Check all installed plugins with a `source.json` against their remotes.
     CheckUpdates,
+    /// Take a plugin away for good: only after the person said yes on the card that says what that means.
+    Remove(String),
 }
 
 /// What the Plugins page remembers between frames.
@@ -47,6 +49,8 @@ pub(super) struct PluginsPage {
     pub(super) open: HashSet<String>,
     /// The plugin that the person is being asked about: the card that says what turning it on means is up.
     pub(super) asking: Option<String>,
+    /// The plugin that the person is being asked about taking away: the card that says what that deletes is up (never together with `asking`).
+    pub(super) removing: Option<String>,
     /// The fields of the settings that are text, by plugin and key: what is typed is sent with Enter.
     pub(super) fields: HashMap<(String, String), Entity<Field>>,
     /// The plugins that have a log to show, as of the last list: a card offers Logs for a plugin that is off only when it has one.
@@ -123,6 +127,12 @@ impl SettingsView {
         {
             self.plugins.asking = None;
         }
+        // A card that asks about taking a plugin away has nothing to ask once the plugin is gone from the list.
+        if let Some(removing) = &self.plugins.removing
+            && !list.iter().any(|plugin| &plugin.id == removing)
+        {
+            self.plugins.removing = None;
+        }
         self.plugins.open.retain(|id| list.iter().any(|plugin| &plugin.id == id));
         // The same file that Logs shows (`Workspace::show_plugin_log`): a stat for each plugin when the list is another, not for each frame.
         let data = crate::config::data_dir();
@@ -152,6 +162,7 @@ impl SettingsView {
     fn plugin_flip(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
         if on {
             self.plugins.asking = Some(id.to_string());
+            self.plugins.removing = None;
             self.scroll.set_offset(point(px(0.0), px(0.0)));
             cx.notify();
         } else {
@@ -170,6 +181,27 @@ impl SettingsView {
 
     fn plugin_cancel(&mut self, cx: &mut Context<Self>) {
         self.plugins.asking = None;
+        cx.notify();
+    }
+
+    /// `Remove` on a card: it only asks. The card that says what is deleted opens at the top, and the one that asks to turn a plugin on closes.
+    fn plugin_ask_remove(&mut self, id: &str, cx: &mut Context<Self>) {
+        self.plugins.removing = Some(id.to_string());
+        self.plugins.asking = None;
+        self.scroll.set_offset(point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    /// `Remove` on the card that asks: the only way a plugin is taken away from here.
+    fn plugin_remove_confirm(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.plugins.removing.take() {
+            self.plugin_do(PluginDo::Remove(id), cx);
+        }
+        cx.notify();
+    }
+
+    fn plugin_remove_cancel(&mut self, cx: &mut Context<Self>) {
+        self.plugins.removing = None;
         cx.notify();
     }
 
@@ -251,6 +283,12 @@ impl SettingsView {
                 }
             }
         }
+        if let Some(removing) = &self.plugins.removing {
+            out.push_str(&format!("  plugins asking: remove {removing}\n"));
+            if let Some(plugin) = self.plugins.list.iter().find(|plugin| &plugin.id == removing) {
+                out.push_str(&format!("  plugins asking says: {}\n", plugin_words::removal_says(plugin)));
+            }
+        }
         out.push_str(&self.plugins_get_describe(cx));
         out
     }
@@ -281,6 +319,15 @@ impl SettingsView {
                 label: "Turn on a plugin",
                 words: "plugins turn on enable trust approve code runs account",
                 body: self.plugin_confirmation(&plugin, cx).into_any_element(),
+            });
+        }
+        if let Some(removing) = self.plugins.removing.clone()
+            && let Some(plugin) = self.plugins.list.iter().find(|plugin| plugin.id == removing).cloned()
+        {
+            items.push(Item::Block {
+                label: "Remove a plugin",
+                words: "plugins remove delete uninstall take away folder approval settings data",
+                body: self.plugin_removal(&plugin, cx).into_any_element(),
             });
         }
         if self.plugins.list.is_empty() {
@@ -337,6 +384,43 @@ impl SettingsView {
             .named("state-plugins-empty")
     }
 
+    /// The frame of the cards that ask before a plugin is turned on or taken away: its edge, its fill, and the question as its title.
+    fn ask_card(&self, title: String) -> Div {
+        let theme = self.theme;
+        div()
+            .w_full()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .p(px(controls::LG))
+            .rounded(px(controls::RADIUS_CARD))
+            .border_1()
+            // accent: owed — the edge of the plugin card that is open (B6)
+            .border_color(theme.accent.opacity(0.65))
+            .bg(design::fill(&theme, Tone::Raised))
+            .child(div().text_size(px(15.0)).font_weight(gpui_kit::FontWeight::SEMIBOLD).text_color(theme.text).child(SharedString::from(title)))
+    }
+
+    /// The card that says what taking a plugin away means: only its `Remove` does it.
+    fn plugin_removal(&self, plugin: &PluginSummary, cx: &mut Context<Self>) -> Div {
+        let theme = self.theme;
+        let name = plugin_words::shown_name(plugin).to_string();
+        let cancel = named(
+            widgets::button("plugin-remove-cancel", "Cancel", Kind::Secondary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_remove_cancel(cx))),
+            || "plugin-remove-cancel".to_string(),
+        );
+        let remove = named(
+            widgets::button("plugin-remove-confirm", "Remove", Kind::Primary, theme)
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.plugin_remove_confirm(cx))),
+            || "plugin-remove-confirm".to_string(),
+        );
+        self.ask_card(format!("Remove \u{201c}{name}\u{201d}?"))
+            .child(div().text_size(px(12.5)).line_height(px(18.0)).text_color(theme.text).child(SharedString::from(plugin_words::removal_says(plugin))))
+            .child(div().flex().items_center().justify_end().gap(px(controls::SM)).child(cancel).child(remove))
+    }
+
     /// The card that says what turning a plugin on means: only its `Turn on` does it.
     fn plugin_confirmation(&self, plugin: &PluginSummary, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
@@ -350,25 +434,7 @@ impl SettingsView {
             || "plugin-confirm".to_string(),
         );
         let changed = matches!(plugin.status, PluginStatus::NeedsApproval);
-        div()
-            .w_full()
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .p(px(controls::LG))
-            .rounded(px(controls::RADIUS_CARD))
-            .border_1()
-            // accent: owed — the edge of the plugin card that is open (B6)
-            .border_color(theme.accent.opacity(0.65))
-            .bg(design::fill(&theme, Tone::Raised))
-            .child(
-                div()
-                    .text_size(px(15.0))
-                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                    .text_color(theme.text)
-                    .child(SharedString::from(format!("Turn on \u{201c}{name}\u{201d}?"))),
-            )
+        self.ask_card(format!("Turn on \u{201c}{name}\u{201d}?"))
             .when(changed, |card| {
                 card.child(div().text_size(px(12.5)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on."))
             })
@@ -525,18 +591,26 @@ impl SettingsView {
                 move || name
             },
         );
-        // Reload and Logs stand beside the switch, and where the window is narrow (`STACK_BELOW`) under the words, in their column,
+        // Reload, Logs and Remove stand beside the switch, and where the window is narrow (`STACK_BELOW`) under the words, in their column,
         // so that the description keeps its width.
-        let buttons = (offers_reload || offers_logs).then(|| {
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(controls::XS))
-                .when(offers_reload, |buttons| buttons.child(reload))
-                .when(offers_logs, |buttons| buttons.child(logs))
-        });
-        let (beside, under) = if Self::plugins_stacked(window) { (None, buttons) } else { (buttons, None) };
+        let remove_id = id.clone();
+        let remove = named(
+            widgets::button(SharedString::from(format!("plugin-remove-btn-{id}")), "Remove", Kind::Quiet, theme)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.plugin_ask_remove(&remove_id, cx))),
+            {
+                let name = format!("plugin-remove-{id}");
+                move || name
+            },
+        );
+        let buttons = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(controls::XS))
+            .when(offers_reload, |buttons| buttons.child(reload))
+            .when(offers_logs, |buttons| buttons.child(logs))
+            .child(remove);
+        let (beside, under) = if Self::plugins_stacked(window) { (None, Some(buttons)) } else { (Some(buttons), None) };
         let mut card = controls::settings_group()
             .gap(px(controls::SM))
             .p(px(controls::MD))

@@ -3604,6 +3604,7 @@ mod tests {
             Request::PluginReload { id: "stand".into() },
             Request::PluginRunCommand { id: "stand".into(), command: "hello".into(), pane: Some(1) },
             Request::PluginSetting { id: "stand".into(), key: "n".into(), value: serde_json::json!(3) },
+            Request::PluginRemove { id: "stand".into(), from_pane: false },
         ]
     }
 

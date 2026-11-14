@@ -300,14 +300,14 @@ fn the_first_of_several_deadlines_is_the_one_owed() {
 
 /// A backend for a host that runs on its own thread: it keeps which plugins are on, and every list that the host broadcast, with the time.
 #[derive(Default)]
-struct Probe {
+pub(super) struct Probe {
     enabled: Mutex<HashSet<String>>,
     broadcasts: Mutex<Vec<(Instant, Vec<PluginSummary>)>>,
 }
 
 impl Probe {
     /// What the host said of one plugin's status, one entry for each broadcast that had it, in order.
-    fn statuses(&self, id: &str) -> Vec<(Instant, PluginStatus)> {
+    pub(super) fn statuses(&self, id: &str) -> Vec<(Instant, PluginStatus)> {
         let broadcasts = self.broadcasts.lock().unwrap();
         broadcasts
             .iter()
@@ -344,18 +344,22 @@ impl HostBackend for Arc<Probe> {
     fn set_setting_in_config(&self, _id: &str, _key: &str, _value: &Value) -> Result<(), String> {
         Ok(())
     }
+    fn forget_in_config(&self, id: &str) -> Result<(), String> {
+        self.enabled.lock().unwrap().remove(id);
+        Ok(())
+    }
 }
 
 /// A supervisor running on a thread of its own that counts its rounds, over a folder with one plugin for each `(id, shell script)`.
-struct Running {
-    host: Handle,
+pub(super) struct Running {
+    pub(super) host: Handle,
     rounds: Arc<AtomicUsize>,
-    probe: Arc<Probe>,
-    dir: PathBuf,
+    pub(super) probe: Arc<Probe>,
+    pub(super) dir: PathBuf,
     thread: std::thread::JoinHandle<()>,
 }
 
-fn run_host(name: &str, plugins: &[(&str, &str)], budgets: Budgets) -> Running {
+pub(super) fn run_host(name: &str, plugins: &[(&str, &str)], budgets: Budgets) -> Running {
     run_host_resyncing(name, plugins, budgets, None)
 }
 
@@ -401,7 +405,7 @@ impl Running {
     }
 
     /// Stops the host, waits for it to end, and clears its folder.
-    fn stop(self) {
+    pub(super) fn stop(self) {
         self.host.shutdown();
         let _ = self.thread.join();
         let _ = std::fs::remove_dir_all(&self.dir);
@@ -409,7 +413,7 @@ impl Running {
 }
 
 /// Budgets that a loaded machine can meet: nothing in them times out within the test, and a plugin that fails is restarted as often as it fails.
-fn budgets(backoff: Duration) -> Budgets {
+pub(super) fn budgets(backoff: Duration) -> Budgets {
     Budgets {
         call_timeout: Duration::from_secs(30),
         backoff_first: backoff,
@@ -422,7 +426,7 @@ fn budgets(backoff: Duration) -> Budgets {
 }
 
 /// Waits for `done` to be true, for as long as `limit` stretched by the slack (a deadline for a state, no pace).
-fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
+pub(super) fn wait_until(limit: Duration, mut done: impl FnMut() -> bool) -> bool {
     let end = Instant::now() + crate::testkit::slack_for(limit);
     while Instant::now() < end {
         if done() {

@@ -1925,6 +1925,10 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
         crate::config_edit::set_plugin_enabled(id, enabled).map(|_| ())
     }
 
+    fn forget_in_config(&self, id: &str) -> Result<(), String> {
+        crate::config_edit::forget_plugin(id).map(|_| ())
+    }
+
     fn set_setting_in_config(&self, id: &str, key: &str, value: &serde_json::Value) -> Result<(), String> {
         crate::config_edit::set_plugin_setting(id, key, value).map(|_| ())
     }
@@ -5235,6 +5239,12 @@ impl Server {
                     Err(message) => client.reply(&Reply::Error { pane: None, message }),
                 };
             }
+            Request::PluginRemove { id, from_pane } => {
+                match self.plugin_host().remove(&id, from_pane) {
+                    Ok(plugins) => client.reply(&Reply::Plugins { plugins }),
+                    Err(message) => client.reply(&Reply::Error { pane: None, message }),
+                };
+            }
             Request::PluginRunCommand { id, command, pane } => {
                 match self.plugin_host().run_command(&id, &command, pane) {
                     Ok(res) => {
@@ -7040,7 +7050,8 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                 Request::PluginList
                     | Request::PluginSetEnabled { .. }
                     | Request::PluginReload { .. }
-                    | Request::PluginSetting { .. },
+                    | Request::PluginSetting { .. }
+                    | Request::PluginRemove { .. },
                 Reply::Plugins { .. },
             )
             | (

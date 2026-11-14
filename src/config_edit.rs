@@ -140,6 +140,9 @@ pub enum Change {
     /// has nothing left goes with it. The row `Restore all defaults` takes `[keys]` out this way and leaves the entries that type a key and the
     /// ones that turn a key mode on or off.
     ClearExcept { table: &'static str, keep: &'static [&'static str] },
+    /// Takes everything the file says of a plugin out: its id in `[plugins] enabled` and its `[plugin.<id>]` table, with the comment that stands over
+    /// it (`[plugin]` goes when it has nothing else in it). What else the file says stays as it is, and a plugin that is not named is left as it is.
+    ForgetPlugin(String),
 }
 
 /// What the id of an entry of `[keys]` that types a key begins with (`keymap::send`): it names a key and no command, so putting every command's keys
@@ -1277,6 +1280,23 @@ fn set_plugin_setting_in_doc(doc: &mut DocumentMut, id: &str, key: &str, value: 
     Ok(())
 }
 
+/// Takes the id out of `[plugins] enabled` and the table `[plugin.<id>]` out; `[plugin]` goes with its last table.
+fn forget_plugin_in_doc(doc: &mut DocumentMut, id: &str) -> Result<(), String> {
+    set_plugin_enabled_in_doc(doc, id, false)?;
+    let root = doc.as_table_mut();
+    let emptied = match root.get_mut("plugin").and_then(Item::as_table_like_mut) {
+        Some(parent) => {
+            parent.remove(id);
+            parent.is_empty()
+        }
+        None => false,
+    };
+    if emptied {
+        root.remove("plugin");
+    }
+    Ok(())
+}
+
 /// Puts `key` in `table` as this text, or takes it out when there is nothing to say.
 fn put_text(table: &mut Table, key: &str, text: Option<&str>) {
     match text.map(str::trim).filter(|text| !text.is_empty()) {
@@ -1614,6 +1634,7 @@ pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
             Change::RemoveSchedule(name) => remove_schedule(&mut doc, name)?,
             Change::SetPluginEnabled { id, enabled } => set_plugin_enabled_in_doc(&mut doc, id, *enabled)?,
             Change::SetPluginSetting { id, key, value } => set_plugin_setting_in_doc(&mut doc, id, key, value.value())?,
+            Change::ForgetPlugin(id) => forget_plugin_in_doc(&mut doc, id)?,
             Change::SetForProject { folder, table, key, value } => set_for_project(&mut doc, folder, table, key, value.value())?,
             Change::ResetForProject { folder, table, key } => reset_for_project(&mut doc, folder, table, key)?,
             Change::Unset { table, key } => unset(&mut doc, table, key),
@@ -1729,6 +1750,16 @@ pub fn set_plugin_setting_in(path: &Path, id: &str, key: &str, value: &serde_jso
 /// Sets `key = value` inside `[plugin.<id>]` in the user's `config.toml`.
 pub fn set_plugin_setting(id: &str, key: &str, value: &serde_json::Value) -> Result<Wrote, String> {
     set_plugin_setting_in(&config::config_path(), id, key, value)
+}
+
+/// Takes everything the file at `path` says of plugin `id` out: its place in `[plugins] enabled` and its `[plugin.<id>]` table.
+pub fn forget_plugin_in(path: &Path, id: &str) -> Result<Wrote, String> {
+    save_in(path, &[Change::ForgetPlugin(id.to_string())])
+}
+
+/// The same, to the user's `config.toml`.
+pub fn forget_plugin(id: &str) -> Result<Wrote, String> {
+    forget_plugin_in(&config::config_path(), id)
 }
 
 #[cfg(test)]
@@ -2843,5 +2874,39 @@ mod tests {
         let cfg2 = Config::parse(&after_disable).unwrap();
         assert_eq!(cfg2.plugins.enabled, vec!["ci-watch".to_string()]);
         assert!(after_disable.contains("# my own settings"), "{after_disable}");
+    }
+
+    #[test]
+    fn forgetting_a_plugin_takes_its_id_and_its_table_and_nothing_else() {
+        let text = apply(
+            SAMPLE,
+            &[
+                Change::SetPluginEnabled { id: "git-pulse".into(), enabled: true },
+                Change::SetPluginEnabled { id: "ci-watch".into(), enabled: true },
+                Change::SetPluginSetting { id: "ci-watch".into(), key: "branch".into(), value: Setting::Text("main".into()) },
+                Change::SetPluginSetting { id: "git-pulse".into(), key: "poll_secs".into(), value: Setting::Int(30) },
+            ],
+        )
+        .unwrap();
+
+        let one_gone = apply(&text, &[Change::ForgetPlugin("ci-watch".into())]).unwrap();
+        let cfg = Config::parse(&one_gone).unwrap();
+        assert_eq!(cfg.plugins.enabled, vec!["git-pulse".to_string()], "{one_gone}");
+        assert!(cfg.plugin.get("ci-watch").is_none() && !one_gone.contains("ci-watch"), "{one_gone}");
+        assert_eq!(cfg.plugin.get("git-pulse").and_then(|plugin| plugin.settings.get("poll_secs")), Some(&serde_json::json!(30)), "{one_gone}");
+        assert!(one_gone.contains("[plugin.git-pulse]") && one_gone.contains("# my own settings"), "{one_gone}");
+
+        let both_gone = apply(&one_gone, &[Change::ForgetPlugin("git-pulse".into())]).unwrap();
+        let cfg = Config::parse(&both_gone).unwrap();
+        assert!(cfg.plugins.enabled.is_empty() && cfg.plugin.is_empty(), "{both_gone}");
+        assert!(!both_gone.contains("[plugin.") && both_gone.contains("# my own settings"), "the last table takes `[plugin]` with it and the rest stays: {both_gone}");
+
+        // A plugin that the file never named leaves the file as it was, in what it says.
+        let same = Config::parse(&apply(&text, &[Change::ForgetPlugin("never-there".into())]).unwrap()).unwrap();
+        assert_eq!(same.plugins.enabled, vec!["git-pulse".to_string(), "ci-watch".to_string()]);
+        assert_eq!(same.plugin.len(), 2);
+        // An id that is no plugin's is refused before it is looked for.
+        let refused = apply(&text, &[Change::ForgetPlugin("../x".into())]).unwrap_err();
+        assert!(refused.contains("is not a valid plugin id"), "{refused}");
     }
 }
