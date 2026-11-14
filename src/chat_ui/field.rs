@@ -2,8 +2,9 @@
 //! the test of the layout read the same ones; nothing in this file draws.
 //!
 //! The field is thin, as the one in Cursor is, and it has two shapes (`Shape`). At rest, and while what is written is one line that the
-//! row has room for, it is ONE ROW of 44 points: the text at the left, and at the right the controls (the `+`, the chips, the voice and the send), all
-//! in the one row. The words begin where the words of every row of the Thread do (`SIDE`), with nothing before them. When the text needs a second line, when something is attached to the field, or when the row cannot give the text
+//! row has room for, it is ONE ROW of 44 points: the `+` at the left, `SIDE` in from the card's edge where the words of every row of the Thread begin
+//! (`PLUS_INSET`), the text after it, and at the right the chips, the voice and the send, all in the one row. When the text needs a second line, when
+//! something is attached to the field, or when the row cannot give the text
 //! `TEXT_LEAST` points (a narrow pane), it is the STACKED card that it was before the row: one line of text over the row of controls
 //! (80 points with the 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill
 //! is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
@@ -35,11 +36,15 @@ pub(super) const SIDE_CONTROLS: f32 = 8.0;
 /// What the kit leaves at each side of its smallest textarea, which is the only size with nothing above and below the text: taken from
 /// `SIDE`, so that the text still stands where `SIDE` says.
 pub(super) const KIT_SIDE: f32 = 4.0;
-/// How far in from the card's edge the BOX of the text begins (the kit's own `KIT_SIDE` is inside it): in the one row it is what the bar's own room
-/// gives (`SIDE_CONTROLS`, the first thing of the bar being the text), and in the stacked card it is what the box has as its own padding, so that the
-/// words of both begin `SIDE` in, which is where the words of every row of the Thread begin (`user_box::TEXT_IN`).
+/// How far in from the card's edge the BOX of the text begins (the kit's own `KIT_SIDE` is inside it) where nothing stands before it: in the one row of a
+/// Thread that cannot attach (it has no `+`) it is what the bar's own room gives (`SIDE_CONTROLS`, the text being the first thing of the bar), and in the
+/// stacked card it is what the box has as its own padding, so that the words of both begin `SIDE` in, which is where the words of every row of the Thread
+/// begin (`user_box::TEXT_IN`). In the one row with the `+` the words follow the `+`.
 pub(super) const TEXT_INSET: f32 = SIDE - KIT_SIDE;
 const _: () = assert!(TEXT_INSET == SIDE_CONTROLS, "the bar's own room is the text's box's inset, or the words of the row and of the stacked card would not stand together");
+/// How far in from the bar's own room the `+` of the one row stands: the card has it `SIDE` from its edge (where the words of every row begin, and where
+/// the words of the stacked card begin), and the bar's room is `SIDE_CONTROLS`, so this much more. The text begins after the `+` and the gap that follows it.
+pub(super) const PLUS_INSET: f32 = SIDE - SIDE_CONTROLS;
 
 /// How high the card is when it is one row (`Shape::OneRow`): the row of controls with `SIDE_CONTROLS` over it and under it, as the stacked
 /// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
@@ -61,7 +66,7 @@ const EPS: f32 = 0.01;
 /// What the card is.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Shape {
-    /// The text at the left and the controls, the `+` first of them, at the right: all of the card is ONE row, `ONE_ROW` high.
+    /// The `+` at the left, the text after it and the chips, the mic and the send at the right: all of the card is ONE row, `ONE_ROW` high.
     OneRow,
     /// The text over a row of controls (`height`): what the card was before the row, and what it still is wherever the row is not
     /// calm: more than one line, something attached, or a room too narrow for the text.

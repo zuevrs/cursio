@@ -1,5 +1,5 @@
-//! What the one row is given of a bar (`one_row`): the room the text has at the left of the `+` and the chips, and where the card is not a row at
-//! all. The pane's own numbers (the column's margin, what the card keeps at each side of its controls) are the bar's, as `slots::tests` has them.
+//! What the one row is given of a bar (`one_row`): the room the text has between the `+` at its left and the chips at its right, and where the card is not
+//! a row at all. The pane's own numbers (the column's margin, what the card keeps at each side of its controls) are the bar's, as `slots::tests` has them.
 
 use super::super::{COLUMN, S4, field};
 use super::*;
@@ -37,22 +37,24 @@ fn five_settings() -> Vec<Item> {
 fn a_thread_at_rest_is_a_row_in_a_pane_of_700_and_the_text_has_all_that_the_controls_leave() {
     let row = one_row(bar_in(700.0), &at_rest(), None);
     assert!(row.fits, "{row:?}");
-    // The bar is 652 wide: the `+` and its gap are 32, the chips take the model, the voice and the send with 4 between them and 4 before them.
-    assert_eq!(row.text, bar_in(700.0) - (HEIGHT + GAP) - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
+    // The bar is 652 wide: the `+`, the 4 that it stands in from the bar's room (so that it is 12 in from the card's edge) and its gap are 36, the chips take
+    // the model, the voice and the send with 4 between them and 4 before them.
+    assert_eq!(row.text, bar_in(700.0) - (field::PLUS_INSET + HEIGHT + GAP) - (GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT));
     assert!(row.text > 400.0, "the text has most of the row: {}", row.text);
-    assert_eq!(row.plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "the controls stand in the order of the bar, the `+` the first of them: the text is before all of them");
+    assert_eq!(row.plan.rows, vec![vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send]], "the controls stand in the order of the bar, the `+` the first of them: it is at the left of the text and the rest are at its right");
 }
 
 #[test]
 fn the_card_is_stacked_where_the_text_would_have_less_than_its_least_and_a_row_from_the_pane_that_gives_it_that() {
     let items = at_rest();
     let text_in = |pane: f32| one_row(bar_in(pane), &items, None);
-    // The text has `TEXT_LEAST` from the bar of 392 on (a pane of 440 with the margins of 16): the model is 130 here, a longer name is later.
+    // The text has `TEXT_LEAST` from the bar of 394 on (a pane of 442 with the margins of 16; 440 before the `+` stood 12 in from the card's edge, 4 more than the
+    // bar's room gives it): the model is 130 here, a longer name is later.
     assert!(!text_in(410.0).fits, "a pane of 410 leaves the text {} points", text_in(410.0).text);
-    assert!(text_in(440.0).fits, "a pane of 440 leaves the text {} points", text_in(440.0).text);
+    assert!(!text_in(440.0).fits && text_in(444.0).fits, "a pane of 440 leaves the text {} points and one of 444 {}", text_in(440.0).text, text_in(444.0).text);
     assert!(!text_in(300.0).fits, "a pane of 300 is no row");
     // The edge is whole: the least that is given is in the row, a point less is not.
-    let wanted = field::TEXT_LEAST + 32.0 + GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT;
+    let wanted = field::TEXT_LEAST + field::PLUS_INSET + HEIGHT + GAP + GAP + 130.0 + GAP + HEIGHT + GAP + HEIGHT;
     assert!(one_row(wanted, &items, None).fits, "the room that the least needs is a row");
     assert!(!one_row(wanted - 1.0, &items, None).fits, "a point less is not");
     // A model with a longer name asks for a wider pane.
@@ -95,7 +97,7 @@ fn a_thread_that_cannot_attach_has_no_plus_and_the_text_begins_at_the_edge() {
     let no_plus: Vec<Item> = at_rest().into_iter().filter(|item| item.slot != Slot::Attach).collect();
     let (with, without) = (one_row(bar_in(700.0), &at_rest(), None), one_row(bar_in(700.0), &no_plus, None));
     assert_eq!(without.plan.rows, vec![vec![Slot::Model, Slot::Voice, Slot::Send]], "no `+` among the controls");
-    assert_eq!(without.text - with.text, HEIGHT + GAP, "the room that the `+` had is the text's");
+    assert_eq!(without.text - with.text, field::PLUS_INSET + HEIGHT + GAP, "the room that the `+` had, with the 4 that it stands in and the gap after it, is the text's");
 }
 
 #[test]

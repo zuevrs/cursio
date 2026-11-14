@@ -18,9 +18,10 @@ impl Bar {
         }
     }
 
-    /// Puts the controls of the one row: the text at the left edge, as high as the row, and the controls from the right edge (where the send
-    /// is), the `+` the first of them, with the room that is left between as the text's. The Tab key visits the controls in the order that
-    /// they are put in, and the text is put first, as it was when it stood over the bar: the field, then the `+`, then the chips.
+    /// Puts the controls of the one row: the `+` at the left edge, `field::PLUS_INSET` in from it, the controls from the right edge (where the send
+    /// is), and the text between them, as high as the row, with all the room that is left. A Thread that cannot attach has no `+`, and its text stands at
+    /// the left edge. The Tab key visits the controls in the order that they are put in, and the text is put first, as it was when it stood over the
+    /// bar: the field, then the `+`, then the chips.
     pub(super) fn place_one_row(
         &mut self,
         plan: &Plan,
@@ -36,17 +37,25 @@ impl Bar {
         let row_height = gpui_kit::px(crate::scale::lens(field::ONE_ROW));
         let zero = gpui_kit::px(0.0);
         let left = bounds.origin.x;
-        // The controls, the `+` among them, are laid out from the right edge, and what is left between them and the text's own edge is the
-        // text's: the words of the field begin where the words of every row do, with nothing in front of them.
+        // The `+` is laid out from the left edge and the text begins after it and the gap that follows it; the other controls are laid out from the
+        // right edge, and what is left between them and the text's own edge is the text's.
         let mut end = left + bounds.size.width;
+        let mut plus = None;
+        let mut text_at = left;
         let mut right = Vec::new();
         for &slot in plan.rows.first().into_iter().flatten().rev() {
             let width = at(slot).map_or(zero, |ix| sizes[ix].width);
+            if slot == Slot::Attach {
+                let x = left + gpui_kit::px(field::PLUS_INSET * factor);
+                plus = Some(x);
+                text_at = x + width + gap;
+                continue;
+            }
             end -= width;
             right.push((slot, end));
             end -= gap;
         }
-        let room = if right.is_empty() { bounds.size.width } else { end - left };
+        let room = if right.is_empty() { left + bounds.size.width - text_at } else { end - text_at };
         let mut placed = Vec::new();
         let mut put = |slot: Slot, x: Pixels, entries: &mut Vec<Entry>, sizes: &[gpui_kit::Size<Pixels>], window: &mut Window, cx: &mut App| {
             let Some(ix) = at(slot) else { return };
@@ -57,7 +66,10 @@ impl Bar {
         if let Some(ix) = at(Slot::Text) {
             let room = size(AvailableSpace::Definite(room.max(zero)), AvailableSpace::Definite(row_height));
             sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
-            put(Slot::Text, left, &mut self.entries, sizes, window, cx);
+            put(Slot::Text, text_at, &mut self.entries, sizes, window, cx);
+        }
+        if let Some(x) = plus {
+            put(Slot::Attach, x, &mut self.entries, sizes, window, cx);
         }
         for (slot, x) in right.into_iter().rev() {
             put(slot, x, &mut self.entries, sizes, window, cx);

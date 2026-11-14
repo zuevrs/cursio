@@ -74,9 +74,9 @@ pub(super) enum Slot {
     /// (`calm::plan`): the bar says nothing of it, so it is never in the bar and always a menu in the list behind the overflow. (At the end
     /// of the list: it does not stand anywhere.)
     Menu(usize),
-    /// The text of the field, in the bar that is the one row: it stands at the left, as the first of the bar, and has the room that the controls
-    /// leave it (the `+` is the first of them), so it is the one control that has no width of its own, is never planned and never goes behind
-    /// the overflow. A stacked bar has none.
+    /// The text of the field, in the bar that is the one row: it stands after the `+` (at the left edge of the bar where there is none) and has the
+    /// room that the `+` and the controls at the right leave it, so it is the one control that has no width of its own, is never planned and never
+    /// goes behind the overflow. A stacked bar has none.
     Text,
 }
 
@@ -267,14 +267,14 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
 
 // ---- the one row ----------------------------------------------------------------------------------------------------------------
 
-/// What the card has when it is ONE ROW, for a bar `width` wide: the text at the left, with all the room that the controls leave it, and the
-/// controls at the right in the order of the bar, the `+` the first of them (as it is the first of the stacked card's bar). The text is first,
-/// so that its words begin where the words of every row of the Thread do (`field::SIDE`) and not after a button.
+/// What the card has when it is ONE ROW, for a bar `width` wide: the `+` at the left, as it is the first of the stacked card's bar, but `field::SIDE` in
+/// from the card's edge, where the words of every row of the Thread begin (`field::PLUS_INSET`); the text after it, with all the room that the controls
+/// leave it; and the other controls at the right, in the order of the bar.
 #[derive(Debug, PartialEq)]
 pub(super) struct OneRow {
-    /// What stands at the right of the text: the bar's own plan, one row of it, for the room that is left when the `+`, the gap and the
-    /// least that the text keeps are taken. It has the `+` first where the bar has one (a Thread on another computer cannot attach) and
-    /// never the text.
+    /// The bar's own plan, one row of it, for the room that is left when the `+`, the room round it and the least that the text keeps are taken. It has
+    /// the `+` first where the bar has one (a Thread on another computer cannot attach) and never the text; the `+` stands at the left of the text and
+    /// the rest of the row at the right of it (`Bar::place_one_row`).
     pub plan: Plan,
     /// How wide the text's room is, the kit's padding at its sides included, in points.
     pub text: f32,
@@ -286,12 +286,11 @@ pub(super) struct OneRow {
 }
 
 /// The one row for a bar `width` wide whose controls are `items` (the `+` among them, the text not). Where the chips do not leave the
-/// text its least, the bar is the stacked card's and this is only what the row would have been (`fits` says so). The room of the `+` and
-/// the gap after it is taken first and the chips are planned in what is left, as they were when the `+` stood before the text: the place
-/// where the card turns into a row is the same, whichever side of the text the `+` stands.
+/// text its least, the bar is the stacked card's and this is only what the row would have been (`fits` says so). The room of the `+`, its inset
+/// and the gap after it is taken first and the chips are planned in what is left.
 pub(super) fn one_row(width: f32, items: &[Item], bare: Option<f32>) -> OneRow {
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
-    let plus = wide(Slot::Attach).map(|attach| attach + GAP);
+    let plus = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
     let lead = plus.unwrap_or(0.0);
     let chips: Vec<Item> = items.iter().filter(|item| !matches!(item.slot, Slot::Attach | Slot::Text)).copied().collect();
     // What the chips may take is what is left of the bar when the `+` and the least of the text, with the room round it, are put aside.
@@ -309,7 +308,8 @@ pub(super) fn one_row(width: f32, items: &[Item], bare: Option<f32>) -> OneRow {
     let loses_none = plan.behind.len() == stacked.behind.len() && chips_of(&plan) >= chips_of(&stacked);
     let whole = plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && loses_none;
     let fits = whole && text + EPS >= field::TEXT_LEAST;
-    // The `+` is the first of what stands at the right of the text, as it is the first of the stacked card's bar.
+    // The `+` is the first of the bar, as it is the first of the stacked card's bar: it is in the plan so that the plan is the whole row, in the order that
+    // it is read in, and `place_one_row` puts it at the left of the text and the rest at the right.
     if plus.is_some()
         && let Some(row) = plan.rows.first_mut()
     {
@@ -408,8 +408,8 @@ pub(super) struct Bar {
     behind: Behind,
     /// Where what the bar measures in this frame is written, for the shape of the card in the next.
     seen: Seen,
-    /// Whether the bar is the whole of the card's one row: it has the text among its entries, is as high as the card, and puts the text at
-    /// its left and every other control, the `+` first, at its right.
+    /// Whether the bar is the whole of the card's one row: it has the text among its entries, is as high as the card, and puts the `+` at its
+    /// left, the text after it and every other control at its right.
     one_row: bool,
 }
 

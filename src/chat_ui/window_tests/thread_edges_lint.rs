@@ -68,8 +68,9 @@ const EXTRA: &[Family] = &[
     Family::once("chat-field"),
     Family::plain("chat-ask-"),
     Family::plain("chat-tool-body-"),
-    // The box of the field's text, whose words begin where the kit's own padding at its side ends (`field::KIT_SIDE`): the words of the field are
-    // read, and they begin `TEXT_IN` in like every row's, in the empty field, the field of one line, of three, with a file and with the strip of the history.
+    // The box of the field's text, whose words begin where the kit's own padding at its side ends (`field::KIT_SIDE`): the first thing of the field is read,
+    // and it begins `TEXT_IN` in like every row's, in the empty field, the field of one line, of three, with a file and with the strip of the history. It is the
+    // words, and the `+` in the one row, which has the words after it (`edges`).
     Family::once_inset("chat-input", field::KIT_SIDE),
     Family::once("chat-new-folder"),
     Family::once("chat-state-starter-explain"),
@@ -78,8 +79,7 @@ const EXTRA: &[Family] = &[
     Family::plain("chat-review-card-"),
 ];
 
-/// Offenders that are known and not mended. None: the words of the field began 28 points in from the Thread's words (the `+` stood before them) and are
-/// at the text edge now; a new offender is red.
+/// Offenders that are known and not mended. None: the one row of the field begins with the `+` at the text edge, and the words follow it; a new offender is red.
 const KNOWN: &[Known] = &[];
 
 fn families() -> Vec<Family> {
@@ -100,10 +100,18 @@ fn column(width: f32, messages: usize) -> (f32, f32) {
 fn edges(scene: &'static str, dump: &Dump) -> (usize, Vec<Offender>) {
     let (left, right) = column(dump.width, dump.marks);
     let (mut measured, mut found) = (0, Vec::new());
-    for piece in dump.pieces(&families()) {
+    for mut piece in dump.pieces(&families()) {
         let Some(expected) = EXPECT.iter().find(|row| row.family == piece.family) else { continue };
         let places: Vec<Allowed> = LEFTS.iter().copied().filter(|one| expected.lefts.contains(&one.name)).collect();
         measured += 1;
+        // The one row of the field begins with the `+` and the words follow it (the owner's A793): what stands at the column's edge is the first thing of the
+        // card, so where the `+` stands before the text it is the `+` that is read. The stacked card has the `+` in its bar under the words, and the words begin it.
+        if piece.family == "chat-input"
+            && let Some((plus, _, width, _)) = dump.square("chat-attach")
+            && plus + width <= piece.left
+        {
+            piece.left = plus;
+        }
         let at = piece.left - left;
         if !places.iter().any(|one| (one.pt - at).abs() <= TOLERANCE) {
             found.push(offender(scene, dump.width, "left", &piece, at, said(&places)));
@@ -161,19 +169,29 @@ fn an_edge_that_is_a_point_off_is_told_and_one_that_stands_where_the_type_puts_i
     assert_eq!(measured, 15, "a left edge for each of the eight, and a right one for each that fills the column but the fold, which is as long as its words");
 }
 
-/// The words of the field are read where the kit puts them, `KIT_SIDE` inside the box that is named for the text: a box that begins 4 points before the text
-/// edge is at it, and the box that stood after the `+` (8 and 28 and 4 in from the card) was 44 points in from the column's edge, which is told.
+/// The first thing of the field is read at the column's edge: the words, where nothing stands before them, `KIT_SIDE` inside the box that is named for the text (a
+/// box that begins 4 points before the text edge is at it); and the `+` where the one row has one, with the words after it (the owner's A793). A `+` that stands in
+/// 8 from the column's edge, where the bar's own room puts a control and not where the words of every row begin, is told.
 #[test]
-fn the_words_of_the_field_are_read_where_the_kit_puts_them_in_its_box_and_the_old_place_after_the_plus_is_told() {
-    let field_at = |x: f32| {
-        let all: Boxes = [("chat-input".to_string(), (x, 700.0, 400.0, 24.0))].into_iter().collect();
+fn the_first_thing_of_the_field_is_read_at_the_column_edge_the_words_where_the_kit_puts_them_and_the_plus_before_them() {
+    let field_at = |x: f32, plus: Option<f32>| {
+        let mut all: Boxes = [("chat-input".to_string(), (x, 700.0, 400.0, 24.0))].into_iter().collect();
+        if let Some(plus) = plus {
+            all.insert("chat-attach".to_string(), (plus, 700.0, 28.0, 28.0));
+        }
         edges("by hand", &Dump { width: 700.0, marks: 1, all, rows: Vec::new() })
     };
-    let (measured, found) = field_at(16.0 + 12.0 - field::KIT_SIDE);
+    let (measured, found) = field_at(16.0 + 12.0 - field::KIT_SIDE, None);
     assert_eq!((measured, found.len()), (1, 0), "a box that begins 4 before the text edge (the column's 16 and `TEXT_IN` 12) has its words at it: {found:?}");
-    let (_, found) = field_at(16.0 + 8.0 + 28.0 + 4.0);
+    let (measured, found) = field_at(16.0 + 12.0 + 28.0 + 4.0, Some(16.0 + 12.0));
+    assert_eq!((measured, found.len()), (1, 0), "the `+` at the text edge with the words after it is the field at the column's edge: {found:?}");
+    let (_, found) = field_at(16.0 + 8.0 + 28.0 + 4.0, Some(16.0 + 8.0));
     let told: Vec<(&str, f32)> = found.iter().map(|one| (one.level, one.pt)).collect();
-    assert_eq!(told, [("left", 44.0)], "the words that follow the `+` begin 44 in: {told:?}");
+    assert_eq!(told, [("left", 8.0)], "a `+` that stands 8 in is told: {told:?}");
+    // A `+` that is under the words (the stacked card's bar) is not what the field begins with: the words are, at the same place as before.
+    let (_, found) = field_at(16.0 + 8.0 + 28.0 + 4.0, Some(16.0 + 8.0 + 200.0));
+    let told: Vec<(&str, f32)> = found.iter().map(|one| (one.level, one.pt)).collect();
+    assert_eq!(told, [("left", 44.0)], "a `+` that is not before the text changes nothing: the words that stand 44 in are told: {told:?}");
 }
 
 /// Every edge that the drawing of the states of `thread_scenes` has, at 410, 700 and 1100 points, is at a place that the type allows for what it is.

@@ -50,9 +50,10 @@ fn is_the_row(boxes: &Boxes) -> bool {
     boxes["chat-field"].3 <= field::ONE_ROW + 0.5
 }
 
-/// What a card that is the one row has to be, box by box: the card is 44 high, the text stands at its left and then the `+`, the model's chip, the mic and the
-/// send at the right in that order, each a gap from the next (never over another), the text has its 160 points or more, and everything is in the middle of the
-/// row and 8 points in from the card's edges (`assert_the_bar` reads the middle, the edges and the gaps of every control of the bar).
+/// What a card that is the one row has to be, box by box: the card is 44 high, the `+` stands at its left (`field::SIDE` in from the card's edge, where the words of
+/// every row begin) and then the text, and the model's chip, the mic and the send at the right in that order, each a gap from the next (never over another), the
+/// text has its 160 points or more, and everything is in the middle of the row and 8 points in from the card's edges, the `+` 12 (`assert_the_bar` reads the
+/// middle, the edges and the gaps of every control of the bar).
 fn assert_the_row(boxes: &Boxes, when: &str) {
     let field = boxes["chat-field"];
     assert!((field.3 - field::ONE_ROW).abs() <= 0.5, "the card is the row of {} {when}, not {} high", field::ONE_ROW, field.3);
@@ -60,7 +61,7 @@ fn assert_the_row(boxes: &Boxes, when: &str) {
     let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {bar:?}"));
     let (plus, input, model, voice) = (at("chat-attach"), at("chat-input"), at("chat-setting-model"), at("chat-voice"));
     let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the send or the stop is drawn {when}: {bar:?}"));
-    assert!(input.0 + input.2 <= plus.0 + 0.5 && plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5, "in the order text, +, model, mic, send {when}: {input:?} {plus:?} {model:?} {voice:?} {send:?}");
+    assert!(plus.0 + plus.2 <= input.0 + 0.5 && input.0 + input.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5, "in the order +, text, model, mic, send {when}: {plus:?} {input:?} {model:?} {voice:?} {send:?}");
     assert!(input.2 >= field::TEXT_LEAST - 0.5, "the text has {} points {when}, and the least is {}", input.2, field::TEXT_LEAST);
     assert!((plus.3 - field::CONTROLS).abs() <= 0.5 && (send.2 - field::CONTROLS).abs() <= 0.5 && (send.3 - field::CONTROLS).abs() <= 0.5, "the + and the send are {} by {} points {when}: {plus:?} {send:?}", field::CONTROLS, field::CONTROLS);
     // The line of the text is centred in the 44: the text's box is the line, a whole 24, and its middle is the card's.
@@ -181,6 +182,46 @@ fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_
     }
 }
 
+/// The Thread of an agent that tells no setting, so that the bar of the row is the `+`, the mic and the send and nothing else: the row is made in a pane of 360.
+fn a_thread_with_nothing_to_choose() -> Vec<Event> {
+    vec![
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ]
+}
+
+#[gpui_kit::test]
+fn the_plus_of_the_row_stands_at_the_left_where_the_words_of_every_row_begin_and_the_words_begin_after_it(cx: &mut TestAppContext) {
+    // The owner's A793 («а че это у нас + съехал куда то вправо»): in the one row the `+` is the first thing of the card, `field::SIDE` in from its edge where the
+    // words of every row begin, and the words of the field begin after it; the chips, the mic and the send stay at the right. A row of 360 points has no model's chip.
+    for (width, model) in [(360.0f32, None), (640.0, None), (640.0, Some(LONG)), (900.0, None), (900.0, Some(LONG))] {
+        let said = match model {
+            Some(model) => a_thread_with(model, Vec::new(), false),
+            None => a_thread_with_nothing_to_choose(),
+        };
+        let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn_at(window, cx, width);
+            let when = format!("at {width} points{}", model.map_or(String::new(), |model| format!(" with the model's chip `{model}`")));
+            assert!(is_the_row(&boxes), "the card is the one row {when}: {:?}", boxes["chat-field"]);
+            let (field, plus, input) = (boxes["chat-field"], boxes["chat-attach"], boxes["chat-input"]);
+            assert!(plus.0 < input.0, "the `+` is left of the text {when}: {plus:?} {input:?}");
+            assert!(plus.0 + plus.2 <= input.0 + 0.5, "the text begins after the `+` {when}: {plus:?} {input:?}");
+            assert!((plus.0 - (field.0 + field::SIDE)).abs() <= 0.5, "the `+` stands {} in from the card's edge {when}: {plus:?} {field:?}", field::SIDE);
+            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the send is drawn {when}"));
+            let mut right = vec![("chat-voice", boxes["chat-voice"]), ("the send", send)];
+            if model.is_some() {
+                right.push(("chat-setting-model", boxes["chat-setting-model"]));
+            }
+            for (name, at) in right {
+                assert!(at.0 >= input.0 + input.2 - 0.5, "{name} stays at the right of the text {when}: {at:?} {input:?}");
+            }
+        })
+        .unwrap();
+    }
+}
+
 /// Where the words of the field begin, from the card's left edge, in a frame that has `text` in the field: the box that is named for the text begins where its
 /// padding ends, and the kit leaves `KIT_SIDE` of its own inside that box.
 fn words_in(boxes: &Boxes) -> f32 {
@@ -188,13 +229,23 @@ fn words_in(boxes: &Boxes) -> f32 {
     input.0 + field::KIT_SIDE - field.0
 }
 
+/// Where the first thing of the card begins, from its left edge: the `+` in the one row, which stands before the words, and the words in every other look of the
+/// field (the stacked card has the `+` in its bar under them).
+fn begins_in(boxes: &Boxes) -> f32 {
+    match boxes.get("chat-attach").filter(|_| is_the_row(boxes)) {
+        Some(plus) => plus.0 - boxes["chat-field"].0,
+        None => words_in(boxes),
+    }
+}
+
 #[gpui_kit::test]
-fn the_words_of_the_field_begin_12_in_from_the_edge_in_every_look_of_the_field_at_every_width(cx: &mut TestAppContext) {
-    // The words of every row of a Thread begin `TEXT_IN` (12) in from the column's edge, and the field's must too: while the `+` stood before them in
-    // the one row (8 in, 28 wide, 4 of air) they began 44 in. The `+` is one of the chips at the right of the text now, and the words begin where
-    // every row's do in all the looks of the field: empty, one line, a line too long for the row, three lines, a file in it. (The strip of the history moves
-    // the whole column, card included, and the card's left is what this reads from; `thread_edges_lint` holds the card to the column's.)
-    assert_eq!(field::SIDE, user_box::TEXT_IN, "the field's words stand where the words of a row do");
+fn the_first_thing_of_the_field_begins_12_in_from_the_edge_in_every_look_of_the_field_at_every_width(cx: &mut TestAppContext) {
+    // The words of every row of a Thread begin `TEXT_IN` (12) in from the column's edge, and so does the first thing of the field: the words, where nothing
+    // stands before them (the stacked card, a long line, a file in it), and the `+` in the one row, with the words after it (A793: the `+` went to the right of
+    // the text in build244 and the owner wanted it back at the left). All the looks of the field: empty, one line, a line too long for the row, three lines, a
+    // file in it. (The strip of the history moves the whole column, card included, and the card's left is what this reads from; `thread_edges_lint` holds the
+    // card to the column's.)
+    assert_eq!(field::SIDE, user_box::TEXT_IN, "the field's first thing stands where the words of a row do");
     for width in [410.0f32, 700.0, 1100.0] {
         let (_guard, handle, _terminal, view) = chat_window(cx, true, a_thread_with(SHORT, Vec::new(), false));
         cx.update_window(handle, |_, window, cx| {
@@ -208,8 +259,12 @@ fn the_words_of_the_field_begin_12_in_from_the_edge_in_every_look_of_the_field_a
             ];
             for (look, text) in looks {
                 let boxes = if text.is_empty() { at_rest.clone() } else { drawn_with(&view, &text, window, cx) };
-                let in_by = words_in(&boxes);
-                assert!((in_by - field::SIDE).abs() <= 0.5, "the words of the field {look} begin {in_by} in from the card's edge at {width} points, not {}: {:?} {:?}", field::SIDE, boxes["chat-input"], boxes["chat-field"]);
+                let in_by = begins_in(&boxes);
+                assert!((in_by - field::SIDE).abs() <= 0.5, "the field {look} begins {in_by} in from the card's edge at {width} points, not {}: {:?} {:?}", field::SIDE, boxes["chat-input"], boxes["chat-field"]);
+                if is_the_row(&boxes) {
+                    let words = words_in(&boxes);
+                    assert!(words >= in_by + field::CONTROLS, "the words of the row {look} begin after the `+`, {words} in at {width} points: {:?} {:?}", boxes["chat-attach"], boxes["chat-input"]);
+                }
             }
             // A file in the card stands over the text, and the text and the file begin at the same place.
             view.update(cx, |view, _| view.files.push(Attached { path: "/w/notes.txt".into(), size: 12, lines: Some(1), pill: None }));
