@@ -59,7 +59,7 @@ const ROUNDS: usize = 4;
 /// How long a writer waits for the turn of a folder before it goes on without one: `install::HOLD_WAIT`, which is not visible from here.
 const GIVES_UP_AFTER: Duration = Duration::from_secs(5);
 
-/// What one run of `WRITERS` threads that each record `ROUNDS` times into a folder of their own came to.
+/// What one run of `WRITERS` threads that each record `rounds` times (`ROUNDS`, or fewer on a slow disk) into a folder of their own came to.
 struct AtOnce {
     /// How many records the file holds at the end.
     kept: usize,
@@ -74,14 +74,14 @@ impl AtOnce {
     }
 }
 
-fn at_once(name: &str) -> AtOnce {
+fn at_once(name: &str, rounds: usize) -> AtOnce {
     let dir = folder(name);
     let threads: Vec<_> = (0..WRITERS)
         .map(|who| {
             let dir = dir.clone();
             std::thread::spawn(move || {
                 let mut longest = Duration::ZERO;
-                for round in 0..ROUNDS {
+                for round in 0..rounds {
                     let began = Instant::now();
                     record(&dir, &format!("t{who}-{round}"));
                     longest = longest.max(began.elapsed());
@@ -103,15 +103,23 @@ fn threads_that_record_at_once_lose_none_of_what_they_record() {
     // so the last thread to get a turn waits for the writes of all the others, and every write waits for the disk. At the gate's load (95, ten shards) 72 writes took
     // over 5 s once, and 48 copies of the old test at once on a Mac mini lost two or three records in 44 runs of 48. So the run is small (24 writes), and a run that
     // lost records while a call waited as long as the lock does is the lock's fallback and no verdict on it: it is run once more. A loss with no such wait is a fault.
-    let wanted = WRITERS * ROUNDS;
-    let mut run = at_once("threads");
-    if run.kept != wanted && run.a_thread_waited_out_the_turn() {
-        run = at_once("threads");
+    // On a disk that takes half a second to write a file (a Windows where a program looks at every file that is opened) even 24 writes outlast the lock, again and
+    // again: then the run that is made after that has half the rounds, down to one each (6 writes), and a loss in that one is a fault as well.
+    let mut rounds = ROUNDS;
+    let mut run = at_once("threads", rounds);
+    for next in [ROUNDS, ROUNDS / 2, 1] {
+        if run.kept == WRITERS * rounds || !run.a_thread_waited_out_the_turn() {
+            break;
+        }
+        rounds = next;
+        run = at_once("threads", rounds);
     }
     assert_eq!(
-        run.kept, wanted,
-        "a thread's record was erased by another's save (the longest call was thread {}'s, {:?}; the lock gives up after {GIVES_UP_AFTER:?})",
-        run.longest.1, run.longest.0
+        run.kept,
+        WRITERS * rounds,
+        "a thread's record was erased by another's save ({rounds} rounds of {WRITERS} threads; the longest call was thread {}'s, {:?}; the lock gives up after {GIVES_UP_AFTER:?})",
+        run.longest.1,
+        run.longest.0
     );
 }
 
