@@ -300,7 +300,7 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
     let from = view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten();
     let line = ask_card::line(ask, answer, &kind, from, theme);
     // The approval of a plan has the door to the work under its line (`plan_door`): `Copy plan` and `Implement in a new Thread`.
-    match plan_door::under(format!("ask-{}", ask.id), ix, theme, view, cx) {
+    match plan_door::under(format!("ask-{}", ask.id), ix, 0.0, theme, view, cx) {
         Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(line).child(door).into_any_element(),
         None => line,
     }

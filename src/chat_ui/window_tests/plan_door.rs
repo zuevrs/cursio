@@ -191,15 +191,18 @@ fn implement_under_a_plan_card_offers_the_steps_numbered_as_the_agent_worded_the
 fn a_later_plan_card_takes_the_buttons_of_the_older_one(cx: &mut TestAppContext) {
     let first = [("old one", StepStatus::Pending), ("old two", StepStatus::Pending)];
     let mut events = listed(&first, true);
-    let (_guard, handle, terminal, _view) = chat_window(cx, true, std::mem::take(&mut events));
+    let (_guard, handle, terminal, view) = chat_window(cx, true, std::mem::take(&mut events));
     let boxes = drawn(cx, handle, 860.0);
     assert!(boxes.contains_key("chat-plan-door-1"), "the only plan has them: {:?}", names_with(&boxes, "chat-plan-"));
+    // The next turn comes while the window is open: the Thread is told to lay its rows out again, as it is by the terminal's own word in a window.
     let second = [("new one", StepStatus::Pending)];
     let more = listed(&second, true);
-    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&more, cx)));
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&more, cx));
+        view.update(cx, |view, cx| view.sync(cx));
+    });
+    drawn(cx, handle, 860.0);
     let boxes = drawn(cx, handle, 860.0);
-    let plans = names_with(&boxes, "chat-plan-door-");
-    assert_eq!(plans.len(), 1, "one pair of buttons, under the later plan: {plans:?}");
-    let doors: Vec<&str> = plans.iter().map(String::as_str).collect();
-    assert!(!doors.contains(&"chat-plan-door-1"), "the older card has none: {doors:?}");
+    assert!(boxes.contains_key("chat-plan-4"), "the later card is drawn: {:?}", names_with(&boxes, "chat-"));
+    assert_eq!(names_with(&boxes, "chat-plan-door-"), ["chat-plan-door-4"], "one pair of buttons, under the later plan, and none under the older card of the same Thread");
 }
