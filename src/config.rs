@@ -2108,11 +2108,20 @@ pub struct RailConfig {
     /// Whether the agents that were started outside Cursio (in iTerm, in the terminal of an IDE) and say how they are
     /// through their hooks are taken in, and shown on the rail under the ones in panes.
     pub outside: bool,
+    /// Whether Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the first nine tiles, from anywhere (a key is held only for a tile that is drawn).
+    pub tile_keys: bool,
 }
 
 impl Default for RailConfig {
     fn default() -> Self {
-        RailConfig { show: RailShow::default(), side: RailSide::default(), undo: 2.0, key: "ctrl-alt-i".to_string(), outside: true }
+        RailConfig {
+            show: RailShow::default(),
+            side: RailSide::default(),
+            undo: 2.0,
+            key: "ctrl-alt-i".to_string(),
+            outside: true,
+            tile_keys: true,
+        }
     }
 }
 
@@ -4804,13 +4813,16 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # anywhere, ready for the number keys (empty for none). Agents that you start
 # somewhere else (iTerm, the terminal of Cursor or VS Code) are on the rail too,
 # under the others, once `cursio hooks install` has put its hooks in them; the
-# `outside` setting turns that off.
+# `outside` setting turns that off. Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the
+# first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
+# them off.
 # [rail]
 # show = "auto"
 # side = "right"
 # undo = 2
 # key = "ctrl-alt-i"
 # outside = true
+# tile_keys = true
 
 # Pointing at the screen. The key dims the screen for you to drag a frame round
 # something, an error in another window, a part of a page; let go, and a picture
@@ -7918,6 +7930,15 @@ mod tests {
         assert!(!Config::parse("[rail]\noutside = false").unwrap().rail.outside);
         assert!(Config::parse("[rail]\noutside = true").unwrap().rail.outside);
         assert!(Config::parse("[rail]\noutside = \"no\"").is_err());
+    }
+
+    #[test]
+    fn the_keys_of_the_tiles_are_on_unless_the_user_says_not() {
+        assert!(Config::parse("").unwrap().rail.tile_keys);
+        assert!(Config::parse("[rail]\nshow = \"never\"").unwrap().rail.tile_keys);
+        assert!(!Config::parse("[rail]\ntile_keys = false").unwrap().rail.tile_keys);
+        assert!(Config::parse("[rail]\ntile_keys = true").unwrap().rail.tile_keys);
+        assert!(Config::parse("[rail]\ntile_keys = \"no\"").is_err());
     }
 
     #[test]

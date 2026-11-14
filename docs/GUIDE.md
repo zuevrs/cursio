@@ -258,6 +258,7 @@ These keys work whatever you are doing, and each is a setting that you can chang
 | Point at the screen: drag a frame, and its picture goes into the pane you are in | ⌃⌥P | `[region]` |
 | The quick-entry bar: a line to type a prompt for an agent | ⌃⌥Q | `[quick_entry]` |
 | The card of the agent that wants you most | ⌃⌥I | `[rail]` |
+| The card of the first, second … ninth circle of the rail, in the order they are drawn | ⌃⌥1 to ⌃⌥9 | `[rail]`, `tile_keys` |
 
 ## Updates
 

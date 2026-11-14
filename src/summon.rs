@@ -50,6 +50,10 @@ pub enum Command {
     /// The system turned light or dark (`system_look.rs`): the windows that follow it, in `auto` with a pair of looks of their own, change.
     #[cfg(any(not(windows), test))]
     SystemLook,
+    /// The card of the rail's tile with this number (counting from 1, in the order the tiles are drawn), with the keyboard: the key of that tile
+    /// (Ctrl-Opt-1 to 9). Again, it goes.
+    #[cfg(any(not(windows), test))]
+    Tile(u8),
 }
 
 impl Command {
@@ -73,6 +77,8 @@ impl Command {
             Command::NextWaiting => 14,
             Command::QuickEntry => 15,
             Command::SystemLook => 16,
+            // The tiles come after the numbers of the menu's own items, which stop well short of a hundred.
+            Command::Tile(number) => TILE_TAGS + isize::from(number),
         }
     }
 
@@ -95,10 +101,15 @@ impl Command {
             14 => Command::NextWaiting,
             15 => Command::QuickEntry,
             16 => Command::SystemLook,
+            tag if (TILE_TAGS + 1..=TILE_TAGS + 9).contains(&tag) => Command::Tile((tag - TILE_TAGS) as u8),
             _ => return None,
         })
     }
 }
+
+/// The number before the first tile's: the tag of a tile's command is this and the tile's number.
+#[cfg(any(not(windows), test))]
+const TILE_TAGS: isize = 100;
 
 static CHANNEL: Mutex<Option<UnboundedSender<Command>>> = Mutex::new(None);
 
@@ -165,6 +176,21 @@ pub fn quick_entry_key(down: bool) {
         send(Command::QuickEntry);
     }
 }
+
+/// The key of the rail's `N`th tile went down, or came up. A callback is told nothing of which key it is, so each of the nine is this with its own number.
+#[cfg(any(not(windows), test))]
+#[cfg(unix)]
+fn tile_key<const N: u8>(down: bool) {
+    if down {
+        send(Command::Tile(N));
+    }
+}
+
+/// What the system calls for each of the nine tile keys (`hotkey::Slot::tile`), from the first.
+#[cfg(any(not(windows), test))]
+#[cfg(unix)]
+pub const TILE_KEYS: [fn(bool); 9] =
+    [tile_key::<1>, tile_key::<2>, tile_key::<3>, tile_key::<4>, tile_key::<5>, tile_key::<6>, tile_key::<7>, tile_key::<8>, tile_key::<9>];
 
 /// A rectangle on a screen, in the system's own coordinates for windows: the
 /// origin is the bottom left corner of the main screen, and y grows upwards.
@@ -381,11 +407,16 @@ mod tests {
             Command::NextWaiting,
             Command::QuickEntry,
             Command::SystemLook,
+            Command::Tile(1),
+            Command::Tile(9),
         ] {
             assert_eq!(Command::from_tag(command.tag()), Some(command));
         }
         assert_eq!(Command::from_tag(0), None);
         // 16 was the first number that no command had; the system's look (`build104` t1) took it, and 17 is the first now.
         assert_eq!(Command::from_tag(17), None);
+        // The tiles' keys have their own numbers, 101 to 109, and no tenth.
+        assert_eq!((Command::Tile(1).tag(), Command::Tile(9).tag()), (101, 109));
+        assert_eq!((Command::from_tag(100), Command::from_tag(110)), (None, None));
     }
 }

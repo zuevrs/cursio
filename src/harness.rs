@@ -170,6 +170,8 @@
 //!                     close, reveal, reply TEXT, choose N, stop, seen, flip,
 //!                     dismiss; and `next`, the key that goes to the agent that has
 //!                     waited longest (the pill says which; `describe` has it as `voice:`)
+//! raildo tile 2       the key of the second tile (Ctrl-Opt-2); `raildo keys on`: the bubbles show the keys of the tiles as if the system
+//!                     had given them (a scripted run asks it for none; `off` takes them away)
 //! rail on|off         the menu bar menu's Agent Rail item
 //! point open          the key for pointing at the screen: the frame comes up, or goes
 //! point access yes    pretend macOS lets Cursio see the screen (`no`: it does not;

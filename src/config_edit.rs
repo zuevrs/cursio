@@ -240,6 +240,8 @@ pub enum Pick {
     Tabs(config::TabsLayout),
     /// Whether the agents that were started outside Cursio are taken in and shown on the rail.
     RailOutside(bool),
+    /// Whether Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the first nine tiles of the rail.
+    RailTileKeys(bool),
     /// How the marks of agents are drawn: a quiet tile with the logo in the text's colour, or the same tile with the logo in the agent's own colours. A file that
     /// says an older word (`brand`, `tile`, `cards`) is read as the second and keeps its word until a person picks a look here.
     AgentIcons(config::AgentIcons),
@@ -612,6 +614,7 @@ impl Pick {
             ),
             Pick::RailUndo(seconds) => one("rail", "undo", Setting::Float(tidy(*seconds))),
             Pick::RailOutside(on) => one("rail", "outside", Setting::Bool(*on)),
+            Pick::RailTileKeys(on) => one("rail", "tile_keys", Setting::Bool(*on)),
             Pick::Tools(set) => vec![
                 Change::Set {
                     table: "tools",
@@ -1986,6 +1989,7 @@ mod tests {
             Pick::RailShow(RailShow::Always),
             Pick::RailSide(RailSide::Left),
             Pick::RailUndo(3.5),
+            Pick::RailTileKeys(false),
             Pick::Tools(config::ToolsSet::Screen),
             Pick::Track("my-agent".to_string()),
             Pick::Scrollback(5000),
@@ -2016,6 +2020,7 @@ mod tests {
             assert!(config.terminal.notify_commands && config.terminal.command_blocks && config.terminal.shell_integration);
             assert!(!config.notifications.enabled);
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
+            assert!(!config.rail.tile_keys, "the keys of the tiles are turned off with one key of the rail's table");
             assert_eq!(config.agent_programs, vec!["my-agent"]);
             assert_eq!(config.tools.set, config::ToolsSet::Screen);
             assert_eq!(config.terminal.scrollback, 5000);

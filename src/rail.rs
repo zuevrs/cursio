@@ -834,6 +834,8 @@ pub struct TipLine {
 pub struct Tip {
     pub key: Key,
     pub lines: Vec<TipLine>,
+    /// The key that opens the tile's card (`⌃⌥1`), as a small cap at the end of the first line; none where the tile has no key that works.
+    pub chip: Option<String>,
 }
 
 /// The limit that is told of an agent first, with its name: the 5 hours' window, else the week's, else the month's (Codex on Free and Go tells one in the week's place).
@@ -2641,6 +2643,75 @@ pub fn set_carried(on: bool) -> bool {
     CARRIED.with(|carried| carried.replace(on)) != on
 }
 
+// ---- a key for each tile ---------------------------------------------------
+
+/// How many tiles have a key: Ctrl-Opt-1 to Ctrl-Opt-9, which open the card of the first nine tiles in the order they are drawn.
+pub const TILE_KEYS: usize = 9;
+
+/// The key of the `number`th tile (counting from 1), if it has one: Ctrl and Option held with the digit.
+pub fn tile_hotkey(number: usize) -> Option<crate::hotkey::Hotkey> {
+    if !(1..=TILE_KEYS).contains(&number) {
+        return None;
+    }
+    crate::hotkey::parse(&format!("ctrl-alt-{number}")).ok()
+}
+
+/// How many tiles the pill draws for these agents (the chip that says how many more there are is no tile): what the keys of the tiles follow.
+pub fn drawn_tiles(agents: &[Agent]) -> usize {
+    seats(slot_count(agents)).0
+}
+
+/// What the key of the `number`th tile does (counting from 1, in the order the tiles are drawn): it opens that tile's card, or puts it away when that
+/// is the card that a key brought and is open (the same key again, as the inbox key does), and does nothing for a number that has no tile drawn: the
+/// key was pressed as the tiles changed.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TileKey {
+    Open(Key),
+    Close,
+    Nothing,
+}
+
+/// What the key of the `number`th tile does, given the agents the pill is drawn from and the card that a key brought, if one is open.
+pub fn tile_key(agents: &[Agent], number: usize, brought: Option<&Key>) -> TileKey {
+    let drawn = drawn_tiles(agents);
+    let Some(head) = number.checked_sub(1).filter(|at| *at < drawn).and_then(|at| heads(agents).into_iter().nth(at)) else {
+        return TileKey::Nothing;
+    };
+    if brought == Some(&head.key) { TileKey::Close } else { TileKey::Open(head.key) }
+}
+
+/// Brings the keys that are held for the tiles in line with the tiles that there are. `held[n - 1]` is what the key of the `n`th tile got: its
+/// registration, or `None` where the system would not give it (another program has it). A tile that is gone gives its key back (the registration is
+/// dropped), a tile that came asks for its key with `register` (which is given the tile's number, from 1), and a key that was refused is not asked
+/// for again while its tile stands, and says nothing: that tile has no chip (`tile_key_chip`). With the keys off (`on` false) none is held.
+#[cfg(any(target_os = "macos", test))]
+pub fn keep_tile_keys<R>(held: &mut Vec<Option<R>>, on: bool, tiles: usize, mut register: impl FnMut(usize) -> Option<R>) {
+    let wanted = if on { tiles.min(TILE_KEYS) } else { 0 };
+    held.truncate(wanted);
+    while held.len() < wanted {
+        let number = held.len() + 1;
+        held.push(register(number));
+    }
+}
+
+thread_local! {
+    /// Which tiles have a key that works, by place (`tile_keys_work`): the bubble of a tile shows the key only when it does.
+    static TILE_KEYS_WORK: std::cell::RefCell<Vec<bool>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// Says which of the tiles have a key that works, from the first: `held` is what `keep_tile_keys` keeps.
+#[cfg(any(target_os = "macos", test))]
+pub fn tile_keys_work<R>(held: &[Option<R>]) {
+    let work: Vec<bool> = held.iter().map(Option::is_some).collect();
+    TILE_KEYS_WORK.with(|known| *known.borrow_mut() = work);
+}
+
+/// How the key of the tile at `slot` (counting from the top, from 0) is written for its bubble, `⌃⌥1`: none where the tile has no key that works.
+pub fn tile_key_chip(slot: usize) -> Option<String> {
+    TILE_KEYS_WORK.with(|known| known.borrow().get(slot).copied()).filter(|works| *works)?;
+    Some(tile_hotkey(slot + 1)?.describe())
+}
+
 /// What the bubble is made of, in points. The window cannot ask its content how big it is, so, as the card's is, the bubble
 /// is counted.
 /// They are the room of step 1 (`design::POP`: 12 across and `HALF` above and below), where the bubble had 9 above and below (build168, s8).
@@ -2655,6 +2726,14 @@ pub const TIP_TEXT_SIZE: f64 = 12.0;
 /// between it and the sentence.
 pub const TIP_DOT: f64 = 7.0;
 pub const TIP_DOT_GAP: f64 = 8.0;
+/// The key of a tile, in its bubble, is one cap at the end of the first line (`controls::key_cap`, 11 points, as high as the line): the gap before it, and
+/// the room it takes, counted as the words are: its text at that size, the cap's room at both sides and a little over for the mark that is drawn in
+/// the place of the Control sign.
+pub const TIP_CHIP_SIZE: f64 = 11.0;
+pub const TIP_CHIP_GAP: f64 = 8.0;
+fn chip_width(chip: &str) -> f64 {
+    words_width(chip, TIP_CHIP_SIZE) + 2.0 * 4.0 + 6.0
+}
 /// The least and the most wide the bubble is, without its margins; longer words are cut short with an ellipsis.
 pub const TIP_LEAST: f64 = 96.0;
 pub const TIP_MOST: f64 = 288.0;
@@ -2680,14 +2759,22 @@ fn words_width(words: &str, size: f64) -> f64 {
 }
 
 /// The bubble's window, margins and all: as wide as its longest line (between `TIP_LEAST` and `TIP_MOST`), and as tall as
-/// its lines. A first line that has the state's dot before it is that much longer (`TIP_DOT` and its gap).
+/// its lines. A first line that has the state's dot before it is that much longer (`TIP_DOT` and its gap). The window draws bubbles through
+/// `tip_size_with_chip`; this is the same for a bubble with no key on it, which is what the tests of the sizes ask for.
+#[cfg(test)]
 pub fn tip_size(lines: &[TipLine]) -> (f64, f64) {
+    tip_size_with_chip(lines, None)
+}
+
+/// `tip_size` for a bubble that has the key of its tile at the end of the first line: that line is the cap and the gap before it longer.
+pub fn tip_size_with_chip(lines: &[TipLine], chip: Option<&str>) -> (f64, f64) {
     let longest = lines
         .iter()
         .enumerate()
         .map(|(at, line)| {
             let dot = if at == 0 && matches!(line.tone, TipTone::State(_)) { TIP_DOT + TIP_DOT_GAP } else { 0.0 };
-            dot + words_width(&line.words, if at == 0 { TIP_TITLE_SIZE } else { TIP_TEXT_SIZE })
+            let key = if at == 0 { chip.map_or(0.0, |chip| TIP_CHIP_GAP + chip_width(chip)) } else { 0.0 };
+            dot + key + words_width(&line.words, if at == 0 { TIP_TITLE_SIZE } else { TIP_TEXT_SIZE })
         })
         .fold(0.0, f64::max);
     let wide = (longest + 6.0 + 2.0 * TIP_INSET_X).clamp(TIP_LEAST, TIP_MOST);
@@ -5120,3 +5207,5 @@ mod text_folding_tests;
 mod held_lines_tests;
 #[cfg(test)]
 mod hand_tests;
+#[cfg(test)]
+mod tile_keys_tests;
