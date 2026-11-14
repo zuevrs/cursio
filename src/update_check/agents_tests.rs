@@ -26,7 +26,7 @@ const NOW: u64 = 1_800_000_000;
 const FIRST_LOOK: &str = "CURSIO_AGENT_FIRST_LOOK";
 
 /// A folder of this test's own: `bin` is where its agents are, `answers` is what its `curl` says.
-fn folder(name: &str) -> PathBuf {
+pub(super) fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-update-agents-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("bin")).unwrap();
@@ -44,7 +44,7 @@ fn answer_name(url: &str) -> String {
 /// A `curl` that writes down its arguments (a line for each, then `--end`) in `calls`, and says the content of `answers/ADDRESS` for the
 /// address it is asked (the last of its arguments), or ends in 22, the way `curl --fail` does for a page that is not there.
 #[cfg(unix)]
-fn curl(dir: &Path) -> PathBuf {
+pub(super) fn curl(dir: &Path) -> PathBuf {
     let here = dir.display();
     stage::executable(
         &dir.join("curl"),
@@ -57,19 +57,19 @@ fn curl(dir: &Path) -> PathBuf {
 
 /// What `curl` will say for this address.
 #[cfg(unix)]
-fn says(dir: &Path, url: &str, body: &str) {
+pub(super) fn says(dir: &Path, url: &str, body: &str) {
     std::fs::write(dir.join("answers").join(answer_name(url)), body).unwrap();
 }
 
 /// How many times the stand-in `curl` was started.
 #[cfg(unix)]
-fn runs(dir: &Path) -> usize {
+pub(super) fn runs(dir: &Path) -> usize {
     std::fs::read_to_string(dir.join("calls")).map_or(0, |calls| calls.lines().filter(|line| *line == "--end").count())
 }
 
 /// The words the stand-in `curl` was started with, the first start's.
 #[cfg(unix)]
-fn first_call(dir: &Path) -> Vec<String> {
+pub(super) fn first_call(dir: &Path) -> Vec<String> {
     let calls = std::fs::read_to_string(dir.join("calls")).unwrap();
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
 }
@@ -92,7 +92,7 @@ fn stand_in(dir: &Path, name: &str, line: &str) -> PathBuf {
 /// request of `curl`, and no row). The look is paid here, in the time of the test, and the five seconds are what they are for: the agent's own answer.
 /// An agent that is staged again (a new version of it) is a new file and is paid again. `curl` is not: nothing waits for it with a time.
 #[cfg(unix)]
-fn agent(dir: &Path, name: &str, line: &str) {
+pub(super) fn agent(dir: &Path, name: &str, line: &str) {
     let program = stand_in(dir, name, line);
     stage::first_run_with(&program, |command| {
         command.env(FIRST_LOOK, "1");
@@ -100,7 +100,7 @@ fn agent(dir: &Path, name: &str, line: &str) {
 }
 
 #[cfg(unix)]
-fn bin(dir: &Path) -> Vec<PathBuf> {
+pub(super) fn bin(dir: &Path) -> Vec<PathBuf> {
     vec![dir.join("bin")]
 }
 
@@ -110,6 +110,7 @@ fn feed_url(vendor: VendorId) -> String {
         Feed::Text(url) => url.to_string(),
         Feed::GithubTag(repo) => latest_url(repo),
         npm @ Feed::Npm(_) => npm.body_url().unwrap(),
+        script @ Feed::Script { .. } => script.body_url().unwrap(),
         Feed::None => unreachable!("no address"),
     }
 }
@@ -278,7 +279,8 @@ fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_
     }
     let keys: Vec<&str> = candidates(&bin(&dir)).iter().map(|candidate| candidate.vendor.spec().key).collect();
     // The cards have Pi before Gemini CLI; the Agents page (the first screen's order) has Gemini CLI first.
-    assert_eq!(keys, ["claude", "codex", "gemini", "pi"], "installed and told, in the order of the Agents page; Cursor Agent, Grok and dsh have no feed");
+    // build285: Cursor Agent has a feed (its install script), so it stands where the Agents page has it, after Gemini CLI; Grok and dsh have none.
+    assert_eq!(keys, ["claude", "codex", "gemini", "cursor", "pi"], "installed and told, in the order of the Agents page; Grok and dsh have no feed");
     assert!(candidates(&[]).is_empty(), "no place, no agent");
     assert!(candidates(&[dir.join("nowhere")]).is_empty());
     for candidate in candidates(&bin(&dir)) {

@@ -126,9 +126,13 @@ const HOSTS: &[(&str, &str)] = &[
     // Build259: where `Install Chrome` goes. The page is opened in the person's own browser by a click; Cursio itself never fetches it.
     ("www.google.com", "the page of Chrome that `Install Chrome` opens in the person's own browser (`settings_ui/browser_card.rs`, `workspace/browser_view.rs`) and that the line for an agent names when no browser was found (`browser/standing.rs`): opened by a click or shown, never fetched by Cursio"),
     ("claude.ai", "an install line that the first run and the Agents page SHOW, copy or type into a terminal for the person to run (`firstrun.rs`; never run by Cursio)"),
-    ("cursor.com", "an install line (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), the download page of the Cursor editor (`editor/table.rs`: the link of the \
+    ("cursor.com", "the newest version of an installed Cursor Agent (`vendors/cursor.rs`, build285: ONE request for the page of its install script, `cursor.com/install`, made by `curl` as the \
+        other feeds are, 64 KiB and 10 s at the most, https only, nothing followed; the page is read as text, one line of it, and never run, installed or opened; the same switch), an install line \
+        (as above) and a homepage of the catalogue (`firstrun.rs`, `catalogue.rs`), the download page of the Cursor editor (`editor/table.rs`: the link of the \
         Editor row of Settings, Projects, when no editor is installed; opened in the person's own browser by a click, never fetched), and, on Windows, the address of Cursor Agent's page in the \
         words that say where to look in the place of a line (`vendors/cursor.rs`)"),
+    ("downloads.cursor.com", "the text that stands before the newest build in the install script of Cursor Agent (`vendors/cursor.rs`, build285): the marker that the line of the script is found by, \
+        never requested by Cursio, which asks `cursor.com` and nothing at this host"),
     ("opencode.ai", "an install line (as above) and a homepage of the catalogue"),
     ("aider.chat", "a homepage of the catalogue of agents (`catalogue.rs`): shown, opened by a click"),
     // Windows (build183, t5): where Git for Windows is got. The address is in the words that say git is missing, and nothing is sent to it.

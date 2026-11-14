@@ -118,9 +118,46 @@ fn order(a: &Version, b: &Version) -> Ordering {
     }
 }
 
+/// The day of a build that is named by its day and the start of its commit (`2026.11.13-eacade1`, which is how Cursor Agent names its builds):
+/// year, month and day as three numbers, and nothing else. A year is four digits, a month 1 to 12 and a day 1 to 31 (what the calendar has
+/// of a day is not asked), the hash is 6 to 40 hexadecimal digits, and nothing may stand before, after or between them: `0.1.0-alpha.2`,
+/// `2.1.9`, `2026.11.13` with no hash and `2026.11.13-eacade1 ` with a space are not builds of this kind.
+fn dated(text: &str) -> Option<(u64, u64, u64)> {
+    let (day, hash) = text.split_once('-')?;
+    if !(6..=40).contains(&hash.len()) || !hash.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut parts = day.split('.');
+    let (year, month, of_month) = (parts.next()?, parts.next()?, parts.next()?);
+    if parts.next().is_some() || year.len() != 4 {
+        return None;
+    }
+    let (year, month, of_month) = (number(year)?, number(month)?, number(of_month)?);
+    ((1..=12).contains(&month) && (1..=31).contains(&of_month)).then_some((year, month, of_month))
+}
+
+/// Whether `text` is a build named by its day and the start of its commit, in the strict shape `dated` reads. It is what a feed that
+/// reads a script (`update_check::agents::read_script`) lets through as a version: nothing that has a letter, a space or a quote in it.
+pub fn is_dated_build(text: &str) -> bool {
+    dated(text).is_some()
+}
+
+/// A version in the room of a line of words: a build named by its day keeps the day (`2026.11.13-eacade1` is `2026.11.13`), because the
+/// hash says nothing a person can compare, and any other version is itself.
+pub fn short(text: &str) -> &str {
+    match dated(text) {
+        Some(_) => text.split_once('-').map_or(text, |(day, _)| day),
+        None => text,
+    }
+}
+
 /// Is `newest` a higher version than `installed`? Equal is not newer. A text that is not a version, on either side, is never newer
-/// and has nothing newer than it.
+/// and has nothing newer than it. Two builds that are named by their day (`dated`) are told by their day alone: the same day with another
+/// hash is one day's second build and not a newer one, and a hash is never read as a pre-release that sorts higher.
 pub fn is_newer(installed: &str, newest: &str) -> bool {
+    if let (Some(installed), Some(newest)) = (dated(installed.trim()), dated(newest.trim())) {
+        return installed < newest;
+    }
     match (read(installed), read(newest)) {
         (Some(installed), Some(newest)) => order(&installed, &newest) == Ordering::Less,
         _ => false,
@@ -275,6 +312,54 @@ mod tests {
         }
         for bad in ["", "soon", "latest", "1..2", "0.2.x", ">=0.2", "0.2.0 beta", "\u{1f642}"] {
             assert!(!is_version(bad), "{bad:?}");
+        }
+    }
+
+    /// build285: Cursor Agent names a build by its day and the start of its commit, and the order of such builds is the day's.
+    #[test]
+    fn a_later_day_is_newer_and_the_same_day_with_another_hash_is_not() {
+        assert!(is_newer("2026.11.05-86047df", "2026.11.13-eacade1"), "eight days behind: the case that was told nothing");
+        assert!(is_newer("2026.10.22-27dcf5f", "2026.11.13-eacade1"), "a month, and a hash that is lower in the letters too");
+        assert!(is_newer("2026.12.31-aaaaaaa", "2027.01.01-0000000"), "a year turns, and the hash is not looked at");
+        assert!(is_newer("2026.9.30-86047df", "2026.10.1-eacade1"), "a month or a day of one digit is a number, not a text");
+        // The same day: the hash that sorts higher in its letters is still one day's second build, in either direction.
+        assert!(!is_newer("2026.11.13-86047df", "2026.11.13-eacade1"), "a hash that sorts higher is not a newer build");
+        assert!(!is_newer("2026.11.13-eacade1", "2026.11.13-86047df"));
+        assert!(!is_newer("2026.11.13-eacade1", "2026.11.13-eacade1"), "equal");
+        // An older day is not newer, whatever its hash says.
+        assert!(!is_newer("2026.11.13-eacade1", "2026.11.05-ffffff0"));
+        assert!(!is_newer("2026.11.13-eacade1", "2026.11.12-ffffff0"));
+        assert!(!is_newer(" 2026.11.13-86047df\n", "2026.11.13-eacade1"), "the ends of a line do not make the same day two days");
+    }
+
+    #[test]
+    fn a_text_that_is_not_a_dated_build_in_the_strict_shape_is_told_as_it_always_was() {
+        // Neither is dated: semver's order, as for every other agent (the stand-ins of the window tests are `2026.1.1` and `2026.2.2`).
+        assert!(is_newer("2026.1.1", "2026.2.2") && !is_newer("2026.2.2", "2026.1.1"));
+        // A day with no hash, or a pre-release word, is a version of semver and not a build of a day.
+        assert!(!is_newer("2026.11.13", "2026.11.13-eacade1"), "a release is higher than its own pre-release");
+        assert!(is_newer("0.1.0-alpha.2", "0.1.0-alpha.10"), "Cursio's own pre-releases keep their order");
+        assert!(!is_newer("1.0.0-abcdef", "1.0.0-abcdef"));
+        assert!(is_newer("1.0.0-abcdef", "1.0.0-fedcba"), "a six-letter pre-release of a core that is not a day: a word, as before");
+        for not_a_day in [
+            "2026.13.01-eacade1", "2026.00.01-eacade1", "2026.11.00-eacade1", "2026.11.32-eacade1", "26.11.13-eacade1", "02026.11.13-eacade1", "2026.11-eacade1",
+            "2026.11.13.1-eacade1", "2026.11.13-eacad", "2026.11.13-eacadeg", "2026.11.13-", "2026.11.13-eacade1-x", "2026.11.13-eacade1.1", "2026.11.13+eacade1",
+            "v2026.11.13-eacade1", "2026.11.13-eacade1 ", " 2026.11.13-eacade1", "2026.11.13-\"eacade1\"", "2026.11.13 eacade1", "latest", "",
+        ] {
+            assert!(!is_dated_build(not_a_day), "{not_a_day:?}");
+        }
+        assert!(!is_dated_build(&format!("2026.11.13-{}", "a".repeat(41))) && is_dated_build(&format!("2026.11.13-{}", "a".repeat(40))));
+        assert!(is_dated_build("2026.11.13-eacade1") && is_dated_build("2026.1.3-ABCDEF0") && is_dated_build("2026.11.13-1234567"), "hex of either case, digits too");
+        // A day that is not one has no day to tell by: the two are told by semver, and a core with a month of 13 is only a number to it.
+        assert!(!is_newer("2026.13.01-eacade1", "2026.13.01-eacade1") && !is_newer("latest", "2026.11.13-eacade1"), "and junk is never newer");
+    }
+
+    #[test]
+    fn a_build_of_a_day_is_short_to_its_day_and_any_other_version_is_itself() {
+        assert_eq!(short("2026.11.13-eacade1"), "2026.11.13");
+        assert_eq!(short("2026.1.3-ABCDEF0"), "2026.1.3");
+        for same in ["2.1.9", "0.1.0-alpha.2", "2026.11.13", "2026.11.13-eacad", "2026.11.13-eacade1 ", "latest", "", "v1.0.0"] {
+            assert_eq!(short(same), same);
         }
     }
 }
