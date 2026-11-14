@@ -338,6 +338,8 @@ fn the_group_is_read_from_the_files_of_the_agents_and_leaves_out_a_folder_that_i
     let rollout = |id: &str, cwd: &str, ago: u64| {
         let path = dir.join(format!("codex/sessions/2026/10/12/rollout-2026-10-12T10-00-00-{id}.jsonl"));
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        // The folder is written inside a JSON string, where a `\` of a Windows path is `\\`.
+        let cwd = cwd.replace('\\', "\\\\");
         let lines = format!(
             "{{\"type\":\"session_meta\",\"payload\":{{\"id\":\"{id}\",\"cwd\":\"{cwd}\"}}}}\n{{\"type\":\"event_msg\",\"payload\":{{\"type\":\"user_message\",\"message\":\"Work on {id}\"}}}}\n"
         );
@@ -345,7 +347,8 @@ fn the_group_is_read_from_the_files_of_the_agents_and_leaves_out_a_folder_that_i
         std::fs::File::options().write(true).open(&path).unwrap().set_modified(now - Duration::from_secs(ago)).unwrap();
     };
     rollout("cx-here", ROOT, 3);
-    rollout("cx-there", "/tmp/another-project-for-the-running-group", 3);
+    // The other project's folder is a whole path where the test runs too (`ROOT` is: see there), or the session would be left out for naming no folder and not for naming another.
+    rollout("cx-there", if cfg!(windows) { r"C:\tmp\another-project-for-the-running-group" } else { "/tmp/another-project-for-the-running-group" }, 3);
     rollout("cx-old", ROOT, 3_600);
     let (_guard, handle, view) = panel(cx, 420.0, Vec::new());
     settle(cx, handle);
