@@ -302,7 +302,12 @@ pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Co
 /// one search asks on the thread that draws), and a device that has no end (`/dev/zero`) is not read to it: each is told in words.
 fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     use crate::os_fs::OpenOptionsExt as _;
-    let file = std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path)?;
+    let file = match std::fs::OpenOptions::new().read(true).custom_flags(crate::os_fs::O_NONBLOCK).open(path) {
+        // A Windows answers a folder with `access denied` and nothing else, which sends the person looking for a permission that is not missing
+        // (`io_words::why_at`): where the path is a folder that is what is told, as a Unix tells it below.
+        Err(error) if cfg!(windows) && error.kind() == std::io::ErrorKind::PermissionDenied && path.is_dir() => return Err(std::io::ErrorKind::IsADirectory.into()),
+        opened => opened?,
+    };
     let kind = file.metadata()?.file_type();
     if kind.is_dir() {
         return Err(std::io::ErrorKind::IsADirectory.into());
@@ -701,6 +706,8 @@ mod hostile_tests;
 mod hostile_more_tests;
 #[cfg(test)]
 mod windows_names_tests;
+#[cfg(test)]
+mod hostile_night2_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
