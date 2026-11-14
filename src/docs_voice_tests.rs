@@ -7,7 +7,7 @@
 //!
 //! The pages that are read are `USER_PAGES`. `docs/REFERENCE.md` (the tables and the mechanics, read by looking a thing up), `docs/RELEASE.md` and `docs/WINDOWS_PC.md` (for the people
 //! who make a release and who set up the PC that builds the Windows zip) are `LEFT_ALONE`, and a page of `docs/` that is in neither list fails, so a new page cannot slip past. `SECURITY.md`
-//! and `NOTICES.md` are not read either: they are the project's own statements and wait for their owner.
+//! and `NOTICES.md` are not read either: they are the project's own statements and wait for their owner. Only the length of the sentences of `SECURITY.md` is counted (the last test of the sentences).
 //!
 //! How the prose is read (the same rules as a script that measured the old pages, so the numbers of the audit and of this test agree): fenced code is dropped, a link keeps its words and loses
 //! its address, an inline code span counts as ONE word, a table row is no sentence, a heading, a list item and a paragraph each end a sentence, and a full stop, `!` or `?` followed by a space and a
@@ -361,6 +361,17 @@ fn no_sentence_of_the_readme_or_the_guide_is_over_45_words() {
         "a sentence of more than {MOST_WORDS} words is not read to its end. Cut it in two, or give it a row in SENTENCE_PARDONS with its reason:\n{}",
         told.join("\n")
     );
+}
+
+/// `SECURITY.md` is not read for its words (it waits for its owner), but its sentences are counted: it had seven of more than 45 words (the plugin paragraph,
+/// the copy of a folder with no git, the programs that are looked for on the PATH), each cut into two or three with no word of a promise changed.
+#[test]
+fn no_sentence_of_security_md_is_over_45_words() {
+    let told: Vec<String> = long_sentences(&page("SECURITY.md"), MOST_WORDS)
+        .iter()
+        .map(|long| format!("SECURITY.md:{}: {} words, \"{}...\"", long.line, long.words, long.begins))
+        .collect();
+    assert!(told.is_empty(), "a sentence of more than {MOST_WORDS} words is not read to its end. Cut it in two:\n{}", told.join("\n"));
 }
 
 #[test]
