@@ -2491,6 +2491,7 @@ mod tests {
             rolled_back: None,
             build_words: None,
             came_from: None,
+            capabilities: vec!["panes.read".into()],
         };
         let replies = [
             Reply::Plugins {

@@ -154,6 +154,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use crate::tsp;
 
 mod run_files;
+pub mod needs;
 pub mod remove;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
@@ -171,6 +172,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "pane_actions",
     "composer_actions",
     "openers",
+    "capabilities",
     "settings",
     "plugin",
     "tools",
@@ -426,6 +428,7 @@ pub fn validate_manifest(manifest: &PluginManifest, raw: &str, folder_name: &str
         let line = line_of(raw, "build");
         return Err(format!("line {line}: `build` cannot be an empty command list"));
     }
+    needs::check_declared(manifest, raw)?;
 
     if manifest.commands.len() > MAX_COMMANDS {
         let line = line_of(raw, "[[commands]]");
@@ -1480,6 +1483,7 @@ impl PluginSlot {
                     openers: m.openers.clone(),
                     build_words: crate::plugin_build::build_words(m.build.as_deref(), &self.dir),
                     came_from: self.source_info.as_ref().and_then(PluginSource::came_from_line),
+                    capabilities: needs::declared(m),
                 }
             }
             Err(reason) => PluginSummary {
@@ -1509,6 +1513,7 @@ impl PluginSlot {
                 openers: Vec::new(),
                 build_words: None,
                 came_from: None,
+                capabilities: Vec::new(),
             },
         }
     }
@@ -4525,6 +4530,8 @@ mod approval_files_tests;
 mod windows_path_tests;
 #[cfg(test)]
 mod remove_tests;
+#[cfg(test)]
+mod declares_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -387,6 +387,8 @@ description = "Short summary shown in Settings -> Plugins"
 protocol = 1
 run = ["target/release/my-plugin"]
 build = ["cargo", "build", "--release"]
+# Optional: plain words for what the plugin uses; the Turn on card shows them as "Declares: ..." (declared, not enforced).
+capabilities = ["panes.read", "ui.rail"]
 
 [[commands]]
 id = "sync"
@@ -408,6 +410,9 @@ kind = "text" # "switch" | "number" | "text" | "choice"
 title = "Repository"
 default = "owner/repo"
 ```
+
+`capabilities` is optional: up to 24 plain words (lower case, digits, `.`, `-`, `_`, from a letter) for what the plugin uses. The Turn on card
+shows them as `Declares: ...` and says they are declared, not enforced: Cursio checks none of them, so do not rely on them for safety.
 
 ## SDK Quick Reference (`src/cursio_plugin.rs`)
 

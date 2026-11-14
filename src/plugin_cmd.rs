@@ -285,6 +285,9 @@ fn enable_lines(
     if let Some(from) = source.and_then(crate::plugin_proto::PluginSource::came_from_line) {
         lines.push(format!("From:    {from}"));
     }
+    if let Some(declares) = plugin_host::needs::declares_line(manifest) {
+        lines.push(format!("{declares} ({})", plugin_host::needs::NOT_ENFORCED));
+    }
     lines.push(format!("Env:     {env_display}"));
     lines
 }
@@ -1315,6 +1318,9 @@ mod plugin_cmd_words_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_remove_tests.rs"]
 mod plugin_cmd_remove_tests;
+#[cfg(test)]
+#[path = "plugin_cmd_declares_tests.rs"]
+mod plugin_cmd_declares_tests;
 
 // The texts that teach the plugin path name only commands and flags that the binary has (fix132 r7).
 #[cfg(test)]
