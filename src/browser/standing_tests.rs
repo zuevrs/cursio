@@ -27,6 +27,11 @@ fn joined(folders: &[&Path]) -> OsString {
     std::env::join_paths(folders).unwrap()
 }
 
+/// A place that `place_of` puts together from the parts of a path (an app is cut at its `.app`): the system joins the parts, so a Windows says them with `\`, the root too.
+fn rebuilt(place: &str) -> String {
+    if cfg!(windows) { place.replace('/', "\\") } else { place.to_string() }
+}
+
 /// What `standing_in` says for a computer that is neither a Mac nor Windows, whose PATH is `folders`, where nothing is named.
 fn on_linux(folders: &[&Path]) -> Standing {
     standing_in(None, None, Some(Path::new("/nowhere")), Some(&joined(folders)), false, false)
@@ -226,7 +231,7 @@ fn on_a_mac_an_app_that_was_chosen_is_run_by_the_program_inside_it() {
 fn each_state_has_one_plain_sentence_that_names_the_browser_by_its_place() {
     let chrome = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome";
     let ready = Standing::Ready { name: "Google Chrome".to_string(), path: PathBuf::from(chrome) };
-    assert_eq!(ready.sentence(), "Google Chrome is used: /Applications/Google Chrome.app");
+    assert_eq!(ready.sentence(), format!("Google Chrome is used: {}", rebuilt("/Applications/Google Chrome.app")));
     assert_eq!(Standing::NotFound.sentence(), "No Chromium browser was found on this computer");
     assert_eq!(Standing::NotOnThisSystemYet.sentence(), "The Browser is not on Windows yet: it comes in a later build");
     assert_eq!(Standing::Chosen { path: PathBuf::from("/opt/brave/brave") }.sentence(), "The browser you chose is used: /opt/brave/brave");
@@ -237,8 +242,9 @@ fn each_state_has_one_plain_sentence_that_names_the_browser_by_its_place() {
 
 #[test]
 fn a_place_is_the_app_on_a_mac_and_the_program_anywhere_else() {
-    assert_eq!(place_of(Path::new("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")), "/Applications/Brave Browser.app");
-    assert_eq!(place_of(Path::new("/Users/me/Applications/Chromium.app")), "/Users/me/Applications/Chromium.app");
+    assert_eq!(place_of(Path::new("/Applications/Brave Browser.app/Contents/MacOS/Brave Browser")), rebuilt("/Applications/Brave Browser.app"));
+    assert_eq!(place_of(Path::new("/Users/me/Applications/Chromium.app")), rebuilt("/Users/me/Applications/Chromium.app"));
+    // A program that is in no app is said as it was given, with the `/` it has.
     assert_eq!(place_of(Path::new("/usr/bin/chromium")), "/usr/bin/chromium");
 }
 
