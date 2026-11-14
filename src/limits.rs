@@ -471,7 +471,8 @@ fn original_command(usage: &Path) -> Option<String> {
 /// Whether a status line command is Cursio's: its program, whatever the path it is at and whether it is called `cursio` or is the file
 /// of a build, or is the link `current` that an update of a Computer keeps beside its builds (`remote_update::is_cursio_path`, the rule of
 /// every place that has a path; not any `cursio-...`, which may be a program of the person's own or cargo's test binary, and not a
-/// program that is only called `current`, which is no one's but its owner's), without regard to case, and `statusline`.
+/// program that is only called `current`, which is no one's but its owner's), without regard to case, and `statusline`. A Windows install is
+/// known by the two names that it has (`is_windows_name`): the launcher it keeps beside the folders of its builds and the file in each of them.
 pub fn is_ours(command: &str) -> bool {
     let Some(program) = command.trim().strip_suffix(" statusline") else { return false };
     let program = program.trim();
@@ -479,7 +480,16 @@ pub fn is_ours(command: &str) -> bool {
         (Some(open @ ('\'' | '"')), Some(close)) if open == close && program.len() > 1 => &program[1..program.len() - 1],
         _ => program,
     };
-    crate::remote_update::is_cursio_path(program.to_ascii_lowercase())
+    let program = program.to_ascii_lowercase();
+    crate::remote_update::is_cursio_path(&program) || is_windows_name(&program)
+}
+
+/// Whether the file that a path (in lower case, with `\` or `/`) ends in is one of the two that a Windows install runs as Cursio: `cursio.cmd`, the launcher beside the
+/// folders of the builds, which is what an update leaves in place, and `cursio.exe`, the file in a folder of a build, which is what `current_exe` says even when the launcher
+/// started it. They are the whole names, so `cursio-launch.exe` (the small program that starts the window), `cursio.cmd.bak` and `notcursio.exe` are no one's of Cursio.
+/// The name rule that every place asks (`remote_update::is_cursio_program`) is not widened for them: a Unix has no file of that name that is Cursio's.
+fn is_windows_name(program: &str) -> bool {
+    matches!(program.rsplit(['\\', '/']).next(), Some("cursio.cmd" | "cursio.exe"))
 }
 
 /// Runs the status line command that the user had, with what Claude Code gave, and gives back what it printed, as

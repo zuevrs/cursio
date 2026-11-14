@@ -1029,6 +1029,13 @@ pub(crate) fn usage_command_at(path: &Path, original: &Path, program: &str, verb
     }
 }
 
+/// What a Windows install keeps beside the folders of its builds (`win_install::LAUNCHER` and `win_install::CURRENT`) and the program in each folder
+/// (`win_install::EXE`). `win_install` is the window's and this place is every build's, so the three names are written here too, and a test says
+/// that they are the install's.
+const LAUNCHER: &str = "cursio.cmd";
+const POINTER: &str = "current";
+const BUILD_FILE: &str = "cursio.exe";
+
 /// The program that Claude Code's status line is to run, for the Cursio that runs as `exe`. A Computer that Cursio updated runs
 /// `~/.cursio/bin/cursio-<build>` (Linux tells a program the file that the link `current` points at, not the link), and the updates after
 /// it take that file away; a line that named it would fail one day, and every later `install` would still take it for Cursio's own
@@ -1038,9 +1045,16 @@ pub(crate) fn usage_command_at(path: &Path, original: &Path, program: &str, verb
 /// `cursio` of an app or of a cargo build, a build that `current` does not name, a folder that no update made, and the link itself, which
 /// is what `exe` is on a Mac Computer (`current_exe` does not follow it there). That is why this place asks the NAME rule and not
 /// `remote_update::is_cursio_path`: the link is the stable name already, and it is no file of a build to be put in the place of.
+///
+/// A Windows install has no link. It runs the file `cursio.exe` of a folder of its own for each build, which is what `exe` is whoever started it
+/// (`current_exe` is the file even when the launcher did), an update takes the folders of the old builds away, and what stays is the launcher
+/// beside them (`launcher_of`).
 fn stable_program(exe: &Path) -> PathBuf {
     let as_is = || exe.to_path_buf();
     let Some(name) = exe.file_name().map(|name| name.to_string_lossy()) else { return as_is() };
+    if name.eq_ignore_ascii_case(BUILD_FILE) {
+        return launcher_of(exe).unwrap_or_else(as_is);
+    }
     if name == "cursio" || !crate::remote_update::is_cursio_program(&name) {
         return as_is();
     }
@@ -1049,6 +1063,19 @@ fn stable_program(exe: &Path) -> PathBuf {
     let names_exe = current.ends_with(crate::remote_update::CURRENT)
         && crate::os_fs::canonical(&current).ok().is_some_and(|link| crate::os_fs::canonical(exe).is_ok_and(|file| link == file));
     if names_exe { current } else { as_is() }
+}
+
+/// The launcher of the Windows install that `exe` (`<root>\<build>\cursio.exe`) is the program of: the `cursio.cmd` in `<root>`, when the file `current` there names the
+/// folder of `exe`. The launcher runs the build that `current` names, so it is the stable name of `exe` only for that build; a program of another build (it began before an
+/// update) is written as it is, as is a launcher that is not there and a `current` that names nothing. `current` is read as the launcher reads it: its first line, past the
+/// mark of a text saved as UTF-8 with one, and a folder is the same folder in either case.
+fn launcher_of(exe: &Path) -> Option<PathBuf> {
+    let build = exe.parent()?;
+    let launcher = build.parent()?.join(LAUNCHER);
+    let pointer = std::fs::read(launcher.with_file_name(POINTER)).ok()?;
+    let pointer = String::from_utf8_lossy(&pointer);
+    let named = pointer.trim_start_matches('\u{feff}').lines().next()?.trim();
+    (!named.is_empty() && named.eq_ignore_ascii_case(&build.file_name()?.to_string_lossy()) && launcher.is_file()).then_some(launcher)
 }
 
 /// The same for the settings of Claude Code on this computer, with the program that is running as Cursio's.
@@ -1125,6 +1152,9 @@ mod doors_tests;
 mod disk_failure_tests;
 #[cfg(all(test, windows))]
 mod windows_text_tests;
+/// The status line of Claude Code where the program that runs is `cursio.exe` and the launcher `cursio.cmd` stands beside the folders of the builds (b1549).
+#[cfg(test)]
+mod windows_usage_tests;
 
 #[cfg(test)]
 mod tests {
