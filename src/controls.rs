@@ -874,6 +874,11 @@ impl RenderOnce for Chip {
 
 /// The track that holds a row of choices (see `segment`): 28 points tall with its choices, a well. A choice is a control and no
 /// state or count, so the well is a rectangle with the corner of a control (`RADIUS_CARD`, 10), not a capsule (build16_pills).
+///
+/// The raised fill of the choice that is chosen belongs to the track: it is drawn under the choices, and where another is chosen it slides there
+/// (`segment_glide`). It needs nothing of the places that make a row: the choice that is chosen says where it stands, and a track is known between
+/// two frames by the line that made it, which is why this is `track_caller`.
+#[track_caller]
 pub fn segmented(theme: Theme) -> Div {
     div()
         .flex_none()
@@ -885,6 +890,8 @@ pub fn segmented(theme: Theme) -> Div {
         .tone(&theme, Tone::Well)
         // On the Glass the well is see-through, so it has the line that tells where it ends (`GlassFills::rim`, 3 : 1 on what it is sunk into).
         .when(theme.glass, |track| track.edged(theme.glass_fills.rim))
+        .child(segment_glide::under_the_choices(theme, std::panic::Location::caller()))
+        .on_children_prepainted(|_, window, _| segment_glide::close(window))
 }
 
 /// The one-point lighter line along the top edge of a raised control on the Glass (the chosen choice of a row, a chip that is picked): it
@@ -895,7 +902,12 @@ pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
 /// is the track's less the gap (`HAIR`): 10 - 2 = 8, which the ladder (`design.rs`) takes down to `RADIUS` (6), never below it.
+///
+/// The raised fill is the track's and not the choice's (`segment_glide`): the choice that is chosen only says where it stands, and its id says which it is, so a
+/// track that is made with no id of its own needs none. A choice that is chosen and stands in no track fills itself, as it always did.
 pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active: bool, theme: Theme) -> Stateful<Div> {
+    let id = id.into();
+    let chosen = segment_glide::id_of(&id);
     div()
         .id(id)
         .h(px(ICON_BUTTON))
@@ -908,13 +920,14 @@ pub fn segment(id: impl Into<ElementId>, label: impl Into<SharedString>, active:
         .cursor_pointer()
         .text_size(px(12.5))
         .font_weight(FontWeight::MEDIUM)
-        .when(active, |segment| segment.tone(&theme, Tone::Panel).text_color(ink(State::Active, &theme)).children(top_edge(&theme, RADIUS)))
+        .when(active, |segment| segment.text_color(ink(State::Active, &theme)))
         .when(!active, |segment| {
             segment
                 .text_color(ink(State::Rest, &theme))
                 .hover_tone(&theme, Tone::Well)
                 .pressed_tone(&theme, Tone::Well)
         })
+        .children(active.then(|| segment_glide::chosen_mark(chosen, theme)))
         .child(label.into())
 }
 
@@ -1808,6 +1821,11 @@ impl RenderOnce for Select {
 // The kit of the rich cards: one row, one label of a section, one hairline and the block that holds a few facts (`design39`), and the card of one agent's plan limits that is made of it.
 pub mod card_kit;
 pub mod limits_card;
+// The raised fill of the chosen choice of a row, which slides to the next one that is chosen (`segmented`, `segment`).
+mod segment_glide;
+#[cfg(test)]
+#[path = "controls/segment_glide_tests.rs"]
+mod segment_glide_tests;
 #[cfg(test)]
 #[path = "controls/corner_tests.rs"]
 mod corner_tests;

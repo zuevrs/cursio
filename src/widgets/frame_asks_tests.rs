@@ -155,6 +155,15 @@ const ROWS: &[Row] = &[
                  a run under reduced motion and a stepped clock ask nothing",
     },
     Row {
+        file: "src/controls/segment_glide.rs",
+        calls: 1,
+        what: "the raised fill of a row of choices (`segmented`) slides from the choice that was chosen to the one that is chosen now, in width and place together",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "one spring of about a third of a second (`springs::SOFT`), asked for from the frame in which another choice is chosen until the fill is on it; a row at rest, \
+                 a run under reduced motion, a scripted run and a stepped clock ask nothing",
+    },
+    Row {
         file: "src/rail_ui.rs",
         calls: 1,
         what: "the lit square of the rail goes from the tile whose card was open to the one whose card is open now",
