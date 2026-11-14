@@ -109,8 +109,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     },
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191).
     power: POWER,
-    // The npm package that `install_line` names; the GitHub tag of its repository is not asked for (its shape was not kept).
-    update_feed: super::update_feed::Feed::Npm("opencode-ai"),
+    // The latest release of OpenCode's own repository, which is where its 2 line is released: the `latest` of the npm package `opencode-ai` stays on the
+    // 1 line (1.19.5 on 2026-11-14), so a feed that asked npm could never tell a person on 2.2.7 that 2.3.0 is out. The tag is `v2.3.0`. The name is the one that
+    // the 1.19.5 program carries itself (`anomalyco/opencode`, in its address for bug reports, its container image and its tap); GitHub sends the old
+    // `sst/opencode` on to it, and the check takes a redirect to another name for no answer at all.
+    update_feed: super::update_feed::Feed::GithubTag("anomalyco/opencode"),
     // OpenCode's own words: "Run /update in the TUI or `opencode upgrade`" (its docs; the task build34_update_notices_agents, 2026-10-25).
     update_line: Some("opencode upgrade"),
     // Its mode `plan`: "Plan mode with edit tools disabled".
@@ -504,6 +507,26 @@ mod tests {
         assert_eq!(agents[0].task, "Inspect src/vendors");
         assert_eq!(agents[0].status, plan::AgentStatus::Running);
         assert_eq!(agents[0].parent_call.as_deref(), Some("call-42"));
+    }
+
+    /// OpenCode 2 is released on GitHub and not under the npm name that the card used to ask, so its newest version is the latest release of its own
+    /// repository, read as the check reads any such feed. The stand-in is the head that GitHub sends for that address; no network is asked.
+    #[test]
+    fn the_newest_version_is_the_latest_github_release_of_opencodes_own_repository() {
+        use crate::update_check::{read_head, valid_repo, Answer};
+        use crate::vendors::update_feed::Feed;
+        let Feed::GithubTag(repo) = SPEC.update_feed else { panic!("the 2 line is not on npm under `opencode-ai`: {:?}", SPEC.update_feed) };
+        assert!(valid_repo(repo) && repo == "anomalyco/opencode", "the name that the program itself carries: {repo}");
+        let head = |status: &str, to: &str| format!("HTTP/2 {status} \r\nserver: GitHub.com\r\nlocation: {to}\r\ncontent-length: 0\r\n\r\n");
+        let tag = |tag: &str| head("302", &format!("https://github.com/{repo}/releases/tag/{tag}"));
+        assert_eq!(read_head(&tag("v2.3.0"), repo), Answer::Newest("2.3.0".to_string()));
+        assert_eq!(read_head(&tag("v2.2.7"), repo), Answer::Newest("2.2.7".to_string()));
+        // A person on 2.2.7 is told of 2.3.0, and one on the last 1 release is told that the 2 line is out.
+        assert!(crate::update_version::is_newer("2.2.7", "2.3.0") && crate::update_version::is_newer("1.19.5", "2.3.0"));
+        // The old name of the repository is sent on to the new one, and that is an answer about another repository: nothing is read from it.
+        let moved = head("301", "https://github.com/anomalyco/opencode/releases/latest");
+        assert_eq!(read_head(&moved, "sst/opencode"), Answer::Nothing);
+        assert_eq!(read_head(&tag("v2.3.0"), "sst/opencode"), Answer::Nothing);
     }
 }
 
