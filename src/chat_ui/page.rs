@@ -58,6 +58,7 @@
 //! The rule is written once, on `gives_a_page`. The rest of the window asks this module two things: whether a page holds (`holds`) and
 //! how much room the end has (`ChatView::page_room`, which `rest::ChatView::room_now` asks first).
 
+use super::pill_flips::{self, Flip, Watch};
 use super::*;
 
 /// How far under the bottom of the box the content from the message on is kept while a page holds, in points: the room under the end
@@ -289,6 +290,17 @@ impl Held {
     }
 }
 
+/// What `Page::pill` says of the way back to the latest in a frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Pill {
+    /// The end of what was said last is in plain view under the page: the reader is at the end, and there is nothing to go back to.
+    Held,
+    /// The end was out of sight in the frame before too, or no page owns the end and the kit's own word stands: the pill may be drawn.
+    Offered,
+    /// The end is out of sight for the first frame: not yet, and one more frame is asked for to see whether it stays so.
+    Waits,
+}
+
 /// What the view keeps of the page between frames.
 #[derive(Default)]
 pub(super) struct Page {
@@ -305,6 +317,10 @@ pub(super) struct Page {
     hand_over: bool,
     /// The move of the message to its line ended in this frame: the item and its margin, for the list to be put to stand on it (`take_settle`).
     settle: Option<(usize, f32)>,
+    /// In how many frames in a row, counted by `pill`, the page owned the end and the end of what was said last was not in plain view.
+    away: std::cell::Cell<u8>,
+    /// What the record of the pill keeps of the frames between one flip of `pill_allowed` and the next (`pill_flips`).
+    flips: Watch,
     #[cfg(test)]
     why: Option<Why>,
 }
@@ -384,6 +400,27 @@ impl Page {
     /// Thread. What the page decides about the end is not for a reader's press on a row to take back (`near_end`).
     pub(super) fn owns_the_end(&self) -> bool {
         self.holds() || self.room_left
+    }
+
+    /// What the way back to the latest does in this frame, `reads` being whether the end of what was said last is in plain view under the page (`reads_end`).
+    /// While the page owns the end the list is never at its end for the kit (the room under the end is the page's), so the pill is held off by the page alone,
+    /// and a frame in which the end is not known is no proof that the reader went away from it: a row that came has no end drawn yet (the frame is built before
+    /// its rows are drawn), and an answer that grew past the foot is handed to the follow by the next frame (`take_hand_over`). That one frame offered the pill
+    /// and the kit began to bring it in, which is what is taken for the blink at every new row of the agent's work (the owner's A794; `pill_flips` records what a
+    /// real window does, for a test window does not draw the pill). It is offered when the end was out of sight in two frames in a row, and the first of them
+    /// asks for the second (`Pill::Waits`), so a reader who turned the wheel up has it one frame later.
+    pub(super) fn pill(&self, reads: bool) -> Pill {
+        if reads {
+            self.away.set(0);
+            return Pill::Held;
+        }
+        if !self.owns_the_end() {
+            self.away.set(0);
+            return Pill::Offered;
+        }
+        let frames = self.away.get().saturating_add(1);
+        self.away.set(frames);
+        if frames < 2 { Pill::Waits } else { Pill::Offered }
     }
 
     /// Whether the page that holds has put its message at its line (`Held::landed`). Until it has, the foot of the list is still moving (the field of a first message
@@ -725,8 +762,7 @@ impl ChatView {
     /// The reader is sending a message: whether it gets a page (see `gives_a_page`). It is asked before the message is told to the agent
     /// and the list is left as it is until it comes into the conversation, so that a message that gets a page is not first taken to the end.
     pub(super) fn page_sends(&self, cx: &App) -> bool {
-        let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
-        let from_bottom = !self.list.read(cx).is_scrolled_up() || self.rest.page.reads_end(end);
+        let from_bottom = !self.list.read(cx).is_scrolled_up() || self.rest.page.reads_end(self.end_of_last());
         gives_a_page(&Sent { allowed: self.new_page, from_bottom })
     }
 
@@ -763,9 +799,33 @@ impl ChatView {
         self.rest.page.begin(at, text, margin);
     }
 
+    /// How far the end of what was said last is below the box and how tall it is, as the frame before drew it (`Spans::end_of`): none while that row was not drawn.
+    fn end_of_last(&self) -> Option<(f32, f32)> {
+        last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last))
+    }
+
     /// Whether the way back to the latest may be offered: not while the end of what was said last is in sight under a page.
     pub(super) fn pill_allowed(&self) -> bool {
-        let end = last_drawn(&self.slots).and_then(|last| self.spans.borrow().end_of(last));
-        !self.rest.page.reads_end(end)
+        !self.rest.page.reads_end(self.end_of_last())
+    }
+
+    /// What the frame tells the kit's pill: `pill_allowed`, and where a page owns the end only once the end has been out of sight in two frames in a row
+    /// (`Page::pill`), the first of them asking for the second. `render` asks it once in every frame, for it counts them. The word of `pill_allowed` itself is
+    /// watched for a flip, and each flip is a line of the record of the pill (`pill_flips`), with what the kit was told in that frame.
+    pub(super) fn pill_in_this_frame(&self, window: &Window) -> bool {
+        let raw = self.pill_allowed();
+        let offered = match self.rest.page.pill(!raw) {
+            Pill::Offered => true,
+            Pill::Held => false,
+            Pill::Waits => {
+                window.request_animation_frame();
+                false
+            }
+        };
+        if let Some(frames) = self.rest.page.flips.frame(raw) {
+            let (owns_end, end_known) = (self.rest.page.owns_the_end(), self.end_of_last().is_some());
+            pill_flips::keep(&Flip { ms: crate::switch_timeline::unix_ms(), raw, frames, offered, owns_end, end_known });
+        }
+        offered
     }
 }

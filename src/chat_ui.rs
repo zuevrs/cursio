@@ -116,6 +116,8 @@ pub(crate) use omp_settings::stand_in_for_omp;
 // The windows that omp opens on its own screen (its sessions to go back to, its models), drawn over the Thread as ONE sheet (`build66_omp_overlays`).
 mod omp_sheets;
 mod page;
+// What a real window does with the way back to the latest, one line each time its raw word flips (`pill-flips.jsonl`): for the blink over the field while an agent works.
+mod pill_flips;
 // A long text that is pasted into the field is one chip over it (`build15_paste_chip`), and not a page of words in it.
 mod paste_chip;
 // A picture that was copied as a file, or named by words, goes along with the message as a dropped one does, and is not pasted as its path (`fix205_thread_paste_picture`).

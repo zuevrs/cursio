@@ -209,3 +209,26 @@ fn a_scroll_up_that_takes_the_end_out_of_sight_still_offers_the_way_back(cx: &mu
     seen.moment_passes(400, cx);
     assert!(crate::probe::all().contains("chat-latest"), "and the pill is up");
 }
+
+/// What the window has written so far to the record of the pill (`pill_flips`), the oldest first.
+fn flips_so_far() -> Vec<crate::chat_ui::pill_flips::Flip> {
+    std::fs::read_to_string(crate::chat_ui::pill_flips::path()).unwrap_or_default().lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+}
+
+// THE RECORD OF THE PILL (fix392, `pill_flips`). A window of the tests orders its frames so that a pill that is offered for ONE frame is not seen drawn, so the wait of
+// `Page::pill` is a test of the machine here and no proof that the blink over the field is gone: what a real window does is told by the file that this one reads. A reader
+// who goes far back under a page flips the raw word of `pill_allowed` to true, and the line says that a page owns the end in that frame and that the kit was NOT told to
+// draw the pill in it: the first frame waits, and the way back comes in the frame after, which `a_scroll_up_that_takes_the_end_out_of_sight_still_offers_the_way_back`
+// has drawn.
+#[gpui_kit::test]
+fn the_flip_of_a_reader_who_went_far_back_under_a_page_is_a_line_that_says_the_kit_was_told_to_wait(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 16);
+    short_answer_on_a_page(&seen, cx);
+    let _ = std::fs::remove_file(crate::chat_ui::pill_flips::path());
+    seen.wheel(1000.0, cx);
+    assert!(seen.pill_allowed(cx), "the reader is up in the Thread: the raw word says that the way back may be offered");
+    let flips = flips_so_far();
+    let up = flips.iter().find(|flip| flip.raw).unwrap_or_else(|| panic!("the raw word flipped to true in the frames after the wheel, and it is a line: {flips:?}"));
+    assert!(up.owns_end, "the room that the page left is the page's end: {flips:?}");
+    assert!(!up.offered, "the first frame in which the end is out of sight waits for a second one: {flips:?}");
+}

@@ -1,0 +1,43 @@
+//! The record of the way back to the latest (`chat_ui/pill_flips.rs`, `fix392`): what the watch tells of the frames, what a flip writes, and that the file never
+//! holds more than the newest `KEPT` lines. No window here; `ChatView::pill_in_this_frame` is what asks the watch in a window.
+
+use crate::chat_ui::pill_flips::{Flip, KEPT, Watch, keep_in};
+use crate::testkit::scratch::Scratch;
+
+fn flip(ms: u64) -> Flip {
+    Flip { ms, raw: true, frames: 212, offered: false, owns_end: true, end_known: false }
+}
+
+#[test]
+fn the_watch_tells_a_flip_with_the_frames_the_old_word_held_and_nothing_in_the_frames_between() {
+    let watch = Watch::default();
+    assert_eq!(watch.frame(false), None, "the first frame has no word before it: nothing flipped");
+    assert_eq!(watch.frame(false), None);
+    assert_eq!(watch.frame(false), None);
+    assert_eq!(watch.frame(true), Some(3), "the word that held for three frames is not the word now");
+    assert_eq!(watch.frame(false), Some(1), "a word that held for ONE frame: the blink of a row that came and was not drawn yet");
+    assert_eq!(watch.frame(false), None);
+    assert_eq!(watch.frame(true), Some(2));
+    assert_eq!(watch.frame(true), None);
+    assert_eq!(watch.frame(true), None);
+    assert_eq!(watch.frame(false), Some(3), "three frames in a row of the word that the page would have offered the way back in");
+}
+
+#[test]
+fn a_flip_makes_one_line_of_numbers_and_answers_and_the_file_never_holds_more_than_the_newest_400() {
+    let home = Scratch::new("pill_flips");
+    let file = home.join("pill-flips.jsonl");
+    keep_in(&file, &flip(7)).unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert_eq!(text.lines().count(), 1, "a flip makes a line");
+    assert_eq!(text, "{\"ms\":7,\"raw\":true,\"frames\":212,\"offered\":false,\"owns_end\":true,\"end_known\":false}\n", "the six fields, in this order");
+    assert_eq!(serde_json::from_str::<Flip>(text.trim()).unwrap(), flip(7), "and the line reads back as it was written");
+    assert!(!text.contains('/'), "no path in a line: {text}");
+    for ms in 8..(KEPT as u64 + 50) {
+        keep_in(&file, &flip(ms)).unwrap();
+    }
+    let kept: Vec<Flip> = std::fs::read_to_string(&file).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    assert_eq!(kept.len(), KEPT, "the file holds the newest {KEPT} and no more");
+    assert_eq!(kept.first().unwrap().ms, 50, "the oldest fifty are gone");
+    assert_eq!(kept.last().unwrap().ms, KEPT as u64 + 49, "and the newest is the last line");
+}
