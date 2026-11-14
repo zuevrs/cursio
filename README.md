@@ -32,13 +32,13 @@ Every agent keeps its own screen, a Terminal, and ⌃⌘T turns the same session
 
 ## One agent runs the others
 
-<img alt="A Manager Thread starts two helpers, which open beside it in the tab. One helper asks to run a command, and on the Board the family's card waits in Needs you with the answers Allow once, Always allow and Reject. Allow once sends it on, and when both helpers are done the card ends in Done." src="docs/img/gif/manager-board.gif">
+<img alt="A Manager Thread starts two helpers, which open as tabs beside it. One helper asks to run a command, and on the Board the family's card waits in Needs you with the answers Allow once, Always allow and Reject. Allow once sends it on, and when both helpers are done the card ends in Done." src="docs/img/gif/manager-board.gif">
 
 Mark an agent as a Manager and it starts helpers, who do not have to be of its own kind. The Board keeps the whole family on one card and tells you when a helper asks something. You answer on the card.
 
 ## From a task to a pull request
 
-<img alt="A task from words to a pull request. A card takes the words Fix the failing parser test and the Worktree name fix-parser. An agent changes three files in ~/projects/alpha-worktrees/fix-parser, and the Changes panel lists them. They are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="docs/img/gif/new-task-pr.gif">
+<img alt="A task from words to a pull request. In a New Thread whose chip says New worktree, the words Fix the failing parser test make the worktree fix-the-failing-parser-test, and the Thread goes on in it. An agent changes three files, and the Changes panel lists them. They are committed and pushed, and Create pull request in the Branch view makes pull request #12, which says Ready to merge." src="docs/img/gif/new-task-pr.gif">
 
 A Task is a git Worktree with an agent already in it, so every job has a checkout of its own. Look at what changed, create the pull request and squash it in, without leaving the window.
 
