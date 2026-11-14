@@ -323,6 +323,55 @@ fn the_page_is_the_tab_of_the_first_window_and_the_tab_that_a_window_puts_back(c
     assert!(is_page(cx, &ws, shown), "New Tab of the menu bar: the page");
 }
 
+// A789a: the agent whose Thread asked to sign in was taken again by the next new tab, and the card with it. The window learns of it from the Thread's own card; nothing is kept.
+#[gpui_kit::test]
+fn a_new_tab_passes_over_the_agent_whose_thread_is_at_the_sign_in_card_and_takes_it_again_once_the_card_is_answered(cx: &mut TestAppContext) {
+    use crate::chat::{AskKind, Event as Said, Shape};
+    let home = TestHome::new("page-signed-out");
+    let (_guard, handle, ws) = opened(cx, &home);
+    // No agent is named in the settings: a new tab takes the one used last in the folder.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.default_chat_agent = None));
+    let warm = |cx: &mut TestAppContext| {
+        let page = new_tab(cx, handle, &ws);
+        (page, line_of(cx, &ws, page))
+    };
+    let hears = |cx: &mut TestAppContext, event: Said| {
+        cx.update(|cx| ws.read(cx).panes[&BASE].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[event], cx)));
+        cx.run_until_parked();
+    };
+    // The tab that a new tab opens is noted as the agent used last in the folder: the person's memory is put back on Alpha before each new tab, so that it is the card that decides.
+    let alpha_was_last = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            ws.update(cx, |ws, cx| {
+                let root = ws.memory_key_of(ws.current_directory(cx).as_deref()).expect("the folder of a project");
+                ws.projects.agents.note(&root, "alpha");
+            })
+        })
+    };
+    assert!(warm(cx).1.contains("--name \"Alpha\""), "nothing is wrong: the agent that was used last is the one");
+    let card = Said::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Alpha is not signed in".into(),
+        details: Vec::new(),
+        offers: vec!["Sign in in a terminal".into()],
+        shape: Shape { sign_in: true, ..Shape::default() },
+    };
+    hears(cx, card);
+    alpha_was_last(cx);
+    let (page, line) = warm(cx);
+    assert!(line.contains("--name \"Beta\""), "the card stands in Alpha's Thread: a new tab does not meet it again ({line})");
+    assert!(page_of(cx, &ws, page).is_some_and(|words| words.contains("beta lit")), "and Beta's tile is the lit one: {:?}", page_of(cx, &ws, page));
+    // The card was given up with Escape: no way was chosen, and the next tab still passes it over.
+    hears(cx, Said::Answered { id: 7, label: None, ok: false });
+    alpha_was_last(cx);
+    assert!(warm(cx).1.contains("--name \"Beta\""), "a card that was left is the same card");
+    // The sign-in is done: the card is answered with a way, and there is nothing to forget.
+    hears(cx, Said::Answered { id: 7, label: Some("Sign in in a terminal".into()), ok: true });
+    alpha_was_last(cx);
+    assert!(warm(cx).1.contains("--name \"Alpha\""), "signed in: Alpha is taken again");
+}
+
 #[gpui_kit::test]
 fn a_new_tab_where_the_setting_says_terminal_is_a_shell_and_has_no_page(cx: &mut TestAppContext) {
     let home = TestHome::new("page-terminal-setting");

@@ -9,7 +9,7 @@
 //! the same pane (`pick_agent`), which ends the process that was warm: two agents are never running for one page. A page that has no Thread behind it (no agent can be started, a
 //! Manager, a Computer's Thread) is not shown at all, and the tab is what it was before.
 
-use super::agent_switch::{agent_for_new_thread, same_agent};
+use super::agent_switch::{agent_for_new_thread, as_asked, same_agent};
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat_ui::agent_list;
@@ -84,7 +84,9 @@ impl Workspace {
         let cwd = self.current_directory(cx);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        let state_of = |entry: &catalogue::Entry| catalogue::standing(entry, &dirs, &self.found);
+        // An agent whose Thread here ended at the card that asks to sign in is not the one for a new Thread (`as_asked`); the Thread's own agent is kept as it was.
+        let signed_out = self.signed_out_here(cx);
+        let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
         // The Thread's own agent where it can still be started; else the one a new Thread takes in that folder.
         let own = merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && same_agent(entry, &who) && state_of(entry).can_start()).cloned();
         let entry = own.or_else(|| {
