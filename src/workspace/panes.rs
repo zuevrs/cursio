@@ -76,7 +76,8 @@ impl Workspace {
             if carried || stopped {
                 cx.stop_propagation();
             } else if window.window_handle() == mine && !event.keystroke.modifiers.modified() {
-                let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx)).unwrap_or(false);
+                // Or, while the wait of a switch is shown in the head of that pane, it goes back (`escape_switch`).
+                let put_away = carrier.update(cx, |this, cx| this.escape_card(window, cx) || this.escape_switch(window, cx)).unwrap_or(false);
                 if put_away {
                     cx.stop_propagation();
                 }
