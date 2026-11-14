@@ -145,6 +145,50 @@ fn a_sign_in_with_several_ways_keeps_its_rows_and_has_no_button_to_give_it_up(cx
         .unwrap();
 }
 
+/// What a sign-in card of `ways` draws of its way on to another agent when the window says that Claude Code is ready (`ready`) or says nothing, and what a press on it tells
+/// the window (the ids of the agents it was asked to go on with, and whether ⌥ was held).
+fn way_on(cx: &mut TestAppContext, ways: &[(&str, &str)], ready: bool, id: u64) -> (bool, Vec<(String, bool)>) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![asks_to_sign_in(id, "pi", ways)]);
+    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, bool)>::new()));
+    let listening = told.clone();
+    cx.update(|cx| {
+        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+            if let ChatEvent::PickAgent { id, alt } = event {
+                listening.borrow_mut().push((id.clone(), *alt));
+            }
+        })
+        .detach()
+    });
+    if ready {
+        let source: crate::chat_states::continue_with::NextSource =
+            std::rc::Rc::new(|_: &gpui_kit::App| Some(crate::chat_states::continue_with::Next { vendor: crate::vendors::VendorId::Claude, id: "claude-code".to_string() }));
+        cx.update(|cx| view.update(cx, |view, _| view.set_next_agent_source(source)));
+    }
+    let drawn = handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_sync(window, cx));
+            let there = drawn_at(window, cx, 700.0).contains_key("chat-continue-with");
+            if there {
+                click_named(window, cx, "chat-continue-with");
+            }
+            there
+        })
+        .unwrap();
+    let told = told.borrow().clone();
+    (drawn, told)
+}
+
+// A789b: the card `pi is not signed in` had `Details` and `Sign in` and nothing else, and Escape: no way on to an agent that is signed in. The limit line has `Continue with NAME`
+// for the same trouble; the card takes the same button, for the same agent, as a quiet word beside `Sign in`.
+#[gpui_kit::test]
+fn a_sign_in_card_has_a_quiet_way_on_with_the_agent_that_is_ready_and_none_where_no_agent_is(cx: &mut TestAppContext) {
+    let several = [("Sign in with a browser", "opens a page to sign in"), ("Sign in in a terminal", "runs pi's own login")];
+    for (ways, id) in [(&ONE_WAY[..], 46_u64), (&several[..], 47)] {
+        assert_eq!(way_on(cx, ways, true, id), (true, vec![("claude-code".to_string(), false)]), "{} way(s): the button is drawn, and its press asks the window to go on with Claude Code, in this pane", ways.len());
+        assert_eq!(way_on(cx, ways, false, id), (false, Vec::new()), "{} way(s): no agent is ready, and the card is as it was", ways.len());
+    }
+}
+
 #[gpui_kit::test]
 fn the_button_of_the_field_is_the_arrow_while_a_sign_in_waits(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![asks_to_sign_in(44, "pi", &ONE_WAY)]);

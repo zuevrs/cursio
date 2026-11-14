@@ -207,3 +207,37 @@ fn where_no_agent_is_ready_the_retry_stays(cx: &mut TestAppContext) {
     assert!(!seen.contains("chat-limit-continue:"), "{seen}");
     assert!(errors(cx, &scene).iter().any(|line| line.contains("| Try again")), "{:?}", errors(cx, &scene));
 }
+
+// A789b: the card that says an agent is not signed in has the limit line's way on, `Continue with Codex`, where Codex is here and signed in, and a press goes on in the same pane (`pick_agent`).
+// The card is a question that nobody asked, so it does not hold the Thread at work, and it is no message: the Thread of the other agent is empty.
+#[gpui_kit::test]
+fn the_sign_in_card_offers_the_agent_that_is_ready_and_a_press_gives_the_pane_to_its_empty_thread(cx: &mut TestAppContext) {
+    use crate::chat::{AskKind, Shape};
+    let _store = no_accounts("sign-in-continue");
+    let scene = at_its_limit(cx, "sign-in-continue", "Claude Code", &THREE, false, false);
+    let card = Event::Ask {
+        id: 9,
+        what: AskKind::Question,
+        title: "Claude Code is not signed in".into(),
+        details: Vec::new(),
+        offers: vec!["Sign in".into()],
+        shape: Shape { sign_in: true, ..Shape::default() },
+    };
+    cx.update(|cx| scene.ws.read(cx).panes[&PANE].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[card], cx)));
+    let seen = controls(cx, &scene);
+    assert!(seen.contains("chat-continue-with:"), "Codex is here and signed in: the card has the way on beside Sign in:\n{seen}");
+    let (before, _) = thread_now(cx, &scene);
+    click(cx, scene.handle, "chat-continue-with", "chat-continue-with");
+    // The brief is made away from the window, if there is one, and the pane is given the new agent when it is there.
+    settle(cx, scene.handle);
+    settle(cx, scene.handle);
+    let (after, rows) = thread_now(cx, &scene);
+    let (panes, who) = cx.update(|cx| {
+        let ws = scene.ws.read(cx);
+        (ws.panes.len(), ws.panes[&after].terminal.read(cx).chat().map(|log| log.who.clone()))
+    });
+    assert_eq!(panes, 1, "the Thread goes on in its own pane: no tab and no pane is added");
+    assert_ne!(after, before, "the pane that held the card is given to the other agent");
+    assert_eq!(who.as_deref(), Some("Codex"), "the Thread is Codex's now");
+    assert!(rows.iter().all(|item| !matches!(item, Item::Ask(_) | Item::User { .. })), "the card is not carried over: {rows:?}");
+}

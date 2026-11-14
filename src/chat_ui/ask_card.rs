@@ -224,6 +224,9 @@ pub(crate) struct Spec {
     pub sign_in: bool,
     /// What the agent says of the one way of a sign-in, for the tip of its button.
     pub sign_tip: Option<String>,
+    /// The way on that a sign-in card has besides the way in: the agent that the Thread could go on with (its id) and the words of the quiet button that stands beside `Sign in`,
+    /// `Continue with NAME`, as the limit line has it. The Thread's dock fills it where an agent is ready (`ChatView::next_agent`, never the agent that asks to sign in); `spec_of` leaves it empty.
+    pub continue_with: Option<(String, String)>,
 }
 
 impl Spec {
@@ -813,6 +816,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         secret: false,
         sign_in: false,
         sign_tip: None,
+        continue_with: None,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -1588,6 +1592,19 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         spec.step.map(|(at, of)| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
     });
     let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
+    // The way on that a sign-in card has besides its way in: `Continue with NAME`, as the limit line has it, which asks the window to go on with the agent that is ready
+    // (`ChatEvent::PickAgent`, `Workspace::pick_agent`). A quiet word, not one of the keyed buttons: it takes no stop of the keyboard's ring and no letter.
+    let continue_with = spec.continue_with.clone().filter(|_| spec.sign_in).map(|(agent, label)| {
+        let door = look.door.clone();
+        foot_button(
+            Btn { id: ("ask-continue-with", id as usize).into(), name: "chat-continue-with".to_string(), label, weight: Weight::Ghost, tip: None, off },
+            theme,
+            cx,
+            move |_, cx| {
+                door.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: agent.clone(), alt: false })).ok();
+            },
+        )
+    });
     let buttons = match &spec.foot {
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
@@ -1612,6 +1629,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     move |window, cx| send(Act::Send, window, cx),
                 ));
             }
+            buttons.extend(continue_with);
             anatomy::foot(buttons).flex_none().into_any_element()
         }
         Foot::Permit { allow, reject, always } => {
@@ -1659,7 +1677,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, (ring && draft.cursor == Some(at)).then_some(id), theme)).collect();
             let allow = ringed.pop();
             let always = always.as_ref().map(|_| ringed.remove(0));
-            permit_buttons(always, ringed, allow)
+            // The way on of a sign-in stands where `Always allow` stands, at the left of the way in (a card has the one or the other, never both).
+            permit_buttons(always.or(continue_with), ringed, allow)
         }
     };
     // The note, the places of a set and the count of what waits stand at the left of the buttons while there is room for both, and over them
@@ -1708,8 +1727,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     } else {
         card
     };
-    // The rows of a sign-in answer by a press and the card has no button to give it up: its foot would be an empty strip.
-    let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other;
+    // The rows of a sign-in answer by a press and the card has no button to give it up: its foot would be an empty strip, unless the way on is there.
+    let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other && spec.continue_with.is_none();
     named(card.when(!bare, |card| card.child(foot)), move || format!("chat-ask-{id}")).into_any_element()
 }
 
@@ -1934,6 +1953,7 @@ mod tests {
             secret: false,
             sign_in: false,
             sign_tip: None,
+            continue_with: None,
         }
     }
 
