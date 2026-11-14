@@ -1125,6 +1125,8 @@ pub(super) fn shared_block_view(
         SharedBlock::Rule => named(div().w_full().h(px(1.0)).bg(mix(pane(theme), theme.text, 0.2)), move || format!("chat-rule-{id}")).into_any_element(),
         SharedBlock::Code { lang, code } => match visual::Visual::of_fence(lang) {
             Some(kind) => visual::card(kind, lang, code, id, open_block, theme, mono, view, cx),
+            // A formula that is read whole is typeset where its card stood; one that is still being written or is not understood is the card of its source (`math_draw`).
+            None if lang.as_str() == "math" && !open_block && math_draw::typesets(code) => math_draw::card(code, id, theme, mono, view, cx),
             None => code_view(lang, code, id, theme, mono, view, cx),
         },
     }
@@ -1327,7 +1329,7 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
             .style(style)
             .when_some(ink, |view, ink| view.text_color(ink))
             // The pictures it draws itself, and the chips of the links that GitHub has answered for (`issue_chip`).
-            .markdown_extensions(issue_chip::extensions(theme, &door))
+            .markdown_extensions(math_draw::with_math(issue_chip::extensions(theme, &door)))
             // The right button on a link is the menu of the link (`link_menu`); every other press is what it was.
             .on_link_click(move |url, event, window, cx| {
                 if !link_menu::asked(&door, url, event, window, cx) { crate::links::clicked(url, cx) }
@@ -1354,9 +1356,9 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
     };
     if words.len() <= MOST_PIECE {
         // The plain `owner/repo#12` that GitHub has answered for are written as the link a chip is made from (`plain_refs`), last, on the words as the library reads them.
-        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(math::shared(words))))).into_any_element();
+        return build(id.into(), plain_refs::shared(soft_breaks::shared(angles::shared(math::shared_typeset(words))))).into_any_element();
     }
-    in_pieces(id, words.as_ref(), |id, words| build(id, SharedString::from(words)))
+    in_pieces_with(id, words.as_ref(), true, |id, words| build(id, SharedString::from(words)))
 }
 
 /// Words for the library, one text view for each of the pieces that `pieces` cuts them into: the piece after the one above it, with
@@ -1364,8 +1366,13 @@ fn prose_view_with(id: (&'static str, usize), words: SharedString, theme: Theme,
 /// views are told apart by the id of the whole and the place of the piece; a selection of words goes on within a piece and stops
 /// at its end (the views know nothing of each other), which only a text of more than 16 KiB in one block can meet.
 pub(crate) fn in_pieces(id: (&'static str, usize), words: &str, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
+    in_pieces_with(id, words, false, view)
+}
+
+/// `in_pieces`, for views that have the plugin of typeset math (`typeset`): the formulas that are read whole are marked for it, and the other views set every formula as code.
+fn in_pieces_with(id: (&'static str, usize), words: &str, typeset: bool, view: impl Fn(gpui_kit::ElementId, String) -> TextView) -> AnyElement {
     // A formula in a line is set as code before anything else reads the words (`math`).
-    let words = math::inline(words);
+    let words = if typeset { math::inline_typeset(words) } else { math::inline(words) };
     // The words in angle brackets that are no tags are marked before the text is cut, so that the marking sees the whole of it (`angles`).
     let words = angles::kept(&words);
     // A single line break of the words is kept as a line break, and not as the space that Markdown reads it as (`soft_breaks`); the pieces are cut at line ends, after it.

@@ -283,8 +283,10 @@ fn a_sign_with_nothing_to_work_on_is_not_spaced_as_an_operator() {
     let first = laid("-x", false);
     close(at(&first, "x").0, 0.6);
     let after_relation = laid("a=-b", false);
-    close(at(&after_relation, "\u{2212}").0, 0.5 + THICK);
-    close(at(&after_relation, "b").0, 0.5 + THICK + 0.6, );
+    let (equals, minus, b) = (at(&after_relation, "="), at(&after_relation, "\u{2212}"), at(&after_relation, "b"));
+    close(equals.0, 0.5 + THICK);
+    close(minus.0 - equals.0, 0.6 + THICK);
+    close(b.0 - minus.0, 0.6);
     let after_opening = laid("(-1)", false);
     close(at(&after_opening, "1").0, at(&after_opening, "\u{2212}").0 + 0.6);
     // An operator before a relation, a closing or the end has nothing after it to work on either.

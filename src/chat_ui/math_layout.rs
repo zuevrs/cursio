@@ -430,7 +430,8 @@ impl Lay<'_> {
         out.items.push(Item::Rule { x: start + sign, y: -top, w: inside.w + 0.03 * scale + 0.06 * scale, h: theta });
         out.w = body_at + inside.w + 0.06 * scale;
         out.h = top;
-        out.d = bottom;
+        // The heavy stroke goes a little below what is covered, and the box holds it.
+        out.d = foot;
         out.place(inside, body_at, 0.0);
         if let Some(index) = index {
             let raise = (0.55 * height - bottom).max(index.d);
