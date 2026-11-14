@@ -12,8 +12,12 @@ use gpui_kit::{AnyWindowHandle, Entity, InputEvent as _, MouseMoveEvent, TestApp
 /// five (the narrowest panel, a pinned row: "Refac..."), and seven where there is no pin.
 const LETTERS_LEAST: usize = 5;
 
-/// The folder the panel is of. It need not exist: nothing here goes back to a session.
+/// The folder the panel is of. It need not exist: nothing here goes back to a session. It is a whole path where the test runs, which is what a folder that
+/// an agent's file names must be to be read (`/tmp/..` has no drive, so on Windows it is no whole path and the session would name no folder).
+#[cfg(not(windows))]
 pub(super) const ROOT: &str = "/tmp/sessions-archive-on-hover";
+#[cfg(windows)]
+pub(super) const ROOT: &str = r"C:\tmp\sessions-archive-on-hover";
 
 /// A session of Claude Code that was last at work `minutes` ago. Each test gives its sessions ids of its own: the marks file of a test
 /// run is one for the whole process, and a mark that one test made must not be read by another.
