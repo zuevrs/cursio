@@ -13,9 +13,10 @@
 //! end of what was said last was drawn in the frame before (a row that came was not). `viewport` is how tall the box of the list was laid out in points, `content`
 //! how tall its rows are (the box's height where they fit in it) and `following` whether the list follows its end (fix399, the owner's A817: a viewport that is
 //! shorter for a few frames is read off two lines, and whether a hand or the window took the list from its end is read off `following`; lines written before it have
-//! none of the three, and read back as 0 and false). A way back that is mended shows as lines in which `raw` is true for ONE frame (the line that follows has
-//! `frames` 1) and `offered` is false; one that is not shows `frames` of 2 or more where `owns_end` is true, which is a way back that was offered, or lines that
-//! say nothing of what was drawn (then the cause is elsewhere).
+//! none of the three, and read back as 0 and false). A way back that is mended shows as lines in which `raw` is true for a stretch shorter than `page::SETTLE`, in
+//! however many frames (the line that follows has `frames` of them, and its `ms` is later than that of the line before by the stretch), and `offered` is false; one
+//! that is not shows such a stretch of `page::SETTLE` or more where `owns_end` is true, which is a way back that was offered (before `fix413_latest_pill_dock_frame`
+//! it was `frames` of 2 or more), or lines that say nothing of what was drawn (then the cause is elsewhere).
 //!
 //! No word of the conversation and no path goes into a line: numbers and five answers of yes or no.
 
