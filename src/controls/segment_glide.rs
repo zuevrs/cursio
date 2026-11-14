@@ -23,7 +23,6 @@ use gpui_kit::{AnyElement, Bounds, ElementId, IntoElement, Pixels, Refineable as
 
 use crate::design::springs::{self, Glide};
 use crate::scale;
-use crate::design::{Surface as _, Tone};
 use crate::theme::Theme;
 use crate::widgets;
 
@@ -139,10 +138,10 @@ fn key_of(here: &Location<'_>, track: Bounds<Pixels>) -> usize {
     hasher.finish() as usize
 }
 
-/// What a chosen choice is filled with: the tone of a panel and what that casts, with the corner of a choice. A `Style` and not a box of its own, so that it is
-/// painted as a box with this style is, shadow and all.
+/// What a chosen choice is filled with (`chosen_fill`: the tone of a panel and what that casts, with the corner of a choice). A `Style` and not a box of its own, so
+/// that it is painted as a box with this style is, shadow and all.
 fn fill_of(theme: &Theme) -> Style {
-    let mut raised = div().rounded(scale::px(super::RADIUS)).tone(theme, Tone::Panel);
+    let mut raised = super::chosen_fill(theme);
     let mut style = Style::default();
     style.refine(raised.style());
     style

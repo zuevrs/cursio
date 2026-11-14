@@ -900,6 +900,12 @@ pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
     theme.glass.then(|| div().absolute().top_0().left(px(radius * 0.6)).right(px(radius * 0.6)).h(px(1.0)).bg(theme.glass_fills.top))
 }
 
+/// What the choice that is chosen is filled with: the tone of a panel and what that casts, with the corner of a choice. It is made for its style: the track paints it
+/// under the choices (`segment_glide`), and a choice that is chosen and stands in no track paints it for itself.
+fn chosen_fill(theme: &Theme) -> Div {
+    div().rounded(px(RADIUS)).tone(theme, Tone::Panel)
+}
+
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
 /// is the track's less the gap (`HAIR`): 10 - 2 = 8, which the ladder (`design.rs`) takes down to `RADIUS` (6), never below it.
 ///
