@@ -126,6 +126,9 @@ fn search_queries_give_the_same_rows_in_order_including_library_and_automations(
             // build117, t5, mended to the NEW fact: the row `Shell icons` of the Appearance page says `Plain is one prompt for every tab with no
             // agent`, so the word finds it, after everything that is about the prompts themselves.
             (Page::Appearance, "Shell icons", None),
+            // b1544, mended to the NEW fact: the switch `Tell the agent where it runs` (Tools, under More) has `system prompt` among its words and
+            // not in its title, so the word finds it, after every row that says it in its title; it is the one row of a fold in this list.
+            (Page::Tools, "Tell the agent where it runs", Some("tools")),
         ]
     );
 

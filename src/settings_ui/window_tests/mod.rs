@@ -316,6 +316,8 @@ mod notify_buttons;
 mod retry_turns_switch;
 mod thread_sleep_row;
 mod keep_awake_row;
+// The switch `Tell the agent where it runs` of the Tools page (b1544).
+mod client_prompt_row;
 mod plugin_turn_on;
 mod plugin_remove;
 mod plugin_declares;

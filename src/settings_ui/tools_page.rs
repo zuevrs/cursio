@@ -293,6 +293,13 @@ impl SettingsView {
             LIMITS_WORDS,
             self.limits_switch(cx),
         ));
+        // The last row of `More`: it is a seldom wanted switch, and a row here leaves the page at rest, and the numbers of its cards, as they were.
+        items.push(self.row_told(
+            CLIENT_PROMPT,
+            Some((SharedString::from(CLIENT_PROMPT_ABOUT), theme.text_dim)),
+            CLIENT_PROMPT_WORDS,
+            self.switch("client-prompt", self.config.client_prompt.is_on(), Pick::ClientPrompt, cx),
+        ));
         items
     }
 
@@ -338,6 +345,7 @@ impl SettingsView {
             inside,
         ));
         rows.push(("Show Claude Code's limits", limits_detail, LIMITS_WORDS, inside));
+        rows.push((CLIENT_PROMPT, CLIENT_PROMPT_ABOUT.to_string(), CLIENT_PROMPT_WORDS, inside));
         rows
     }
 
@@ -792,6 +800,10 @@ impl SettingsView {
         if let Some(said) = self.screen_access_said() {
             line.push_str(&format!("  tools screen access: {said}\n"));
         }
+        // And one while `More` is open, where the switch of `client_prompt` is drawn.
+        if self.expanded_advanced.contains(ADVANCED_TOOLS) {
+            line.push_str(&format!("  tools client prompt: {}\n", self.config.client_prompt.word()));
+        }
         line
     }
 }
@@ -799,3 +811,9 @@ impl SettingsView {
 /// What the switch of Claude Code's limits says under its title, and the words that find it.
 const LIMITS_ABOUT: &str = "Shows the 5-hour and weekly limits. Off puts your own status line back";
 const LIMITS_WORDS: &str = "claude code limits usage 5 hour weekly week status line statusline show";
+
+/// The switch of `client_prompt` (b1544): its title, what is under the title, and the words that find it. It says plainly what is sent: the agent is told
+/// where it runs, and which of Cursio's tools it has, in the words that Claude Code and Codex are given when a Thread begins.
+const CLIENT_PROMPT: &str = "Tell the agent where it runs";
+const CLIENT_PROMPT_ABOUT: &str = "Claude Code and Codex are told, when a Thread begins, that they are in Cursio and which of its tools they have";
+const CLIENT_PROMPT_WORDS: &str = "tell agent where runs system prompt paragraph client prompt";

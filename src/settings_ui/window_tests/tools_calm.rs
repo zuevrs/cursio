@@ -14,13 +14,14 @@ use std::collections::BTreeSet;
 const SLUGS: [&str; 6] = ["claude-code", "codex", "cursor-agent", "omp", "pi", "opencode"];
 
 /// The names that belong to the page itself and not to the window's chrome (the pages, the search, the head).
-const OURS: [&str; 8] = [
+const OURS: [&str; 9] = [
     "tools-",
     "chat-tools",
     "settings-advanced-tools",
     "region-now",
     "link-point-at-the-screen",
     "claude-limits",
+    "client-prompt",
     "settings-browser-",
     "settings-row-",
 ];
@@ -28,7 +29,7 @@ const OURS: [&str; 8] = [
 /// How the agents stand, by hand (the page reads the real lists of the Mac when it opens, and a test must not depend on them): one with
 /// no tools, one that has the chosen level, one that has another, one that starts a Cursio that is gone, one that is not installed and
 /// one whose list cannot be read. That is every word the page has for an agent, and every one of its steps.
-fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
+pub(super) fn agents_stand(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>) {
     let (wanted, look) = (config::ToolsSet::Panes.options().words(), config::ToolsSet::Look.options().words());
     cx.update_window(handle, |_, _, cx| {
         view.update(cx, |view, cx| {
@@ -304,7 +305,7 @@ fn more_holds_the_pointing_the_browser_and_the_limits_and_a_search_finds_each_an
     {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
         let boxes = press_on(cx, handle, &view, "settings-advanced-tools");
-        for name in ["link-point-at-the-screen", "region-now", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset", "claude-limits"] {
+        for name in ["link-point-at-the-screen", "region-now", "settings-browser-panel-auto", "settings-browser-panel-manual", "settings-browser-reset", "claude-limits", "client-prompt"] {
             assert!(boxes.has(name), "{name} is in More: {:?}", page_names(&boxes));
         }
         // And it has one place on the page, after the list.
@@ -318,6 +319,7 @@ fn more_holds_the_pointing_the_browser_and_the_limits_and_a_search_finds_each_an
         ("manual", "Open browser panel", "settings-browser-panel-manual"),
         ("cookies", "Browser profile", "settings-browser-reset"),
         ("weekly", "Show Claude Code's limits", "claude-limits"),
+        ("where it runs", "Tell the agent where it runs", "client-prompt"),
         ("chromium", "Browsers found", ""),
     ] {
         let (_guard, handle, view) = tools_window(cx, &Config::default());
