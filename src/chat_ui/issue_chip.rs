@@ -310,7 +310,9 @@ pub(super) fn extensions(theme: Theme, door: &WeakEntity<ChatView>) -> MarkdownE
     let extensions = MarkdownExtensions::default()
         .parser_revision(generation())
         .block_parser(pictures::parse_block)
-        .block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &door));
+        .block_renderer(pictures::BLOCK, move |node, _, _| pictures::block(node, theme, &door))
+        // A picture on the web in the middle of a sentence is its words, not an empty stretch.
+        .plugin(pictures::RemoteInline { theme });
     if any() { extensions.plugin(Chips { theme }) } else { extensions }
 }
 
