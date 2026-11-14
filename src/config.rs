@@ -5762,6 +5762,22 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+/// What the person made of the card of `Ask on the side` by hand (`chat_ui::side::layout`): how far it was carried from the place it comes at
+/// (the right of its pane, under the top margin), and the width and the height that were taken by its edges. The card is at the right edge
+/// when it comes, so it can only be carried to the left (`dx` is 0 or less) and down (`dy` is 0 or more), in design points. A width or a height
+/// that was never taken is left out and the card has its own (its share of the pane, as high as its rows). What the pane has no room for is
+/// held back where the card is drawn and is NOT written over here, so that a window made big again gives the card back where it was put.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct SideCardState {
+    pub dx: f32,
+    pub dy: f32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub height: Option<f32>,
+}
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
 pub struct State {
@@ -5932,6 +5948,11 @@ pub struct State {
     /// writes no key.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub task_worktree_told: bool,
+    /// Where the person put the card of `Ask on the side` and how big he made it, once he took it by its head or its edges: one record for every
+    /// Thread of the window (`SideCardState`). None, which is what a layout from before it has and what a double press on the head gives back,
+    /// is the card where it comes: the right of its pane, as wide as its share and as high as its rows.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side_card: Option<SideCardState>,
     /// Whether the file had to be put right for it to be read (it was cut short, and what was whole in it was taken): set by the reading and never
     /// written; the window that restores the layout says it once, with what it had to put right itself (`mend`, b490).
     #[serde(skip)]
@@ -7678,6 +7699,7 @@ mod tests {
             trusted_link_schemes: vec!["vscode".into(), "slack".into()],
             last_editor: Some("zed".into()),
             task_worktree_told: true,
+            side_card: Some(SideCardState { dx: -120.0, dy: 36.0, width: Some(520.0), height: Some(420.0) }),
             mended: Default::default(),
         };
         let text = serde_json::to_string(&state).unwrap();
@@ -8471,3 +8493,7 @@ mod windows_template_tests;
 // `chrome_when_list_away` (design40): the top buttons that stay drawn while the list is away, or come under the pointer.
 #[cfg(test)]
 mod chrome_when_list_away_tests;
+
+// The card of `Ask on the side` as the person put it (`side_card`, build279): one record in the layout, none where it was never taken.
+#[cfg(test)]
+mod side_card_state_tests;
