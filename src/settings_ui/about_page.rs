@@ -385,8 +385,10 @@ impl SettingsView {
             .when(self.rows_wrap.get(), |control| control.min_w(px(NEWER_UNDER)))
             .child(value)
             .child(buttons);
-        let told = server_line(true, asking).map(|line| (SharedString::from(line), theme.text_dim));
-        match self.row_told("Server", told, SERVER_WORDS, control) {
+        // The control is two lines high, and a row with words under its title gives its control one line of the title's height (the control would stand over the row above and over the
+        // words), so this row grows with its control instead (`row_tall`).
+        let line = server_line(true, asking).unwrap_or_default();
+        match self.row_tall("Server", line, SERVER_WORDS, control) {
             Item::Row(row) => Item::Row(Row { detail_name: Some(if asking { "about-server-ask" } else { "about-server-older" }), ..row }),
             other => other,
         }
