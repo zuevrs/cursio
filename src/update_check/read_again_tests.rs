@@ -53,15 +53,30 @@ fn asked(dir: &Path) -> Vec<String> {
     std::fs::read_to_string(dir.join("asked")).map_or_else(|_| Vec::new(), |text| text.lines().map(str::to_string).collect())
 }
 
+/// The time that a test gives a stand-in to answer: it ends a program that was started and never ends, as the other waits of a test do, and is not a bound on how fast
+/// the program is. The patience of `read_again` (`VERSION_WITHIN`, 5 s) is the window's own, what a person waits; a gate that runs a hundred tests that start programs at
+/// once on a loaded Mac starts a script later than that now and then (the system looks at each program that it starts, one at a time over the whole Mac), and the read
+/// then said `NO_ANSWER` to a test that was about what a read SAYS (b1481). What a read does when the program is too slow is pinned by
+/// `a_program_that_does_not_answer_in_time_is_ended_and_says_so`, with a patience of its own.
+#[cfg(unix)]
+const LOADED_GATE: Duration = Duration::from_secs(120);
+
+/// The read that `read_again` makes of the agent's version in `dir`, given `LOADED_GATE` for the answer. The start is retried by the read itself until that time
+/// (`catalogue::spawn_until`: a start that the system refuses for a moment is made again), so a program that is staged whole and run once is never given up on early.
+#[cfg(unix)]
+fn read(vendor: VendorId, dir: &Path) -> Result<String, String> {
+    read_within(vendor, &places(dir), LOADED_GATE)
+}
+
 #[cfg(unix)]
 #[test]
 fn the_version_that_the_program_says_now_is_read_and_a_change_between_two_reads_is_seen() {
     let dir = folder("changes");
     updatable(&dir, "claude", "2.1.2 (Claude Code)\n");
-    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.2".to_string()));
+    assert_eq!(read(VendorId::Claude, &dir), Ok("2.1.2".to_string()), "the first read: what the stand-in says before the update");
     // An update changed what the program says.
     std::fs::write(dir.join("version"), "2.1.9 (Claude Code)\n").unwrap();
-    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.9".to_string()));
+    assert_eq!(read(VendorId::Claude, &dir), Ok("2.1.9".to_string()), "the second read: what the same stand-in says after the update");
     // Asked what the card says and nothing else, once each time.
     assert_eq!(asked(&dir), ["--version", "--version"]);
 }
@@ -78,7 +93,7 @@ fn it_reads_the_line_of_each_agent_as_the_first_look_does() {
         (VendorId::Gemini, "gemini", "0.63.1", "0.63.1"),
     ] {
         updatable(&dir, name, &format!("{line}\n"));
-        assert_eq!(read_again(vendor, &places(&dir)), Ok(version.to_string()), "{name}: {line}");
+        assert_eq!(read(vendor, &dir), Ok(version.to_string()), "{name}: {line}");
     }
 }
 
@@ -99,10 +114,10 @@ fn a_program_that_is_not_there_says_so_in_the_systems_words() {
 fn a_program_that_ends_with_an_error_or_says_no_version_has_its_own_words() {
     let dir = folder("fails");
     agent(&dir, "claude", "exit 3");
-    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err(FAILED.to_string()));
+    assert_eq!(read(VendorId::Claude, &dir), Err(FAILED.to_string()));
     for (said, why) in [("", NO_VERSION), ("hello", NO_VERSION), ("build 9", NO_VERSION), ("\u{1b}[31m\u{1b}[0m", NO_VERSION)] {
         agent(&dir, "claude", &format!("printf '%s\\n' '{said}'"));
-        assert_eq!(read_again(VendorId::Claude, &places(&dir)), Err(why.to_string()), "it said {said:?}");
+        assert_eq!(read(VendorId::Claude, &dir), Err(why.to_string()), "it said {said:?}");
     }
 }
 
@@ -125,7 +140,7 @@ fn a_program_that_does_not_answer_in_time_is_ended_and_says_so() {
 fn a_version_that_the_program_says_on_its_other_output_is_read_too() {
     let dir = folder("stderr");
     agent(&dir, "claude", "echo '2.1.9 (Claude Code)' >&2");
-    assert_eq!(read_again(VendorId::Claude, &places(&dir)), Ok("2.1.9".to_string()));
+    assert_eq!(read(VendorId::Claude, &dir), Ok("2.1.9".to_string()));
 }
 
 #[cfg(unix)]
