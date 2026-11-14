@@ -1,6 +1,5 @@
-//! The chips of the horizontal strip (`fix398_tab_chip_centered_and_shadow_room`): the mark, the name and the x of a tab that is wider than they are stand in the
-//! middle of it, and the strip's box keeps the room that the shadow of the picked pill needs. Both are read from the boxes that the strip draws, by the names
-//! that a script knows them by (`tab-N`, `tab-disc-N-0`, `tab-close-N`, `tab-strip`).
+//! The chips of the horizontal strip (`fix398`): the mark, the name and the x of a tab that is wider than they are stand in the middle of it. It is read from the
+//! boxes that the strip draws, by the names that a script knows them by (`tab-N`, `tab-disc-N-0`, `tab-close-N`).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{spots, window};
@@ -72,34 +71,5 @@ fn a_short_name_leaves_as_much_room_before_the_mark_as_after_the_x_the_group_is_
                 names[ix]
             );
         }
-    }
-}
-
-#[gpui_kit::test]
-fn the_strip_reaches_the_room_of_the_shadow_beyond_its_first_chip_and_its_last_and_is_judged_by_the_room_without_it(cx: &mut TestAppContext) {
-    for names in [&["pi"][..], &["pi", "omp", "sh"][..]] {
-        let (_guard, handle, view, _clock) = open(cx, names);
-        settle(cx, handle);
-        let boxes = spots(cx, handle, "");
-        let (strip, free) = (boxes["tab-strip"], boxes["strip-free"]);
-        let (first, last) = (boxes["tab-0"], boxes[&format!("tab-{}", names.len() - 1)]);
-        assert!(
-            (first[0] - strip[0] - bar::SHADOW_ROOM).abs() <= 0.5,
-            "{} tab(s): the strip begins {} points before its first chip, the room of the shadow is {}: {strip:?} {first:?}",
-            names.len(),
-            first[0] - strip[0],
-            bar::SHADOW_ROOM
-        );
-        assert!(
-            ((strip[0] + strip[2]) - (last[0] + last[2]) - bar::SHADOW_ROOM).abs() <= 0.5,
-            "{} tab(s): the strip ends {} points after its last chip, the room of the shadow is {}: {strip:?} {last:?}",
-            names.len(),
-            (strip[0] + strip[2]) - (last[0] + last[2]),
-            bar::SHADOW_ROOM
-        );
-        // The room is outside what the strip is judged by: the window reads the strip and the free space after it, less the two rooms of the shadow.
-        let judged = cx.update(|cx| view.read(cx).strip_room());
-        let wanted = strip[2] - 2.0 * bar::SHADOW_ROOM + free[2];
-        assert!((judged - wanted).abs() <= 1.0, "{} tab(s): the strip is judged by {judged} points and its box and the free space less the shadow's room are {wanted}", names.len());
     }
 }

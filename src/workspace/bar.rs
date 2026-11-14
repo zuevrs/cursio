@@ -23,12 +23,6 @@ const RENAMING_MOST: f32 = 260.0;
 /// changed its width for this.
 const CLOSE_GAP: f32 = 1.0;
 const CLOSE_AFTER: f32 = 3.0;
-/// How far the shadow of the picked tab's pill reaches to the side (`design::picked_look`: a blur of 7 points), and so the room that the strip keeps on each side of its
-/// chips. A box that scrolls paints inside its own box on both axes (`overflow_x_scroll`), and the strip is as wide as its chips, so the shadow of the first chip and of
-/// the last was cut at the chip's own edge: a hard step in the grey at the left and the right edge of the pill. The strip has this much padding and the same as a negative
-/// margin, so no chip moves and the bar lays it out as before, and its box, which is what is painted inside, is this much wider on each side. What the strip is judged by
-/// (`strip_room_real`) leaves the two rooms out.
-pub(super) const SHADOW_ROOM: f32 = 12.0;
 
 #[cfg(test)]
 std::thread_local! {
@@ -959,9 +953,6 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(tabs::GAP))
-                                    // The room for the picked pill's shadow at each end: padding, and as much negative margin so that nothing moves (`SHADOW_ROOM`).
-                                    .px(px(SHADOW_ROOM))
-                                    .mx(px(-SHADOW_ROOM))
                                     .rounded(px(design::R_SMALL))
                                     .overflow_x_scroll()
                                     .track_scroll(&self.tab_scroll)
@@ -1357,8 +1348,7 @@ impl Workspace {
 
     /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of.
     fn strip_room_real(&self) -> f32 {
-        // The strip's box is `SHADOW_ROOM` wider than its place at each end (padding and an equal negative margin): that is no room for tabs.
-        f32::from(self.tab_scroll.bounds().size.width) - 2.0 * crate::scale::lens(SHADOW_ROOM) + self.spare.get()
+        f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
     }
 
     /// What the list of all tabs takes of the strip's room while it stands, in the window's own points: the gap before it and its width
