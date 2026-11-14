@@ -267,6 +267,10 @@ mod printed_call;
 mod folds;
 // A formula in an answer, `$x$` and `$$ ... $$`, is set as code and no longer printed as the source it was written in.
 mod math;
+// ... and where the formula is understood it is typeset: the names of TeX, the tree that it is read into, the boxes it is laid out as, and the drawing.
+mod math_symbols;
+mod math_tex;
+mod math_layout;
 // A line of code that goes on past the edge of its block, and the soft edge that says so.
 mod code_fade;
 // A command's output in the colours that it printed.
