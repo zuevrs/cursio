@@ -613,9 +613,19 @@ impl Shell {
         if !scripted {
             shell.show_welcome_once(window, cx);
         }
-        // What was open last time is opened again, in the background.
+        // What was open last time is opened again, in the background. A Computer that the settings no longer have is not opened, and that is said
+        // once, in a note, with its name (b1623): it was left out without a word. The layout stops naming it with the next save.
+        let mut gone: Vec<&str> = Vec::new();
         for name in &state.machines {
-            shell.open_machine(name, false, window, cx);
+            if shell.config.machines.iter().any(|machine| machine.name == *name) {
+                shell.open_machine(name, false, window, cx);
+            } else {
+                gone.push(name);
+            }
+        }
+        if let Some(words) = crate::config::computers_gone_words(&gone) {
+            shell.publish_extras(cx);
+            shell.local().update(cx, |workspace, cx| workspace.say_here(words, false, cx));
         }
         shell.sync_watches(window, cx);
         shell.refresh_rail(window, cx);
