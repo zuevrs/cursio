@@ -259,8 +259,8 @@ fn save_shot_to(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, by
 }
 
 /// `save_shot_to` with the weight that the default folder may have as an argument. The folder is in the system's temporary files, which a
-/// Windows never clears, so each shot that is made there takes the place of the one that was made longest ago once the folder weighs more
-/// than `most` (a path that the caller chose with `out` is theirs, and is never taken away).
+/// Windows does not clear by itself, so each shot that is made there takes the place of the one that was made longest ago once the folder
+/// weighs more than `most` (a path that the caller chose with `out` is theirs, and is never taken away).
 fn save_shot_within(out: Option<&str>, default_dir: &Path, uid: u32, stamp: u128, bytes: &[u8], most: u64) -> Result<PathBuf, String> {
     use crate::os_fs::{DirBuilderExt, OpenOptionsExt};
 
@@ -3397,7 +3397,7 @@ mod tests {
 
     #[test]
     fn the_shots_that_are_kept_among_the_temporary_files_stay_within_a_cap_and_a_path_that_was_asked_for_is_never_taken() {
-        // A Windows never clears its temporary folder, so every shot stayed there for good: three hundred shots of a kilobyte come here in a blink, far faster
+        // A Windows does not clear its temporary folder by itself, so every shot stayed there: three hundred shots of a kilobyte come here in a blink, far faster
         // than a week of use brings them, to a folder that may hold ten.
         let place = crate::testkit::scratch::Scratch::new("browser-shots-cap");
         let dir = place.path().join("cursio-browser-u");

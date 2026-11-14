@@ -272,7 +272,7 @@ use crate::testkit::mutate::thread_cpu_time;
 
     #[test]
     fn the_files_that_go_along_with_messages_among_the_temporary_files_stay_within_a_cap() {
-        // A Windows never clears the temporary folder: three hundred pasted texts of a kilobyte come here in a blink, far faster than a week of use brings
+        // A Windows does not clear the temporary folder by itself: three hundred pasted texts of a kilobyte come here in a blink, far faster than a week of use brings
         // them, to a folder that may hold ten.
         let scratch = crate::testkit::scratch::Scratch::new("context-cap");
         let dir = scratch.path().join("cursio-context");

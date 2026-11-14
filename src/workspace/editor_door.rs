@@ -156,7 +156,7 @@ impl Workspace {
 pub(super) const OWN_SCREEN_NOTE: &str = "A program has the whole screen: the file holds what it shows, not the scrollback";
 
 /// The folder that the files of scrollback are in: one of Cursio's own in the temporary folder of this person. A macOS clears that folder in
-/// time and a Windows never does, so each file that is written in it holds it to a cap (`scrollback_place`).
+/// time and a Windows does not by itself, so each file that is written in it holds it to a cap (`scrollback_place`).
 pub(super) fn scrollback_folder() -> PathBuf {
     std::env::temp_dir().join("cursio-scrollback")
 }
