@@ -4,7 +4,7 @@
 
 use super::scrim_keyboard_tests::{Layer, back_to_the_pane, drawn, press_at};
 use super::panel_foot_tests::Scaled;
-use super::usage_card_keys_tests::{press, scene};
+use super::scene_tests::{press, scene};
 use super::*;
 use crate::disk::Change;
 use crate::workspace::popover_kit::click;

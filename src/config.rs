@@ -5869,7 +5869,7 @@ pub struct State {
     /// How wide that panel was made, once it was taken by its edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sessions_width: Option<f32>,
-    /// Whether the Usage block at the foot of the Sessions panel was told for the last 30 days and not the last 7 (the switch in it).
+    /// Whether the Used block of the Subscriptions page (it stood at the foot of the Sessions panel until `build280_subscriptions_place`) was told for the last 30 days and not the last 7 (the switch in it).
     /// A layout written before there was a switch reads as 7 days.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub usage_month: bool,

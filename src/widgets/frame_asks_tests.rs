@@ -298,14 +298,6 @@ const ROWS: &[Row] = &[
         reason: "one callback for each cause that may have left the link stopped, a few times a day at the most; it asks nothing while the window draws or stands still, there is no loop, and a scripted run has no watch",
     },
     Row {
-        file: "src/workspace/card/usage_foot.rs",
-        calls: 1,
-        what: "the foot of the usage card was put somewhere else, or at another width",
-        when: When::Change,
-        rate: Rate::Once,
-        reason: "one more frame when the place or the width changed by more than half a point, so that the height is the window's new one",
-    },
-    Row {
         file: "src/workspace/chrome_pill.rs",
         calls: 1,
         what: "the pill over the top left corner (design40) comes in or goes out while the pointer reaches the strip or leaves it: a glide of a few tenths of a second",

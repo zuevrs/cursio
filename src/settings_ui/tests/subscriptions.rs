@@ -1,0 +1,53 @@
+//! The data of the Subscriptions page (`build280_subscriptions_place`, the owner's A812): whose use of the tokens a card of a plan is given, in what order the cards stand, where the page stands in
+//! the list of pages and what the page's own words are. No window is drawn here (`window_tests/subscriptions.rs` draws the page).
+
+use super::*;
+use crate::sessions::{Kinds, Usage};
+use crate::{limits, sessions};
+
+fn used(fresh: u64) -> Usage {
+    Usage { fresh, out: fresh / 4, cached: 0, wrote_5m: 0, wrote_1h: 0 }
+}
+
+#[test]
+fn an_agent_that_has_a_plan_is_given_its_own_use_and_none_of_another_agents() {
+    let all = Kinds { claude: used(1_000), codex: used(400), omp: used(50), ..Kinds::default() };
+    let claude = subscriptions_page::kinds_of("Claude Code", &all).expect("Claude Code used some");
+    assert_eq!((claude.claude, claude.codex, claude.omp), (all.claude, Usage::default(), Usage::default()), "only its own use is its own");
+    let codex = subscriptions_page::kinds_of("Codex", &all).expect("Codex used some");
+    assert_eq!((codex.codex, codex.claude, codex.omp), (all.codex, Usage::default(), Usage::default()));
+    assert_eq!(subscriptions_page::kinds_of("Codex", &Kinds { claude: used(5), ..Kinds::default() }), None, "it used none, and none is not said");
+    assert_eq!(subscriptions_page::kinds_of("omp", &all), None, "an agent that tells no plan has no card, and no line of its use in one");
+    assert_eq!(subscriptions_page::kinds_of("No Such Agent", &all), None);
+}
+
+#[test]
+fn the_cards_of_the_plans_are_claude_codes_and_codexs_in_that_order_and_the_feed_knows_both_by_those_names() {
+    assert_eq!(subscriptions_page::PLAN_AGENTS, ["Claude Code", "Codex"]);
+    // `limits::Shown` is where the plans of these two are kept, by the names that the rail and the sessions' panel call the agents by: a third agent that learns to tell is a change here too.
+    let shown = limits::Shown { claude: None, codex: None };
+    for name in subscriptions_page::PLAN_AGENTS {
+        assert!(shown.of(name).is_none(), "{name}");
+        assert!(sessions::Product::named(name).is_some(), "{name} is a name that the sessions know an agent by");
+    }
+    assert!(limits::can_ask("Codex") && !limits::can_ask("Claude Code"), "the refresh sign is Codex's alone");
+}
+
+#[test]
+fn the_page_stands_in_the_agents_group_between_the_rail_and_the_integrations_and_has_a_row_in_the_list() {
+    assert_eq!(
+        (Page::Subscriptions.title(), Page::Subscriptions.name(), Page::Subscriptions.group()),
+        ("Subscriptions", "subscriptions".to_string(), "Agents")
+    );
+    let at = |page: Page| Page::ALL.iter().position(|known| *known == page).expect("a page of the list");
+    assert!(at(Page::Rail) < at(Page::Subscriptions) && at(Page::Subscriptions) < at(Page::Tools), "after the Rail and before the Integrations' first page");
+    assert!(Page::Subscriptions.listed(), "it is a page with a row, not a sheet like Customize");
+}
+
+#[test]
+fn the_page_says_what_it_is_in_one_sentence_and_what_to_do_when_no_agent_has_told() {
+    assert!(subscriptions_page::WHAT_IT_IS.contains("plan") && subscriptions_page::WHAT_IT_IS.contains("resets"));
+    assert!(subscriptions_page::NOTHING_TOLD.contains("Codex") && subscriptions_page::NOTHING_TOLD.contains("Claude Code"), "both ways in");
+    assert!(subscriptions_page::HERE_ONLY.contains("this computer"));
+    assert!(subscriptions_page::AWAY.contains("not reached"));
+}

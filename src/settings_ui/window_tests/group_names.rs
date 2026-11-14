@@ -1,6 +1,8 @@
 //! The names over the groups of the list of pages (`build242_settings_names_icons_general`, item 2): the word of a group stands over its first page, it is
-//! a line and no row (a press on it does nothing), the rows are 30 high and 2 apart, and the whole list of fourteen pages stands in the biggest card, which
+//! a line and no row (a press on it does nothing), the rows are 30 high and 2 apart, and the whole list of fifteen pages stands in the biggest card, which
 //! is 680 high, with nothing to scroll. A lower window scrolls it, and brings the first page of a group in with its name.
+//! MENDED to the new fact (`build280_subscriptions_place`): the Subscriptions page is a row more, and with the names 20 high the list ended 10 points past the
+//! file link under it (the About row was cut by the fold in the default window), so the name is 16 high (`GROUP_NAME_HEIGHT`, 20 points back in all).
 
 use super::welcome_settings::narrow;
 use super::*;
@@ -23,7 +25,7 @@ fn name_of(group: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and_20_high(cx: &mut TestAppContext) {
+fn each_group_but_about_has_its_name_over_its_first_page_as_wide_as_the_rows_and_16_high(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     let listed = Page::listed_pages();

@@ -35,7 +35,7 @@ const RUNNING_BELIEVED: Duration = Duration::from_secs(15);
 /// How long what a program that lists said is believed: two of its minutes and a tick.
 const COMMAND_BELIEVED: Duration = Duration::from_secs(130);
 /// How many of the projects worked in last are looked into for the list of every folder, besides the one that is open.
-pub(super) const RUNNING_PROJECTS: usize = SPEND_PROJECTS;
+pub(super) const RUNNING_PROJECTS: usize = 12;
 /// The word over the group.
 const RUNNING_WORD: &str = "Running";
 /// The word of a row whose agent has not answered yet.

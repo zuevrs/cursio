@@ -278,7 +278,8 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     };
     // Mended to the new fact by design36 (his A762, rule 8): the filter's funnel is in the foot of the list, so a list that is put away has no foot on the screen and its first head's
     // `...` has the funnel's line (`side-eye`), first among the bar's lines (the table's order), and none while the list stands.
-    let ours = ["side-eye", "bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-customize", "settings"];
+    // Mended again to the new fact by `build280_subscriptions_place`: the Subscriptions line stands after Automations (the Usage foot of the Sessions panel is gone).
+    let ours = ["side-eye", "bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "bar-customize", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {

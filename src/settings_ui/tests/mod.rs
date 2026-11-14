@@ -44,3 +44,5 @@ mod first_run_links;
 mod pc_key_words;
 // A picture and a group for every page, General first, and the picture of each listed page is its own (`build242_settings_names_icons_general`).
 mod page_icons;
+// The Subscriptions page: what each agent says of its plan, and what the agents used (`build280_subscriptions_place`).
+mod subscriptions;

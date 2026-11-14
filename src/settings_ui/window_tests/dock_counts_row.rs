@@ -17,9 +17,13 @@ fn row_says(said: &str) -> String {
     said.lines().find_map(|line| line.strip_prefix("  dock badge counts: ")).unwrap_or_else(|| panic!("no line for the row in {said}")).to_string()
 }
 
-/// A press on a control by its name, wherever it was last drawn.
+/// A press on a control by its name, in the middle of the box it was last drawn in, after the page was taken down to it as a script's `ctlinto` does.
+/// MENDED to the new fact (`build280_subscriptions_place`): the strip of the pages over a narrow window has one chip more (`Subscriptions`) and wraps
+/// into a line more, so the page under it is that much lower and the Done Badge cell of the grid stood under the fold of the card, where a press at the
+/// middle of its box lands on nothing. The test is of what a press picks, not of where the fold falls.
 #[cfg(unix)]
-fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, name: &str) {
+    super::agent_list::scrolled_to(cx, handle, view, name);
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     press(cx, handle, x, y);
 }
@@ -68,23 +72,23 @@ fn a_press_on_a_segment_picks_the_choice_and_a_press_on_a_cell_picks_its_key_and
     let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
     narrow(cx, handle, 700.0, 1400.0);
     let (picked, _listening) = listen(cx, &view);
-    press_named(cx, handle, "dock-badge-counts-waiting-and-done");
+    press_named(cx, handle, &view, "dock-badge-counts-waiting-and-done");
     assert_eq!(picked.borrow().last(), Some(&Pick::DockBadgeCounts(DockCounts::WaitingAndDone)));
     let mut file = String::new();
     assert_eq!(follow(cx, handle, &view, Pick::DockBadgeCounts(DockCounts::WaitingAndDone), &mut file), "Waiting and done");
     narrow(cx, handle, 700.0, 1400.0);
     // The Done Badge cell is on (the choice makes it so), so a press turns it off.
-    press_named(cx, handle, "notify-grid-done-badge");
+    press_named(cx, handle, &view, "notify-grid-done-badge");
     assert_eq!(picked.borrow().last(), Some(&Pick::NotifyCell(State::Done, Way::Badge, false)));
     assert_eq!(follow(cx, handle, &view, Pick::NotifyCell(State::Done, Way::Badge, false), &mut file), SET_IN_THE_GRID);
     narrow(cx, handle, 700.0, 1400.0);
     // The segment that is not lit by anything is pressed again: it picks its choice, and the page lights it.
-    press_named(cx, handle, "dock-badge-counts-waiting-and-done");
+    press_named(cx, handle, &view, "dock-badge-counts-waiting-and-done");
     assert_eq!(picked.borrow().last(), Some(&Pick::DockBadgeCounts(DockCounts::WaitingAndDone)));
     assert_eq!(follow(cx, handle, &view, Pick::DockBadgeCounts(DockCounts::WaitingAndDone), &mut file), "Waiting and done");
     assert_eq!(file.matches("done_badge").count(), 1, "the cell that the file says was moved where it stood: {file}");
     narrow(cx, handle, 700.0, 1400.0);
-    press_named(cx, handle, "dock-badge-counts-waiting");
+    press_named(cx, handle, &view, "dock-badge-counts-waiting");
     assert_eq!(picked.borrow().last(), Some(&Pick::DockBadgeCounts(DockCounts::Waiting)));
     assert_eq!(follow(cx, handle, &view, Pick::DockBadgeCounts(DockCounts::Waiting), &mut file), "Waiting");
     assert!(file.contains("dock_badge_counts = \"waiting\"") && file.contains("done_badge = false") && !file.contains("error_badge"), "{file}");

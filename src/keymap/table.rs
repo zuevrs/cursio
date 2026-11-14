@@ -264,12 +264,11 @@ pub static ROWS: &[Row] = &[
 ];
 
 /// The contexts that keep Tab for themselves: the window root binds Tab and Shift-Tab to move the focus, and a terminal needs them as plain keys,
-/// the quick-entry bar keeps Tab for its list of targets, a chat with a permission waiting keeps it for the card (`ask_dock.rs`), the open Usage card
-/// keeps it because nothing in it is a stop (`workspace/card/usage_card.rs`), and the picker over a Thread (omp's sessions and models) keeps it for
+/// the quick-entry bar keeps Tab for its list of targets, a chat with a permission waiting keeps it for the card (`ask_dock.rs`), and the picker over a Thread (omp's sessions and models) keeps it for
 /// the other view of its list (`chat_ui/omp_sheets/view.rs`), and the card of a side keeps it for its two stops, the field and the close button (the
 /// root would take the keyboard out of the card to the stops behind it, `chat_ui/side`); the palette's own Tab moves in its list. These are rules
 /// and not commands: nobody gives them to a command, and the page does not show them.
-pub const TAB_STAYS_IN: [&str; 7] = [TERMINAL, "Palette", "QuickEntry", "Permit", "UsageCard", "PickerSheet", "SideCard"];
+pub const TAB_STAYS_IN: [&str; 6] = [TERMINAL, "Palette", "QuickEntry", "Permit", "PickerSheet", "SideCard"];
 
 /// The contexts that keep F6 for the program in them: a terminal's program owns it (htop, mc), so the keys of the areas that are plain F6 are
 /// released there and the ones with Option are its keys of the areas. Like `TAB_STAYS_IN`, a rule and not a command.

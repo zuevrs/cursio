@@ -316,7 +316,7 @@ impl ChatView {
         let tall = newroom::menus::left(&chip.said);
         let view = cx.entity().downgrade();
         let way = self.menu_way(at, tall);
-        let button = button.dropdown_menu_with_anchor(way.anchor(), calm_rows::left_menu(chip, live)).on_open_change(move |open, _, cx| {
+        let button = button.dropdown_menu_with_anchor(way.anchor(), calm_rows::left_menu(chip, live, calm_rows::PLAN_LEFT)).on_open_change(move |open, _, cx| {
             view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
         });
         let body = div().flex_none().max_w_full().child(button);

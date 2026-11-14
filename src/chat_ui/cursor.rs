@@ -1910,10 +1910,10 @@ impl ChatView {
                 }
             }
         }
-        // The plan, quietly, where the chip of the bar does not say it (`calm_rows::limits_strip`).
+        // The subscription, quietly, where the chip of the bar does not say it and the Thread is not empty (`limits_strip`).
         match self.limits_strip(cx) {
             Some(strip) => chips.push(strip),
-            None => forget_named("chat-footer-limits"),
+            None => forget_named("chat-limits"),
         }
         if chips.is_empty() {
             forget_named("chat-footer-bar");

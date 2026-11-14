@@ -58,6 +58,8 @@ pub(crate) mod agents_page;
 mod catalogue_page;
 mod rail_page;
 mod about_page;
+// The page of what the agents' plans say, and what they used (`build280_subscriptions_place`).
+mod subscriptions_page;
 pub(crate) mod teach_page;
 pub(crate) mod presets;
 mod terminal_page;
@@ -169,6 +171,8 @@ pub enum SettingsEvent {
     /// A kind of link that opens another program was taken off the list of the trusted ones (`Trusted links` of the Terminal page, `links::apps`): the
     /// window writes its layout file with the list as it is now (build186, l1).
     TrustedLinksChanged,
+    /// The switch of the days of the Used block of the Subscriptions page was pressed: the window keeps the choice with its layout (`true` is the last 30 days).
+    UsageMonth(bool),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -318,6 +322,9 @@ pub enum Page {
     Plugins,
     /// The rail that shows the agents at an edge of the window: it had a section of the Agents page, and has a page of its own.
     Rail,
+    /// What each agent says of its plan, and what the agents used (`subscriptions_page.rs`): the card of the line under the field of a Thread, as a page. It stands after the
+    /// Rail in the list; the pages after it moved one slot, and the place that a person kept (`last_page_idx`) is a value of the running program only.
+    Subscriptions,
     /// Which version runs, whether a newer one is out, and the switch of the daily look for one (`about_page.rs`). It is the last page, so
     /// that a page put after the others moves none of them (General, put first, moved every slot by one: a place that a person kept, `last_page_idx`,
     /// is a value of the running program only, so nobody's place was lost by it).
@@ -326,7 +333,7 @@ pub enum Page {
 
 impl Page {
     /// All of them, in the order the list shows them: the pages of a group are side by side (see `group`).
-    const ALL: [Page; 15] = [
+    const ALL: [Page; 16] = [
         Page::General,
         Page::Appearance,
         Page::Notifications,
@@ -336,6 +343,7 @@ impl Page {
         Page::Terminal,
         Page::Agents,
         Page::Rail,
+        Page::Subscriptions,
         Page::Customize,
         Page::Tools,
         Page::Computers,
@@ -363,7 +371,7 @@ impl Page {
         match self {
             Page::General | Page::Appearance | Page::Notifications | Page::Shortcuts | Page::Dictation => "Personal",
             Page::Projects | Page::Terminal => "Work",
-            Page::Agents | Page::Rail | Page::Customize => "Agents",
+            Page::Agents | Page::Rail | Page::Customize | Page::Subscriptions => "Agents",
             Page::Tools | Page::Computers => "Integrations",
             Page::Schedules | Page::Plugins => "Automation",
             Page::About => "About",
@@ -396,6 +404,8 @@ impl Page {
             Page::Schedules => assets::CALENDAR_CLOCK,
             Page::Plugins => assets::PLUG,
             Page::Rail => assets::PANEL_LEFT,
+            // The sparkle of a plan's own features (the bolt is Customize's, which a test says no listed page wears): a picture that no other page and no line of the bar's menu has.
+            Page::Subscriptions => assets::SPARKLES,
             Page::About => assets::INFORMATION_CIRCLE,
         }
     }
@@ -417,6 +427,7 @@ impl Page {
             // Cursio's own, as the lead of the page says: what each agent installs for itself is in Customize (`build172`, C7).
             Page::Plugins => "Cursio plugins",
             Page::Rail => "Rail",
+            Page::Subscriptions => "Subscriptions",
             Page::About => "About",
         }
     }
@@ -903,6 +914,8 @@ pub struct SettingsView {
     cursor: usize,
     /// How many rows each page has of what is searched for, as the list of pages tells it.
     counts: [usize; Page::ALL.len()],
+    /// The Subscriptions page: the choices of its Used block, where it reads from and what it read (`subscriptions_page.rs`).
+    subs: subscriptions_page::Subs,
     /// The row that was gone to, while it is lit, and the place it was laid out at (to scroll to it once).
     flash: Option<Flash>,
     flash_epoch: usize,
@@ -1072,6 +1085,7 @@ impl SettingsView {
             results_shown: Vec::new(),
             cursor: 0,
             counts: [0; Page::ALL.len()],
+            subs: Default::default(),
             flash: None,
             flash_epoch: 0,
             flash_at: std::cell::Cell::new(None),
@@ -1180,6 +1194,12 @@ impl SettingsView {
         cx.notify();
     }
 
+    /// The Subscriptions page: what each agent says of its plan, and what the agents used (the palette's `Subscriptions`, the `...` menu's line).
+    pub fn show_subscriptions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.go(Page::Subscriptions, window, cx);
+        cx.notify();
+    }
+
     /// The page of the tools that agents are given.
     pub fn show_tools(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.go(Page::Tools, window, cx);
@@ -1267,6 +1287,9 @@ impl SettingsView {
         }
         if page == Page::Schedules {
             self.look_at_schedules(cx);
+        }
+        if page == Page::Subscriptions {
+            self.subs_read(cx);
         }
         if page == Page::Tools && self.tools_busy.is_none() {
             // What an agent has of the tools may have been changed from outside.
@@ -1608,6 +1631,7 @@ impl SettingsView {
             + &self.describe_chrome_away()
             + &self.describe_model_rows()
             + &self.describe_links()
+            + &self.subscriptions_describe()
     }
 
     /// What the font section says, for tests: what is chosen, and what that comes to.
@@ -3443,6 +3467,7 @@ impl SettingsView {
             Page::Schedules => self.schedule_items(window, cx),
             Page::Plugins => self.plugins_items(window, cx),
             Page::Rail => self.rail_items(cx),
+            Page::Subscriptions => self.subscription_items(cx),
             Page::About => self.about_items(cx),
         };
         mac_only::left_out(mac_only::hides_rows(), page, items)
@@ -4332,6 +4357,7 @@ impl SettingsView {
                 ));
                 entries
             }
+            Page::Subscriptions => self.subscriptions_searchable(),
             Page::About => self.about_searchable(),
         }
     }
@@ -4786,8 +4812,10 @@ fn over_each(listed: &[Page]) -> Vec<Option<Over>> {
 /// that the whole list, with the names of its groups, stands in the biggest card (`WIDTH` by 680) with no scroll; in a lower window it scrolls.
 const PAGE_ROW: f32 = 30.0;
 const PAGE_GAP: f32 = 2.0;
-/// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name.
-const GROUP_NAME_HEIGHT: f32 = 20.0;
+/// How tall the name over a group is, how big its words are (in the faint ink), and the room over a group that has no name. The name was 20 high until
+/// the Subscriptions page (`build280_subscriptions_place`) made the list a row longer (32 points): each of the five names gave 4 back, so that the whole
+/// list still stands in the biggest card with nothing to scroll (`group_names.rs` pins it).
+const GROUP_NAME_HEIGHT: f32 = 16.0;
 const GROUP_NAME_SIZE: f32 = 11.0;
 const GROUP_ROOM: f32 = 8.0;
 

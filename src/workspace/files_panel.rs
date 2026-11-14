@@ -76,7 +76,7 @@ pub(super) fn panel_of_stop(name: &str) -> Option<Side> {
     const CHROME: [&str; 5] = ["tab-", "side-tab-", "pane-head-", "preview-", "peek-"];
     if CHROME.iter().any(|prefix| name.starts_with(prefix)) {
         None
-    } else if name.starts_with("session") || name == "card-usage" {
+    } else if name.starts_with("session") {
         Some(Side::Left)
     } else {
         Some(Side::Right)

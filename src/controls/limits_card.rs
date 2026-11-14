@@ -31,6 +31,10 @@ pub struct Facts<'a> {
     pub updated: Option<String>,
     /// Where asking the agent again stands, for an agent that can be asked (`limits::can_ask`); none for the others, whose card says no more than its age.
     pub ask: Option<Ask>,
+    /// The plan as the agent's own file words it (`plus`, `pro`), where the agent says it (Codex does, Claude Code does not): the head says it before the age.
+    pub plan: Option<String>,
+    /// What the agent used in the days that the page of the subscriptions is at (`12.4M · $18.20`), as the last quiet line of the card; none in a popover, which reads no sessions.
+    pub used: Option<String>,
 }
 
 /// The three windows that an agent can tell.
@@ -60,13 +64,25 @@ impl Which {
     }
 }
 
-/// The words under the agent's name in the head: when it told (`Updated 4m ago`), while Codex is being asked that it is (`Asking Codex...`), and when asking went wrong what went wrong
-/// in its place (it is for half a minute, and then the age is back). One line, whatever it says: the card's height is counted before it opens (`height`).
-pub fn head_note(name: &str, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
+/// The plan as a person reads it: the agent's own word with a capital and the word `plan` (`plus` is `Plus plan`), none where the agent said nothing or only blanks.
+pub fn plan_words(plan: Option<&str>) -> Option<String> {
+    let plan = plan?.trim();
+    let mut letters = plan.chars();
+    let first = letters.next()?;
+    Some(format!("{}{} plan", first.to_uppercase(), letters.as_str()))
+}
+
+/// The words under the agent's name in the head: the plan where the agent says it, then when it told (`Plus plan \u{b7} Updated 4m ago`), while Codex is being asked that it is
+/// (`Asking Codex...`), and when asking went wrong what went wrong in its place (it is for half a minute, and then the age is back). One line, whatever it says: the card's height
+/// is counted before it opens (`height`).
+pub fn head_note(name: &str, plan: Option<&str>, updated: Option<&str>, ask: Option<&Ask>) -> Option<String> {
     match ask {
         Some(Ask::Asking) => Some(format!("Asking {name}\u{2026}")),
         Some(Ask::Failed(words)) => Some(words.clone()),
-        _ => updated.map(|ago| format!("Updated {ago}")),
+        _ => {
+            let words: Vec<String> = plan_words(plan).into_iter().chain(updated.map(|ago| format!("Updated {ago}"))).collect();
+            (!words.is_empty()).then(|| words.join(" \u{b7} "))
+        }
     }
 }
 
@@ -120,9 +136,14 @@ pub fn meter(part: &Part, width: Option<f32>, height: f32, on: Tone, theme: &The
         .child(div().h_full().w(gpui_kit::relative(part.fill.clamp(0.0, 1.0))).rounded_full().bg(tone))
 }
 
-/// The words of the quiet line under the field: `5h 46%` and `Week 71%` with a middle dot between, a window for each one the agent told, in the card's order.
-pub fn strip_words(said: &Said) -> String {
-    told(said).iter().map(|(which, part)| format!("{} {}%", which.short(), part.percent)).collect::<Vec<_>>().join(" \u{b7} ")
+/// The windows that the agent told, the most used first and no more than `most` of them, each with its short name for the quiet line under the field (`5h`, `Week`, `Month`).
+/// Two windows that are as used as each other stand in the card's order. The line names the two that press, and the card that a press on it opens has all of them.
+pub fn pressing(said: &Said, most: usize) -> Vec<(&'static str, &Part)> {
+    let mut windows: Vec<(&'static str, &Part)> = told(said).into_iter().map(|(which, part)| (which.short(), part)).collect();
+    // The sort is stable, so a tie keeps the card's order.
+    windows.sort_by_key(|window| std::cmp::Reverse(window.1.percent));
+    windows.truncate(most);
+    windows
 }
 
 /// The words after `Resets`: `in 3h 30m`, or `now` when it is time.
@@ -174,9 +195,9 @@ fn window_block(at: usize, which: Which, part: &Part, stem: &str, on: Tone, them
 /// `mark` is the agent's own mark (the caller draws it: the card never draws a logo of its own), `tail` the buttons that stand at the head's right end (the refresh `sign`, the way back), `stem` names the
 /// parts for a script (`{stem}-head`, `{stem}-five-block`, ...), and `on` is the tone of what the card stands on.
 pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &str, on: Tone, theme: &Theme) -> Div {
-    let Facts { name, said, updated, ask } = facts;
+    let Facts { name, said, updated, ask, plan, used } = facts;
     let mut head = Row::new(Lead::Mark(mark), format!("{name} usage")).parts(format!("{stem}-head"));
-    if let Some(note) = head_note(name, updated.as_deref(), ask.as_ref()) {
+    if let Some(note) = head_note(name, plan.as_deref(), updated.as_deref(), ask.as_ref()) {
         head = head.note(note);
     }
     if !tail.is_empty() {
@@ -203,6 +224,17 @@ pub fn body(facts: Facts<'_>, mark: AnyElement, tail: Vec<AnyElement>, stem: &st
                     .text_color(theme.text_faint)
                     .child(crate::widgets::dot(theme.waiting, 5.0))
                     .child("Used up faster than the time passes"),
+            )
+        })
+        .when_some(used, |this, used| {
+            this.child(
+                crate::probe::named(
+                    div().w_full().min_w_0().truncate().text_size(px(card_kit::NOTE)).line_height(px(card_kit::NOTE_LINE)).text_color(theme.text_faint).child(SharedString::from(used)),
+                    {
+                        let name = format!("{stem}-used");
+                        move || name
+                    },
+                ),
             )
         })
 }
@@ -275,32 +307,53 @@ mod tests {
     }
 
     #[test]
-    fn the_line_under_the_field_names_each_window_told_in_the_cards_order() {
-        let said = |five: Option<Part>, week: Option<Part>| Said { five, week, month: None, resets: None, old: None };
-        assert_eq!(strip_words(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)))), "5h 46% \u{b7} Week 71%");
-        assert_eq!(strip_words(&said(None, Some(part(71, Pace::On)))), "Week 71%", "a window that was not told is not there");
-        assert_eq!(strip_words(&said(Some(part(0, Pace::Under)), None)), "5h 0%");
-        assert_eq!(strip_words(&said(None, None)), "");
+    fn the_line_under_the_field_names_the_two_windows_that_press_most_and_the_card_order_breaks_a_tie() {
+        let said = |five: Option<Part>, week: Option<Part>, month: Option<Part>| Said { five, week, month, resets: None, old: None };
+        let names = |said: &Said| pressing(said, 2).iter().map(|(label, part)| format!("{label} {}", part.percent)).collect::<Vec<_>>();
+        assert_eq!(names(&said(Some(part(46, Pace::On)), Some(part(71, Pace::On)), None)), ["Week 71", "5h 46"], "the week presses more, so it is first");
+        assert_eq!(names(&said(Some(part(71, Pace::On)), Some(part(71, Pace::On)), None)), ["5h 71", "Week 71"], "as used as each other: the card's order");
+        assert_eq!(names(&said(None, Some(part(71, Pace::On)), None)), ["Week 71"], "a window that was not told is not there");
+        assert_eq!(names(&said(Some(part(0, Pace::Under)), None, None)), ["5h 0"]);
+        assert!(names(&said(None, None, None)).is_empty());
+        assert_eq!(
+            names(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On)), Some(part(90, Pace::On)))),
+            ["Month 90", "Week 20"],
+            "three windows are told and only the two that press are named"
+        );
+        assert_eq!(pressing(&said(Some(part(10, Pace::On)), Some(part(20, Pace::On)), None), 1).len(), 1);
     }
 
     #[test]
     fn a_month_is_told_after_the_week_and_has_its_own_words() {
         let said = Said { five: None, week: None, month: Some(part(8, Pace::On)), resets: None, old: None };
-        assert_eq!(strip_words(&said), "Month 8%");
+        assert_eq!(pressing(&said, 2).iter().map(|(label, _)| *label).collect::<Vec<_>>(), ["Month"]);
         assert_eq!(told(&said).len(), 1);
         assert_eq!((Which::Month.title(), Which::Month.short()), ("Monthly limit", "Month"));
         let all = Said { five: Some(part(46, Pace::On)), week: Some(part(71, Pace::On)), month: Some(part(8, Pace::On)), resets: None, old: None };
-        assert_eq!(strip_words(&all), "5h 46% \u{b7} Week 71% \u{b7} Month 8%");
         assert_eq!(height(&all) - height(&Said { month: None, ..all.clone() }), design::SM + BLOCK, "a block for the month, counted as the others are");
     }
 
     #[test]
     fn the_head_says_its_age_while_it_waits_that_it_asks_and_why_it_could_not() {
-        assert_eq!(head_note("Codex", Some("4m ago"), None), Some("Updated 4m ago".to_string()), "an agent that cannot be asked says its age");
-        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Idle)), Some("Updated 4m ago".to_string()));
-        assert_eq!(head_note("Codex", None, Some(&Ask::Idle)), None);
-        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Asking)), Some("Asking Codex\u{2026}".to_string()));
-        assert_eq!(head_note("Codex", Some("4m ago"), Some(&Ask::Failed("Codex did not answer".to_string()))), Some("Codex did not answer".to_string()));
+        assert_eq!(head_note("Codex", None, Some("4m ago"), None), Some("Updated 4m ago".to_string()), "an agent that cannot be asked says its age");
+        assert_eq!(head_note("Codex", None, Some("4m ago"), Some(&Ask::Idle)), Some("Updated 4m ago".to_string()));
+        assert_eq!(head_note("Codex", None, None, Some(&Ask::Idle)), None);
+        assert_eq!(head_note("Codex", None, Some("4m ago"), Some(&Ask::Asking)), Some("Asking Codex\u{2026}".to_string()));
+        assert_eq!(head_note("Codex", None, Some("4m ago"), Some(&Ask::Failed("Codex did not answer".to_string()))), Some("Codex did not answer".to_string()));
+        // The plan comes before the age, and says itself where the age is not known; asking and failing still take the line whole.
+        assert_eq!(head_note("Codex", Some("plus"), Some("4m ago"), None), Some("Plus plan \u{b7} Updated 4m ago".to_string()));
+        assert_eq!(head_note("Codex", Some("pro"), None, None), Some("Pro plan".to_string()));
+        assert_eq!(head_note("Codex", Some("plus"), Some("4m ago"), Some(&Ask::Asking)), Some("Asking Codex\u{2026}".to_string()));
+        assert_eq!(head_note("Codex", Some("  "), Some("4m ago"), None), Some("Updated 4m ago".to_string()), "a plan of blanks is no plan");
+    }
+
+    #[test]
+    fn the_plan_is_the_agents_word_with_a_capital() {
+        assert_eq!(plan_words(Some("plus")), Some("Plus plan".to_string()));
+        assert_eq!(plan_words(Some("Free")), Some("Free plan".to_string()));
+        assert_eq!(plan_words(Some("")), None);
+        assert_eq!(plan_words(None), None);
+        assert_eq!(plan_words(Some("\u{e9}quipe")), Some("\u{c9}quipe plan".to_string()), "a letter with an accent is one letter");
     }
 
     #[test]

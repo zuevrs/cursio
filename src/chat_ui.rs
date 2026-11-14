@@ -211,6 +211,8 @@ pub use glyph_field::set_background as set_thread_background;
 mod effort_card;
 // A letter typed while the keyboard is on the words of a Thread goes to the field (`build35_letter_on_words`).
 mod letter_on_words;
+// The subscription under the field, one quiet line that a press opens as a card (`build280_subscriptions_place`).
+mod limits_strip;
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
 // How the answer that is being written comes into view: by whole words, at a pace that follows the stream and never leaps (`design20_thread_reveal`).
