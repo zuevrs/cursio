@@ -3,36 +3,22 @@
 //! the states a file can be found in, and the same asks of every cell as for the hooks files (`json_hooks_tests`). `mcp_setup::listed_in`
 //! is what the window and `cursio mcp status` read these files with, so it is asked too: it must not say less of a file than install does.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use crate::os_fs::symlink;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
 use serde_json::{Map, Value, json};
 
-#[cfg(unix)]
 use super::states::*;
-#[cfg(unix)]
 use crate::install::Wrote;
-#[cfg(unix)]
 use crate::mcp_setup::Agent;
-#[cfg(unix)]
 use crate::mcp_setup::{Listed, listed_in, write_entry};
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
-#[cfg(unix)]
 const EXE: &str = "/opt/cursio/cursio";
-#[cfg(unix)]
 const OLDER_EXE: &str = "/Applications/Old Cursio.app/Contents/MacOS/cursio";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Doc {
     NoFolder,
     NoFile,
@@ -60,7 +46,6 @@ enum Doc {
     IsAFolder,
 }
 
-#[cfg(unix)]
 const DOCS: [Doc; 24] = [
     Doc::NoFolder,
     Doc::NoFile,
@@ -88,7 +73,6 @@ const DOCS: [Doc; 24] = [
     Doc::IsAFolder,
 ];
 
-#[cfg(unix)]
 impl Doc {
     fn name(self) -> &'static str {
         match self {
@@ -134,7 +118,6 @@ impl Doc {
 }
 
 /// Where the agent keeps its list, in a home that is the test's own.
-#[cfg(unix)]
 fn folder_of(agent: Agent, home: &Path) -> PathBuf {
     match agent {
         Agent::Cursor => home.join(".cursor"),
@@ -144,14 +127,12 @@ fn folder_of(agent: Agent, home: &Path) -> PathBuf {
     }
 }
 
-#[cfg(unix)]
 fn entry_of(agent: Agent, exe: &str) -> Value {
     agent.entry(Path::new(exe), &[]).expect("an agent without a command has an entry to write")
 }
 
 /// The person's own file: keys in an order that is not alphabetical, a secret, text that is not ASCII, a server of their own, and the list
 /// of servers in the middle of it. `ours` is Cursio's entry on the list, when the state has it.
-#[cfg(unix)]
 fn person(agent: Agent, ours: Option<Value>) -> Value {
     let mut map = Map::new();
     map.insert("zeta".into(), json!(1));
@@ -168,7 +149,6 @@ fn person(agent: Agent, ours: Option<Value>) -> Value {
     Value::Object(map)
 }
 
-#[cfg(unix)]
 struct Made {
     path: PathBuf,
     real: PathBuf,
@@ -178,7 +158,6 @@ struct Made {
     wanted: Option<Value>,
 }
 
-#[cfg(unix)]
 fn indented(value: &Value, indent: &[u8]) -> String {
     use serde::Serialize as _;
     let mut out = Vec::new();
@@ -190,7 +169,6 @@ fn indented(value: &Value, indent: &[u8]) -> String {
     text
 }
 
-#[cfg(unix)]
 fn make(agent: Agent, state: Doc, home: &Path) -> Made {
     let folder = folder_of(agent, home);
     let path = agent.spec().mcp_file_in_folder(&folder).expect("the agent's list is a file");
@@ -285,7 +263,7 @@ fn make(agent: Agent, state: Doc, home: &Path) -> Made {
         }
         Doc::ReadOnly => {
             put(base.as_bytes());
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&path, 0o444).unwrap();
         }
         Doc::IsAFolder => {
             std::fs::create_dir_all(&path).unwrap();
@@ -296,7 +274,6 @@ fn make(agent: Agent, state: Doc, home: &Path) -> Made {
     Made { path, real, link, before, wanted }
 }
 
-#[cfg(unix)]
 fn leftovers_beside(made: &Made) -> Vec<String> {
     let mut found = Vec::new();
     for dir in [made.path.parent(), made.real.parent()].into_iter().flatten() {
@@ -311,12 +288,10 @@ fn leftovers_beside(made: &Made) -> Vec<String> {
 }
 
 /// The servers of a value (a missing list is no servers).
-#[cfg(unix)]
 fn servers_of(agent: Agent, value: &Value) -> Map<String, Value> {
     value.get(agent.spec().mcp_top_key()).and_then(Value::as_object).cloned().unwrap_or_default()
 }
 
-#[cfg(unix)]
 fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-mcp-list");
     let home = scratch.create().to_path_buf();
@@ -474,10 +449,13 @@ fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
     (broken, outcome)
 }
 
-#[cfg(unix)]
 fn run_matrix(agent: Agent) {
     let mut matrix = Matrix::new(&format!("mcp list {}", agent.word()));
     for state in DOCS {
+        if matches!(state, Doc::Link | Doc::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL mcp-list {} | {} | NOT RUN: no right to make a symbolic link here", agent.word(), state.name());
+            continue;
+        }
         let size = if state == Doc::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Doc::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {
@@ -488,19 +466,16 @@ fn run_matrix(agent: Agent) {
     matrix.end();
 }
 
-#[cfg(unix)]
 #[test]
 fn cursors_mcp_json_against_every_state() {
     run_matrix(Agent::Cursor);
 }
 
-#[cfg(unix)]
 #[test]
 fn omps_mcp_json_against_every_state() {
     run_matrix(Agent::Omp);
 }
 
-#[cfg(unix)]
 #[test]
 fn opencodes_json_against_every_state() {
     run_matrix(Agent::OpenCode);

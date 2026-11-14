@@ -3,24 +3,15 @@
 //! `uninstall` for it (a verb that is not there is not made up here), so the asks are the ones of an append: what the person had is the first
 //! part of the file as it was, to the byte; a second `install` adds nothing; a link stays a link; and a file that cannot be read is left alone.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use crate::os_fs::symlink;
-#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
 use super::states::*;
-#[cfg(unix)]
 use crate::completions::{Plan, RcLines, Shell, put_in_place};
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Rc {
     NoFile,
     Empty,
@@ -39,7 +30,6 @@ enum Rc {
     IsAFolder,
 }
 
-#[cfg(unix)]
 const RCS: [Rc; 15] = [
     Rc::NoFile,
     Rc::Empty,
@@ -58,7 +48,6 @@ const RCS: [Rc; 15] = [
     Rc::IsAFolder,
 ];
 
-#[cfg(unix)]
 impl Rc {
     fn name(self) -> &'static str {
         match self {
@@ -81,12 +70,10 @@ impl Rc {
     }
 }
 
-#[cfg(unix)]
 fn person_rc() -> String {
     format!("# my zshrc, key {SECRET}\nexport EDITOR=vim\nalias ll='ls -l'   # long\nsource ~/.zsh/local.zsh\n")
 }
 
-#[cfg(unix)]
 fn plan_in(home: &Path) -> Plan {
     let dir = home.join(".zsh/completions");
     Plan {
@@ -98,7 +85,6 @@ fn plan_in(home: &Path) -> Plan {
     }
 }
 
-#[cfg(unix)]
 struct Placed {
     rc: PathBuf,
     real: PathBuf,
@@ -106,7 +92,6 @@ struct Placed {
     before: Option<Vec<u8>>,
 }
 
-#[cfg(unix)]
 fn place(state: Rc, home: &Path) -> Placed {
     let rc = home.join(".zshrc");
     let mut real = rc.clone();
@@ -146,7 +131,7 @@ fn place(state: Rc, home: &Path) -> Placed {
         }
         Rc::ReadOnly => {
             put(person.as_bytes());
-            std::fs::set_permissions(&rc, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&rc, 0o444).unwrap();
         }
         Rc::IsAFolder => std::fs::create_dir_all(&rc).unwrap(),
     }
@@ -155,7 +140,6 @@ fn place(state: Rc, home: &Path) -> Placed {
 }
 
 /// What `cursio completions install --yes` comes to for the plan: the words it said, and whether it failed.
-#[cfg(unix)]
 fn install(home: &Path) -> Told {
     let plan = plan_in(home);
     let mut said = Vec::new();
@@ -164,7 +148,6 @@ fn install(home: &Path) -> Told {
     (lines, done.err())
 }
 
-#[cfg(unix)]
 fn exercise(state: Rc) -> Broken {
     let scratch = Scratch::new("agent-files-rc");
     let home = scratch.create().to_path_buf();
@@ -228,11 +211,14 @@ fn exercise(state: Rc) -> Broken {
     broken
 }
 
-#[cfg(unix)]
 #[test]
 fn zsh_rc_file_against_every_state() {
     let mut matrix = Matrix::new("completions rc");
     for state in RCS {
+        if matches!(state, Rc::Link | Rc::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL completions-rc | {} | NOT RUN: no right to make a symbolic link here", state.name());
+            continue;
+        }
         let size = if state == Rc::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Rc::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {
@@ -248,7 +234,6 @@ fn zsh_rc_file_against_every_state() {
 /// The states of the script that `cursio completions install` writes (`~/.zsh/completions/_cursio`, a file of Cursio's own that the
 /// shell reads each time it starts) and of the folder it goes in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Script {
     NoFolder,
     FolderThere,
@@ -263,7 +248,6 @@ enum Script {
     PathIsAFolder,
 }
 
-#[cfg(unix)]
 const SCRIPTS: [Script; 11] = [
     Script::NoFolder,
     Script::FolderThere,
@@ -278,7 +262,6 @@ const SCRIPTS: [Script; 11] = [
     Script::PathIsAFolder,
 ];
 
-#[cfg(unix)]
 impl Script {
     fn name(self) -> &'static str {
         match self {
@@ -303,7 +286,6 @@ impl Script {
 }
 
 /// The script as a clean home gets it, which is what every state must come to.
-#[cfg(unix)]
 fn the_script() -> Vec<u8> {
     let scratch = Scratch::new("agent-files-script-reference");
     let home = scratch.create().to_path_buf();
@@ -312,7 +294,6 @@ fn the_script() -> Vec<u8> {
     std::fs::read(plan_in(&home).file).unwrap()
 }
 
-#[cfg(unix)]
 fn exercise_script(state: Script, reference: &[u8]) -> Broken {
     let scratch = Scratch::new("agent-files-script");
     let home = scratch.create().to_path_buf();
@@ -350,11 +331,11 @@ fn exercise_script(state: Script, reference: &[u8]) -> Broken {
         Script::FileReadOnly => {
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(&file, "#compdef cursio\n# an older script\n").unwrap();
-            std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&file, 0o444).unwrap();
         }
         Script::FolderReadOnly => {
             std::fs::create_dir_all(&dir).unwrap();
-            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+            crate::os_fs::set_mode(&dir, 0o555).unwrap();
         }
         Script::FolderIsAFile => {
             std::fs::create_dir_all(dir.parent().unwrap()).unwrap();
@@ -377,7 +358,7 @@ fn exercise_script(state: Script, reference: &[u8]) -> Broken {
 
     // a read-only folder that the test made is set free again, so that the scratch folder can be taken away
     if state == Script::FolderReadOnly {
-        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+        crate::os_fs::set_mode(&dir, 0o755).unwrap();
     }
     if state.is_refused() {
         broken.ask("f", !installed, || "said it wrote a script where nothing can be written".into());
@@ -413,12 +394,20 @@ fn exercise_script(state: Script, reference: &[u8]) -> Broken {
     broken
 }
 
-#[cfg(unix)]
 #[test]
 fn zsh_completion_script_against_every_state() {
     let reference = the_script();
     let mut matrix = Matrix::new("completions script");
     for state in SCRIPTS {
+        if matches!(state, Script::Link | Script::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL completions-script | {} | NOT RUN: no right to make a symbolic link here", state.name());
+            continue;
+        }
+        if state == Script::FolderReadOnly && cfg!(windows) {
+            // The read-only attribute of a folder is not kept by Windows as a bar to making files in it: there is no such state there.
+            eprintln!("CELL completions-script | {} | NOT RUN: a folder cannot be made read-only on Windows", state.name());
+            continue;
+        }
         matrix.cell_costing(state.name(), 4_000, 1, 3, || {
             exercise_script(state, &reference).verdict("completions-script", state.name(), "")
         });

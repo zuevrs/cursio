@@ -2,35 +2,23 @@
 //! and sets the person's own aside in a file of Cursio's, to put it back at `uninstall`, against the states that the settings and the set-aside
 //! file can be in; and the wrapper that runs the person's line inside it (`limits::statusline`) against the programs that a person has.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
+use crate::os_fs::PermissionsExt as _;
 use crate::os_fs::symlink;
-#[cfg(unix)]
 use std::path::PathBuf;
-#[cfg(unix)]
 use std::path::Path;
 
-#[cfg(unix)]
 use serde_json::{Value, json};
 
-#[cfg(unix)]
 use super::states::*;
-#[cfg(unix)]
 use crate::install::usage_command_at;
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 /// A program that counts for Cursio's by its name.
-#[cfg(unix)]
 const PROGRAM: &str = "/opt/cursio/cursio";
-#[cfg(unix)]
 const OWN_COMMAND: &str = "~/bin/mystatus.sh --short";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Line {
     NoFolder,
     NoFile,
@@ -55,7 +43,6 @@ enum Line {
     FiveMegabytes,
 }
 
-#[cfg(unix)]
 const LINES: [Line; 21] = [
     Line::NoFolder,
     Line::NoFile,
@@ -80,7 +67,6 @@ const LINES: [Line; 21] = [
     Line::FiveMegabytes,
 ];
 
-#[cfg(unix)]
 impl Line {
     fn name(self) -> &'static str {
         match self {
@@ -110,7 +96,6 @@ impl Line {
 }
 
 /// The person's settings, with their own status line among the keys, or none.
-#[cfg(unix)]
 fn person(line: Option<Value>) -> Value {
     let claude = &json_kinds()[0];
     let base = claude.person(false);
@@ -126,12 +111,10 @@ fn person(line: Option<Value>) -> Value {
     Value::Object(map)
 }
 
-#[cfg(unix)]
 fn own_line() -> Value {
     json!({ "type": "command", "command": OWN_COMMAND, "padding": 2 })
 }
 
-#[cfg(unix)]
 struct Placed {
     path: PathBuf,
     real: PathBuf,
@@ -141,7 +124,6 @@ struct Placed {
     wanted: Option<String>,
 }
 
-#[cfg(unix)]
 fn place(state: Line, home: &Path) -> Placed {
     let folder = home.join(".claude");
     let path = folder.join("settings.json");
@@ -241,7 +223,7 @@ fn place(state: Line, home: &Path) -> Placed {
         }
         Line::ReadOnly => {
             put(plain(&with_own).as_bytes());
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&path, 0o444).unwrap();
         }
         Line::IsAFolder => {
             std::fs::create_dir_all(&path).unwrap();
@@ -258,7 +240,6 @@ fn place(state: Line, home: &Path) -> Placed {
     Placed { path, real, aside, link, wanted }
 }
 
-#[cfg(unix)]
 fn exercise(state: Line) -> Broken {
     let scratch = Scratch::new("agent-files-line");
     let home = scratch.create().to_path_buf();
@@ -316,8 +297,8 @@ fn exercise(state: Line) -> Broken {
         broken.ask("k", status1.0.iter().any(|line| line.contains("Cursio's status line is in")), || format!("status after install says {:?}", status1));
         broken.ask("b", inst2.1.is_none() && after2 == after1, || "a second install changed something".into());
         broken.ask("h", left1.is_empty(), || format!("left {:?}", left1));
-        // what was set aside is private
-        if let Some(mode) = aside1 {
+        // what was set aside is private (a Unix mode: Windows has no such bits, and the file is in the person's own folder)
+        if let Some(mode) = aside1.filter(|_| cfg!(unix)) {
             broken.ask("p", mode & 0o077 == 0, || format!("the set-aside file has mode {mode:o}"));
         }
         if placed.link {
@@ -361,7 +342,6 @@ fn exercise(state: Line) -> Broken {
     broken
 }
 
-#[cfg(unix)]
 fn leftovers(placed: &Placed) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [placed.path.parent(), placed.real.parent(), placed.aside.parent()].into_iter().flatten() {
@@ -375,11 +355,14 @@ fn leftovers(placed: &Placed) -> Vec<String> {
     names
 }
 
-#[cfg(unix)]
 #[test]
 fn claude_status_line_against_every_state() {
     let mut matrix = Matrix::new("statusline claude");
     for state in LINES {
+        if matches!(state, Line::Link | Line::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL statusline | {} | NOT RUN: no right to make a symbolic link here |", state.name());
+            continue;
+        }
         let size = if state == Line::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Line::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {

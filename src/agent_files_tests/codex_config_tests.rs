@@ -2,24 +2,16 @@
 //! `trusted_hash`) so that Codex runs them, against the states a config can be found in. It is a TOML file that a person keeps by hand, with
 //! comments and tables in an order of their own, and what Cursio does to it is to put lines at its end and take them away again.
 
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
-#[cfg(unix)]
 use crate::os_fs::symlink;
 use std::path::Path;
-#[cfg(unix)]
 use std::path::PathBuf;
 
 use super::states::*;
-#[cfg(unix)]
 use crate::install::Hooked;
-#[cfg(unix)]
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::scratch::Scratch;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[cfg(unix)]
 enum Toml {
     NoFile,
     Empty,
@@ -44,7 +36,6 @@ enum Toml {
     IsAFolder,
 }
 
-#[cfg(unix)]
 const TOMLS: [Toml; 20] = [
     Toml::NoFile,
     Toml::Empty,
@@ -68,7 +59,6 @@ const TOMLS: [Toml; 20] = [
     Toml::IsAFolder,
 ];
 
-#[cfg(unix)]
 impl Toml {
     fn name(self) -> &'static str {
         match self {
@@ -127,7 +117,6 @@ fn person_text() -> String {
     )
 }
 
-#[cfg(unix)]
 struct Config {
     folder: PathBuf,
     path: PathBuf,
@@ -142,12 +131,10 @@ struct Config {
 /// The states that a config is tidied in on its way back, and why: a line of nothing but spaces is the blank line that Cursio's table is set
 /// apart by (it is taken with the table), a file with no final newline is given one (a table cannot follow a line that has none, and what
 /// was there cannot be told afterwards), and one blank line at the end of a file is the blank line that set the table apart.
-#[cfg(unix)]
 fn is_tidied(state: Toml) -> bool {
     matches!(state, Toml::Spaces | Toml::NoFinalNewline | Toml::BlankTail)
 }
 
-#[cfg(unix)]
 fn build(state: Toml, home: &Path) -> Config {
     let codex = &json_kinds()[1];
     // hooks.json: the person's own, with a hook of another tool in it: what the install adds Cursio's to.
@@ -254,7 +241,7 @@ fn build(state: Toml, home: &Path) -> Config {
         }
         Toml::ReadOnly => {
             put(person.as_bytes());
-            std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o444)).unwrap();
+            crate::os_fs::set_mode(&path, 0o444).unwrap();
         }
         Toml::IsAFolder => {
             std::fs::create_dir_all(&path).unwrap();
@@ -265,12 +252,10 @@ fn build(state: Toml, home: &Path) -> Config {
     Config { folder, path, real, link, before, wanted }
 }
 
-#[cfg(unix)]
 fn read(config: &Config) -> Option<Vec<u8>> {
     std::fs::read(&config.path).ok()
 }
 
-#[cfg(unix)]
 fn leftovers_of(config: &Config) -> Vec<String> {
     let mut names = Vec::new();
     for dir in [config.path.parent(), config.real.parent()].into_iter().flatten() {
@@ -284,7 +269,6 @@ fn leftovers_of(config: &Config) -> Vec<String> {
     names
 }
 
-#[cfg(unix)]
 fn exercise(state: Toml) -> (Broken, String) {
     let scratch = Scratch::new("agent-files-toml");
     let home = scratch.create().to_path_buf();
@@ -396,11 +380,14 @@ fn exercise(state: Toml) -> (Broken, String) {
     (broken, outcome)
 }
 
-#[cfg(unix)]
 #[test]
 fn codex_config_toml_against_every_state() {
     let mut matrix = Matrix::new("hooks-toml codex");
     for state in TOMLS {
+        if matches!(state, Toml::Link | Toml::LinkToNowhere) && !links_allowed() {
+            eprintln!("CELL codex-config | {} | NOT RUN: no right to make a symbolic link here", state.name());
+            continue;
+        }
         let size = if state == Toml::FiveMegabytes { 5_000_000 } else { 4_000 };
         let times = if state == Toml::FiveMegabytes { 14 } else { 3 };
         matrix.cell_costing(state.name(), size, 1, times, || {
@@ -437,7 +424,6 @@ fn a_config_with_lf_line_breaks_keeps_them_and_gets_no_cr() {
     assert_eq!(crate::codex_hooks::forget(Some(&trusted), &keys).unwrap().unwrap(), person);
 }
 
-#[cfg(unix)]
 #[test]
 fn the_trust_tables_of_hooks_that_moved_after_the_install_stay_in_a_config_that_is_still_whole_toml() {
     // Codex names a hook by its place in hooks.json (`<path>:<event>:<entry>:<hook>`). A person who puts a hook of their own in front of
