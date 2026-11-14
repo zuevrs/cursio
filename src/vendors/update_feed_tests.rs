@@ -20,7 +20,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("pi", Feed::Npm("@earendil-works/pi-coding-agent"), Some("pi update --self")),
             // A line and no feed: no row to put its button in.
             ("cursor", Feed::None, Some("cursor-agent update")),
-            ("opencode", Feed::Npm("opencode-ai"), Some("opencode upgrade")),
+            // The 2 line is released on GitHub and not under the npm name `opencode-ai`, whose `latest` stays on the 1 line: the feed is the repository's latest release.
+            ("opencode", Feed::GithubTag("anomalyco/opencode"), Some("opencode upgrade")),
             // A feed and no verified line: its row is told and has no button.
             ("gemini", Feed::Npm("@google/gemini-cli"), None),
             ("grok", Feed::None, None),
