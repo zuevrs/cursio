@@ -84,21 +84,24 @@ fn the_order_is_cursor_and_the_vs_code_family_before_zed_and_zed_before_the_rest
 
 #[test]
 fn a_folder_or_a_file_is_asked_in_the_way_of_the_editors_own_command() {
-    let folder = here("/work/app", None);
-    let file = here("/work/app/src/main.rs", Some(42));
+    // A whole path on every system: `/work/app` is none on Windows, where `guarded` would put `./` before it, so a drive stands in front of it there.
+    let app = if cfg!(windows) { "C:/work/app" } else { "/work/app" };
+    let main = format!("{app}/src/main.rs");
+    let folder = here(app, None);
+    let file = here(&main, Some(42));
     for editor in Editor::ALL {
-        assert_eq!(launch_args(editor, &folder), args(&["/work/app"]), "{}: a folder is its path and nothing else", editor.name());
+        assert_eq!(launch_args(editor, &folder), args(&[app]), "{}: a folder is its path and nothing else", editor.name());
     }
     for editor in [Editor::Cursor, Editor::VsCode, Editor::VsCodeInsiders, Editor::Windsurf, Editor::Kiro, Editor::Antigravity] {
-        assert_eq!(launch_args(editor, &file), args(&["--goto", "/work/app/src/main.rs:42"]), "{}", editor.name());
+        assert_eq!(launch_args(editor, &file), args(&["--goto", &format!("{main}:42")]), "{}", editor.name());
     }
     for editor in [Editor::Zed, Editor::ZedPreview, Editor::SublimeText] {
-        assert_eq!(launch_args(editor, &file), args(&["/work/app/src/main.rs:42"]), "{}", editor.name());
+        assert_eq!(launch_args(editor, &file), args(&[&format!("{main}:42")]), "{}", editor.name());
     }
     for editor in [Editor::IntelliJIdea, Editor::WebStorm, Editor::PyCharm, Editor::GoLand, Editor::RustRover, Editor::CLion, Editor::AndroidStudio, Editor::Xcode] {
-        assert_eq!(launch_args(editor, &file), args(&["--line", "42", "/work/app/src/main.rs"]), "{}: the line is a flag, before the path", editor.name());
+        assert_eq!(launch_args(editor, &file), args(&["--line", "42", &main]), "{}: the line is a flag, before the path", editor.name());
     }
-    assert_eq!(launch_args(Editor::Nova, &file), args(&["/work/app/src/main.rs"]), "Nova is not told a line: it cannot take one");
+    assert_eq!(launch_args(Editor::Nova, &file), args(&[&main]), "Nova is not told a line: it cannot take one");
 }
 
 #[test]
