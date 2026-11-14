@@ -46,11 +46,13 @@ impl Shape {
     }
 }
 
-/// How a panel looks at one moment: where it is, and the shapes in it.
+/// How a panel looks at one moment: where it is, and the shapes in it. The rail's plate has no glass: it is drawn as a path, from the
+/// `parts` that say where its column and its card are in the window.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Look {
     pub frame: Frame,
     pub shapes: Vec<Shape>,
+    pub parts: Option<crate::rail::plate::Parts>,
 }
 
 impl Look {
@@ -68,6 +70,12 @@ impl Look {
                 self.shapes.iter().zip(&other.shapes).map(|(a, b)| a.mix(*b, t)).collect()
             } else {
                 other.shapes.clone()
+            },
+            // The same for the plate's parts. They are measured in the window, and the frame is mixed with the same `t`, so a part that is where
+            // it was on the screen at both ends is there on the way.
+            parts: match (self.parts, other.parts) {
+                (Some(a), Some(b)) => Some(a.mix(b, t)),
+                (_, other) => other,
             },
         }
     }
@@ -354,6 +362,7 @@ mod tests {
         Look {
             frame: Frame { x, y: 100.0, w: 68.0, h },
             shapes: vec![Shape { x: 10.0, y: 10.0, w: 48.0, h: h - 20.0, radius }],
+            parts: None,
         }
     }
 

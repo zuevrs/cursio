@@ -13,6 +13,8 @@ use crate::summon::Frame;
 use crate::wire::{AgentState, Subagent};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub mod plate;
+
 /// How an agent is, as the rail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Look {
@@ -1778,9 +1780,10 @@ pub fn pill_height(agents: usize) -> f64 {
     height
 }
 
-/// How tall the rail's window is: the pill, and the margins.
+/// The rail's window: the pill, and a margin for the plate's shadow above it, under it and on its inner side. The plate stands against the
+/// edge of the screen (`plate`), so the window has no margin there.
 pub fn rail_size(agents: usize) -> (f64, f64) {
-    (PILL_WIDTH + PAD * 2.0, PAD * 2.0 + pill_height(agents))
+    (PILL_WIDTH + PAD, PAD * 2.0 + pill_height(agents))
 }
 
 /// The card's width, and the margins its window has.
@@ -2397,26 +2400,32 @@ fn along(area: Frame, h: f64, at: f64) -> f64 {
 /// The rail hugs the chosen edge, at `at` along it (the middle, unless the
 /// user moved it), within `area`, the part of a screen that is not under the
 /// menu bar nor the Dock (and so never under the notch). `size` is the rail's
-/// window, margins and all: the pill is `PAD` inside it, so its edge is
-/// `EDGE` from the screen's.
+/// window, margins and all: the pill stands against the edge of the screen,
+/// with no air between (the window has no margin on that side, as the
+/// notch's has none), and is `PAD` inside the window on the other three.
 pub fn rail_frame(area: Frame, size: (f64, f64), side: Side, at: f64) -> Frame {
     let (w, h) = fit(size, area);
     let x = match side {
-        Side::Left => area.x + EDGE - PAD,
-        Side::Right => area.x + area.w - EDGE + PAD - w,
+        Side::Left => area.x,
+        Side::Right => area.x + area.w - w,
     };
     Frame { x, y: along(area, h, at), w, h }
 }
 
-/// The card opens on the inner side of the rail, level with the agent that
-/// was picked (`level` is the height of its tile, in the system's
+/// The bubble opens on the inner side of the rail, `APART` from it, level with the
+/// tile that it is of (`level` is the height of its tile, in the system's
 /// coordinates), and is kept inside `area`.
 pub fn card_frame(area: Frame, rail: Frame, size: (f64, f64), side: Side, level: f64) -> Frame {
+    card_frame_with(area, rail, size, side, level, APART)
+}
+
+/// The same with `apart` between the window's box and the rail's pill: the card that is part of the plate has none (`plate::plate`).
+pub fn card_frame_with(area: Frame, rail: Frame, size: (f64, f64), side: Side, level: f64, apart: f64) -> Frame {
     let (w, h) = fit(size, area);
     // The windows have margins, which are not part of what is to be apart.
     let x = match side {
-        Side::Left => rail.x + rail.w - PAD + APART - PAD,
-        Side::Right => rail.x + PAD - APART + PAD - w,
+        Side::Left => rail.x + rail.w - PAD + apart - PAD,
+        Side::Right => rail.x + PAD - apart + PAD - w,
     };
     let lowest = area.y + EDGE - PAD;
     let highest = (area.y + area.h - EDGE + PAD - h).max(lowest);
@@ -2481,33 +2490,21 @@ pub fn notch_frame(area: Frame, side: Side, agents: usize, at: f64) -> Frame {
     Frame { x, y: along(area, h, at), w, h }
 }
 
-/// Where the notch's glass starts, in its window: the side at the edge has no
-/// margin, and the glass goes past it by half its width, so that what is seen
-/// of it is flat at the edge.
-pub fn notch_glass(side: Side) -> (f64, f64) {
-    match side {
-        Side::Left => (-NOTCH / 2.0, PAD),
-        Side::Right => (PAD, PAD),
-    }
-}
-
-/// How far from the glass the pointer is still taken to be on it. The notch
+/// How far from the plate the pointer is still taken to be on it. The notch
 /// is slim, and a hand does not aim at points.
 const NEAR: f64 = 8.0;
 
 /// Whether the pointer, at `at` (in the system's coordinates), is on the rail
-/// whose window is `frame`: on the notch at the edge, or on the pill. Past
-/// the edge of the screen there is nothing to be on: the notch is not
-/// reached from the display next to it.
-pub fn on_the_rail(frame: Frame, notch: bool, side: Side, at: (f64, f64)) -> bool {
-    let (mut left, mut right) = (frame.x + PAD - NEAR, frame.x + frame.w - PAD + NEAR);
-    if notch {
-        // Its glass lies against the edge, and has no margin there.
-        match side {
-            Side::Left => left = frame.x,
-            Side::Right => right = frame.x + frame.w,
-        }
-    }
+/// whose window is `frame`: on the plate that stands against the edge (the
+/// pill, the notch it shrinks to, or the pill with its card), or within a
+/// hand's reach of it. The window's margin on its inner side, above and below
+/// is not the plate. Past the edge of the screen there is nothing to be on:
+/// the plate is not reached from the display next to it.
+pub fn on_the_rail(frame: Frame, side: Side, at: (f64, f64)) -> bool {
+    let (left, right) = match side {
+        Side::Left => (frame.x, frame.x + frame.w - PAD + NEAR),
+        Side::Right => (frame.x + PAD - NEAR, frame.x + frame.w),
+    };
     let (bottom, top) = (frame.y + PAD - NEAR, frame.y + frame.h - PAD + NEAR);
     at.0 >= left && at.0 <= right && at.1 >= bottom && at.1 <= top
 }
@@ -2601,8 +2598,13 @@ pub fn dot_level(rail: Frame, at: usize) -> f64 {
 /// The tile the pointer, at `at` (in the system's coordinates), is on, counting from the top: given the rail's window and
 /// how many slots the pill has. None on the glass between two tiles, off the pill, and on the chip that says how many more
 /// there are, which has no bubble.
-pub fn slot_at(rail: Frame, slots: usize, at: (f64, f64)) -> Option<usize> {
-    if at.0 < rail.x + PAD || at.0 > rail.x + rail.w - PAD {
+pub fn slot_at(rail: Frame, side: Side, slots: usize, at: (f64, f64)) -> Option<usize> {
+    // The column of tiles is what stands against the edge; the rest of the window is the card's, or a margin.
+    let (left, right) = match side {
+        Side::Left => (rail.x, rail.x + PILL_WIDTH),
+        Side::Right => (rail.x + rail.w - PILL_WIDTH, rail.x + rail.w),
+    };
+    if at.0 < left || at.0 > right {
         return None;
     }
     let (shown, _) = seats(slots);
@@ -3405,19 +3407,7 @@ mod tests {
                 let frame = notch_frame(area, side, agents, MIDDLE);
                 assert!(inside(area, frame), "{side:?} {agents}");
                 assert!((frame.y + frame.h / 2.0 - (area.y + area.h / 2.0)).abs() < 0.01, "{side:?} {agents}");
-                // The glass is a capsule of which the half at the edge is outside the
-                // window (and so the screen): what is seen of it touches the edge, flat,
-                // and is as wide as the notch.
-                let (gx, gy) = notch_glass(side);
-                let (left, right) = (frame.x + gx, frame.x + gx + NOTCH * 1.5);
-                match side {
-                    Side::Left => assert_eq!((left, right), (area.x - NOTCH / 2.0, area.x + NOTCH)),
-                    Side::Right => assert_eq!((left, right), (area.x + area.w - NOTCH, area.x + area.w + NOTCH / 2.0)),
-                }
-                assert_eq!(gy, PAD);
-                let (seen_left, seen_right) = (left.max(frame.x), right.min(frame.x + frame.w));
-                assert_eq!(seen_right - seen_left, NOTCH, "{side:?} {agents}");
-                // The glass is as tall as the window less its margins.
+                // The tab is as tall as the window less its margins.
                 assert_eq!(frame.h, PAD * 2.0 + notch_height(agents));
             }
         }
@@ -3439,8 +3429,9 @@ mod tests {
         // And it is much smaller than the pill, whatever the agents.
         for agents in [1, 3, 8] {
             let (w, h) = notch_size(agents);
+            // Mended to the NEW fact (build275): the pill's window is a margin narrower, so half of it is no longer more than the notch's; the plates are what is compared.
             assert!(
-                w < rail_size(1).0 / 2.0 && h < rail_size(agents).1 && notch_height(agents) < pill_height(agents),
+                NOTCH < PILL_WIDTH / 2.0 && w < rail_size(1).0 && h < rail_size(agents).1 && notch_height(agents) < pill_height(agents),
                 "{agents}"
             );
         }
@@ -3457,14 +3448,14 @@ mod tests {
                 Side::Right => (area.x + area.w, -1.0),
             };
             // At the very edge, and a hand's width in from it.
-            assert!(on_the_rail(notch, true, side, (edge + inward * 0.5, middle)), "{side:?}");
-            assert!(on_the_rail(notch, true, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
+            assert!(on_the_rail(notch, side, (edge + inward * 0.5, middle)), "{side:?}");
+            assert!(on_the_rail(notch, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
             // Far from it, or above or below it.
-            assert!(!on_the_rail(notch, true, side, (edge + inward * 200.0, middle)), "{side:?}");
-            assert!(!on_the_rail(notch, true, side, (edge + inward * 2.0, middle + notch.h)), "{side:?}");
-            assert!(!on_the_rail(notch, true, side, (edge + inward * 2.0, middle - notch.h)), "{side:?}");
+            assert!(!on_the_rail(notch, side, (edge + inward * 200.0, middle)), "{side:?}");
+            assert!(!on_the_rail(notch, side, (edge + inward * 2.0, middle + notch.h)), "{side:?}");
+            assert!(!on_the_rail(notch, side, (edge + inward * 2.0, middle - notch.h)), "{side:?}");
             // Past the edge there is another display, not the rail.
-            assert!(!on_the_rail(notch, true, side, (edge - inward * 3.0, middle)), "{side:?}");
+            assert!(!on_the_rail(notch, side, (edge - inward * 3.0, middle)), "{side:?}");
         }
     }
 
@@ -3507,16 +3498,22 @@ mod tests {
     }
 
     #[test]
-    fn the_pointer_is_on_the_pill_where_its_glass_is() {
+    fn the_pointer_is_on_the_pill_where_its_plate_is() {
         let area = laptop();
         for side in [Side::Left, Side::Right] {
             let pill = rail_frame(area, rail_size(2), side, MIDDLE);
             let (cx, cy) = (pill.x + pill.w / 2.0, pill.y + pill.h / 2.0);
-            assert!(on_the_rail(pill, false, side, (cx, cy)), "{side:?}");
-            // The margin round the glass is not the pill, but near it is.
-            assert!(on_the_rail(pill, false, side, (pill.x + PAD - 3.0, cy)), "{side:?}");
-            assert!(!on_the_rail(pill, false, side, (pill.x + PAD - 30.0, cy)), "{side:?}");
-            assert!(!on_the_rail(pill, false, side, (cx, pill.y + pill.h + 20.0)), "{side:?}");
+            assert!(on_the_rail(pill, side, (cx, cy)), "{side:?}");
+            // Mended to the NEW fact (build275): the margin is on the inner side only (the plate touches the edge), so the point just beyond the plate and a hand's
+            // reach further out are the two that were `PAD - 3` and `PAD - 30` from the window's left side, turned to the side that has the margin.
+            let (beyond, far) = match side {
+                Side::Left => (pill.x + pill.w - PAD + 3.0, pill.x + pill.w - PAD + 30.0),
+                Side::Right => (pill.x + PAD - 3.0, pill.x + PAD - 30.0),
+            };
+            // The margin round the plate is not the pill, but near it is.
+            assert!(on_the_rail(pill, side, (beyond, cy)), "{side:?}");
+            assert!(!on_the_rail(pill, side, (far, cy)), "{side:?}");
+            assert!(!on_the_rail(pill, side, (cx, pill.y + pill.h + 20.0)), "{side:?}");
         }
     }
 
@@ -3692,12 +3689,12 @@ The folder is /tmp \u{b7} not a banner
         let area = laptop();
         let size = rail_size(3);
         let right = rail_frame(area, size, Side::Right, MIDDLE);
-        // The pill, inside the margin of the window, is the margin away.
-        assert_eq!(area.x + area.w - (right.x + right.w - PAD), EDGE);
+        // Mended to the NEW fact (build275, one plate on the edge): the plate stands against the edge of the screen with no air between, so its window has no
+        // margin there (it had the margin and `EDGE` points of air beyond it), and keeps its margin on the inner side, above and below.
+        assert_eq!(right.x + right.w, area.x + area.w);
         assert_eq!(right.y + right.h / 2.0, area.y + area.h / 2.0);
-        assert!(right.x + right.w - area.x - area.w <= PAD);
         let left = rail_frame(area, size, Side::Left, MIDDLE);
-        assert_eq!(left.x + PAD - area.x, EDGE);
+        assert_eq!(left.x, area.x);
         assert_eq!((left.w, left.h), (right.w, right.h));
     }
 
@@ -3748,7 +3745,7 @@ The folder is /tmp \u{b7} not a banner
 
     #[test]
     fn circles_are_where_the_layout_puts_them() {
-        let rail = Frame { x: 0.0, y: 100.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(3).1 };
+        let rail = Frame { x: 0.0, y: 100.0, w: rail_size(3).0, h: rail_size(3).1 };
         // The first is some padding below the top margin: nothing is above the pill.
         let first = dot_level(rail, 0);
         assert_eq!(rail.y + rail.h - first, PAD + PILL_PAD + DOT / 2.0);
@@ -3772,7 +3769,8 @@ The folder is /tmp \u{b7} not a banner
         assert_eq!(pill_height(SEATS + 1), 328.0);
         assert_eq!(pill_height(100), 328.0);
         // Four tiles, as the rail's scripts have them: 210 with the margins (12 + 4 * 40 + 3 * 6 = 190, and 20 of margin; it was 194 at 36).
-        assert_eq!(rail_size(4), (PILL_WIDTH + 2.0 * PAD, 210.0));
+        // Mended to the NEW fact (build275): the window has its margin on the inner side only, so it is a margin narrower (62, it was 72).
+        assert_eq!(rail_size(4), (PILL_WIDTH + PAD, 210.0));
     }
 
     #[test]
@@ -3799,7 +3797,7 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn circles_are_a_gap_apart_and_nothing_stands_between_them() {
         assert_eq!(DOT_GAP, 6.0);
-        let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(3).1 };
+        let rail = Frame { x: 0.0, y: 0.0, w: rail_size(3).0, h: rail_size(3).1 };
         for at in 0..2 {
             // The system's coordinates go up: a thing under another has the smaller y.
             let ring_bottom = dot_level(rail, at) - DOT / 2.0;
@@ -3815,7 +3813,8 @@ The folder is /tmp \u{b7} not a banner
     fn the_window_is_the_pill_and_its_margins_and_nothing_else() {
         for agents in [0, 1, 5, SEATS, SEATS + 1, 100] {
             let (w, h) = rail_size(agents);
-            assert_eq!((w, h), (PILL_WIDTH + 2.0 * PAD, pill_height(agents) + 2.0 * PAD), "{agents}");
+            // Mended to the NEW fact (build275): the margins are on three sides, none at the edge (the notch's window is the same).
+            assert_eq!((w, h), (PILL_WIDTH + PAD, pill_height(agents) + 2.0 * PAD), "{agents}");
             // The pill is `PAD` in from every side of it: no button above, no room left for one.
             let rail = Frame { x: 40.0, y: 300.0, w, h };
             let top = rail.y + rail.h - PAD;
@@ -3840,7 +3839,7 @@ The folder is /tmp \u{b7} not a banner
     #[test]
     fn a_circle_is_counted_from_the_top_of_the_window_however_tall_it_is() {
         let from_top = |agents: usize, at: usize| {
-            let rail = Frame { x: 0.0, y: 0.0, w: PILL_WIDTH + 2.0 * PAD, h: rail_size(agents).1 };
+            let rail = Frame { x: 0.0, y: 0.0, w: rail_size(agents).0, h: rail_size(agents).1 };
             rail.y + rail.h - dot_level(rail, at)
         };
         // The margin, the padding of the pill and half a slot; then a slot and a gap for each one on. build161 item 2 mended this to the new fact:
@@ -4260,25 +4259,34 @@ The folder is /tmp \u{b7} not a banner
 
     #[test]
     fn the_pointer_is_on_a_circle_where_the_circle_is() {
-        let rail = rail_frame(Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, rail_size(4), Side::Right, MIDDLE);
-        let x = rail.x + PAD + PILL_WIDTH / 2.0;
-        for slot in 0..4 {
-            let level = dot_level(rail, slot);
-            assert_eq!(slot_at(rail, 4, (x, level)), Some(slot));
-            assert_eq!(slot_at(rail, 4, (x, level + DOT / 2.0 - 0.5)), Some(slot));
-            assert_eq!(slot_at(rail, 4, (x, level - DOT / 2.0 + 0.5)), Some(slot));
+        let area = Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 };
+        for side in [Side::Left, Side::Right] {
+            let rail = rail_frame(area, rail_size(4), side, MIDDLE);
+            // The column of tiles stands against the edge of the screen: its window has no margin there, and has one on the inner side.
+            let (at_edge, inner) = match side {
+                Side::Left => (rail.x, rail.x + PILL_WIDTH),
+                Side::Right => (rail.x + rail.w, rail.x + rail.w - PILL_WIDTH),
+            };
+            let x = (at_edge + inner) / 2.0;
+            for slot in 0..4 {
+                let level = dot_level(rail, slot);
+                assert_eq!(slot_at(rail, side, 4, (x, level)), Some(slot), "{side:?}");
+                assert_eq!(slot_at(rail, side, 4, (x, level + DOT / 2.0 - 0.5)), Some(slot), "{side:?}");
+                assert_eq!(slot_at(rail, side, 4, (x, level - DOT / 2.0 + 0.5)), Some(slot), "{side:?}");
+            }
+            // On the glass between two tiles, above the first and under the last, nothing is under the pointer.
+            assert_eq!(slot_at(rail, side, 4, (x, dot_level(rail, 0) - DOT / 2.0 - DOT_GAP / 2.0)), None, "{side:?}");
+            assert_eq!(slot_at(rail, side, 4, (x, dot_level(rail, 0) + DOT / 2.0 + 1.0)), None, "{side:?}");
+            assert_eq!(slot_at(rail, side, 4, (x, dot_level(rail, 3) - DOT / 2.0 - 1.0)), None, "{side:?}");
+            // Off the column: in the margin on its inner side, or past the edge of the screen.
+            let toward = if side == Side::Left { 1.0 } else { -1.0 };
+            assert_eq!(slot_at(rail, side, 4, (inner + toward, dot_level(rail, 1))), None, "{side:?}");
+            assert_eq!(slot_at(rail, side, 4, (at_edge - toward, dot_level(rail, 1))), None, "{side:?}");
+            // The chip of a pill that has more than there are seats for has no bubble.
+            let crowded = rail_frame(area, rail_size(9), side, MIDDLE);
+            assert_eq!(slot_at(crowded, side, 9, (x, dot_level(crowded, SEATS - 2))), Some(SEATS - 2), "{side:?}");
+            assert_eq!(slot_at(crowded, side, 9, (x, dot_level(crowded, SEATS - 1))), None, "{side:?}");
         }
-        // On the glass between two tiles, above the first and under the last, nothing is under the pointer.
-        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) - DOT / 2.0 - DOT_GAP / 2.0)), None);
-        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 0) + DOT / 2.0 + 1.0)), None);
-        assert_eq!(slot_at(rail, 4, (x, dot_level(rail, 3) - DOT / 2.0 - 1.0)), None);
-        // Off the pill, in its margin or beside it.
-        assert_eq!(slot_at(rail, 4, (rail.x + PAD - 1.0, dot_level(rail, 1))), None);
-        assert_eq!(slot_at(rail, 4, (rail.x + rail.w - PAD + 1.0, dot_level(rail, 1))), None);
-        // The chip of a pill that has more than there are seats for has no bubble.
-        let crowded = rail_frame(Frame { x: 0.0, y: 0.0, w: 1440.0, h: 876.0 }, rail_size(9), Side::Right, MIDDLE);
-        assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 2))), Some(SEATS - 2));
-        assert_eq!(slot_at(crowded, 9, (x, dot_level(crowded, SEATS - 1))), None);
     }
 
     /// build168 s8: the bubble has the room of step 1 (`design::POP`: 12 across and `HALF` above and below, where it had 9) and its words are set in two of the four sizes of a
@@ -5270,3 +5278,5 @@ mod hand_tests;
 mod tile_keys_tests;
 #[cfg(test)]
 mod drop_tests;
+#[cfg(test)]
+mod plate_tests;
