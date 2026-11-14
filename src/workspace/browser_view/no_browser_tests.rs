@@ -1,7 +1,9 @@
 //! The browser's card where there is no browser to show (build259): what it says by how the browser stands, the buttons that go with each (the
 //! ones of the card in Settings, so a person who meets it here has the way out here), nothing to press where the browser cannot run yet, and that
 //! it looks again by itself. The windows are GPUI's test platform; nothing starts a browser and the picker is answered by the test.
-#[cfg(unix)]
+//!
+//! The window tests are Unix only. The last test is plain logic over a `Conn` and a `Standing`, so the two imports it needs (`super::*` and `PathBuf`) are
+//! built everywhere: with them gated it was the one test of this file that a Windows build of the tests could not compile.
 use super::*;
 #[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
@@ -9,7 +11,6 @@ use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit as kit;
 #[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
-#[cfg(unix)]
 use std::path::PathBuf;
 
 /// A window with the browser card open and no browser to show it with, as `standing` says.
