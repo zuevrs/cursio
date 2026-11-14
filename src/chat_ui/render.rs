@@ -302,7 +302,7 @@ impl ChatView {
                 let row = rest::under(row, if ends { row_marks.room_under(room, moves) } else { 0.0 }, sent_room);
                 if see_through { cursor::above_foot(cursor::below_stand(row, &foot), &rows_rise) } else { row }
             })
-            .jump_button(self.pill_allowed())
+            .jump_button(self.pill_in_this_frame(window))
             .with_foot(super::scroller::Foot { ground: (!see_through).then(|| pane(theme)), rise })
             // Each row brings the room above it (see `slots`), and stands in a column of its own that is as wide as a line
             // is read at ease (`COLUMN`), in the middle of a pane that is wider.

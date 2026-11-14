@@ -1,7 +1,7 @@
 //! The page (`chat_ui/page.rs`): the rule that says which message rises to the top of the list, the room under the end, and what a page
 //! keeps between frames. No window here: the frames are told by hand, as `rest::State` tells them in a window.
 
-use super::page::{Frame, Page, RESERVE, Sent, Why, gives_a_page, margin_for, room_for};
+use super::page::{Frame, Page, Pill, RESERVE, Sent, Why, gives_a_page, margin_for, room_for};
 use super::*;
 
 /// The measures of a list whose box is 800 points tall from 100 on, 900 at its bottom.
@@ -441,4 +441,39 @@ fn a_row_that_comes_after_the_message_in_the_move_ends_it_at_once_with_the_messa
     assert!(!page.gliding() && page.holds(), "the move is over, and the page holds");
     assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message at once");
     assert_eq!(room.round(), ((BOTTOM - S5) - (TOP + S4 + 100.0) + RESERVE).round(), "with the room of a page at its line");
+}
+
+// The way back to the latest under a page (fix392, the owner's A794: "when the agent works, a blue Latest button flickers over the field"): a frame in which the
+// end is not known is not the reader going away, so the pill waits for two frames in a row. This pins the rule of the wait, and no more: whether the blink is gone
+// in a real window is what `pill_flips` records.
+#[test]
+fn the_pill_waits_for_the_end_to_be_out_of_sight_in_two_frames_in_a_row_while_a_page_owns_the_end() {
+    let page = holding();
+    assert_eq!(page.pill(true), Pill::Held, "the end is in plain view: the reader is at it");
+    assert_eq!(page.pill(false), Pill::Waits, "a row that came has no end drawn yet: one frame of that is not the reader going away");
+    assert_eq!(page.pill(true), Pill::Held, "and the next frame has the end in view again");
+    assert_eq!(page.pill(false), Pill::Waits, "a reader who went up: the first frame waits");
+    assert_eq!(page.pill(false), Pill::Offered, "the second offers the way back");
+    assert_eq!(page.pill(false), Pill::Offered, "and so does every one after it");
+    assert_eq!(page.pill(true), Pill::Held, "back at the end the count begins again");
+    assert_eq!(page.pill(false), Pill::Waits);
+}
+
+#[test]
+fn where_no_page_owns_the_end_the_pill_is_the_kits_alone() {
+    let page = Page::default();
+    assert_eq!(page.pill(false), Pill::Offered, "a plain list: the kit says whether it is scrolled up, and no frame is waited for");
+    assert_eq!(page.pill(true), Pill::Held);
+}
+
+#[test]
+fn the_room_that_a_page_left_is_the_pages_end_still_and_the_pill_waits_there_too() {
+    let mut page = Page::default();
+    page.leaves_room(true);
+    assert_eq!(page.pill(false), Pill::Waits, "the page let go and left its room while the reader is up: the end is still the page's");
+    assert_eq!(page.pill(false), Pill::Offered);
+    page.leaves_room(false);
+    assert_eq!(page.pill(false), Pill::Offered, "the room is the rest's own again: the kit's word alone, with no count of frames kept from before");
+    page.leaves_room(true);
+    assert_eq!(page.pill(false), Pill::Waits, "and a room that is left again begins the count again");
 }

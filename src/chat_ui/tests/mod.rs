@@ -20,6 +20,7 @@ mod strip_levels;
 mod strip_lists;
 mod going_back;
 mod new_page;
+mod pill_record;
 mod thoughts_off;
 mod page_fold;
 mod thoughts_and_permissions;
