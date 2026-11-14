@@ -319,6 +319,45 @@ fn a_switch_to_a_thread_of_the_agent_in_the_folder_where_a_holder_stands_ready_t
     assert_eq!(typed(cx, &workspace, resumes, Some("/w/one")), resumes, "a second switch finds none, and starts cold");
 }
 
+/// A new Thread (a tab, a split, a key) is typed with the line that `spawn_pane` makes of it, which is where a holder that stands ready is taken for it.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_line_of_a_new_thread_takes_the_holder_that_stands_ready_for_its_agent_and_folder_and_no_other(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
+    let new_pane_line = |cx: &mut TestAppContext, input: &str, folder: &str| {
+        let folder = PathBuf::from(folder);
+        workspace.update(cx, |ws, _| ws.line_for_new_pane(input.to_string(), Some(folder.as_path())))
+    };
+    let forget_holders = |cx: &mut TestAppContext| {
+        workspace.update(cx, |ws, _| {
+            ws.warm = Default::default();
+            ws.ask_for_warm_adapters(true);
+        })
+    };
+    // None stands: the line is the Thread's own with the tools that the settings give it, which is the very line that a holder is started for.
+    let cold = new_pane_line(cx, CLAUDE, "/w/one");
+    assert_eq!(cold, held_line());
+    assert!(!cold.contains("--warm-take"), "{cold}");
+    // One that has not answered, and one that stands ready for another folder, are not taken.
+    seed(cx, &workspace, Product::Claude, "/w/one", false);
+    assert_eq!(new_pane_line(cx, CLAUDE, "/w/one"), cold, "the adapter has not answered");
+    forget_holders(cx);
+    seed(cx, &workspace, Product::Claude, "/w/two", true);
+    assert_eq!(new_pane_line(cx, CLAUDE, "/w/one"), cold, "a holder of another folder");
+    assert_eq!(held(cx, &workspace), (vec![(Product::Claude, true)], Vec::new()), "and nothing of it was lent");
+    forget_holders(cx);
+    // One that stands ready for this agent in this folder is taken: the word is on the line among Cursio's own (the tools come after it, as they do for a switch, which
+    // takes before `spawn_pane` adds them), the tools are on it once, and without the word it is the line that the holder was started for.
+    seed(cx, &workspace, Product::Claude, "/w/one", true);
+    let taken = new_pane_line(cx, CLAUDE, "/w/one");
+    let (before_dashes, _) = taken.split_once(" -- ").expect("the agent's own command is after the dashes");
+    assert!(before_dashes.contains(&format!(" --warm-take '{SOCKET}'")), "{taken}");
+    assert_eq!(taken.matches("--tools").count(), cold.matches("--tools").count(), "{taken}");
+    assert_eq!(crate::agents::fresh_chat_command(&taken), Some(held_line()), "{taken}");
+    assert_eq!(held(cx, &workspace), (Vec::new(), vec![Product::Claude]), "the holder is the Thread's now");
+    assert_eq!(new_pane_line(cx, CLAUDE, "/w/one"), cold, "a second new Thread finds none, and starts cold");
+}
+
 #[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_that_is_not_to_the_same_agent_in_the_same_folder_with_the_same_line_takes_none(cx: &mut TestAppContext) {
