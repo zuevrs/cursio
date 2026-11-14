@@ -1071,7 +1071,7 @@ mod tests {
                 let rail_before = ws.rail_agents(cx);
                 let tally_before = rail::Tally::of(&rail_before);
                 assert_eq!(tally_before.failed, 1, "an unseen background failure keeps its red badge on the rail");
-                assert!(!rail::tucked(rail::Show::Always, &tally_before, false, false, false));
+                assert!(!rail::tucked(rail::Show::Always, &tally_before, false, false, false, false));
 
                 // Looking at the failed tab clears its unseen attention, matching the tab strip (`badges_as`).
                 ws.active = 0;
@@ -1083,7 +1083,7 @@ mod tests {
                 assert_eq!(dsh.look, rail::Look::Idle, "the rail drops the seen failure too");
                 let tally_after = rail::Tally::of(&rail_after);
                 assert_eq!(tally_after.urgent(), 0);
-                assert!(rail::tucked(rail::Show::Always, &tally_after, false, false, false));
+                assert!(rail::tucked(rail::Show::Always, &tally_after, false, false, false, false));
 
                 // A live `Waiting` ask stays urgent even when the pane is focused, until answered.
                 ws.panes.get_mut(&1).unwrap().attention = true;
@@ -1091,7 +1091,7 @@ mod tests {
                 ws.see_focused(window, cx);
                 let waiting_tally = rail::Tally::of(&ws.rail_agents(cx));
                 assert_eq!(waiting_tally.waiting, 1, "a live ask stays on the rail while the person looks at the tab");
-                assert!(!rail::tucked(rail::Show::Always, &waiting_tally, false, false, false));
+                assert!(!rail::tucked(rail::Show::Always, &waiting_tally, false, false, false, false));
 
                 // Answering from the rail clears both `terminal.status` and `pane.attention`, so `(None, None) if pane.attention` does not re-trigger.
                 ws.panes.get_mut(&1).unwrap().attention = true;

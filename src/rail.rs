@@ -14,6 +14,7 @@ use crate::wire::{AgentState, Subagent};
 use unicode_segmentation::UnicodeSegmentation;
 
 pub mod plate;
+pub mod pull;
 
 /// How an agent is, as the rail shows it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -2465,11 +2466,12 @@ pub fn notch_height(agents: usize) -> f64 {
 }
 
 /// Whether the rail is the notch: nothing asks the user, nothing has failed,
-/// no card is open, the user did not ask for the rail with the key, and the
-/// pointer is not on it. What is done is told by a mark that turned green, not
+/// no card is open, the user did not ask for the rail with the key, the
+/// pointer is not on it, and it is not pinned out (a pull let go of past the
+/// threshold keeps it as the pill, `pull`). What is done is told by a mark that turned green, not
 /// by the rail opening: it opens for what cannot wait.
-pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool) -> bool {
-    show != Show::Never && tally.urgent() == 0 && !card_open && !forced && !hovered
+pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool, pinned: bool) -> bool {
+    show != Show::Never && tally.urgent() == 0 && !card_open && !forced && !hovered && !pinned
 }
 
 /// The notch's window: a margin on the side that faces the screen, where its
@@ -3381,22 +3383,34 @@ mod tests {
     fn the_rail_shrinks_to_the_notch_unless_something_cannot_wait() {
         let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
         for show in [Show::Auto, Show::Always] {
-            assert!(tucked(show, &quiet, false, false, false), "{show:?}");
+            assert!(tucked(show, &quiet, false, false, false, false), "{show:?}");
             // The pointer on it, a card open, or the inbox key: it is the pill.
-            assert!(!tucked(show, &quiet, false, false, true), "{show:?}");
-            assert!(!tucked(show, &quiet, true, false, false), "{show:?}");
-            assert!(!tucked(show, &quiet, false, true, false), "{show:?}");
+            assert!(!tucked(show, &quiet, false, false, true, false), "{show:?}");
+            assert!(!tucked(show, &quiet, true, false, false, false), "{show:?}");
+            assert!(!tucked(show, &quiet, false, true, false, false), "{show:?}");
             // A question or a failure: the pill.
             for look in [Look::Waiting, Look::Error] {
                 let tally = Tally::of(&[agent(1, Look::Working), agent(2, look)]);
-                assert!(!tucked(show, &tally, false, false, false), "{show:?} {look:?}");
+                assert!(!tucked(show, &tally, false, false, false, false), "{show:?} {look:?}");
             }
         }
         // What is done is a mark that turned green, and the rail stays shut.
         let done = Tally::of(&[agent(1, Look::Working), agent(2, Look::Done)]);
-        assert!(tucked(Show::Auto, &done, false, false, false));
+        assert!(tucked(Show::Auto, &done, false, false, false, false));
         // Turned off, there is no rail at all, and so no notch.
-        assert!(!tucked(Show::Never, &quiet, false, false, false));
+        assert!(!tucked(Show::Never, &quiet, false, false, false, false));
+    }
+
+    #[test]
+    fn a_pinned_rail_stays_out_when_the_pointer_leaves_and_is_the_notch_again_when_it_is_given_back() {
+        let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
+        for show in [Show::Auto, Show::Always] {
+            assert!(tucked(show, &quiet, false, false, false, false), "{show:?}: free, the pointer away: the notch");
+            assert!(!tucked(show, &quiet, false, false, false, true), "{show:?}: pinned, the pointer away: the pill");
+            assert!(!tucked(show, &quiet, false, false, true, true), "{show:?}: pinned, the pointer on it: the pill");
+        }
+        // A rail that is turned off is not there to be pinned: no pill, and no notch either.
+        assert!(!tucked(Show::Never, &quiet, false, false, false, true));
     }
 
     #[test]
@@ -5280,3 +5294,5 @@ mod tile_keys_tests;
 mod drop_tests;
 #[cfg(test)]
 mod plate_tests;
+#[cfg(test)]
+mod pull_tests;

@@ -321,3 +321,109 @@ fn the_floating_tone_is_solid_in_every_scheme_so_the_plate_needs_no_glass_behind
         }
     }
 }
+
+// ---- a plate that is pulled ----------------------------------------------------------------------------------------------------------
+
+/// What a pull of `travel` points does to the plate of `tiles` tiles, with the hand level with the middle of its window.
+fn pulled_plate(side: Side, tiles: usize, card: Option<f64>, travel: f64) -> (plate::Plate, plate::Plate) {
+    let pill = rail_frame(area(), rail_size(tiles), side, MIDDLE);
+    let card = card.map(|height| card_frame_with(area(), pill, (CARD_WIDTH, height), side, dot_level(pill, 0), 0.0));
+    let rest = plate::plate(pill, card, side);
+    let pull = pull::Pull { travel, level: rest.frame.y + rest.frame.h / 2.0 };
+    (rest, plate::pulled(rest, side, pull.shift(), pull.reach(), pull.level))
+}
+
+#[test]
+fn a_plate_that_is_pulled_is_stretched_toward_the_screen_by_the_shift_and_stays_against_the_edge() {
+    for side in BOTH {
+        for (tiles, travel) in [(2, 30.0), (4, 72.0), (7, 120.0)] {
+            let (rest, pulled) = pulled_plate(side, tiles, None, travel);
+            let what = format!("{side:?} {tiles} tiles, pulled {travel}");
+            let (shift, reach) = (travel / 3.0, travel - travel / 3.0);
+            // The window grew on its inner side by what the plate follows and what the bell reaches, and by nothing else.
+            assert!((pulled.frame.w - (rest.frame.w + shift + reach)).abs() < 1e-9, "{what}: {:?}", pulled.frame);
+            assert_eq!((pulled.frame.y, pulled.frame.h), (rest.frame.y, rest.frame.h), "{what}");
+            match side {
+                Side::Left => assert_eq!(pulled.frame.x, rest.frame.x, "{what}"),
+                Side::Right => assert_eq!(pulled.frame.x + pulled.frame.w, rest.frame.x + rest.frame.w, "{what}: the edge side moved"),
+            }
+            // The tiles did not move on the screen.
+            assert_eq!(on_screen(pulled.frame, pulled.parts.column), on_screen(rest.frame, rest.parts.column), "{what}: the column moved");
+            // The plate is the column and what it was stretched by, and still touches the edge.
+            let body = pulled.parts.body();
+            assert!((body.w - (PILL_WIDTH + shift)).abs() < 1e-9, "{what}: {body:?}");
+            let on_the_edge = match side {
+                Side::Left => body.x == 0.0,
+                Side::Right => (body.right() - pulled.frame.w).abs() < 1e-9,
+            };
+            assert!(on_the_edge, "{what}: the plate came away from the edge: {body:?} in {:?}", pulled.frame);
+        }
+    }
+}
+
+#[test]
+fn the_bell_of_a_pull_reaches_the_hand_and_is_inside_the_window_with_the_margin_the_plate_had() {
+    for side in BOTH {
+        for travel in [12.0, 72.0, 144.0] {
+            let (rest, pulled) = pulled_plate(side, 3, None, travel);
+            let what = format!("{side:?} pulled {travel}");
+            let bell = pulled.parts.bell.expect(&what);
+            let pull = pull::Pull { travel, level: 0.0 };
+            assert!((bell.reach - pull.reach()).abs() < 1e-9, "{what}");
+            // Level with the hand, in the window's own coordinates (counted down from its top).
+            assert!((bell.at - rest.frame.h / 2.0).abs() < 1e-9, "{what}: {bell:?}");
+            assert!(bell.half <= plate::BELL_HALF + 1e-9 && bell.half > 0.0, "{what}");
+            // The tip is where the hand is, relative to where the plate stands: the plate's stretched side plus the reach is the whole way.
+            let line = plate::outline(pulled.parts.body(), side, pulled.parts.bell);
+            let (low, high) = line.iter().fold((f64::MAX, f64::MIN), |(low, high), (x, _)| (low.min(*x), high.max(*x)));
+            let window = pulled.frame.w;
+            assert!(low >= -1e-9 && high <= window + 1e-9, "{what}: the line goes out of the window: {low} .. {high} of {window}");
+            let margin = match side {
+                Side::Left => window - high,
+                Side::Right => low,
+            };
+            assert!((margin - PAD).abs() < 1e-9, "{what}: the margin past the bell's tip is {margin}");
+        }
+    }
+}
+
+#[test]
+fn a_pull_of_nothing_is_the_plate_as_it_was() {
+    for side in BOTH {
+        let (rest, pulled) = pulled_plate(side, 3, None, 0.0);
+        assert_eq!(pulled, rest, "{side:?}");
+        assert_eq!(plate::pulled(rest, side, -4.0, -2.0, 100.0), rest, "{side:?}: a negative pull is none");
+    }
+}
+
+#[test]
+fn a_pull_with_a_card_open_stretches_the_card_side_and_leaves_the_card_and_the_column_where_they_were() {
+    for side in BOTH {
+        let (rest, pulled) = pulled_plate(side, 4, Some(300.0), 90.0);
+        let what = format!("{side:?}");
+        assert_eq!(on_screen(pulled.frame, pulled.parts.column), on_screen(rest.frame, rest.parts.column), "{what}: the column moved");
+        let (before, after) = (rest.parts.card, pulled.parts.card);
+        assert!((after.w - (before.w + 30.0)).abs() < 1e-9, "{what}: {before:?} then {after:?}");
+        // The card keeps its side against the column: only its far side went out.
+        match side {
+            Side::Left => assert!((after.x - before.x).abs() < 1e-9, "{what}"),
+            Side::Right => assert!((after.right() - (before.right() + (pulled.frame.w - rest.frame.w))).abs() < 1e-9, "{what}"),
+        }
+        assert_eq!((after.y, after.h), (before.y, before.h), "{what}");
+    }
+}
+
+#[test]
+fn a_bell_that_comes_grows_from_nothing_where_it_will_stand_and_one_that_goes_shrinks_into_it_and_both_ends_are_exact() {
+    let (rest, pulled) = pulled_plate(Side::Right, 3, None, 90.0);
+    let bell = pulled.parts.bell.unwrap();
+    let from = Look { frame: rest.frame, shapes: Vec::new(), parts: Some(rest.parts) };
+    let to = Look { frame: pulled.frame, shapes: Vec::new(), parts: Some(pulled.parts) };
+    // The last step is exactly where it goes, the bell included, whichever way it goes.
+    assert_eq!(panel::glide(&from, &to, 9).last(), Some(&to));
+    assert_eq!(panel::glide(&to, &from, 9).last(), Some(&from));
+    let middle = from.mix(&to, 0.5).parts.unwrap().bell.expect("a bell on the way out");
+    assert!((middle.reach - bell.reach / 2.0).abs() < 1e-9 && middle.at == bell.at && middle.half == bell.half, "{middle:?}");
+    let going = to.mix(&from, 0.25).parts.unwrap().bell.expect("a bell on the way in");
+    assert!((going.reach - bell.reach * 0.75).abs() < 1e-9, "{going:?}");
+}

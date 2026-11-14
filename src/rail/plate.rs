@@ -62,6 +62,8 @@ pub struct Parts {
     /// What the card is given: next to the column on the inner side, as wide as the card and as tall as it is. With no card it is no wide at all,
     /// standing against the column's inner edge, so that a card that opens grows out of the column.
     pub card: Rect,
+    /// A bell that grows out of the plate's inner side toward a hand that pulls it (`pulled`); none while nothing pulls.
+    pub bell: Option<Bell>,
 }
 
 impl Parts {
@@ -73,7 +75,7 @@ impl Parts {
     /// `t` of the way from these parts to `other`. The window's frame is mixed with the same `t` (`panel::Look::mix`), so the column,
     /// which is where it was on the screen at both ends, stays there on the way.
     pub fn mix(self, other: Parts, t: f64) -> Parts {
-        Parts { column: self.column.mix(other.column, t), card: self.card.mix(other.card, t) }
+        Parts { column: self.column.mix(other.column, t), card: self.card.mix(other.card, t), bell: mix_bell(self.bell, other.bell, t) }
     }
 }
 
@@ -117,7 +119,7 @@ pub fn plate(pill: Frame, card: Option<Frame>, side: Side) -> Plate {
             h: column.h,
         },
     };
-    Plate { frame, parts: Parts { column, card } }
+    Plate { frame, parts: Parts { column, card, bell: None } }
 }
 
 /// The smallest frame that holds both.
@@ -133,6 +135,60 @@ pub struct Bell {
     pub at: f64,
     pub reach: f64,
     pub half: f64,
+}
+
+impl Bell {
+    /// `t` of the way from this bell to `other`.
+    pub fn mix(self, other: Bell, t: f64) -> Bell {
+        let at = |a: f64, b: f64| a + (b - a) * t;
+        Bell { at: at(self.at, other.at), reach: at(self.reach, other.reach), half: at(self.half, other.half) }
+    }
+}
+
+/// `t` of the way from one bell, or none, to another. A bell that comes grows out of the plate where it is going to stand, and one that goes shrinks into it
+/// where it stood; both ends are exact.
+fn mix_bell(from: Option<Bell>, to: Option<Bell>, t: f64) -> Option<Bell> {
+    if t <= 0.0 {
+        return from;
+    }
+    if t >= 1.0 {
+        return to;
+    }
+    match (from, to) {
+        (None, None) => None,
+        (Some(a), Some(b)) => Some(a.mix(b, t)),
+        (None, Some(b)) => Some(Bell { reach: b.reach * t, ..b }),
+        (Some(a), None) => Some(Bell { reach: a.reach * (1.0 - t), ..a }),
+    }
+}
+
+/// How wide the bell is at its foot, each way from its middle, at the most: it grows with how far it reaches and stops at this.
+pub const BELL_HALF: f64 = 22.0;
+
+/// The plate when a hand pulls it away from the edge. It is stretched `shift` further out on its inner side and stays against the edge: it is one plate
+/// that touches it, and does not come away from it. A bell grows out of it `reach` points, level with `level` (the hand's height, in the system's
+/// coordinates). The window grows on its inner side to hold both, with the margin the plate had.
+pub fn pulled(plate: Plate, side: Side, shift: f64, reach: f64, level: f64) -> Plate {
+    let (shift, reach) = (shift.max(0.0), reach.max(0.0));
+    let grow = shift + reach;
+    if grow <= 0.0 {
+        return plate;
+    }
+    let Plate { frame, parts } = plate;
+    // The window grows on its inner side. For the right edge that is its left, so everything in it is that much further right in the new window.
+    let (frame, dx) = match side {
+        Side::Left => (Frame { w: frame.w + grow, ..frame }, 0.0),
+        Side::Right => (Frame { x: frame.x - grow, w: frame.w + grow, ..frame }, grow),
+    };
+    let moved = |rect: Rect| Rect { x: rect.x + dx, ..rect };
+    let (column, card) = (moved(parts.column), moved(parts.card));
+    // The stretch is given to the card's room, which lies on the inner side of the column: it is wider by `shift`, toward the screen.
+    let card = match side {
+        Side::Left => Rect { w: card.w + shift, ..card },
+        Side::Right => Rect { x: card.x - shift, w: card.w + shift, ..card },
+    };
+    let bell = (reach > 0.0).then(|| Bell { at: frame.y + frame.h - level, reach, half: (reach * 0.75).min(BELL_HALF) });
+    Plate { frame, parts: Parts { column, card, bell } }
 }
 
 /// How many pieces the bell is drawn in, on each side of its tip.
