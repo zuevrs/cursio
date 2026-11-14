@@ -212,6 +212,9 @@ mod update_window_tests;
 mod update_agents_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod update_rows_tests;
+// The chip of the update mark: the marks of what is newer, `+N`, the arrow (build285).
+#[cfg(all(test, feature = "offscreen"))]
+mod update_chip_tests;
 // The list of the notices, in a window (`build240`, item 4).
 #[cfg(all(test, feature = "offscreen"))]
 mod notices_list_window_tests;
