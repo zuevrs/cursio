@@ -1,0 +1,24 @@
+# What a person's config.toml says of the settings that came after 2026-10-24, made by hand from the Config of commit 73d0e275 (2026-11-13) and the keys
+# that each commit since 8ee218dd added to it (`git log -p 8ee218dd..73d0e275 -- src/config.rs`). Read by today's build in src/config/restore_config2_tests.rs.
+check_updates = true
+retry_failed_turns = false
+search_threads_mb = 64
+secure_keyboard_entry = true
+agents_name_tabs = true
+tell_where = false
+tabs = "vertical"
+tabs_side = "right"
+agent_icons = "brand"
+
+[terminal]
+scroll_speed = 2.0
+smooth_scroll = false
+padding = 8.0
+
+[notifications]
+banner_buttons = false
+error_badge = true
+
+[[machine]]
+name = "devbox"
+host = "me@devbox.example.com"
