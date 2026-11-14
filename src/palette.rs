@@ -508,6 +508,10 @@ pub enum Command {
     /// (`title_while_on`, the same way as the other switches). Listed while the tabs are vertical. It has no key of its own, and it is the same write as
     /// the choice `Bar when the list is away` of Settings, Appearance.
     ChromeOnHover,
+    /// The sessions of the agents that run right now, whoever started them, as a list to open the agent's own screen on one of them in a new pane, for an agent that has a
+    /// door onto a session that runs; a press on one that cannot be joined says in one line why (`workspace/card/join.rs`, `build273`). It never starts a second agent on a
+    /// session. Listed where the window is on this computer. It has no key of its own, and the `+` menu has the same line.
+    JoinSession,
 }
 
 impl Command {
@@ -706,6 +710,7 @@ impl Command {
         Command::OpenConfigFile,
         Command::ToggleFullScreen,
         Command::ChromeOnHover,
+        Command::JoinSession,
     ];
 
     pub fn title(self) -> &'static str {
@@ -904,6 +909,7 @@ impl Command {
             Command::OpenConfigFile => "Open config file",
             Command::ToggleFullScreen => "Enter full screen",
             Command::ChromeOnHover => "Show the top buttons only on hover while the tab list is away",
+            Command::JoinSession => "Join a session...",
         }
     }
 
@@ -1143,6 +1149,7 @@ impl Command {
             | Command::OpenConfigFile
             | Command::ArchivedSessions
             | Command::ChromeOnHover
+            | Command::JoinSession
             | Command::RestartShell
             | Command::ToggleFullScreen => return None,
             Command::ZoomPane | Command::UnzoomPane => "zoom-pane",
@@ -1219,6 +1226,7 @@ impl Command {
                 | Command::NewChatWith
                 | Command::OpenFileAtRevision
                 | Command::ChangeKeybinding
+                | Command::JoinSession
         )
     }
 
@@ -1441,6 +1449,7 @@ impl Command {
             Command::OpenConfigFile => "open config file settings toml edit text editor configuration",
             Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
             Command::ChromeOnHover => "top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet",
+            Command::JoinSession => "join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same",
         }
     }
 }
@@ -1558,6 +1567,10 @@ pub enum Choice {
     /// A folder or a file that the last commands of the panes were about (`Insert recent path...`, `recent_paths.rs`): the whole path, which Return types into the
     /// pane that has the keyboard. Never found by the one search and never kept among what was picked lately (`key` is none).
     RecentPath(PathBuf),
+    /// A session that runs, in the list of `Join a session...` (`build273`): the agent's own screen is opened on it in a new pane, or one line says why it cannot be
+    /// (`workspace/card/join.rs`). Never found by the one search and never kept among what was picked lately (`key` is none): the session is asked about again at the
+    /// press, and what ended since the list was read is not one to go back to.
+    Join(Box<crate::sessions::Running>),
 }
 
 impl Choice {
@@ -1590,6 +1603,7 @@ impl Choice {
             | Choice::Prompt(_)
             | Choice::Schedule(_)
             | Choice::RecentPath(_)
+            | Choice::Join(_)
             | Choice::Revision { .. } => return None,
         })
     }
@@ -2205,6 +2219,23 @@ impl Entry {
         }
     }
 
+    /// A session that runs, in the list of `Join a session...`: the session's own name, and a quiet line of whose it is, whether it works or waits for the person, and how
+    /// long ago it began (`workspace/card/join_words.rs` makes the words). A session that waits for the person is listed first and drawn as asking. The agent's mark is the
+    /// picture of the row, as for an earlier session; the folder is in the words that find it and not in the line.
+    pub fn join(running: &crate::sessions::Running, title: &str, detail: &str, waiting: bool) -> Entry {
+        Entry {
+            choice: Choice::Join(Box::new(running.clone())),
+            title: title.to_string(),
+            detail: Some(detail.to_string()),
+            keywords: format!("join attach second screen running session {} {}", running.product.key(), running.folder.display()),
+            urgent: waiting,
+            tint: None,
+            show: Show::Nothing,
+            copy: None,
+            logo: None,
+        }
+    }
+
     pub fn schedule(name: &str, when: &str, off: bool) -> Entry {
         Entry {
             choice: Choice::Schedule(name.to_string()),
@@ -2495,6 +2526,12 @@ impl Palette {
         Self::build(entries, "Run an automation", None, Some(nothing), theme, window, cx)
     }
 
+    /// A palette of the sessions that run right now, to open the agent's own screen on one in a new pane (`Join a session...`). `nothing` is what is said when there are
+    /// none, and why.
+    pub fn joins(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::build(entries, "Join a session that runs", None, Some(nothing), theme, window, cx)
+    }
+
     /// A palette of the revisions that a file can be shown at (`HEAD`, the branch the project grows from, the last commits that touched it), to pick one.
     /// `nothing` is what is said when there are none.
     pub fn revisions(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -2747,6 +2784,7 @@ impl Palette {
                     | Choice::File(_)
                     | Choice::Prefix(_)
                     | Choice::Words(_)
+                    | Choice::Join(_)
                     | Choice::Setting { .. },
                     Some(detail),
                 ) => format!("  [{detail}]"),
@@ -3388,6 +3426,8 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
         Choice::Schedule(_) => "schedule",
         Choice::Revision { .. } => "revision",
         Choice::RecentPath(_) => "recent-path",
+        // `ctl palette-join-0`: the rows of `Join a session...`, in the order they are listed.
+        Choice::Join(_) => "join",
         // `ctl palette-family-parent`: they are not counted among the commands, whose places stay as they were.
         Choice::Family { started: false, .. } => return "palette-family-parent".to_string(),
         Choice::Family { started: true, .. } => return "palette-family-started".to_string(),
@@ -3653,6 +3693,8 @@ fn icon_for(choice: &Choice) -> &'static str {
         Choice::Style(_) => assets::SETTINGS,
         Choice::Session(past) => crate::mark::auto_logo(past.product.key()).unwrap_or(assets::BOT),
         Choice::Words(hit) => crate::mark::auto_logo(hit.product.key()).unwrap_or(assets::BOT),
+        // A session that runs wears its agent's mark, as the row of an earlier one does.
+        Choice::Join(running) => crate::mark::auto_logo(running.product.key()).unwrap_or(assets::BOT),
         Choice::File(_) => assets::FILE,
         Choice::More { .. } => assets::CHEVRON_RIGHT,
         Choice::Prefix(_) => assets::SEARCH,
@@ -4994,7 +5036,8 @@ mod tests {
         // already had the line above, and each of the two took the count one up, so the merge is the first place where both stand.
         // Thirteen since build119, t1: `Change interface style...` shows the two styles, Glass and Classic, to pick from.
         // Fourteen since build186, l2: `Insert recent path...` shows the folders and files of the last commands, to pick one to type.
-        assert_eq!(lists.len(), 14);
+        // Fifteen since build273: `Join a session...` shows the sessions that run, to pick one to open the agent's own screen on.
+        assert_eq!(lists.len(), 15);
         for command in [
             Command::GoToTab,
             Command::GoToSession,
@@ -5010,6 +5053,7 @@ mod tests {
             Command::ChangeKeybinding,
             Command::ChangeInterfaceStyle,
             Command::InsertRecentPath,
+            Command::JoinSession,
         ] {
             assert!(lists.contains(&command), "{command:?}");
         }

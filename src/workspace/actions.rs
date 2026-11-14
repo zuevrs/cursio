@@ -236,6 +236,7 @@ impl Workspace {
             Command::SaveSelectionAsPrompt => self.save_selection_as_prompt(window, cx),
             Command::Browser => self.toggle_browser_window(window, cx),
             Command::RunSchedule => self.open_schedules(window, cx),
+            Command::JoinSession => self.open_join(window, cx),
             Command::ShowScheduleRuns => cx.emit(WorkspaceEvent::ScheduleRuns),
             // The key zooms the pane that has the keyboard, or puts the zoomed one back; the palette lists the one that fits.
             Command::ZoomPane | Command::UnzoomPane => {

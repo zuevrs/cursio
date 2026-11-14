@@ -59,16 +59,17 @@ fn the_plus_in_the_strip_opens_the_closed_tabs_the_other_kind_of_tab_and_customi
     right_press(cx, handle, "new-tab");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "closed-menu")), "the right press opens the menu of the plus");
     let lines = drawn(cx, handle, "closed-menu");
-    assert_eq!(lines, ["closed-menu", "closed-menu-customize", "closed-menu-none", "closed-menu-terminal"], "nothing was closed, the Terminal is the other kind, and the view is the foot");
+    assert_eq!(lines, ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-terminal"], "nothing was closed, the Terminal is the other kind, Join a session follows it, and the view is the foot");
     assert!(top_of("closed-menu-none") < top_of("closed-menu-terminal"), "the closed tabs stay first");
-    assert!(top_of("closed-menu-terminal") < top_of("closed-menu-customize"), "Customize view is the foot, under the other kind of tab");
+    assert!(top_of("closed-menu-terminal") < top_of("closed-menu-join"), "Join a session stands under the other kind of tab");
+    assert!(top_of("closed-menu-join") < top_of("closed-menu-customize"), "Customize view is the foot, under Join a session");
 }
 
 #[gpui_kit::test]
 fn where_a_new_tab_is_a_terminal_the_other_kind_is_the_thread(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = two_tabs(cx, TabsLayout::Horizontal, NewTabOpens::Terminal);
     right_press(cx, handle, "new-tab");
-    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-customize", "closed-menu-none", "closed-menu-thread"]);
+    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-thread"]);
 }
 
 #[gpui_kit::test]
@@ -76,7 +77,7 @@ fn the_plus_at_the_foot_of_the_side_list_has_the_same_lines(cx: &mut TestAppCont
     let (_guard, handle, workspace) = two_tabs(cx, TabsLayout::Vertical, NewTabOpens::Thread);
     right_press(cx, handle, "new-tab");
     assert!(workspace.read_with(cx, |ws, _| ws.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "closed-menu")));
-    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-customize", "closed-menu-none", "closed-menu-terminal"]);
+    assert_eq!(drawn(cx, handle, "closed-menu"), ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-terminal"]);
 }
 
 #[gpui_kit::test]

@@ -2163,6 +2163,7 @@ impl Workspace {
         };
         // The profiles of the config (`[[profile]]`) stand under the closed tabs: a press starts a Thread of that agent with its model, effort and mode.
         let profiles = self.profile_lines();
+        let joinable = self.machine.is_none();
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(236.0)).max_h(px(340.0)).scrollable(true);
             if lines.is_empty() {
@@ -2192,28 +2193,38 @@ impl Workspace {
                     });
                 menu = menu.item(item.disabled(grey));
             }
-            let (this, view_this) = (this.clone(), this.clone());
-            menu.separator()
-                .item(
+            let (this, view_this, join_this) = (this.clone(), this.clone(), this.clone());
+            menu = menu.separator().item(
+                PopupMenuItem::element(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
+                    probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
+                })
+                .on_click(move |_, window, cx| {
+                    this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
+                }),
+            );
+            // The sessions that run on this computer, to open the agent's own screen on one of them (`card/join.rs`, build273): a window of another computer has none to list.
+            if joinable {
+                menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(other_icon), keys: other_keys.map(Into::into), ..Default::default() };
-                        probe::named(controls::menu_line(other, look, true, theme), move || other_name.to_string())
+                        let look = controls::MenuLook { icon: Some(assets::PLUG), ..Default::default() };
+                        probe::named(controls::menu_line("Join a session\u{2026}", look, true, theme), || "closed-menu-join".to_string())
                     })
                     .on_click(move |_, window, cx| {
-                        this.update(cx, |this, cx| this.closed_menu_other(window, cx)).ok();
+                        join_this.update(cx, |this, cx| this.closed_menu_join(window, cx)).ok();
                     }),
-                )
-                // The foot of every menu that opens from the strip or the list is Customize view, as the menu of a tab ends with it (`build129`, t1).
-                .separator()
-                .item(
-                    PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { icon: Some(assets::EYE), ..Default::default() };
-                        probe::named(controls::menu_line("Customize view\u{2026}", look, true, theme), || "closed-menu-customize".to_string())
-                    })
-                    .on_click(move |_, window, cx| {
-                        view_this.update(cx, |this, cx| this.closed_menu_customize(window, cx)).ok();
-                    }),
-                )
+                );
+            }
+            // The foot of every menu that opens from the strip or the list is Customize view, as the menu of a tab ends with it (`build129`, t1).
+            menu.separator().item(
+                PopupMenuItem::element(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(assets::EYE), ..Default::default() };
+                    probe::named(controls::menu_line("Customize view\u{2026}", look, true, theme), || "closed-menu-customize".to_string())
+                })
+                .on_click(move |_, window, cx| {
+                    view_this.update(cx, |this, cx| this.closed_menu_customize(window, cx)).ok();
+                }),
+            )
         });
         self.show_tab_menu("closed-menu", None, at, popup, window, cx);
     }
@@ -2298,6 +2309,14 @@ impl Workspace {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         self.open_profile_tab(name, window, cx);
+        cx.notify();
+    }
+
+    /// The line `Join a session` of the menu of the plus was picked: the menu goes, and the list of the sessions that run opens (`card/join.rs`).
+    fn closed_menu_join(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.open_join(window, cx);
         cx.notify();
     }
 
