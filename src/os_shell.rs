@@ -444,25 +444,47 @@ pub fn with_bin_for(shell: &Path, line: &str) -> String {
 /// The line that starts an agent in a pane (`agent start`, the palette, `Open in Terminal`), typed into the shell of the pane. What npm makes of an agent
 /// is a `.cmd` shim with a `.ps1` beside it, and PowerShell takes the `.ps1` first, which a computer that has not allowed scripts (its default) refuses to run
 /// (`running scripts is disabled on this system`): `codex` typed there starts nothing. Its own `cmd` runs the shim, so for PowerShell a line of one plain
-/// program whose file is a `.cmd` or a `.bat` (`found` says where a bare name is: `agents::find` of the folders of the search) goes through `cmd /c`. `cmd`
-/// and a Git Bash read a bare name as it is, a program that is an `.exe` needs nothing, and a line that is more than one command, or names a way, or is
-/// a quote or a variable (`"$CURSIO_BIN" acp`, spelt by `with_bin_for`) is the person's and goes as it was.
+/// program whose file is a `.cmd` or a `.bat` (`found` says where a bare name is: `agents::find` of the folders of the search) goes through `cmd /c`.
+/// A Git Bash runs a file by the name that it has and adds no ending to it, so where the only file of the program is a `.cmd` (the installer of Cursor Agent
+/// leaves `cursor-agent.cmd` and `cursor-agent.ps1`, and nothing that a bash finds by the bare name: `bash: cursor-agent: command not found`) the line names
+/// that file with its ending. npm leaves a script with no ending beside its shim, which the bare name finds, and that is left as it was. `cmd` reads a bare
+/// name as it is, a program that is an `.exe` needs nothing, and a line that is more than one command, or names a way, or is a quote or a variable
+/// (`"$CURSIO_BIN" acp`, spelt by `with_bin_for`) is the person's and goes as it was.
 #[cfg(any(windows, test))]
 pub fn through_cmd_for(shell: &Path, line: &str, found: impl Fn(&str) -> Option<PathBuf>) -> String {
-    if dialect_of(shell) != Dialect::PowerShell {
+    let dialect = dialect_of(shell);
+    let git_bash = dialect == Dialect::Posix && matches!(unix_shell(&shell.to_string_lossy()), Some(UnixShell::GitBash));
+    if dialect != Dialect::PowerShell && !git_bash {
         return line.to_string();
     }
     let body = line.trim_end_matches(['\r', '\n']);
-    let Some(program) = body.split_whitespace().next() else {
+    let Some((program, file)) = batch_file(body, &found) else {
         return line.to_string();
     };
-    // A bare name: letters, digits, dashes and underscores. A folder, a quote, a variable, an extension or the call operator is the person's own way of naming a program.
-    let bare = program.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
-    let is_batch = |path: &Path| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kind.eq_ignore_ascii_case("cmd") || kind.eq_ignore_ascii_case("bat"));
-    if bare && crate::agents::one_simple_command(body) && found(program).is_some_and(|path| is_batch(&path)) {
+    if !git_bash {
         return format!("cmd /c {line}");
     }
-    line.to_string()
+    // The script that npm leaves beside its shim is what a bash runs by the bare name, and it is not asked to run the shim instead.
+    if file.with_extension("").is_file() {
+        return line.to_string();
+    }
+    let kind = file.extension().and_then(|kind| kind.to_str()).unwrap_or("cmd");
+    let at = body.find(program).unwrap_or(0);
+    format!("{}{program}.{kind}{}", &body[..at], &line[at + program.len()..])
+}
+
+/// The program of a plain command and the file that its bare name stands for, when that is a `.cmd` or a `.bat` (`found` says where a bare name is). None for
+/// a command that is more than one, or names a way, or is a quote or a variable, and for a program that is not found or is an `.exe`.
+#[cfg(any(windows, test))]
+fn batch_file<'a>(command: &'a str, found: &impl Fn(&str) -> Option<PathBuf>) -> Option<(&'a str, PathBuf)> {
+    let program = command.split_whitespace().next()?;
+    // A bare name: letters, digits, dashes and underscores. A folder, a quote, a variable, an extension or the call operator is the person's own way of naming a program.
+    let bare = program.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '-' | '_'));
+    if !bare || !crate::agents::one_simple_command(command) {
+        return None;
+    }
+    let is_batch = |path: &PathBuf| path.extension().and_then(|kind| kind.to_str()).is_some_and(|kind| kind.eq_ignore_ascii_case("cmd") || kind.eq_ignore_ascii_case("bat"));
+    found(program).filter(is_batch).map(|file| (program, file))
 }
 
 /// How a line that is typed into a shell is spelt: a name quoted so that the shell reads it as one word, a folder entered, and two commands
@@ -630,6 +652,9 @@ mod bin_tests;
 
 #[cfg(test)]
 mod shim_tests;
+/// The line that starts an agent in a Git Bash, where the agent's only file is a `.cmd` (b1551).
+#[cfg(test)]
+mod git_bash_cmd_tests;
 #[cfg(test)]
 mod outside_tests;
 
