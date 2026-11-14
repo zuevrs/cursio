@@ -4193,7 +4193,7 @@ impl SettingsView {
                     ),
                     (
                         "Note at the start of a session",
-                        teach_page::TELL_AGENTS_ABOUT.to_string(),
+                        teach_page::tell_agents_words(self.config.tell_agents),
                         "tell agents hint session start cursio",
                         more,
                     ),

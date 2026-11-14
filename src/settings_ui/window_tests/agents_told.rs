@@ -20,7 +20,7 @@ pub(super) fn page_down_to(cx: &mut TestAppContext, handle: AnyWindowHandle, vie
 }
 
 /// The titles of the rows of More on the Agents page, in their order, and the words under the row with this title.
-fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, title: &str) -> (Vec<&'static str>, Option<String>) {
+pub(super) fn rows_of_more(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<SettingsView>, title: &str) -> (Vec<&'static str>, Option<String>) {
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             let items = view.items(Page::Agents, window, cx);
@@ -104,7 +104,9 @@ fn the_five_lines_of_the_note_have_a_row_each_under_the_note_and_say_what_the_li
 fn a_press_on_the_switch_of_a_line_picks_that_lines_key_and_nothing_else(cx: &mut TestAppContext) {
     use crate::hint::Line;
     use crate::settings_ui::teach_page::tell_line_words;
-    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config::default());
+    // Mended to the NEW fact (fix405): the switches of the five lines are shut while the note is off (`tell_lines_shut` says so), so the keys are
+    // picked with the note on, which is when a press on a line means anything.
+    let (_guard, handle, view) = settings_window(cx, Page::Agents, &Config { tell_agents: true, ..Config::default() });
     let (picked, _listening) = listen(cx, &view);
     super::agents_calm::open_more(cx, handle, &view);
     let body = drawn(cx, handle).at("settings-body");

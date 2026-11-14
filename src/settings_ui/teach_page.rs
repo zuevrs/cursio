@@ -25,6 +25,15 @@ const TELL_AGENTS: &str = "Note at the start of a session";
 /// told again: the last sentence says which sessions a change reaches (Rex: "Changes apply to new agent sessions").
 pub(super) const TELL_AGENTS_ABOUT: &str =
     "Tells the agent where it is and what it can do. The skill stays when this is off. Changes apply to new sessions";
+/// The line that the row of the note adds to its words while the note is off (`fix405`): the switches of its five lines are shut until the note is
+/// on, and this is where a person reads what to do. It is said once, here, and not on each of the five.
+const TURN_ON_FOR_LINES: &str = "Turn this on to choose which lines the note says.";
+
+/// What the row of the note says under its title: what the note is, and while it is off the one line above. The row and the search's table say it
+/// with this one function, so that they are kept equal.
+pub(super) fn tell_agents_words(note_on: bool) -> String {
+    if note_on { TELL_AGENTS_ABOUT.to_string() } else { format!("{TELL_AGENTS_ABOUT}. {TURN_ON_FOR_LINES}") }
+}
 /// Title of the switch that asks agents to name their own tab (`agents_name_tabs`, `build105`).
 pub(super) const NAME_TABS: &str = "Agents name their tabs";
 /// What a search finds that switch by.
@@ -219,6 +228,16 @@ pub(super) fn tell_line_about(line: Line, note_on: bool) -> String {
     if note_on { words.about.to_string() } else { format!("{}. Said when the note is on", words.about) }
 }
 
+/// The switch of a line while the note is off (`fix405`): the library's own switch as it is drawn where it cannot be turned (the login item's is
+/// one), in the box that the open one has and under the name that it has, so that a script finds it where it was. It shows the key as the file has
+/// it, takes no Tab stop, and the library keeps it inert and keeps a press from the row. It is no `Switched`, so the row has no press of its own.
+fn shut_switch(probe: &'static str, on: bool) -> impl IntoElement + 'static {
+    named(
+        controls::hit_box(probe, SWITCH).child(Switch::new(SharedString::from(format!("{probe}-switch"))).checked(on).disabled(true)),
+        move || probe.to_string(),
+    )
+}
+
 /// What a press on the switch of a line picks: its own key and nothing else.
 fn tell_line_pick(line: Line) -> fn(bool) -> Pick {
     match line {
@@ -293,7 +312,7 @@ impl SettingsView {
             Item::Heading("What agents are told"),
             self.row_told(
                 TELL_AGENTS,
-                Some((SharedString::from(TELL_AGENTS_ABOUT), theme.text_dim)),
+                Some((SharedString::from(tell_agents_words(self.config.tell_agents)), theme.text_dim)),
                 "tell agents hint session start cursio",
                 tell_switch,
             ),
@@ -352,12 +371,19 @@ impl SettingsView {
         items
     }
 
-    /// The row of one of the five lines of the note: a switch under the note's own, saying what the line tells. While the note is off the
-    /// row says that the line is said when the note is on, so a person is not left to wonder why a switch that is on tells nothing.
+    /// The row of one of the five lines of the note: a switch under the note's own, saying what the line tells. While the note is off no line
+    /// is said, so the switch is shut (`shut_switch`: a press on it or on the words of the row writes nothing, and it still shows its key as the
+    /// file has it), and the row says that the line is said when the note is on, so a person is not left to wonder why a switch that is on tells
+    /// nothing; the note's own row says what to do (`tell_agents_words`). With the note on the row is as it was.
     fn tell_line_row(&self, line: Line, note_on: bool, cx: &mut Context<Self>) -> Item {
         let words = tell_line_words(line);
-        let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
-        self.row_told(words.title, Some((SharedString::from(tell_line_about(line, note_on)), self.theme.text_dim)), words.search, switch)
+        let about = Some((SharedString::from(tell_line_about(line, note_on)), self.theme.text_dim));
+        if note_on {
+            let switch = self.switch(words.probe, self.config.tells(line), tell_line_pick(line), cx);
+            self.row_told(words.title, about, words.search, switch)
+        } else {
+            self.row_told(words.title, about, words.search, shut_switch(words.probe, self.config.tells(line)))
+        }
     }
 
     /// What the page says of the note at the start of a session and of the tabs that agents bring forward, for tests.
