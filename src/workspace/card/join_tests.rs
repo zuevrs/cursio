@@ -308,6 +308,44 @@ fn a_list_with_nothing_in_it_and_an_agent_that_could_not_be_read_does_not_look_l
     );
 }
 
+#[gpui_kit::test]
+fn a_second_ask_while_the_readers_are_asked_is_not_a_second_question(cx: &mut TestAppContext) {
+    let claude = readers::Stand::new(Duration::from_secs(2), Reading::Said(Vec::new()));
+    let _readers = readers::install(vec![(Product::Claude, Way::Files, claude.clone())]);
+    let (_guard, handle, view) = open(cx, &[&[1]]);
+    ask_to_join(cx, handle, &view);
+    ask_to_join(cx, handle, &view);
+    assert_eq!(palette_says(cx, &view), "", "no list while the readers are out");
+    cx.executor().advance_clock(Duration::from_secs(3));
+    settle(cx, handle);
+    assert_eq!(palette_says(cx, &view), NOTHING);
+    assert_eq!(claude.questions(), 1, "the readers were asked once: a second ask while they are out has the first one's list");
+}
+
+#[gpui_kit::test]
+fn a_session_that_a_pane_took_up_since_the_list_was_made_is_brought_forward_and_no_door_is_asked(cx: &mut TestAppContext) {
+    let codex = running(Product::Codex, "thread-held", "Fix the loader", 600, None);
+    let _readers = readers_say(&[Product::Codex], std::slice::from_ref(&codex));
+    let (door, _asked) = door_saying("never");
+    let _door = doors::install(door.clone());
+    let (_guard, handle, view) = open(cx, &[&[1]]);
+    ask_to_join(cx, handle, &view);
+    assert!(palette_says(cx, &view).contains("Fix the loader"));
+    // While the list is open, a pane of the window goes to the session, as a press on an earlier session of the panel does.
+    let holder = run(cx, handle, &view, |ws, window, cx| {
+        ws.open_tab(None, None, window, cx);
+        let pane = ws.tabs[ws.active].focused;
+        ws.files.card.resumed.push(("thread-held".to_string(), pane));
+        ws.pane_resumes(pane, "thread-held", cx);
+        ws.active = 0;
+        pane
+    });
+    press(cx, handle, "enter");
+    assert_eq!(door.questions(), 0, "a session that a pane holds is not asked about: two programs in one session make each other wait");
+    assert_eq!(tabs_open(cx, &view), 2, "no pane was opened for it");
+    assert_eq!(view.read_with(cx, |ws, _| ws.tabs[ws.active].focused), holder, "the pane that holds it is brought to the front");
+}
+
 // ---- where it stands -------------------------------------------------------------------------------------------------------
 
 #[gpui_kit::test]

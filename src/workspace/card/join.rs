@@ -206,6 +206,7 @@ impl Workspace {
         // A folder that is gone is not where the pane starts: the screen goes to a session that is somewhere else, and it does not need the folder.
         let cwd = running.folder.is_dir().then(|| running.folder.clone());
         self.open_tab(cwd, Some(format!("{line}\r")), window, cx);
+        self.session_taken_up(&sessions::name_key(running.product, &running.id), cx);
         // The pane knows its session from the first moment, as a pane that went back to it does: the group `Running` leaves it out, and a second press on it brings the pane forward.
         if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
             self.files.card.resumed.push((running.id.clone(), pane));
