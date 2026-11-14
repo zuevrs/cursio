@@ -72,8 +72,9 @@ pub(super) fn second_line_ink(status: Option<mark::Status>, theme: Theme) -> gpu
 
 /// The mark of a row: the card of the pane that speaks for its tab, and with more than one pane in the tab a card or two behind it, which show over it as
 /// the edges of a pile do (`model::cards_behind`), in every look (m2 of A681 took the look out of the rule; the one stack of the strip in the list's shape,
-/// 20 x 20 with a peek of 3). Nothing else of the row changes: the pile is drawn in the room the card has.
-fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, theme: Theme) -> gpui_kit::AnyElement {
+/// 20 x 20 with a peek of 3). Nothing else of the row changes: the pile is drawn in the room the card has. `in_front` is whether the work of the row's tab is told
+/// by the live line of the Thread in front (`Workspace::line_up_in_front`): then the mark of that work stands still (A829).
+fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::AnyElement>, lift: f32, in_front: bool, theme: Theme) -> gpui_kit::AnyElement {
     // A pile is a row of two panes or more (`is_stacked`, the tab's sign); how many cards stand behind it is told from its panes (`cards_behind`).
     let cards = if model::is_stacked(row) { model::cards_behind(row.panes) } else { 0 };
     // The list knows how many panes the tab holds and not which, so a card behind is a card with no picture. The mark's column stays the 20 points of one
@@ -83,7 +84,7 @@ fn side_mark(row: &Row, status: Option<mark::Status>, number: Option<gpui_kit::A
     let pile = mark::stack::stack(mark::stack::LIST, 1 + cards, |slot| {
         if slot.depth == 0 {
             // While Cmd is held the number of the key that goes to the tab hangs out of the card's corner (`tab_numbers`).
-            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour)
+            tab_pulse::tile_at(slot.place, row.tint, row.face.clone(), status, theme, ("side-mark", row.tab), row.place, row.colour, in_front)
                 .when_some(number.take(), |tile, number| tile.child(number))
                 .into_any_element()
         } else {
@@ -1159,7 +1160,7 @@ impl Workspace {
             .flatten()
             .map(|build| self.counted_card(build));
         // The mark of the row. A helper under its Manager's row says who began it when its mark is rested on, where its branch sign said it before its name.
-        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), theme);
+        let mark = side_mark(row, status, number.map(|number| tab_numbers::chip(ix, number, self.sidebar.numbers.press(), theme)), self.tab_lift(id), self.line_up_in_front(ix, cx), theme);
         let mark = match began.filter(|_| nested) {
             Some(who) => probe::named(
                 div()
@@ -2077,10 +2078,9 @@ impl Workspace {
     /// The tile of a tab as the strip draws it, without a mark: the picture of a tab that is going.
     pub(super) fn side_face_small(&self, row: &Row) -> gpui_kit::Div {
         let theme = self.theme;
-        let id = ("tab-mark-gone", row.tab);
-        // The card in front is the strip's (24 x 20), so the title of the picture stands where the tab's own title stood.
+        // The card in front is the strip's (24 x 20), so the title of the picture stands where the tab's own title stood. It has no mark, so nothing is drawn at its corner.
         let place = mark::stack::front(mark::stack::STRIP);
-        div().flex_none().child(mark::tile_at(place, row.tint, row.face.clone(), None, theme, row.colour, move || widgets::dot_grid(12.0, theme.working(), id)))
+        div().flex_none().child(mark::tile_at(place, row.tint, row.face.clone(), None, theme, row.colour, || div().into_any_element()))
     }
 
     // ---- the menu of a tab -------------------------------------------------

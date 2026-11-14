@@ -45,6 +45,8 @@ impl Workspace {
         let shape = stack::STRIP;
         // Each card says whether its colour shows by the rule for its own pane: the one that has the keyboard, which is the card in front unless a page or a float has it (`stack_colours`).
         let colours = self.stack_colours(ix, badges);
+        // The tab in front whose Thread has its live line up tells its work by that line, so the loader on its card stands still (A829).
+        let in_front = self.line_up_in_front(ix, cx);
         // The doors of a card take the pane and its words by value and borrow the context from here: a closure that is given a reference to hand back a listener
         // made from it cannot say how long the listener lives.
         let focus_on = |pane: PaneId, said: String| {
@@ -85,7 +87,7 @@ impl Workspace {
         // like what moved when the keyboard went to another pane of the tab). A tab behind that hops (`tab_bounce`) is the one move left, and it is made for another tab.
         let cards = stack::stack(shape, panes, |slot| match badges.get(slot.depth) {
             Some(badge) if slot.depth == 0 => {
-                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0])
+                let tile = tab_pulse::tile_at(slot.place, badge.tint, badge.face.clone(), status, theme, ("tab-mark", tab_id), ix, colours[0], in_front)
                     .when_some(number, |tile, number| tile.child(tab_numbers::chip(ix, number, press, theme)));
                 front_door(slot.place, badge, tile.into_any_element())
             }

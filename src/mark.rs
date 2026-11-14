@@ -249,7 +249,7 @@ pub enum Status {
     /// It finished while the user was elsewhere and has not been looked at: a dot like the others, in the colour of done,
     /// which is the quiet one (nothing is asked of the user but to read what it did).
     Unseen,
-    /// It is at work: a third of a ring that turns.
+    /// It is at work: the dotted loader (`work_motion`: it turns, or stands still where the Thread in front tells the work by its own line).
     Working,
 }
 
@@ -312,7 +312,7 @@ pub const WORKING_OUT: f32 = 5.0;
 
 /// The tile of an agent or a shell, the one component of it in the tabs, the rows, the rail and the cards: a rounded square (6 points
 /// of corner up to 24 across, 10 above) of the agent's colour with its plain glyph on it, no line round it, and how it stands as one
-/// mark at its corner: a dot, or while it is at work a third of a ring that turns (`id` tells that one from the others).
+/// mark at its corner: a dot, or while it is at work the dotted loader that turns (`work_motion`; `id` tells that one from the others).
 pub fn tile(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
@@ -322,11 +322,11 @@ pub fn tile(
     id: impl Into<gpui_kit::ElementId>,
 ) -> gpui_kit::Div {
     let id = id.into();
-    tile_with(size, tint, face, status, theme, move || crate::widgets::dot_grid(12.0, theme.working(), id))
+    tile_with(size, tint, face, status, theme, move || crate::work_motion::dots(crate::work_motion::Place::Elsewhere, false, theme, id))
 }
 
-/// The same where the ring that turns is drawn by the caller: the rail turns its own a step at a time, because a ring that asked its
-/// window for every frame would cost the app more than all the rest of it.
+/// The same where the mark of the work is drawn by the caller: the rail steps its own loader at its own beats, because a mark that asked
+/// its window for every frame would cost the app more than all the rest of it, and a head or a tab says whether its Thread is in front.
 pub fn tile_with(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
@@ -339,7 +339,7 @@ pub fn tile_with(
 }
 
 /// The tile of a tab: `tile_with` where the rule of `tab_icon_colour` has said whether the colour shows (`colour_shows`). How the tab stands
-/// (the dot, the ring that turns) keeps its colour either way: a state is not a colour of the icon.
+/// (the dot, the loader at work) keeps its colour either way: a state is not a colour of the icon.
 pub fn tile_in(
     size: f32,
     tint: impl Into<crate::widgets::Tint>,
@@ -386,11 +386,17 @@ pub fn colour_shows(rule: crate::config::TabIconColour, front_tab: bool, front_p
 }
 
 /// The same mark with no tile under it, for what stands for several tiles or for none (the chip of folded tabs, a line of words): a
-/// dot, or the ring that turns.
+/// dot, or the dotted loader of a tab at work (the one that the tabs' own tiles have, `work_motion`).
 pub fn alone(status: Status, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
+    alone_in(status, false, theme, id)
+}
+
+/// `alone`, for a line that knows whether its Thread is the one in front with its live line up: then the loader of the work stands still
+/// (`work_motion::moves_for`), because the line says it.
+pub fn alone_in(status: Status, in_front: bool, theme: crate::theme::Theme, id: impl Into<gpui_kit::ElementId>) -> gpui_kit::AnyElement {
     use gpui_kit::IntoElement;
     match status {
-        Status::Working => crate::widgets::spinner(12.0, theme.working(), id),
+        Status::Working => crate::work_motion::dots(crate::work_motion::Place::Tab, in_front, theme, id),
         other => crate::widgets::dot(other.colour(theme), 7.0).into_any_element(),
     }
 }

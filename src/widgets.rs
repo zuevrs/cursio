@@ -1795,7 +1795,7 @@ pub fn status_dot(size: f32, colour: gpui_kit::Hsla) -> Div {
 /// wanted (see `moves`) it is a dot of the same colour in the same place, so that what is beside it does not move.
 pub fn spinner(size: f32, color: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
     if !moves() || step_mode() {
-        return div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(color, (size * 0.45).round())).into_any_element();
+        return still_dot(size, color);
     }
     gpui_kit::svg()
         .path(crate::assets::ARC)
@@ -1815,6 +1815,9 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 // `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
 mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
+// Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
+#[cfg(test)]
+pub(crate) use shimmer::painted as shimmer_painted;
 
 // A tooltip that follows another is the same card, moved on: one label glides along the bar and takes the size of what it says (`src/widgets/tip_travel.rs`, design42).
 mod tip_travel;
@@ -1856,41 +1859,34 @@ struct DotGrid {
     id: ElementId,
 }
 
+/// The nine dots of the loader as they stand at `elapsed` into the motion clock: the lit ones in `colour`, the rest in a faint shade of it.
+fn grid_at(size: f32, colour: gpui_kit::Hsla, elapsed: Duration) -> Div {
+    let lit = dot_grid_lit(elapsed);
+    let cell = (size / 6.0).round().max(2.0);
+    let gap = (size / 6.0).round().max(1.0);
+    let dim = colour.opacity(0.22);
+    div()
+        .size(px(size))
+        .flex_none()
+        .flex()
+        .flex_col()
+        .items_center()
+        .justify_center()
+        .gap(px(gap))
+        .children((0..3).map(|row| {
+            div().flex().items_center().justify_center().gap(px(gap)).children((0..3).map(|col| {
+                let on = lit[row * 3 + col];
+                div().size(px(cell)).rounded_full().bg(if on { colour } else { dim })
+            }))
+        }))
+}
+
 impl RenderOnce for DotGrid {
     fn render(self, _window: &mut Window, _cx: &mut App) -> impl IntoElement {
         if !moves() {
-            return div()
-                .size(px(self.size))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(dot(self.colour, (self.size * 0.45).round()))
-                .into_any_element();
+            return still_dot(self.size, self.colour);
         }
-        let lit = dot_grid_lit(clock_elapsed());
-        let cell = (self.size / 6.0).round().max(2.0);
-        let gap = (self.size / 6.0).round().max(1.0);
-        let dim = self.colour.opacity(0.22);
-        let grid = div()
-            .size(px(self.size))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(gap))
-            .children((0..3).map(|row| {
-                div()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .gap(px(gap))
-                    .children((0..3).map(|col| {
-                        let on = lit[row * 3 + col];
-                        div().size(px(cell)).rounded_full().bg(if on { self.colour } else { dim })
-                    }))
-            }));
+        let grid = grid_at(self.size, self.colour, clock_elapsed());
         // A run that steps motion by hand draws a frame at each step, and a timer of the wall clock would be nobody's time there.
         if step_mode() {
             return grid.into_any_element();
@@ -1906,6 +1902,19 @@ impl RenderOnce for DotGrid {
 /// while an agent is at work. Where motion is not wanted (see `moves`) it is the same still dot that `spinner` draws.
 pub fn dot_grid(size: f32, colour: gpui_kit::Hsla, id: impl Into<ElementId>) -> AnyElement {
     DotGrid { size, colour, id: id.into() }.into_any_element()
+}
+
+/// The still dot of an agent at work: a dot of `0.45` of `size`, in `colour`, in the same `size` box as the grid, so that a mark may stop and start
+/// again and nothing beside it moves. It is what the grid is where motion is not wanted (see `moves`), and what a mark is while the Thread in front
+/// already tells the work by its one moving line (`work_motion`).
+pub fn still_dot(size: f32, colour: gpui_kit::Hsla) -> AnyElement {
+    div().size(px(size)).flex_none().flex().items_center().justify_center().child(dot(colour, (size * 0.45).round())).into_any_element()
+}
+
+/// The grid at the moment `elapsed` of its own cycle and asking for no frame: for a place that keeps a timer of its own (the rail's pill redraws
+/// itself at each of its beats), so that one mark has one clock.
+pub fn dot_grid_at(size: f32, colour: gpui_kit::Hsla, elapsed: Duration) -> AnyElement {
+    grid_at(size, colour, elapsed).into_any_element()
 }
 
 /// How far something has come, as a ring of this size: `percent` of it is drawn in `color`, clockwise from the top, over a faint
