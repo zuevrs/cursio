@@ -3,37 +3,38 @@
 //! The switch drops the pane and opens another, which is given the command of the other form (`forms::switch_form_with`), and what that
 //! pane is before the agent is up is a bare shell: the folder for its name, the prompt for its tile, an empty screen, then the line that is
 //! typed into it. None of that is what was asked for, and it goes by in half a second or two. So the new pane keeps what the old one wore
-//! (`Switching`: the name and the tile, which its head and its tab go on showing) and, in the place of the screen, shows one card in the
-//! look of the chat's own wait (`chat_states::waiting_room`). The card comes in over `COMES_IN` and, when the other form has drawn, goes
-//! out over `GOES_OUT` while the real thing comes in under it, so that it is one movement and not a blink. `switch_cover` says what is
-//! shown, from what the window sees of the pane and never from the clock alone, except to give up; `pane_view.rs` draws the layer.
+//! (`Switching`: the name and the tile, which its head and its tab go on showing) and says the wait in its head (`switch_wait`): the words
+//! the card used to say, the mark breathing and a line that sweeps. Nothing covers the body: where the Thread drew, it stays as its last
+//! picture (`switch_picture`), unveiled and read with the wheel, and the screen, which is not shown before it has drawn, comes in over it
+//! while the Thread goes out, over `GOES_OUT`, so that it is one movement and not a blink. Only a start that failed has a card (`Cover::Failed`).
+//! `switch_cover` says what is shown, from what the window sees of the pane and never from the clock alone, except to give up; `pane_view.rs`
+//! draws the layer and the head.
 //!
-//! While the card is up the pane's switch (the icon, its line in the pane's menu, the palette's line) stays pressable and says the place the
-//! person came from: a press, once the card has come in, goes back to it (`switch_back`), and where that cannot be done it says that the
-//! form is still opening. `forms::press_of_switch` decides that; this file keeps what it is decided from (`Workspace::flight_of`).
+//! While the wait is shown the pane's switch (the icon, its line in the pane's menu, the palette's line) and Escape stay pressable and say the
+//! place the person came from: a press, once the wait has come in, goes back to it (`switch_back`), and where that cannot be done it says that
+//! the form is still opening. `forms::press_of_switch` decides that; this file keeps what it is decided from (`Workspace::flight_of`).
 
 use super::*;
-use crate::chat_states::{self, Look};
+use crate::chat_states::Look;
 use crate::sessions::Product;
 use crate::switch_timeline::{Stage, Way};
 use alacritty_terminal::term::TermMode;
 use gpui_kit::AnyElement;
 
-/// What the conversation's composer takes at the foot of the pane while a session loads, in points: the conversation centres its own wait
-/// above it, so a card that is to be followed by that wait stands that much higher than the middle of the body, and the one does not
-/// jump when the other takes over.
-const CHAT_ROOM: f32 = 156.0;
-/// How long the card waits for the other form while NOTHING moves (no stage of the start comes, no row, no second of a first-time install:
+/// How long the wait is shown for the other form while NOTHING moves (no stage of the start comes, no row, no second of a first-time install:
 /// `Progress`) before it gives way to whatever the pane is by then. It was a flat 6 s from the press, and an adapter that was being fetched
 /// was given up on while it worked (fix105, `w8`).
 pub(super) const GIVES_UP_AFTER: Duration = Duration::from_secs(8);
 /// The most a start is waited for, whatever moves: a first install of the adapter may take three minutes (`adapters::INSTALL_WITHIN`), and
 /// the start of an agent that is fetched two more (`FETCHING_START_WITHIN`).
 pub(super) const GIVES_UP_AT_MOST: Duration = Duration::from_secs(300);
-/// From this long on a card that is still up offers the way back (`Switching::way_back_label`) as a button of its own, where there is one.
+/// From this long on a wait that is still shown says the way back (`switch_wait::HINT`), where there is one: the press of the switch and Escape have gone back since the
+/// wait came in, and a start that is slow is where a person looks for the way out. The failure's card has its button (`Switching::way_back_label`) from the first moment.
 pub(super) const OFFERS_BACK_AFTER: Duration = Duration::from_secs(3);
-/// How long the card takes to come in, and to go out again. A fade, and no longer: the pane under it is already there.
+/// How long a press on the switch is not yet an answer to the wait (`forms::press_of_switch`: the second click of a double click lands there), and how long the failure's card
+/// takes to come in. A fade, and no longer: the pane under it is already there.
 pub(super) const COMES_IN: Duration = widgets::Motion::FAST;
+/// How long the pane takes to change when the screen has drawn: the screen comes in while the Thread (or the failure's card) goes out. 0.15 s, and not at all where motion is not wanted.
 pub(super) const GOES_OUT: Duration = widgets::Dur::NORMAL;
 /// How long after the card began to go out the pane is made to keep its name and tile when it does not say it is the agent: a program that
 /// no hook knows is never more than a program in a window, and then the pane is as it is.
@@ -59,13 +60,15 @@ pub(super) struct Switching {
     pub(super) to: Form,
     /// When it was asked for.
     pub(super) since: Instant,
+    /// The same moment on the motion clock (`widgets::now`), which the head's sweep and breath are told from: `since` is the wall's.
+    pub(super) pressed: Instant,
     /// The agent, as the card names it.
     pub(super) agent: String,
     /// What the head and the tab of the pane said, and the tile they wore, before the press: they go on saying it.
     pub(super) name: String,
     pub(super) face: widgets::Face,
     pub(super) tint: widgets::Tint,
-    /// When the card began to go out. The window sets it at the first look that finds the other form drawn.
+    /// When the pane began to change over to the other form (the Thread, or the card of a failure, to go out). The window sets it at the first look that finds the other form drawn.
     pub(super) left: Option<Instant>,
     /// Whether the pane still wears the name and the tile it had. They are let go when the pane itself says it is the agent (its tile is
     /// no longer the shell's prompt), a moment after the card has begun to go out: the screen draws first and the window learns what it is
@@ -82,12 +85,12 @@ pub(super) struct Switching {
     /// What the window saw of the start at the last look, and when it last saw it change: the patience of the card is counted from there.
     pub(super) seen: Progress,
     pub(super) moved: Instant,
-    /// Whether the card has been told that it may offer the way back (it is drawn again once, when `OFFERS_BACK_AFTER` is over).
+    /// Whether the wait has been told that it may say the way back (it is drawn again once, when `OFFERS_BACK_AFTER` is over, for a window that is not drawn each 33 ms).
     pub(super) offered: bool,
     /// Whether the form that is opened is there at its first frame, so that there is nothing for a card to keep from being seen: a Thread is
     /// (`thread_at_once`). The pane still wears the name and the tile it had, and says what the form has to say of how it began.
     pub(super) cardless: bool,
-    /// The view of the Thread that the pane had before the press, kept as its last picture under the card while the agent's own screen is on its way
+    /// The view of the Thread that the pane had before the press, kept as its last picture while the agent's own screen is on its way
     /// (`switch_picture`). Let go of when the screen has come in, when the start fails or is given up on, and with the switch.
     pub(super) old: Option<Entity<crate::chat_ui::ChatView>>,
 }
@@ -118,6 +121,7 @@ impl Switching {
         Switching {
             to,
             since,
+            pressed: widgets::now(),
             agent: agent.to_string(),
             name,
             face,
@@ -285,9 +289,9 @@ fn wear_ends(says_agent: bool, since_card_went: Duration) -> bool {
 pub(super) enum Live {
     /// As it always is: no switch, or it is over.
     Whole,
-    /// Laid out, so that the program is told the room it has, and neither drawn nor answered to: the card stands in its place.
+    /// Laid out, so that the program is told the room it has, and neither drawn nor answered to: the Thread's picture, or the failure's card, stands in its place.
     Hidden,
-    /// Coming in while the card goes out.
+    /// Coming in while the Thread's picture (or the failure's card) goes out.
     Arriving,
 }
 
@@ -307,8 +311,9 @@ impl Live {
 /// What `render_pane` lays over and under the body of a pane: how the body is drawn, and the card over it.
 pub(super) struct Layer {
     pub(super) live: Live,
+    /// The card of a start that failed, over the body. The wait of a switch has none (it is said in the head: `switch_wait`), and neither has the change-over.
     pub(super) card: Option<AnyElement>,
-    /// The Thread's last picture, under the body and the card, while the switch kept one (`switch_picture`).
+    /// The Thread's last picture, under the body, while the switch kept one (`switch_picture`): what the pane shows while the screen is on its way.
     pub(super) under: Option<AnyElement>,
 }
 
@@ -452,9 +457,13 @@ impl Workspace {
         };
         match verdict {
             Cover::Card { .. } => {
-                // Once the card has stood for `OFFERS_BACK_AFTER` it is drawn again, with the way back under its words.
+                // Once the wait has stood for `OFFERS_BACK_AFTER` the head says the way back after its words (`switch_wait::HINT`).
                 if !held.offered && held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER {
                     held.offered = true;
+                    cx.notify();
+                }
+                // The line under the head sweeps and the mark breathes (`switch_wait`): a frame at each look, about 30 a second, only while the wait is shown and motion is wanted.
+                if widgets::moves() {
                     cx.notify();
                 }
                 true
@@ -515,13 +524,15 @@ impl Workspace {
         }
     }
 
-    /// The card that is drawn over a pane that is switched, and how its body is drawn under it.
+    /// What a pane that is switched shows in its body, and how the body is drawn with it. While the other form is on its way there is no card: the screen is hidden, and the
+    /// Thread that was there stays as its last picture, as it was (`switch_picture`); the head says the wait (`switch_wait`). A start that failed has its card, with the way
+    /// back. When the other form has drawn it comes in while the picture goes out.
     pub(super) fn switch_layer(&self, id: PaneId, cx: &mut Context<Self>) -> Layer {
         let whole = Layer { live: Live::Whole, card: None, under: None };
         let Some(held) = self.panes.get(&id).and_then(|pane| pane.switching.as_ref()) else {
             return whole;
         };
-        // The form is up at its first frame: nothing is covered, and nothing crosses over (a card that goes out over a Thread that was there
+        // The form is up at its first frame: nothing is covered, and nothing crosses over (a Thread that goes out over a Thread that was there
         // all along is a blink at the press).
         if held.cardless {
             return whole;
@@ -530,27 +541,9 @@ impl Workspace {
         let (drawn, failed) = self.switch_seen(id, cx);
         let look = Look { theme, dim: theme.text_dim, red: theme.danger };
         let tile = || widgets::disc(32.0, held.tint, held.face.clone(), None, theme);
-        // The card is the chat's own wait (`chat_states::waiting_room`), and where the conversation is what opens it stands where the
-        // conversation's own wait will stand.
-        let waiting_room = |words: String| {
-            let room = chat_states::waiting_room(tile(), words.into(), look, "switch-cover-card", "switch-cover-spin");
-            if held.to == Form::Chat { room.bottom(px(CHAT_ROOM)) } else { room }
-        };
         match switch_cover(Some(held), drawn, failed, Instant::now()) {
-            Cover::Card { words } => {
-                let mut room = waiting_room(words);
-                // A form that is slow to come offers the way back, as the card of a form that failed does, so that no one waits for a
-                // thing that may be stuck with nothing else to press.
-                if held.back.is_some() && Instant::now().saturating_duration_since(held.since) >= OFFERS_BACK_AFTER {
-                    let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.switch_back(id, window, cx)));
-                    room = room.child(probe::named(div().pt(px(8.0)).child(button), || "switch-cover-back".to_string()));
-                }
-                let card = widgets::eased(widgets::moves(), room, ("switch-card-in", id), COMES_IN, |room, done| {
-                    room.opacity(widgets::settle(done))
-                });
-                Layer { live: Live::Hidden, card: Some(card), under: self.picture_under(id, held, false) }
-            }
+            // The wait is in the head. The body is the Thread's picture, or nothing where there is none to keep, and the screen is not shown before it has drawn.
+            Cover::Card { .. } => Layer { live: Live::Hidden, card: None, under: self.picture_under(id, held, false) },
             Cover::Failed { why, then } => {
                 let button = widgets::button(("switch-cover-back", id), held.way_back_label(), widgets::Kind::Secondary, theme)
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.switch_back(id, window, cx)));
@@ -575,16 +568,49 @@ impl Workspace {
                     .children(held.back.as_ref().map(|_| probe::named(div().pt(px(4.0)).child(button), || "switch-cover-back".to_string())));
                 Layer { live: Live::Hidden, card: Some(probe::named(room, || "switch-cover-failed".to_string()).into_any_element()), under: None }
             }
-            // The other form has drawn, or the wait was given up: the card goes out while the body comes in. Where nothing moves, it is gone.
+            // The other form has drawn, or the wait was given up: the screen comes in over `GOES_OUT` while the Thread's picture goes out (a given-up wait has let the picture go
+            // already). Where nothing moves, the pane is the screen at once.
             Cover::None | Cover::GaveUp { .. } if !widgets::moves() => whole,
-            Cover::None | Cover::GaveUp { .. } => {
-                let room = waiting_room(held.words());
-                let card = widgets::eased(true, room, ("switch-card-out", id), GOES_OUT, |room, done| {
-                    room.opacity(1.0 - widgets::settle(done))
-                });
-                Layer { live: Live::Arriving, card: Some(card), under: self.picture_under(id, held, true) }
-            }
+            Cover::None | Cover::GaveUp { .. } => Layer { live: Live::Arriving, card: None, under: self.picture_under(id, held, true) },
         }
+    }
+
+    /// What the head of the pane `id` says while the other form is on its way: the words the card used to say, and how long ago the press was (`switch_wait`), for as long as it is the
+    /// wait that the pane shows. A form that is up at its first frame (`cardless`), a start that failed (the card says that), a wait that was given up and a switch that has begun
+    /// to change over have none.
+    pub(super) fn switch_wait(&self, id: PaneId, cx: &gpui_kit::App) -> Option<switch_wait::Wait> {
+        let held = self.panes.get(&id)?.switching.as_ref()?;
+        if held.cardless {
+            return None;
+        }
+        let (drawn, failed) = self.switch_seen(id, cx);
+        let now = Instant::now();
+        let Cover::Card { words } = switch_cover(Some(held), drawn, failed, now) else {
+            return None;
+        };
+        // Once the wait has stood for `OFFERS_BACK_AFTER` the head says the way out, where there is one.
+        let hint = (held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER).then_some(switch_wait::HINT);
+        Some(switch_wait::Wait { words, hint, at: widgets::now().saturating_duration_since(held.pressed) })
+    }
+
+    /// Escape, before the program in the pane is given it (`panes.rs` hears the keys of the window before they go to the pane): while the wait of the pane the keyboard is in is shown
+    /// and there is a way back, it goes back, as a press of the pane's switch does (`switch_form_with`), and the key is used up. In a Thread that was there at its first frame, in a pane
+    /// whose start failed (its card has the button) and in one that cannot be turned back, Escape is the program's.
+    pub(super) fn escape_switch(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) else {
+            return false;
+        };
+        if !self.panes.get(&id).is_some_and(|pane| pane.focus_handle(cx).contains_focused(window, cx)) {
+            return false;
+        }
+        let Some(flight) = self.flight_of(id, cx) else {
+            return false;
+        };
+        if !flight.way_back || flight.ended || flight.age < COMES_IN || self.switch_wait(id, cx).is_none() {
+            return false;
+        }
+        self.switch_form_with(id, None, false, window, cx);
+        true
     }
 
     /// The way out of a pane whose other form is not up: the form it came from, in the place of the pane, which wears the same name and

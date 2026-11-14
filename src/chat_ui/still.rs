@@ -1,9 +1,9 @@
 //! A Thread that is kept as its last picture (build226, `workspace::switch_picture`).
 //!
-//! When a pane is switched from its Thread to the agent's own screen, the card that says what opens stands over the Thread's last frame for the second or two that the
-//! screen takes to draw. The view of the Thread is what is kept, and it is made still: no timer of its own counts in it (the seconds of a turn at work), no frame is asked
-//! for by what moves in it, the find strip that was open is not drawn, and the pane it was in no longer tells it anything (the pane is gone, and its program is ended by
-//! the switch, which the Thread must not draw as a Thread that ended). The pointer does not reach it: what stands over it is the card's own veil.
+//! When a pane is switched from its Thread to the agent's own screen, the Thread's last frame stays in the pane for the second or two that the screen takes to draw, and
+//! the head says that the screen is on its way. The view of the Thread is what is kept, and it is made still: no timer of its own counts in it (the seconds of a turn at
+//! work), no frame is asked for by what moves in it, the find strip that was open is not drawn, and the pane it was in no longer tells it anything (the pane is gone, and
+//! its program is ended by the switch, which the Thread must not draw as a Thread that ended). The pointer does not reach it, which a guard over it sees to; the wheel does.
 
 use super::*;
 

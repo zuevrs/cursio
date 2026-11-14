@@ -1288,8 +1288,16 @@ impl Workspace {
         // Picture in picture: the button stands where zoom's does (a pane with company), and is greyed with its reason where the pane cannot pop out.
         let float_why = self.float_hand(id).why_not();
         let waits_for_a_person = matches!(self.session.condition(), crate::session::Condition::Stuck { .. });
-        // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane.
-        let words = quiet_words(ended_words(exited, lost, reconnecting, waits_for_a_person), dir, branch.clone(), said_message.clone());
+        // What became of a pane that ended or lost its server is what its head says, and not a wait.
+        let ended = ended_words(exited, lost, reconnecting, waits_for_a_person);
+        // While the pane's other form is on its way the head says so (`switch_wait`): the words in the place of the folder, the mark breathing and a line that sweeps under the head.
+        let waiting = if ended.is_none() { self.switch_wait(id, cx) } else { None };
+        // What the quiet line says: where the pane is and its branch, then what the agent said last; or what became of the pane, or the wait.
+        let mut words = quiet_words(ended.or_else(|| waiting.as_ref().map(|wait| wait.words.clone())), dir, branch.clone(), said_message.clone());
+        // The way out stands after the words, quieter still, where the head has room for it (the sentence is the first piece that a narrow head gives up).
+        if let Some(hint) = waiting.as_ref().and_then(|wait| wait.hint) {
+            words.sentence = Some(hint.to_string());
+        }
 
         let drag_label = SharedString::from(heading.clone());
         let active_said = said.filter(|_| exited.is_none() && !lost);
@@ -1624,6 +1632,8 @@ impl Workspace {
                     .id(("pane-head-tile", id))
                     .flex_none()
                     .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
+                    // While the pane's other form is on its way the mark breathes (`switch_wait`).
+                    .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
                     .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
                 move || format!("pane-head-tile-{id}"),
             ))
@@ -1907,20 +1917,18 @@ impl Workspace {
                     // The window has no title bar of its own to take it by: in one row the free part of a head in the top row does it, as the bar's did.
                     .when(self.heads_the_window(id), crate::caption::drags_the_window)
                     .when(!place.is_empty(), |line| {
-                        line.child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .text_color(if focused { theme.text_dim } else { theme.text_faint })
-                                .child(SharedString::from(place)),
-                        )
+                        let said = div().min_w_0().truncate().text_color(if focused { theme.text_dim } else { theme.text_faint }).child(SharedString::from(place));
+                        // While the pane's other form is on its way these are the words of the wait, which a script reads as it read the card's (`switch-cover-card`).
+                        line.child(if waiting.is_some() { probe::named(said, || "switch-cover-card".to_string()) } else { said })
                     })
                     .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
                         line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
                     })
             })
             .child(controls)
-            .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)));
+            .when_some(progress, |head, (shown, since)| head.child(crate::progress_bar::bar(shown, since, id, &theme)))
+            // The line that sweeps along the foot of the head while the pane's other form is on its way (`switch_wait`).
+            .when_some(waiting.as_ref(), |head, wait| head.child(switch_wait::line(wait, &theme)));
         // What a program that paints the whole edge of its screen in one colour makes of the pane's card (`match_program_background`, `ground`):
         // the padding and the head take that colour, unless the words of the head could not be read on it, and then the head keeps the
         // pane's own (a white editor in a dark window has a dark head).
