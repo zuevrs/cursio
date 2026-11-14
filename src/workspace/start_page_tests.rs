@@ -276,6 +276,33 @@ fn the_go_to_row_of_a_tab_of_pages_wears_no_agents_mark_and_the_row_of_a_thread_
     assert_eq!(logo_of(cx, 1), None, "the row of a tab of pages wears none: no agent is chosen in it");
 }
 
+/// The panes that the rail lists an agent for, in the order it lists them.
+fn rail_panes(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Vec<PaneId> {
+    cx.update(|cx| ws.read(cx).agents(cx).into_iter().map(|agent| agent.key.1).collect())
+}
+
+// A787: the rail said `Claude Code is idle` beside a window that had nothing open but the new tab's page, because the agent that the page keeps warm under it is a pane that
+// runs one; only the strip knew that a page is nobody's.
+#[gpui_kit::test]
+fn the_rail_lists_no_agent_for_a_page_nobody_has_answered_and_lists_it_once_a_tile_is_chosen(cx: &mut TestAppContext) {
+    let home = TestHome::new("page-rail");
+    let (_guard, handle, ws) = opened(cx, &home);
+    assert_eq!(rail_panes(cx, &ws), vec![BASE], "the Thread that is open is listed");
+    let page = new_tab(cx, handle, &ws);
+    assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "an agent is warm under the page");
+    assert_eq!(rail_panes(cx, &ws), vec![BASE], "the page is nobody's: no second row for the agent under it");
+    // The window the person saw: the page, and nothing else open.
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.close_tab_at(0, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    assert_eq!((tabs(cx, &ws), is_page(cx, &ws, page)), (1, true), "one tab, and it is the page");
+    assert!(rail_panes(cx, &ws).is_empty(), "a window with one page has no agent to list");
+    // The lit tile is chosen: the agent that was warm is the person's now, and the rail says how it is.
+    click(cx, handle, "chat-start-", "chat-start-tile-alpha");
+    cx.run_until_parked();
+    assert!(!is_page(cx, &ws, page), "the page is answered");
+    assert_eq!(rail_panes(cx, &ws), vec![page], "and its agent is listed");
+}
+
 #[gpui_kit::test]
 fn the_page_is_the_tab_of_the_first_window_and_the_tab_that_a_window_puts_back(cx: &mut TestAppContext) {
     let home = TestHome::new("page-first");
