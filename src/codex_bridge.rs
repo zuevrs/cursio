@@ -718,11 +718,12 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
 }
 
 /// The end of what `find_socket` says when no place has a socket at all: no shared server runs, so there is nobody to ask. The window's `Join a session...` tells it from the
-/// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once.
-#[cfg_attr(windows, allow(dead_code))]
+/// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once. Only `find_socket` on a Unix and
+/// the window's door (the `gui` build, where `sessions::join` is) say it, so it is not built where neither does.
+#[cfg(any(unix, feature = "gui"))]
 pub const NONE_RUNNING: &str = "none is running";
-/// The end of what `find_socket` says on Windows, where no program can connect to the server's Unix socket yet.
-#[cfg_attr(unix, allow(dead_code))]
+/// The end of what `find_socket` says on Windows, where no program can connect to the server's Unix socket yet. Only `find_socket` on a Windows and the window's door say it.
+#[cfg(any(windows, feature = "gui"))]
 pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
 
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
