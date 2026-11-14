@@ -707,6 +707,11 @@ pub fn write(out: &Path, stem: &str, parts: &Parts, use_zip: bool) -> Result<Rep
     }
 }
 
+/// The most that Cursio's own folder of reports weighs. A report is a few hundred kilobytes and a person makes a few in a week, so this holds hundreds of
+/// them, more than anybody looks back at, and the folder does not grow for as long as the program is used. A person may want an old report to send again, so
+/// it is the weight that sets the end and not the age: the report that was made longest ago goes first (`kept_pictures::held_to`).
+const MOST_REPORT_BYTES: u64 = 200 << 20;
+
 /// The report of this computer now, in `out` (the folder `reports` of Cursio's own, when none is said).
 pub fn make(out: Option<&Path>) -> Result<Report, String> {
     let unix = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs());
@@ -715,7 +720,18 @@ pub fn make(out: Option<&Path>) -> Result<Report, String> {
     // The folder that Cursio keeps its reports in is private; one that the person names is theirs, as it is.
     let made = if own { private_dir(&out) } else { std::fs::create_dir_all(&out) };
     made.map_err(|error| format!("{}: {}", out.display(), crate::io_words::why(&crate::atomic_file::folder_cause(&out, error))))?;
-    write(&out, &format!("cursio-report-{}", stamp(unix)), &gather(unix), true)
+    make_in(&out, own, unix, &gather(unix))
+}
+
+/// The report of `parts` made at `unix`, written in `out`; `own` says that `out` is Cursio's own folder of reports, which is then held to
+/// `MOST_REPORT_BYTES` with the report just made the one that stays. A folder that the person named is theirs, and what is in it is theirs too: it is not
+/// held to anything.
+fn make_in(out: &Path, own: bool, unix: u64, parts: &Parts) -> Result<Report, String> {
+    let report = write(out, &format!("cursio-report-{}", stamp(unix)), parts, true)?;
+    if own {
+        crate::kept_pictures::held_to(&report.path, out, MOST_REPORT_BYTES);
+    }
+    Ok(report)
 }
 
 /// One line for the person, of what is in the report and what was done with it.
@@ -1018,6 +1034,49 @@ mod tests {
             assert!(!config.contains(ANTHROPIC) && config.contains("theme = \"dark\""), "{config}");
         }
         assert!(explain(&report).contains("cursio-report-test.zip") && explain(&report).contains("Nothing was sent"));
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    /// 25 reports of 10 MiB that were made before, 250 MiB in all, the first made longest ago. Each is a length and no bytes (the system leaves a hole in a
+    /// file that is only made longer), so the disk is not asked for them.
+    fn old_reports(dir: &Path) -> Vec<PathBuf> {
+        let then = std::time::SystemTime::now() - std::time::Duration::from_secs(24 * 60 * 60);
+        (0..25u64)
+            .map(|at| {
+                let path = dir.join(format!("cursio-report-{}.zip", stamp(1_790_000_000 + 60 * at)));
+                let file = std::fs::File::create(&path).unwrap();
+                file.set_len(10 << 20).unwrap();
+                file.set_modified(then + std::time::Duration::from_secs(60 * at)).unwrap();
+                path
+            })
+            .collect()
+    }
+
+    /// The bytes of the files of a folder.
+    fn weight(dir: &Path) -> u64 {
+        std::fs::read_dir(dir).unwrap().flatten().filter_map(|entry| entry.metadata().ok()).filter(|meta| meta.is_file()).map(|meta| meta.len()).sum()
+    }
+
+    #[test]
+    fn the_folder_that_keeps_the_reports_is_held_to_its_cap_and_the_report_just_made_is_not_taken() {
+        let out = temp("held");
+        let old = old_reports(&out);
+        assert!(weight(&out) > MOST_REPORT_BYTES, "250 MiB are in a folder that holds 200");
+        let report = make_in(&out, true, 1_791_856_000, &parts()).unwrap();
+        assert!(weight(&out) <= MOST_REPORT_BYTES, "{} bytes are in a folder that may hold {MOST_REPORT_BYTES}", weight(&out));
+        assert!(report.path.exists(), "the report that was just made is the one that stays");
+        assert!(!old[0].exists() && old[24].exists(), "the report made longest ago goes first, and the newest of the old ones stays");
+        let left = old.iter().filter(|path| path.exists()).count();
+        assert!((19..=20).contains(&left), "no more go than the cap needs, which is six of the old ones (five when the new report weighs nothing): {left} are left");
+        let _ = std::fs::remove_dir_all(out);
+    }
+
+    #[test]
+    fn a_folder_that_the_person_named_is_theirs_and_nothing_in_it_is_taken_for_its_weight() {
+        let out = temp("named");
+        let old = old_reports(&out);
+        let report = make_in(&out, false, 1_791_856_000, &parts()).unwrap();
+        assert!(report.path.exists() && old.iter().all(|path| path.exists()), "no file of a folder that the person named is taken away");
         let _ = std::fs::remove_dir_all(out);
     }
 
