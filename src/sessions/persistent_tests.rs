@@ -202,7 +202,8 @@ fn a_tmux_that_does_not_answer_is_ended_and_said_to_have_been_too_slow() {
     let stuck = programs("#!/bin/sh\nexec sleep 20\n");
     let began = std::time::Instant::now();
     assert_eq!(persistent_in(&stuck, Duration::from_millis(300)), Reading::Unreadable("it did not answer in time".to_string()));
-    assert!(began.elapsed() < Duration::from_secs(15), "ended at its time and not at the program's: {:?}", began.elapsed());
+    // The program sleeps 20 s: the bound is stretched for a slow machine but never up to the end of that sleep, or a call that waited it out would pass.
+    assert!(began.elapsed() < crate::testkit::slack_below(Duration::from_secs(15), Duration::from_secs(20)), "ended at its time and not at the program's: {:?}", began.elapsed());
 }
 
 #[test]
