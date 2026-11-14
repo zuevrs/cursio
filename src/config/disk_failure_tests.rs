@@ -226,20 +226,28 @@ fn a_parent_folder_that_goes_while_the_layout_is_written_is_an_error_and_no_pani
 fn what_a_save_of_the_layout_costs_the_window_thread_is_told_and_is_not_beyond_reason() {
     let dir = Folder::new("state-cost");
     let path = dir.join("state.json");
+    // Mended to the new fact (b1626). The save waits for the disk twice over (the file and then the rename), and it was the window's thread
+    // that waited: 0.7 to 0.9 s on a disk that a virus scanner watches, and this test, which bounded the whole write at half a second,
+    // was red there. The window's thread now hands its layout over (`layout_writer::hand_over`, with the copy that `save_later` makes) and
+    // the thread that writes waits for the disk, so what a save costs the window's thread is the handing over. The bound stays what it
+    // was; the write is the other thread's, and the end of the program's, to wait for.
     let time_of = |state: &State| {
         let mut best = std::time::Duration::MAX;
         for round in 0..9 {
+            let state = State { server_id: round, ..state.clone() };
             let started = std::time::Instant::now();
-            State { server_id: round, ..state.clone() }.save_to(&path).unwrap();
+            super::layout_writer::hand_over(path.clone(), state.clone());
+            drop(state);
             best = best.min(started.elapsed());
         }
         best
     };
     let small = time_of(&layout(1));
     let big = time_of(&heavy(1));
-    // The save waits for the disk twice over (the file and then the rename), on the thread that draws the window: the numbers are what
-    // the report asks the owner about, and the bound is only that nothing is pathological.
-    eprintln!("state save, best of 9 on this disk: {small:?} for a small layout, {big:?} for one of {} bytes", std::fs::metadata(&path).unwrap().len());
-    assert!(small < std::time::Duration::from_millis(500), "a small layout took {small:?}");
-    assert!(big < std::time::Duration::from_millis(500), "a big layout took {big:?}");
+    eprintln!("state save handed over, best of 9 on this disk: {small:?} for a small layout, {big:?} for one of about 100 KB");
+    assert!(small < std::time::Duration::from_millis(500), "a small layout took {small:?} to hand over");
+    assert!(big < std::time::Duration::from_millis(500), "a big layout took {big:?} to hand over");
+    // What was handed over is written, and the newest of it is what the file holds, before the folder goes.
+    assert!(super::layout_writer::wait(std::time::Duration::from_secs(60)), "the writes were not done in time");
+    assert_eq!(read_layout(&path).server_id, 8, "the file does not hold the newest layout that was handed over");
 }

@@ -722,6 +722,8 @@ impl Workspace {
     pub(super) fn end_panes(&mut self) -> Result<(), String> {
         let ended = self.session.shutdown_and_wait(&crate::config::socket_path(), SERVER_ENDS_WITHIN);
         if ended.is_ok() && self.persist {
+            // A layout that was handed over to be written (`save_soon`) would be written after the file is gone, and come back.
+            State::wait_for_saves();
             // Nothing is left for a layout to come back to.
             let _ = std::fs::remove_file(crate::config::state_path_for(self.machine.as_deref()));
             self.persist = false;
