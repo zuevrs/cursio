@@ -188,7 +188,7 @@ fn a_script_of_more_than_64_kib_is_not_read_to_the_end_and_a_body_of_a_megabyte_
     let (full, over) = (dir.join("full.txt"), dir.join("over.txt"));
     std::fs::write(&full, exactly(64 * 1024)).unwrap();
     std::fs::write(&over, exactly(64 * 1024 + 1)).unwrap();
-    let cat = |name: &str, file: &std::path::Path| stage::executable(&dir.join(name), &format!("#!/bin/sh\ncat '{}'\n", file.display()));
+    let cat = |name: &str, file: &std::path::Path| stage::executable(&dir.join(name), format!("#!/bin/sh\ncat '{}'\n", file.display()));
     assert_eq!(ask_feed(cat("full", &full).as_os_str(), feed).as_deref(), Some(NEWEST), "64 KiB are read");
     assert_eq!(ask_feed(cat("over", &over).as_os_str(), feed), None, "64 KiB and one byte are not");
     // A megabyte and more of the right line's own text: the program is let go and nothing is told.
@@ -199,7 +199,7 @@ fn a_script_of_more_than_64_kib_is_not_read_to_the_end_and_a_body_of_a_megabyte_
     assert!(std::fs::metadata(&megabyte).unwrap().len() > 1_000_000);
     assert_eq!(ask_feed(cat("megabyte", &megabyte).as_os_str(), feed), None, "the line is at the top of a page of a megabyte: still a page that is not a script");
     // A program that ends in an error with the good page in its output, and a program that is not there, say nothing.
-    let broken = stage::executable(&dir.join("broken"), &format!("#!/bin/sh\ncat '{}'\nexit 22\n", full.display()));
+    let broken = stage::executable(&dir.join("broken"), format!("#!/bin/sh\ncat '{}'\nexit 22\n", full.display()));
     assert_eq!(ask_feed(broken.as_os_str(), feed), None, "an error is not an answer, whatever it printed");
     assert_eq!(ask_feed(dir.join("nothing-here").as_os_str(), feed), None);
 }
