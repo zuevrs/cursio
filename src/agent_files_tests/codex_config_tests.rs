@@ -180,7 +180,8 @@ fn build(state: Toml, home: &Path) -> Config {
         Toml::Bom => {
             let text = format!("\u{feff}{person}");
             put(text.as_bytes());
-            wanted = Some(text);
+            // A Windows reads the mark off (`os_fs::read_text`), so what the person had is, to the change, the text without it.
+            wanted = Some(if cfg!(windows) { person.clone() } else { text });
         }
         Toml::Invalid => {
             let text = format!("{person}\nmodel = \n");
@@ -305,6 +306,9 @@ fn exercise(state: Toml) -> (Broken, String) {
             broken.0.push(("i", format!("the words of the status: {fault}")));
         }
     broken.ask("j", after_dry == config.before, || "a dry run changed the config".into());
+    if state == Toml::Bom && cfg!(windows) {
+        broken.note("n-mark", "f", true, || "a config that begins with a byte-order mark is read without it, and written without it, on Windows (`os_fs::read_text`)".into());
+    }
     if dry.1.is_some() != inst1.1.is_some() {
         broken.ask("j", false, || format!("dry run said {:?} and the real install said {:?}", dry.1, inst1.1));
     }

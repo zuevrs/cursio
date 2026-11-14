@@ -281,7 +281,9 @@ impl Script {
 
     /// The states in which nothing can be written, and that must be told in one line and leave the rc file alone.
     fn is_refused(self) -> bool {
-        matches!(self, Script::FolderReadOnly | Script::FolderIsAFile | Script::ParentIsAFile | Script::PathIsAFolder)
+        // A script with the read-only attribute is put over on a Unix (the folder's right counts) and is refused on Windows, where a rename
+        // over such a file is told `access denied` (`os_fs::rename_over`, which says it in words after a second of trying).
+        matches!(self, Script::FolderReadOnly | Script::FolderIsAFile | Script::ParentIsAFile | Script::PathIsAFolder) || (self == Script::FileReadOnly && cfg!(windows))
     }
 }
 

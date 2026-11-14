@@ -177,7 +177,9 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
     }
     broken.ask("j", after_dry == start, || "a dry run changed something".into());
     if dry.1.is_some() != inst1.1.is_some() {
-        broken.note("n-dry", "j", matches!(state, Ext::LinkToNowhere), || format!("dry run said {:?}, the real install said {:?}", dry.1, inst1.1));
+        broken.note("n-dry", "j", matches!(state, Ext::LinkToNowhere) || (cfg!(windows) && state == Ext::ReadOnlyOlder), || {
+            format!("dry run said {:?}, the real install said {:?}", dry.1, inst1.1.as_ref().map(|words| words.replace(&home.display().to_string(), "~")))
+        });
     }
 
     let installed = inst1.1.is_none();
@@ -193,6 +195,11 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
     } else if state == Ext::LinkToNowhere {
         // a link to nowhere reads as no file (the same way as it does for a settings file, which refuses to write it)
         broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
+    } else if state == Ext::ReadOnlyOlder && cfg!(windows) {
+        // A rename over a file with the read-only attribute is refused by Windows (a Unix puts the new file over it): it is told in words
+        // after a second of trying, and nothing is changed.
+        broken.ask("f", installed || after1 == start, || "a refused install changed something".into());
+        broken.note("n-readonly", "f", true, || "an extension of its own that is read-only is refused on Windows, in words, after a second of trying".into());
     } else {
         broken.ask("f", installed, || format!("refused its own file: {:?}", inst1.1));
         broken.ask("f", !matches!(hooked0.0, Hooked::Unreadable(_)), || format!("status says {:?} of what is its own", hooked0.0));
@@ -232,7 +239,9 @@ fn exercise(which: Which, state: Ext) -> (Broken, String) {
             // (c) the way back: the file is gone (a link: the link is gone and the target is left where it was)
             broken.ask("c", std::fs::symlink_metadata(&placed.path).is_err(), || "uninstall left the file".into());
             broken.ask("k", matches!(hooked3.0, Hooked::No | Hooked::NotHere), || format!("status after uninstall says {:?}", hooked3.0));
-            broken.ask("b", uninst2.1.is_none() && after4 == after3, || "a second uninstall changed something".into());
+            broken.ask("b", uninst2.1.is_none() && after4 == after3, || {
+                format!("a second uninstall changed something (it said {:?}; the files {})", uninst2.1, if after4 == after3 { "are as they were" } else { "are not" })
+            });
             if placed.link && state != Ext::LinkToNowhere {
                 broken.ask("e", target3.is_some(), || "the target of the link was taken away".into());
             }

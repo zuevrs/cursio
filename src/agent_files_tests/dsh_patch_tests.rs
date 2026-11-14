@@ -107,10 +107,12 @@ impl Patch {
 
     /// The patch file cannot be added to without rewriting it, or cannot be read: it is left alone, with words.
     fn is_refused(self) -> bool {
-        matches!(
-            self,
-            Patch::FlowList | Patch::Mapping | Patch::Bom | Patch::Tabs | Patch::TwoDocuments | Patch::OursTwice | Patch::BeginWithoutEnd | Patch::ForeignPlugin | Patch::NotUtf8 | Patch::IsAFolder
-        )
+        // A Windows reads the mark in front of the text off (`os_fs::read_text`): a patch file that has one is read, added to, and written without it.
+        (self == Patch::Bom && !cfg!(windows))
+            || matches!(
+                self,
+                Patch::FlowList | Patch::Mapping | Patch::Tabs | Patch::TwoDocuments | Patch::OursTwice | Patch::BeginWithoutEnd | Patch::ForeignPlugin | Patch::NotUtf8 | Patch::IsAFolder
+            )
     }
 }
 
@@ -200,7 +202,7 @@ fn place(state: Patch, home: &std::path::Path) -> Dsh {
         Patch::Bom => {
             let text = format!("\u{feff}{base}");
             put(text.as_bytes());
-            wanted = Some(text);
+            wanted = Some(if cfg!(windows) { base.clone() } else { text });
         }
         Patch::Tabs => {
             let text = "-\tset: x\n".to_string();
@@ -320,6 +322,9 @@ fn exercise(state: Patch) -> (Broken, String) {
     broken.ask("j", after_dry == start, || "a dry run changed something".into());
     if dry.1.is_some() != inst1.1.is_some() {
         broken.ask("j", false, || format!("dry run said {:?}, the real install said {:?}", dry.1, inst1.1));
+    }
+    if state == Patch::Bom && cfg!(windows) {
+        broken.note("n-mark", "f", true, || "a patch file that begins with a byte-order mark is read without it, and written without it, on Windows (`os_fs::read_text`)".into());
     }
     let installed = inst1.1.is_none();
     let outcome = if installed { "installed".to_string() } else { format!("refused: {}", inst1.1.clone().unwrap_or_default().replace(&home.display().to_string(), "~")) };
