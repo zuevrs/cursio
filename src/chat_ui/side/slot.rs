@@ -3,6 +3,7 @@
 //! its pane's drawing that is not in the list.
 
 use super::*;
+use crate::config::SideCardState;
 use crate::terminal::Terminal;
 use std::cell::Cell;
 use std::rc::Rc;
@@ -28,6 +29,12 @@ pub(crate) struct Made {
 /// this holds what the window knew when it made the Thread (its session, its colours) and nothing that is the window's to borrow.
 pub(crate) type Maker = Rc<dyn Fn(&mut App, Start) -> Option<Made>>;
 
+/// What the person's hand made of the card (carried it, made it wider or taller), kept for the whole window: every Thread of the window holds the same cell, a
+/// card begins with what is in it and puts in it what the hand makes, and the window writes it to its layout (`State::side_card`) when it is told that it
+/// changed (`ChatEvent::SideCard`). A Thread that the window gave none has a cell of its own, so a card that was closed and is asked for again is where the
+/// hand left it. Nothing in it is the Thread's own: it is the person's way of having the card.
+pub(crate) type SideMemory = Rc<Cell<Option<SideCardState>>>;
+
 /// What the card says under a failure that `Try again` could not mend: the window could not start the pane of another side.
 const NOT_OPENED: &str = "The side could not be opened. Try again in a moment.";
 
@@ -40,6 +47,8 @@ pub(in crate::chat_ui) struct Slot {
     open: Option<Open>,
     /// How big the pane was when the last frame measured it, shared with the card.
     room: Rc<Cell<(f32, f32)>>,
+    /// What the hand made of the card, which the window shares between its Threads (`SideMemory`).
+    memory: SideMemory,
 }
 
 struct Open {
@@ -47,12 +56,19 @@ struct Open {
     _closed: Subscription,
     /// The card's `Try again` (`side_again`).
     _again: Subscription,
+    /// The hand moved or sized the card: the window is told, to write it down.
+    _kept: Subscription,
 }
 
 impl ChatView {
     /// The window's way to start the pane of a side (see `Maker`).
     pub(crate) fn set_side_source(&mut self, maker: Maker) {
         self.side.maker = Some(maker);
+    }
+
+    /// The window's memory of what the person's hand made of the card, one for all its Threads (see `SideMemory`).
+    pub(crate) fn set_side_memory(&mut self, memory: SideMemory) {
+        self.side.memory = memory;
     }
 
     /// Whether this Thread may be asked something on the side now, and what would start it, or why not. The palette, the pane's menu and the
@@ -113,8 +129,8 @@ impl ChatView {
         // The side's program runs in the Thread's own folder as a path of the disk: the words the agent said it with (`~/proj`) are no path, and the server starts a pane
         // whose folder is not one in its own, `/` (b713).
         let Some(made) = maker(cx, Start { line: plan.line.clone(), cwd: Some(plan.folder.clone()) }) else { return false };
-        let (theme, mono, parent, room) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone());
-        let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, window, cx));
+        let (theme, mono, parent, room, memory) = (self.theme, self.mono.clone(), self.terminal.clone(), self.side.room.clone(), self.side.memory.clone());
+        let card = cx.new(|cx| SideCard::new(made, &plan, parent, theme, mono, room, memory, window, cx));
         // The keyboard was in the card (its field, or its close button), and the card goes: the Thread's own field takes it back, or the next Return and the
         // window's keys reach nothing until the person clicks.
         let closed = cx.subscribe_in(&card, window, |this, _, _: &Closed, window, cx| {
@@ -122,7 +138,9 @@ impl ChatView {
             window.focus(&this.focus, cx);
         });
         let again = cx.subscribe_in(&card, window, |this, _, again: &Again, window, cx| this.side_again(&again.0, window, cx));
-        self.side.open = Some(Open { card: card.clone(), _closed: closed, _again: again });
+        // The person's hand moved or sized the card: the window is told, and it writes down what is in the shared memory.
+        let kept = cx.subscribe(&card, |_, _, _: &Kept, cx| cx.emit(ChatEvent::SideCard));
+        self.side.open = Some(Open { card: card.clone(), _closed: closed, _again: again, _kept: kept });
         card.update(cx, |card, cx| card.take_keyboard(window, cx));
         cx.notify();
         true
@@ -206,6 +224,18 @@ impl ChatView {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn side_says(&self, cx: &App) -> Option<&'static str> {
         Some(self.side.open.as_ref()?.card.read(cx).placeholder)
+    }
+
+    /// Whether the memory of what the hand made is the window's own one (the cell that the window gave this Thread), for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_memory_is(&self, memory: &SideMemory) -> bool {
+        Rc::ptr_eq(&self.side.memory, memory)
+    }
+
+    /// What the person's hand has made of the card that is open, for the tests.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(crate) fn side_made(&self, cx: &App) -> Option<SideCardState> {
+        self.side.open.as_ref()?.card.read(cx).made_by_hand()
     }
 
     /// What the card says of itself, for the tests: the phase's word and the reason when it failed.

@@ -18,6 +18,7 @@ mod omp_side;
 mod held_question;
 mod keyboard_back;
 mod sheet_above_field;
+mod hand;
 
 pub(super) type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 

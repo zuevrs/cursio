@@ -89,6 +89,7 @@ impl Workspace {
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
                 chat.set_isolation_source(std::rc::Rc::new(move |cx: &gpui_kit::App| isolation.upgrade()?.read(cx).isolation_for(id)));
                 chat.set_side_source(self.side_maker());
+                chat.set_side_memory(self.files.side_card.clone());
                 chat.set_review_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     reviewers.upgrade().map(|workspace| workspace.read(cx).review_choices_for(id, cx)).unwrap_or_default()
                 }));
@@ -197,6 +198,8 @@ impl Workspace {
                 }
                 // The chip over the field of the empty Thread (`This folder`, `New worktree`, the branch to start from), and what is pressed while a worktree is made.
                 ChatEvent::Isolation(choice) => this.isolation_choose(id, choice.clone(), window, cx),
+                // The person carried the card of `Ask on the side` or sized it: the memory that every Thread shares has it already, the layout is written soon.
+                ChatEvent::SideCard => this.touch(cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
