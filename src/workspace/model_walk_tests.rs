@@ -2397,6 +2397,7 @@ fn tables(ws: &Workspace, known: &HashSet<PaneId>) -> Vec<String> {
         ("park.arrived", ws.park.arrived.keys().copied().collect()),
         ("queue_view", ws.queue_view.keys().copied().collect()),
         ("pending_carry_on", ws.pending_carry_on.keys().copied().collect()),
+        ("notices_list.told", ws.notices_list.told.keys().copied().collect()),
         ("asked", ws.asked.clone()),
     ];
     all.extend(ws.facts.panes_kept());

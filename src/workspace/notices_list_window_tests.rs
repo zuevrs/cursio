@@ -229,6 +229,16 @@ fn what_an_agent_says_of_its_tool_servers_is_a_notice_of_the_window_and_no_row_o
 }
 
 #[gpui_kit::test]
+fn what_a_thread_said_of_its_tool_servers_is_not_kept_for_a_pane_that_was_closed(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = open(cx, &[&[1, 2]]);
+    omp_thread(cx, &view, 2, vec![Event::Note { text: "xd://: mounted mcp__docs_query, mcp__docs_pages".into(), bad: false }]);
+    let told = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).notices_list.told.len());
+    assert_eq!(told(cx), 1, "what the Thread of the pane said is kept for the pane while it is there");
+    run(cx, handle, &view, |ws, window, cx| ws.close_pane_by_id(2, window, cx));
+    assert_eq!(told(cx), 0, "a window that stays open for weeks does not keep the words of every Thread that was closed");
+}
+
+#[gpui_kit::test]
 fn a_command_that_ended_where_nobody_looked_is_kept_and_the_end_of_an_agents_update_is_too(cx: &mut TestAppContext) {
     let (_guard, handle, view) = open(cx, &[&[1, 2]]);
     let terminal = cx.update(|cx| view.read(cx).panes[&2].terminal.clone());

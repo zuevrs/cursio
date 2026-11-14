@@ -947,6 +947,8 @@ impl Workspace {
         self.isolation_forget(id);
         // A row of the update notice that follows this pane's tab says that the tab was closed (`agent_update.rs`).
         self.agent_update_pane_gone(id);
+        // What the Thread said of its tool servers is kept to put its next words with: a pane that is closed says no more, and its notice stays in the list.
+        self.notices_list.told.remove(&id);
         if let Some(pane) = self.panes.remove(&id) {
             if let Some(chat) = &pane.chat {
                 chat.read(cx).draft_save_now(cx);
