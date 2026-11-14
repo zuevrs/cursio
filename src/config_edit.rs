@@ -1577,8 +1577,13 @@ fn mistake(text: &str, error: &toml_edit::TomlError) -> String {
 
 /// What the text of a config file comes to with the changes made, or why it
 /// cannot be. A file that is only comments (which is what the template is)
-/// keeps them where they are, and has what is set after them.
+/// keeps them where they are, and has what is set after them. A file that was
+/// saved with CRLF at every line end has them still.
 pub fn apply(text: &str, changes: &[Change]) -> Result<String, String> {
+    crate::atomic_file::edit_keeping_line_ends(text, |lf| apply_lf(lf, changes))
+}
+
+fn apply_lf(text: &str, changes: &[Change]) -> Result<String, String> {
     let mut doc: DocumentMut = text.parse().map_err(|error: toml_edit::TomlError| mistake(text, &error))?;
     let comments_only = doc.iter().next().is_none();
     // Said before anything is set, so that it can be put first.
