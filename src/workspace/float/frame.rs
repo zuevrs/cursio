@@ -175,7 +175,7 @@ impl Workspace {
 
     /// Where the person types, in the pane of the split that has the keyboard: the cell of a terminal's cursor, the foot of a Thread. None when
     /// a float has the keyboard (it is where they type) or the box is not known yet.
-    pub(super) fn typing_box(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Rect> {
+    pub(in crate::workspace) fn typing_box(&self, tab: &Tab, cx: &gpui_kit::App) -> Option<Rect> {
         if self.float.get(tab.id, tab.focused).is_some() {
             return None;
         }
@@ -292,15 +292,7 @@ impl Workspace {
                 .cursor_grab()
                 .on_drag(DraggedPane { id, label: label.clone() }, {
                     let this = cx.entity().downgrade();
-                    move |carried, _, _, cx| {
-                        let id = carried.id;
-                        this.update(cx, |this, cx| {
-                            this.lift_pane(id);
-                            cx.notify();
-                        })
-                        .ok();
-                        cx.new(|_| TabGhost::new(carried.label.clone(), theme))
-                    }
+                    move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
                 })
                 .child(div().flex_none().child(mark::tile(tabs::DISC, tint, face, status, theme, ("float-head-mark", id))))
                 .child(

@@ -325,13 +325,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`animating` is false when no ring is on its way, and a ring that holds still asks nothing; not with a stepped clock",
     },
+    // MENDED to the new fact (`design44_park_calm`): the pocket that rose and swelled is a slot along the foot that lights and goes out, and the row of parked chips
+    // glides one lane up or down to make room for it (or for the strip of the floats): the two calls, one for each, both over `glide::POCKET` and no longer.
     Row {
         file: "src/workspace/park/pile.rs",
-        calls: 1,
-        what: "the pocket at the foot of the panes that rises and swells while a pane is carried",
+        calls: 2,
+        what: "the slot along the foot of the panes that lights and goes out while a pane is carried, and the row of parked chips that glides a lane to make room for it",
         when: When::Moving,
         rate: Rate::Refresh,
-        reason: "only for `glide::POCKET` after the pocket changed; a pocket that stands and no pocket ask nothing",
+        reason: "only for `glide::POCKET` after the slot changed or the row's place did (`Memory::top_at` says whether a glide is on); a slot and a row that stand ask nothing, and not with a stepped clock",
     },
     Row {
         file: "src/workspace/sidebar_hide.rs",

@@ -234,6 +234,8 @@ mod park_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod park_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod park_foot_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod empty_window_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod empty_window_bar_tests;

@@ -258,9 +258,10 @@ impl Workspace {
     pub(super) fn carry_over(&mut self, position: gpui_kit::Point<gpui_kit::Pixels>, cx: &mut Context<Self>) {
         let Some(carried) = self.carrying else { return };
         let (x, y) = (crate::scale::design(f32::from(position.x)), crate::scale::design(f32::from(position.y)));
-        // Over the pocket under the pile the pane lands on no pane (so no box is shown) and the pocket swells: a drop there parks it.
+        // Over the slot along the foot the pane lands on no pane (so no box is shown) and the slot lights: a drop there parks it. A pane that is parked
+        // already (its chip is carried) has no slot.
         let now = widgets::now();
-        let in_pocket = area_of(&self.layout).is_some_and(|area| super::park::plan::over_pocket(area, self.park.pocket_grown(now, widgets::moves()), x, y));
+        let in_pocket = self.carries_to_park() && area_of(&self.layout).is_some_and(|area| super::park::foot::over_slot(area, x, y));
         let pocket_moved = self.park.over_pocket(in_pocket, now);
         let corners = self.carried_may_float();
         let over = self
