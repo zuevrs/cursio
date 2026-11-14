@@ -150,6 +150,7 @@ impl Workspace {
                     open: files.open,
                     width: files.width,
                     viewer_width: state.viewer_width,
+                    side_card: Rc::new(Cell::new(state.side_card)),
                     sessions,
                     card: card::Card::saved(state.files_view.as_deref(), state.session_names.clone())
                         .with_list(state.session_all, &state.session_chips)

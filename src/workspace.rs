@@ -1468,6 +1468,9 @@ struct FilesPanel {
     /// Where the Thread that asked for the open file and the file stood in the last frame, when the file was beside it: a scripted run
     /// reads it, and the drag of the divider measures against it.
     beside_seen: std::cell::Cell<Option<file_beside::Beside>>,
+    /// What the person's hand made of the card of `Ask on the side` (carried it, made it wider or taller): ONE record for the window, in a cell that every Thread
+    /// is given (`chat_ui::side`), which a card reads when it opens and writes when the hand moves it; the layout keeps it as `side_card`.
+    side_card: Rc<Cell<Option<crate::config::SideCardState>>>,
     /// Where a file is looked for by a few letters of its name. It is made
     /// when it is first wanted.
     search: Option<Entity<Field>>,
