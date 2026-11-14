@@ -23,6 +23,10 @@ use crate::win_install::says::{self, Language};
 /// What the card says besides the state of the update, once the new build is there: what an update from a window does not change.
 pub(super) const LAUNCHER_NOTE: &str = "The launcher and the small program that starts Cursio stay as they are. When a release says so, run the setup again.";
 
+/// What the card says, where the panes keep running, of a Thread that is open: its engine is a program that the server started, so it stays the old build's until a new Thread is
+/// started. Where the panes are ended instead (another language) the engines end with them, and the card does not say it.
+pub(super) const THREAD_KEEPS_ENGINE: &str = "A Thread that is open keeps its old engine until you start a new one.";
+
 /// Where the update that a press of `Update` began has got to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Phase {
@@ -106,7 +110,7 @@ impl Phase {
             Phase::File => "Downloading.".to_string(),
             Phase::Open => "Opening the download.".to_string(),
             Phase::Check => "Checking the new build.".to_string(),
-            Phase::Ready(Language::Same) => "Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running.".to_string(),
+            Phase::Ready(Language::Same) => format!("Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. {THREAD_KEEPS_ENGINE}"),
             Phase::Ready(Language::Another { .. }) => {
                 "Downloaded and checked. This build speaks another language than the server that holds your panes, so they cannot go on in it. Update and end the panes closes them and opens the new build; Not now leaves everything as it is."
                     .to_string()

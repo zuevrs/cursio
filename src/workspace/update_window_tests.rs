@@ -89,6 +89,17 @@ fn inside(part: [f32; 4], card: [f32; 4]) -> bool {
     part[0] >= card[0] - 0.5 && part[1] >= card[1] - 0.5 && part[0] + part[2] <= card[0] + card[2] + 0.5 && part[1] + part[3] <= card[1] + card[3] + 0.5
 }
 
+/// Where the panes keep running the card says what that costs a Thread that is open, in the sentence that already tells that they stay: an update does not touch the programs that
+/// the server holds, and the engine of a Thread is one of them. Where the panes end instead, their engines end with them and the card does not say it.
+#[test]
+fn the_card_that_leaves_the_panes_running_says_that_an_open_thread_keeps_its_old_engine() {
+    assert_eq!(
+        Phase::Ready(Language::Same).sentence(),
+        "Downloaded and checked. Restart to update opens the new build and closes this window; your panes and agents keep running. A Thread that is open keeps its old engine until you start a new one."
+    );
+    assert!(!another().sentence().contains("engine"), "the panes end with the update, and their engines with them: {}", another().sentence());
+}
+
 #[gpui_kit::test]
 fn the_card_of_the_update_from_the_window_says_downloading_ready_and_another_language_with_its_buttons_inside_it_at_520_and_720_points(cx: &mut TestAppContext) {
     let states = [
