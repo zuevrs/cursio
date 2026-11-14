@@ -9,7 +9,7 @@
 //! the same pane (`pick_agent`), which ends the process that was warm: two agents are never running for one page. A page that has no Thread behind it (no agent can be started, a
 //! Manager, a Computer's Thread) is not shown at all, and the tab is what it was before.
 
-use super::agent_switch::{agent_for_new_thread, as_asked, same_agent};
+use super::agent_switch::{agent_for_new_thread, as_asked, has_spare_agent, same_agent};
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat_ui::agent_list;
@@ -58,7 +58,8 @@ impl Workspace {
 
     /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): the new pane is the PAGE, and the tile that is lit is the
     /// KIND of the pane that was split. Where that pane holds a Thread, a Thread of the same agent in the same folder is warm under the page and that agent is lit and ringed, so that
-    /// Return is a second Thread of it and the Terminal is one tile away. Where it is anything else (a Terminal, a Manager's Thread, omp's own screen) the Terminal is lit and ringed over
+    /// Return is a second Thread of it and the Terminal is one tile away; but not an agent that asks to sign in while another can be started (`has_spare_agent`): the Thread that
+    /// a new tab would open is the one that is warm and lit then, as it is for a new tab. Where it is anything else (a Terminal, a Manager's Thread, omp's own screen) the Terminal is lit and ringed over
     /// a plain shell, nothing is warmed and no agent is noted (`split_terminal_page`), so that Return is the shell that the split gave before and another tile puts that agent's
     /// Thread in the same pane. A split that carries a line to type or a program (`split_with`, `split_into_program`, which do not come here), a split on another computer, a split
     /// where `new_tab = "terminal"` says that what is new is a shell, and a split where no agent can be started are a shell as they were. Whether the new pane is the page is the answer.
@@ -86,11 +87,23 @@ impl Workspace {
         let cwd = self.current_directory(cx);
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
-        // An agent whose Thread here ended at the card that asks to sign in is not the one for a new Thread (`as_asked`); the Thread's own agent is kept as it was.
+        // An agent whose Thread here ended at the card that asks to sign in (this Thread may be that one) is not the one for a new Thread (`as_asked`).
         let signed_out = self.signed_out_here(cx);
         let state_of = |entry: &catalogue::Entry| as_asked(entry, catalogue::standing(entry, &dirs, &self.found), &signed_out);
-        // The Thread's own agent where it can still be started; else the one a new Thread takes in that folder.
-        let own = merged.entries.iter().find(|entry| entry.kind == EntryKind::Acp && same_agent(entry, &who) && state_of(entry).can_start()).cloned();
+        // The Thread's own agent where it can still be started, unless it asks to sign in while another agent can be started with none to do (`has_spare_agent`): a second Thread of it
+        // would meet the same card, as a new tab's would. Else the one a new Thread takes in that folder. An agent that asks and is all there is keeps its Thread, and its card.
+        let spare = has_spare_agent(&merged.entries, &state_of);
+        let own = merged
+            .entries
+            .iter()
+            .find(|entry| {
+                if entry.kind != EntryKind::Acp || !same_agent(entry, &who) {
+                    return false;
+                }
+                let state = state_of(entry);
+                state.can_start() && !(spare && state == catalogue::State::NeedsSignIn)
+            })
+            .cloned();
         let entry = own.or_else(|| {
             let last = self.memory_key_of(cwd.as_deref()).and_then(|root| self.projects.agents.of(&root));
             let named = self.settings_in(cwd.as_deref()).default_chat_agent;

@@ -896,6 +896,48 @@ fn a_thread_that_has_said_something_gets_the_page_beside_it_all_the_same(cx: &mu
     assert_eq!(page_of(cx, &ws, BASE), None);
 }
 
+// A811: a split of a Thread that stood at the sign-in card (his picture: pi, which has no login here) started the same agent again and the page beside it was the same card. A split
+// follows the rule of a new tab (A789a): the agent that asks to sign in stands aside while another can be started, and is the Thread's own only where it is all there is.
+#[gpui_kit::test]
+fn a_split_of_a_thread_at_the_sign_in_card_is_another_agents_thread_and_the_same_agents_only_where_it_is_all_there_is(cx: &mut TestAppContext) {
+    use crate::chat::{AskKind, Event as Said, Shape};
+    let home = TestHome::new("split-signed-out");
+    let (_guard, handle, ws) = opened(cx, &home);
+    // No agent is named in the settings (the agent that the settings name is taken whatever its card), and the folder remembers Alpha as the agent used last, as the saved layout of
+    // his picture remembered pi.
+    cx.update(|cx| {
+        ws.update(cx, |ws, cx| {
+            ws.config.default_chat_agent = None;
+            let root = ws.memory_key_of(ws.current_directory(cx).as_deref()).expect("the folder of a project");
+            ws.projects.agents.note(&root, "alpha");
+        })
+    });
+    let card = Said::Ask {
+        id: 7,
+        what: AskKind::Question,
+        title: "Alpha is not signed in".into(),
+        details: Vec::new(),
+        offers: vec!["Sign in in a terminal".into()],
+        shape: Shape { sign_in: true, ..Shape::default() },
+    };
+    cx.update(|cx| ws.read(cx).panes[&BASE].terminal.clone().update(cx, |terminal, cx| terminal.hears(&[card], cx)));
+    cx.run_until_parked();
+    // Beta can be started with nothing to sign in to: the Thread beside the one at the card is Beta's, and Beta's tile is the lit one.
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert!(is_page(cx, &ws, page), "the new pane is the page");
+    let line = line_of(cx, &ws, page);
+    assert!(line.contains("--name \"Beta\"") && !line.contains("Alpha"), "Alpha's Thread stands at its sign-in card and Beta is ready: the Thread under the page is Beta's ({line})");
+    assert!(page_of(cx, &ws, page).is_some_and(|words| words.contains("beta lit")), "Beta's tile is lit: {:?}", page_of(cx, &ws, page));
+    assert_eq!(page_of(cx, &ws, BASE), None, "the Thread that was split is a Thread still, at its card");
+    // Beta is gone (its program is nowhere): the agent that asks to sign in is all there is, so it is the Thread of the next split, and the person signs in there as before.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.own_acp.iter_mut().filter(|agent| agent.name == "Beta").for_each(|agent| agent.command = "no-such-agent-anywhere-1f3a".to_string())));
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).unwrap();
+    let alone = split(cx, handle, &ws, Command::SplitRight);
+    assert!(alone != page && alone != BASE, "a pane of its own");
+    let line = line_of(cx, &ws, alone);
+    assert!(line.contains("--name \"Alpha\""), "no other agent can be started: the split is Alpha's Thread, as it was ({line})");
+}
+
 #[gpui_kit::test]
 fn each_page_of_a_split_is_cut_for_its_own_pane_and_not_for_the_window(cx: &mut TestAppContext) {
     let home = TestHome::new("split-pages-own-cut");
