@@ -203,6 +203,22 @@ mod tests {
     }
 
     #[test]
+    fn a_time_that_no_clock_holds_is_the_time_of_the_file_and_not_a_panic() {
+        // Microseconds that were counted as milliseconds, and the largest number there is: `UNIX_EPOCH` plus either is more than the clock of
+        // Windows holds, and the sum panicked there while the history window was being filled. Where it does not panic it is a prompt that stands
+        // above every other for ever, so it is the time of the file, as a prompt that says none is.
+        let home = folder("far");
+        let lines = [user("typed in the end of time", Some(u64::MAX)), user("typed in microseconds", Some(1_700_000_000_000_000)), user("typed in time", Some(1_700_000_000_000))];
+        session(&home, "--a--", "a_1.jsonl", &lines, 100);
+        let found = omp_prompts(&home, MOST_PROMPTS);
+        assert_eq!(texts(&found), ["typed in time", "typed in microseconds", "typed in the end of time"]);
+        assert_eq!(found[0].at, UNIX_EPOCH + Duration::from_millis(1_700_000_000_000));
+        assert_eq!(found[1].at, UNIX_EPOCH + Duration::from_secs(100), "the file was written at second 100");
+        assert_eq!(found[2].at, UNIX_EPOCH + Duration::from_secs(100));
+        let _ = fs::remove_dir_all(&home);
+    }
+
+    #[test]
     fn what_the_agents_put_there_and_what_looks_like_a_secret_are_not_listed() {
         let home = folder("skips");
         let lines = [

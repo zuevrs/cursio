@@ -9,7 +9,7 @@ use crate::assets;
 use crate::chat::{self, TreeTurn};
 use crate::elapsed;
 use std::collections::HashMap;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 /// What the list says when there is nothing in it, and when the words that were typed find nothing of it.
 pub(super) const EMPTY: &str = "No turns yet";
@@ -123,7 +123,8 @@ fn rows(turns: &[TreeTurn], now: SystemTime) -> Vec<Item> {
 
 fn row(turn: &TreeTurn, depth: usize, fork: bool, now: SystemTime) -> Item {
     let line = one_line(&turn.text);
-    let at = turn.at.map(|millis| UNIX_EPOCH + Duration::from_millis(millis));
+    // A time that no clock holds is no time for the row (`asked::time_of_millis`): the sum with 1970 panics on Windows.
+    let at = turn.at.and_then(crate::asked::time_of_millis);
     let mut badges = Vec::new();
     if fork {
         badges.push(Badge::new("fork", Mood::Plain, "The session went more than one way from here"));
@@ -197,6 +198,7 @@ pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> R
 mod tests {
     use super::*;
     use crate::chat_ui::omp_sheets::picker::shown;
+    use std::time::{Duration, UNIX_EPOCH};
 
     const NOON: u64 = 1_790_000_000 - 1_790_000_000 % 86_400 + 43_200;
 
@@ -231,6 +233,20 @@ mod tests {
         let depths: Vec<(&str, usize)> = p.items.iter().map(|item| (item.id.as_str(), item.depth)).collect();
         // u2 is a fork (u3 and u4 follow it), so both of them are one step in; u7 follows u3 alone and stands under it; u4 is a fork too (u5, u6).
         assert_eq!(depths, [("u1", 0), ("u2", 0), ("u3", 1), ("u7", 1), ("u4", 1), ("u5", 2), ("u6", 2)]);
+    }
+
+    #[test]
+    fn a_time_that_no_clock_holds_is_no_time_for_the_row_and_not_a_panic() {
+        // Microseconds that were counted as milliseconds, and the largest number there is, in the answer of omp: `UNIX_EPOCH` plus either is more
+        // than the clock of Windows holds, and the sum panicked there when the sheet was drawn.
+        for at in [u64::MAX, 920_000_000_000_000, 1_700_000_000_000_000] {
+            let mut turns = seven();
+            turns[0].at = Some(at);
+            let listed = rows(&turns, now());
+            assert_eq!(listed[0].facts, [String::new()], "{at}");
+            assert_eq!(listed[0].tip, "", "{at}");
+            assert_eq!(listed.iter().filter(|item| !item.facts[0].is_empty()).count(), 6, "the other six turns keep their times: {at}");
+        }
     }
 
     #[test]
