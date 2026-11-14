@@ -26,8 +26,8 @@ use crate::workspace::{glyph, round_button};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::AppContext as _;
 use gpui_kit::{
-    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, Entity, EventEmitter,
-    FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, EventEmitter,
+    ExternalPaths, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
     Task, Transformation, Window, WindowId, div, percentage, px, relative,
     white,
@@ -101,6 +101,11 @@ pub enum RailEvent {
     /// The pointer came onto the tile at this place (counted from the top), or went off it: when it rests on a tile a
     /// bubble says what the tile is. It is heard where the shell does not look for the pointer itself (a test).
     Over(usize, bool),
+    /// Files are dragged over the tile at this place (counted from the top), or have gone off it (none): the tile takes the lit square and the bubble
+    /// says what letting go does. Said only for a tile that takes a drop (`rail::takes_a_drop`), and once for each change.
+    Dropping(Option<usize>),
+    /// Files were let go on the tile of this agent: its card opens with their paths in the reply, as words that nobody has sent.
+    Drop(Key, Vec<std::path::PathBuf>),
 }
 
 /// What the rail's windows show.
@@ -230,6 +235,11 @@ pub struct Pill {
     /// not in slots, so that the spring's own measure of being at rest (a tenth of a unit) is a tenth of a point. None while no card is open on
     /// a tile that is seated.
     plate: Option<springs::Glide<1>>,
+    /// The tile, counted from the top, that files are being dragged over, while they are: it takes the lit square, and the shell is told so that the bubble
+    /// says what letting go does. It is let go of when the drag is over, whether the files were let go on the tile or went away.
+    over: Option<usize>,
+    /// What the shell was last told of `over`: it is told when the frame is drawn, so that a drag that goes from one tile to the next is one change.
+    told: Option<usize>,
     _watch: Subscription,
 }
 
@@ -247,7 +257,7 @@ impl Pill {
             cx.notify();
         });
         let focus = cx.focus_handle();
-        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, plate: None, _watch: watch };
+        let mut this = Pill { state, focus, since: Instant::now(), ticking: false, plate: None, over: None, told: None, _watch: watch };
         this.keep_moving(cx);
         this
     }
@@ -262,6 +272,19 @@ impl Pill {
             cx.stop_propagation();
             emit(&self.state, event, cx);
         }
+    }
+
+    /// Files that are dragged over the pill are over the tile at `ix` (when `over`), or are no longer. Each tile that takes a drop says it at each move of the
+    /// pointer, the one that lost it and the one that has it, in whatever order; the shell is told by the frame that follows (`render`), once for the change.
+    fn dragged_over(&mut self, ix: usize, over: bool, cx: &mut Context<Self>) {
+        let now = match (over, self.over) {
+            (true, Some(at)) if at == ix => return,
+            (true, _) => Some(ix),
+            (false, Some(at)) if at == ix => None,
+            (false, _) => return,
+        };
+        self.over = now;
+        cx.notify();
     }
 
     /// Whether any ring has something to show by moving: the tile of an agent at work, and only a tile that is drawn. An agent that waits
@@ -840,7 +863,18 @@ impl Render for Pill {
         let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
         // The lit square: one plate, on the tile whose card is open. It comes where it is to be at once, and goes from tile to tile along the pill.
         let now = widgets::now();
-        let lit = open.as_ref().and_then(|key| agents.iter().take(shown).position(|agent| &agent.key == key));
+        // Files that were dragged over a tile are over, let go or gone from the rail: the tile lets go of the square, and the shell is told (a drag that leaves a
+        // window says nothing but that the window is drawn again).
+        if self.over.is_some() && !cx.has_active_drag() {
+            self.over = None;
+        }
+        if self.over != self.told {
+            self.told = self.over;
+            let (state, over) = (self.state.clone(), self.over);
+            cx.defer(move |cx| emit(&state, RailEvent::Dropping(over), cx));
+        }
+        // The tile that files are over takes the square, and gives it back to the open card's when they go.
+        let lit = self.over.filter(|ix| *ix < shown).or_else(|| open.as_ref().and_then(|key| agents.iter().take(shown).position(|agent| &agent.key == key)));
         match (lit, self.plate.as_mut()) {
             (Some(ix), Some(plate)) => plate.retarget([slot_top(ix)], now),
             (Some(ix), None) => self.plate = Some(springs::Glide::resting(springs::SETTLE, [slot_top(ix)], now)),
@@ -883,9 +917,22 @@ impl Render for Pill {
             let pill = pill.clone();
             let hover_pill = pill.clone();
             let hover_key = key.clone();
+            let drop_pill = pill.clone();
+            let drop_key = key.clone();
+            let takes = rail::takes_a_drop(agent);
             let kids: Vec<Look> = rail::kid_rows(&key).iter().map(|kid| kid.look).collect();
             slot(ix, agent, chips[ix].as_deref(), &kids, ground, theme, clock)
                 .cursor(cursor_of(rail::hand(true, carried)))
+                // Files dragged over the tile light it, and files let go on it go to its reply. Only a tile whose card has a reply listens: a drop on another
+                // is left to the window, as a drop on any other glass is.
+                .when(takes, |this| {
+                    this.on_drag_move::<ExternalPaths>(cx.listener(move |this, event: &DragMoveEvent<ExternalPaths>, _, cx| {
+                        this.dragged_over(ix, event.bounds.contains(&event.event.position), cx);
+                    }))
+                    .on_drop(move |dropped: &ExternalPaths, _, cx| {
+                        emit(&drop_pill, RailEvent::Drop(drop_key.clone(), dropped.paths().to_vec()), cx);
+                    })
+                })
                 .on_hover(move |&hovered, _, cx| {
                     emit(&hover_pill, RailEvent::Over(ix, hovered), cx);
                     if hovered {
@@ -1017,6 +1064,17 @@ impl CardView {
     /// Types in the reply, as the input method would.
     pub fn type_text(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.field.update(cx, |field, cx| field.type_text(text, window, cx));
+    }
+
+    /// Files were let go on the agent's tile: their paths go into the reply as words, unsent (`rail::drop_text`), after what is in it already, and the
+    /// keyboard goes there for the person to add theirs.
+    pub fn drop_paths(&mut self, paths: &[std::path::PathBuf], window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self.field.read(cx).text().to_string();
+        let Some(words) = rail::drop_text(&typed, paths) else {
+            return;
+        };
+        self.type_text(&words, window, cx);
+        self.take_keyboard(true, window, cx);
     }
 
     /// Whether there are words in the reply field that would be lost if the card closed.
@@ -2584,6 +2642,8 @@ pub struct Host {
     hovered: bool,
     /// What the pill is now: the strip at the edge, or the pill.
     tucked: bool,
+    /// The tile that files are dragged over, counted from the top: its bubble says what letting go does, at once, and the rest of the pointer is not waited for.
+    dropping: Option<usize>,
     /// What the agents did when the rail was last drawn (`rail::doings_version`): it is not in `Agent`, and a card draws again for it.
     doings: u64,
     /// A test: windows open only where there is no real screen to put them on.
@@ -2720,6 +2780,7 @@ impl Host {
             forced: false,
             hovered: false,
             tucked: false,
+            dropping: None,
             doings: 0,
             // A scripted run on a real screen must not put windows on it; one
             // that has no screen (the offscreen build) may.
@@ -2934,6 +2995,16 @@ impl Host {
         self.tell(shown, cx);
     }
 
+    /// Files are dragged over the tile at `slot` (counted from the top), or no longer are: its bubble says what letting go does, at once, and goes when
+    /// the files do. A tile is told of only when it takes a drop (`Pill::dragged_over`).
+    pub fn dropping(&mut self, slot: Option<usize>, cx: &mut Context<Shell>) {
+        if self.dropping == slot {
+            return;
+        }
+        self.dropping = slot;
+        self.tell(self.rest.shown(), cx);
+    }
+
     /// A tile's own hover says that the pointer came onto it, or went off it. It is heard only where the shell does not look for
     /// the pointer (a test): where it does, the looks say it, and a window that is not in front is not told in a way that can be
     /// relied on.
@@ -2954,12 +3025,15 @@ impl Host {
     fn tell(&mut self, shown: Option<usize>, cx: &mut Context<Shell>) {
         // The card says all of it, and would lie under the bubble; the notch has no tiles to rest on.
         let blocked = self.pill.is_none() || self.tucked || self.state.read(cx).card.is_some();
+        // Files over a tile say what letting go does, whatever the pointer's rest says.
+        let dropping = self.dropping;
+        let shown = dropping.or(shown);
         let tip = shown.filter(|_| !blocked).and_then(|slot| {
             let agents = self.state.read(cx).agents.clone();
             let heads = rail::heads(&agents);
             let head = heads.get(slot).filter(|_| slot < rail::seats(heads.len()).0)?;
-            let lines = rail::tip_lines(head, crate::limits::said_for(&head.name).as_ref());
-            Some((slot, rail::Tip { key: head.key.clone(), lines, chip: rail::tile_key_chip(slot) }, agents))
+            let tip = rail::tip_of(head, slot, dropping, crate::limits::said_for(&head.name).as_ref());
+            Some((slot, tip, agents))
         });
         // Where the pointer cannot rest (a card is open, the tile is gone), it has to start again.
         if shown.is_some() && tip.is_none() {
@@ -3424,6 +3498,8 @@ mod tests {
     mod quiet_card;
     #[cfg(feature = "offscreen")]
     mod lit_plate;
+    #[cfg(feature = "offscreen")]
+    mod file_drop;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));

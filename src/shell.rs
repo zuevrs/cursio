@@ -69,6 +69,7 @@ mod dock_count;
 // The dialog of moving in hands the rest of the keys to the person's own agent.
 mod keys_agent;
 mod tile_keys;
+mod rail_drop;
 // The folder of the looks that a person writes by hand is listened to while the window is open (build101 t3).
 mod schemes_heard;
 // The windows that follow the system between two looks of the person's own (`build104` t1).
@@ -3335,6 +3336,16 @@ impl Shell {
                 self.pretend_tile_keys(text.trim() != "off", window, cx);
                 return;
             }
+            // Files let go on a tile: `drop N PATH...` drops them on the Nth tile (the words are split at blanks, so no path of it has one).
+            "drop" => {
+                let mut words = text.split_whitespace();
+                let key = words.next().and_then(|n| n.parse::<usize>().ok()).and_then(|n| {
+                    let agents = self.rail.state.read(cx).agents.clone();
+                    rail::heads(&agents).get(n.checked_sub(1)?).map(|head| head.key.clone())
+                });
+                let paths: Vec<std::path::PathBuf> = words.map(std::path::PathBuf::from).collect();
+                key.map(|key| RailEvent::Drop(key, paths))
+            }
             "stop" => card.map(RailEvent::Interrupt),
             "seen" => card.map(RailEvent::Clear),
             "flip" => Some(RailEvent::Flip),
@@ -3539,6 +3550,23 @@ impl Shell {
             // The bubble beside a circle is kept by the rail's host, which has no need of the rest of this.
             RailEvent::Over(slot, on) => {
                 self.rail.circle_hovered(*slot, *on, cx);
+                return;
+            }
+            // Files dragged over a tile: its bubble says what letting go does (the host keeps it).
+            RailEvent::Dropping(slot) => {
+                // The toolkit brings the app forward when the files are let go: the program the person is in is noted before that, to have the keyboard
+                // back when the card goes.
+                #[cfg(target_os = "macos")]
+                if slot.is_some() && !self.scripted {
+                    crate::macos::remember_front();
+                }
+                self.rail.dropping(*slot, cx);
+                return;
+            }
+            // Files let go on a tile: its card opens with their paths in the reply, unsent.
+            RailEvent::Drop(key, paths) => {
+                self.rail.dropping(None, cx);
+                self.drop_on_tile(key.clone(), paths.clone(), window, cx);
                 return;
             }
             RailEvent::Peek(key) => {
