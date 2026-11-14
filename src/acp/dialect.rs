@@ -326,7 +326,7 @@ pub(super) fn canonical_tool_name(raw: &str) -> &'static str {
         "edit" | "edit_file" | "str_replace" | "str_replace_editor" | "replace" | "apply_patch" | "patch" | "multiedit" | "multi_edit"
         | "notebook_edit" => "Edit",
         "write" | "write_file" | "create_file" | "delete_file" => "Write",
-        "execute" | "bash" | "powershell" | "sh" | "zsh" | "shell" | "shell_command" | "run_terminal_cmd" | "run_terminal_command"
+        "execute" | "bash" | "powershell" | "pwsh" | "sh" | "zsh" | "shell" | "shell_command" | "run_terminal_cmd" | "run_terminal_command"
         | "exec_command" | "run_command" | "write_stdin" | "terminal" | "command" | "run" | "running" | "ran" => "Bash",
         "search" | "grep" | "grep_files" | "search_query" | "find_in_files" | "ripgrep" | "rg" | "codebase_search" | "semantic_search"
         | "codesearch" => "Grep",
