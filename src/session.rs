@@ -1800,6 +1800,28 @@ impl Session {
         }
     }
 
+    /// `shutdown`, and then the wait until the standalone server of this Mac is gone. Its key file says it: the server takes it away as the last thing it does before it
+    /// exits (`Server::shutdown`), after it has saved every pane and given the programs their quarter of a second. A pause of a fixed time (350 ms) did not wait for that, and
+    /// a server with much to save outlasted it: the new build was started while the old server was still there, and joined it. A server that is not a file of this Mac (a
+    /// Computer, or the window's own, which is a thread of this process) has none to wait for and is given the short pause. A server that has not let go within `within` is not
+    /// waited for any longer: the words say so, and the caller says what it did not do.
+    pub fn shutdown_and_wait(&self, key_file: &std::path::Path, within: Duration) -> Result<(), String> {
+        self.shutdown();
+        if !self.shared.persistent || self.machine_name().is_some() {
+            // The server needs a moment to hang everything up before the connection closes.
+            std::thread::sleep(Duration::from_millis(350));
+            return Ok(());
+        }
+        let began = Instant::now();
+        while key_file.exists() {
+            if began.elapsed() >= within {
+                return Err("the server that holds your panes did not end in time".to_string());
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        Ok(())
+    }
+
     /// Lets go of the server: the conversation ends, and is not looked for
     /// again. What the server runs carries on.
     pub fn close(&self) {
@@ -2193,6 +2215,7 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
         manager,
         park,
         reads,
+        build,
         wake,
     } = open;
     if let Some(name) = lock(&shared.machine).clone() {
@@ -2212,10 +2235,10 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     shared.manager.store(manager, Ordering::Release);
     shared.park.store(park, Ordering::Release);
     *lock(&shared.reads) = reads;
+    *lock(&shared.build) = build;
     // What a server that hosts no plugins (an older one came up in the place of the one that went) has to show of them is nothing.
     if !plugins && !std::mem::take(&mut *lock(&shared.plugin_list)).is_empty() {
         bring_news(shared, News::Plugins(Vec::new()));
-        build,
     }
     {
         let mut map = lock(&shared.parent_panes);
@@ -2235,7 +2258,6 @@ fn resume(shared: &Arc<Shared>, open: Open) -> BufReader<UnixStream> {
     // of their feeds (and of any parent with children) are asked for again below.
     let managers: Vec<u32> = panes.iter().filter(|pane| pane.manager).map(|pane| pane.id).collect();
     let mut feed_heads: Vec<u32> = managers
-    *lock(&shared.build) = build;
         .iter()
         .copied()
         .chain(lock(&shared.parent_panes).values().copied())
@@ -2766,6 +2788,7 @@ mod tests {
                         wake: None,
                         park: park.load(Ordering::SeqCst),
                         reads: if park.load(Ordering::SeqCst) { wire::reads() } else { Vec::new() },
+                        build: None,
                     };
                     let _ = write.write_all(&wire::control(&welcome));
                     while let Ok(raw) = wire::read_raw(&mut read) {
@@ -2788,7 +2811,6 @@ mod tests {
                 Ok(window)
             })
         };
-                        build: None,
         Fake { connect, heard, id, up, ends, panes, silent, delay, tokens, plugins, manager, park }
     }
 
@@ -4754,3 +4776,13 @@ mod kitty_files_tests;
 #[cfg(test)]
 #[path = "session_image_cursor_tests.rs"]
 mod image_cursor_tests;
+
+/// The end of the standalone server: that a window waits for its key file to be gone (`shutdown_and_wait`), and says so when it gives up.
+#[cfg(test)]
+#[path = "session_end_tests.rs"]
+mod end_tests;
+
+/// The build that a server names in its welcome, and what a window makes of it (`server_build`, `server_build_against`).
+#[cfg(test)]
+#[path = "session_build_tests.rs"]
+mod build_tests;

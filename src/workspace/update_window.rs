@@ -322,7 +322,11 @@ impl Workspace {
             return;
         }
         if end_panes {
-            self.end_panes();
+            // The new build must not meet the old server: where that does not end, the update stops here and says so, and nothing is started.
+            if let Err(words) = self.end_panes() {
+                self.update_inside_failed(format!("{words}, so the new build was not started"), cx);
+                return;
+            }
         } else {
             self.save_now(cx);
         }

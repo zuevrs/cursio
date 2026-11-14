@@ -1,5 +1,9 @@
 use super::*;
 
+/// How long `end_panes` waits for the server to be gone before it gives up and says so. The server saves every pane and gives the programs a quarter of a second before it kills
+/// them: a quiet one is gone in about a second, one with a great deal to write in a few.
+const SERVER_ENDS_WITHIN: Duration = Duration::from_secs(10);
+
 impl Workspace {
     // ---- actions ---------------------------------------------------------
 
@@ -703,21 +707,24 @@ impl Workspace {
 
     /// Ends the programs this window's server runs, and the app with them.
     pub fn quit_and_end(&mut self, cx: &mut Context<Self>) {
-        self.end_panes();
+        if let Err(words) = self.end_panes() {
+            // The window is going, so nobody is left to read it: it goes to the log, and the app ends as it was asked to.
+            log::warn!("{words}");
+        }
         cx.quit();
     }
 
     /// Ends the programs this window's server runs, and forgets the layout that they were in. The update from the window does the same before it starts a
-    /// build that speaks another language than the server did (`update_window.rs`).
-    pub(super) fn end_panes(&mut self) {
-        self.session.shutdown();
-        // The server needs a moment to hang everything up before the
-        // connection closes.
-        std::thread::sleep(Duration::from_millis(350));
-        if self.persist {
+    /// build that speaks another language than the server did (`update_window.rs`). The server is waited for until its key file is gone
+    /// (`Session::shutdown_and_wait`), not for a fixed time that a server with much to save outlasts. Where it does not end in `SERVER_ENDS_WITHIN` the words say so, and the
+    /// layout is kept: the panes are still there to come back to.
+    pub(super) fn end_panes(&mut self) -> Result<(), String> {
+        let ended = self.session.shutdown_and_wait(&crate::config::socket_path(), SERVER_ENDS_WITHIN);
+        if ended.is_ok() && self.persist {
             // Nothing is left for a layout to come back to.
             let _ = std::fs::remove_file(crate::config::state_path_for(self.machine.as_deref()));
             self.persist = false;
         }
+        ended
     }
 }
