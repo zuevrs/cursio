@@ -113,7 +113,8 @@ fn places_of(needle: &str) -> Vec<(String, usize)> {
     crate::inbound_doors_tests::walk(&root.join("src"), &mut files);
     let mut found = Vec::new();
     for path in files {
-        let name = path.strip_prefix(root).map(|rest| rest.to_string_lossy().into_owned()).unwrap_or_default();
+        // The names are written with `/`, as the table in the test is: a path of the disk reads `src\chat_ui\...` on Windows.
+        let name = path.strip_prefix(root).map(|rest| rest.to_string_lossy().replace('\\', "/")).unwrap_or_default();
         if name.contains("tests") {
             continue;
         }
