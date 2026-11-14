@@ -122,12 +122,15 @@ fn the_calm_head_has_no_lone_switch_at_any_width_and_a_shown_one_stands_in_the_t
     }
 }
 
-/// The switch shows with the pane as its neighbours do: a button drawn at rest all by itself is what the owner's pictures showed. The pictures of the head's
-/// buttons are hover-only (`shown_with`); a box test cannot see a picture that is not drawn, so the line is read from the source.
+/// The switch shows with the head as its neighbours do: a button drawn at rest all by itself is what the owner's pictures showed. The pictures of the head's
+/// buttons are hover-only (`shown_with`); a box test cannot see a picture that is not drawn, so the line is read from the source (what is drawn for where the
+/// pointer is, is read in `pane_view_rest_tests.rs`).
 #[test]
 fn the_switch_is_shown_with_the_pane_as_its_neighbours_are_and_does_not_stand_alone_at_rest() {
     let source = include_str!("pane_view.rs");
     let at = source.find("controls::icon_button((\"pane-form\", id)").expect("the switch is built in pane_view.rs");
     let built = &source[at..at + 420];
-    assert!(built.contains(".shown_with(group.clone())"), "the switch's picture comes with the pane: {built}");
+    // Mended to the new fact (fix401): the buttons come with the head's own band (`buttons`, which is the group `pane-head-N`, or none while a menu of the head is
+    // open), where they came with the pane's whole card (`group`) before. The switch still comes with its neighbours and never alone.
+    assert!(built.contains(".shown_with(buttons.clone())"), "the switch's picture comes with the head, as its neighbours' do: {built}");
 }
