@@ -18,8 +18,10 @@
 //! - the CARD, under the bar at the right, which comes ONCE for a version of each thing (what it was drawn for is kept in `update.json`,
 //!   so a restart does not bring it again): one row says its own words (`Claude Code 2.1.9 is out`), several say how many and name them
 //!   (`2 updates are out`) with `Review`, which opens the list. `Later` and `Update` put it away; neither takes the mark away.
-//! - the MARK, a dot and the word `Update` (`2 updates` for several) at the right end of the bar, before its buttons; the dot alone where
-//!   the bar has no room for the word (`dot_alone`). It stays while a newer version is out and the check is on.
+//! - the MARK, at the right end of the bar, before its buttons: the marks of the things that have a newer version (the agents' own, in the look
+//!   the person chose, and Cursio's), up to three, overlapping by a third, `+N` after the third and a download arrow, with no words (build285);
+//!   its tooltip lists each one's two versions, and the words `Update` / `3 updates` are what a screen reader is told. The green dot alone where
+//!   the bar has no room for the marks (`dot_alone`). It stays while a newer version is out and the check is on.
 //! - the LIST, a popover that the mark opens: a row for each newer thing, with its button, and one line of when it was looked.
 //!
 //! All three are drawn in the window's own layer, under the sheets that `Shell` draws (Settings, the first screen, the import), and the
@@ -31,18 +33,25 @@ use super::*;
 use crate::controls::card_kit;
 use crate::design::{self, Surface as _, Tone, card as anatomy};
 use crate::update_check::{self, Record, Step};
+use crate::update_version;
 use crate::widgets::TipBeside as _;
 use std::ffi::OsString;
 
 /// How wide the card is, and the list; each is kept inside the window by the room of its right margin.
 pub(super) const CARD_WIDTH: f32 = 320.0;
 const LIST_WIDTH: f32 = 344.0;
-/// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the dot with its word
-/// is the dot (6), the room between (`XS`), the word `Update` at 12.5 points (41) and the room of its own on both sides (`SM`).
+/// What the mark takes of the bar, with the gap that follows it: the dot alone is a button of the bar's own size; the wide form is `chip_width`.
 const MARK_DOT_ROOM: f32 = crate::design::rhythm::CONTROL + controls::SM;
-const MARK_WORD_ROOM: f32 = 6.0 + controls::XS + 41.0 + 2.0 * controls::SM + controls::SM;
-/// The same for the word of several things, `2 updates`: nine characters at 12.5 points, 15 wider than `Update`.
-const MARK_COUNT_ROOM: f32 = MARK_WORD_ROOM + 15.0;
+/// The wide form of the mark (build285, his A836 and A837: «сделано прикольнее иконками, а не просто 3 апдейтс», the picture of Zeron's chip): the marks of the things that have a
+/// newer version, `MARK_SIZE` across and at most `MOST_MARKS` of them, each `MARK_STEP` further on than the one before (they overlap by 6.5 of 20, a third to the half point, so that
+/// the edges fall on whole pixels at twice the size), `+N` after the last for the rest, and the download arrow of the ladder's `ICON`.
+pub(super) const MARK_SIZE: f32 = 20.0;
+pub(super) const MARK_STEP: f32 = 13.5;
+const MOST_MARKS: usize = 3;
+/// The room of `+N` at 12.5 points: two signs. Cursio and nine agents are ten things at the most, so it is `+7` at the most.
+const MORE_ROOM: f32 = 16.0;
+/// What the chip has at each end, so that its arrow stands as the picture of a button of the bar does (a button is 28 across and its picture 16).
+pub(super) const CHIP_PAD: f32 = (crate::design::rhythm::CONTROL - controls::ICON) / 2.0;
 /// The most letters of `2.1.295 → 2.1.322` that stand in mono beside the button of a row: two alpha versions are wider than a row of a narrow window has, and are the quiet
 /// line under the name instead.
 const VERSIONS_BESIDE: usize = 17;
@@ -69,6 +78,7 @@ pub(super) fn forget_names() {
     probe::forget_named("update-card");
     probe::forget_named("update-list");
     probe::forget_exact("update-mark");
+    probe::forget_named("update-mark-");
     probe::forget_named("whats-new");
 }
 
@@ -78,15 +88,30 @@ pub(super) fn dot_alone(window_width: f32) -> bool {
     window_width < crate::sidebar::WINDOW_LEAST
 }
 
-/// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the dot and its word: the bar keeps what is
-/// left (`bar_keeps`). One thing says `Update`, several say how many, which is a little wider.
+/// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the chip of marks (`chip_width`, a gap after
+/// it): the bar keeps what is left (`bar_keeps`). More things are wider, up to the fourth, whose `+N` takes its room once.
 pub(super) fn mark_room_of(count: usize, dot: bool) -> f32 {
     match (count, dot) {
         (0, _) => 0.0,
         (_, true) => MARK_DOT_ROOM,
-        (1, false) => MARK_WORD_ROOM,
-        (_, false) => MARK_COUNT_ROOM,
+        (_, false) => chip_width(count) + controls::SM,
     }
+}
+
+/// How many marks the chip draws for `count` newer things: all of them up to `MOST_MARKS`, and then `+N` says the rest.
+pub(super) fn marks_drawn(count: usize) -> usize {
+    count.min(MOST_MARKS)
+}
+
+/// How wide the chip is in its wide form for `count` newer things (0 when nothing is drawn): its padding at both ends, the marks (the first whole and each next one `MARK_STEP` further on),
+/// `+N` with its gap when there are more than `MOST_MARKS`, and the arrow, which stands a step (`SM`) from what comes before it.
+pub(super) fn chip_width(count: usize) -> f32 {
+    if count == 0 {
+        return 0.0;
+    }
+    let drawn = marks_drawn(count);
+    let more = if count > drawn { controls::XS + MORE_ROOM } else { 0.0 };
+    CHIP_PAD + MARK_SIZE + (drawn - 1) as f32 * MARK_STEP + more + controls::SM + controls::ICON + CHIP_PAD
 }
 
 /// What the mark takes of the bar at this window width for `count` newer things: the dot alone in a narrow window (`dot_alone`), else the dot and its word. The bar asks `mark_room_of`
@@ -203,6 +228,12 @@ impl Newer {
     /// The row's second line in the list: the version that runs, an arrow, and the newest.
     fn versions(&self) -> String {
         format!("{} \u{2192} {}", self.installed, self.newest)
+    }
+
+    /// The line of the chip's tooltip: its name and its two versions, `Claude Code 2.1.0 \u{2192} 2.2.0`. A tooltip line is cut at 40 characters, so a build that is named by its day is
+    /// told by the day (`Cursor Agent 2026.11.05 \u{2192} 2026.11.13`: the hash says nothing a person can compare, and two builds of one day are never a newer one).
+    pub(super) fn tip_line(&self) -> String {
+        format!("{} {} \u{2192} {}", self.name, update_version::short(&self.installed), update_version::short(&self.newest))
     }
 }
 
@@ -437,6 +468,24 @@ impl Notice {
     }
 }
 
+/// The mark of one thing that has a newer version, for the chip: an agent's own, in the look the person chose (`agent_icons`: `plain` the quiet tile with the logo in the colour of the text, `colour`
+/// the logo in its own colours, as every mark of an agent is drawn), told by its card's key; Cursio's own is the letters of its name on a tile, as a program with no logo of its own gets
+/// one. A card of a stack (`widgets::Place::in_stack`): a flat plate with a hairline rim, opaque, so that one lies over the next and the edge of each shows.
+fn row_mark(row: &Newer, theme: Theme) -> gpui_kit::Div {
+    let title = row.action.agent().unwrap_or(row.name.as_str());
+    let face = match crate::mark::auto_logo(title) {
+        Some(path) => widgets::Face::Logo(path),
+        None => widgets::Face::Initials(crate::rail::monogram(title)),
+    };
+    let place = widgets::Place { w: MARK_SIZE, h: MARK_SIZE, radius: widgets::tile_corner(MARK_SIZE), depth: 0, lifted: false, in_stack: true };
+    widgets::brand_card_in(place, crate::mark::auto_rgb(title), face, None, true, theme)
+}
+
+/// The rows of the chip's tooltip, one for each thing that has a newer version, in the order of the list.
+fn mark_tip_rows(rows: &[Newer]) -> Vec<widgets::TipRow> {
+    rows.iter().map(|row| (SharedString::from(row.tip_line()), None)).collect()
+}
+
 impl Workspace {
     /// Starts the check, when this window is the one of this Mac. The app's half asks for the newest Cursio and needs a repository
     /// (`update_check::release_repo`): none is told to a build that is not a release, and then that half asks nothing. The agents' half needs none, so
@@ -656,48 +705,68 @@ impl Workspace {
         merged && dot_over_a_head(count, window_width - list - with_the_word)
     }
 
-    /// The mark: a dot and the word `Update` (`2 updates` for several), or the dot alone (`alone`: a narrow window, or a head under it with no room for the word). It is a button of the bar's
-    /// own size and kind, lit when pointed at and while its list is open; its tooltip says what the card said.
+    /// The mark: the chip of the marks of what has a newer version (`chip_width`), or the dot alone (`alone`: a narrow window, or a head under it with no room for the chip). It is a button of
+    /// the bar's own size and kind, lit when pointed at and while its list is open; its tooltip lists each thing with its two versions (`tip_line`), and a screen reader is told its words
+    /// (`mark_word`: `Update`, `3 updates`), which the chip does not draw.
     pub(super) fn render_update_mark(&self, alone: bool, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let rows = self.update_rows();
         if rows.is_empty() {
             return None;
         }
-        let (word, tip) = (mark_word(rows.len()), widgets::tip_with(headline(rows), detail_with(rows, self.config.agent_update_return()), self.theme));
         let theme = self.theme;
         let open = self.update.list;
+        let count = rows.len();
+        let tip = widgets::tip_rows_of(mark_tip_rows(rows), None, theme);
         let button = div()
             .id("update-mark")
+            .role(gpui_kit::Role::Button)
+            .aria_label(SharedString::from(mark_word(count)))
             .h(px(crate::design::rhythm::CONTROL))
             .flex_none()
             .flex()
             .items_center()
             .justify_center()
-            .gap(px(controls::XS))
             .rounded(px(crate::design::R_CONTROL))
             .cursor_pointer()
             .when(alone, |this| this.w(px(crate::design::rhythm::CONTROL)))
-            .when(!alone, |this| this.px(px(controls::SM)))
+            .when(!alone, |this| this.px(px(CHIP_PAD)))
             .when(open, |this| this.selected_tone(&theme, Tone::Ground));
         let button = controls::lit_on(button, ElementId::from("update-mark"), open, crate::design::R_CONTROL, Tone::Ground, &theme, window, cx);
-        Some(probe::named(
-            button
-                // The dot is how it stands, as the dots of the rail are: the quiet green of news that is good. The word is the bar's own ink.
-                .child(widgets::dot(theme.done, if alone { 8.0 } else { 6.0 }))
-                .when(!alone, |this| {
-                    this.child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(if open { theme.text } else { theme.text_dim })
-                            .child(SharedString::from(word)),
-                    )
+        // The dot is how it stands, as the dots of the rail are: the quiet green of news that is good. It is the whole of the mark where there is no room for the chip.
+        let button = if alone {
+            button.child(widgets::dot(theme.done, 8.0))
+        } else {
+            let ink = if open { theme.text } else { theme.text_dim };
+            let drawn = marks_drawn(count);
+            // The marks lie one over the next, the later one on top, each with the hairline that a card of a stack has, so that the edge of one shows against the one under it.
+            let marks = div().relative().flex_none().w(px(MARK_SIZE + (drawn - 1) as f32 * MARK_STEP)).h(px(MARK_SIZE)).children(rows.iter().take(drawn).enumerate().map(|(at, row)| {
+                probe::named(row_mark(row, theme).absolute().top_0().left(px(at as f32 * MARK_STEP)), {
+                    let key = row.action.key();
+                    move || format!("update-mark-{key}")
                 })
-                .tip_beside(tip)
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_update_list(window, cx);
-                })),
+            }));
+            let more = (count > drawn).then(|| {
+                probe::named(
+                    div()
+                        .flex_none()
+                        .w(px(MORE_ROOM))
+                        .ml(px(controls::XS))
+                        .whitespace_nowrap()
+                        .text_size(px(12.5))
+                        .font_weight(gpui_kit::FontWeight::MEDIUM)
+                        .text_color(ink)
+                        .child(SharedString::from(format!("+{}", count - drawn))),
+                    || "update-mark-more".to_string(),
+                )
+            });
+            let arrow = probe::named(div().flex_none().ml(px(controls::SM)).child(glyph(assets::ARROW_DOWN, controls::ICON, ink)), || "update-mark-arrow".to_string());
+            button.child(marks).children(more).child(arrow)
+        };
+        Some(probe::named(
+            button.tip_beside(tip).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.toggle_update_list(window, cx);
+            })),
             || "update-mark".to_string(),
         )
         .into_any_element())
@@ -1168,5 +1237,33 @@ mod room_tests {
         // A narrow window is the dot alone as it was, and a wide one has the word.
         assert_eq!(mark_room(2, 360.0), mark_room_of(2, true));
         assert_eq!(mark_room(2, 1440.0), mark_room_of(2, false));
+    }
+
+    /// build285: what the chip asks of the bar is its marks (three at most, a step apart), the room of `+N` once there are more, and the arrow; it is the same from the fourth thing on.
+    #[test]
+    fn the_chip_asks_the_room_of_its_marks_and_its_arrow_and_the_same_from_four_things_on() {
+        assert_eq!((chip_width(0), marks_drawn(0)), (0.0, 0));
+        assert_eq!((marks_drawn(1), marks_drawn(3), marks_drawn(4), marks_drawn(40)), (1, 3, 3, 3));
+        let (one, two, three) = (chip_width(1), chip_width(2), chip_width(3));
+        assert!((two - one - MARK_STEP).abs() < 0.01 && (three - two - MARK_STEP).abs() < 0.01, "a mark more is one step more: {one} {two} {three}");
+        assert!((chip_width(4) - three - (controls::XS + MORE_ROOM)).abs() < 0.01, "`+N` takes its own room, once");
+        assert_eq!(chip_width(4), chip_width(5));
+        assert_eq!(chip_width(5), chip_width(40));
+        assert!(chip_width(40) < 110.0, "{}: the bar's right side does not pay a lot for the new look", chip_width(40));
+        assert_eq!(mark_room_of(3, false), three + controls::SM);
+    }
+
+    /// The tip of the chip has a line for each thing, named and with both versions, and a build that is named by its day is told by the day; none is longer than a line of a tip.
+    #[test]
+    fn a_line_of_the_tip_is_the_name_and_the_two_versions_and_a_build_of_a_day_is_told_by_the_day() {
+        let row = |name: &str, installed: &str, newest: &str, action: Action| Newer { name: name.into(), installed: installed.into(), newest: newest.into(), action };
+        let rows = [
+            row("Claude Code", "2.1.0", "2.2.0", Action::TypeLine { key: "claude", line: "claude update" }),
+            row("Cursor Agent", "2026.11.05-86047df", "2026.11.13-eacade1", Action::TypeLine { key: "cursor", line: "cursor-agent update" }),
+            row("Cursio", "0.1.0-alpha.1", "0.1.0-alpha.2", Action::OpenPage("https://example.test".into())),
+        ];
+        let lines: Vec<String> = mark_tip_rows(&rows).iter().map(|(line, _)| line.to_string()).collect();
+        assert_eq!(lines, ["Claude Code 2.1.0 \u{2192} 2.2.0", "Cursor Agent 2026.11.05 \u{2192} 2026.11.13", "Cursio 0.1.0-alpha.1 \u{2192} 0.1.0-alpha.2"]);
+        assert!(lines.iter().all(|line| line.chars().count() <= widgets::TIP_LINE_CHARS), "{lines:?}");
     }
 }
