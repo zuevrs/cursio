@@ -56,6 +56,15 @@ function argsForLevel(level: string): string[] | null {
   }
 }
 
+// Where Cursio keeps its config, as Cursio itself says it: %APPDATA% on Windows, XDG_CONFIG_HOME or ~/.config anywhere else. Nothing else in this file
+// names that folder.
+function configFolder(): string {
+  if (process.platform === "win32") {
+    return process.env.APPDATA || join(homedir(), "AppData", "Roaming");
+  }
+  return process.env.XDG_CONFIG_HOME || join(homedir(), ".config");
+}
+
 function resolveCursioMcp(): { command: string; args: string[] } | null {
   const command = process.env.CURSIO_BIN || "cursio";
   if (process.env.CURSIO_TOOLS !== undefined) {
@@ -65,9 +74,7 @@ function resolveCursioMcp(): { command: string; args: string[] } | null {
     const args = rawArgs ? rawArgs.split(/\s+/) : baseArgs;
     return { command, args };
   }
-  const configPath =
-    process.env.CURSIO_CONFIG ||
-    join(process.env.XDG_CONFIG_HOME || join(homedir(), ".config"), "cursio", "config.toml");
+  const configPath = process.env.CURSIO_CONFIG || join(configFolder(), "cursio", "config.toml");
   let level: string | null = null;
   try {
     if (existsSync(configPath)) {
