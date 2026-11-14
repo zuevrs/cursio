@@ -1540,12 +1540,15 @@ impl Session {
 
     /// The build of the server this window met, as its welcome said (`Reply::Welcome::build`; `crate::BUILD` is the one of this window). An update leaves the server and its panes
     /// running, so a new window meets the server of the build before it, and this is how it can tell. None where the server is of a build from before the word, which says nothing of it.
+    /// Behind `cfg(test)` until a page of the window tells it (an item that only tests call is not built into the app: `dead_rules.rs`): that page takes the attribute off.
+    #[cfg(test)]
     pub fn server_build(&self) -> Option<String> {
         lock(&self.shared.build).clone()
     }
 
     /// The server's build against `ours`, in the words that a Computer's is told in (`remote::Build`): the same, another (the id it says), or older where it says none. The ids have no
-    /// order, so `Other` says only that it is not this build, never which of the two is newer.
+    /// order, so `Other` says only that it is not this build, never which of the two is newer. Behind `cfg(test)` for the same reason as `server_build`.
+    #[cfg(test)]
     pub fn server_build_against(&self, ours: &str) -> crate::remote::Build {
         match self.server_build() {
             Some(id) if id == ours => crate::remote::Build::Same,
