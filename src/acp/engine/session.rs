@@ -468,6 +468,8 @@ impl Engine {
     /// The request with the folders that the agent is told are its to write besides the one it works in (`additionalDirectories`): the git folders of
     /// a Worktree, which lie outside it and which a commit writes (`git_roots`, b444). Only an agent that says it takes the field is told, and only
     /// when there is something to tell, so the request of every other folder is as it was.
+    /// The four requests that begin a session or go back to one all pass here, so it is also where each is given the paragraph that tells the agent where it
+    /// runs (`with_system_paragraph`, b1544).
     fn with_extra_dirs(&self, mut params: Value) -> Value {
         if self.can_extra_dirs {
             let roots = super::super::git_roots::of(&self.opts.cwd);
@@ -475,6 +477,7 @@ impl Engine {
                 params["additionalDirectories"] = json!(roots.iter().map(|dir| dir.to_string_lossy()).collect::<Vec<_>>());
             }
         }
+        self.with_system_paragraph(&mut params);
         params
     }
 

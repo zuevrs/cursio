@@ -26,6 +26,7 @@ mod model_wait;
 // What runs under the agent, looked at when a turn begins and after a Stop of it: the program of the pane asks, the engine never does (build230).
 pub(super) mod tree;
 mod command_end;
+mod paragraph;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -773,6 +774,9 @@ pub struct Engine {
     /// The agent takes a system prompt in the request that begins a session or goes back to one (`sessionCapabilities.systemPrompt`): the paragraph
     /// that tells it where it runs is given that way (`system_paragraph`).
     can_system_prompt: bool,
+    /// Whether this Thread tells its agent where it runs (the config's `client_prompt`), asked at each request that begins a session or goes back to
+    /// one. `cursio acp` sets it (`tells_where_by`); an engine that nobody set it for tells nothing.
+    tells_where: fn() -> bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -988,6 +992,7 @@ impl Engine {
             can_resume: false,
             can_extra_dirs: false,
             can_system_prompt: false,
+            tells_where: super::system_paragraph::never,
             can_image: false,
             can_embed: false,
             replaying: false,
