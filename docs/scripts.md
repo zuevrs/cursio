@@ -115,7 +115,7 @@ active no           pretend the window is in front (`yes`), away (`no`),
 notified /tmp/n.txt    what was said to the system, and what waits for a look
 reveal              click the last notification
 rail /tmp/r.txt     what the rail shows: the agents, the card, the windows
-railpick 2          click the second circle of the pill
+railpick 2          click the second mark of the pill
 railclick card 200 40   click in a window of the rail (`pill` or `card`)
 railkey card enter  press a key in a window of the rail
 railtype hello      type in the card's reply
