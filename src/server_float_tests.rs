@@ -102,8 +102,8 @@ fn a_server_says_in_its_greeting_that_it_reads_float_and_the_request_needs_that_
         reads: wire::reads(),
     };
     let said = serde_json::to_string(&welcome).unwrap();
-    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`.
-    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\"]"), "{said}");
+    // Mended in build109 (t5) to the new fact: the greeting says `notify` after `restart`; and in build214 (t3): `wake_mode` after `notify`; and `plugin_remove` last.
+    assert!(said.contains("\"reads\":[\"float\",\"restart\",\"notify\",\"wake_mode\",\"plugin_remove\"]"), "{said}");
     assert_eq!(serde_json::from_str::<Reply>(&said).unwrap(), welcome);
     // A welcome from before has no `reads`, and reads as a server that says no word.
     let before = br#"{"Welcome":{"version":2,"server_id":7,"pid":1,"panes":[],"chat_tokens":true,"parent_panes":[],"manager":true,"park":true}}"#;
