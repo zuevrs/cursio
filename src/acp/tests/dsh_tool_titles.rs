@@ -13,11 +13,16 @@ type Told = (Vec<(String, String)>, Vec<(String, bool)>);
 
 /// The events that a call that began, and one that ended, make for the window, with the title and kind that they carry.
 fn call_of(options: Options, title: &str) -> Told {
+    call_with(options, title, json!({"limit": 3}))
+}
+
+/// The same for a call that was given `input`.
+fn call_with(options: Options, title: &str, input: Value) -> Told {
     let mut talk = Talk::new(options);
     talk.up();
     talk.says(chat::Input::Say { text: "look".into(), files: Vec::new() });
     talk.heard();
-    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": title, "kind": "other", "status": "in_progress", "rawInput": {"limit": 3}}));
+    talk.update(json!({"sessionUpdate": "tool_call", "toolCallId": "c1", "title": title, "kind": "other", "status": "in_progress", "rawInput": input}));
     let began: Vec<(String, String)> = talk
         .heard()
         .into_iter()
@@ -48,4 +53,16 @@ fn a_call_of_cursios_tool_from_dsh_reaches_the_window_with_the_title_the_model_s
     let (other_began, other_ended) = call_of(Options { name: Some("claude".into()), ..chatty() }, "mcp__github__search_issues");
     assert_eq!(other_began.iter().map(|(_, kind)| kind.as_str()).collect::<Vec<_>>(), ["other"]);
     assert_eq!(other_ended.iter().map(|(_, ok)| *ok).collect::<Vec<_>>(), [true]);
+}
+
+/// dsh's shell tool on Windows is `pwsh` (the persistent one too): dsh has no `bash` there, and `pwsh` takes the arguments that `bash` takes (`command`,
+/// `description`). Its call is told as the call of `bash` is, a command (`execute`) titled with the command that runs, so that a person reads the command and not
+/// the name of the tool, and a Stop knows that a command is running.
+#[test]
+fn a_call_of_dshs_pwsh_is_a_command_titled_with_it_as_a_call_of_its_bash_is() {
+    let input = json!({"command": "Get-ChildItem -Force", "description": "List the files", "timeoutMs": 30000});
+    let (bash, _) = call_with(dsh(), "bash", input.clone());
+    assert_eq!(bash, [("Get-ChildItem -Force".to_string(), "execute".to_string())], "the call of bash is a command, titled with it");
+    let (pwsh, _) = call_with(dsh(), "pwsh", input);
+    assert_eq!(pwsh, bash, "the call of pwsh is told as the call of bash is");
 }
