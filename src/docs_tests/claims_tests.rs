@@ -411,7 +411,7 @@ fn a_cell_of_the_table_of_shortcuts_that_says_words_names_no_key() {
 /// each with its reason; the others there are install lines that are shown and never run, homepages of a catalogue, this computer and names
 /// that are written and never fetched). The README says that section 6 of `docs/INSTALL.md` lists everything that leaves the Mac, so a
 /// host of this kind that is added to the code is added there too, and this list says so.
-const HOSTS_ASKED_BY_CURSIO: &[&str] = &["github.com", "registry.npmjs.org", "downloads.claude.ai", "duckduckgo.com", "raw.githubusercontent.com"];
+const HOSTS_ASKED_BY_CURSIO: &[&str] = &["github.com", "registry.npmjs.org", "downloads.claude.ai", "cursor.com", "duckduckgo.com", "raw.githubusercontent.com"];
 
 #[test]
 fn what_leaves_your_mac_names_the_hosts_that_the_code_asks_by_itself() {

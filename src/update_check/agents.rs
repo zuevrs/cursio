@@ -2,8 +2,9 @@
 //! a feed (`vendors::update_feed`), which version runs and which one its own place says is the newest.
 //!
 //! One agent at a time, in the order of the Agents page: first the program's own `--version` (what is installed), and only when that says a
-//! version, ONE request for its feed (a page, the head of a GitHub release, or an npm package's `latest`). A program that does not say a
-//! version is not asked about, an agent that is not installed is not looked at, and an agent with no feed has no row. Every request is
+//! version, ONE request for its feed (a page, the head of a GitHub release, an npm package's `latest`, or an install script that has the newest
+//! build in one line of it). A program that does not say a version is not asked about, an agent that is not installed is not looked at, and an
+//! agent with no feed has no row. Every request is
 //! made by `curl`, https only, with nothing followed, no version of Cursio, no login and no cookie in it, and what comes back is bounded
 //! before a byte of it is read. Nothing here is a window: the window's side (when to look, who waits for whom) is
 //! `workspace/update_notice.rs`, and every rule here has a literal test, the programs being stand-ins that a test stages itself.
@@ -25,9 +26,11 @@ const VERSION_WITHIN: Duration = Duration::from_secs(5);
 /// The pause between two agents: the programs are started one at a time, two seconds apart, and not in a burst.
 pub const PAUSE: Duration = Duration::from_secs(2);
 
-/// The most bytes read of a page whose body is a version (a few characters, in truth) and of a package's `latest` of npm (its manifest, which
-/// lists the package's dependencies and can run to a hundred kilobytes). More is not what was asked for.
+/// The most bytes read of a page whose body is a version (a few characters, in truth), of an install script (a few kilobytes of shell: a longer
+/// page is not one) and of a package's `latest` of npm (its manifest, which lists the package's dependencies and can run to a hundred kilobytes).
+/// More is not what was asked for.
 const MOST_TEXT_BYTES: u64 = 4 * 1024;
+const MOST_SCRIPT_BYTES: u64 = 64 * 1024;
 const MOST_MANIFEST_BYTES: u64 = 1024 * 1024;
 
 /// The most words of the line that `--version` printed that are looked at for a version. A real line has two or three.
@@ -97,6 +100,22 @@ pub fn read_npm(body: &[u8]) -> Option<String> {
     update_version::from_tag(&manifest.version)
 }
 
+/// The build that an install script names, when it names one that can be read: of the FIRST line that has `marker` in it, the text after the
+/// marker up to the next `/` (`.../lab/2026.11.13-eacade1/${OS}/...` gives `2026.11.13-eacade1`), and only when that is a build named by its day
+/// and the start of its commit (`update_version::is_dated_build`). It is the script as text and never run. A line that has the marker and no
+/// such build after it says nothing, and a later line is not tried: the first line is the answer or there is none. A body that is not text
+/// (bytes that are not UTF-8, or a NUL anywhere in it) is not a script, and an empty marker finds nothing.
+pub fn read_script(body: &[u8], marker: &str) -> Option<String> {
+    if marker.is_empty() || body.contains(&0) {
+        return None;
+    }
+    let text = std::str::from_utf8(body).ok()?;
+    let line = text.lines().find(|line| line.contains(marker))?;
+    let after = &line[line.find(marker)? + marker.len()..];
+    let version = after.split('/').next()?;
+    update_version::is_dated_build(version).then(|| version.to_string())
+}
+
 /// Asks `program` (`curl`) for the page at `url` and gives its body, when the program ended well and wrote no more than `most` bytes.
 fn fetch(program: &OsStr, url: &str, most: u64) -> Option<Vec<u8>> {
     let mut child = crate::os_exec::command(program).args(BODY_WORDS).arg(url).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
@@ -123,6 +142,7 @@ pub fn ask_feed(program: &OsStr, feed: Feed) -> Option<String> {
         },
         Feed::Text(url) => read_text(&fetch(program, url, MOST_TEXT_BYTES)?),
         Feed::Npm(_) => read_npm(&fetch(program, &feed.body_url()?, MOST_MANIFEST_BYTES)?),
+        Feed::Script { url, marker } => read_script(&fetch(program, url, MOST_SCRIPT_BYTES)?, marker),
     }
 }
 

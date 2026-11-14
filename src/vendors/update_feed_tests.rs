@@ -18,8 +18,8 @@ fn every_card_says_where_its_newest_version_is_told_and_what_line_updates_it() {
             ("codex", Feed::GithubTag("openai/codex"), Some("codex update")),
             ("omp", Feed::Npm("@oh-my-pi/pi-coding-agent"), Some("omp update")),
             ("pi", Feed::Npm("@earendil-works/pi-coding-agent"), Some("pi update --self")),
-            // A line and no feed: no row to put its button in.
-            ("cursor", Feed::None, Some("cursor-agent update")),
+            // build285: the newest build is written into the address of the install script, which is read, never run; the row has the button.
+            ("cursor", Feed::Script { url: "https://cursor.com/install", marker: "https://downloads.cursor.com/lab/" }, Some("cursor-agent update")),
             // The 2 line is released on GitHub and not under the npm name `opencode-ai`, whose `latest` stays on the 1 line: the feed is the repository's latest release.
             ("opencode", Feed::GithubTag("anomalyco/opencode"), Some("opencode upgrade")),
             // A feed and no verified line: its row is told and has no button.
@@ -61,6 +61,12 @@ fn a_feed_of_each_kind_is_an_address_or_a_name_that_the_check_can_ask_for() {
                 assert!(crate::update_check::valid_repo(repo), "{key}: {repo} is OWNER/NAME");
                 assert_eq!(feed.body_url(), None, "{key}: the repository is read by its redirect and not by a body");
             }
+            Feed::Script { url, marker } => {
+                assert!(url.starts_with("https://") && !url.contains(char::is_whitespace) && !url.contains(['\'', '"', '?', '#']), "{key}: {url}");
+                assert_eq!(feed.body_url().as_deref(), Some(url), "{key}: the script is asked as it is");
+                // The marker is looked for in a line of the page, as text, and is what stands in front of the version: it ends where the version begins.
+                assert!(marker.starts_with("https://") && marker.ends_with('/') && !marker.contains(char::is_whitespace), "{key}: {marker}");
+            }
             Feed::Npm(package) => {
                 // `name` or `@scope/name`, in the lower case and the few signs that npm allows in a name.
                 let name = |part: &str| !part.is_empty() && part.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || matches!(byte, b'-' | b'_' | b'.'));
@@ -80,6 +86,7 @@ fn the_places_that_tell_are_named_in_words_the_notices_can_use() {
     assert_eq!(Feed::Npm("x").place(), "npm");
     assert_eq!(Feed::GithubTag("a/b").place(), "GitHub");
     assert_eq!(Feed::Text("https://example.org/latest").place(), "the agent's download page");
+    assert_eq!(Feed::Script { url: "https://example.org/install", marker: "https://example.org/lab/" }.place(), "the agent's install page");
     assert_eq!(Feed::None.place(), "nowhere");
     // No agent that is not told has a place to ask, and every one that is told has one.
     for vendor in VendorId::ALL {

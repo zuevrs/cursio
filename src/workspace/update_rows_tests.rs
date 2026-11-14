@@ -17,14 +17,14 @@ const REPO: &str = "cursio-dev/cursio";
 const INSTALLED: &str = "0.1.0-alpha.1";
 const NEWEST: &str = "0.1.0-alpha.2";
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, PathBuf);
 
-fn look(key: &str, installed: &str, newest: &str) -> AgentLook {
+pub(super) fn look(key: &str, installed: &str, newest: &str) -> AgentLook {
     AgentLook { key: key.to_string(), installed: installed.to_string(), newest: newest.to_string() }
 }
 
 /// What a pass found: Cursio's own newest (or none: `app` empty), and the looks at the agents.
-fn record(app: &str, looks: Vec<AgentLook>) -> Record {
+pub(super) fn record(app: &str, looks: Vec<AgentLook>) -> Record {
     let now = update_check::now();
     Record { answered: if app.is_empty() { 0 } else { now }, newest: app.to_string(), agents_answered: now, agents: looks, ..Record::default() }
 }
@@ -34,7 +34,7 @@ fn notice(repo: Option<&str>) -> Notice {
 }
 
 /// The three agents of the pictures of the research (Claude Code, Codex, Gemini CLI), in the order of the Agents page.
-fn three() -> Vec<AgentLook> {
+pub(super) fn three() -> Vec<AgentLook> {
     vec![look("claude", "2.1.2", "2.1.9"), look("codex", "0.162.0", "0.164.0"), look("gemini", "0.63.1", "0.65.0")]
 }
 
@@ -45,15 +45,16 @@ fn names(notice: &Notice) -> Vec<String> {
 #[test]
 fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_only_when_both_versions_are_known_and_say_newer() {
     let mut notice = notice(Some(REPO));
-    // Given out of order on purpose: the order is the Agents page's. Cursor Agent has a line and no feed, so a look that somehow names it makes no
-    // row; the same for an agent that is not a card, one that is as new as its feed, one that is newer than its feed, and an unread version.
+    // Given out of order on purpose: the order is the Agents page's, on which Cursor Agent stands after Gemini CLI (build285 gave it a feed: its newest is a
+    // build named by its day, and eight days behind is a row); an agent that is not a card, one that is as new as its feed, one that is newer than its feed,
+    // and an unread version have none.
     notice.learn(record(
         NEWEST,
         vec![
             look("gemini", "0.63.1", "0.65.0"),
             look("nonesuch", "1.0.0", "2.0.0"),
             look("codex", "0.162.0", "0.164.0"),
-            look("cursor", "2026.1.1", "2026.2.2"),
+            look("cursor", "2026.11.05-86047df", "2026.11.13-eacade1"),
             look("pi", "1.0.0", "1.0.0"),
             look("omp", "3.0.0", "2.0.0"),
             look("opencode", "unreadable", "1.2.3"),
@@ -62,7 +63,13 @@ fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_on
     ));
     assert_eq!(
         names(&notice),
-        ["Cursio 0.1.0-alpha.1 -> 0.1.0-alpha.2", "Claude Code 2.1.2 -> 2.1.9", "Codex 0.162.0 -> 0.164.0", "Gemini CLI 0.63.1 -> 0.65.0"]
+        [
+            "Cursio 0.1.0-alpha.1 -> 0.1.0-alpha.2",
+            "Claude Code 2.1.2 -> 2.1.9",
+            "Codex 0.162.0 -> 0.164.0",
+            "Gemini CLI 0.63.1 -> 0.65.0",
+            "Cursor Agent 2026.11.05-86047df -> 2026.11.13-eacade1"
+        ]
     );
     let actions: Vec<Action> = notice.rows.iter().map(|row| row.action.clone()).collect();
     assert_eq!(
@@ -73,6 +80,7 @@ fn a_newer_agent_has_a_row_after_the_apps_in_the_order_of_the_agents_page_and_on
             Action::TypeLine { key: "codex", line: "codex update" },
             // No line was verified for Gemini CLI: it is told, and has no button.
             Action::Told { key: "gemini" },
+            Action::TypeLine { key: "cursor", line: "cursor-agent update" },
         ]
     );
     // The app's row is its own: when Cursio is not newer the agents' rows are there without it.
@@ -188,7 +196,7 @@ fn the_list_says_when_it_was_looked_by_the_last_look_of_either_part() {
 }
 
 /// A window `width` points wide with the rows of `record` given by hand; `quiet` says that every card of it was drawn before.
-fn open(cx: &mut TestAppContext, width: f32, name: &str, record: Record, quiet: bool) -> Scene {
+pub(super) fn open(cx: &mut TestAppContext, width: f32, name: &str, record: Record, quiet: bool) -> Scene {
     let guard = crate::probe::lock_window();
     let dir = std::env::temp_dir().join(format!("cursio-update-rows-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -234,12 +242,12 @@ fn settle(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
+pub(super) fn boxes(cx: &mut TestAppContext, handle: AnyWindowHandle) -> BTreeMap<String, [f32; 4]> {
     settle(cx);
     spots(cx, handle, "")
 }
 
-fn drawn(all: &BTreeMap<String, [f32; 4]>, name: &str) -> bool {
+pub(super) fn drawn(all: &BTreeMap<String, [f32; 4]>, name: &str) -> bool {
     all.contains_key(name)
 }
 

@@ -99,11 +99,12 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The words of a start line that raise it, and what it is at least: `POWER` below (b191). `approvalMode` is a key of its settings file and
     // not a word of a start line.
     power: POWER,
-    // No feed: the newest Cursor Agent is only a date and a hash inside its install script (`2026.10.22-27dcf5f`), not a version that can be
-    // compared. It gets no row and no guess.
-    update_feed: super::update_feed::Feed::None,
-    // Named by `cursor-agent --help` (the task build34_update_notices_agents, looked at on 2026-10-25). With no feed there is no row to put a
-    // button in: the line is kept for the day a feed is found.
+    // The newest Cursor Agent is a date and a hash (`2026.11.13-eacade1`) written into the address that its install script downloads from, so
+    // the feed is that script: one plain GET of `https://cursor.com/install`, the line that has the marker in it, the text after the marker up to
+    // the next `/`. Two such builds are told by their day (`update_version::is_newer`: the same day with another hash is not newer).
+    update_feed: super::update_feed::Feed::Script { url: "https://cursor.com/install", marker: "https://downloads.cursor.com/lab/" },
+    // Named by `cursor-agent --help` (the task build34_update_notices_agents, looked at on 2026-10-25). The row of a newer build has this line as
+    // its button.
     update_line: Some("cursor-agent update"),
     // Its mode `ask` ("Q&A mode - no edits or command execution"), the one of its two read-only modes that is made for a question; `plan` is for
     // designing before an implementation.
@@ -154,7 +155,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No frame, on purpose: Cursor Agent 2026.11.05's mark `→` stands after a margin of two columns, the two rows under its box have no word to know them
     // by, and its cursor is hidden and parked at the left of a row under the box (`real_screens_tests::CURSOR_WHY`, looked at on the captures of 2026-11-05).
     draft_frame: None,
-    // Named by Cursor Agent's own `--help` (`-v, --version`). It has no feed, so no row asks for it yet.
+    // Named by Cursor Agent's own `--help` (`-v, --version`). It prints the build as `2026.11.05-86047df`, which the check reads for the row.
     version_args: Some(&["--version"]),
     typical_start_secs: super::DEFAULT_TYPICAL_START_SECS,
     customize: CUSTOMIZE,
