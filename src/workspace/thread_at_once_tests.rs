@@ -195,7 +195,7 @@ fn a_switch_from_the_agents_screen_to_a_thread_shows_the_thread_at_once_and_draw
 }
 
 #[gpui_kit::test]
-fn a_switch_from_a_thread_to_the_agents_screen_still_has_its_card_until_the_screen_has_drawn(cx: &mut TestAppContext) {
+fn a_switch_from_a_thread_to_the_agents_screen_says_its_wait_in_the_head_until_the_screen_has_drawn(cx: &mut TestAppContext) {
     let root = folder("at-once-to-screen");
     let pane = 62;
     let scene = window(cx, {
@@ -217,14 +217,15 @@ fn a_switch_from_a_thread_to_the_agents_screen_still_has_its_card_until_the_scre
             ws
         }
     });
-    let (card, cardless) = with(cx, scene.1, &scene.2, |ws, window, cx| {
+    // The wait of this form is said, and was a card laid over the pane until design45: it is the words in the head of the pane now (`switch_wait_tests`), and still nothing that a Thread that opens at once has.
+    let (card, cardless, said) = with(cx, scene.1, &scene.2, |ws, window, cx| {
         ws.switch_form_with(pane, None, false, window, cx);
         let opening = ws.tabs[0].focused;
         let layer = ws.switch_layer(opening, cx);
-        (layer.card.is_some(), ws.panes[&opening].switching.as_ref().is_some_and(|held| held.cardless))
+        (layer.card.is_some(), ws.panes[&opening].switching.as_ref().is_some_and(|held| held.cardless), ws.switch_wait(opening, cx).is_some())
     });
     let _ = std::fs::remove_dir_all(&root);
-    assert!(card && !cardless, "the card stands for a form that is a bare shell until its program has drawn");
+    assert!(!card && !cardless && said, "the head says the wait for a form that is a bare shell until its program has drawn, and nothing is laid over the pane (card {card}, cardless {cardless}, said {said})");
 }
 #[gpui_kit::test]
 fn a_switch_that_drew_no_card_stays_on_its_way_for_the_time_of_a_double_click(cx: &mut TestAppContext) {

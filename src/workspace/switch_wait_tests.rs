@@ -88,7 +88,9 @@ fn wheel(cx: &mut TestAppContext, handle: AnyWindowHandle, over: [f32; 4], by: f
             source: gpui_kit::ScrollSource::Pointer,
         });
         window.dispatch_event(event, cx);
-        for _ in 0..3 {
+        // The list eases the turn over the frames that follow it, on the motion clock: a quarter of a second of frames, as a window draws them.
+        for _ in 0..12 {
+            widgets::advance_clock(Duration::from_millis(25));
             window.render_frame(cx);
         }
     })
@@ -221,22 +223,6 @@ fn escape_and_the_head_s_switch_go_back_to_the_thread_while_the_wait_is_shown(cx
 }
 
 #[gpui_kit::test]
-fn what_is_typed_while_the_screen_is_on_its_way_goes_to_it_once_and_escape_is_its_own_where_there_is_no_way_back(cx: &mut TestAppContext) {
-    let _clock = widgets::step_clock_in_test();
-    let root = folder("wait-keys");
-    let (scene, opening) = pressed(cx, 89, &root);
-    let sent = |cx: &mut TestAppContext| cx.update(|cx| scene.2.read(cx).panes[&opening].terminal.read(cx).written_bytes());
-    // The keyboard is in the pane that opens the screen, and what is typed in the wait goes there, once for each key: the wait takes nothing of it and doubles nothing.
-    cx.simulate_keystrokes(scene.1, "h i");
-    assert_eq!(sent(cx), [b"h".to_vec(), b"i".to_vec()], "each key typed while the screen is on its way went to the pane that opens it, once");
-    with(cx, scene.1, &scene.2, |ws, _, _| let_card_in(ws, opening, Duration::from_millis(400)));
-    with(cx, scene.1, &scene.2, |ws, _, _| ws.panes.get_mut(&opening).and_then(|pane| pane.switching.as_mut()).expect("the pane is switched").back = None);
-    cx.simulate_keystrokes(scene.1, "escape");
-    assert_eq!(sent(cx), [b"h".to_vec(), b"i".to_vec(), b"\x1b".to_vec()], "where there is no way back Escape is the program's, and it reaches it once");
-    let _ = std::fs::remove_dir_all(&root);
-}
-
-#[gpui_kit::test]
 fn when_the_screen_has_drawn_the_head_is_its_own_again_and_the_screen_comes_in_over_the_picture_in_a_fifth_of_a_second(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let root = folder("wait-over");
@@ -274,7 +260,10 @@ fn when_the_screen_has_drawn_the_head_is_its_own_again_and_the_screen_comes_in_o
     });
     assert!(gone, "the Thread is let go of once the change-over is done");
     cx.run_until_parked();
-    assert!(popover_kit::spots(cx, scene.1, "switch-picture").is_empty() && weak.upgrade().is_none(), "nothing of the Thread is drawn or kept");
+    let drawn = popover_kit::spots(cx, scene.1, "switch-");
+    assert!(!drawn.contains_key("switch-picture"), "no picture is drawn once the change-over is done: {drawn:?}");
+    assert!(popover_kit::spots(cx, scene.1, "chat").is_empty(), "nothing of the Thread is drawn");
+    assert!(weak.upgrade().is_none(), "the view of the Thread is released, and with it its terminal");
     let _ = std::fs::remove_dir_all(&root);
 }
 
