@@ -507,6 +507,10 @@ impl Workspace {
                     })
                     .flex()
                     .items_center()
+                    // A tab that hugs its title (no cell: the strip is not full and `tabs_fill` gave it no width) is at least `tabs::MIN_WIDTH` wide, and where its mark, title
+                    // and x take less they stand as one group in the middle of the chip, so the room before the mark and the room after the x are alike. A tab of a cell keeps
+                    // its x at its edge (the title's row below).
+                    .when(cell.is_none() && !compact, |this| this.justify_center())
                     .gap(px(if compact { controls::XS } else { controls::SM }))
                     .rounded(px(design::R_CONTROL))
                     .cursor_pointer()
@@ -631,14 +635,15 @@ impl Workspace {
                         // The name and the folder after it are one line in one size (`name_and_rest`): the folder was 11.5 points beside a
                         // name of 13 and stood half a point off it. The x follows the line (`CLOSE_GAP`), so it is as far from the last
                         // letter of a short name as of a long one; a tab of a fixed width (a cell, or a strip that fills) has it at its edge,
-                        // and a name that is cut is cut before it.
+                        // and a name that is cut is cut before it. A tab that hugs has a row as wide as its words and its x, which the chip
+                        // holds in its middle (`justify_center` above); the row still shrinks, so a long name is cut before the x.
                         None => div()
-                            .flex_1()
                             .min_w_0()
+                            .flex_shrink(1.0)
                             .flex()
                             .items_center()
                             .gap(px(CLOSE_GAP))
-                            .when(cell.is_some(), |this| this.justify_between())
+                            .when(cell.is_some(), |this| this.flex_1().justify_between())
                             .child(
                                 super::name_and_rest::name_and_rest(
                                     13.0,
@@ -954,6 +959,9 @@ impl Workspace {
                                     .flex()
                                     .items_center()
                                     .gap(px(tabs::GAP))
+                                    // The room for the picked pill's shadow at each end: padding, and as much negative margin so that nothing moves (`SHADOW_ROOM`).
+                                    .px(px(SHADOW_ROOM))
+                                    .mx(px(-SHADOW_ROOM))
                                     .rounded(px(design::R_SMALL))
                                     .overflow_x_scroll()
                                     .track_scroll(&self.tab_scroll)
@@ -1349,7 +1357,8 @@ impl Workspace {
 
     /// The same room in the window's own points, which is what the gap a folded strip takes back and a chip's room are made of.
     fn strip_room_real(&self) -> f32 {
-        f32::from(self.tab_scroll.bounds().size.width) + self.spare.get()
+        // The strip's box is `SHADOW_ROOM` wider than its place at each end (padding and an equal negative margin): that is no room for tabs.
+        f32::from(self.tab_scroll.bounds().size.width) - 2.0 * crate::scale::lens(SHADOW_ROOM) + self.spare.get()
     }
 
     /// What the list of all tabs takes of the strip's room while it stands, in the window's own points: the gap before it and its width
