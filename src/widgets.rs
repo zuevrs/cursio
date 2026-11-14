@@ -119,6 +119,9 @@ pub fn chip(id: impl Into<ElementId>, label: impl Into<SharedString>, chosen: bo
 pub struct RoundButton {
     button: Button,
     theme: Theme,
+    /// What it is filled with at rest, pointed at and pressed, for a button that has a fill (`filled`). A bare one has none: nothing at rest, and the raised tone
+    /// when it is pointed at and pressed.
+    fills: Option<design::Fills>,
 }
 
 /// A round button of this width, with this picture (a path of the assets) on it.
@@ -132,7 +135,7 @@ pub fn round_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme, 
         .p_0()
         .cursor_pointer()
         .tab_stop(false);
-    RoundButton { button, theme }
+    RoundButton { button, theme, fills: None }
 }
 
 impl RoundButton {
@@ -179,11 +182,11 @@ impl ParentElement for RoundButton {
 impl RenderOnce for RoundButton {
     fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme;
-        let look = ButtonCustomVariant::new(cx)
-            .color(gpui_kit::transparent_black())
-            .foreground(theme.text_dim)
-            .hover(design::hover(&theme, Tone::Raised))
-            .active(design::pressed(&theme, Tone::Raised));
+        let (hover, pressed) = match self.fills {
+            Some(fills) => (fills.hover, fills.pressed),
+            None => (design::hover(&theme, Tone::Raised), design::pressed(&theme, Tone::Raised)),
+        };
+        let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_dim).hover(hover).active(pressed);
         self.button.custom(look)
     }
 }
@@ -3334,6 +3337,15 @@ impl RoundButton {
     /// reachable by it, and Enter and Space press it as a click does, with the library's grey ring drawn only for a key.
     pub fn stop(mut self, name: impl Into<SharedString>) -> Self {
         self.button = self.button.tab_stop(true).key_context(crate::controls::stop_context(name));
+        self
+    }
+
+    /// The button has a fill at rest: a disc that is seen, and not a bare sign. `fills` say what it is filled with at rest, when it is pointed at and when it is pressed. The
+    /// fill at rest is the button's own (`bg`), because the library lays the colour of a custom button over what is under it at a fifth of its alpha (`on_picked`); the other two
+    /// are the variant's and are drawn as given. The picture, the size, the names and the tip are not touched.
+    pub fn filled(mut self, fills: design::Fills) -> Self {
+        self.fills = Some(fills);
+        self.button = self.button.bg(fills.fill);
         self
     }
 }

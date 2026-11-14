@@ -10,6 +10,21 @@ pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
     }
 }
 
+/// What the `+` of the field's bar is filled with at rest, pointed at and pressed. The field is itself lit a step over the pane (`field_ground`), so the plain quiet fill would be
+/// the very colour of what it stands on and read as a bare sign (3 of 256 apart in Cursio Dark); the quiet button on a lit thing is the step further that the ladder keeps for it.
+pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
+    design::quiet_on_picked(theme)
+}
+
+/// The `+` of the field's bar (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`, and a fill at rest, so that it is
+/// seen as a button. The mic beside it stays bare. What a press does is the caller's. The tip and the names are the old ones, so nothing that finds the button moves.
+pub(super) fn attach_button(theme: Theme) -> widgets::RoundButton {
+    round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
+        .filled(attach_fills(&theme))
+        .stop("chat-attach")
+        .tooltip(widgets::tip("Attach files", None, None, theme))
+}
+
 impl ChatView {
     /// The frame of the Thread. `Render::render` (`undrawable.rs`) asks for it inside the guard that catches a panic of the drawing: a Thread that cannot be
     /// drawn is a card with Reload, and the window goes on (`build156_when_things_go_away`, D4).
@@ -358,13 +373,7 @@ impl ChatView {
             self.stop_asked = false;
         }
         let clip = (self.local && usable).then(|| {
-            named(
-                round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
-                    .stop("chat-attach")
-                    .tooltip(widgets::tip("Attach files", None, None, theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))),
-                || "chat-attach".to_string(),
-            )
+            named(attach_button(theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))), || "chat-attach".to_string())
         });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
