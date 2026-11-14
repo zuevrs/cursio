@@ -79,6 +79,14 @@ const BLIND: u8 = 3;
 /// The end of the last row is in sight when it is no further below the bottom of the box than this, in points.
 const SIGHT: f32 = 0.5;
 
+/// How long the end of the Thread has to be out of sight, where no page owns it, before the way back to the latest is offered to a reader who did not move the
+/// list himself: a bar over the field, a dock or the line of the agent at work changes the box of the list for a few frames, and an end that is below the foot
+/// for them is the window moving and not the reader going away (the owner's A817, the second time after A794: the blue pill came in for a moment).
+pub(super) const SETTLE: Duration = Duration::from_millis(250);
+
+/// How far the place of the list has to differ from the place it had in the frame before for a hand to have moved it, in points.
+const MOVED: f32 = 0.01;
+
 /// How long the work of a turn takes to fold when the fold is a move of the window: its time (`Tempo::OPEN`), the moment that the last frame
 /// of a move is drawn in (`Disclosures::look`) and a frame more. Where motion is not wanted the fold is a step of one frame and there is
 /// no time to wait for.
@@ -295,10 +303,37 @@ impl Held {
 pub(super) enum Pill {
     /// The end of what was said last is in plain view under the page: the reader is at the end, and there is nothing to go back to.
     Held,
-    /// The end was out of sight in the frame before too, or no page owns the end and the kit's own word stands: the pill may be drawn.
+    /// The end was out of sight in the frame before too (under a page), or for `SETTLE` (where none owns it), or a hand moved the list: the pill may be drawn.
     Offered,
-    /// The end is out of sight for the first frame: not yet, and one more frame is asked for to see whether it stays so.
+    /// The end is out of sight and it is too soon to say that the reader went away from it: not yet, and one more frame is asked for to see whether it stays so.
+    /// Under a page that is the first frame of two; where none owns the end it is every frame until `SETTLE` has passed.
     Waits,
+}
+
+/// What a frame knows of the list for the way back to the latest where no page owns the end (`Page::pill`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Look {
+    /// The end of what was said last is in plain view: no more than `SIGHT` below the box.
+    pub(super) in_sight: bool,
+    /// The list follows its end. A turn of the wheel upward, a drag of the bar and a key that goes to an earlier row take the list from it.
+    pub(super) following: bool,
+    /// Where the list stands: its first row and how far into it. A list that does not follow stands where it was put, so a place that is not the one of the
+    /// frame before is a hand's, and a box that got shorter or taller leaves it as it is.
+    pub(super) top: (usize, f32),
+}
+
+/// Where the reader stands for the way back to the latest, as the frames of `Page::pill` saw it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Stand {
+    /// No frame has said yet: the first one tells whether a Thread opens at its end.
+    #[default]
+    Fresh,
+    /// At the end: it is in plain view.
+    At,
+    /// The end went out of sight at this time, and no hand moved the list: a box that gives it back soon was a blink.
+    Left(Instant),
+    /// Away from the end: the way back is offered, and stays so until the reader is at the end again.
+    Away,
 }
 
 /// What the view keeps of the page between frames.
@@ -319,6 +354,9 @@ pub(super) struct Page {
     settle: Option<(usize, f32)>,
     /// In how many frames in a row, counted by `pill`, the page owned the end and the end of what was said last was not in plain view.
     away: std::cell::Cell<u8>,
+    /// Where the reader stands for the way back where no page owns the end (`pill`), and where the list stood in the frame before.
+    stand: std::cell::Cell<Stand>,
+    stood: std::cell::Cell<Option<(usize, f32)>>,
     /// What the record of the pill keeps of the frames between one flip of `pill_allowed` and the next (`pill_flips`).
     flips: Watch,
     #[cfg(test)]
@@ -409,18 +447,56 @@ impl Page {
     /// and the kit began to bring it in, which is what is taken for the blink at every new row of the agent's work (the owner's A794; `pill_flips` records what a
     /// real window does, for a test window does not draw the pill). It is offered when the end was out of sight in two frames in a row, and the first of them
     /// asks for the second (`Pill::Waits`), so a reader who turned the wheel up has it one frame later.
-    pub(super) fn pill(&self, reads: bool) -> Pill {
+    ///
+    /// Where no page owns the end the kit's word stood alone (fix399, the owner's A817, the second time: the blue pill came in for a moment when a row of commands
+    /// came and went and the box of the list changed for a few frames, and the end was below the foot in them). The same wait is `SETTLE` there, counted from the
+    /// frame in which the end went out of sight, and `look` says what a frame knows: whether the end is in plain view, whether the list still follows it, and where it
+    /// stands. A hand that moved the list (it does not follow, and it stands elsewhere than in the frame before) has the way back at once, as it always had, and it
+    /// stays up until the reader is at the end again; a Thread whose first frame is already away from its end (it opened up in the conversation) has it at once too,
+    /// for nothing took it from there. A frame that has the end in plain view, with the list following it or where no hand moved it, puts the wait out (`Held`).
+    pub(super) fn pill(&self, reads: bool, look: Look, now: Instant) -> Pill {
+        // Where the list stands is told in every frame, so that a place that is not the one of the frame before is seen in the frame that it is.
+        let moved = self.stood.replace(Some(look.top)).is_some_and(|was| was.0 != look.top.0 || (was.1 - look.top.1).abs() > MOVED);
         if reads {
             self.away.set(0);
+            self.stand.set(Stand::At);
             return Pill::Held;
         }
-        if !self.owns_the_end() {
-            self.away.set(0);
+        if self.owns_the_end() {
+            let frames = self.away.get().saturating_add(1);
+            self.away.set(frames);
+            if frames < 2 {
+                return Pill::Waits;
+            }
+            // A way back that a page offered stays up when the page lets go: nothing is waited for again.
+            self.stand.set(Stand::Away);
             return Pill::Offered;
         }
-        let frames = self.away.get().saturating_add(1);
-        self.away.set(frames);
-        if frames < 2 { Pill::Waits } else { Pill::Offered }
+        self.away.set(0);
+        if moved && !look.following {
+            self.stand.set(Stand::Away);
+            return Pill::Offered;
+        }
+        match self.stand.get() {
+            Stand::Away if !(look.in_sight && look.following) => Pill::Offered,
+            Stand::Fresh if !look.in_sight => {
+                self.stand.set(Stand::Away);
+                Pill::Offered
+            }
+            _ if look.in_sight => {
+                self.stand.set(Stand::At);
+                Pill::Held
+            }
+            Stand::Left(since) if now.saturating_duration_since(since) >= SETTLE => {
+                self.stand.set(Stand::Away);
+                Pill::Offered
+            }
+            Stand::Left(_) => Pill::Waits,
+            _ => {
+                self.stand.set(Stand::Left(now));
+                Pill::Waits
+            }
+        }
     }
 
     /// Whether the page that holds has put its message at its line (`Held::landed`). Until it has, the foot of the list is still moving (the field of a first message
@@ -809,12 +885,20 @@ impl ChatView {
         !self.rest.page.reads_end(self.end_of_last())
     }
 
-    /// What the frame tells the kit's pill: `pill_allowed`, and where a page owns the end only once the end has been out of sight in two frames in a row
-    /// (`Page::pill`), the first of them asking for the second. `render` asks it once in every frame, for it counts them. The word of `pill_allowed` itself is
-    /// watched for a flip, and each flip is a line of the record of the pill (`pill_flips`), with what the kit was told in that frame.
-    pub(super) fn pill_in_this_frame(&self, window: &Window) -> bool {
+    /// What the frame tells the kit's pill: `pill_allowed`, and where a page owns the end only once the end has been out of sight in two frames in a row, and
+    /// where none does only once it has been for `SETTLE` or a hand moved the list (`Page::pill`), the first frame of the wait asking for the next. `render` asks it
+    /// once in every frame, for it counts them. The word of `pill_allowed` itself is watched for a flip, and each flip is a line of the record of the pill
+    /// (`pill_flips`), with what the kit was told in that frame and what the list looked like.
+    pub(super) fn pill_in_this_frame(&self, window: &Window, cx: &App) -> bool {
         let raw = self.pill_allowed();
-        let offered = match self.rest.page.pill(!raw) {
+        let list = self.list.read(cx);
+        let at = list.logical_scroll_top();
+        let look = Look {
+            in_sight: self.end_of_last().is_some_and(|(below, _)| below < SIGHT),
+            following: list.is_following_tail(),
+            top: (at.item_ix, f32::from(at.offset_in_item)),
+        };
+        let offered = match self.rest.page.pill(!raw, look, widgets::now()) {
             Pill::Offered => true,
             Pill::Held => false,
             Pill::Waits => {
@@ -824,7 +908,10 @@ impl ChatView {
         };
         if let Some(frames) = self.rest.page.flips.frame(raw) {
             let (owns_end, end_known) = (self.rest.page.owns_the_end(), self.end_of_last().is_some());
-            pill_flips::keep(&Flip { ms: crate::switch_timeline::unix_ms(), raw, frames, offered, owns_end, end_known });
+            let tenth = |points: f32| (points * 10.0).round() / 10.0;
+            let (viewport, content) = list.extent();
+            let (viewport, content) = (tenth(viewport), tenth(content));
+            pill_flips::keep(&Flip { ms: crate::switch_timeline::unix_ms(), raw, frames, offered, owns_end, end_known, viewport, content, following: look.following });
         }
         offered
     }

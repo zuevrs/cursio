@@ -22,6 +22,7 @@ mod strip_lists;
 mod going_back;
 mod new_page;
 mod pill_record;
+mod pill_settles;
 mod thoughts_off;
 mod page_fold;
 mod thoughts_and_permissions;
