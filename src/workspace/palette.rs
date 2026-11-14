@@ -534,6 +534,8 @@ impl Workspace {
                     // The paths are this Mac's, and the one that is picked is typed into the pane that has the keyboard: a window of another computer lists
                     // none, and a window with no tab has no pane to type into.
                     Command::InsertRecentPath => self.machine.is_none() && front.is_some(),
+                    // The sessions are this computer's: what runs on another one is for the Cursio that runs there to join, and a window of it lists none.
+                    Command::JoinSession => self.machine.is_none(),
                     // A pane to put away is the one with the keyboard; the cards are fanned when there are some.
                     Command::ParkPane => front.is_some(),
                     Command::ParkedPanes => !self.parked_panes.is_empty(),
@@ -802,6 +804,8 @@ impl Workspace {
             Choice::Setting { id, to } => self.run_setting(&id, to, cx),
             Choice::Prompt(name) => self.use_prompt(&name, window, cx),
             Choice::RecentPath(path) => self.insert_recent_path(&path, window, cx),
+            // The agent's own screen joined to a session that runs, or one line of why not (`card/join.rs`): its door is asked again now.
+            Choice::Join(running) => self.join_picked(*running, window, cx),
             Choice::Rebind(command) => self.rebind_picked(command, cx),
             Choice::PluginCommand { plugin, command } => self.run_plugin_command(&plugin, &command),
             // The mode is turned on in this window, as its key does (`keymap::listen`).

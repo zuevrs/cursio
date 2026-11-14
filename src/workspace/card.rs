@@ -29,6 +29,9 @@ mod session_tail;
 mod list_earlier;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
+// `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
+mod join;
+mod join_words;
 // The Branch view: what it says as data (`branch_view`) and the block that draws it in the panel and in a popover (`branch_block`).
 mod branch_block;
 pub(in crate::workspace) mod branch_view;
@@ -143,6 +146,8 @@ pub(super) struct Card {
     hearing: Option<Task<()>>,
     /// The sessions that run now, as the files of the agents said: the group `Running` over the earlier ones (`running_group`).
     running: running_group::Group,
+    /// A `Join a session...` that is going on: the readers being asked, and the door of the session that was picked (`join`).
+    join: join::State,
     /// What the computer the project is on says of the agents it can be asked about (when it is another computer than this
     /// one: here the chat list is this one's), read now and then.
     there: Option<There>,

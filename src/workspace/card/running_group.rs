@@ -35,7 +35,7 @@ const RUNNING_BELIEVED: Duration = Duration::from_secs(15);
 /// How long what a program that lists said is believed: two of its minutes and a tick.
 const COMMAND_BELIEVED: Duration = Duration::from_secs(130);
 /// How many of the projects worked in last are looked into for the list of every folder, besides the one that is open.
-const RUNNING_PROJECTS: usize = SPEND_PROJECTS;
+pub(super) const RUNNING_PROJECTS: usize = SPEND_PROJECTS;
 /// The word over the group.
 const RUNNING_WORD: &str = "Running";
 /// The word of a row whose agent has not answered yet.
@@ -206,7 +206,7 @@ pub(super) fn unreadable_words(names: &[&str]) -> String {
 
 /// A reader and whose it is.
 #[derive(Clone)]
-struct Source {
+pub(super) struct Source {
     product: Product,
     way: sessions::Way,
     ask: Ask,
@@ -222,7 +222,7 @@ enum Ask {
 
 /// The readers there are: the card of each agent that has one, when the files of the agents are to be looked into (`homes_here`: in a test none are
 /// unless the test said where), and in a test the stand-ins it put in their place.
-fn sources(files_here: bool) -> Vec<Source> {
+pub(super) fn sources(files_here: bool) -> Vec<Source> {
     #[cfg(test)]
     if let Some(stands) = stand::installed() {
         return stands;
@@ -235,6 +235,49 @@ fn sources(files_here: bool) -> Vec<Source> {
     #[cfg(test)]
     let all = all.filter(|source| source.way == sessions::Way::Files);
     all.collect()
+}
+
+/// What a reader's answer is made of: the function of its card, which is run where the future is (the executor, never the thread of the window), and in a test
+/// the stand-in's answer after the time that the test's clock is given.
+#[cfg_attr(not(test), allow(unused_variables))]
+fn reading_work(ask: Ask, look: Arc<sessions::Look>, executor: &gpui_kit::BackgroundExecutor) -> futures::future::BoxFuture<'static, sessions::Reading> {
+    match ask {
+        Ask::Card(reader) => async move { (reader.read)(&look) }.boxed(),
+        #[cfg(test)]
+        Ask::Stand(stand) => {
+            let executor = executor.clone();
+            async move {
+                executor.timer(stand.delay).await;
+                stand.count();
+                stand.answer.clone()
+            }
+            .boxed()
+        }
+    }
+}
+
+/// Asks every reader of `sources` at once, each off the thread of the window, and says what each said: one that has not answered within `within` is unreadable
+/// (`it did not answer in time`). The group of the panel asks each reader on its own and never waits; a list that was asked for (`Join a session...`) waits for
+/// them all, for as long as that and no longer, so that nothing hangs on a program that is stuck.
+pub(super) async fn read_together(
+    sources: Vec<Source>,
+    look: Arc<sessions::Look>,
+    executor: gpui_kit::BackgroundExecutor,
+    within: Duration,
+) -> Vec<(Product, sessions::Reading)> {
+    let asks = sources.into_iter().map(|source| {
+        let Source { product, ask, .. } = source;
+        let answer = executor.spawn(reading_work(ask, look.clone(), &executor));
+        let timer = executor.timer(within);
+        async move {
+            let reading = match select(answer, timer).await {
+                Either::Left((reading, _)) => reading,
+                Either::Right(_) => sessions::Reading::Unreadable("it did not answer in time".to_string()),
+            };
+            (product, reading)
+        }
+    });
+    futures::future::join_all(asks).await
 }
 
 /// The face of an agent's tile: its logo, or its initials.
@@ -297,22 +340,7 @@ impl Workspace {
     /// told so, so that the row of the agent says `Reading…` until the answer comes.
     fn ask_reader(&mut self, source: Source, look: Arc<sessions::Look>, scope: (PathBuf, bool), cx: &mut Context<Self>) {
         let Source { product, way, ask } = source;
-        let work = match ask {
-            Ask::Card(reader) => {
-                let look = look.clone();
-                async move { (reader.read)(&look) }.boxed()
-            }
-            #[cfg(test)]
-            Ask::Stand(stand) => {
-                let executor = cx.background_executor().clone();
-                async move {
-                    executor.timer(stand.delay).await;
-                    stand.count();
-                    stand.answer.clone()
-                }
-                .boxed()
-            }
-        };
+        let work = reading_work(ask, look.clone(), cx.background_executor());
         let asked = scope.clone();
         let task = cx.spawn(async move |this, cx| {
             let executor = cx.background_executor().clone();

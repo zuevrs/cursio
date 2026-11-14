@@ -250,7 +250,7 @@ fn part_of(command: Command) -> Part {
         // The eye of the list is the window's own memory too (`SidebarState::activity`): the walk takes it in.
         ToggleActivity => Part::In(2),
         // Lists of the palette that read the disk.
-        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding => Part::Out(PALETTE),
+        GoToSession | History | FindFile | Projects | ChangeTheme | InsertPrompt | InsertRecentPath | NewChatWith | RunSchedule | ChangeKeybinding | JoinSession => Part::Out(PALETTE),
         // Git, GitHub, a project's state.
         NewTask | ArchiveTask | ClearBuildOutput | CleanUpBranches | Commit | Push | CreatePullRequest | StageAll | AskCommit | AskCommitPush | AskPullRequest
         | AskReview | AskFixComments | AskConflicts | HandOffIssue | HandOffIssueHere | OpenRepository | SessionNote | ShowMoreLines | NextUnviewed | MarkAllViewed

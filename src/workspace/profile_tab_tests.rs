@@ -63,13 +63,14 @@ fn the_profiles_stand_under_the_closed_tabs_and_over_the_other_kind_of_tab_in_th
     let lines = drawn(cx, handle, "closed-menu");
     assert_eq!(
         lines,
-        ["closed-menu", "closed-menu-customize", "closed-menu-none", "closed-menu-profile-0", "closed-menu-profile-1", "closed-menu-terminal"],
+        ["closed-menu", "closed-menu-customize", "closed-menu-join", "closed-menu-none", "closed-menu-profile-0", "closed-menu-profile-1", "closed-menu-terminal"],
         "Review and Quick fix; the profile that names no agent of the nine is not listed at all"
     );
     assert!(top_of("closed-menu-none") < top_of("closed-menu-profile-0"), "under the closed tabs");
     assert!(top_of("closed-menu-profile-0") < top_of("closed-menu-profile-1"), "in the order of the file");
     assert!(top_of("closed-menu-profile-1") < top_of("closed-menu-terminal"), "over the other kind of tab");
-    assert!(top_of("closed-menu-terminal") < top_of("closed-menu-customize"), "and Customize view is still the foot");
+    assert!(top_of("closed-menu-terminal") < top_of("closed-menu-join"), "Join a session stands under the other kind of tab");
+    assert!(top_of("closed-menu-join") < top_of("closed-menu-customize"), "and Customize view is still the foot");
     // What each line says under its name: what it starts, or why it cannot be started from here.
     let said: Vec<(String, String, bool)> = workspace.read_with(cx, |ws, _| ws.profile_lines().into_iter().map(|line| (line.name, line.detail, line.grey)).collect());
     assert_eq!(
