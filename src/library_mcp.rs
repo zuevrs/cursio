@@ -213,37 +213,11 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
     let shape = agent.spec().mcp_shape.unwrap_or(McpConfigShape::StandardMcpServers { top_key: "mcpServers" });
     let key = shape.top_key();
     if shape == McpConfigShape::CodexToml {
-        let mut doc: toml_edit::DocumentMut = match before {
-            None => toml_edit::DocumentMut::new(),
-            Some(text) => text.parse().map_err(|error: toml_edit::TomlError| format!("is not valid TOML ({})", error.message()))?,
+        // A file that was saved with CRLF at every line end has them still (`toml_edit` prints every line end as LF).
+        return match before {
+            Some(text) => crate::atomic_file::edit_keeping_line_ends(text, |lf| codex_text(key, Some(lf), changes)),
+            None => codex_text(key, None, changes),
         };
-        for change in changes {
-            match change {
-                Change::Put(name, entry) => {
-                    let servers = doc.entry(key).or_insert_with(|| {
-                        let mut table = toml_edit::Table::new();
-                        table.set_implicit(true);
-                        toml_edit::Item::Table(table)
-                    });
-                    let Some(servers) = servers.as_table_mut() else {
-                        return Err(format!("has an `{key}` that is not a table"));
-                    };
-                    let mut table = toml_edit::Table::new();
-                    if let Some(map) = entry.as_object() {
-                        for (k, inner) in map {
-                            table.insert(k, toml_edit::Item::Value(json_to_toml(inner)));
-                        }
-                    }
-                    servers.insert(name, toml_edit::Item::Table(table));
-                }
-                Change::Take(name) => {
-                    if let Some(servers) = doc.get_mut(key).and_then(|item| item.as_table_mut()) {
-                        servers.remove(name);
-                    }
-                }
-            }
-        }
-        return Ok(doc.to_string());
     }
     let mut root: Value = match before {
         None => json!({}),
@@ -275,6 +249,41 @@ fn edit_text(agent: Agent, before: Option<&str>, changes: &[Change]) -> Result<S
     let mut text = serde_json::to_string_pretty(&root).map_err(|error| format!("cannot be written ({error})"))?;
     text.push('\n');
     Ok(text)
+}
+
+/// Codex's file with the changes made, in place: what is not in the list of servers, the person's comments with it, is as it was.
+fn codex_text(key: &str, before: Option<&str>, changes: &[Change]) -> Result<String, String> {
+    let mut doc: toml_edit::DocumentMut = match before {
+        None => toml_edit::DocumentMut::new(),
+        Some(text) => text.parse().map_err(|error: toml_edit::TomlError| format!("is not valid TOML ({})", error.message()))?,
+    };
+    for change in changes {
+        match change {
+            Change::Put(name, entry) => {
+                let servers = doc.entry(key).or_insert_with(|| {
+                    let mut table = toml_edit::Table::new();
+                    table.set_implicit(true);
+                    toml_edit::Item::Table(table)
+                });
+                let Some(servers) = servers.as_table_mut() else {
+                    return Err(format!("has an `{key}` that is not a table"));
+                };
+                let mut table = toml_edit::Table::new();
+                if let Some(map) = entry.as_object() {
+                    for (k, inner) in map {
+                        table.insert(k, toml_edit::Item::Value(json_to_toml(inner)));
+                    }
+                }
+                servers.insert(name, toml_edit::Item::Table(table));
+            }
+            Change::Take(name) => {
+                if let Some(servers) = doc.get_mut(key).and_then(|item| item.as_table_mut()) {
+                    servers.remove(name);
+                }
+            }
+        }
+    }
+    Ok(doc.to_string())
 }
 
 /// What an agent's file says (nothing when there is none). An error goes on after the name of the file.
@@ -826,6 +835,8 @@ mod first_copy_tests;
 mod own_text_tests;
 #[cfg(all(test, windows))]
 mod windows_text_tests;
+#[cfg(test)]
+mod disk_failure_line_ends_tests;
 
 #[cfg(test)]
 mod tests {

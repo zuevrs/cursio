@@ -121,6 +121,18 @@ pub fn keep_copy(file: &Path, copy: &Path, bytes: &[u8]) -> Result<()> {
     write(copy, bytes, Mode::Exact(mode))
 }
 
+/// What `edit` makes of the text of a file that was saved with CRLF at every line end (Notepad does), with CRLF at every line end still.
+/// `edit` is given the text with LF, which is how `toml_edit` prints a line end whatever it read, and what it returns has CRLF put
+/// back: without it a change of one line turns every line end of the person's file into another kind. Text with LF only is given as
+/// it is, and so is text that has both kinds (there is no one kind to keep).
+pub fn edit_keeping_line_ends<E>(text: &str, edit: impl FnOnce(&str) -> std::result::Result<String, E>) -> std::result::Result<String, E> {
+    let crlf = text.matches("\r\n").count();
+    if crlf == 0 || crlf != text.matches('\n').count() {
+        return edit(text);
+    }
+    edit(&text.replace("\r\n", "\n")).map(|after| after.replace('\n', "\r\n"))
+}
+
 /// `fill` puts what the file is to hold into the new file, which is not at `path` until it has all of it: a copy of a big file is
 /// streamed in, never read into memory first.
 fn put(path: &Path, mode: Mode, to_disk: bool, fill: impl FnOnce(&mut File) -> Result<()>) -> Result<()> {
