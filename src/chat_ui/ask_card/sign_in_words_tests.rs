@@ -42,3 +42,25 @@ fn the_card_that_asks_to_sign_in_is_a_fact_and_one_button_that_says_sign_in_for_
         }
     }
 }
+
+#[test]
+fn the_pill_of_a_shut_sign_in_card_says_the_fact_and_every_other_pill_keeps_its_count() {
+    // One way is a button (`Foot::Permit`) and several are rows (`Foot::Pick`): neither is an approval or a question that somebody asked, so neither is counted.
+    for ways in [&["Sign in in a terminal"][..], &["Sign in in a terminal", "API key"][..]] {
+        let spec = spec_of(&signing_in("pi", ways), "", None, None);
+        assert_eq!(pill_words(&spec), "Not signed in", "{} way(s) to sign in", ways.len());
+    }
+    // What is not a sign-in is worded as it was: a permission counts approvals, a question counts questions, and what waits behind is in the count.
+    let asking = |what, offers: &[&str], behind| Ask {
+        id: 3,
+        what,
+        title: "Run it".to_string(),
+        details: Vec::new(),
+        offers: offers.iter().map(|offer| offer.to_string()).collect(),
+        shape: chat::Shape { behind, ..chat::Shape::default() },
+        answer: None,
+    };
+    assert_eq!(pill_words(&spec_of(&asking(AskKind::Permission, &["Allow once", "Reject"], 0), "execute", None, None)), "Approvals (1)");
+    assert_eq!(pill_words(&spec_of(&asking(AskKind::Question, &["Yes", "No"], 0), "", None, None)), "Questions (1)");
+    assert_eq!(pill_words(&spec_of(&asking(AskKind::Permission, &["Allow once", "Reject"], 2), "execute", None, None)), "Approvals (3)");
+}

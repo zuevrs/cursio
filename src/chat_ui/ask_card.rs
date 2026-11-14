@@ -1432,12 +1432,22 @@ fn pager_arrow(id: u64, back: bool, live: bool, to: usize, theme: Theme, on: On)
     named(button, move || format!("chat-ask-{id}-{name}")).into_any_element()
 }
 
+/// What the shut card's pill says: how many are asked, `Approvals (N)` for a permission and `Questions (N)` for the rest. The card that asks to sign in is neither
+/// (its one way is a button, so it is drawn as a permission, and several ways are rows): it is one fact about the agent whose name stands in the pane's head, so
+/// its pill says that fact and counts nothing.
+fn pill_words(spec: &Spec) -> String {
+    if spec.sign_in {
+        return "Not signed in".to_string();
+    }
+    format!("{} ({})", if spec.permits() { "Approvals" } else { "Questions" }, spec.pending())
+}
+
 /// The card, shut to a pill that says how many are asked.
 pub(crate) fn pill(spec: &Spec, look: &Look<'_>) -> AnyElement {
     let theme = look.theme;
     let id = spec.id;
     let on = look.on.clone();
-    let words = format!("{} ({})", if spec.permits() { "Approvals" } else { "Questions" }, spec.pending());
+    let words = pill_words(spec);
     let pill = div()
         .id(("ask-pill", id as usize))
         .h(px(controls::CONTROL))
