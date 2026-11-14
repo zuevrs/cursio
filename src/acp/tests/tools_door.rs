@@ -179,46 +179,48 @@ fn the_programs_of_the_library_and_of_the_folder_are_left_out_for_an_agent_that_
 }
 
 #[test]
-fn the_footer_says_that_dsh_has_its_tools_and_not_that_it_has_none() {
+fn the_footer_says_nothing_of_dshs_tools_while_its_address_is_open_and_never_that_it_has_none() {
+    // Mended to the new fact (fix394, his A801 after A754): the empty Thread of dsh is the one of every other agent, so the footer no longer says
+    // `Tools: panes` while the address is open and well (the Tools page of Settings says which tools). What it says for an address that did not open or
+    // was not reached is `No tools`, as it was (`door_unreached.rs`, and `door.rs` for the one that would not open).
     let mut talk = Talk::new(dsh());
     up_with(&mut talk, takes_an_address());
     let mut told = talk.heard();
     talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
     told.extend(talk.heard());
-    let up = told.iter().position(|event| matches!(event, chat::Event::Hello { ready: true, .. })).expect("up");
-    let said = told.iter().position(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp, quiet: Some(quiet) } if quiet.word == "Tools: panes"));
-    assert!(said > Some(up), "said once the chat is up, and not before: {told:?}");
-    assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Tools, .. })), "{told:?}");
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "the Thread is up: {told:?}");
+    // No word of tools at all: not the one that said the address was open, and not the one of an agent that has none.
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp | chat::QuietKey::Tools, .. })), "{told:?}");
     let mut log = chat::ChatLog::default();
     for event in told {
         log.apply(event);
     }
-    assert_eq!(log.quiet_of(chat::QuietKey::ToolsHttp).map(|quiet| quiet.word.as_str()), Some("Tools: panes"), "{:?}", log.describe());
-    assert!(log.quiet_of(chat::QuietKey::Tools).is_none(), "the Thread is not one that has none: {:?}", log.describe());
-    // The screen's one line says it, and never says that dsh takes none.
-    // fix125: the word is `address` now (it was `HTTP` and a door, words that a person has never met).
+    assert!(log.quiet.iter().all(|(_, quiet)| !quiet.word.starts_with("Tools:") && quiet.word != "No tools"), "no word of the tools in the footer: {:?}", log.describe());
+    assert!(log.quiet_of(chat::QuietKey::ToolsHttp).is_none() && log.quiet_of(chat::QuietKey::Tools).is_none(), "{:?}", log.describe());
+    // The address IS open and the agent has its tools: the screen's one line says it (a Terminal form has no footer), and never says that dsh takes none.
+    // fix125: the word is `address` (it was `HTTP` and a door, words that a person has never met).
     assert!(talk.plain().contains("takes tools at an address"), "{}", talk.plain());
     assert!(!talk.plain().contains("does not take tools"), "{}", talk.plain());
     // Plain words: not the address, not the key, and none of the code's own words for it.
-    let quiet = log.quiet_of(chat::QuietKey::ToolsHttp).unwrap();
-    for words in [&quiet.word, &quiet.reason, &quiet.what_to_do, &quiet.details, &talk.plain()] {
-        assert!(!words.contains("127.0.0.1") && !words.contains("Bearer"), "{words}");
-        assert!(!words.to_lowercase().contains("door") && !words.contains("HTTP"), "fix125: a person reads `address`, not the code's words: {words}");
-    }
+    let screen = talk.plain();
+    assert!(!screen.contains("127.0.0.1") && !screen.contains("Bearer"), "{screen}");
+    assert!(!screen.to_lowercase().contains("door") && !screen.contains("HTTP"), "fix125: a person reads `address`, not the code's words: {screen}");
 }
 
 #[test]
-fn the_level_that_the_person_set_is_the_word_of_the_footer_and_the_level_of_the_door() {
+fn the_level_that_the_person_set_is_the_level_of_the_address_and_the_footer_says_nothing_of_it() {
     for (level, args, word, types_into_panes) in [
-        (crate::config::ChatTools::Read, vec!["mcp", "--read-only"], "Tools: read", false),
-        (crate::config::ChatTools::All, vec!["mcp", "--all"], "Tools: all", true),
+        (crate::config::ChatTools::Read, vec!["mcp", "--read-only"], "read", false),
+        (crate::config::ChatTools::All, vec!["mcp", "--all"], "all", true),
     ] {
         let mut talk = Talk::new(Options { tools: level, mcp_servers: vec![cursio_server(&args)], ..dsh() });
         up_with(&mut talk, takes_an_address());
         let server = servers_of(&talk).remove(0);
         talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
         let told = talk.heard();
-        assert!(told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp, quiet: Some(quiet) } if quiet.word == word)), "{word}: {told:?}");
+        assert!(!told.iter().any(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::ToolsHttp | chat::QuietKey::Tools, .. })), "{word}: {told:?}");
+        // The level is the address's own (the tools it lists), and the screen's line says it; the footer does not.
+        assert!(talk.plain().contains(&format!("Cursio's tools ({word})")), "{word}: {}", talk.plain());
         let (_, body) = knock(&url_of(&server), Some(&key_of(&server)), &json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}));
         let said: Value = serde_json::from_str(&body).expect("JSON");
         let names: Vec<&str> = said["result"]["tools"].as_array().expect("tools").iter().filter_map(|tool| tool["name"].as_str()).collect();

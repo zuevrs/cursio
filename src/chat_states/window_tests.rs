@@ -189,28 +189,28 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
 const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
 
 #[gpui_kit::test]
-fn an_empty_conversation_draws_three_starters_for_under_its_field_and_no_pills_and_covers_the_greeting(cx: &mut TestAppContext) {
+fn an_empty_conversation_draws_nothing_of_its_own_for_any_agent_and_covers_the_greeting(cx: &mut TestAppContext) {
+    // Mended to the new fact (fix394, his A801): the empty Thread is the same for every agent. An agent that told no commands had three starters
+    // under its field (`Explain this project`, `Review uncommitted changes`, `Fix failing tests`) and one that told some had none, which was a rule of
+    // data and not a decision that the first needs them; now none has them, and nothing is drawn here for the room of either.
     let dir = repository("feature/room");
-    let room = room(cx, true, dir.to_str().unwrap(), vec![model("Sonnet 5.5")]);
-    let seen = spots(cx, room.handle);
-    let names: Vec<_> = seen.keys().map(String::as_str).collect();
-    // Mended with the new room (build10_new_thread): the room is the field in the middle of the pane and the block that holds it is named
-    // by the Thread (`chat_ui::newroom`, `window_tests/new_room.rs`); what is drawn here is only what hangs under that field, the starters.
-    assert!(!names.contains(&"chat-state-room"), "the starters are no room of their own in {names:?}");
-    for name in CHIPS {
-        assert!(names.contains(&name), "{name} in {names:?}");
+    let told = vec![Event::Commands { items: vec![Command { name: "compact".into(), about: "Free up room".into(), hint: None }] }];
+    for (who, events) in [("an agent that told no commands", vec![model("Sonnet 5.5")]), ("an agent that told its commands", told)] {
+        let room = room(cx, true, dir.to_str().unwrap(), events);
+        let seen = spots(cx, room.handle);
+        let names: Vec<_> = seen.keys().map(String::as_str).collect();
+        // The room is the field in the middle of the pane and the block that holds it is named by the Thread (`chat_ui::newroom`,
+        // `window_tests/new_room.rs`); what hangs under that field is nothing, and the model, the branch and what Cursio's tools give are said
+        // where they already are (the head of the pane, the bar of the field).
+        assert!(names.iter().all(|name| !name.starts_with("chat-state-")), "{who}: nothing of the room is drawn here: {names:?}");
+        cx.update(|cx| {
+            let states = room.states.read(cx);
+            assert!(states.covers(cx), "{who}: the room is where the greeting was");
+            assert!(!states.hides_the_list(cx), "{who}: the list of messages is still there (there is none)");
+            assert_eq!(states.line(cx), "plain", "{who}: what a script reads of a state is as it was");
+        });
+        drop(room);
     }
-    // The model, the branch and what Cursio's tools give are said where they already are (the head of the pane, the bar of the field): the
-    // room does not say them a second time, and the starter that needed the browser is gone.
-    let said_twice: Vec<_> = names.iter().filter(|name| name.starts_with("chat-state-pill") || name.ends_with("starter-browser")).collect();
-    assert!(said_twice.is_empty(), "{said_twice:?} in {names:?}");
-    assert_eq!(names.iter().filter(|name| name.starts_with("chat-state-starter-")).count(), 3, "at most three starters: {names:?}");
-    cx.update(|cx| {
-        let states = room.states.read(cx);
-        assert!(states.covers(cx), "the room is where the greeting was");
-        assert!(!states.hides_the_list(cx), "the list of messages is still there (there is none)");
-        assert_eq!(states.line(cx), "plain", "what a script reads of a state is as it was");
-    });
 }
 
 #[gpui_kit::test]

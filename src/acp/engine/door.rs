@@ -325,10 +325,8 @@ mod tests {
         ];
         engine.doorway.by_door = true;
         engine.door_servers();
-        let open = engine.door_state().expect("the address is open");
-        assert_eq!(open.word, "Tools: panes");
-        assert_eq!(open.reason, "dsh takes tools at an address, so Cursio gives it its tools (panes) at a private address of this Thread, on this computer only.");
-        assert_eq!(open.what_to_do, "Nothing to do: the Tools page of Settings sets which tools.");
+        // The footer says nothing of an address that is open and well (fix394): the room is the same for every agent, and the Tools page of Settings says which tools.
+        assert!(engine.doorway_is_open() && engine.tools_quiet().is_none(), "{:?}", engine.tools_quiet());
         let line = engine.door_words();
         assert_eq!(line, "dsh takes tools at an address: Cursio's tools (panes) reach it at a private address of this Thread, on this computer only");
         let unreached = engine.unreached_state("Internal error (could not reach the tool server at its address: connection refused)");
@@ -336,7 +334,7 @@ mod tests {
         let refused = engine.no_door_state("permission was denied");
         assert_eq!(refused.reason, "Cursio could not open an address to give its tools to dsh: permission was denied.");
         assert_eq!(engine.skipped_mcp_notes, ["dsh takes tools only at an address, so db is left out: only Cursio's own tools are given to it."]);
-        for words in [&open.word, &open.reason, &open.what_to_do, &line, &unreached.word, &unreached.reason, &refused.reason, &engine.skipped_mcp_notes[0]] {
+        for words in [&line, &unreached.word, &unreached.reason, &refused.reason, &engine.skipped_mcp_notes[0]] {
             assert!(!words.to_lowercase().contains("door") && !words.contains("HTTP"), "a person reads `address`: {words}");
         }
     }
@@ -452,7 +450,7 @@ mod tests {
         assert!(engine.skipped_mcp_notes.is_empty(), "nothing is left out, so nothing is said: {:?}", engine.skipped_mcp_notes);
         // The address is how one of Cursio's tools reaches the agent and not news to the person: no word of it in the footer, no line of it on the screen.
         assert!(engine.doorway_is_open() && !engine.door_is_news());
-        assert!(engine.door_state().is_none() && engine.tools_quiet().is_none(), "{:?}", engine.tools_quiet());
+        assert!(engine.tools_quiet().is_none(), "{:?}", engine.tools_quiet());
         // Asked again, it is the same address and the same key, and the programs beside it.
         assert_eq!(engine.door_servers(), servers);
     }
@@ -465,8 +463,9 @@ mod tests {
         let servers = engine.door_servers();
         assert_eq!(servers.as_array().map(Vec::len), Some(1), "{servers}");
         assert_eq!(engine.skipped_mcp_notes.len(), 1, "{:?}", engine.skipped_mcp_notes);
-        assert!(engine.door_is_news(), "dsh's address is told in the footer, as it was");
-        assert_eq!(engine.door_state().map(|quiet| quiet.word), Some("Tools: panes".to_string()));
+        // dsh's address is told in the Terminal form's one line (`door_words`), as it was, and not in the footer (fix394): its empty Thread is the one of every agent.
+        assert!(engine.door_is_news());
+        assert!(engine.tools_quiet().is_none(), "{:?}", engine.tools_quiet());
     }
 
     #[test]
