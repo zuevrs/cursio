@@ -56,6 +56,19 @@ fn a_preview_keeps_the_time_of_each_row_that_the_file_gave_and_no_time_for_one_i
 }
 
 #[test]
+fn a_time_that_no_clock_holds_is_no_time_for_the_row_and_not_a_panic() {
+    // What a file of Pi or omp may say as the time of a message: microseconds that were counted as milliseconds, and the largest number there is.
+    // `UNIX_EPOCH` plus any of them is more than the clock of Windows holds, and the sum panicked there on every frame that drew the row.
+    let raw = [u64::MAX, 920_000_000_000_000, 1_700_000_000_000_000, 253_402_300_800_000, 253_402_300_799_999];
+    let rows = raw.iter().map(|millis| PreviewRow { user: true, text: format!("said at {millis}"), at: Some(*millis) }).collect();
+    let log = log_of(vec![Event::Reset, hello(false), Event::Preview { rows }]);
+    for (ix, millis) in raw.iter().enumerate().take(4) {
+        assert_eq!(log.told_time(ix), None, "{millis}");
+    }
+    assert_eq!(log.told_time(4), Some(UNIX_EPOCH + Duration::from_millis(253_402_300_799_999)), "the last millisecond of the year 9999 is still a time");
+}
+
+#[test]
 fn the_replay_gets_the_times_of_the_rows_it_says_again_and_the_rows_before_them_have_none() {
     let log = log_of(
         [
