@@ -2385,9 +2385,9 @@ mod tests {
         assert!(read_raw(&mut &header[..]).is_err());
     }
 
-    #[test]
-    fn plugin_requests_and_replies_round_trip() {
-        let requests = [
+    /// One request of each kind that names a plugin (the enabling and the opener twice): the round trip below, and the gate test, which fails for a kind that has none here.
+    pub(super) fn plugin_requests() -> Vec<Request> {
+        vec![
             Request::PluginList,
             Request::PluginSetEnabled {
                 id: "git-pulse".into(),
@@ -2442,8 +2442,12 @@ mod tests {
             Request::PluginRemove { id: "git-pulse".into(), from_pane: false },
             Request::PluginRemove { id: "git-pulse".into(), from_pane: true },
             Request::PluginOpen { plugin: "sqlite-peek".into(), opener: "tables".into(), path: "/p/a.db".into(), pane: None },
-        ];
-        for req in requests {
+        ]
+    }
+
+    #[test]
+    fn plugin_requests_and_replies_round_trip() {
+        for req in plugin_requests() {
             let bytes = control(&req);
             let Incoming::Request(decoded) = read_raw(&mut &bytes[..]).unwrap().into_incoming().unwrap() else {
                 panic!("not a request");
@@ -2584,3 +2588,11 @@ mod cluster_cut_tests;
 
 #[cfg(test)]
 mod answer_tests;
+
+/// Every kind of request against the gates a window keeps for a server of the build before it (`Request::needs_read`, `wire::reads()`).
+#[cfg(test)]
+mod gate_tests;
+
+/// The build that a welcome names (`Reply::Welcome::build`): read back as said, and none from a server before the word.
+#[cfg(test)]
+mod welcome_build_tests;
