@@ -158,6 +158,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: None,
     mode_look: super::mode_look::NO_MODE_LOOK,
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another tenth on it" },
 };
 
 impl VendorHooks for TenthHooks {

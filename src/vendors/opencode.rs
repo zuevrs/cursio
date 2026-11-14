@@ -187,6 +187,11 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: None,
     mode_look: MODE_LOOK,
+    // `opencode attach URL --session ID` is a screen onto a server that runs (`serve`, `web`, or a screen begun with `--port`): both read and type, any number of screens. The address is said by
+    // the start line alone, and Cursio keeps none yet, so no session of OpenCode is listed and nothing is joined until the start of a server is remembered (`sessions::join::remembered`).
+    // A server that was begun with a password asks for it in `OPENCODE_SERVER_PASSWORD`, which a screen reads from its own environment.
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Server { attach: &["attach", "{address}", "--session", "{id}"], password: Some("OPENCODE_SERVER_PASSWORD") },
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says

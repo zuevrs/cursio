@@ -203,3 +203,29 @@ pub fn persistent_in(dirs: &[PathBuf], within: Duration) -> Reading {
 pub fn cursor_persistent(_look: &Look) -> Reading {
     persistent_in(&crate::agents::search_dirs(), ASK_WITHIN)
 }
+
+/// What an answer of tmux means for a second screen onto the chat `chat` (`Join a session...`, build273): the name of the session that runs it, from which the
+/// agent's own `persist attach` goes to it, or that none does any more. Where `reading_of` says what runs, this says where one session is, at the press.
+pub fn attach_of(outcome: Outcome, chat: &str, program: &str) -> join::Asked {
+    match outcome {
+        Outcome::Missing => join::Asked::NotHere,
+        Outcome::TimedOut => join::Asked::Unsaid("it did not answer in time".to_string()),
+        Outcome::Failed(why) => join::Asked::Unsaid(why),
+        Outcome::Ran { ok: true, stdout, .. } => join::attach_answer(persistent_of(&stdout).into_iter().map(|one| (one.name, one.chat)).collect(), chat, program),
+        Outcome::Ran { ok: false, stderr, .. } if no_server(&stderr) => join::Asked::Ended,
+        Outcome::Ran { ok: false, stderr, .. } => {
+            let words = shorten(&words_of(&stderr), 80);
+            join::Asked::Unsaid(if words.is_empty() { "it ended with an error".to_string() } else { words })
+        }
+    }
+}
+
+/// The same asked of the tmux that is looked for in `dirs`: where the session of `chat` is gone to, or why there is nowhere to go. Nothing is attached, and nothing is
+/// started (`list-sessions` starts no server). Waits for tmux, so the window asks it off its own thread.
+pub fn attach_in(dirs: &[PathBuf], within: Duration, product: Product, chat: &str) -> join::Asked {
+    let installed = crate::agents::find(product.spec().tui_binary, dirs).is_some();
+    match crate::agents::find("tmux", dirs) {
+        Some(program) if installed => attach_of(ask(&program, within), chat, product.binary()),
+        _ => join::Asked::NotHere,
+    }
+}

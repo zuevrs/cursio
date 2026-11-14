@@ -180,6 +180,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: pi_running }),
     // pi has no mode row: the `modes` of its ACP repeat its thinking levels (see `POWER` below), so there is no mode to draw.
     mode_look: super::mode_look::NO_MODE_LOOK,
+    // The same kind of agent as omp: a session file that is written as it goes, and no command that opens a second screen onto it.
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another pi on it" },
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

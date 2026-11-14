@@ -703,7 +703,7 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
     }
     if wrong.is_empty() {
         let places = if nothing.is_empty() { "a place to look at".to_string() } else { nothing.join(" or ") };
-        return Err(format!("no control socket of the shared Codex server at {places}: none is running"));
+        return Err(format!("no control socket of the shared Codex server at {places}: {NONE_RUNNING}"));
     }
     Err(wrong.join("; "))
 }
@@ -714,8 +714,16 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
 #[cfg(windows)]
 fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
     let _ = (places, within);
-    Err("the shared Codex server is not available on Windows yet".to_string())
+    Err(format!("the shared Codex server {NOT_ON_WINDOWS}"))
 }
+
+/// The end of what `find_socket` says when no place has a socket at all: no shared server runs, so there is nobody to ask. The window's `Join a session...` tells it from the
+/// other reasons that a server could not be asked (`sessions::join::held_answer`), and it is told by these words, so they are said once.
+#[cfg_attr(windows, allow(dead_code))]
+pub const NONE_RUNNING: &str = "none is running";
+/// The end of what `find_socket` says on Windows, where no program can connect to the server's Unix socket yet.
+#[cfg_attr(unix, allow(dead_code))]
+pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
 
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
 fn proxy_command(target: &Target, socket: &Path) -> Command {
@@ -835,6 +843,15 @@ fn parse(args: &[String]) -> Result<(Option<String>, Vec<String>), String> {
 fn daemon_holds(target: &Target, thread: &str) -> Result<Option<PathBuf>, String> {
     let (link, socket) = open(target)?;
     Ok(holds(&link, thread, Instant::now() + target.ask_within)?.then_some(socket))
+}
+
+/// Whether the shared server holds the thread right now, asked as the bridge asks it before it goes back to a session, for the window's `Join a session...` (build273): a
+/// second screen of a thread that the server holds rejoins it, and on a thread that it does not hold a screen begins a program of its own, which is what a join never does.
+/// Nothing is started: a connection to a socket that is there, and then `codex app-server proxy` through it, which begins no agent. `Err` says why there is nobody to ask
+/// (`NONE_RUNNING`, `NOT_ON_WINDOWS`, or what else was the matter, in one line). It waits for the server, so the window asks it off its own thread.
+#[cfg(feature = "gui")]
+pub fn shared_server_holds(thread: &str) -> Result<bool, String> {
+    daemon_holds(&Target::here(), thread).map(|socket| socket.is_some())
 }
 
 /// The command that runs the adapter, with what the bridge adds to its environment. An adapter that is started from its folder (`bin_dir`)

@@ -159,6 +159,9 @@ mod session_picks_screen_tests;
 pub mod mode_look;
 #[cfg(test)]
 mod mode_look_tests;
+// Whether an agent has a second screen onto a session that runs, and who keeps the session for it (`build273`): what `Join a session...` reads of a card.
+#[cfg(feature = "gui")]
+pub mod join;
 // What Cursor Agent's folder says that a person did on its screen (the chat's store, its `meta.json`, the config the menu writes) and how the options named by their ids are laid over.
 #[cfg(test)]
 mod session_picks_cursor_tests;
@@ -490,6 +493,11 @@ pub struct VendorSpec {
     /// the bar wear one picture for each kind (`chat_ui::mode_rows`); the agent's own line about a mode is never reworded. `NO_MODE_LOOK` where nobody has read the agent's
     /// modes: every row is a quiet dot, which claims nothing.
     pub mode_look: mode_look::ModeLook,
+    /// Whether the agent has a second screen onto a session that runs (`join::Door`, build273): who keeps the session so that the agent's own screen can go to it, or why
+    /// no door is there. `Join a session...` lists only what `running` finds and opens a door only where this card has one; it never starts a second agent on a session
+    /// that runs, so an agent whose only way back is to start itself again says so in one line.
+    #[cfg(feature = "gui")]
+    pub join: join::Door,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

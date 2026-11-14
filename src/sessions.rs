@@ -101,6 +101,11 @@ pub fn cursor_persistent(_look: &Look) -> Reading {
 }
 #[cfg(feature = "gui")]
 pub use running::{Doing, Look, Memory, Reader, Reading, Running, Scope, Way, asked_clock, claude_registry, merge, roots_of, write_clock};
+// Joining a session that runs (build273): what asking an agent's door for a second screen comes to, and the one function that asks it. Nothing starts an agent.
+#[cfg(feature = "gui")]
+pub mod join;
+#[cfg(all(test, feature = "gui"))]
+mod join_tests;
 // Only the tests of the group name how a session is known: the window reads it as a word (`Known::word`).
 #[cfg(all(test, feature = "gui"))]
 pub use running::Known;

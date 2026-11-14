@@ -191,6 +191,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     running: Some(crate::sessions::Reader { way: crate::sessions::Way::Files, read: codex_running }),
     mode_look: MODE_LOOK,
+    // Since 0.157 every `codex` screen is a client of one shared server, which holds a thread while a screen has it: `codex resume ID` on a thread that the server holds
+    // rejoins it, and on one that it does not hold begins a program of its own. So the door is asked first (`codex_bridge::shared_server_holds`, which starts nothing).
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Held(super::join::Holder::SharedServer),
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

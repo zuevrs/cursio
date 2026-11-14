@@ -130,6 +130,9 @@ pub const SPEC: VendorSpec = VendorSpec {
     running: None,
     // Nothing is known of Grok's modes (see the note at the top of its power table): every row is a quiet dot.
     mode_look: super::mode_look::NO_MODE_LOOK,
+    // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
+    #[cfg(feature = "gui")]
+    join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
 };
 
 impl VendorHooks for GrokHooks {
