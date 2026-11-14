@@ -373,6 +373,8 @@ impl Tree {
         let mut tree = Tree { parent: vec![None; items.len()], steps: HashMap::new(), over: vec![false; items.len()] };
         // The calls that start a child agent, by turn and id.
         let mut starts: HashMap<(usize, &str), usize> = HashMap::new();
+        // The latest of them by id alone, for the words of a helper that are told after a turn went on (the card of an earlier turn that is read late).
+        let mut cards: HashMap<&str, usize> = HashMap::new();
         let mut turn_of = vec![0usize; items.len()];
         let mut turn = 0;
         for (at, item) in items.iter().enumerate() {
@@ -381,6 +383,7 @@ impl Tree {
                 Item::User { queued: false, .. } => turn = at + 1,
                 Item::Tool(tool) if starts_child(tool) => {
                     starts.insert((turn, tool.id.as_str()), at);
+                    cards.insert(tool.id.as_str(), at);
                 }
                 _ => {}
             }
@@ -388,7 +391,14 @@ impl Tree {
         // A step is of the call that began the child, wherever it is in the turn: the call may have been told of after its steps.
         for (at, item) in items.iter().enumerate() {
             let Item::Tool(tool) = item else { continue };
-            let Some(parent) = tool.parent.as_deref().and_then(|id| starts.get(&(turn_of[at], id))).copied() else { continue };
+            let Some(parent) = tool
+                .parent
+                .as_deref()
+                .and_then(|id| starts.get(&(turn_of[at], id)).or_else(|| cards.get(id).filter(|_| is_words(&tool.kind))))
+                .copied()
+            else {
+                continue;
+            };
             if parent != at {
                 tree.parent[at] = Some(parent);
             }
@@ -460,10 +470,33 @@ impl Tree {
                 starts.insert((turn, tool.id.as_str()), at);
             }
         }
+        // The cards of the turns before `from`, by id: made once, and only when the words of a helper are told after a turn went on.
+        let mut before: Option<HashMap<&str, usize>> = None;
         for (offset, item) in items[from..].iter().enumerate() {
             let at = from + offset;
             let Item::Tool(tool) = item else { continue };
-            let Some(parent) = tool.parent.as_deref().and_then(|id| starts.get(&(turn_of[offset], id))).copied() else { continue };
+            let Some(id) = tool.parent.as_deref() else { continue };
+            let parent = match starts.get(&(turn_of[offset], id)) {
+                Some(parent) => *parent,
+                None if is_words(&tool.kind) => {
+                    let cards = before.get_or_insert_with(|| {
+                        let mut cards = HashMap::new();
+                        for (place, item) in items[..from].iter().enumerate() {
+                            if let Item::Tool(card) = item
+                                && starts_child(card)
+                            {
+                                cards.insert(card.id.as_str(), place);
+                            }
+                        }
+                        cards
+                    });
+                    match cards.get(id) {
+                        Some(card) => *card,
+                        None => continue,
+                    }
+                }
+                None => continue,
+            };
             if parent != at {
                 tree.parent[at] = Some(parent);
             }
@@ -526,6 +559,10 @@ impl Tree {
             if family.calls >= 100_000 {
                 break;
             }
+            // What a helper said is a row of its card and no call of it.
+            if matches!(items.get(step), Some(Item::Tool(tool)) if is_words(&tool.kind)) {
+                continue;
+            }
             family.calls += 1;
             match self.state(items, step) {
                 ToolState::Running => family.running += 1,
@@ -575,6 +612,49 @@ impl Tree {
 /// Whether a call starts a child agent (the rule is the log's: `Tool::starts_child`).
 pub fn starts_child(tool: &Tool) -> bool {
     tool.starts_child()
+}
+
+// ---- what a helper says in its card ----------------------------------------------------------------------------------------
+
+/// The kinds of the rows that hold the words of a helper (a child agent of omp) in its card: what it said, what it thought, and a note about it (an IRC
+/// card that came to it, that its words are being read, that they could not be). The program tells each as a call that began and ended with the words as what
+/// it printed, so that all that keeps a call keeps them: in the order they came, in the card that they belong to.
+pub const HELPER_TEXT: &str = "helper_text";
+pub const HELPER_THOUGHT: &str = "helper_thought";
+pub const HELPER_NOTE: &str = "helper_note";
+
+/// The marks at the end of a line of such a row, which say that the line goes on in the next: `CONTINUES` where a space would stand between the two,
+/// `CONTINUES_IN_WORD` where a word was cut. They are of the private use area, which no text of a model is made of, and the window takes them out
+/// when it joins the lines (`paragraphs`).
+pub const CONTINUES: char = '\u{e000}';
+pub const CONTINUES_IN_WORD: char = '\u{e001}';
+
+/// Whether a row holds the words of a helper (`HELPER_TEXT`, `HELPER_THOUGHT`, `HELPER_NOTE`) and is no call of it.
+pub fn is_words(kind: &str) -> bool {
+    matches!(kind, HELPER_TEXT | HELPER_THOUGHT | HELPER_NOTE)
+}
+
+/// The paragraphs that the printed lines of a row of words are: the lines that go on (`CONTINUES`, `CONTINUES_IN_WORD`) are joined to the line after
+/// them, and a line that does not ends a paragraph. A row that stops where a line goes on ends its paragraph there.
+pub fn paragraphs(details: &[Detail]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut open = String::new();
+    for detail in details {
+        let Detail::Output(line) = detail else { continue };
+        if let Some(head) = line.strip_suffix(CONTINUES) {
+            open.push_str(head);
+            open.push(' ');
+        } else if let Some(head) = line.strip_suffix(CONTINUES_IN_WORD) {
+            open.push_str(head);
+        } else {
+            open.push_str(line);
+            out.push(std::mem::take(&mut open));
+        }
+    }
+    if !open.trim().is_empty() {
+        out.push(open.trim_end().to_string());
+    }
+    out
 }
 
 /// What the steps of a call that started a child came to.

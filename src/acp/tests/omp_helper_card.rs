@@ -228,3 +228,208 @@ fn what_a_peer_wrote_is_one_line_without_what_turns_it_round_and_is_cut_whole() 
     assert!(!said.chars().any(|c| crate::wire::is_turning(c) || (c.is_control() && c != ' ')), "{said:?}");
     assert!(said.chars().count() <= 300 && said.ends_with('\u{2026}'), "cut whole, with the mark of the cut: {} {said:?}", said.chars().count());
 }
+
+// ---- the helper's own words in its card (b1542) --------------------------------------------------------------------------------------------------
+
+/// A `subagent_event` frame of helper `id`: `payload{id, event}` and nothing else, the event being one of the helper's own session (hand-made, from the
+/// table of the study: `message_update` carries the whole partial message as it stands, and the delta that this update added).
+fn helper_frame_of(id: &str, event: Value) -> String {
+    json!({"type": "subagent_event", "payload": {"id": id, "event": event}}).to_string()
+}
+
+fn helper_frame(event: Value) -> String {
+    helper_frame_of("Scout", event)
+}
+
+/// The growth of the answer (`text_delta`) or of the thinking (`thinking_delta`) of helper `id`: `whole` is the message as it stands, `delta` what this update added.
+fn grew_of(id: &str, kind: &str, whole: &str, delta: &str) -> String {
+    let block = if kind == "thinking_delta" { json!({"type": "thinking", "thinking": whole}) } else { json!({"type": "text", "text": whole}) };
+    helper_frame_of(
+        id,
+        json!({"type": "message_update", "message": {"role": "assistant", "content": [block]}, "assistantMessageEvent": {"type": kind, "delta": delta, "contentIndex": 0}}),
+    )
+}
+
+fn grew(kind: &str, whole: &str, delta: &str) -> String {
+    grew_of("Scout", kind, whole, delta)
+}
+
+/// The end of a message of the helper: omp says the whole message again, and what it holds is already told by the deltas.
+fn message_ended_of(id: &str, whole: &str) -> String {
+    helper_frame_of(id, json!({"type": "message_end", "message": {"role": "assistant", "content": [{"type": "text", "text": whole}]}}))
+}
+
+fn message_ended(whole: &str) -> String {
+    message_ended_of("Scout", whole)
+}
+
+fn tool_began(id: &str, name: &str, args: Value) -> String {
+    helper_frame(json!({"type": "tool_execution_start", "toolCallId": id, "toolName": name, "args": args, "intent": "look"}))
+}
+
+fn tool_ended(id: &str, name: &str) -> String {
+    helper_frame(json!({"type": "tool_execution_end", "toolCallId": id, "toolName": name, "result": {"content": [{"type": "text", "text": "fn load() {}"}]}, "isError": false}))
+}
+
+/// The card of helper `Scout` in the Thread: the call `call-1` began it (the roster has it so), and its rows say `call-1:Scout` is their parent.
+const CARD: &str = "call-1:Scout";
+
+/// A row of the helper's card as the Thread was told it: `(kind, id, lines, ok)`, in the order the rows began; a row that ended says what it holds and how.
+fn card_rows(told: &[chat::Event]) -> Vec<(String, String, Vec<String>, bool)> {
+    let mut rows: Vec<(String, String, Vec<String>, bool)> = Vec::new();
+    for event in told {
+        match event {
+            chat::Event::ToolBegan { id, kind, parent: Some(parent), .. } if parent == CARD => rows.push((kind.clone(), id.clone(), Vec::new(), true)),
+            chat::Event::ToolEnded { id, details, ok, .. } => {
+                if let Some(row) = rows.iter_mut().find(|row| &row.1 == id) {
+                    row.2 = details.iter().filter_map(|detail| if let crate::acp::Detail::Output(line) = detail { Some(line.clone()) } else { None }).collect();
+                    row.3 = *ok;
+                }
+            }
+            _ => {}
+        }
+    }
+    rows
+}
+
+fn kinds(rows: &[(String, String, Vec<String>, bool)]) -> Vec<&str> {
+    rows.iter().map(|row| row.0.as_str()).collect()
+}
+
+#[test]
+fn what_a_helper_says_is_one_row_of_its_card_made_of_all_its_deltas_and_stands_before_the_tool_it_calls_next() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let (mut told, mut whole) = (Vec::new(), String::new());
+    for chunk in ["Found ", "the loaders ", "in src/load.rs."] {
+        whole.push_str(chunk);
+        told.extend(tell(&mut talk, &mut bridge, &grew("text_delta", &whole, chunk)));
+    }
+    assert!(card_rows(&told).is_empty(), "a message that has not ended is no row yet, and there is never a row for each delta: {told:?}");
+    told.extend(tell(&mut talk, &mut bridge, &tool_began("c1", "read", json!({"path": "src/load.rs"}))));
+    told.extend(tell(&mut talk, &mut bridge, &tool_ended("c1", "read")));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended(&whole)));
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_text", "read"], "the words came first, and the helper's own tool row after them: {rows:?}");
+    assert_eq!(rows[0].2, ["Found the loaders in src/load.rs."], "all the deltas, once");
+    assert_eq!(rows[1].1, "Scout:c1");
+}
+
+#[test]
+fn what_a_helper_thinks_is_a_row_of_its_own_kind_before_its_answer_and_a_message_with_no_deltas_is_read_whole() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let mut told = tell(&mut talk, &mut bridge, &grew("thinking_delta", "Where are they?", "Where are they?"));
+    told.extend(tell(&mut talk, &mut bridge, &grew("text_delta", "In src/load.rs.", "In src/load.rs.")));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended("In src/load.rs.")));
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_thought", "helper_text"], "{rows:?}");
+    assert_eq!((rows[0].2.clone(), rows[1].2.clone()), (vec!["Where are they?".to_string()], vec!["In src/load.rs.".to_string()]));
+    // A message that omp ended without a delta of it (the event filter of a host may leave them out) is read from the message that the end carries.
+    let told = tell(&mut talk, &mut bridge, &message_ended("It said it whole."));
+    assert_eq!(card_rows(&told).iter().map(|row| row.2.clone()).collect::<Vec<_>>(), [vec!["It said it whole.".to_string()]], "{told:?}");
+}
+
+#[test]
+fn a_long_paragraph_is_kept_whole_in_lines_that_the_transcript_does_not_cut_and_the_card_joins_them_again() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let paragraph = "the loaders read a line and a word ".repeat(30).trim_end().to_string();
+    let first = "Second paragraph.";
+    let said = format!("{paragraph}\n\n{first}");
+    let mut told = tell(&mut talk, &mut bridge, &grew("text_delta", &said, &said));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended(&said)));
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_text"], "{rows:?}");
+    assert!(rows[0].2.len() > 3 && rows[0].2.iter().all(|line| line.chars().count() <= 160), "no line is cut at the 160 letters that the transcript keeps: {:?}", rows[0].2);
+    let details: Vec<crate::acp::Detail> = rows[0].2.iter().cloned().map(crate::acp::Detail::Output).collect();
+    assert_eq!(crate::chat_tools::paragraphs(&details), [paragraph, first.to_string()], "the lines of a paragraph are one paragraph again, and the paragraphs are two");
+}
+
+#[test]
+fn a_message_of_many_lines_is_rows_that_the_transcript_does_not_cut_in_their_middle() {
+    // The transcript keeps the first six lines of what a call printed and the last ten, and says how many are left between: a row holds at most the sixteen
+    // that it keeps whole, and a message that is longer is several rows, whose lines go on.
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let paragraph = "the loaders read a line and a word ".repeat(170).trim_end().to_string();
+    let mut told = tell(&mut talk, &mut bridge, &grew("text_delta", &paragraph, &paragraph));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended(&paragraph)));
+    let rows = card_rows(&told);
+    assert!(rows.len() >= 3 && kinds(&rows).iter().all(|kind| *kind == "helper_text"), "{} rows: {:?}", rows.len(), kinds(&rows));
+    assert!(rows.iter().all(|row| (1..=16).contains(&row.2.len())), "at most sixteen lines in a row: {:?}", rows.iter().map(|row| row.2.len()).collect::<Vec<_>>());
+    let all: Vec<crate::acp::Detail> = rows.iter().flat_map(|row| row.2.iter().cloned().map(crate::acp::Detail::Output)).collect();
+    assert_eq!(crate::chat_tools::paragraphs(&all), [paragraph], "the lines of the rows go on from one to the next, and are one paragraph again");
+}
+
+#[test]
+fn a_helper_is_given_at_most_two_hundred_rows_of_words_and_its_card_says_so_once() {
+    // A transcript keeps 2,000 calls of a turn: a helper that never stops talking must not use them up for the calls of the others.
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let mut told = Vec::new();
+    for n in 0..230 {
+        let said = format!("note {n}");
+        told.extend(tell(&mut talk, &mut bridge, &grew("text_delta", &said, &said)));
+        told.extend(tell(&mut talk, &mut bridge, &message_ended(&said)));
+    }
+    let rows = card_rows(&told);
+    assert_eq!(rows.iter().filter(|row| row.0 == "helper_text").count(), 200, "{} rows", rows.len());
+    let last = rows.iter().rposition(|row| row.0 == "helper_text").expect("rows");
+    assert_eq!(rows[last].2, ["note 199"], "the first two hundred are kept, and what comes after them is left out");
+    let left_out: Vec<_> = rows.iter().filter(|row| row.2 == ["More words of this helper are left out."]).collect();
+    assert_eq!(left_out.len(), 1, "said once: {:?}", rows.iter().map(|row| row.2.clone()).collect::<Vec<_>>().len());
+}
+
+#[test]
+fn the_words_of_a_helper_that_was_never_seen_to_begin_have_no_card_to_stand_in_and_are_left_out() {
+    let (mut talk, mut bridge) = in_a_turn();
+    let told = tell(&mut talk, &mut bridge, &grew_of("Ghost", "text_delta", "Who am I?", "Who am I?"));
+    let told: Vec<_> = told.into_iter().chain(tell(&mut talk, &mut bridge, &message_ended_of("Ghost", "Who am I?"))).collect();
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::ToolBegan { kind, .. } if kind.starts_with("helper_"))), "{told:?}");
+}
+
+#[test]
+fn the_words_of_two_helpers_are_rows_of_their_own_cards() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    tell(&mut talk, &mut bridge, &BEGAN.replace("Scout", "Reader").replace("/tmp/helper/scout.jsonl", "/tmp/helper/reader.jsonl"));
+    let mut told = tell(&mut talk, &mut bridge, &grew_of("Scout", "text_delta", "From Scout.", "From Scout."));
+    told.extend(tell(&mut talk, &mut bridge, &grew_of("Reader", "text_delta", "From Reader.", "From Reader.")));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended_of("Reader", "From Reader.")));
+    told.extend(tell(&mut talk, &mut bridge, &message_ended_of("Scout", "From Scout.")));
+    let parents: Vec<(String, Option<String>)> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::ToolBegan { kind, parent, .. } if kind == "helper_text" => Some((kind.clone(), parent.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(parents, [("helper_text".to_string(), Some("call-1:Reader".to_string())), ("helper_text".to_string(), Some("call-1:Scout".to_string()))], "{told:?}");
+}
+
+#[test]
+fn an_irc_card_inside_a_helper_is_a_note_row_of_its_card_and_no_note_of_the_thread() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let message = serde_json::from_str::<Value>(IRC_IN).expect("JSON")["message"].clone();
+    let mut told = tell(&mut talk, &mut bridge, &grew("text_delta", "Looking.", "Looking."));
+    told.extend(tell(&mut talk, &mut bridge, &helper_frame(json!({"type": "irc_message", "message": message}))));
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_text", "helper_note"], "what the helper had said stands before the card that came after it: {rows:?}");
+    assert_eq!(rows[1].2, ["IRC from Scout: found the loaders in src/load.rs"]);
+    assert!(notes(&told).is_empty(), "the helper's IRC is in its card, not among the Thread's own notes: {told:?}");
+}
+
+#[test]
+fn a_helper_that_ends_says_what_it_had_said_and_has_no_row_for_what_it_never_said() {
+    let (mut talk, mut bridge) = in_a_turn();
+    tell(&mut talk, &mut bridge, BEGAN);
+    let mut told = tell(&mut talk, &mut bridge, &grew("text_delta", "Done: the loader is in src/load.rs.", "Done: the loader is in src/load.rs."));
+    told.extend(tell(&mut talk, &mut bridge, &BEGAN.replace("\"running\"", "\"completed\"")));
+    assert_eq!(card_rows(&told).iter().map(|row| row.2.clone()).collect::<Vec<_>>(), [vec!["Done: the loader is in src/load.rs.".to_string()]], "{told:?}");
+    // Blank words are no row, and a helper that began and ended with none has none.
+    let told = tell(&mut talk, &mut bridge, &grew("text_delta", "  \n ", "  \n "));
+    let told: Vec<_> = told.into_iter().chain(tell(&mut talk, &mut bridge, &message_ended("  "))).collect();
+    assert!(card_rows(&told).is_empty(), "{told:?}");
+}

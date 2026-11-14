@@ -95,3 +95,128 @@ fn a_helper_that_is_over_has_what_was_true_of_the_whole_of_it_and_not_the_step_i
     let line = facts_line(cx, glance, "completed");
     assert_eq!(line, [named("claude-sonnet-4-5 \u{b7} $0.12 \u{b7} 31k tokens")], "a finished helper is at no step, has no way to go and sleeps in no retry");
 }
+
+// ---- the helper's own words in its card (b1542) ------------------------------------------------------------------------------------------------
+
+/// A row of the helper's own words (or a line about it) in its card: it began and it ended, holding `lines`, as the program tells such a row.
+fn words(id: &str, kind: &str, lines: &[&str], ok: bool) -> Vec<Event> {
+    vec![
+        Event::ToolBegan { id: id.into(), title: String::new(), kind: kind.into(), parent: Some("t1:Scout".into()), agent: None, args: None },
+        Event::ToolEnded { id: id.into(), title: String::new(), ok, details: lines.iter().map(|line| crate::chat::Detail::Output((*line).to_string())).collect(), stopped: false },
+    ]
+}
+
+/// A call of the helper's own: a read that began and ended.
+fn call(id: &str) -> Vec<Event> {
+    vec![
+        Event::ToolBegan { id: id.into(), title: format!("Read {id}"), kind: "read".into(), parent: Some("t1:Scout".into()), agent: None, args: None },
+        Event::ToolEnded { id: id.into(), title: format!("Read {id}"), ok: true, details: vec![crate::chat::Detail::Output("fn load() {}".into())], stopped: false },
+    ]
+}
+
+/// The window over the card of a helper that is over, with `rows` in it (the items from the fourth on), the call opened and the card inside it opened;
+/// the boxes that are drawn.
+fn drawn(cx: &mut TestAppContext, rows: Vec<Event>) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
+    let mut said = said(vec![helper(json!({"tool_count": 3, "tokens": 0, "millis": 0}), "completed")]);
+    said.extend(rows);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        view.update(cx, |view, cx| {
+            view.toggle("tool-1", 1, cx);
+            view.toggle("tool-2", 1, cx);
+        });
+        window.render_frame(cx);
+        frames_of(window, cx)
+    })
+    .unwrap()
+}
+
+fn names(boxes: &std::collections::BTreeMap<String, (f32, f32, f32, f32)>) -> Vec<&String> {
+    boxes.keys().collect()
+}
+
+#[gpui_kit::test]
+fn the_words_of_a_helper_stand_between_its_tool_rows_where_they_came(cx: &mut TestAppContext) {
+    let mut rows = call("Scout:c1");
+    rows.extend(words("Scout:w1", "helper_text", &["Found the loaders, now the tests."], true));
+    rows.extend(call("Scout:c2"));
+    let boxes = drawn(cx, rows);
+    let at = |name: &str| boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", names(&boxes))).1;
+    let (first, said, second) = (at("chat-tool-3"), at("chat-helper-words-4"), at("chat-tool-5"));
+    assert!(first < said && said < second, "the words are after the call that came before them and before the one that came after: {first} {said} {second}");
+}
+
+#[gpui_kit::test]
+fn a_row_that_the_bound_emptied_is_not_drawn_and_a_note_and_a_thought_are(cx: &mut TestAppContext) {
+    let mut rows = words("Scout:w1", "helper_text", &[], true);
+    rows.extend(words("Scout:w2", "helper_note", &["IRC from main: check src/load.rs too"], true));
+    rows.extend(words("Scout:w3", "helper_thought", &["Is it the loader?"], true));
+    let boxes = drawn(cx, rows);
+    assert!(!boxes.contains_key("chat-helper-words-3"), "an emptied row has no place in the card: {:?}", names(&boxes));
+    assert!(boxes.contains_key("chat-helper-words-4") && boxes.contains_key("chat-helper-words-5"), "{:?}", names(&boxes));
+}
+
+#[test]
+fn the_words_of_a_helper_are_no_calls_of_it_and_a_card_with_only_words_counts_none() {
+    let mut log = crate::chat::ChatLog::default();
+    let mut told = said(Vec::new());
+    told.extend(call("Scout:c1"));
+    told.extend(words("Scout:w1", "helper_text", &["Looking."], true));
+    told.extend(words("Scout:w2", "helper_thought", &["Hm."], true));
+    told.extend(words("Scout:w3", "helper_note", &["IRC from main: hi"], true));
+    for event in told {
+        log.apply(event);
+    }
+    let tree = crate::chat_tools::Tree::of(&log.items);
+    assert_eq!(tree.family(&log.items, 2).calls, 1, "one read, and three rows of words that are no calls");
+    assert_eq!(tree.steps(2).len(), 4, "the words are steps of the card, as the calls are, in the order they came");
+}
+
+#[test]
+fn the_words_that_are_read_after_the_next_turn_began_are_still_of_the_card_they_belong_to() {
+    // The chip of a card of an earlier turn reads its words when the Thread has gone on: they come after the turns that followed the card.
+    let mut log = crate::chat::ChatLog::default();
+    for event in said(Vec::new()) {
+        log.apply(event);
+    }
+    log.apply(Event::User { text: "and now the tests".into(), queued: false, files: Vec::new() });
+    let earlier = crate::chat_tools::Tree::of(&log.items);
+    let from = log.items.len() - 1;
+    for event in words("Scout:w1", "helper_text", &["Late words."], true) {
+        log.apply(event);
+    }
+    let last = log.items.len() - 1;
+    assert_eq!(crate::chat_tools::Tree::of(&log.items).parent(last), Some(2), "a whole tree finds the card in the turn before");
+    assert_eq!(crate::chat_tools::Tree::of_from(&log.items, from, &earlier).parent(last), Some(2), "and so does the tree that is made again from the last turn");
+    assert!(crate::chat_tools::Tree::of_from(&log.items, from, &earlier).steps(2).contains(&last));
+}
+
+#[test]
+fn a_helper_never_holds_more_than_64_kib_of_words_and_the_oldest_whole_row_is_emptied_first() {
+    let mut log = crate::chat::ChatLog::default();
+    for event in said(Vec::new()) {
+        log.apply(event);
+    }
+    // Sixty rows of 2,000 bytes each (ten lines of 200): 120,000 bytes, and a helper may hold 65,536 of them.
+    let line = "w".repeat(200);
+    let lines: Vec<&str> = std::iter::repeat_n(line.as_str(), 10).collect();
+    for n in 0..60 {
+        for event in words(&format!("Scout:w{n}"), "helper_text", &lines, true) {
+            log.apply(event);
+        }
+    }
+    let held: Vec<usize> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            crate::chat::Item::Tool(tool) if tool.kind == "helper_text" => Some(tool.details.iter().map(|detail| if let crate::chat::Detail::Output(line) = detail { line.len() } else { 0 }).sum()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(held.len(), 60, "a row that goes is emptied and stays where it was, so that nothing that counts the items by their place is moved");
+    assert_eq!(held.iter().sum::<usize>(), 32 * 2000, "what is held is the newest 32 rows: 64,000 bytes, the most whole rows under 65,536");
+    assert!(held[..28].iter().all(|size| *size == 0) && held[28..].iter().all(|size| *size == 2000), "the oldest go, whole, and none after a kept one: {held:?}");
+}
