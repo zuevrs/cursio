@@ -13,23 +13,23 @@ fn press(window: &mut Window, cx: &mut App, keys: &str) {
 
 /// The three buttons of the card of ask 1, from the left: `Always allow` (the window's own, for the session), `Reject` and `Allow once`.
 /// A script's box for a button is its label's; the button's own fill goes `ask_card::BUTTON_PAD` beyond it at each side.
-const BUTTONS: [&str; 3] = ["chat-ask-session-1", "chat-ask-1-2", "chat-ask-1-0"];
+pub(super) const BUTTONS: [&str; 3] = ["chat-ask-session-1", "chat-ask-1-2", "chat-ask-1-0"];
 
-type Box4 = (f32, f32, f32, f32);
+pub(super) type Box4 = (f32, f32, f32, f32);
 
 /// What a button is drawn over, from the box of its label.
-fn pill(label: Box4) -> Box4 {
+pub(super) fn pill(label: Box4) -> Box4 {
     (label.0 - ask_card::BUTTON_PAD, label.1, label.2 + 2.0 * ask_card::BUTTON_PAD, label.3)
 }
 
 /// What a card holds its things in: its box less the padding of its own (the box of a named thing is inside its border).
-fn inner(card: Box4) -> Box4 {
+pub(super) fn inner(card: Box4) -> Box4 {
     (card.0 + MD, card.1 + MD, card.2 - 2.0 * MD, card.3 - 2.0 * MD)
 }
 
 /// A window whose field had the keyboard when the agent asked leave to run a command: the card has taken the keyboard, and the ring is on no
 /// button yet (the keyboard has not been used in the card).
-fn asked(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn asked(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let said = vec![Event::User { text: "run the tests".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }];
     let (guard, handle, terminal, view) = chat_window(cx, true, said);
     // What the app binds after the library's keys (`app.rs`): a chat with a permission waiting keeps Tab for itself. The window of a test has
@@ -55,13 +55,13 @@ fn answered(choice: usize) -> bool {
 }
 
 /// `inner` is inside `outer` to the half point.
-fn inside(inner: Box4, outer: Box4) -> bool {
+pub(super) fn inside(inner: Box4, outer: Box4) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
 }
 
 /// The window drawn so that the card of ask 1 is `card` points wide. A pane of 360 points in the window of the app gives the card 276 (the
 /// pane has margins of its own and so has the thread), and the window of a chat alone gives it what is left after the thread's margins only.
-fn drawn_with_card_of(window: &mut Window, cx: &mut App, card: f32) -> Boxes {
+pub(super) fn drawn_with_card_of(window: &mut Window, cx: &mut App, card: f32) -> Boxes {
     let probe = drawn_at(window, cx, 400.0);
     let margins = 400.0 - probe["chat-ask-1"].2;
     let boxes = drawn_at(window, cx, card + margins);

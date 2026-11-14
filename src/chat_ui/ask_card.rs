@@ -176,6 +176,9 @@ pub(crate) struct Always {
     /// What it sends: an offer of the agent that says always, or `None` for Cursio's own (the window remembers the kind of call for the
     /// session and sends the plain allow).
     pub offer: Option<usize>,
+    /// What it covers in the few words that fit on the button (`edits inside the project`, `` `cargo test` ``): only Cursio's own has them, since
+    /// it is the one that knows what it will remember. The agent's own offer keeps its own words, which are the tip.
+    pub covers: Option<String>,
 }
 
 /// Everything the card draws.
@@ -851,7 +854,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                     spec.foot = Foot::Permit {
                         allow: Verb { label: "Allow".to_string(), offer: allow },
                         reject: plan.reject.map(|offer| Verb { label: "Reject".to_string(), offer }),
-                        always: always.or_else(|| plan.always.map(|offer| Always { scope: ask.offers[offer].clone(), offer: Some(offer) })),
+                        always: always.or_else(|| plan.always.map(|offer| Always { scope: ask.offers[offer].clone(), offer: Some(offer), covers: None })),
                     };
                     // A permission has no rows, and no words of its own to write.
                     spec.other = None;
@@ -953,7 +956,10 @@ fn plain_spec(spec: &mut Spec) {
     if let Foot::Permit { allow, reject, always } = &mut spec.foot {
         clean(&mut allow.label);
         reject.iter_mut().for_each(|verb| clean(&mut verb.label));
-        always.iter_mut().for_each(|always| clean(&mut always.scope));
+        always.iter_mut().for_each(|always| {
+            clean(&mut always.scope);
+            always.covers.iter_mut().for_each(clean);
+        });
     }
 }
 
@@ -983,6 +989,9 @@ pub(crate) struct Look<'a> {
     pub cap: f32,
     /// How wide the window is, in points: the room that a plan's lines are counted in (`plan_body::is_long`), never less than the pane's.
     pub wide: f32,
+    /// How wide the inside of the card is, in points: what the buttons of a permission have for their one line (`always_words`). None before a
+    /// frame has measured the Thread, and the buttons say the least then.
+    pub across: Option<f32>,
     /// The Thread the card is in: the way the prose of a plan sets a link's menu (`prose_view_shared`).
     pub door: WeakEntity<ChatView>,
 }
@@ -1004,10 +1013,12 @@ fn ring_width(theme: Theme) -> gpui_kit::Pixels {
 /// The buttons of a permission as one block that is never wider than the card. The rule: `Reject` and `Allow once` stay together at the
 /// right, and `Always allow` stands at their left while the three have room in one line; when the card has not the room for the three
 /// (a pane of 360 points is a card of about 276, and the three want about 270 of its inside) `Always allow`, the one that matters least,
-/// goes to a second line under the other two, at the right as they are, and no button is cut by the edge of the card. The layout decides:
-/// the card is not told how wide its pane is (the window's width is not the pane's in a split), and a width kept here would be wrong for
-/// the first agent whose words for a button are longer. The block is built in the reverse of the order it is read in so that the line that
-/// wraps is the one at the left; the keys walk the buttons by `Spec::permit_acts`, whatever the order they are drawn in.
+/// goes to a second line under the other two, at the right as they are, and no button is cut by the edge of the card. The layout decides
+/// where each stands: the card is told how wide its inside is (`Look::across`, the Thread's own measure and not the window's, which is not the
+/// pane's in a split) only to choose the WORDS of `Always allow` (`always_words`: what it covers, where the three have the room for them), never to
+/// place a button, so a width that is a little wrong for a font that is wider costs the longer words and not a cut button, and a width kept here
+/// would be wrong for the first agent whose words for a button are longer. The block is built in the reverse of the order it is read in so that
+/// the line that wraps is the one at the left; the keys walk the buttons by `Spec::permit_acts`, whatever the order they are drawn in.
 fn permit_buttons(always: Option<AnyElement>, others: Vec<AnyElement>, allow: Option<AnyElement>) -> AnyElement {
     let pair = div().flex_none().flex().items_center().gap(px(anatomy::GAP)).children(others).children(allow);
     div()
@@ -1640,8 +1651,11 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     None => format!("chat-ask-session-{id}"),
                 };
                 let tap = on.clone();
+                // What the button says of what it covers depends on the room the line has for it beside the other two.
+                let others: Vec<&str> = reject.iter().map(|verb| verb.label.as_str()).chain(std::iter::once(allow.label.as_str())).collect();
+                let said = always_words::words(always, &others, look.across);
                 buttons.push(foot_button(
-                    Btn { id: ("ask-always", id as usize).into(), name, label: "Always allow".to_string(), weight: Weight::Ghost, tip: Some(always.scope.clone()), off },
+                    Btn { id: ("ask-always", id as usize).into(), name, label: said.label, weight: Weight::Ghost, tip: Some(said.tip), off },
                     theme,
                     cx,
                     move |window, cx| tap(Act::Always, window, cx),
@@ -1910,6 +1924,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 }
 
 mod plan_body;
+mod always_words;
 pub(super) use plan_body::said_above as plan_said_above;
 #[cfg(test)]
 pub(super) use plan_body::fold_height as plan_fold;
@@ -1921,6 +1936,8 @@ mod whole_command_tests;
 mod bidi_doors_tests;
 #[cfg(test)]
 mod said_once_tests;
+#[cfg(test)]
+mod always_words_tests;
 #[cfg(test)]
 mod secret_card_tests;
 #[cfg(test)]
@@ -2290,7 +2307,7 @@ mod tests {
             Foot::Pick => panic!("a permission has buttons"),
         }
         // Cursio's own `Always allow` is the one that is shown when it is given: never the agent's as well.
-        let own = Always { scope: "Every later `cargo test` this session".into(), offer: None };
+        let own = Always { scope: "Every later `cargo test` this session".into(), offer: None, covers: Some("`cargo test`".into()) };
         let spec = spec_of(&ask, "execute", None, Some(own.clone()));
         assert!(matches!(&spec.foot, Foot::Permit { always: Some(always), .. } if *always == own));
         // A question has rows, and a second paragraph is a note.
