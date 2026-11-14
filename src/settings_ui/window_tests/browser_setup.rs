@@ -9,6 +9,9 @@ use crate::browser::Standing;
 use std::path::Path;
 
 const CHROME: &str = "/stand-in/Google Chrome.app/Contents/MacOS/Google Chrome";
+/// The app of `CHROME` as the card says it: its place is put together from the parts of the path up to the one that ends in `.app`, and a Windows puts the parts
+/// together with `\` (the root too).
+const APP: &str = if cfg!(windows) { r"\stand-in\Google Chrome.app" } else { "/stand-in/Google Chrome.app" };
 
 fn ready() -> Standing {
     Standing::Ready { name: "Google Chrome".to_string(), path: CHROME.into() }
@@ -26,7 +29,7 @@ fn the_card_says_how_the_browser_stands_in_one_sentence_and_offers_what_that_sta
     let (_guard, handle, view) = tools_window(cx, &Config::default());
     let more = "Choose a browser\u{2026}";
     for (standing, says, buttons) in [
-        (ready(), "Google Chrome is used: /stand-in/Google Chrome.app".to_string(), format!("{more}, Test")),
+        (ready(), format!("Google Chrome is used: {APP}"), format!("{more}, Test")),
         (Standing::NotFound, "No Chromium browser was found on this computer".to_string(), format!("{more}, Install Chrome")),
         (Standing::NotOnThisSystemYet, "The Browser is not on Windows yet: it comes in a later build".to_string(), "none".to_string()),
         (Standing::ChosenMissing { path: "/gone/chrome".into() }, "The browser you chose is not there: /gone/chrome".to_string(), more.to_string()),
@@ -126,7 +129,8 @@ fn a_test_says_in_the_row_what_the_browser_did_and_is_not_started_again_while_it
     assert!(said(cx, &view).contains("| test going on"), "{}", said(cx, &view));
     cx.run_until_parked();
     let told = said(cx, &view);
-    assert!(told.contains("| says \"Google Chrome is used: /stand-in/Google Chrome.app \u{b7} Works: Chrome 131\" | buttons Choose a browser\u{2026}, Test | test idle"), "{told}");
+    let says = format!("Google Chrome is used: {APP} \u{b7} Works: Chrome 131");
+    assert!(told.contains(&format!("| says {says:?} | buttons Choose a browser\u{2026}, Test | test idle")), "{told}");
     assert_eq!(browser_card::test_tries(), 1, "the second press, while the first goes on, starts nothing");
 
     // A failure says why in the same place, and a change of the browser takes the old answer away: it was about another one.
