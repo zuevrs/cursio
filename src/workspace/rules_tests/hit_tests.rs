@@ -44,6 +44,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     ("session-title-*", "the title of a session in the list of Sessions: words, which the row takes the press for"),
     ("session-back-*", "the quiet mark that stands for the time on a session that came back (a dot and a word): shown, not pressed; the row takes the press"),
     ("pane-head-tile-*", "the picture of the program in a pane's head, 20 x 20: a tooltip and no press (the head takes the press and gives the pane the keyboard)"),
+    ("work-still-*", "a mark that tells work, as one dot that stands still (`work_motion::dots`: a tab's, a head's, the pill's), 12 across: a picture to look at, and the tab, the head or the pill it stands in takes the press"),
+    ("work-turning-*", "a mark that tells work, as the grid of dots that turns (`work_motion::dots`), the box of the dot that stands still: a picture to look at"),
     ("pane-head-door-*", "the chevron inside the agent's name in a pane's head (pane-head-name-*, 24 high), which takes the press"),
     // The boxes of a Thread, as the walk of `chat_ui::hit_tests` has them.
     ("chat-footer-*", "the mark of a row's foot: it has no height, only a place"),

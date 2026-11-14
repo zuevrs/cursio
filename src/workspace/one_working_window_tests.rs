@@ -2,7 +2,7 @@
 //! its tab, the mark in its pane's head and the dot of its pill stand as one still dot of the working colour in the box that the turning dots had, and the pill keeps
 //! its place, its words and its time. A tab that is not in front keeps its dots turning, so does a pane whose Thread is not what it shows (the agent's own screen is) and
 //! a Thread whose line does not stand because omp waits to ask the provider again; and with the system asked for less motion nothing turns anywhere. What is read is the
-//! names that a frame draws (`probe`: `ID-turning` or `ID-still`, from `work_motion::dots`), the words that shimmer in it (`widgets::shimmer_painted`), and what asked for a frame
+//! names that a frame draws (`probe`: `work-turning-ID` or `work-still-ID`, from `work_motion::dots`), the words that shimmer in it (`widgets::shimmer_painted`), and what asked for a frame
 //! (`widgets::idle_frames_tests`). Time is the window's own clock, pinned by the test. No agent runs: each Thread is told what a session would tell it.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -13,7 +13,7 @@ use crate::chat::Event;
 use crate::probe;
 use crate::widgets::idle_frames_tests::{frames_drawn, watch};
 use gpui_kit::test::TestWindowExt as _;
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, TestAppContext, WindowOptions};
 
 /// The pane of the Thread that is in front, and the pane of the one behind it.
 const FRONT: PaneId = 96;
@@ -136,15 +136,36 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) -> Frame {
 
 /// The name that `work_motion::dots` gives the mark of the tab at `ix`, the head of `pane`, and the pill, in the way it is drawn.
 fn tab_mark(scene: &Scene, ix: usize, way: &str) -> String {
-    format!("tab-mark-{}-{way}", scene.tabs[ix])
+    format!("work-{way}-tab-mark-{}", scene.tabs[ix])
 }
 
 fn head_mark(pane: PaneId, way: &str) -> String {
-    format!("pane-head-mark-{pane}-{way}")
+    format!("work-{way}-pane-head-mark-{pane}")
 }
 
 fn pill_dot(way: &str) -> String {
-    format!("chat-working-spin-{way}")
+    format!("work-{way}-chat-working-spin")
+}
+
+/// A window with one word that shimmers and nothing else, so that a test knows how many times the program paints a lone shimmering word in a frame.
+struct OneWord;
+
+impl Render for OneWord {
+    fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(crate::widgets::Shimmer::new("Working").id("one-working-calibration"))
+    }
+}
+
+/// How many paints of the band one word that shimmers has in one frame (the program paints a frame's elements more than once in a window of the test platform,
+/// and a count of paints is not a count of words until it is divided by this).
+fn paints_of_one_word(cx: &mut TestAppContext) -> usize {
+    let (handle, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| OneWord)).expect("a window"));
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    crate::widgets::shimmer_painted();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    let paints = crate::widgets::shimmer_painted().len();
+    cx.update_window(handle, |_, window, _| window.remove_window()).expect("the window is open");
+    paints
 }
 
 #[gpui_kit::test]
@@ -157,7 +178,9 @@ fn with_its_line_up_the_thread_in_front_has_a_still_mark_on_its_tab_and_its_head
     assert!(seen.draws(&head_mark(FRONT, "still")) && !seen.draws(&head_mark(FRONT, "turning")), "the mark in its head stands still: {:?}", all());
     assert!(seen.draws(&pill_dot("still")) && !seen.draws(&pill_dot("turning")), "the dot of the pill stands still: {:?}", all());
     assert!(seen.draws("chat-edge-time"), "and the pill still says for how long: {:?}", all());
-    assert_eq!(seen.shimmers, 1, "one word shimmers in the window, the verb of the line, and the pill's words are plain");
+    let one_word = paints_of_one_word(cx);
+    assert!(one_word >= 1, "a word that shimmers is painted in a frame");
+    assert_eq!(seen.shimmers, one_word, "one word shimmers in the window, the verb of the line, and the pill's words are plain: {} paints in the frame, {one_word} for a word alone", seen.shimmers);
 }
 
 #[gpui_kit::test]
@@ -211,14 +234,18 @@ fn a_turn_that_waits_to_ask_the_provider_again_has_no_line_and_its_marks_and_its
 #[gpui_kit::test]
 fn where_motion_is_not_wanted_nothing_turns_or_shimmers_anywhere(cx: &mut TestAppContext) {
     let scene = open(cx, true);
-    let _quiet = Quiet;
-    cx.update(|cx| {
-        cx.set_reduce_motion(true);
-        crate::widgets::follow_the_system(cx);
-    });
-    settle(cx, scene.handle);
-    let seen = frame(cx, &scene);
-    assert!(!seen.names.contains("-turning:"), "nothing turns when the system was asked for less: {}", seen.names);
+    // The flag is the process's, and every test that reads the working colour (`Theme::working`) reads it too: it is turned for the one frame that is read and
+    // given back before anything is asserted, so that a test that runs beside this one finds it as it is.
+    let seen = {
+        let _quiet = Quiet;
+        cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            crate::widgets::follow_the_system(cx);
+        });
+        settle(cx, scene.handle);
+        frame(cx, &scene)
+    };
+    assert!(!seen.names.contains("work-turning-"), "nothing turns when the system was asked for less: {}", seen.names);
     assert_eq!(seen.shimmers, 0, "and no word shimmers");
     assert!(seen.draws(&tab_mark(&scene, 0, "still")) && seen.draws(&tab_mark(&scene, 1, "still")), "every mark is a still dot, in front or behind: {}", seen.names);
     assert!(seen.draws("chat-live-line"), "and the line is there whole, as it is in every run without motion: {}", seen.names);

@@ -99,22 +99,23 @@ fn look_of(turns: bool) -> &'static str {
 }
 
 /// The mark that stands at the corner of a tile, or beside a name, while its agent works: the grid of dots that turn where `moves_for` says so and motion is
-/// wanted (`widgets::moves`), else one still dot of the same colour in the same box (`widgets::still_dot`). Its probe name is `ID-turning` or `ID-still`
-/// (`tab-mark-3-still`), so that a script and a window test read which of the two is drawn.
+/// wanted (`widgets::moves`), else one still dot of the same colour in the same box (`widgets::still_dot`). Its probe name is `work-turning-ID` or
+/// `work-still-ID` (`work-still-tab-mark-3`), so that a script and a window test read which of the two is drawn; every name of a mark begins with `work-`
+/// and is a picture of 12 points, which the walks of the hit areas (`chat_ui::hit_tests`, `workspace::rules_tests::hit_tests`) list as not pressed.
 pub fn dots(place: Place, in_front: bool, theme: Theme, id: impl Into<ElementId>) -> AnyElement {
     let id = id.into();
     let turns = widgets::moves() && moves_for(place, in_front);
     let label = id.clone();
     let mark = if turns { widgets::dot_grid(MARK, theme.working(), id) } else { widgets::still_dot(MARK, theme.working()) };
-    crate::probe::named(div().flex_none().child(mark), move || format!("{label}-{}", look_of(turns))).into_any_element()
+    crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-{label}", look_of(turns))).into_any_element()
 }
 
 /// The same for the rail, which redraws itself at its own beats (a grid that asked its window for every frame would cost the app more than the rest of
-/// the rail): the grid as it stands at `clock`. Its probe name is `work-rail-turning` or `work-rail-still`.
+/// the rail): the grid as it stands at `clock`. Its probe name is `work-turning-rail` or `work-still-rail`.
 pub fn rail_dots(theme: Theme, clock: Duration) -> AnyElement {
     let turns = widgets::moves() && moves_for(Place::Rail, false);
     let mark = if turns { widgets::dot_grid_at(MARK, theme.working(), clock) } else { widgets::still_dot(MARK, theme.working()) };
-    crate::probe::named(div().flex_none().child(mark), move || format!("work-rail-{}", look_of(turns))).into_any_element()
+    crate::probe::named(div().flex_none().child(mark), move || format!("work-{}-rail", look_of(turns))).into_any_element()
 }
 
 #[cfg(test)]
@@ -162,11 +163,11 @@ mod tests {
         }
         let (handle, _view) = cx.update(|cx| gpui_kit::open_window(WindowOptions::default(), cx, |_, cx| cx.new(|_| Side)).expect("a window"));
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
-        for name in ["side-back-turning", "side-front-still", "work-rail-turning"] {
+        for name in ["work-turning-side-back", "work-still-side-front", "work-turning-rail"] {
             let (_, _, width, height, ..) = crate::probe::drawn_of(name).unwrap_or_else(|| panic!("{name} is drawn: {}", crate::probe::all()));
             assert_eq!((width, height), (MARK, MARK), "{name} has the box of a mark");
         }
-        let (back, front) = (crate::probe::drawn_of("side-back-turning"), crate::probe::drawn_of("side-front-still"));
+        let (back, front) = (crate::probe::drawn_of("work-turning-side-back"), crate::probe::drawn_of("work-still-side-front"));
         assert_eq!(back.map(|(_, y, _, h, ..)| (y, h)), front.map(|(_, y, _, h, ..)| (y, h)), "on one line, the same height");
     }
 
