@@ -206,8 +206,8 @@ fn the_table_of_an_older_version_is_read_and_the_digest_of_the_files_is_written_
 
 /// A backend that keeps which plugins are on and says nothing to anybody.
 #[derive(Default)]
-struct Quiet {
-    enabled: Mutex<HashSet<String>>,
+pub(super) struct Quiet {
+    pub(super) enabled: Mutex<HashSet<String>>,
 }
 
 impl HostBackend for Arc<Quiet> {

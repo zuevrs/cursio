@@ -315,6 +315,7 @@ mod keep_awake_row;
 mod plugin_turn_on;
 mod plugin_remove;
 mod plugin_declares;
+mod plugin_engines;
 mod project_fold;
 mod project_tools_card;
 mod row_in_sight;

@@ -173,6 +173,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "composer_actions",
     "openers",
     "capabilities",
+    "engines",
     "settings",
     "plugin",
     "tools",
@@ -1484,6 +1485,8 @@ impl PluginSlot {
                     build_words: crate::plugin_build::build_words(m.build.as_deref(), &self.dir),
                     came_from: self.source_info.as_ref().and_then(PluginSource::came_from_line),
                     capabilities: needs::declared(m),
+                    // A plugin that is on has been through the turn-on, so only one that is off is looked at.
+                    cannot_turn_on: if self.enabled { None } else { needs::turn_on_refusal(m, &self.dir, needs::RUNNING) },
                 }
             }
             Err(reason) => PluginSummary {
@@ -1514,6 +1517,7 @@ impl PluginSlot {
                 build_words: None,
                 came_from: None,
                 capabilities: Vec::new(),
+                cannot_turn_on: None,
             },
         }
     }
@@ -3676,6 +3680,13 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                         let _ = reply.send(Err(format!("plugin `{id}` has an invalid manifest ({reason})")));
                         continue;
                     }
+                    // A plugin that needs a newer Cursio, or whose SDK stamp is bad, is refused before anything is written: no approval, no config.
+                    if let Ok(manifest) = &disc.manifest
+                        && let Some(refusal) = needs::turn_on_refusal(manifest, &setup.plugins_dir.join(&id), needs::RUNNING)
+                    {
+                        let _ = reply.send(Err(refusal));
+                        continue;
+                    }
                     if let Some(sha) = &disc.manifest_sha256 {
                         let now_secs = now_ms() / 1000;
                         approvals.approve(&id, sha, &via, now_secs);
@@ -4532,6 +4543,8 @@ mod windows_path_tests;
 mod remove_tests;
 #[cfg(test)]
 mod declares_tests;
+#[cfg(test)]
+mod engines_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

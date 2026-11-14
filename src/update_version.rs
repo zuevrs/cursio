@@ -127,6 +127,11 @@ pub fn is_newer(installed: &str, newest: &str) -> bool {
     }
 }
 
+/// Does `text` read as a version at all (`0.2.0`, `v1.2`, `0.1.0-alpha.4`)? What a manifest's `engines.cursio` is asked before it is compared.
+pub fn is_version(text: &str) -> bool {
+    read(text).is_some()
+}
+
 /// The tag that a release of this version is published under: `v` and the version (`0.1.0-alpha.2` is `v0.1.0-alpha.2`). The one place that
 /// builds a tag from a version; `from_tag` is the way back.
 pub fn tag_of(version: &str) -> String {
@@ -260,6 +265,16 @@ mod tests {
             let version = from_tag(&tag).expect("a tag of the ladder");
             assert_eq!(format!("v{version}"), tag);
             assert!(!is_newer(&version, &version));
+        }
+    }
+
+    #[test]
+    fn what_reads_as_a_version_is_told_apart_from_what_does_not() {
+        for good in LADDER.into_iter().chain(["1", "1.2", "v1.2.3", "1.0.0+abc"]) {
+            assert!(is_version(good), "{good:?}");
+        }
+        for bad in ["", "soon", "latest", "1..2", "0.2.x", ">=0.2", "0.2.0 beta", "\u{1f642}"] {
+            assert!(!is_version(bad), "{bad:?}");
         }
     }
 }

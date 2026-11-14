@@ -319,6 +319,9 @@ fn enable(rest: &[String]) -> Result<i32, String> {
             return Err(format!("plugin `{id}` has an invalid manifest ({reason})"));
         }
     };
+    if let Some(refusal) = plugin_host::needs::turn_on_refusal(manifest, &dir, plugin_host::needs::RUNNING) {
+        return Err(refusal);
+    }
     if !stdin_is_interactive() {
         return Err(
             "`cursio plugin enable` requires a terminal on standard input (only a person may turn a plugin on)"

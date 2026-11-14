@@ -2492,6 +2492,7 @@ mod tests {
             build_words: None,
             came_from: None,
             capabilities: vec!["panes.read".into()],
+            cannot_turn_on: Some("needs a newer Cursio".into()),
         };
         let replies = [
             Reply::Plugins {
