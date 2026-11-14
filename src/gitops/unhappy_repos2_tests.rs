@@ -1015,4 +1015,409 @@ mod on_windows {
             assert_eq!(listed.len(), 1, "a task that is archived is not listed: {listed:?}");
         }
     }
+
+    // ---- a repository that is not at rest ---------------------------------------------------------------------------------------------
+
+    /// Words that are no line of the window's: none, more than a line, git's raw `fatal:` or an `(os error N)`, a terminal's escape, or more than a line can
+    /// hold. What is to be said instead is for the person who owns the words, so a call that has such words is told in the report (`HIS`) and is not a failure
+    /// of its cell.
+    fn words_trouble(words: &str) -> Option<&'static str> {
+        if words.trim().is_empty() {
+            Some("it says nothing")
+        } else if words.contains(['\n', '\r']) {
+            Some("more than a line")
+        } else if words.contains("fatal:") || words.contains("(os error") || words.contains("\u{1b}[") {
+            Some("git's own words")
+        } else if words.chars().count() > 300 {
+            Some("more than a line can hold")
+        } else {
+            None
+        }
+    }
+
+    fn words(error: Error) -> String {
+        error.to_string()
+    }
+
+    /// The files of a folder with what is in them, but for the git data of a project that has them: what a person would find missing or changed.
+    fn files_of(folder: &Path) -> Vec<(String, Vec<u8>)> {
+        fn walk(top: &Path, at: &Path, found: &mut Vec<(String, Vec<u8>)>) {
+            for entry in fs::read_dir(at).into_iter().flatten().flatten() {
+                let path = entry.path();
+                let name = path.strip_prefix(top).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+                if name == ".git" {
+                    continue;
+                }
+                if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                    walk(top, &path, found);
+                } else {
+                    found.push((name, fs::read(&path).unwrap_or_default()));
+                }
+            }
+        }
+        let mut found = Vec::new();
+        walk(folder, folder, &mut found);
+        found.sort();
+        found
+    }
+
+    /// A copy of a folder, so that each call is asked of the state as it was made and not of what the call before it left.
+    fn copy_tree(from: &Path, to: &Path) {
+        fs::create_dir_all(to).unwrap();
+        for entry in fs::read_dir(from).unwrap().flatten() {
+            let (source, target) = (entry.path(), to.join(entry.file_name()));
+            if entry.file_type().unwrap().is_dir() {
+                copy_tree(&source, &target);
+            } else {
+                fs::copy(&source, &target).unwrap();
+            }
+        }
+    }
+
+    type Call = Box<dyn Fn(&Path) -> Result<(), String>>;
+
+    /// What a window of the person asks of a project, call by call: each answers or refuses, in a time, and a call that refuses has left the status and the
+    /// index of the project as they were, its files as they were, and a lock that was not its own where it was. Each is asked of its own copy of the state.
+    fn every_call_in(place: &Place, state: &str, repo: &Path) {
+        let calls: Vec<(&str, Call)> = vec![
+            ("status", Box::new(|root: &Path| status(root).map(|_| ()).map_err(words))),
+            ("diff_in", Box::new(|root: &Path| diff_in(root, Some("a.txt"), Scope::Unstaged, 3).map(|_| ()).map_err(words))),
+            ("hunks", Box::new(|root: &Path| hunks(root, "a.txt", Scope::Unstaged).map(|_| ()).map_err(words))),
+            ("branches", Box::new(|root: &Path| branches(root).map(|_| ()).map_err(words))),
+            ("log", Box::new(|root: &Path| log(root, 5).map(|_| ()).map_err(words))),
+            ("head_oid", Box::new(|root: &Path| head_oid(root).map(|_| ()).map_err(words))),
+            ("graph", Box::new(|root: &Path| graph(root, "main").map(|_| ()).map_err(words))),
+            ("branch_changes", Box::new(|root: &Path| branch_changes(root).map(|_| ()).map_err(words))),
+            ("probe", Box::new(|root: &Path| probe(root, "main").map(|_| ()).map_err(words))),
+            ("worktree look", Box::new(|root: &Path| worktree::look(root).map(|_| ()))),
+            ("checkpoint save", Box::new(|root: &Path| checkpoint::snapshot(root, "audit", "1-start").map(|_| ()).map_err(|error| error.to_string()))),
+            ("stage", Box::new(|root: &Path| stage(root, &paths(&["a.txt"])).map_err(words))),
+            ("unstage", Box::new(|root: &Path| unstage(root, &paths(&["a.txt"])).map_err(words))),
+            ("stage_all", Box::new(|root: &Path| stage_all(root).map_err(words))),
+            ("commit_paths", Box::new(|root: &Path| commit_paths(root, "a message", &paths(&["a.txt"])).map(|_| ()).map_err(words))),
+            ("commit", Box::new(|root: &Path| commit(root, "a message", false).map(|_| ()).map_err(words))),
+            ("create_branch", Box::new(|root: &Path| create_branch(root, "fresh").map_err(words))),
+            ("switch", Box::new(|root: &Path| switch(root, "other").map_err(words))),
+            ("discard", Box::new(|root: &Path| discard(root, &paths(&["a.txt"]), true).map_err(words))),
+            ("undo_last_commit", Box::new(|root: &Path| undo_last_commit(root).map(|_| ()).map_err(words))),
+            ("push", Box::new(|root: &Path| push(root, true).map(|_| ()).map_err(words))),
+            ("pull_ff_only", Box::new(|root: &Path| pull_ff_only(root).map(|_| ()).map_err(words))),
+        ];
+        let began = Instant::now();
+        let answered = calls.iter().filter(|(call, ask)| ask_of_a_copy(place, state, call, repo, ask)).count();
+        cell(state, "all of them", &format!("{answered} answered, {} refused, in {:.1?}", calls.len() - answered, began.elapsed()));
+    }
+
+    /// One call, asked of its own copy of a state: it answers or refuses, in a time. A refusal has left the status and the index, the files, and a lock that
+    /// was not its own as they were. Says whether it answered.
+    fn ask_of_a_copy(place: &Place, state: &str, call: &str, repo: &Path, ask: &dyn Fn(&Path) -> Result<(), String>) -> bool {
+        let copy = place.dir.join(format!("{state}-{call}")).join(repo.file_name().unwrap());
+        copy_tree(repo, &copy);
+        let (stood, files, locks) = (stands(place, &copy), files_of(&copy), lock_files_in(&copy));
+        let told = Instant::now();
+        let found = ask(&copy);
+        let took = told.elapsed();
+        match &found {
+            Ok(()) => cell(state, call, &format!("answered in {took:.1?}")),
+            Err(said) => {
+                let trouble = words_trouble(said).map(|why| format!(" [HIS: {why}]")).unwrap_or_default();
+                // `commit_paths` puts its paths in the index before it commits them, and a commit that is refused leaves them there: what to do about that is
+                // his (the first pass of this audit, `For him`), so what it leaves staged is told in the line and is no failure of the cell.
+                let staged_first = call.starts_with("commit_paths") && stands(place, &copy) != stood;
+                cell(state, call, &format!("refused in {took:.1?}: {said}{trouble}{}", if staged_first { " [it staged its path first: his]" } else { "" }));
+                if !call.starts_with("commit_paths") {
+                    assert_eq!(stands(place, &copy), stood, "{state} x {call}: it said no ({said}) and the status or the index is not as it was");
+                }
+                assert_eq!(files_of(&copy), files, "{state} x {call}: it said no ({said}) and the files are not as they were");
+            }
+        }
+        let after = lock_files_in(&copy);
+        for lock in &locks {
+            assert!(after.contains(lock), "{state} x {call}: a lock that is not the call's own was taken away: {lock}");
+        }
+        assert!(took < crate::testkit::slack_for(Duration::from_secs(70)), "{state} x {call}: it took {took:?}");
+        found.is_ok()
+    }
+
+    /// `main` (checked out) and `other`, each of which has changed the second line of `a.txt` in its own way.
+    fn forked(place: &Place) -> (PathBuf, String) {
+        let repo = project(place, "p");
+        place.git(&repo, &["switch", "-q", "-c", "other"]);
+        place.write(&repo, "a.txt", "one\nother\nthree\n");
+        let other = place.save(&repo, "other changes the second line");
+        place.git(&repo, &["switch", "-q", "main"]);
+        place.write(&repo, "a.txt", "one\nmain\nthree\n");
+        place.save(&repo, "main changes the second line");
+        (repo, other)
+    }
+
+    /// A project that has a second branch, `other`, and a change of `a.txt` that is not yet staged.
+    fn changed_project(place: &Place) -> PathBuf {
+        let repo = project(place, "p");
+        place.git(&repo, &["branch", "other"]);
+        place.write(&repo, "a.txt", "one\nchanged\nthree\n");
+        repo
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_merge_that_waits_for_its_conflicts() {
+        let Some(place) = Place::new("unhappy2-state-merge") else { return };
+        let (repo, _) = forked(&place);
+        place.raw(&repo, &["merge", "-q", "other"]);
+        assert!(repo.join(".git/MERGE_HEAD").exists(), "the merge waits");
+        let before = fs::read(repo.join("a.txt")).unwrap();
+        assert!(discard(&repo, &paths(&["a.txt"]), true).is_err(), "a file in conflict is not thrown away");
+        assert_eq!(fs::read(repo.join("a.txt")).unwrap(), before);
+        every_call_in(&place, "merge_conflict", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_rebase_that_stopped_for_its_conflicts() {
+        let Some(place) = Place::new("unhappy2-state-rebase") else { return };
+        let (repo, _) = forked(&place);
+        place.git(&repo, &["switch", "-q", "other"]);
+        place.raw(&repo, &["rebase", "main"]);
+        assert!(repo.join(".git/rebase-merge").exists() || repo.join(".git/rebase-apply").exists(), "the rebase stopped");
+        every_call_in(&place, "rebase_conflict", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_cherry_pick_that_waits_for_its_conflicts() {
+        let Some(place) = Place::new("unhappy2-state-pick") else { return };
+        let (repo, other) = forked(&place);
+        place.raw(&repo, &["cherry-pick", &other]);
+        assert!(repo.join(".git/CHERRY_PICK_HEAD").exists(), "the cherry-pick waits");
+        every_call_in(&place, "cherry_pick_conflict", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_revert_that_waits_for_its_conflicts() {
+        let Some(place) = Place::new("unhappy2-state-revert") else { return };
+        let (repo, _) = forked(&place);
+        place.write(&repo, "a.txt", "one\nmain again\nthree\n");
+        place.save(&repo, "main changes it again");
+        place.raw(&repo, &["revert", "--no-edit", "HEAD~1"]);
+        assert!(repo.join(".git/REVERT_HEAD").exists(), "the revert waits");
+        every_call_in(&place, "revert_conflict", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_bisect_that_is_going_on() {
+        let Some(place) = Place::new("unhappy2-state-bisect") else { return };
+        let repo = project(&place, "p");
+        place.git(&repo, &["branch", "other"]);
+        let first = head_oid(&repo).unwrap();
+        for text in ["second", "third", "fourth", "fifth"] {
+            place.write(&repo, "a.txt", &format!("one\n{text}\nthree\n"));
+            place.save(&repo, text);
+        }
+        place.git(&repo, &["bisect", "start"]);
+        place.git(&repo, &["bisect", "bad"]);
+        place.git(&repo, &["bisect", "good", &first]);
+        assert!(repo.join(".git/BISECT_LOG").exists(), "the bisect goes on");
+        every_call_in(&place, "bisect", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_where_head_is_on_a_commit_and_no_branch() {
+        let Some(place) = Place::new("unhappy2-state-detached") else { return };
+        let repo = changed_project(&place);
+        place.git(&repo, &["switch", "-q", "--detach", "HEAD"]);
+        every_call_in(&place, "detached_head", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_repository_that_has_no_commit() {
+        let Some(place) = Place::new("unhappy2-state-unborn") else { return };
+        let repo = place.repo("p");
+        place.write(&repo, "a.txt", "one\ntwo\nthree\n");
+        every_call_in(&place, "unborn", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_where_a_lock_of_the_index_is_left() {
+        let Some(place) = Place::new("unhappy2-state-index-lock") else { return };
+        let repo = changed_project(&place);
+        fs::write(repo.join(".git/index.lock"), "").unwrap();
+        every_call_in(&place, "index_lock", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_where_a_lock_of_head_is_left() {
+        let Some(place) = Place::new("unhappy2-state-head-lock") else { return };
+        let repo = changed_project(&place);
+        fs::write(repo.join(".git/HEAD.lock"), "").unwrap();
+        every_call_in(&place, "head_lock", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_where_a_lock_of_the_branch_is_left() {
+        let Some(place) = Place::new("unhappy2-state-branch-lock") else { return };
+        let repo = changed_project(&place);
+        fs::write(repo.join(".git/refs/heads/main.lock"), "").unwrap();
+        every_call_in(&place, "branch_lock", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_clone_that_has_only_the_last_commit() {
+        let Some(place) = Place::new("unhappy2-state-shallow") else { return };
+        let origin = project(&place, "origin");
+        for text in ["second", "third"] {
+            place.write(&origin, "a.txt", &format!("one\n{text}\nthree\n"));
+            place.save(&origin, text);
+        }
+        let url = format!("file:///{}", origin.display().to_string().replace('\\', "/"));
+        place.git(&place.dir, &["clone", "-q", "--depth", "1", &url, "shallow"]);
+        let repo = place.dir.join("shallow");
+        assert!(repo.join(".git/shallow").exists(), "the clone is shallow");
+        place.git(&repo, &["branch", "other"]);
+        place.write(&repo, "a.txt", "one\nchanged\nthree\n");
+        every_call_in(&place, "shallow_clone", &repo);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_task_whose_project_is_gone() {
+        let Some(place) = Place::new("unhappy2-state-no-main") else { return };
+        let repo = project(&place, "p");
+        let task = place.dir.join("task");
+        place.git(&repo, &["worktree", "add", "-q", "-b", "task", &task.display().to_string()]);
+        fs::remove_dir_all(&repo).unwrap();
+        every_call_in(&place, "main_repository_gone", &task);
+    }
+
+    #[test]
+    fn every_call_is_answered_in_a_bare_repository_and_in_the_folder_of_git() {
+        let Some(place) = Place::new("unhappy2-state-bare") else { return };
+        let repo = project(&place, "p");
+        place.git(&place.dir, &["clone", "-q", "--bare", &repo.display().to_string(), "bare.git"]);
+        every_call_in(&place, "bare", &place.dir.join("bare.git"));
+        every_call_in(&place, "inside_the_git_folder", &repo.join(".git"));
+    }
+
+    /// Two names that differ only by case, as a colleague on a system that tells the cases apart commits them: here the second name is the first file.
+    #[test]
+    fn every_call_is_answered_where_two_names_that_differ_only_by_case_are_one_file() {
+        let Some(place) = Place::new("unhappy2-state-case-pair") else { return };
+        let repo = project(&place, "p");
+        let blob = place.git(&repo, &["rev-parse", "HEAD:dir/b.txt"]);
+        place.git(&repo, &["update-index", "--add", "--cacheinfo", &format!("100644,{blob},A.TXT")]);
+        place.git(&repo, &["commit", "-q", "-m", "a name in another case"]);
+        place.git(&repo, &["branch", "other"]);
+        let said = say(&place, &repo, &["status", "--porcelain=v2", "-z"]);
+        cell("case_pair", "git's own status", &format!("{said:?}"));
+        every_call_in(&place, "case_pair", &repo);
+        let by_the_other_name: [(&str, Call); 4] = [
+            ("diff_in A.TXT", Box::new(|root: &Path| diff_in(root, Some("A.TXT"), Scope::Unstaged, 3).map(|_| ()).map_err(words))),
+            ("stage A.TXT", Box::new(|root: &Path| stage(root, &paths(&["A.TXT"])).map_err(words))),
+            ("discard A.TXT", Box::new(|root: &Path| discard(root, &paths(&["A.TXT"]), true).map_err(words))),
+            ("commit_paths A.TXT", Box::new(|root: &Path| commit_paths(root, "a message", &paths(&["A.TXT"])).map(|_| ()).map_err(words))),
+        ];
+        for (call, ask) in &by_the_other_name {
+            ask_of_a_copy(&place, "case_pair", call, &repo, ask);
+        }
+    }
+
+    /// A remote of the person's that is not as a Unix test has it: a path with a drive letter that is not there, a bare repository with no branch yet, one whose
+    /// own hook refuses what is sent, and one that has moved on. A push or a pull that cannot be done says why, in a line, and leaves the project as it was.
+    #[test]
+    fn a_push_and_a_pull_that_cannot_be_done_say_why_for_each_remote_that_goes_wrong() {
+        let Some(place) = Place::new("unhappy2-remotes") else { return };
+        // A project with two commits, whose `origin` is `remote`.
+        let work = |name: &str, remote: &Path| -> PathBuf {
+            let repo = project(&place, name);
+            place.git(&repo, &["remote", "add", "origin", &remote.display().to_string()]);
+            place.write(&repo, "a.txt", "one\ntwo\nthree\nfour\n");
+            place.save(&repo, "second");
+            repo
+        };
+        let mut states: Vec<(&str, PathBuf)> = vec![("remote_not_there", work("w1", &place.dir.join("not-there.git")))];
+        states.push(("remote_without_branches", work("w2", &place.bare("empty.git"))));
+        // The hooks of the test's own config are for every repository, a bare one's too: this one names its own folder.
+        let refusing = place.bare("refusing.git");
+        let folder = refusing.join("hooks");
+        fs::create_dir_all(&folder).unwrap();
+        place.git(&refusing, &["config", "core.hooksPath", &folder.display().to_string()]);
+        fs::write(folder.join("pre-receive"), "#!/bin/sh\necho 'no pushes from here' >&2\nexit 1\n").unwrap();
+        states.push(("remote_refuses", work("w3", &refusing)));
+        let moved = place.bare("moved.git");
+        let mine = work("w4", &moved);
+        place.git(&mine, &["push", "-q", "-u", "origin", "main"]);
+        let theirs = place.clone_of(&moved, "w4-theirs");
+        place.write(&theirs, "a.txt", "one\ntwo\nthree\nfive\n");
+        place.save(&theirs, "someone else's");
+        place.git(&theirs, &["push", "-q", "origin", "main"]);
+        place.write(&mine, "a.txt", "one\ntwo\nthree\nsix\n");
+        place.save(&mine, "mine");
+        states.push(("remote_moved_on", mine));
+        // The pull is asked first: a push that is taken changes what the remote has.
+        for (state, repo) in &states {
+            ask_of_a_copy(&place, state, "pull_ff_only", repo, &|root| pull_ff_only(root).map(|_| ()).map_err(words));
+            ask_of_a_copy(&place, state, "push", repo, &|root| push(root, true).map(|_| ()).map_err(words));
+        }
+    }
+
+    /// A task that has a file in it which a program holds open (an editor, a dev server, a scanner), and what `Force` is asked of it.
+    fn task_with_a_file_held(place: &Place) -> (PathBuf, worktree::Made, fs::File) {
+        let repo = project(place, "p");
+        let plan = worktree::plan(&worktree::look(&repo).unwrap(), "with-an-editor", None, &worktree::Options::default()).unwrap();
+        let made = worktree::make_files(&plan).unwrap();
+        fs::write(made.path.join("notes.txt"), "work that is not committed\n").unwrap();
+        let held = hold(&made.path.join("notes.txt"));
+        (repo, made, held)
+    }
+
+    /// An archive that git cannot finish, because a program holds a file of the task, says that it did not, in words, and what the program holds is whole.
+    #[test]
+    fn a_task_that_has_a_file_held_open_is_kept_with_words_and_the_file_is_whole() {
+        let Some(place) = Place::new("unhappy2-archive-held") else { return };
+        let (repo, made, held) = task_with_a_file_held(&place);
+        let first = worktree::archive(&repo, &made.path, worktree::Mode::Force);
+        cell("task_with_a_file_held", "archive (force)", &format!("{first:?}; the folder is {}", if made.path.exists() { "still there" } else { "gone" }));
+        match &first {
+            Ok(done) if done.removed => assert!(!made.path.exists(), "it says the folder is gone: {done:?}"),
+            Ok(done) => assert!(done.kept.is_some(), "it kept the task and does not say why: {done:?}"),
+            Err(said) => assert!(!said.contains("fatal:") && !said.contains("(os error"), "in words: {said}"),
+        }
+        let listed = worktree::list(&repo).unwrap();
+        cell("task_with_a_file_held", "list after", &format!("{} entries: {:?}", listed.len(), listed.iter().map(|entry| entry.path.display().to_string()).collect::<Vec<_>>()));
+        drop(held);
+        assert_eq!(fs::read_to_string(made.path.join("notes.txt")).unwrap(), "work that is not committed\n", "what the program held is whole");
+    }
+
+    /// What the person does next, when the program has let go: the task is archived by the same call. Git takes its registration away before it has deleted
+    /// the folder, so a folder that it could not delete is left with no task for Cursio to archive (an open fault of Windows, in the report under `For him`).
+    #[test]
+    #[ignore = "an open fault of Windows, in the report under `For him`"]
+    fn a_task_whose_archive_stopped_at_a_held_file_is_archived_when_the_file_is_let_go() {
+        let Some(place) = Place::new("unhappy2-archive-held-again") else { return };
+        let (repo, made, held) = task_with_a_file_held(&place);
+        let _ = worktree::archive(&repo, &made.path, worktree::Mode::Force);
+        drop(held);
+        if made.path.exists() {
+            let second = worktree::archive(&repo, &made.path, worktree::Mode::Force);
+            cell("task_with_a_file_held", "archive again, the file let go", &format!("{second:?}; the folder is {}", if made.path.exists() { "still there" } else { "gone" }));
+            assert!(second.as_ref().is_ok_and(|done| done.removed) && !made.path.exists(), "when the file is let go the task goes: {second:?}");
+        }
+    }
+
+    /// A branch named in another script: made, listed as the one that is checked out, said by the status, and left for.
+    #[test]
+    fn a_branch_named_in_another_script_is_made_listed_and_left_for() {
+        let Some(place) = Place::new("unhappy2-branch-names") else { return };
+        let repo = project(&place, "p");
+        for name in ["ветка", "feature/ветка-2", "日本語", "ünï-çødé"] {
+            create_branch(&repo, name).unwrap_or_else(|error| panic!("{name}: {error}"));
+            let found = status(&repo).unwrap();
+            assert_eq!(found.branch.name.as_deref(), Some(name), "the status says which branch it is");
+            let listed = branches(&repo).unwrap();
+            assert!(listed.iter().any(|one| one.name == name && one.current), "{name} is listed as the one that is checked out: {listed:?}");
+            graph(&repo, name).unwrap_or_else(|error| panic!("graph of {name}: {error}"));
+            probe(&repo, name).unwrap_or_else(|error| panic!("probe of {name}: {error}"));
+            switch(&repo, "main").unwrap();
+            switch(&repo, name).unwrap();
+            assert_eq!(status(&repo).unwrap().branch.name.as_deref(), Some(name), "left for and come back to");
+            switch(&repo, "main").unwrap();
+            cell("branch_in_another_script", name, "made, listed, said by the status, left for and come back to");
+        }
+    }
 }
