@@ -4,6 +4,8 @@
 //! try, and the try that works takes it away.
 
 use super::agent_list::home_of;
+// `open_panel` and `Agent` are named only by the last test, which shuts a folder with a mode bit and so is built on Unix only.
+#[cfg(unix)]
 use super::agents_calm::open_panel;
 use super::agents_health_fix_buttons::{OLD, the_row};
 use super::*;
@@ -11,6 +13,7 @@ use crate::agents_health::Where;
 use crate::catalogue::State;
 use crate::library::Agent as Who;
 use crate::plugins::Which;
+#[cfg(unix)]
 use crate::welcome::Agent;
 use agents_page::Places;
 use std::path::{Path, PathBuf};
