@@ -22,7 +22,9 @@
 //!   panes started there sit under `"No project"`.
 
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 /// How many projects are kept.
 pub const MOST: usize = 12;
@@ -460,6 +462,54 @@ pub fn listed(recent: &[PathBuf], scanned: &[PathBuf]) -> Vec<PathBuf> {
         }
     }
     all
+}
+
+/// How long the start of a window waits, in all, for the folders that its layout names to say whether they are there (`dirs_within`).
+pub const FOLDER_WITHIN: Duration = Duration::from_millis(500);
+
+/// Which of `dirs` are folders, asked of the disk together (a thread for each) and waited for until `within` is up, in all: `true` for one
+/// that is, `false` for one that is not, and no entry for one that had not answered by then. A folder on a network share that is gone holds
+/// the one that asks for the system's own time-out, which is half a minute and more, and a window that asked on the thread that draws it
+/// stood still before it was on the screen (b1624). What a missing answer means is for the caller to say: a pane that is to begin in the
+/// folder takes it for gone, and the lock or the colour of a project takes it for there.
+pub fn dirs_within(dirs: &[PathBuf], within: Duration) -> HashMap<PathBuf, bool> {
+    asked_together(dirs.to_vec(), within, |dir| dir.is_dir())
+}
+
+/// `ask` of each of `keys` on a thread of its own, and the answers that are in when `within` is up. A thread whose ask is not over then
+/// ends by itself when it is.
+fn asked_together<K, V>(keys: Vec<K>, within: Duration, ask: impl Fn(&K) -> V + Send + Sync + 'static) -> HashMap<K, V>
+where
+    K: Eq + std::hash::Hash + Send + 'static,
+    V: Send + 'static,
+{
+    let until = Instant::now() + within;
+    let ask = std::sync::Arc::new(ask);
+    let (tell, hear) = std::sync::mpsc::channel();
+    let asked = keys.len();
+    for key in keys {
+        let (ask, tell) = (ask.clone(), tell.clone());
+        std::thread::spawn(move || {
+            let answer = ask(&key);
+            let _ = tell.send((key, answer));
+        });
+    }
+    drop(tell);
+    let mut found = HashMap::new();
+    for _ in 0..asked {
+        let Some(wait) = until.checked_duration_since(Instant::now()) else { break };
+        match hear.recv_timeout(wait) {
+            Ok((key, answer)) => {
+                found.insert(key, answer);
+            }
+            Err(_) => break,
+        }
+    }
+    // What came in while the last wait ended is there too.
+    while let Ok((key, answer)) = hear.try_recv() {
+        found.insert(key, answer);
+    }
+    found
 }
 
 #[cfg(test)]
@@ -1068,3 +1118,6 @@ mod tests {
 
 #[cfg(test)]
 mod windows_paths_tests;
+
+#[cfg(test)]
+mod folder_check_tests;

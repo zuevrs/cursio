@@ -1,6 +1,7 @@
-//! What the second pass of `night_restore_old_state` left in the reading and the saving of the layout file: the keys of a newer layout
-//! (b1621), a list that one bad entry spoiled whole (b1622), and a file that another program holds or that an editor saved with a mark in
-//! front of it (b1625).
+//! What was left to mend in the reading and the saving of the layout file after the old state came back: the keys of a newer layout (b1621),
+//! a list that one bad entry spoiled whole (b1622), a Computer that the settings no longer have (b1623), the folders that the start of a
+//! window asks about (b1624), and a file that another program holds or that an editor saved with a mark in front of it (b1625). The thread
+//! that writes the layout (b1626) has its own file, `layout_writer_tests`.
 
 use super::*;
 use serde_json::{Value, json};
@@ -299,4 +300,23 @@ fn the_wake_map_keeps_the_tabs_of_a_file_that_the_start_reads_in_the_same_way() 
     assert_eq!(State::load_from(&path).tabs.len(), at_the_start, "the tabs are not what the start reads of the file");
     assert_eq!(at_the_start, if cfg!(windows) { 3 } else { 0 });
     done(&path);
+}
+
+// ---- b1624: the folders that the start of a window asks about ----
+
+#[test]
+fn the_folders_of_a_tab_are_those_of_its_panes_in_order_and_then_the_floating_ones() {
+    let tab: TabState = serde_json::from_value(json!({
+        "root": { "split": { "axis": "columns", "ratio": 0.5,
+            "first": { "leaf": { "pane": 1, "cwd": "/work/one" } },
+            "second": { "split": { "axis": "rows", "ratio": 0.5,
+                "first": { "leaf": { "pane": 2 } },
+                "second": { "leaf": { "pane": 3, "cwd": "/work/three" } } } } } },
+        "focused": 1,
+        "floats": [{ "pane": 4, "cwd": "/work/float" }, { "pane": 5 }],
+    }))
+    .unwrap();
+    assert_eq!(tab.folders(), ["/work/one", "/work/three", "/work/float"]);
+    let bare: TabState = serde_json::from_value(json!({ "root": { "leaf": { "pane": 1 } }, "focused": 1 })).unwrap();
+    assert!(bare.folders().is_empty());
 }
