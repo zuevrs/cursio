@@ -9,6 +9,9 @@
 //! What a program lists is never counted: a process that a launcher or a test runner started holds descriptors of its own that no one marked
 //! close-on-exec (the runner's pipes, 3 to 6 on the first run of these tests), and every program it starts holds them too. So the two ends of the
 //! pipe are looked for by their numbers, and a pane's program is compared with a plain program that this process starts in the same moment.
+//!
+//! Unix only (`server.rs` builds this file under `cfg(all(test, unix))`): `shutdown_pipe` is itself `cfg(unix)`, because Windows has no signals to catch and
+//! its server has no such pipe, and the tests read the ends through `std::os::fd` and have a program list its descriptors with `ls /dev/fd`.
 
 use super::*;
 use crate::pty;
