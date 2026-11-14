@@ -1922,7 +1922,9 @@ impl Workspace {
                         line.child(if waiting.is_some() { probe::named(said, || "switch-cover-card".to_string()) } else { said })
                     })
                     .when_some(words.sentence.clone().filter(|_| fit.sentence != ChipFit::Hidden), |line, sentence| {
-                        line.child(div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence)))
+                        let said = div().flex_1().min_w_0().truncate().text_color(theme.text_faint).child(SharedString::from(sentence));
+                        // While the pane's other form is on its way this is the way out that the head says after the words, which a script reads (`switch-cover-hint`).
+                        line.child(if waiting.is_some() { probe::named(said, || "switch-cover-hint".to_string()) } else { said })
                     })
             })
             .child(controls)
