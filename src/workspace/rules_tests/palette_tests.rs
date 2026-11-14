@@ -4,16 +4,19 @@
 
 use crate::palette::{Command, Entry, Go, Palette, Sources};
 use crate::theme::{Appearance, Theme};
-use crate::workspace::popover_kit::{drawn, spots, window};
+use crate::workspace::popover_kit::{arrived, drawn, spots, window};
 use gpui_kit::{AnyWindowHandle, AppContext as _, Entity, TestAppContext};
 
-/// A palette that is the one search, with six commands that have keys and three tabs (whose rows say a number), with `query` typed.
+/// A palette that is the one search, with six commands that have keys and three tabs (whose rows say a number), with `query` typed. It has arrived: the first test reads
+/// the boxes of its list and foot against the quads that were painted in them, and the palette rises on its way in.
 fn open(cx: &mut TestAppContext, query: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>) {
-    window(cx, |window, cx| {
+    let (guard, handle, view) = window(cx, |window, cx| {
         let mut entries: Vec<Entry> = Command::ALL.iter().copied().filter(|command| command.shortcut().is_some()).take(6).map(Entry::command).collect();
         entries.extend((0..3).map(|n| Entry::tab(n, &format!("tab {n}"), None)));
         Palette::new(Go { entries, sources: Sources::default(), recent: Vec::new(), query: query.to_string(), mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)
-    })
+    });
+    arrived(cx, handle, "palette-");
+    (guard, handle, view)
 }
 
 #[gpui_kit::test]

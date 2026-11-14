@@ -3,7 +3,7 @@
 
 use crate::palette::{Entry, Go, Palette, Sources};
 use crate::theme::{Appearance, Theme};
-use crate::workspace::popover_kit::{spots, window};
+use crate::workspace::popover_kit::{arrived, spots, window};
 use gpui_kit::{TestAppContext, px, size};
 
 #[gpui_kit::test]
@@ -13,6 +13,8 @@ fn the_card_of_the_one_search_and_its_foot_stand_inside_a_low_window(cx: &mut Te
         let entries: Vec<Entry> = (0..80).map(|n| Entry::tab(n, &format!("tab {n}"), None)).collect();
         Palette::new(Go { entries, sources: Sources::default(), recent: Vec::new(), query: "#".into(), mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)
     });
+    // The card's foot is read against the window's edge, to the point: the palette has arrived (it rises on its way in) before any read.
+    arrived(cx, handle, "palette-");
     for (width, height) in [(700.0, 500.0), (1200.0, 420.0), (800.0, 290.0)] {
         cx.simulate_window_resize(handle, size(px(width), px(height)));
         cx.run_until_parked();

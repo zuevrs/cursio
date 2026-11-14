@@ -7,7 +7,7 @@ use crate::palette::{Go, Palette, Sources};
 use crate::session_index::{Index, Record, Said, Who};
 use crate::sessions::Product;
 use crate::theme::{Appearance, Theme};
-use crate::workspace::popover_kit::{spots, window};
+use crate::workspace::popover_kit::{arrived, spots, window};
 use gpui_kit::{AnyWindowHandle, Entity, TestAppContext, px, size};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -19,8 +19,9 @@ const WORTH: [&str; 5] = ["palette-foot-close", "palette-foot-open-the-thread", 
 /// The padding of the foot on each side, which the keys stay inside of.
 const FOOT_PAD: f32 = 16.0;
 
+/// The one search with the Thread that says the word, arrived: the keys are read against the card's edge, to the point, and the palette rises on its way in.
 fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Palette>) {
-    window(cx, |window, cx| {
+    let (guard, handle, view) = window(cx, |window, cx| {
         let record = Arc::new(Record {
             product: Product::Codex,
             id: "t1".to_string(),
@@ -35,7 +36,9 @@ fn open(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle,
         });
         let sources = Sources { words: Some(Arc::new(Index::build(vec![record]))), ..Sources::default() };
         Palette::new(Go { entries: Vec::new(), sources, recent: Vec::new(), query: "lockfile".to_string(), mono: "Menlo".into() }, Theme::new(Appearance::Dark), window, cx)
-    })
+    });
+    arrived(cx, handle, "palette-");
+    (guard, handle, view)
 }
 
 /// What the window draws of the palette when it is `width` points wide: the card, and each key of the foot.
