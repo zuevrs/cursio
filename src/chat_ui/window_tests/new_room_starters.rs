@@ -1,17 +1,14 @@
-//! The starters under the field of an empty Thread in a pane that is low (`chat_states::starters`). They hang from the foot of the field's block and take no room
-//! of their own, so in a pane with less room under the field than they need they ran past its foot, where nothing scrolls and a chip that is cut cannot be pressed.
-//! Now they are not drawn there, and the field, the row over it and the pane stay as they were; where the pane has the room they are as they always were.
-//! The window of these tests is the Thread alone (no head over it), so the "pane" is the window and its foot is the window's.
+//! The empty Thread has nothing under its field, for every agent (fix394, his A801 after A754: «зачем нужны только там»). It had three starters there for an agent that
+//! told no commands (`Explain this project`, `Review uncommitted changes`, `Fix failing tests`) and none for an agent that told some, so one empty Thread differed from
+//! another by a rule of data. Now the room is the same for all: the row over the field, the field, and under it nothing, at every width and height of a pane. The window
+//! of these tests is the Thread alone (no head over it), so the "pane" is the window and its foot is the window's.
 
 use super::composer_and_bar::boxes_drawn;
 use super::edit_and_revert::Boxes;
 use super::menus_and_slash::slash_window;
 use super::*;
 
-/// The three starters, in the order they are drawn.
-const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
-
-/// The widths that the room is walked at: a phone's, a middle pane's (the chips wrap in two lines) and a wide one's (one line).
+/// The widths that the room is walked at: a phone's, a middle pane's and a wide one's.
 const WIDTHS: [f32; 3] = [320.0, 520.0, 900.0];
 /// The heights, from a pane that has hardly the field to one that has all the room there is.
 const HEIGHTS: [f32; 14] = [150.0, 180.0, 210.0, 240.0, 270.0, 300.0, 330.0, 360.0, 390.0, 420.0, 450.0, 500.0, 600.0, 700.0];
@@ -44,43 +41,9 @@ fn walk(cx: &mut TestAppContext, said: Vec<Event>) -> Vec<(f32, f32, Boxes)> {
     .unwrap()
 }
 
-fn bottom(one: (f32, f32, f32, f32)) -> f32 {
-    one.1 + one.3
-}
-
-fn standing(boxes: &Boxes) -> usize {
-    CHIPS.iter().filter(|name| boxes.contains_key(**name)).count()
-}
-
-/// An agent that told its commands has no starters: the same room with nothing under the field, which is where the field would stand with none.
+/// What an agent that told its commands says: the slash lists what it can be asked, which is what the starters were left out for.
 fn told() -> Vec<Event> {
     vec![Event::Commands { items: vec![chat::Command { name: "compact".into(), about: "Free up room".into(), hint: None }] }]
-}
-
-#[gpui_kit::test]
-fn the_starters_stand_whole_inside_the_pane_or_are_not_drawn_and_the_field_stays_where_it_is(cx: &mut TestAppContext) {
-    let with = walk(cx, Vec::new());
-    let without = walk(cx, told());
-    for ((width, height, boxes), (_, _, bare)) in with.iter().zip(&without) {
-        // All three or none: a chip is never left alone with its neighbours gone.
-        let stand = standing(boxes);
-        assert!(stand == 0 || stand == CHIPS.len(), "{width}x{height}: {stand} of the starters are drawn: {:?}", CHIPS.map(|name| boxes.get(name)));
-        // Those that are drawn are inside the pane, with the air under the last (the field keeps the same from the foot).
-        for name in CHIPS.iter().filter(|name| boxes.contains_key(**name)) {
-            let one = boxes[*name];
-            assert!(bottom(one) <= height - 8.0 + 1.5, "{width}x{height}: {name} ends at {} under a foot at {height}: {one:?}", bottom(one));
-        }
-        // The field, the row and the block are where they are with no starters at all: what hangs takes no room, and what gives way moves nothing.
-        for name in ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"] {
-            assert_eq!(boxes.get(name), bare.get(name), "{width}x{height}: {name} moved for the starters");
-        }
-    }
-    // A pane with all the room has them, as it always had (the three widths at 600 and 700).
-    for (width, height, boxes) in &with {
-        if *height >= 600.0 {
-            assert_eq!(standing(boxes), CHIPS.len(), "{width}x{height} has the room for the starters: {:?}", names(boxes));
-        }
-    }
 }
 
 /// The names of the Thread's own controls in `boxes`, for a message that says what was drawn.
@@ -89,32 +52,21 @@ fn names(boxes: &Boxes) -> Vec<&String> {
 }
 
 #[gpui_kit::test]
-fn the_width_the_room_works_out_for_a_chip_is_the_width_it_is_drawn_at(cx: &mut TestAppContext) {
-    // The room decides from the widths it works out, so a font or a size that moved the drawn chips away from them would make it count the lines wrongly.
-    let events = vec![Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
-    let (_guard, handle, _terminal, _view) = slash_window(cx, events);
-    cx.update_window(handle, |_, window, cx| {
-        let seen = drawn(window, cx, 900.0, 700.0);
-        for starter in chat_states::STARTERS {
-            let name = format!("chat-state-starter-{}", starter.name);
-            // The box that a script reads is the button's content, inside the room that the chip keeps at each side of its words.
-            let content = seen.get(&name).unwrap_or_else(|| panic!("{name} is drawn in a pane with all the room: {:?}", names(&seen))).2;
-            let drawn_wide = content + 2.0 * chat_states::starters::PAD;
-            let worked_out = chat_states::starters::chip_width(window, starter.label);
-            assert!((drawn_wide - worked_out).abs() <= 1.0, "{name} is drawn {drawn_wide} wide and was worked out as {worked_out}");
+fn the_empty_thread_has_no_starters_at_any_size_and_is_the_same_for_an_agent_that_told_no_commands_and_one_that_told_some(cx: &mut TestAppContext) {
+    let told_none = walk(cx, Vec::new());
+    let told_some = walk(cx, told());
+    for ((width, height, boxes), (_, _, other)) in told_none.iter().zip(&told_some) {
+        // No starter under the field of either, however much room the pane has.
+        for (who, seen) in [("told no commands", boxes), ("told its commands", other)] {
+            assert!(!seen.keys().any(|name| name.starts_with("chat-state-starter")), "{width}x{height}, {who}: a starter is drawn: {:?}", names(seen));
         }
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_pane_that_grows_gets_the_starters_once_and_keeps_them(cx: &mut TestAppContext) {
-    let with = walk(cx, Vec::new());
-    for width in WIDTHS {
-        let flags: Vec<bool> = with.iter().filter(|(w, _, _)| *w == width).map(|(_, _, boxes)| standing(boxes) == CHIPS.len()).collect();
-        let first = flags.iter().position(|stand| *stand);
-        assert!(first.is_some(), "{width} wide: some of the heights hold the starters: {flags:?}");
-        assert!(flags[first.unwrap()..].iter().all(|stand| *stand), "{width} wide: a taller pane took them back: {flags:?}");
-        assert!(!flags[0], "{width} wide: the lowest pane has no room for them: {flags:?}");
+        // And the room is one room: the same controls in the same places, whatever the agent told.
+        assert_eq!(boxes, other, "{width}x{height}: the empty Thread of an agent that told nothing is not the one of an agent that told its commands: {:?} against {:?}", names(boxes), names(other));
+    }
+    // The row over the field and the field are there where the pane has the room: the walk reads a room and not an empty window.
+    for (width, height, boxes) in told_none.iter().filter(|(_, height, _)| *height >= 600.0) {
+        for name in ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"] {
+            assert!(boxes.contains_key(name), "{width}x{height}: {name} is drawn: {:?}", names(boxes));
+        }
     }
 }
