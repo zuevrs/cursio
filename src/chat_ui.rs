@@ -282,6 +282,8 @@ mod isolation;
 pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMaking, MAKING as ISOLATION_MAKING, STOPPING_GIT, STOPPING_SETUP};
 // Whether the keyboard is in a field that the Thread draws besides its line to write in, which the window asks to note the pane it is in (`Workspace::sync_focus`).
 mod keyboard_in;
+// The door from a plan to the work: `Copy plan` and `Implement in a new Thread` under a plan that was decided, and the words of the plan that they carry.
+mod plan_door;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -944,6 +946,9 @@ pub enum ChatEvent {
     /// The person carried the card of `Ask on the side`, made it wider or taller, or put it back (`side::grips`): what the hand made of it is in the memory
     /// that the window gave the Thread (`set_side_memory`), and the window writes it to its layout.
     SideCard,
+    /// `Implement in a new Thread` under a plan that was decided (`plan_door`): the words that the field of a new Thread of this agent, in this folder, starts
+    /// with. The window opens that Thread (`Workspace::implement_plan_in_new_thread`) and sends nothing.
+    ImplementPlan(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

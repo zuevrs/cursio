@@ -285,6 +285,10 @@ pub(super) fn signature_at(
     if matches!(item, Item::Plan(_)) {
         (last_plan == Some(at)).hash(&mut hasher);
     }
+    // The two buttons under a plan that was decided (`plan_door`) are a line that the row has or has not: its height is part of the row's.
+    if matches!(item, Item::Plan(_) | Item::Ask(_)) {
+        (plan_door::door_at(log, at) != plan_door::Door::Shut).hash(&mut hasher);
+    }
     // A call that started a child is as tall as what it holds, and as the turn it is of: its row is measured again when they change.
     if let Item::Tool(tool) = item {
         if chat_tools::starts_child(tool) {
@@ -1948,7 +1952,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
                 })
         });
-    div()
+    let card = div()
         .w_full()
         .flex()
         .flex_col()
@@ -1977,7 +1981,12 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
                     .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
             })), move || format!("chat-plan-steps-{ix}")))
         })
-        .into_any_element()
+        .into_any_element();
+    // A plan that its turn left has the door to the work under its card (`plan_door`): `Copy plan` and `Implement in a new Thread`.
+    match plan_door::under(ix.to_string(), ix, theme, view, cx) {
+        Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(card).child(door).into_any_element(),
+        None => card,
+    }
 }
 
 #[cfg(test)]

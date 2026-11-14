@@ -807,6 +807,11 @@ mod thread_at_once_tests;
 // Where the work of a new Thread runs, `This folder` or `New worktree`, as the window keeps the choice, looks at the folder and makes the worktree for the first
 // message (`design27_new_task_as_a_chip`); the Thread draws the chip (`chat_ui::isolation`).
 mod isolation;
+// `Implement in a new Thread` under a plan that was decided: a new Thread of the same agent in the same folder with the plan in its field, unsent
+// (`chat_ui::plan_door`, `b1535`).
+mod plan_door;
+#[cfg(all(test, feature = "offscreen"))]
+mod plan_door_tests;
 // A press of the switch that goes back to the form it came from gives the Thread the rows above its session (`switch_back`).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_back_rows_tests;
