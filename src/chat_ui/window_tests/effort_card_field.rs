@@ -146,6 +146,39 @@ fn a_change_of_level_plays_a_wave_of_characters_that_settles_and_the_card_asks_f
 }
 
 #[gpui_kit::test]
+fn a_click_on_a_stop_plays_the_wave_as_a_key_does_and_so_does_a_level_the_agent_changes_by_itself(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    bring_to_front(cx, handle);
+    card_open(cx, handle, &terminal, &view, "low");
+    pass(cx, handle, Duration::from_millis(900));
+    let at_rest = lines_now();
+
+    // A press puts the handle under the pointer at once, so it is not a glide that starts the wave: the new level is.
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-effort-stop-3")).unwrap();
+    confirm(cx, &terminal, "high");
+    let before = frames_asked();
+    let wave = frames_of(cx, handle, 100);
+    let asked = frames_asked() - before;
+    let settled = wave.last().cloned().expect("frames");
+    let distinct = wave.iter().enumerate().filter(|&(at, frame)| at == 0 || *frame != wave[at - 1]).count();
+    assert!(distinct >= 10, "a click is a wave of many different grids as a key is, not a jump: {distinct}");
+    assert_ne!(settled, at_rest, "the field of another level is another field");
+    assert!(asked >= 20, "frames are asked for while the wave plays: {asked}");
+    assert_eq!(frames_in(cx, handle, Duration::from_secs(2)), 0, "after the wave no frame is asked for");
+    assert_eq!(lines_now(), settled);
+
+    // The agent changes the level on its own (a command typed in its own screen): the settings say it and the handle goes there, and the characters play too.
+    confirm(cx, &terminal, "medium");
+    let before = frames_asked();
+    let wave = frames_of(cx, handle, 100);
+    let distinct = wave.iter().enumerate().filter(|&(at, frame)| at == 0 || *frame != wave[at - 1]).count();
+    assert!(distinct >= 10, "the agent's own change is a wave too: {distinct}");
+    assert!(frames_asked() - before >= 20, "and the card asks for its frames");
+    assert_ne!(wave.last().cloned().expect("frames"), settled);
+    shut(cx, handle);
+}
+
+#[gpui_kit::test]
 fn a_lowered_level_thins_the_old_characters_out_behind_the_handle_and_none_is_left_when_the_wave_is_over(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     bring_to_front(cx, handle);

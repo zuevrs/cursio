@@ -162,6 +162,9 @@ pub struct EffortCard {
     glide: Option<Glide>,
     /// The wave of characters that the last change of level plays over the field of the fill, while it lasts (`glyph_fill::DURATION`).
     wave: Option<Waving>,
+    /// The place of the fill that the characters were last made for, 0 to 1. A change of it is a change of level, however the handle came to it (a key, a click
+    /// that puts the handle under the pointer at once, the hand, the agent), and it is what starts a wave.
+    field_to: Option<f32>,
     /// The stop whose name is drawn, and when it came, while it is still coming out of its blur.
     name_stop: Option<usize>,
     name_since: Option<Instant>,
@@ -228,6 +231,7 @@ impl EffortCard {
             at: None,
             glide: None,
             wave: None,
+            field_to: None,
             name_stop: None,
             name_since: None,
             name_was: None,
@@ -347,7 +351,7 @@ impl EffortCard {
     fn placed(&mut self, target: f32, held: bool, motion: bool, now: Instant) -> f32 {
         let at = self.at.unwrap_or(target);
         if held || !motion {
-            (self.glide, self.wave) = (None, None);
+            self.glide = None;
             self.at = Some(target);
             return target;
         }
@@ -358,8 +362,6 @@ impl EffortCard {
                 return at;
             }
             self.glide = Some(Glide { from: at, to: target, since: now });
-            // A level that was sent is a change that the characters play, from where the handle was drawn to where it goes.
-            self.wave = Some(Waving { from: at, to: target, since: now });
         }
         let Some(glide) = self.glide else { return at };
         let elapsed = now.saturating_duration_since(glide.since);
@@ -528,8 +530,15 @@ impl Render for EffortCard {
         // A sweep is a motion too: a window that is not in front has its grid there or gone at once, as one that wants no motion does, and a sweep
         // that is under way when the window is left is carried to its end at once.
         let cover = self.covered(top, motion && in_front, now);
-        // The wave of characters that a change of level plays is a motion too, for `glyph_fill::DURATION` and only while it is seen: a window that wants no
-        // motion or is not in front has the settled field at once, and a field that is not changing asks for no frame.
+        // A change of level starts a wave of characters, however the handle came to the new stop: a key or the agent (the handle glides), a click or the hand
+        // (the handle is under the pointer at once and glides nowhere). The wave runs from the place the characters were last made for to the new one. A card
+        // that is first drawn has no wave (its characters never come in), and one that is hit while it waves starts again from the last place.
+        let field_from = self.field_to.replace(target).unwrap_or(target);
+        if motion && in_front && (target - field_from).abs() > 1e-4 {
+            self.wave = Some(Waving { from: field_from, to: target, since: now });
+        }
+        // The wave is a motion too, for `glyph_fill::DURATION` and only while it is seen: a window that wants no motion or is not in front has the settled
+        // field at once, and a field that is not changing asks for no frame.
         let waving = self.wave.filter(|_| motion && in_front).map(|wave| (wave, now.saturating_duration_since(wave.since).as_secs_f32())).filter(|&(_, t)| t < glyph_fill::DURATION);
         if waving.is_none() {
             self.wave = None;
