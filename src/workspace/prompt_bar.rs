@@ -194,6 +194,30 @@ pub fn search_history(query: &str, entries: &[String], limit: usize) -> Vec<Stri
     out
 }
 
+/// How many of the lines that were sent from a bar it keeps for the Up key, the newest of them. Up reaches the last hundred lines that match what was typed
+/// (`search_history`), and the history of the shell (`history::Cache`) holds what is older.
+const MOST_RECALLED: usize = 500;
+
+/// How many bytes of them it keeps. A line that is longer than this (a file that was pasted into the bar) is sent and not kept for Up, since every press of the
+/// key reads each line that is kept.
+const MOST_RECALLED_BYTES: usize = 1 << 20;
+
+/// Puts `line`, which was just sent, at the end of `lines`, the ones that were sent from the bar, oldest first. A pane stays open for weeks and the bar sends a
+/// line for each prompt, so the oldest go once there are more than `MOST_RECALLED` of them or they weigh more than `MOST_RECALLED_BYTES`.
+fn remember(lines: &mut Vec<String>, line: String) {
+    if line.len() > MOST_RECALLED_BYTES {
+        return;
+    }
+    lines.push(line);
+    let mut bytes: usize = lines.iter().map(String::len).sum();
+    let mut oldest = 0;
+    while lines.len() - oldest > MOST_RECALLED || bytes > MOST_RECALLED_BYTES {
+        bytes -= lines[oldest].len();
+        oldest += 1;
+    }
+    lines.drain(..oldest);
+}
+
 pub struct PromptBar {
     terminal: Entity<Terminal>,
     editor: Entity<TextareaState>,
@@ -455,7 +479,7 @@ impl PromptBar {
         if value.is_empty() {
             return;
         }
-        self.local_history.push(value.clone());
+        remember(&mut self.local_history, value.clone());
         self.history_index = None;
         self.draft_before_history.clear();
         self.completions.clear();
@@ -755,6 +779,29 @@ mod tests {
                 "cargo check --features offscreen".to_string(),
             ]
         );
+    }
+
+    #[test]
+    fn the_bar_keeps_the_newest_lines_that_were_sent_for_the_up_key_and_not_every_one() {
+        // A pane that stays open sends a line for each prompt: a hundred thousand come here, many times what a week brings.
+        let mut lines = Vec::new();
+        for at in 0..100_000 {
+            remember(&mut lines, format!("line {at}"));
+        }
+        assert_eq!(lines.len(), MOST_RECALLED, "the lines that were sent from the bar, kept for Up");
+        let oldest = format!("line {}", 100_000 - MOST_RECALLED);
+        assert_eq!((lines.first().map(String::as_str), lines.last().map(String::as_str)), (Some(oldest.as_str()), Some("line 99999")), "the newest are the ones that stay");
+        // A line that is longer than the bar keeps is sent and not kept, and what was kept stays.
+        remember(&mut lines, "x".repeat(MOST_RECALLED_BYTES + 1));
+        assert_eq!(lines.len(), MOST_RECALLED);
+        assert_eq!(lines.last().map(String::as_str), Some("line 99999"));
+        // Lines that weigh more together than the bar keeps push the oldest out, and the newest is always there.
+        let big = "y".repeat(MOST_RECALLED_BYTES / 4);
+        for _ in 0..6 {
+            remember(&mut lines, big.clone());
+        }
+        assert!(lines.iter().map(String::len).sum::<usize>() <= MOST_RECALLED_BYTES, "{} bytes", lines.iter().map(String::len).sum::<usize>());
+        assert_eq!(lines.last(), Some(&big));
     }
 }
 
