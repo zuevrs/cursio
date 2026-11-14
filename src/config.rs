@@ -6404,7 +6404,9 @@ fn move_aside_bad(path: &std::path::Path) {
 
 /// The text of a layout file, as the layout is read from it: none where the bytes are not UTF-8. The three bytes that a Windows editor puts
 /// in front of the text (and PowerShell 5.1, told `-Encoding UTF8`) are not a part of it: a layout that was whole was set aside whole for
-/// them, with the person's tabs in it (`os_fs::drop_text_mark`). A Unix reads what it always read.
+/// them, with the person's tabs in it (`os_fs::drop_text_mark`). A Unix reads what it always read. Only the read that begins a window takes
+/// the mark off, and the first write of that read leaves the file without it: the readers of a running window (a save, the wake map) still
+/// call a file that has it one that cannot be read, and `keep_what_cannot_be_read` copies it before it is written over.
 fn layout_text(bytes: Vec<u8>) -> Option<String> {
     let mut text = String::from_utf8(bytes).ok()?;
     crate::os_fs::drop_text_mark(&mut text);
@@ -6418,7 +6420,8 @@ fn keep_what_cannot_be_read(path: &std::path::Path) {
     let unreadable = match std::fs::metadata(path) {
         Ok(meta) if meta.len() > STATE_MOST_BYTES => true,
         Ok(_) => match std::fs::read(path) {
-            Ok(bytes) => layout_text(bytes)
+            Ok(bytes) => String::from_utf8(bytes)
+                .ok()
                 .and_then(|text| serde_json::from_str::<State>(&text).ok())
                 .filter(|state| state.version <= STATE_VERSION)
                 .is_none(),
