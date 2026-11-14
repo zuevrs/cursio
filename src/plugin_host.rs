@@ -1197,6 +1197,8 @@ pub const FENCE_WAIT: Duration = Duration::from_secs(1);
 pub const OPEN_WAIT: Duration = Duration::from_secs(2);
 /// How seldom the window is told, by a toast, that a panel's document was not taken.
 const PANEL_TOAST_EVERY: Duration = Duration::from_secs(5);
+/// How many panes the times of a plugin's last `agent_state` are kept for before the ones that no longer matter are let go (`PluginSlot::note_agent_state_sent`).
+const MOST_SENT_TIMES: usize = 64;
 
 /// What the host keeps of one panel's turn to speak: when the windows were last told of it, the newest document that waits for its
 /// turn (checked when it is sent), and when an error toast was last shown for it.
@@ -1267,6 +1269,16 @@ pub struct UpdateWatch {
 }
 
 impl PluginSlot {
+    /// Notes that the plugin was sent the state of `pane` at `now`. The time only matters for the `window` after it (a state of the same pane that comes inside it
+    /// waits for its end, `Engine::notify_event`), but a pane that was closed never took its time away, so a plugin that ran for weeks held one for every pane
+    /// that had ever been told of. Once there are `MOST_SENT_TIMES`, the times that are older than the window go.
+    fn note_agent_state_sent(&mut self, pane: u32, now: Instant, window: Duration) {
+        if self.last_agent_state_sent.len() >= MOST_SENT_TIMES {
+            self.last_agent_state_sent.retain(|_, sent| now.saturating_duration_since(*sent) < window);
+        }
+        self.last_agent_state_sent.insert(pane, now);
+    }
+
     fn new(disc: DiscoveredPlugin) -> Self {
         let status = match &disc.manifest {
             Ok(_) => PluginStatus::Off,
@@ -2704,7 +2716,7 @@ impl Engine {
                 }
                 slot.coalesced_agent_state.remove(&pane_id);
                 if Self::try_take_event_budget(&mut slot.event_sent_times, max_per_sec, now) {
-                    slot.last_agent_state_sent.insert(pane_id, now);
+                    slot.note_agent_state_sent(pane_id, now, coalesce_win);
                     let line = RpcFrame::Request(RpcRequest::notify("event", event)).to_line();
                     effects.push(EngineEffect::SendLine {
                         id: slot.id.clone(),
@@ -2744,6 +2756,7 @@ impl Engine {
         let mut effects = Vec::new();
         let ids: Vec<String> = self.slots.keys().cloned().collect();
         let max_per_sec = self.budgets.max_events_per_sec;
+        let coalesce_win = self.budgets.coalesce_window;
 
         for id in ids {
             // 1. Check init deadline.
@@ -2870,7 +2883,7 @@ impl Engine {
                     if let Some((_, ev)) = slot.coalesced_agent_state.remove(&pane)
                         && Self::try_take_event_budget(&mut slot.event_sent_times, max_per_sec, now)
                     {
-                        slot.last_agent_state_sent.insert(pane, now);
+                        slot.note_agent_state_sent(pane, now, coalesce_win);
                         let line = RpcFrame::Request(RpcRequest::notify("event", &ev)).to_line();
                         effects.push(EngineEffect::SendLine {
                             id: slot.id.clone(),
@@ -4823,6 +4836,37 @@ pattern = "*.linear"
             sent += engine.notify_event(&ev, t_burst).len();
         }
         assert_eq!(sent, 20);
+
+        let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_plugin_that_is_told_of_thousands_of_panes_keeps_the_time_of_the_latest_ones_only() {
+        // The time of the last `agent_state` that a plugin was sent is kept for each pane, and a pane that closed never took its time away: here three thousand
+        // panes are told of, one a third of a second after the one before, which is far more than the panes that a week of work opens and closes.
+        let t0 = Instant::now();
+        let tmp = std::env::temp_dir().join(format!("cursio-plugin-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&tmp);
+        std::fs::create_dir_all(&tmp).unwrap();
+
+        let mut engine = Engine::new(Budgets::default(), tmp.clone(), None, false);
+        let manifest = parse_manifest("id = \"demo\"\nname = \"Demo\"\nversion = \"0.1.0\"\nrun = [\"sh\"]\n", "demo").unwrap();
+        let disc = DiscoveredPlugin { id: "demo".to_string(), dir: tmp.clone(), manifest_sha256: Some("sha1".to_string()), run_sha256: None, manifest: Ok(manifest) };
+        let mut approvals = ApprovalStore::default();
+        approvals.approve("demo", "sha1", "cli", 1);
+        let enabled = HashSet::from(["demo".to_string()]);
+        engine.sync(vec![disc], &enabled, &approvals, &BTreeMap::new(), t0);
+        let init_reply = RpcFrame::Response(RpcResponse::ok(json!(1), json!({"protocol": 1, "events": ["agent_state"]}))).to_line();
+        engine.on_stdout_line("demo", 1, &init_reply, t0);
+
+        let mut sent = 0;
+        for pane in 0..3_000_u32 {
+            let ev = PluginEvent::AgentState { pane, ts: 100, state: "working".into(), agent: Some("claude".into()), message: None, task: None, activity: None };
+            sent += engine.notify_event(&ev, t0 + Duration::from_millis(300 * u64::from(pane))).len();
+        }
+        assert_eq!(sent, 3_000, "each pane was told of once: the budget of events in a second was never met");
+        let kept = engine.slots["demo"].last_agent_state_sent.len();
+        assert!(kept <= 64, "the time of the last event is kept for {kept} of 3000 panes, and only the quarter of a second after it ever matters");
 
         let _ = std::fs::remove_dir_all(&tmp);
     }
