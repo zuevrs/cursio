@@ -6108,6 +6108,10 @@ fn synced_store() -> &'static Synced {
     STORE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
 }
 
+/// How long the end of the program, and what takes the layout file away, wait for the layouts that were handed over to be written
+/// (`State::wait_for_saves`): a disk that does not answer for longer than this does not hold the program up.
+const SAVES_WAITED_FOR: std::time::Duration = std::time::Duration::from_secs(10);
+
 /// The keys of a layout that stand or fall together: the numbers of the panes are of one run of the session server, `active` is a place in
 /// `tabs`, and what is parked, closed, muted or the parent of a pane is in the same numbers. A save that changed one of them writes all of them.
 const LAYOUT_KEYS: &[&str] = &["server_id", "active", "tabs", "machines", "machine", "parents", "parked", "closed_tabs", "muted"];
@@ -6154,6 +6158,8 @@ impl State {
         if name.is_empty() {
             return;
         }
+        // This reads the layout file and writes it again, as the thread that writes the layouts does for each of them: not both at once.
+        let _alone = layout_writer::exclusive();
         {
             let mut store = wake_store().lock().unwrap_or_else(|e| e.into_inner());
             let entry = store
@@ -6345,9 +6351,29 @@ impl State {
     }
 
     /// Writes through a temporary file, so that a crash cannot leave half a
-    /// file behind.
+    /// file behind. The caller waits for the disk, however long it takes: this is the save for what goes on to need the file (the end of
+    /// the program). It is written by the thread that writes the layouts (`save_later`), after what was handed over before it.
     pub fn save_for(&self, machine: Option<&str>) -> std::io::Result<()> {
-        self.save_to(&state_path_for(machine))
+        layout_writer::write_and_wait(state_path_for(machine), self.clone())
+    }
+
+    /// Hands this layout to the thread that writes the layout files and goes on, for the saves that the window makes while it runs (b1626):
+    /// the write waits for the disk twice over (the file, and the rename that a virus scanner may hold up), and on the thread that draws the
+    /// window that was most of a second. Of the layouts handed over while one is being written only the newest is written after it. A write
+    /// that fails is told by `last_save_failed`, and `wait_for_saves` waits for the thread.
+    pub fn save_later(&self, machine: Option<&str>) {
+        layout_writer::hand_over(state_path_for(machine), self.clone());
+    }
+
+    /// Whether the last layout handed over for the file of `machine` (`save_later`) was not written, until another is handed over.
+    pub fn last_save_failed(machine: Option<&str>) -> bool {
+        layout_writer::failed(&state_path_for(machine))
+    }
+
+    /// Waits until what was handed over (`save_later`) is written or has failed, for a few seconds at most: before what ends the program
+    /// without a save of its own to wait for, and before what takes the file away, which must not find a write still to come.
+    pub fn wait_for_saves() {
+        layout_writer::wait(SAVES_WAITED_FOR);
     }
 
     fn save_to(&self, path: &std::path::Path) -> std::io::Result<()> {
@@ -6678,6 +6704,11 @@ mod restore_state2_tests;
 
 #[cfg(test)]
 mod restore_leftovers_tests;
+
+// The thread that writes the layout file, so that a save does not hold up the window (b1626).
+mod layout_writer;
+#[cfg(test)]
+mod layout_writer_tests;
 
 #[cfg(test)]
 mod restore_config2_tests;

@@ -16,7 +16,7 @@ impl Workspace {
             cx.background_executor().timer(Duration::from_millis(400)).await;
             let _ = this.update(cx, |this, cx| {
                 this.save_task = None;
-                this.save_now(cx);
+                this.save_soon(cx);
             });
         }));
     }
@@ -174,23 +174,48 @@ impl Workspace {
         }
     }
 
+    /// Writes the layout out, and waits for the disk: for the end of the program, the update and the end of the talk with a machine, which go
+    /// on to what must find the file written. A layout that `save_soon` handed over before is written first, or it would take the place of this.
     pub fn save_now(&mut self, cx: &gpui_kit::App) {
-        if !self.persist || self.tabs.is_empty() {
+        State::wait_for_saves();
+        let Some((state, text)) = self.layout_to_save(cx) else {
             return;
+        };
+        if state.save_for(self.machine.as_deref()).is_ok() {
+            self.last_saved = text;
+        }
+    }
+
+    /// Hands the layout to the thread that writes the layout file, and goes on (`State::save_later`, b1626). A save waits for the disk and for
+    /// the rename that a virus scanner may hold up, and that was most of a second on the thread that draws the window.
+    pub(super) fn save_soon(&mut self, cx: &gpui_kit::App) {
+        let Some((state, text)) = self.layout_to_save(cx) else {
+            return;
+        };
+        state.save_later(self.machine.as_deref());
+        // The tests of the window read the file where a save leaves it, and not where a thread comes to it.
+        if cfg!(test) {
+            State::wait_for_saves();
+        }
+        self.last_saved = text;
+    }
+
+    /// The layout and what it says as text, where that is not what was written last. None where the window keeps no layout, has no tab, or has
+    /// nothing new to write.
+    fn layout_to_save(&mut self, cx: &gpui_kit::App) -> Option<(State, String)> {
+        if !self.persist || self.tabs.is_empty() {
+            return None;
         }
         // A project that was removed or renamed since the lock was set has no lock to write down.
         self.drop_gone_locks();
         self.drop_gone_colours();
         let state = self.state(cx);
-        let Ok(text) = serde_json::to_string(&state) else {
-            return;
-        };
-        if text == self.last_saved {
-            return;
+        let text = serde_json::to_string(&state).ok()?;
+        // A write that did not go through is not what was written last: the layout is written again, as it was when the save was the window's own.
+        if State::last_save_failed(self.machine.as_deref()) {
+            self.last_saved.clear();
         }
-        if state.save_for(self.machine.as_deref()).is_ok() {
-            self.last_saved = text;
-        }
+        (text != self.last_saved).then_some((state, text))
     }
 
     // ---- appearance ------------------------------------------------------
