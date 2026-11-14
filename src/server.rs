@@ -2300,7 +2300,11 @@ impl Server {
                 }
             }
             HostCall::AgentsAnswer { pane, option, label } => {
-                let response = option.or(label).unwrap_or_default();
+                // What is typed is the option's text, else the label's: the first that says anything. A call that gives neither would type a Return
+                // alone, which takes the menu's default, so it is refused whole before anything is looked at or typed.
+                let Some(response) = option.into_iter().chain(label).find(|text| !text.trim().is_empty()) else {
+                    return Err((ERR_BAD_PARAMS.into(), "agents.answer needs an option or a label".into()));
+                };
                 // What a helper asks to be allowed is the user's to allow, and a plugin can be written by an agent: the answer meets the guard
                 // of an agent's input before the typing guard lets it through a pane that waits (`guard_plugin_answer`).
                 if let Err(message) = self.guard_plugin_answer(pane, &response) {

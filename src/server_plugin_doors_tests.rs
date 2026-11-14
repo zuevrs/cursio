@@ -3,7 +3,8 @@
 //! (`Server::gate_input`, `guard_answer`), and a helper never starts with more power than its Manager (`check_power`).
 //!
 //! - `agents.answer` types the answer at a helper that waits; at a permission ask it is refused in the words and with the code of an agent's
-//!   refusal, whatever it says, and a question is answered as before.
+//!   refusal, whatever it says, and a question is answered as before. The number of an offer may come as a JSON number (the SDK sends it so), and
+//!   a call with nothing to type is refused as a bad call before anything else is looked at: a Return alone at a numbered menu takes its default.
 //! - `agents.start`, and `panes.spawn` with a command (the same start), is judged by the agent pane that `parent` names exactly as a helper's
 //!   start is; a plugin that names no agent as its Manager is held to a start that asks first, which is the lowest of what a start from the
 //!   palette gives (a plain start of most agents asks nothing, Claude Code's plain start changes files without asking).
@@ -14,7 +15,7 @@
 
 use super::power_cap::set_test_words;
 use super::*;
-use crate::plugin_proto::{ERR_BUSY_TYPING, ERR_REFUSED, HostCall};
+use crate::plugin_proto::{ERR_BAD_PARAMS, ERR_BUSY_TYPING, ERR_REFUSED, HostCall};
 
 /// The Manager (an agent's pane), the plain shell where a person typed, and the helper whose ask is on its screen. The numbers are unusual: a
 /// pane's number is the key of stores that every test of the binary shares.
@@ -83,6 +84,19 @@ fn answer(server: &Arc<Server>, option: Option<&str>, label: Option<&str>) -> Re
 /// How long a test waits for the helper to be sent what the server typed.
 const WITHIN: Duration = Duration::from_secs(5);
 
+/// A plugin's `agents.answer` as the plugin sends it (`params` is the JSON of the call), at a helper that waits at `screen` with `words` as its hooks
+/// said them: what the plugin was told, and what the helper was sent first (`None`: not a byte reached it).
+fn answered_at(screen: &str, words: &str, params: serde_json::Value) -> (Result<serde_json::Value, (String, String)>, Option<String>) {
+    let (server, heard) = seat();
+    waits_at(&server, screen, words);
+    let said = HostCall::from_rpc("agents.answer", &params).and_then(|call| server.handle_plugin_call("demo", call));
+    // An answer that was typed is out within `WITHIN`. A refusal is told at once, and the Return that an empty answer comes to is out after 160 ms
+    // (`SAY_DELAY`), so 300 ms without a byte say that none came.
+    let wait = if said.is_ok() { WITHIN } else { Duration::from_millis(300) };
+    let typed = heard.recv_timeout(wait).ok().map(|bytes| String::from_utf8_lossy(&bytes).into_owned());
+    (said, typed)
+}
+
 #[test]
 fn a_plugin_is_refused_at_a_helpers_permission_ask_in_the_words_and_with_the_code_of_an_agents_refusal() {
     let (server, heard) = seat();
@@ -93,8 +107,9 @@ fn a_plugin_is_refused_at_a_helpers_permission_ask_in_the_words_and_with_the_cod
         other => panic!("an agent's input at a permission ask is refused: {other:?}"),
     };
     assert_eq!(refused, permission_refusal(HELPER));
-    // Whatever the plugin says: an offer by its number, by its words, both, and nothing at all (the Return alone is the Yes under the cursor).
-    for (option, label) in [(Some("1"), None), (Some("2"), None), (None, Some("Yes")), (Some("Yes"), Some("Yes, and don't ask again")), (None, None)] {
+    // Whatever the plugin says: an offer by its number, by its words, both. (Saying nothing at all was in this list, for the Return alone is the Yes under
+    // the cursor; it is a bad call now, refused before the guard looks and never typed: `a_plugins_answer_by_a_number_types_the_number_and_a_call_with_no_text_...`.)
+    for (option, label) in [(Some("1"), None), (Some("2"), None), (None, Some("Yes")), (Some("Yes"), Some("Yes, and don't ask again"))] {
         let said = answer(&server, option, label).expect_err("a plugin's Allow is refused");
         assert_eq!(said, (ERR_REFUSED.to_string(), refused.clone()), "option {option:?}, label {label:?}");
     }
@@ -124,6 +139,31 @@ fn a_plugin_answers_a_helpers_question_and_a_pane_that_asks_nothing_as_before() 
     server.feed_test_pane(HELPER, QUIET);
     assert_eq!(answer(&server, Some("go"), None).expect("typed"), serde_json::json!({ "ok": true, "chosen": "go" }));
     assert!(heard.recv_timeout(WITHIN).is_ok());
+}
+
+#[test]
+fn a_plugins_answer_by_a_number_types_the_number_and_a_call_with_no_text_is_refused_before_anything_is_typed() {
+    let question = |params| answered_at(QUESTION, "Question: which database?", params);
+    let chose = |text: &str| (Ok(serde_json::json!({ "ok": true, "chosen": text })), Some(text.to_string()));
+    // The SDK's `agents_answer(pane, Some(1), ..)` sends the number of an offer as a JSON number, and an agent's numbered menu is answered by typing it.
+    // It was read as no option at all and a Return alone was typed, which takes the menu's default.
+    assert_eq!(question(serde_json::json!({ "pane": HELPER, "option": 1 })), chose("1"));
+    assert_eq!(question(serde_json::json!({ "pane": HELPER, "option": 0 })), chose("0"));
+    // A text is typed as before: the option's words before the label's, and the label where the option says nothing.
+    assert_eq!(question(serde_json::json!({ "pane": HELPER, "option": "2", "label": "SQLite" })), chose("2"));
+    assert_eq!(question(serde_json::json!({ "pane": HELPER, "label": "SQLite" })), chose("SQLite"));
+    assert_eq!(question(serde_json::json!({ "pane": HELPER, "option": " ", "label": "SQLite" })), chose("SQLite"));
+    // No text at all (a number that is not a whole number from 0 up is no option) is a bad call: nothing is typed, at a question or at a permission ask.
+    let nothing = (ERR_BAD_PARAMS.to_string(), "agents.answer needs an option or a label".to_string());
+    for params in [
+        serde_json::json!({ "pane": HELPER }),
+        serde_json::json!({ "pane": HELPER, "option": "", "label": "  " }),
+        serde_json::json!({ "pane": HELPER, "option": -1 }),
+        serde_json::json!({ "pane": HELPER, "option": 1.5 }),
+    ] {
+        assert_eq!(question(params.clone()), (Err(nothing.clone()), None), "{params}");
+        assert_eq!(answered_at(CLAUDE_ASK, PERMISSION_WORDS, params.clone()), (Err(nothing.clone()), None), "at a permission ask: {params}");
+    }
 }
 
 #[test]
