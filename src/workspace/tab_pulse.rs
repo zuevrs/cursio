@@ -29,7 +29,9 @@ pub(super) fn opacity(ix: usize, since: Duration) -> f32 {
 /// The tile of the tab at place `ix` of the row as it is drawn, for a card of `place` (`build147`: the front card of a stack is 24 x 20 and the one of a pile in the
 /// list is 20 x 20 with cards behind it): `mark::tile_at` itself while the tab is not at work, or where motion is not wanted, else the plate breathing at its moment of
 /// the wave, with the dots of `mark::tile_with` (the same size, the same corner) over it. A card that breathes fades whole, its rim with it. `colour` is whether the
-/// icon shows its colour (`tab_icon_colour`: `mark::colour_shows`).
+/// icon shows its colour (`tab_icon_colour`: `mark::colour_shows`). `in_front` is whether the Thread of the tab is the one in front with its live line up
+/// (`Workspace::line_up_in_front`, A829): then its mark is a still dot and its plate does not breathe, because the one line of the Thread tells the work; a
+/// tab that is not in front keeps the loader turning and its plate in the wave (`work_motion::moves_for`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn tile_at(
     place: widgets::Place,
@@ -40,15 +42,18 @@ pub(super) fn tile_at(
     id: impl Into<gpui_kit::ElementId>,
     ix: usize,
     colour: bool,
+    in_front: bool,
 ) -> gpui_kit::Div {
+    use crate::work_motion::{self, Place};
     // The grid's Mark column: a state whose mark is turned off has no dot on the tile (`notify::marks`).
     let status = crate::notify::marks::keep(status);
-    if status != Some(Status::Working) || !widgets::moves() || widgets::step_mode() {
-        let id = id.into();
-        return mark::tile_at(place, tint, face, status, theme, colour, move || widgets::dot_grid(12.0, theme.working(), id));
+    let id = id.into();
+    let breathes = status == Some(Status::Working) && widgets::moves() && !widgets::step_mode() && work_motion::moves_for(Place::Tab, in_front);
+    if !breathes {
+        return mark::tile_at(place, tint, face, status, theme, colour, move || work_motion::dots(Place::Tab, in_front, theme, id));
     }
     let plate = widgets::brand_card_in(place, tint, face, None, colour, theme).opacity(opacity(ix, widgets::clock_elapsed()));
-    let working = div().absolute().top(px(-mark::WORKING_OUT)).right(px(-mark::WORKING_OUT)).child(widgets::dot_grid(12.0, theme.working(), id));
+    let working = div().absolute().top(px(-mark::WORKING_OUT)).right(px(-mark::WORKING_OUT)).child(work_motion::dots(Place::Tab, in_front, theme, id));
     div().relative().flex_none().w(px(place.w)).h(px(place.h)).rounded(px(place.radius)).child(plate).child(working)
 }
 
@@ -57,6 +62,33 @@ impl Workspace {
     /// of `tab_icon_colour` (`mark::colour_shows`), asked for the strip, the list of tabs and the overview alike.
     pub(super) fn tab_in_colour(&self, ix: usize, front_pane: bool) -> bool {
         mark::colour_shows(self.config.tab_icon_colour, ix == self.active, front_pane)
+    }
+
+    /// Whether the Thread in `pane` has its live line up (`chat_ui::line_stands`): at work, ready, not asking, not waiting to try again, its computer
+    /// there. Where it has, the line is what tells the work of that pane, and the marks that stand before the person for the same work stand still
+    /// (`work_motion`, A829). A pane that is no Thread, or whose Thread is not what it shows (the agent's own screen is), has no line.
+    pub(super) fn pane_line_up(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&pane).is_some_and(|view| {
+            let terminal = view.terminal.read(cx);
+            view.shows_chat() && terminal.chat().is_some_and(|log| crate::chat_ui::line_stands(log, terminal.reconnecting || terminal.lost))
+        })
+    }
+
+    /// Whether the work of the tab at `ix` is told by a live line in front of the person: the tab is the one in front, and every pane of it that is at work is a
+    /// Thread whose line is up. A pane that works with no line (an agent in its own screen, a Thread that waits to try again) keeps the mark of its tab turning,
+    /// since nothing else says that it works, and so does every tab behind.
+    pub(super) fn line_up_in_front(&self, ix: usize, cx: &gpui_kit::App) -> bool {
+        ix == self.active
+            && self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).iter().all(|pane| self.pane_line_up(*pane, cx) || !self.pane_at_work(*pane, cx)))
+    }
+
+    /// Whether anything says that the agent in `pane` is at work: the log of its Thread, or the word of an agent in its own screen.
+    fn pane_at_work(&self, pane: PaneId, cx: &gpui_kit::App) -> bool {
+        self.panes.get(&pane).is_some_and(|view| {
+            let terminal = view.terminal.read(cx);
+            terminal.chat().is_some_and(|log| log.working.is_some())
+                || terminal.status.as_ref().is_some_and(|status| status.state == AgentState::Working)
+        })
     }
 }
 

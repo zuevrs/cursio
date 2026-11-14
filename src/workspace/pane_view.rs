@@ -1705,6 +1705,8 @@ impl Workspace {
         } else {
             tile_words
         };
+        // A Thread with its live line up tells its work by that line, and the loader on its head's tile stands still (A829).
+        let line_up = self.pane_line_up(id, cx);
         // The height, the padding and the gap of the head are the style's (`pane_style`, `design::pane_head`).
         let head_style = crate::design::pane_head();
         let header = div()
@@ -1753,7 +1755,9 @@ impl Workspace {
                         .when(!tile_words.is_empty() && !menu_open, |this| this.tooltip(widgets::tip_of(tile_words.clone(), None, theme)))
                         // While the pane's other form is on its way the mark breathes (`switch_wait`), and the tile, the name and the words stay drawn meanwhile.
                         .when_some(waiting.as_ref().and_then(switch_wait::Wait::mark), |this, strength| this.opacity(strength))
-                        .child(mark::tile(tabs::DISC, tile.tint, tile.face, tile_status, theme, ("pane-head-mark", id))),
+                        .child(mark::tile_with(tabs::DISC, tile.tint, tile.face, tile_status, theme, move || {
+                            crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, ("pane-head-mark", id))
+                        })),
                     move || format!("pane-head-tile-{id}"),
                 ),
                 &head_group,

@@ -29,7 +29,7 @@ use gpui_kit::{
     Animation, AnimationExt as _, AnyElement, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, DragMoveEvent, Entity, EventEmitter,
     ExternalPaths, FocusHandle, FontWeight, Hsla, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
     ParentElement, Render, SharedString, Stateful, StatefulInteractiveElement, Styled, Subscription,
-    Task, Transformation, Window, WindowId, div, percentage, px, relative,
+    Task, Window, WindowId, div, px, relative,
     white, Bounds, PathBuilder, Pixels, canvas,
 };
 use std::cell::{Cell, RefCell};
@@ -250,12 +250,9 @@ pub struct Pill {
     _watch: Subscription,
 }
 
-/// How often the arc moves: the system's own spinner moves as often, and an
-/// arc that moved more often would cost more than it shows.
+/// How often the loader of the rail is drawn again: it steps every 175 ms (`widgets::dot_grid_at`), and a beat that came more often would cost more than it
+/// shows.
 const TICK: Duration = Duration::from_millis(80);
-
-/// How long the arc of an agent at work takes to turn once.
-const TURN: Duration = Duration::from_millis(1100);
 
 impl Pill {
     pub fn new(state: Entity<RailState>, cx: &mut Context<Self>) -> Self {
@@ -382,16 +379,6 @@ impl Pill {
     }
 }
 
-/// How far into a turn of `period` the time is: from 0 to 1.
-fn turn_of(clock: Duration, period: Duration) -> f32 {
-    (clock.as_millis() % period.as_millis()) as f32 / period.as_millis() as f32
-}
-
-/// The same, in whole twelfths: a ring that turns does it in steps.
-fn step_of(clock: Duration, period: Duration) -> f32 {
-    (turn_of(clock, period) * 12.0).floor() / 12.0
-}
-
 /// What an agent is told by: the picture that was chosen for it, else the logo
 /// of the program it is, else its letters.
 fn face_of(agent: &Agent) -> Face {
@@ -408,20 +395,6 @@ fn status_of(agent: &Agent) -> Option<crate::mark::Status> {
     if agent.is_muted() { None } else { crate::notify::marks::status_of(agent.look, true) }
 }
 
-/// The ring that turns for work, a step at a time: twelve to a turn, one at each `TICK`. Where motion is not wanted (see
-/// `widgets::moves`) it is a dot of the same colour in the same place, as the bar's is.
-fn turning(colour: Hsla, clock: Duration) -> AnyElement {
-    if !widgets::moves() {
-        return div().size(px(12.0)).flex_none().flex().items_center().justify_center().child(widgets::dot(colour, 5.0)).into_any_element();
-    }
-    gpui_kit::svg()
-        .path(assets::ARC)
-        .size(px(12.0))
-        .text_color(colour)
-        .with_transformation(Transformation::rotate(percentage(step_of(clock, TURN))))
-        .into_any_element()
-}
-
 /// The tile of an agent, `size` across: the one every surface has (`mark::tile_with`), with `status` at its corner. An agent that runs
 /// outside Cursio, and the entry of a computer that cannot be reached, sit in a quiet well with their glyph in it and say nothing at
 /// the corner: little or nothing is known of how they are, and the quieter the glyph, the less.
@@ -436,7 +409,7 @@ fn rail_tile(agent: &Agent, size: f32, status: Option<crate::mark::Status>, them
         if tile_fill(bare, &paint, theme).is_none() {
             return open_tile(size, paint, face_of(agent), status, theme, clock);
         }
-        return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || turning(theme.working(), clock));
+        return crate::mark::tile_with(size, agent.tint(), face_of(agent), status, theme, || crate::work_motion::rail_dots(theme, clock));
     }
     let well = widgets::quiet_tile(theme);
     let logo = agent.logo().filter(|_| agent.gone.is_none());
@@ -504,7 +477,7 @@ fn open_tile(
     let dot = status.filter(|status| *status != Status::Working).map(|status| status.colour(theme));
     let tile = widgets::tile_painted(size, widgets::tile_corner(size), paint, face, dot);
     match status {
-        Some(Status::Working) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(turning(theme.working(), clock))),
+        Some(Status::Working) => tile.child(div().absolute().top(px(-5.0)).right(px(-5.0)).child(crate::work_motion::rail_dots(theme, clock))),
         _ => tile,
     }
 }
@@ -816,7 +789,7 @@ fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
     use crate::mark::Status;
     let slot = div().size(px(rail::MARK as f32)).flex_none().flex().items_center().justify_center();
     match status_of(agent) {
-        Some(Status::Working) => slot.child(turning(theme.working(), clock)),
+        Some(Status::Working) => slot.child(crate::work_motion::rail_dots(theme, clock)),
         Some(status) => slot.child(widgets::dot(status.colour(theme), 8.0)),
         None => slot.child(widgets::dot(theme.text_faint, 6.0)),
     }

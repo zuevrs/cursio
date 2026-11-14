@@ -204,6 +204,12 @@ impl Standing {
     }
 }
 
+/// Whether the Thread of `log` has its live line up (`Standing::stands`), for what stands outside the Thread and would move for the same work: the marks of its tab
+/// and of its head stand still while this is so (`work_motion`, A829).
+pub(crate) fn line_stands(log: &crate::chat::ChatLog, link_down: bool) -> bool {
+    Standing::of(log, link_down).stands()
+}
+
 /// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), or `Thinking`
 /// when its last word is a thought; none for the rest, which the line says as `Working`.
 pub(super) fn doing_of(items: &[Item]) -> Option<String> {
@@ -593,7 +599,8 @@ fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
 
 fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let line = &shown.line;
-    let verb: AnyElement = if widgets::moves() {
+    // The line is the one place in the window that moves for the work of its Thread (`work_motion`, A829): where it is drawn the work is told by it.
+    let verb: AnyElement = if widgets::moves() && crate::work_motion::moves_for(crate::work_motion::Place::Line, true) {
         widgets::Shimmer::new(line.verb.clone()).id("chat-live-shimmer").into_any_element()
     } else {
         SharedString::from(line.verb.clone()).into_any_element()

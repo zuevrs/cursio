@@ -153,7 +153,7 @@ thread_local! {
 
 /// The places of the band at each paint of a `Shimmer` on this thread since the last call, oldest first.
 #[cfg(test)]
-pub(super) fn painted() -> Vec<f32> {
+pub(crate) fn painted() -> Vec<f32> {
     PAINTED.with(|painted| std::mem::take(&mut *painted.borrow_mut()))
 }
 

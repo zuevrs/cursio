@@ -279,6 +279,8 @@ impl Workspace {
     fn float_head(&self, id: PaneId, group: SharedString, has_it: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let FloatLook { name: heading, tint, face, status } = self.float_look(id, cx);
+        // The head of a float is a pane's head: a Thread with its live line up tells its work by that line (A829).
+        let line_up = self.pane_line_up(id, cx);
         let label = SharedString::from(heading.clone());
         let picked_up = probe::named(
             div()
@@ -294,7 +296,9 @@ impl Workspace {
                     let this = cx.entity().downgrade();
                     move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
                 })
-                .child(div().flex_none().child(mark::tile(tabs::DISC, tint, face, status, theme, ("float-head-mark", id))))
+                .child(div().flex_none().child(mark::tile_with(tabs::DISC, tint, face, status, theme, move || {
+                    crate::work_motion::dots(crate::work_motion::Place::Head, line_up, theme, ("float-head-mark", id))
+                })))
                 .child(
                     div()
                         .min_w_0()

@@ -215,6 +215,7 @@ mod letter_on_words;
 mod limits_strip;
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
+pub(crate) use live_line::line_stands;
 // How the answer that is being written comes into view: by whole words, at a pace that follows the stream and never leaps (`design20_thread_reveal`).
 mod reveal;
 mod ask_files;

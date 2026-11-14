@@ -408,6 +408,9 @@ mod wheel;
 mod widgets;
 #[cfg(feature = "gui")]
 mod words_running;
+// Which of the places that move while an agent works moves, and which stands still because the Thread in front tells the work by its one line (A829).
+#[cfg(feature = "gui")]
+mod work_motion;
 #[cfg(feature = "gui")]
 mod workspace;
 #[cfg(all(feature = "gui", target_os = "macos"))]

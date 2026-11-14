@@ -418,23 +418,26 @@ impl ChatView {
         let secs = if widgets::deterministic_clock() { 0 } else { working.for_how_long().as_secs() };
         #[cfg(not(feature = "offscreen"))]
         let secs = working.for_how_long().as_secs();
-        // One thing shimmers at a time: the verb of what it is doing, when it says one (`Reading`, `Searching`, `Editing`), else the word
-        // that it is at work. While omp waits to ask the provider again it says that in a line of its own, and neither of them (`retry_line`).
+        // The window tells one Thread's work by ONE moving thing (A829, `work_motion`): while the live line stands under the last row of the Thread, the line
+        // moves and the pill keeps its place and its words and its time but stands still, a still dot and plain words. Where the line is not up (omp waits to
+        // ask the provider again, which the pill says in a line of its own, `retry_line`) nothing else tells the work, so the dots turn and the pill is as it was.
+        let told = live_line::Standing::of(log, false).stands();
+        let turns = widgets::moves() && crate::work_motion::moves_for(crate::work_motion::Place::Pill, told);
         let retry = log.retry.as_ref();
         let said = live_line::pill_words(log);
         let verb = said.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
         let label = if let Some(notice) = retry {
             retry_line(notice, theme)
-        } else if widgets::moves() && verb.is_none() {
+        } else if turns && verb.is_none() {
             widgets::Shimmer::new("Working").id("chat-working").font_weight(FontWeight::MEDIUM).into_any_element()
         } else {
             div().font_weight(FontWeight::MEDIUM).text_color(theme.text).child("Working").into_any_element()
         };
         Some(
-            pill.child(widgets::dot_grid(12.0, theme.working(), "chat-working-spin"))
+            pill.child(crate::work_motion::dots(crate::work_motion::Place::Pill, told, theme, "chat-working-spin"))
                 .child(label)
                 .when_some(verb, |this, (verb, rest)| {
-                    let verb: AnyElement = if widgets::moves() {
+                    let verb: AnyElement = if turns {
                         widgets::Shimmer::new(verb.to_string()).id("chat-doing").into_any_element()
                     } else {
                         SharedString::from(verb.to_string()).into_any_element()

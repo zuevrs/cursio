@@ -88,8 +88,9 @@ impl Workspace {
     fn side_each_line(&self, row: &Row, n: usize, each: &Each, _window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let (ix, id, pane) = (row.place, row.tab, each.pane);
+        // The line of a pane that stands in the tab in front, whose Thread has its live line up, is told by that line: its loader stands still (A829).
         let mark = match each.status {
-            Some(status) => mark::alone(status, theme, ("side-each-mark", u64::from(pane) as usize)),
+            Some(status) => mark::alone_in(status, row.front && self.pane_line_up(pane, cx), theme, ("side-each-mark", u64::from(pane) as usize)),
             None => widgets::dot(theme.text_faint, 5.0).into_any_element(),
         };
         let ink = if each.focused && row.front { theme.text } else { theme.text_dim };
