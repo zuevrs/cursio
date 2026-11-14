@@ -323,6 +323,10 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
         let words = said.chip_words();
         assert!(words.starts_with("New worktree") && words.contains("a copy of this project") && words.contains(&holder), "the chip says what is made and where: {words}");
         assert!(said.note_stands(), "the first Task says in a line of its own that a copy is made: {said:?}");
+        // Mended to the new fact (b1474): the window counts the line as said when the Thread has it in a frame (`NoteDrawn`), and no longer at the moment that it decides that the
+        // Thread is to say it, so a pane too low for the line is not counted as having said it. The Thread of this scene is not looked at here, and it is told of by hand, as it
+        // tells the window itself; `said.rs` has the Thread drawn at the sizes that have the room and at those that have none.
+        ask(cx, &scene, first, IsolationChoice::NoteDrawn);
         assert!(told(cx, &scene), "and the window remembers that it was said, for the layout file");
         let (_, second) = doors::door(cx, &scene, None, None);
         let said = chip(cx, &scene, second).expect("the second Task");
@@ -361,3 +365,4 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
 }
 
 mod doors;
+mod said;

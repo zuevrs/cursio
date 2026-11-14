@@ -222,6 +222,8 @@ pub(super) struct Placing {
     pub(super) isolation: Option<super::isolation::Source>,
     /// The window was asked once to look at the folder for that chip (`isolation_ask`): a Thread that is not in its room never asks, and one asks once.
     pub(super) isolation_asked: Cell<bool>,
+    /// The window was told once that this Thread draws the line of the first Task (`note_was_drawn`): it counts the line as said then, and not when it decides that it is to be said.
+    pub(super) note_drawn: Cell<bool>,
     marks: Rc<Marks>,
     /// A list of offers or a menu of the footer has brought the field down to the foot, and is still open (see `stand`).
     dropped: bool,
