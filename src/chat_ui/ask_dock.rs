@@ -415,7 +415,11 @@ impl ChatView {
         let always = (ask.what == AskKind::Permission)
             .then(|| self.allowance(ix, cx))
             .flatten()
-            .map(|(key, _)| Always { scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)), offer: None });
+            .map(|(key, _)| Always {
+                scope: format!("Allow this and every later {} for this session, without asking", govern::words_of_key(&key)),
+                offer: None,
+                covers: Some(govern::words_of_key(&key)),
+            });
         let mut spec = ask_card::spec_of(ask, &kind, child.then(|| "Subagent".to_string()), always);
         // The file that the block names is said from the Thread's folder, as its rows say it; the title keeps the agent's words (b818).
         ask_card::files_from_folder(&mut spec.code, &self.folder_forms);
@@ -426,6 +430,15 @@ impl ChatView {
             spec.plan = None;
         }
         spec
+    }
+
+    /// How wide the inside of the card that asks is in the last frame, in points: the Thread's width less the margin of its column at each side and the
+    /// gutter of the strip (the composer's own padding in `render`), no more than the column holds (`COLUMN`), less the card's own padding at each side.
+    /// None before a frame has measured the Thread. What the buttons of a permission fit their words to (`ask_card::always_words`).
+    pub(super) fn ask_across(&self, cx: &App) -> Option<f32> {
+        let thread = self.thread_width()?;
+        let column = (thread - 2.0 * self.column_margin() - self.rail.read(cx).gutter()).min(COLUMN);
+        Some((column - 2.0 * crate::design::card::PAD).max(0.0))
     }
 
     /// Whether the card that asks has a row `at` (what the keys `⌃1` to `⌃9` of the field reach).
@@ -577,7 +590,21 @@ impl ChatView {
         let takes_files = attach.is_some();
         let wide = f32::from(crate::scale::viewport(window).width);
         let below = self.field_at_rest();
-        let look = Look { theme, mono: &self.mono, field, attach, files, focused, on, room: ask_card::room_of(height, below), cap: ask_card::cap_of(height, below), wide, door: cx.entity().downgrade() };
+        let across = self.ask_across(cx);
+        let look = Look {
+            theme,
+            mono: &self.mono,
+            field,
+            attach,
+            files,
+            focused,
+            on,
+            room: ask_card::room_of(height, below),
+            cap: ask_card::cap_of(height, below),
+            wide,
+            across,
+            door: cx.entity().downgrade(),
+        };
         if draft.shut {
             return Some(div().w_full().pb(px(S2)).child(ask_card::pill(&spec, &look)).into_any_element());
         }
@@ -636,6 +663,7 @@ impl ChatView {
             room: ask_card::room_of(height, below),
             cap: ask_card::cap_of(height, below),
             wide,
+            across: self.ask_across(cx),
             door: cx.entity().downgrade(),
         };
         let card = ask_card::card(&spec, &draft, look, "", cx);

@@ -43,6 +43,7 @@ fn texts_of(spec: &Spec) -> Vec<&str> {
         texts.push(&allow.label);
         texts.extend(reject.iter().map(|verb| verb.label.as_str()));
         texts.extend(always.iter().map(|always| always.scope.as_str()));
+        texts.extend(always.iter().filter_map(|always| always.covers.as_deref()));
     }
     texts
 }
@@ -95,7 +96,7 @@ fn every_text_of_a_card_is_without_what_turns_a_line_round_whatever_the_agent_as
         ask(AskKind::Question, &format!("{}\n\n{}", turned("Which of them"), turned("the second paragraph")), details(), vec![turned("First"), turned("Second")]),
     ];
     for (at, ask) in asks.iter().enumerate() {
-        let spec = spec_of(ask, "execute", Some(turned("Subagent a")), Some(Always { scope: turned("every call of git"), offer: Some(1) }));
+        let spec = spec_of(ask, "execute", Some(turned("Subagent a")), Some(Always { scope: turned("every call of git"), offer: Some(1), covers: Some(turned("calls of git")) }));
         let texts = texts_of(&spec);
         assert!(texts.len() > 3, "the ask {at} has its texts: {texts:?}");
         for text in texts {
