@@ -140,8 +140,8 @@ fn the_page_is_one_centred_column_a_little_above_the_middle(cx: &mut TestAppCont
     let column_middle = (title.1 + bottom(hint)) / 2.0;
     assert!(column_middle < 380.0 && 380.0 - column_middle <= 40.0, "the column's middle {column_middle} is a little over the pane's 380");
     assert!(row.1 - row.0 <= 640.0, "the column is 640 wide at most");
-    // The one thing a Thread has none of here: no field, no chips of a field, no creature, no starters.
-    for name in ["chat-field", "chat-input", "chat-send", "chat-mascot", "chat-state-room", "chat-state-starter-explain", "chat-new-agent"] {
+    // The one thing a Thread has none of here: no field, no chips of a field, no creature.
+    for name in ["chat-field", "chat-input", "chat-send", "chat-mascot", "chat-state-room", "chat-new-agent"] {
         assert!(!boxes.contains_key(name) && !names_of(&boxes).iter().any(|drawn| drawn.starts_with(name)), "{name} is not on a page: {:?}", names_of(&boxes));
     }
     assert_eq!(cx.update(|cx| report(&view, cx)).as_deref(), Some("chips 4 hint | claude-code lit ring | codex | opencode dim | terminal"), "a script reads the form, the lit tile and the ring");

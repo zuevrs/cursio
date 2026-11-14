@@ -186,8 +186,6 @@ fn overlap(a: [f32; 4], b: [f32; 4]) -> bool {
     a[0] + 1.0 < b[0] + b[2] && b[0] + 1.0 < a[0] + a[2] && a[1] + 1.0 < b[1] + b[3] && b[1] + 1.0 < a[1] + a[3]
 }
 
-const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
-
 #[gpui_kit::test]
 fn an_empty_conversation_draws_nothing_of_its_own_for_any_agent_and_covers_the_greeting(cx: &mut TestAppContext) {
     // Mended to the new fact (fix394, his A801): the empty Thread is the same for every agent. An agent that told no commands had three starters
@@ -214,83 +212,6 @@ fn an_empty_conversation_draws_nothing_of_its_own_for_any_agent_and_covers_the_g
 }
 
 #[gpui_kit::test]
-fn the_starters_are_inside_the_window_and_do_not_touch_at_any_width(cx: &mut TestAppContext) {
-    let room = room(cx, true, "/w", Vec::new());
-    for (width, height) in [(900.0, 700.0), (360.0, 640.0), (280.0, 560.0)] {
-        room.resize(cx, width, height);
-        let seen = spots(cx, room.handle);
-        let at = |name: &str| *seen.get(name).unwrap_or_else(|| panic!("{name} is not drawn at {width}: {seen:?}"));
-        let chips = CHIPS.map(at);
-        for (name, [x, y, w, h]) in CHIPS.iter().zip(chips.iter()) {
-            assert!(*x >= 0.0 && *y >= 0.0 && x + w <= width + 1.0 && y + h <= height + 1.0, "{name}: {x} {y} {w} {h} in {width} by {height}: {seen:?}");
-        }
-        for (n, a) in chips.iter().enumerate() {
-            assert!(chips.iter().skip(n + 1).all(|b| !overlap(*a, *b)), "two of {chips:?} touch at {width}");
-        }
-        // Mended with the new room (build10_new_thread): they are chips under the field, one hit tall (24 pt) and no taller.
-        assert!(chips.iter().all(|[_, _, _, h]| *h <= 28.0), "{chips:?}");
-    }
-}
-
-#[gpui_kit::test]
-fn an_agent_that_told_its_commands_has_no_starters_for_the_slash_says_the_same_and_the_room_is_the_threads_own(cx: &mut TestAppContext) {
-    let told = vec![Event::Commands {
-        items: vec![
-            Command { name: "compact".into(), about: "Free up room".into(), hint: None },
-            Command { name: "review".into(), about: "Review the changes".into(), hint: None },
-        ],
-    }];
-    let room = room(cx, true, "/w", told);
-    let seen = spots(cx, room.handle);
-    // Mended with the new room (build10_new_thread): nothing hangs under the field of such a Thread, and the row and the field are the
-    // Thread's own (`window_tests/new_room.rs` holds that the block is there); this window has only what the states draw, which is nothing.
-    assert!(seen.keys().all(|name| !name.starts_with("chat-state-")), "{seen:?}");
-    cx.update(|cx| assert!(room.states.read(cx).covers(cx), "it is still the empty room, which covers the greeting"));
-}
-
-#[gpui_kit::test]
-fn a_click_on_a_chip_is_sent_once_and_the_room_is_gone_when_the_program_says_it(cx: &mut TestAppContext) {
-    let room = room(cx, true, "/w", Vec::new());
-    click(cx, room.handle, "chat-state-starter-explain");
-    cx.update(|cx| {
-        let states = room.states.read(cx);
-        assert!(states.sent);
-        assert_eq!(states.trouble, None);
-        assert!(room.terminal.read(cx).chat().unwrap().items.is_empty(), "the program is the one that tells what was said");
-    });
-    // A second click before the program has answered it is not a second message.
-    click(cx, room.handle, "chat-state-starter-review");
-    cx.update(|cx| assert!(room.states.read(cx).sent && room.states.read(cx).trouble.is_none()));
-    // The program says it: the room is gone, and what is drawn is the conversation's.
-    room.hears(cx, vec![said(STARTERS[0].prompt)]);
-    let seen = spots(cx, room.handle);
-    assert!(seen.keys().all(|name| !name.starts_with("chat-state-")), "{seen:?}");
-    cx.update(|cx| {
-        let states = room.states.read(cx);
-        assert!(!states.covers(cx), "the greeting's place is the list's now");
-        assert!(!states.sent, "and the next empty room starts afresh");
-    });
-}
-
-#[gpui_kit::test]
-fn a_chip_that_could_not_be_sent_says_why_under_the_chips_and_leaves_the_room_as_it_was(cx: &mut TestAppContext) {
-    let room = room(cx, false, "/w", Vec::new());
-    click(cx, room.handle, "chat-state-starter-tests");
-    let seen = spots(cx, room.handle);
-    assert!(seen.contains_key("chat-state-trouble"), "{seen:?}");
-    assert!(CHIPS.iter().all(|name| seen.contains_key(*name)), "the chips stay, to try again: {seen:?}");
-    cx.update(|cx| {
-        let states = room.states.read(cx);
-        assert_eq!((states.sent, states.trouble), (false, Some(NOT_SENT_RECONNECTING)));
-        assert!(room.terminal.read(cx).chat().unwrap().items.is_empty(), "no note is made of it: it would end the room");
-        assert!(states.covers(cx));
-    });
-    // Again: it is said again, not stacked.
-    click(cx, room.handle, "chat-state-starter-tests");
-    cx.update(|cx| assert_eq!(room.states.read(cx).trouble, Some(NOT_SENT_RECONNECTING)));
-}
-
-#[gpui_kit::test]
 fn a_conversation_that_began_anew_has_the_room_and_the_line_that_says_why_it_is_empty(cx: &mut TestAppContext) {
     let room = room(cx, true, "/w", Vec::new());
     cx.update(|cx| {
@@ -299,7 +220,8 @@ fn a_conversation_that_began_anew_has_the_room_and_the_line_that_says_why_it_is_
     });
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-state-anew") && seen.contains_key("chat-state-room"), "{seen:?}");
-    assert!(CHIPS.iter().all(|name| seen.contains_key(*name)), "{seen:?}");
+    // Mended to the new fact (fix394): it had the three starters under its room as a Thread that was not anew had; no empty room has them now.
+    assert!(seen.keys().all(|name| !name.starts_with("chat-state-starter")), "no starters under the room of a Thread that began anew either: {seen:?}");
     cx.update(|cx| {
         let states = room.states.read(cx);
         assert!(states.covers(cx));
@@ -320,7 +242,7 @@ fn a_conversation_with_something_said_in_it_has_no_room_and_a_session_that_shows
     let room = self::room(cx, true, "/w", silent);
     let seen = spots(cx, room.handle);
     assert!(seen.contains_key("chat-state-silent"), "{seen:?}");
-    assert!(CHIPS.iter().all(|name| !seen.contains_key(*name)), "{seen:?}");
+    assert!(!seen.contains_key("chat-state-room"), "the card that says so is not the greeting of a new Thread: {seen:?}");
 }
 
 /// What the program tells when a session is asked for and is not up yet.

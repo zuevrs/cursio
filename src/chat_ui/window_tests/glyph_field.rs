@@ -158,7 +158,7 @@ fn a_plain_empty_thread_has_the_field_under_the_room_and_it_takes_no_room(cx: &m
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
-    const NAMES: [&str; 7] = ["chat-field", "chat-state-room", "chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests", "chat-new-folder", "chat-new-agent"];
+    const NAMES: [&str; 4] = ["chat-field", "chat-state-room", "chat-new-folder", "chat-new-agent"];
     let boxes = || NAMES.iter().map(|name| (*name, box_of(name))).collect::<Vec<_>>();
     let k = crate::scale::factor();
     let with = cx

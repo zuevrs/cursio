@@ -70,3 +70,32 @@ fn the_empty_thread_has_no_starters_at_any_size_and_is_the_same_for_an_agent_tha
         }
     }
 }
+
+/// What the engine says of a door that would not open or could not be reached: the one word that stays in the footer (`acp::engine::door`), as `thread_calm.rs` has it
+/// for an agent that takes no tools.
+fn no_tools() -> chat::Quiet {
+    chat::Quiet {
+        word: "No tools".into(),
+        reason: "The address that this Thread gives the agent for Cursio's tools would not open, so it has none of them.".into(),
+        what_to_do: "Open the Thread again.".into(),
+        details: String::new(),
+    }
+}
+
+#[gpui_kit::test]
+fn a_door_that_failed_still_says_no_tools_in_the_empty_thread_and_an_open_one_says_nothing_there(cx: &mut TestAppContext) {
+    // `Tools: LEVEL` was the footer's word for an open door (dsh's alone, the one agent that takes its tools at an address); it is not drawn for any agent now, and the Tools page
+    // of Settings says which tools there are. The word of a door that did not open stays: that is a state that the person can mend.
+    for (what, said, failed) in [("a door that did not open", vec![Event::Quiet { key: chat::QuietKey::Tools, quiet: Some(no_tools()) }], true), ("a door that is open", Vec::new(), false)] {
+        let mut events = vec![Event::Hello { who: "dsh".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }];
+        events.extend(said);
+        let (_guard, handle, _terminal, _view) = slash_window(cx, events);
+        cx.update_window(handle, |_, window, cx| {
+            let boxes = drawn(window, cx, 900.0, 700.0);
+            assert_eq!(boxes.contains_key("chat-footer-no-tools"), failed, "{what}: `No tools` is said exactly where the door failed: {:?}", names(&boxes));
+            assert!(!boxes.contains_key("chat-footer-door"), "{what}: no `Tools: LEVEL` word: {:?}", names(&boxes));
+            assert!(!boxes.keys().any(|name| name.starts_with("chat-state-starter")), "{what}: no starter under the field: {:?}", names(&boxes));
+        })
+        .unwrap();
+    }
+}

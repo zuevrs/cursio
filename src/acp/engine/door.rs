@@ -85,9 +85,9 @@ impl Engine {
         self.doorway.is_open()
     }
 
-    /// Whether the address is something the person is told of: it is open, and the agent is one that takes tools at an address only. An agent
-    /// that starts programs (`programs_too`) has Cursio's tools as it always had them, and the address is how one of them reaches it: the
-    /// footer and the screen say nothing of it, as they say nothing of a program.
+    /// Whether the address is something the person is told of, in the one line of the Terminal form (`door_words`): it is open, and the agent is one that takes
+    /// tools at an address only. An agent that starts programs (`programs_too`) has Cursio's tools as it always had them, and the address is how one of them
+    /// reaches it: the screen says nothing of it, as it says nothing of a program. The footer says nothing of an open address for any agent (fix394).
     pub(super) fn door_is_news(&self) -> bool {
         self.doorway_is_open() && !self.doorway.programs_too
     }
@@ -201,27 +201,6 @@ impl Engine {
         self.skipped_mcp_notes.push(words);
     }
 
-    /// What the footer says of a Thread whose agent takes its tools through the door, when the door is open: the word, why, and that there is
-    /// nothing to do about it. The level is the one the person set.
-    pub(super) fn door_state(&self) -> Option<chat::Quiet> {
-        if !self.door_is_news() {
-            return None;
-        }
-        let level = match self.opts.tools {
-            crate::config::ChatTools::None => "on",
-            level => level.word(),
-        };
-        Some(chat::Quiet {
-            word: format!("Tools: {level}"),
-            reason: format!(
-                "{} takes tools at an address, so Cursio gives it its tools ({level}) at a private address of this Thread, on this computer only.",
-                self.who
-            ),
-            what_to_do: "Nothing to do: the Tools page of Settings sets which tools.".to_string(),
-            details: String::new(),
-        })
-    }
-
     /// The footer's word when the door could not be opened.
     pub(super) fn no_door_state(&self, why: &str) -> chat::Quiet {
         chat::Quiet {
@@ -252,8 +231,8 @@ impl Engine {
     }
 
     /// What the footer says about the tools of the Thread, and under which word: `No tools` for an agent that takes none (or for a door that
-    /// would not open or could not be reached), `Tools: LEVEL` for one that takes them through the door, and nothing for the rest (where tools are on, as every agent
-    /// has them, nothing is said).
+    /// would not open or could not be reached), and nothing for the rest: where tools are on, as every agent has them, nothing is said, and a door that is open
+    /// and well is said nowhere in the footer (fix394: the empty Thread is the same for every agent, and the Tools page of Settings says which tools there are).
     pub(super) fn tools_quiet(&self) -> Option<(chat::QuietKey, chat::Quiet)> {
         if self.servers_refused && !self.pi_has_extension_tools() {
             let quiet = match (self.doorway.unreached.as_deref(), self.doorway.could_not.as_deref()) {
@@ -263,7 +242,7 @@ impl Engine {
             };
             return Some((chat::QuietKey::Tools, quiet));
         }
-        self.door_state().map(|quiet| (chat::QuietKey::ToolsHttp, quiet))
+        None
     }
 }
 

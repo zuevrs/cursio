@@ -9,9 +9,6 @@ use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// The three starters, in the order they are drawn.
-const CHIPS: [&str; 3] = ["chat-state-starter-explain", "chat-state-starter-review", "chat-state-starter-tests"];
-
 /// The window at `width` by `height`, drawn until it settles, and the boxes of what is named in it.
 fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
     window.resize(gpui_kit::size(px(width), px(height)));
@@ -57,7 +54,7 @@ fn a_folder(parent: &str, name: &str, branch: Option<&str>) -> String {
     dir.to_string_lossy().into_owned()
 }
 
-/// `count` commands that the agent says it has, so that a `/` lists as many rows (and the starters are not offered: it has told its own).
+/// `count` commands that the agent says it has, so that a `/` lists as many rows.
 fn commands(count: usize) -> Event {
     Event::Commands { items: (1..=count).map(|n| chat::Command { name: format!("tool{n}"), about: "does a thing".into(), hint: None }).collect() }
 }
@@ -80,7 +77,7 @@ fn bottom(one: (f32, f32, f32, f32)) -> f32 {
 }
 
 #[gpui_kit::test]
-fn an_empty_thread_has_its_field_in_the_middle_with_one_row_over_it_and_the_starters_under_it(cx: &mut TestAppContext) {
+fn an_empty_thread_has_its_field_in_the_middle_with_one_row_over_it_and_nothing_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = room_window(cx, "/home/someone/projects/a-rather-long-folder-name", Vec::new());
     cx.update_window(handle, |_, window, cx| {
         for (width, height) in [(900.0f32, 700.0f32), (520.0, 600.0), (320.0, 600.0)] {
@@ -90,24 +87,21 @@ fn an_empty_thread_has_its_field_in_the_middle_with_one_row_over_it_and_the_star
             let (over, under) = (room.1, height - bottom(room));
             assert!((over - under).abs() <= 1.5, "{width}x{height}: {over} over the block and {under} under it: {room:?}");
             assert!(field.1 > height / 3.0 && bottom(field) < height * 2.0 / 3.0, "{width}x{height}: the field is in the middle third of the pane: {field:?}");
-            // The row is over the field and the starters are under it, at the field's left edge and inside its width.
+            // The row is over the field, at the field's left edge. Mended to the new fact (fix394, his A801): the three starters that hung under the field of an agent that told
+            // no commands are gone, so nothing hangs under it, for any agent.
             let row = ["chat-new-folder", "chat-new-where", "chat-new-agent"].map(|name| at(&boxes, name));
             assert!(row.iter().all(|one| bottom(*one) <= field.1 + 0.5 && one.1 >= room.1 - 0.5), "{width}x{height}: the row is over the field: {row:?} {field:?}");
             assert!((row[0].0 - field.0).abs() <= S2 + 0.5, "{width}x{height}: the row begins at the field's edge: {:?} {field:?}", row[0]);
-            let chips = CHIPS.map(|name| at(&boxes, name));
-            assert!(chips.iter().all(|one| one.1 >= bottom(field) - 0.5 && one.0 >= field.0 - 0.5 && one.0 + one.2 <= field.0 + field.2 + 0.5), "{width}x{height}: the starters are under the field: {chips:?} {field:?}");
-            // How they wrap: the row of the folder, the place and the agent is two lines in a pane as narrow as the phone's, and the starters
-            // are one line in a wide pane, two in a middle one and stacked in the narrow one.
+            // How the row wraps: the row of the folder, the place and the agent is two lines in a pane as narrow as the phone's.
             let lines = |ones: &[(f32, f32, f32, f32)]| {
                 let mut ys: Vec<i32> = ones.iter().map(|one| one.1.round() as i32).collect();
                 ys.dedup();
                 ys.len()
             };
-            let (row_lines, chip_lines) = (lines(&row), lines(&chips));
+            let row_lines = lines(&row);
             match width as i32 {
-                900 => assert_eq!((row_lines, chip_lines), (1, 1), "{width}: {row:?} {chips:?}"),
-                520 => assert_eq!((row_lines, chip_lines), (1, 2), "{width}: {row:?} {chips:?}"),
-                _ => assert_eq!((row_lines, chip_lines), (2, 3), "{width}: {row:?} {chips:?}"),
+                900 | 520 => assert_eq!(row_lines, 1, "{width}: {row:?}"),
+                _ => assert_eq!(row_lines, 2, "{width}: {row:?}"),
             }
             // Nothing hangs out of the pane at its sides.
             assert!(boxes.iter().filter(|(name, _)| name.starts_with("chat-new-") || name.starts_with("chat-state-")).all(|(_, one)| one.0 >= -0.5 && one.0 + one.2 <= width + 0.5));
@@ -117,12 +111,12 @@ fn an_empty_thread_has_its_field_in_the_middle_with_one_row_over_it_and_the_star
 }
 
 #[gpui_kit::test]
-fn the_starters_do_not_move_the_field_when_they_go_and_when_they_come(cx: &mut TestAppContext) {
+fn the_field_and_the_row_do_not_move_when_a_list_of_offers_opens_and_when_it_goes(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
     let with = cx
         .update_window(handle, |_, window, cx| {
             let with = drawn(window, cx, 900.0, 700.0);
-            // Typing a `/` opens a list and takes the starters away (they are what the list would cover).
+            // Typing a `/` opens a list over the field. (It took the three starters away, which were what it would cover; they are gone for every agent now: fix394.)
             view.update(cx, |view, cx| view.add_text("/", window, cx));
             with
         })
@@ -131,12 +125,11 @@ fn the_starters_do_not_move_the_field_when_they_go_and_when_they_come(cx: &mut T
     cx.update_window(handle, |_, window, cx| {
         let open = drawn(window, cx, 900.0, 700.0);
         assert!(open.contains_key("chat-offers"), "the list is drawn: {:?}", names_of(&open));
-        assert!(CHIPS.iter().all(|name| !open.contains_key(*name)), "the starters are not drawn under a list: {:?}", names_of(&open));
         assert_eq!(at(&open, "chat-field"), at(&with, "chat-field"), "and the field has not moved for it");
         assert_eq!(at(&open, "chat-new-folder").1, at(&with, "chat-new-folder").1, "nor the row");
         view.update(cx, |view, cx| view.offer_close(cx));
         let gone = drawn(window, cx, 900.0, 700.0);
-        assert!(CHIPS.iter().all(|name| gone.contains_key(*name)), "the starters are back when the list is gone: {:?}", names_of(&gone));
+        assert!(gone.contains_key("chat-state-room") && !gone.contains_key("chat-offers"), "the room is back when the list is gone: {:?}", names_of(&gone));
         assert_eq!(at(&gone, "chat-field"), at(&with, "chat-field"));
     })
     .unwrap();
@@ -149,7 +142,7 @@ fn an_agent_that_told_its_commands_has_the_row_and_the_field_and_no_starters(cx:
         let boxes = drawn(window, cx, 900.0, 700.0);
         let (room, field) = (at(&boxes, "chat-state-room"), at(&boxes, "chat-field"));
         assert!(["chat-new-folder", "chat-new-where", "chat-new-agent"].iter().all(|name| bottom(at(&boxes, name)) <= field.1 + 0.5), "the row is over the field");
-        assert!(CHIPS.iter().all(|name| !boxes.contains_key(*name)), "the agent has told what it can be asked: no starters under the field: {:?}", names_of(&boxes));
+        assert!(boxes.keys().all(|name| !name.starts_with("chat-state-starter")), "no starters under the field, as for an agent that told none: {:?}", names_of(&boxes));
         let (over, under) = (room.1, 700.0 - bottom(room));
         assert!((over - under).abs() <= 1.5, "and the block is in the middle: {over} over it and {under} under it");
     })
@@ -257,7 +250,7 @@ fn the_agent_in_the_row_is_plain_words_until_the_head_has_a_door_for_it_and_then
 }
 
 #[gpui_kit::test]
-fn tab_goes_from_the_agent_to_the_field_and_through_the_bar_to_the_starters_and_round_and_escape_goes_back_to_the_field(cx: &mut TestAppContext) {
+fn tab_goes_from_the_agent_to_the_field_and_through_the_bar_and_round_and_escape_goes_back_to_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![claude_settings("default")]);
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
     cx.update_window(handle, |_, window, cx| {
@@ -281,18 +274,19 @@ fn tab_goes_from_the_agent_to_the_field_and_through_the_bar_to_the_starters_and_
             seen.push(name);
         }
         let place = |name: &str| seen.iter().position(|one| one == name).unwrap_or_else(|| panic!("Tab never stops at {name}: {seen:?}"));
-        assert!(place("chat-setting-model") < place(CHIPS[0]) && place(CHIPS[0]) < place(CHIPS[1]) && place(CHIPS[1]) < place(CHIPS[2]), "the bar, then the starters, in the order of the screen: {seen:?}");
-        assert!(place(CHIPS[2]) < place("chat-new-agent"), "and round to the agent, which is the stop before the field: {seen:?}");
+        // Mended to the new fact (fix394): the three starters were stops between the bar and the agent; the bar is followed by the agent now.
+        assert!(place("chat-setting-model") < place("chat-new-agent"), "the bar, and round to the agent, which is the stop before the field: {seen:?}");
+        assert!(seen.iter().all(|name| !name.starts_with("chat-state-starter")), "and no starter is a stop of the Tab key: {seen:?}");
         assert_eq!(seen.get(place("chat-new-agent") + 1).map(String::as_str), Some("field"), "and from the agent to the field: {seen:?}");
-        // Escape from a starter goes back to the field, as it does from every control of the pane.
+        // Escape from a chip of the bar goes back to the field, as it does from every control of the pane.
         for _ in 0..40 {
-            if here(window, cx) == CHIPS[1] {
+            if here(window, cx) == "chat-setting-model" {
                 break;
             }
             window.press("tab", cx);
             window.render_frame(cx);
         }
-        assert_eq!(here(window, cx), CHIPS[1]);
+        assert_eq!(here(window, cx), "chat-setting-model");
         window.press("escape", cx);
         window.render_frame(cx);
         assert_eq!(here(window, cx), "field", "Escape goes back to the field");
@@ -307,7 +301,7 @@ fn every_named_control_of_the_empty_room_is_24_points_each_way_to_hit_in_a_wide_
     cx.update_window(handle, |_, window, cx| {
         for (width, height) in [(900.0f32, 700.0f32), (320.0, 600.0)] {
             let boxes = drawn(window, cx, width, height);
-            for name in ["chat-new-folder", "chat-new-where", "chat-new-agent", CHIPS[0], CHIPS[1], CHIPS[2]] {
+            for name in ["chat-new-folder", "chat-new-where", "chat-new-agent"] {
                 assert!(boxes.contains_key(name), "{name} is drawn at {width}: {:?}", names_of(&boxes));
             }
             let misses = crate::controls::under_hit(super::super::hit_tests::NOT_PRESSED);
@@ -343,32 +337,6 @@ fn a_door_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
                 assert!(
                     left >= -0.5 && left + wide <= width - margin + 0.5,
                     "{width}: `{name}` stands from {left} to {} and the row ends at {}: {:?}",
-                    left + wide,
-                    width - margin,
-                    names_of(&boxes)
-                );
-            }
-        }
-    })
-    .unwrap();
-}
-
-#[gpui_kit::test]
-fn a_starter_never_leaves_its_pane_at_200(cx: &mut TestAppContext) {
-    // The longest starter, `Review uncommitted changes`, is 170 points wide. It is a chip in a row that wraps, and a chip that is wider than the line it stands on does
-    // not shrink in such a row, so in a pane of 200 (a Thread of 174: a line of 158, less the 12 that the starters stand in) it hung out of the Thread and the pane cut
-    // it. A chip is as wide as its line at most now and cuts its words (`build160_thread_narrow_rest`, item 9).
-    let cwd = a_folder("starters", "alpha", None);
-    let (_guard, handle, _terminal, _view) = room_window(cx, &cwd, Vec::new());
-    cx.update_window(handle, |_, window, cx| {
-        for width in [174.0f32, 190.0] {
-            let boxes = drawn(window, cx, width, 600.0);
-            let margin = crate::chat_ui::narrow::margin(crate::chat_ui::narrow::class_of_thread(width));
-            for name in CHIPS {
-                let (left, _, wide, _) = at(&boxes, name);
-                assert!(
-                    left >= margin - 0.5 && left + wide <= width - margin + 0.5,
-                    "{width}: `{name}` stands from {left} to {} and the column ends at {}: {:?}",
                     left + wide,
                     width - margin,
                     names_of(&boxes)
@@ -638,11 +606,11 @@ fn the_first_message_lays_the_thread_out_in_that_one_frame_and_the_field_glides_
                 assert!(before.contains_key("chat-state-room"));
                 terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
                 view.update(cx, |view, cx| view.sync(cx));
-                // ...one frame after it, nothing is in the middle: no row, no starters, and the field is on its way to the foot.
+                // ...one frame after it, nothing is in the middle: no row, and the field is on its way to the foot.
                 crate::probe::forget();
                 window.render_frame(cx);
                 let one = boxes_drawn();
-                assert!(!one.contains_key("chat-state-room") && !one.contains_key("chat-new-folder") && CHIPS.iter().all(|name| !one.contains_key(*name)), "{width}x{height}: {:?}", names_of(&one));
+                assert!(!one.contains_key("chat-state-room") && !one.contains_key("chat-new-folder"), "{width}x{height}: {:?}", names_of(&one));
                 // The message comes in with a short rise of its own (`motion`) and the field comes down: both are over when the clock has gone
                 // past them.
                 crate::widgets::advance_clock(std::time::Duration::from_millis(600));
@@ -695,11 +663,10 @@ fn while_the_agent_starts_the_field_is_already_in_the_middle_and_does_not_move_w
         assert!(field.1 > 700.0 / 3.0 && bottom(field) < 700.0 * 2.0 / 3.0, "the field is in the middle while the agent starts: {field:?}");
         let line = at(&waiting, "chat-starting");
         assert!(line.1 >= bottom(field) - 0.5 && bottom(line) <= bottom(room) + 60.0, "one quiet line says it under the field: {line:?} {field:?}");
-        assert!(CHIPS.iter().all(|name| !waiting.contains_key(*name)), "and there are no starters before the agent is up");
         terminal.update(cx, |terminal, cx| terminal.hears(&[hello("/w")], cx));
         let up = drawn(window, cx, 900.0, 700.0);
         assert_eq!(at(&up, "chat-field"), field, "the field did not move when the agent was up");
-        assert!(!up.contains_key("chat-starting") && CHIPS.iter().all(|name| up.contains_key(*name)), "the line is gone and the starters are there: {:?}", names_of(&up));
+        assert!(!up.contains_key("chat-starting"), "the line is gone, and nothing hangs in its place: {:?}", names_of(&up));
     })
     .unwrap();
 }
@@ -782,9 +749,9 @@ fn written_in(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut
 }
 
 #[gpui_kit::test]
-fn the_field_grows_round_the_middle_so_the_row_rises_and_the_starters_go_down_by_half_of_it_each(cx: &mut TestAppContext) {
+fn the_field_grows_round_the_middle_so_the_row_rises_and_the_foot_of_the_card_goes_down_by_half_of_it_each(cx: &mut TestAppContext) {
     // The block is as much over the middle as under it: a card that grows by some points takes half of them from the room over it (the row
-    // rises) and half from the room under it (the foot of the card and the starters that hang from it go down).
+    // rises) and half from the room under it (the foot of the card goes down; the starters that hung from it are gone, fix394).
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(900.0), px(860.0)));
@@ -804,11 +771,9 @@ fn the_field_grows_round_the_middle_so_the_row_rises_and_the_starters_go_down_by
             let row = |boxes: &Boxes| at(boxes, "chat-new-folder").1;
             assert!((row(&rest) - row(&now) - half).abs() <= 1.5, "{rows} rows: the row rose from {} to {}, by half of {grown_by}", row(&rest), row(&now));
             assert!((bottom(after) - bottom(before) - half).abs() <= 1.5, "{rows} rows: the foot of the card went down from {} to {}", bottom(before), bottom(after));
-            let chip = |boxes: &Boxes| at(boxes, CHIPS[0]).1;
-            assert!((chip(&now) - chip(&rest) - half).abs() <= 1.5, "{rows} rows: the starters went down from {} to {}", chip(&rest), chip(&now));
             assert!((centre(&now) - centre(&rest)).abs() <= 1.5, "{rows} rows: the block stays where it is centred: {} then {}", centre(&rest), centre(&now));
-            // And nothing runs into anything: the row is over the card and the starters are under it.
-            assert!(bottom(at(&now, "chat-new-folder")) <= after.1 + 0.5 && at(&now, CHIPS[0]).1 >= bottom(after) - 0.5, "{rows} rows: {:?}", names_of(&now));
+            // And nothing runs into anything: the row is over the card.
+            assert!(bottom(at(&now, "chat-new-folder")) <= after.1 + 0.5, "{rows} rows: {:?}", names_of(&now));
         }
         // Back to nothing written, it is where it was.
         let back = written_in(&view, "", window, cx);
@@ -839,7 +804,6 @@ fn an_attached_file_grows_the_card_round_the_middle_and_stays_inside_it(cx: &mut
         let (old_room, room) = (at(&rest, "chat-state-room"), at(&now, "chat-state-room"));
         assert!(((old_room.1 + old_room.3 / 2.0) - (room.1 + room.3 / 2.0)).abs() <= 1.5, "and the block stays centred: {old_room:?} then {room:?}");
         assert!(bottom(at(&now, "chat-new-folder")) <= card.1 + 0.5, "the row is over the card: {:?}", names_of(&now));
-        assert!(at(&now, CHIPS[0]).1 >= bottom(card) - 0.5, "and the starters are under it");
     })
     .unwrap();
 }
@@ -865,7 +829,6 @@ fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_i
         assert!(chip.3 >= crate::controls::HIT - 0.5, "a hit tall: {chip:?}");
         let (old_room, room) = (at(&rest, "chat-state-room"), at(&now, "chat-state-room"));
         assert!(((old_room.1 + old_room.3 / 2.0) - (room.1 + room.3 / 2.0)).abs() <= 1.5, "the block stays centred with the chip in it: {old_room:?} then {room:?}");
-        assert!(at(&now, CHIPS[0]).1 >= bottom(card) - 0.5, "the starters are still under the card: {:?}", names_of(&now));
     })
     .unwrap();
 }

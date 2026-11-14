@@ -152,16 +152,7 @@ fn a_press_that_a_control_took_or_a_drag_or_half_a_click_sends_no_ring_and_a_sli
     cx.update(|cx| view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true))));
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, WIDE.0, WIDE.1).is_some())).unwrap();
     // What takes a press: the field, the chips of its bar, the tiles of the room, the door, wherever the window has them (a stand-in agent has few).
-    const TAKERS: [&str; 8] = [
-        "chat-field",
-        "chat-setting-model",
-        "chat-more",
-        "chat-send",
-        "chat-state-starter-explain",
-        "chat-state-starter-review",
-        "chat-state-starter-tests",
-        "chat-new-agent",
-    ];
+    const TAKERS: [&str; 5] = ["chat-field", "chat-setting-model", "chat-more", "chat-send", "chat-new-agent"];
     let found: Vec<(&str, Rect)> = TAKERS.iter().filter_map(|name| box_of(name).map(|found| (*name, found))).collect();
     assert!(found.iter().any(|(name, _)| *name == "chat-field"), "the field is in the window: {found:?}");
     for (name, (x, y, w, h)) in &found {
