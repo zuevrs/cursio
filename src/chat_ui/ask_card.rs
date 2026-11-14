@@ -1483,6 +1483,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     let id = spec.id;
     let on = look.on.clone();
     let off = draft.sent;
+    // A plan that reads as steps is drawn as rows on a rail with their count in the head; any other plan is the well it always was (`plan_body`).
+    let plan_rows = spec.plan.as_deref().and_then(plan_steps::read);
     // What the question is, cut after a few lines (a permission: a few letters) until it is asked for whole.
     let (said, long, cut_question) = question_shown(spec, draft.whole_question);
     // The label the agent put over the question is the card's quiet title, read first.
@@ -1543,6 +1545,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .child(SharedString::from(badge))
         }))
         .child(question)
+        .children(plan_rows.as_ref().map(|rows| plan_body::count(id, theme, rows.steps.len())))
         .child(shut_button(id, theme, on.clone()));
     // A command or a change, as lines in a sunken block, cut until it is asked for whole.
     let total = code_lines(&spec.code);
@@ -1719,7 +1722,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     // its own for a script: the layout lint takes every `chat-ask-N-*` box of a card for one of a family that must not overlap, and the
     // middle holds the others.
     // The plan that is asked to be approved, set as the Thread sets an answer, where there is one (`plan_body`).
-    let plan = spec.plan.as_deref().map(|plan| plan_body::block(spec, draft, &look, plan));
+    let plan = spec.plan.as_deref().map(|plan| plan_body::block(spec, draft, &look, plan, plan_rows.as_ref()));
     let has_body = pictures.is_some() || plan.is_some() || code.is_some() || details.is_some() || list.is_some();
     let card = if has_body {
         let most = if pictures.is_some() { look.room } else { look.cap };
@@ -1924,6 +1927,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 }
 
 mod plan_body;
+mod plan_steps;
 mod always_words;
 pub(super) use plan_body::said_above as plan_said_above;
 #[cfg(test)]
