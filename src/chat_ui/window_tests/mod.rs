@@ -201,6 +201,7 @@ mod ghost_chips;
 mod model_menu;
 mod effort_card;
 mod effort_card_arrival;
+mod effort_card_field;
 mod effort_card_frames;
 mod effort_card_widths;
 mod effort_gap;
