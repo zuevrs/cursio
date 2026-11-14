@@ -209,7 +209,7 @@ const NAME_MAX: usize = 255;
 /// write the same file at the same moment would share a name that both write and one puts in place, the other failing. A name of a
 /// file that is already too long for the piece to carry its own is cut at a whole letter (`piece_stem`): the piece is only ever
 /// renamed, and the file that a person named with 250 letters is written as a file of 20 letters is.
-fn staging_beside(target: &Path) -> PathBuf {
+pub(crate) fn staging_beside(target: &Path) -> PathBuf {
     use std::sync::atomic::{AtomicU64, Ordering};
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let file = target.file_name().unwrap_or_default();

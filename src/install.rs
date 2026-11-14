@@ -496,9 +496,11 @@ fn rewrite_with(
     if let Some(folder) = target.parent() {
         std::fs::create_dir_all(folder).map_err(|error| io(crate::atomic_file::folder_cause(folder, error)))?;
     }
-    let mut name = target.file_name().unwrap_or_default().to_os_string();
-    name.push(".cursio-new");
-    let staging = target.with_file_name(name);
+    // A name of its own for each write, as the shared writer has (`atomic_file::staging_beside`): a writer that goes on with no turn (its
+    // wait is over, or the folder cannot be locked) is in the folder with another, and one name for both let each take the other's new
+    // file away or put it in place: a change said to be written was not, and one said not to be written was.
+    crate::atomic_file::clean_after_crashes(&target);
+    let staging = crate::atomic_file::staging_beside(&target);
     // The new file is on the disk before it takes the old one's place: a rename that came first and a power cut after it leave an
     // empty file where the settings were.
     let written = staging_file(&staging, &target).and_then(|mut file| {
@@ -1274,7 +1276,7 @@ mod tests {
         let leftovers: Vec<String> = std::fs::read_dir(&dir)
             .unwrap()
             .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-            .filter(|name| name.ends_with(".cursio-new"))
+            .filter(|name| name.ends_with(".cursio-new") || name.ends_with(".part"))
             .collect();
         assert!(leftovers.is_empty(), "{leftovers:?}");
 

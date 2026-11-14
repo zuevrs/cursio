@@ -162,7 +162,7 @@ pub(super) fn leftovers_beside(place: &Place) -> Vec<String> {
         if let Some(dir) = file.parent() {
             for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
-                if name.contains(".cursio-new") || name.ends_with(".tmp") || name.ends_with(".lock") {
+                if name.contains(".cursio-new") || name.ends_with(".part") || name.ends_with(".tmp") || name.ends_with(".lock") {
                     found.push(name);
                 }
             }
