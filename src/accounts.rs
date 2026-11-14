@@ -13,6 +13,9 @@ use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
+// Limits that Claude words as a clock and a zone (`resets 6:20pm (Asia/Calcutta)`), read as the instant they mean.
+mod reset_clock;
+
 const STATE_FILE: &str = "accounts.json";
 
 /// The agents whose config and credential folders can be switched by an environment variable.
@@ -52,6 +55,13 @@ pub enum QuotaStatus {
     },
 }
 
+/// How long a profile that is exhausted with no time of reset is kept out of the rotation: six hours. Some limits are worded with no time
+/// at all (`You've hit your limit`), `effective` lets back in only a status that has a time, and nothing else would, so the rotation
+/// would pass such a profile by for good. Six hours is the five-hour window and an hour over it, room for a reset that came late; a
+/// longer window, the week's, says its own time where it can. If the limit has not lifted when the ceiling comes, the profile's next
+/// turn meets it again and stores it again, which costs one failed turn and not an account that is never tried.
+pub const EXHAUSTED_CEILING: i64 = 6 * 60 * 60;
+
 impl QuotaStatus {
     /// The short word for the status: `"ok"`, `"warning"`, or `"exhausted"`.
     pub fn word(self) -> &'static str {
@@ -74,6 +84,16 @@ impl QuotaStatus {
     pub fn effective(self, now: i64) -> QuotaStatus {
         match self {
             QuotaStatus::Exhausted { reset_at: Some(at) } if now >= at => QuotaStatus::Ok,
+            other => other,
+        }
+    }
+
+    /// `effective`, and an exhausted status that has no time of reset is `Ok` again `EXHAUSTED_CEILING` seconds after `stored_at`, when it
+    /// was stored. Where nothing says when, there is nothing to count from and it is let back in at once: a profile that the rotation
+    /// passes by for good is the worse mistake.
+    pub fn effective_since(self, stored_at: Option<i64>, now: i64) -> QuotaStatus {
+        match self.effective(now) {
+            QuotaStatus::Exhausted { reset_at: None } if stored_at.is_none_or(|at| now >= at.saturating_add(EXHAUSTED_CEILING)) => QuotaStatus::Ok,
             other => other,
         }
     }
@@ -235,7 +255,9 @@ fn normalize_reset_timestamp(n: i64, now: i64) -> i64 {
     }
 }
 
-/// Extracts a reset unix timestamp from JSON fields (`reset_at`, `resets_at`, `retry_after`) or relative text (`in 2h`, `in 30m`).
+/// Extracts a reset unix timestamp from JSON fields (`reset_at`, `resets_at`, `retry_after`), relative text (`in 2h`, `in 30m`) or, last, a
+/// clock and the zone it is read in (`resets 6:20pm (Asia/Calcutta)`, `resets tomorrow 9am (Europe/Moscow)`, `resets Nov 14, 5am (Asia/Calcutta)`).
+/// A clock that names no zone, or one that this computer has not got, is no time: nothing is guessed.
 pub fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(message)
         && let Some(at) = reset_from_json(&value, now)
@@ -262,7 +284,7 @@ pub fn parse_reset_at(message: &str, now: i64) -> Option<i64> {
     if let Some(secs) = parse_relative_in(&lower) {
         return Some(now.saturating_add(secs));
     }
-    None
+    reset_clock::clock_reset(message, &lower, now)
 }
 
 fn reset_from_json(value: &serde_json::Value, now: i64) -> Option<i64> {
@@ -729,7 +751,7 @@ fn build_profile_info(
         (Some(s), _) => {
             let five = s.five_hour.map(Window::from);
             let seven = s.week.map(Window::from);
-            let effective = s.status.effective(now);
+            let effective = s.status.effective_since(s.exhausted_at.or(s.updated_at), now);
             let status = if effective != QuotaStatus::Ok {
                 effective
             } else if five.is_some() || seven.is_some() {
@@ -1532,6 +1554,8 @@ mod sync_tests;
 mod refused_rotation_tests;
 #[cfg(test)]
 mod not_saved_tests;
+#[cfg(test)]
+mod reset_clock_tests;
 
 #[cfg(test)]
 mod tests {
