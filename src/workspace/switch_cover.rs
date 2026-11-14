@@ -590,8 +590,8 @@ impl Workspace {
         };
         // Once the wait has stood for `OFFERS_BACK_AFTER` the head says the way out, where there is one.
         let hint = (held.back.is_some() && now.saturating_duration_since(held.since) >= OFFERS_BACK_AFTER).then_some(switch_wait::HINT);
-        // The head says the words without their three dots: the line that sweeps says that it goes on (the tab's tooltip drops them as well).
-        let words = words.trim_end_matches('.').to_string();
+        // The head says the words without their three dots (or the one sign that stands for them): the line that sweeps says that it goes on (the tab's tooltip drops them as well).
+        let words = words.trim_end_matches(['.', '\u{2026}']).to_string();
         Some(switch_wait::Wait { words, hint, at: widgets::now().saturating_duration_since(held.pressed) })
     }
 
