@@ -49,9 +49,9 @@ pub(crate) fn kept(path: &Path, dir: &Path) {
 
 /// The most that one of Cursio's folders among the system's temporary files weighs: the files that go along with a message (`chat::context_dir`), the copies of a
 /// pane's scrollback that an editor opens and the pictures of `cursio browser shot`. They were left there for the system to clear. macOS tidies a file some days
-/// after it was last used, but Windows never does, so there a file came for every paste, every scrollback that was opened and every shot, and none went for as
-/// long as the machine lived. Each of the folders is held to this many bytes now, the file that was used longest ago going first, which is what the other
-/// systems did anyway. It is thousands of pastes or dozens of pictures, more than a Thread looks back at, and half of what the pictures of the data may hold.
+/// after it was last used, but Windows does not by itself (only its optional Storage Sense does), so there a file came for every paste, every scrollback that was
+/// opened and every shot, and none went. Each of the folders is held to this many bytes now, the file that was used longest ago going first, which is what the
+/// other systems did anyway. It is thousands of pastes or dozens of pictures, more than a Thread looks back at, and half of what the pictures of the data may hold.
 pub(crate) const MOST_TEMP_BYTES: u64 = 256 << 20;
 
 /// The file at `path`, which is in `dir`, was written or asked for just now: it is the newest of its folder and the last to go, and the folder is held to `most`

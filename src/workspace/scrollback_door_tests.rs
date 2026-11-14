@@ -64,7 +64,7 @@ fn nothing_is_written_when_there_is_nothing_to_open_and_a_folder_that_cannot_be_
 
 #[test]
 fn the_files_of_scrollback_among_the_temporary_files_stay_within_a_cap_however_many_are_written() {
-    // A Windows never clears the temporary folder and each run of Cursio writes files of its own name: three hundred come here in a blink, far faster than a week
+    // A Windows does not clear the temporary folder by itself and each run of Cursio writes files of its own name: three hundred come here in a blink, far faster than a week
     // of use brings them, to a folder that may hold ten files of a kilobyte.
     let folder = crate::testkit::scratch::fresh("scrollback-door-cap").join("made-by-the-door");
     let text = format!("{}\n", "x".repeat(999));

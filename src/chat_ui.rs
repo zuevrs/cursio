@@ -835,7 +835,7 @@ fn keep_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::
 }
 
 /// `keep_file` for a file among the temporary files (`context_dir`): what an `@` mention read, a text that was pasted as a chip, the picture of an element.
-/// A Windows never clears that folder, so it is held to `kept_pictures::MOST_TEMP_BYTES`: the file that was kept, or asked for again, is the newest of its
+/// A Windows does not clear that folder by itself, so it is held to `kept_pictures::MOST_TEMP_BYTES`: the file that was kept, or asked for again, is the newest of its
 /// folder, and the one that was used longest ago goes once the folder weighs more.
 fn keep_context_file(bytes: &[u8], stem: &str, extension: &str, dir: &Path) -> std::io::Result<PathBuf> {
     keep_context_file_within(bytes, stem, extension, dir, crate::kept_pictures::MOST_TEMP_BYTES)
