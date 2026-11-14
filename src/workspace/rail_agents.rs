@@ -11,6 +11,13 @@ pub(in crate::workspace) fn how_of(terminal: &Terminal) -> Option<String> {
     terminal.chat().and_then(|log| crate::family::how_words(&crate::chat_options::footer(&log.who, &log.settings)))
 }
 
+/// How far the plan of the turn that goes on has come, as (steps done, steps in all): what the chip over a Thread's field says (`Plan 3/7`), and
+/// the Board's card after it. A pane that is a Terminal has no Thread and no plan to count, and a Thread with none at work (or one that is all done)
+/// says none, as the chip does.
+pub(in crate::workspace) fn plan_of(terminal: &Terminal) -> Option<(usize, usize)> {
+    terminal.chat().and_then(|log| log.progress()).map(|progress| (progress.done, progress.of))
+}
+
 impl Workspace {
     // ---- the rail ----------------------------------------------------------
 
@@ -196,6 +203,7 @@ impl Workspace {
                     outside: None,
                     gone: None,
                     how: how_of(terminal),
+                    plan: plan_of(terminal),
                 });
             }
         }

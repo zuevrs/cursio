@@ -133,6 +133,7 @@ pub fn entry(machine: Option<&str>, rows: &[Row], now: i64, newest: i64) -> Opti
         mark: crate::mark::Mark::default(),
         outside: None,
         how: None,
+        plan: None,
         gone: None,
     })
 }

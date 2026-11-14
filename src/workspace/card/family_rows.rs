@@ -733,6 +733,7 @@ mod tests {
             mark: Default::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         }
     }

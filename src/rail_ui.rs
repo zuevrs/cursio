@@ -3416,6 +3416,7 @@ mod tests {
             mark: crate::mark::Mark::default(),
             outside: None,
             how: None,
+            plan: None,
             gone: None,
         }
     }

@@ -85,6 +85,17 @@ pub(in crate::workspace) fn foot_words(column: super::Column, look: Option<rail:
     })
 }
 
+/// `words`, the foot of a card, with how far the plan of its agent has come after them (`running 4m · Plan 3/7`), where the agent is a Thread
+/// with a plan at work (`rail::Agent::plan`: steps done, steps in all). It is the chip's own `Plan 3/7` (`chat::Progress::words`), in one place
+/// more. A card with no plan, and the card of an agent in a terminal, which has none to count, say what they said; a foot with no words has none
+/// to add a plan to.
+pub(in crate::workspace) fn foot_with_plan(words: String, plan: Option<(usize, usize)>) -> String {
+    match plan {
+        Some((done, of)) if !words.is_empty() => format!("{words} \u{b7} Plan {done}/{of}"),
+        _ => words,
+    }
+}
+
 /// What a card or a row says in place of the state's word for a helper at work that has shown nothing for `minutes` whole minutes (the server
 /// says it from 15, `server_quiet`): `Quiet 15 min`. It says only what is known. A script that shortened the limit sees `Quiet` for none.
 pub(in crate::workspace) fn quiet_words(minutes: u64) -> String {
@@ -122,6 +133,8 @@ pub(in crate::workspace) fn state_word(look: Option<rail::Look>, rest: Option<ra
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod plan_foot_tests;
 #[cfg(test)]
 mod tests {
     use super::super::Column;

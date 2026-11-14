@@ -20,6 +20,7 @@ fn agent_called(name: &str) -> rail::Agent {
         mark: crate::mark::Mark::default(),
         outside: None,
         how: None,
+        plan: None,
         gone: None,
     }
 }
