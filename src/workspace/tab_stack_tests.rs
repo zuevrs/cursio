@@ -99,7 +99,19 @@ fn the_cards_stand_where_the_stack_puts_them_inside_the_chip_and_none_goes_past_
             let chip = all["tab-0"];
             let front = all["tab-disc-0-0"];
             assert_eq!((front[2], front[3]), (stack::STRIP.w, stack::STRIP.h), "at {width} with {panes} panes the card in front is 24 by 20");
-            assert!((front[0] - (chip[0] + 4.0)).abs() <= 0.5, "at {width} the stack begins where the single tile began, {} from the chip's edge: chip {chip:?}, card {front:?}", 4.0);
+            // Mended to the new fact (fix398, rule 8): a chip that hugs its title is at least `tabs::MIN_WIDTH` wide and holds its stack, title and x as one group in its middle, so the
+            // stack is 4 from the chip's edge only where the group fills the chip. Where the chip has room over, the stack stands half of it further in and the x half of it short of the
+            // other edge: the room before the stack is the room after the x and the one point by which the chip's two paddings differ (4 before the mark, 3 after the x). It is never
+            // nearer the edge than the 4 of old.
+            let close = all["tab-close-0"];
+            // The x's box is the 24 points that a press finds; the room it takes in the row is its face of 16 in the middle of that box (`controls::small_button`).
+            let face_right = close[0] + close[2] / 2.0 + controls::ICON_BUTTON_SMALL / 2.0;
+            let (before, after) = (front[0] - chip[0], (chip[0] + chip[2]) - face_right);
+            assert!(before >= 4.0 - 0.5, "at {width} with {panes} panes the stack is at least 4 from the chip's edge: chip {chip:?}, card {front:?}");
+            assert!(
+                (before - after - 1.0).abs() <= 0.5,
+                "at {width} with {panes} panes the stack and the x are in the middle of the chip: {before} before the stack and {after} after the x, which is one more: chip {chip:?}, card {front:?}, x {close:?}"
+            );
             assert!((front[1] + front[3] / 2.0 - (chip[1] + chip[3] / 2.0)).abs() <= 1.0, "at {width} the card is on the chip's centre line");
             for (depth, at) in cards(&all, 0) {
                 assert!(inside(at, chip), "at {width} with {panes} panes the card {depth} is inside the chip's fill: chip {chip:?}, card {at:?}");
@@ -124,13 +136,15 @@ fn the_title_is_moved_by_the_width_of_the_stack_once(cx: &mut TestAppContext) {
             let scene = open(cx, width, panes, false);
             let all = strip(cx, &scene);
             let named = titles(cx, &scene);
-            let (chip0, chip1) = (all["tab-0"], all["tab-1"]);
             let (title0, title1) = (named["tabs-title-name-0"], named["tabs-title-name-1"]);
-            // A tab of one pane: 4 before the card, the card, 8 before the title.
-            let single = title1[0] - chip1[0];
-            assert!((single - (4.0 + stack::width(stack::STRIP, 1) + 8.0)).abs() <= 0.5, "at {width} the title of a one-card tab stands {single} from its chip's edge");
+            // Mended to the new fact (fix398, rule 8): the stack, title and x stand as one group in the middle of a chip that hugs its title, so the chip's edge no longer says where the
+            // group begins (4 before the card only where the group fills the chip). The title is measured from the front card, where the group begins.
+            let (card0, card1) = (all["tab-disc-0-0"], all["tab-disc-1-0"]);
+            // A tab of one pane: the card, 8 before the title.
+            let single = title1[0] - card1[0];
+            assert!((single - (stack::width(stack::STRIP, 1) + 8.0)).abs() <= 0.5, "at {width} the title of a one-card tab stands {single} from its card");
             // The tab of many: the same, and the stack's width more, once, and the `+N` and its gap where a tab says one.
-            let moved = (title0[0] - chip0[0]) - single;
+            let moved = (title0[0] - card0[0]) - single;
             let by = stack::width(stack::STRIP, panes) - stack::width(stack::STRIP, 1);
             if panes <= stack::MOST {
                 assert!((moved - by).abs() <= 0.5, "at {width} with {panes} panes the title moves by the stack's width ({by}) once, and it moved {moved}");
