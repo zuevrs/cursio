@@ -2533,6 +2533,10 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 lock(&shared.feeds).remove(&pane);
                 lock(&shared.shell_pids).remove(&pane);
                 lock(&shared.closed_panes).remove(&pane);
+                // What the server told of a pane's quiet minutes and of a file it shares with another pane is the pane's: a window that stays open for
+                // weeks sees panes come and go, and the number of a pane that is gone is nobody's.
+                lock(&shared.quiet_panes).remove(&pane);
+                lock(&shared.same_file_panes).remove(&pane);
                 crate::asked::clear_subagent_asks_for(pane);
                 crate::asked::clear_refusal(pane);
                 bring_news(shared, News::Gone(pane));
@@ -3958,6 +3962,72 @@ sleep 30
             std::thread::sleep(Duration::from_millis(5));
         }
         assert!(session.closed_helpers(31).is_empty());
+    }
+
+    #[test]
+    fn what_a_window_was_told_of_the_quiet_minutes_and_the_shared_file_of_a_pane_goes_with_the_pane() {
+        let server = fake(9);
+        let session = server.session(Duration::from_secs(2));
+        let (_pane, mut rx) = looked_at(&session, 41);
+        server.say(&Reply::Info {
+            pane: 41,
+            process: "claude".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: None,
+            pid: None,
+            parent: None,
+            quiet: Some(20),
+            same_file: Some(crate::wire::SameFile { name: "builder".into(), path: "src/lib.rs".into() }),
+            closed: Vec::new(),
+            password: false,
+            wake_mode: None,
+        });
+        until_told(&mut rx);
+        assert_eq!(session.quiet_minutes(41), Some(20));
+        assert_eq!(session.same_file(41).map(|same| same.name), Some("builder".to_string()));
+        // The pane goes: so does what was known of it, and a window that is open for weeks does not keep a word for every pane that ever was.
+        server.say(&Reply::Gone { pane: 41 });
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while (session.quiet_minutes(41).is_some() || session.same_file(41).is_some()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(session.quiet_minutes(41).is_none(), "the quiet minutes of a pane that is gone");
+        assert!(session.same_file(41).is_none(), "the shared file of a pane that is gone");
+    }
+
+    #[test]
+    fn what_a_window_was_told_of_the_quiet_minutes_and_the_shared_file_of_a_pane_goes_with_the_pane() {
+        let server = fake(9);
+        let session = server.session(Duration::from_secs(2));
+        let (_pane, mut rx) = looked_at(&session, 41);
+        server.say(&Reply::Info {
+            pane: 41,
+            process: "claude".into(),
+            cwd: None,
+            status: None,
+            ports: Vec::new(),
+            chat: None,
+            pid: None,
+            parent: None,
+            quiet: Some(20),
+            same_file: Some(crate::wire::SameFile { name: "builder".into(), path: "src/lib.rs".into() }),
+            closed: Vec::new(),
+            password: false,
+            wake_mode: None,
+        });
+        until_told(&mut rx);
+        assert_eq!(session.quiet_minutes(41), Some(20));
+        assert_eq!(session.same_file(41).map(|same| same.name), Some("builder".to_string()));
+        // The pane goes: so does what was known of it, and a window that is open for weeks does not keep a word for every pane that ever was.
+        server.say(&Reply::Gone { pane: 41 });
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+        while (session.quiet_minutes(41).is_some() || session.same_file(41).is_some()) && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(session.quiet_minutes(41).is_none(), "the quiet minutes of a pane that is gone");
+        assert!(session.same_file(41).is_none(), "the shared file of a pane that is gone");
     }
 
     /// What the server tells of a helper that is over, for the tests of what the window does with it.
