@@ -219,3 +219,37 @@ fn a_card_has_no_row_of_a_head_over_it_and_the_ground_shows_over_its_card_in_gla
         }
     }
 }
+
+/// How much of the glass a pane hides, as the screen has it (`fix412`; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). The table of the Glass says a pane keeps
+/// `Alphas::pane` of itself, so 16 per cent of the desktop shows through a dark pane and 28 per cent through a light one. The pane lies on the window's ground, which hides 0.74 and 0.62 of the
+/// glass already, and a card painted at its own alpha on top of that hid the two alphas multiplied: 95.8 and 89.4 per cent, where the table says 84 and 72, so the pane showed a quarter of what
+/// it should (4.2 and 10.6 per cent). The alpha of the whole stack at a point inside the card is `1 - (1 - ground)(1 - card)` (`Picture::colour_at` lays the quads one over another), and that is
+/// what is held to the table's number, in both looks.
+#[gpui_kit::test]
+fn a_pane_of_the_glass_hides_what_the_table_of_the_glass_says_with_the_ground_under_it_and_not_the_two_alphas_multiplied(cx: &mut TestAppContext) {
+    use crate::theme::Appearance;
+    if !crate::theme::glass_supported() {
+        return;
+    }
+    let (_guard, handle, workspace) = open(cx);
+    wear(cx, handle, &workspace, InterfaceStyle::Glass);
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.set_scheme(crate::theme::schemes::default_for(appearance), window, cx))).unwrap();
+        cx.run_until_parked();
+        size_to(cx, handle, 1440.0);
+        let (theme, card) = cx.update(|cx| (workspace.read(cx).theme, workspace.read(cx).layout.panes[0].1));
+        assert!(theme.glass && theme.appearance == appearance, "{appearance:?}: the window wears the Glass in this look");
+        let alphas = crate::glass_style::strength().alphas(appearance == Appearance::Dark);
+        let seen = picture(cx, handle);
+        let ground = seen.colour_at(100.0, HEIGHT / 2.0);
+        let inside = seen.colour_at(card.x + card.w / 2.0, 300.0);
+        assert!((ground[3] - alphas.side).abs() < 1e-3, "{appearance:?}: the ground hides {} of the glass and the table says the sidebar keeps {}", ground[3], alphas.side);
+        assert!(
+            (inside[3] - alphas.pane).abs() < 1e-3,
+            "{appearance:?}: the pane hides {:.1} per cent of the glass and the table says it keeps {:.0}: the ground and the card are laid one on the other, so {:.1} per cent of the desktop shows",
+            inside[3] * 100.0,
+            alphas.pane * 100.0,
+            (1.0 - inside[3]) * 100.0
+        );
+    }
+}

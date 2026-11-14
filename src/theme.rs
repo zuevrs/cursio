@@ -655,8 +655,9 @@ impl Theme {
             })
         };
         // The words of a pane read 7 : 1 as they always did; on every other surface of the Glass they read the 4.5 : 1 that words are asked, and
-        // the text is moved only where it does not (a sidebar of a light look, 62 per cent of its paper over black, is the one that asks).
-        theme.text = readable(self.text, &[over(theme.card, desktop)], 7.0);
+        // the text is moved only where it does not (a sidebar of a light look, 62 per cent of its paper over black, is the one that asks). The
+        // pane is read as the screen has it, its card on the window's ground on the desktop (`pane_over`), never on the bare desktop.
+        theme.text = readable(self.text, &[theme.pane_over(desktop)], 7.0);
         // (DIM_LEAST, 4.6: the quiet words are made of the text's colour and are asked that, so the words themselves read at least as much; where the
         // glass is as see-through as the clear one is, 4.5 would leave the quiet words nothing to be made of.)
         theme.text = readable(theme.text, &theme.glass_surfaces(desktop), DIM_LEAST);
@@ -705,13 +706,39 @@ impl Theme {
         if self.glass { self.glass_fills.side } else { Hsla { a: 1.0, ..self.sidebar } }
     }
 
+    /// Whether a card lies on the window's ground (`window_ground`) and not on the desktop itself: the Glass of a Mac, where the ground is laid once under every card (the window asks the same
+    /// in `Workspace::glass_cards`). A window of Windows lays no ground of its own (the acrylic is under its cards), and Classic's ground is solid, so nothing shows through it.
+    fn cards_lie_on_the_ground(&self) -> bool {
+        self.glass && !crate::caption::windows_window()
+    }
+
+    /// The colour a pane's card is PAINTED with. The table of the Glass says what a pane lets through (`Alphas::pane`: a dark pane keeps 0.84 of itself, so 16 per cent of the desktop shows) and
+    /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.74 of the desktop already (0.62 in a light look), and a card painted
+    /// at its own alpha on that hid the two multiplied: 95.8 per cent in a dark look and 89.4 in a light one, where the table says 84 and 72 (`fix412`; his words of 2026-11-14: «у нас вроде хуже
+    /// просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the ground and the card together hide what the table says: `1 - (1 - card.a) /
+    /// (1 - ground.a)` (0.385 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
+    pub fn card_on_ground(&self) -> Hsla {
+        let ground = self.window_ground().a;
+        if !self.cards_lie_on_the_ground() || ground >= 1.0 {
+            return self.card;
+        }
+        Hsla { a: (1.0 - (1.0 - self.card.a) / (1.0 - ground)).clamp(0.0, 1.0), ..self.card }
+    }
+
+    /// The pane as ONE solid colour over `desktop`, as the screen has it: the card (`card_on_ground`) on the window's ground on the desktop, or on the desktop itself where the card lies on no ground.
+    /// The words of a pane are read on this and never on the card over the bare desktop, which is darker or lighter than the pane the screen draws.
+    pub fn pane_over(&self, desktop: Hsla) -> Hsla {
+        let under = if self.cards_lie_on_the_ground() { over(self.window_ground(), desktop) } else { desktop };
+        over(self.card_on_ground(), under)
+    }
+
     /// Every surface that words, marks and lines are drawn on in the Glass, each as the solid colour it comes to over `desktop`: the pane, the
     /// sidebar, a panel, a well sunk into the pane and into a panel, the chosen choice raised in a track on either, and each fill that is
     /// pointed at, picked and pressed on a pane and on a panel (`design::lit` keeps the alpha of a panel or a well on the Glass, so
-    /// the desktop shows through those too). The first is the pane, which the words of the Thread are read on.
+    /// the desktop shows through those too). The first is the pane (`pane_over`: its card on the ground), which the words of the Thread are read on.
     pub fn glass_surfaces(&self, desktop: Hsla) -> Vec<Hsla> {
         let fills = &self.glass_fills;
-        let pane = over(self.card, desktop);
+        let pane = self.pane_over(desktop);
         let side = over(fills.side, desktop);
         let panel = over(fills.panel, desktop);
         let well_on_pane = over(fills.well, pane);
@@ -1785,7 +1812,8 @@ mod tests {
             assert!((theme.card.a - wanted).abs() < 1e-6 && theme.bar == theme.card, "{}", scheme.name);
             // White behind a dark card and black behind a light one are the worst there is; both are tried.
             for desktop in [white(), black()] {
-                let ground = over(theme.card, desktop);
+                // The pane as the screen has it, its card on the window's ground (`fix412`: it was the card over the bare desktop, which the screen never draws).
+                let ground = theme.pane_over(desktop);
                 let name = scheme.name;
                 assert!(reads(theme.text, ground) >= 4.5, "{name}: text on {desktop:?}: {}", reads(theme.text, ground));
                 assert!(reads(theme.text_dim, ground) >= 4.5, "{name}: dim on {desktop:?}: {}", reads(theme.text_dim, ground));

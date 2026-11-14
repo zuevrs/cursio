@@ -95,7 +95,8 @@ fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the
         let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
         let quiet = design::quiet(&glass);
         for (desktop_name, desktop) in [("white", white()), ("black", black())] {
-            let pane = over(glass.card, desktop);
+            // The pane as the screen has it, its card on the window's ground (`fix412`; it was the card over the bare desktop).
+            let pane = glass.pane_over(desktop);
             let panel = over(glass.glass_fills.panel, desktop);
             for (under_name, under) in [("the pane", pane), ("a panel", panel)] {
                 for (state, fill) in [("rest", quiet.fill), ("pointed at", quiet.hover), ("pressed", quiet.pressed)] {
