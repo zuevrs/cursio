@@ -80,6 +80,9 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
         assert_eq!(gate_of(&request), gate, "`Request::{}` waits at another gate than the one listed for it", kind_of(&request));
     }
     let mut words: Vec<&str> = later().into_iter().map(|(_, gate)| gate).filter(|gate| !["plugins", "manager", "park", "none"].contains(gate)).collect();
+    // `PluginRemove` is a plugin request, listed above at `plugins`, that ALSO asks for a word of its own (`needs_read`), so the welcome says `plugin_remove` too:
+    // a request can wait at a flag and at a word. Spelled out as the others are (a server that is out says it already); `plugin_cmd_remove_tests.rs` pins the request's word.
+    words.push("plugin_remove");
     words.sort_unstable();
     let mut said = reads();
     said.sort_unstable();
