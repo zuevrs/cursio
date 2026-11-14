@@ -3,9 +3,11 @@
 //! cooling. The rule that says WHEN is `workspace::warm_tests` (data in, actions out); what a holder and a taker do on the socket is `acp::tests::warm`. Time is
 //! the window's own clock (`widgets::advance_clock`), so no test waits for the two seconds of the rule; what a test cannot move is how long a screen has been quiet (a
 //! real time of the terminal), and it makes the pane older instead. No holder is started here: a test's start of one is a slot that has no process.
-//! The tests that end a holder with a program of the shell (`sh`) are for unix, where a holder is held; on Windows none is held and there is no `sh`.
+//! The tests that start a holder or take one, or end one with a program of the shell (`sh`), are for unix, where a holder is held (`warm_on` is `cfg!(unix)`: it is kept on
+//! a Unix socket); on Windows none is held and there is no `sh`, and the test after `a_window_that_has_none_switched_off_gives_the_line_as_it_was` says what a window does there.
 #[cfg(unix)]
 use crate::acp::warm as hold;
+#[cfg(unix)]
 use crate::chat::Event;
 use crate::config::ChatTools;
 use crate::sessions::Product;
@@ -129,10 +131,12 @@ fn screens(cx: &mut TestAppContext, panes: &[(PaneId, &'static str, &'static str
 }
 
 /// The Thread of a Claude pane: what its agent says when it is ready.
+#[cfg(unix)]
 fn a_thread(pane: PaneId) -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: format!("/w/{pane}"), ready: true, session: Some(format!("warm-{pane}")) }]
 }
 
+#[cfg(unix)]
 fn hear(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId, events: &[Event]) {
     cx.update(|cx| {
         let terminal = workspace.read(cx).panes[&pane].terminal.clone();
@@ -159,6 +163,7 @@ fn held(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> (Vec<(Product
     cx.update(|cx| workspace.read(cx).warm.held_and_lent())
 }
 
+#[cfg(unix)]
 fn cool(cx: &mut TestAppContext, workspace: &Entity<Workspace>, product: Product) -> bool {
     cx.update(|cx| workspace.read(cx).warm.is_cool(product))
 }
@@ -184,6 +189,7 @@ fn seed(cx: &mut TestAppContext, workspace: &Entity<Workspace>, product: Product
 }
 
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_screen_that_has_been_quiet_for_two_seconds_has_one_adapter_held_for_it_and_one_that_has_not_has_none(cx: &mut TestAppContext) {
     let _front = Front::is_here();
@@ -227,6 +233,7 @@ fn a_window_that_asked_for_none_or_that_is_not_in_front_starts_none(cx: &mut Tes
     crate::notify::pretend_active(None);
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_run_that_a_script_or_a_test_drives_has_none_unless_it_says_so(cx: &mut TestAppContext) {
     let _front = Front::is_here();
@@ -240,6 +247,7 @@ fn a_run_that_a_script_or_a_test_drives_has_none_unless_it_says_so(cx: &mut Test
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "`warm yes`");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_thread_of_the_agent_in_the_window_lets_go_of_its_holder_and_keeps_another_from_being_held(cx: &mut TestAppContext) {
     let _front = Front::is_here();
@@ -256,6 +264,7 @@ fn a_thread_of_the_agent_in_the_window_lets_go_of_its_holder_and_keeps_another_f
     assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "a Thread of the agent runs: none is held for its screen");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_holder_is_let_go_of_when_no_screen_of_the_agent_is_left_and_the_agent_is_not_cooled_for_it(cx: &mut TestAppContext) {
     let _front = Front::is_here();
@@ -273,6 +282,7 @@ fn the_holder_is_let_go_of_when_no_screen_of_the_agent_is_left_and_the_agent_is_
     assert!(!cool(cx, &workspace, Product::Claude));
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn the_holder_is_let_go_of_a_minute_after_the_window_left_the_front_and_not_before(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
@@ -293,6 +303,7 @@ fn the_holder_is_let_go_of_a_minute_after_the_window_left_the_front_and_not_befo
 
 // ---- the Thread that takes one
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_to_a_thread_of_the_agent_in_the_folder_where_a_holder_stands_ready_takes_it_once(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
@@ -308,6 +319,7 @@ fn a_switch_to_a_thread_of_the_agent_in_the_folder_where_a_holder_stands_ready_t
     assert_eq!(typed(cx, &workspace, resumes, Some("/w/one")), resumes, "a second switch finds none, and starts cold");
 }
 
+#[cfg(unix)]
 #[gpui_kit::test]
 fn a_switch_that_is_not_to_the_same_agent_in_the_same_folder_with_the_same_line_takes_none(cx: &mut TestAppContext) {
     let (_guard, _handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
@@ -341,6 +353,21 @@ fn a_window_that_has_none_switched_off_gives_the_line_as_it_was(cx: &mut TestApp
     workspace.update(cx, |ws, _| ws.config.warm_adapters = None);
     assert_eq!(typed(cx, &workspace, CLAUDE, Some("/w/one")), CLAUDE, "a run that does not say `warm yes`");
     assert_eq!(held(cx, &workspace).0, [(Product::Claude, true)]);
+}
+
+/// What a window does where no holder is kept (Windows has no Unix socket to keep one on): the twin of the tests above that are for unix. It is asked for holders
+/// (`screens` says `warm yes`), a screen of Claude has been quiet and a holder stands in a slot, and still it starts none and types a switch as the Thread's own line.
+#[cfg(windows)]
+#[gpui_kit::test]
+fn a_window_that_is_asked_for_holders_holds_none_where_there_is_no_socket_and_types_a_switch_as_it_was(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "claude", "/w/one")]);
+    age(cx, &workspace, 91, Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "a quiet screen of Claude in a window that said `warm yes` has no holder started for it");
+    seed(cx, &workspace, Product::Claude, "/w/one", true);
+    assert_eq!(typed(cx, &workspace, CLAUDE, Some("/w/one")), CLAUDE, "a holder that stands ready is not taken");
+    assert_eq!(held(cx, &workspace), (vec![(Product::Claude, true)], Vec::new()), "and none of it was lent");
 }
 
 // ---- how a holder that a Thread took ended
