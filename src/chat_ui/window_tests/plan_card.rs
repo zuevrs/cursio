@@ -129,3 +129,74 @@ fn a_narrow_window_cuts_a_plan_whose_lines_wrap_to_more_than_the_first_screenful
     assert!((well_of(&narrow) - plan_fold(cap_of(700.0, narrow["chat-field"].3))).abs() < 1.0, "{}", well_of(&narrow));
     assert!(narrow["chat-ask-9"].3 <= cap_of(700.0, narrow["chat-field"].3) + 0.5);
 }
+
+/// Three steps, the first with a note under it.
+const STEPS: &str = "1. Read the parser\n   - it lives in `src/parse.rs`\n2. Split it in two\n3. Run the tests";
+
+/// The boxes of the rows of the steps, one for each of `count`.
+fn rows_of(boxes: &Boxes, count: usize) -> Vec<(f32, f32, f32, f32)> {
+    (1..=count)
+        .map(|n| *boxes.get(&format!("chat-ask-plan-step-9-{n}")).unwrap_or_else(|| panic!("step {n} is drawn: {:?}", names_with(boxes, "chat-ask"))))
+        .collect()
+}
+
+#[gpui_kit::test]
+fn a_plan_of_steps_is_numbered_rows_with_their_count_in_the_head_and_the_agents_buttons_under_them(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = asked(cx, STEPS);
+    for width in [700.0, 410.0, 300.0] {
+        let boxes = cx.update_window(handle, |_, window, cx| drawn(window, cx, width, 700.0)).unwrap();
+        let (card, block) = (boxes["chat-ask-9"], boxes["chat-ask-9-plan"]);
+        let rows = rows_of(&boxes, 3);
+        assert!(!boxes.contains_key("chat-ask-9-code"), "the plan is rows and not a block of lines at {width}");
+        assert!(!boxes.contains_key("chat-ask-plan-step-9-4"), "three steps are three rows at {width}");
+        // The count is in the head of the card, over the rows, and the rows are one under the other at one left edge.
+        let count = *boxes.get("chat-ask-plan-count-9").unwrap_or_else(|| panic!("the count is drawn at {width}: {:?}", names_with(&boxes, "chat-ask")));
+        assert!(count.1 + count.3 <= rows[0].1 + 0.5, "the count is over the first row at {width}: {count:?} and {:?}", rows[0]);
+        assert!(count.0 + count.2 <= card.0 + card.2 + 0.5, "the count is in the card at {width}: {count:?} in {card:?}");
+        for pair in rows.windows(2) {
+            assert!(pair[1].1 >= pair[0].1 + pair[0].3 - 0.5, "a row is under the one before it at {width}: {pair:?}");
+            assert!((pair[1].0 - pair[0].0).abs() < 0.5, "the rows stand at one left edge at {width}: {pair:?}");
+        }
+        for row in &rows {
+            assert!(row.0 >= card.0 && row.0 + row.2 <= card.0 + card.2 + 0.5, "a row is inside the card at {width}: {row:?} in {card:?}");
+            assert!(row.1 >= block.1 - 0.5 && row.1 + row.3 <= block.1 + block.3 + 0.5, "a row is inside the plan's block at {width}: {row:?} in {block:?}");
+        }
+        // The note under the first step makes it taller than the second, which has none.
+        assert!(rows[0].3 > rows[1].3 + 10.0, "the first step has a note under it at {width}: {:?} and {:?}", rows[0], rows[1]);
+        // The three buttons are the agent's own, under the plan, in the card.
+        for button in ["chat-ask-9-0", "chat-ask-9-1", "chat-ask-9-2"] {
+            let at = *boxes.get(button).unwrap_or_else(|| panic!("{button} is drawn at {width}: {:?}", names_with(&boxes, "chat-ask-9")));
+            assert!(at.1 >= block.1 + block.3 - 0.5, "{button} is under the plan at {width}: {at:?} and the plan is {block:?}");
+            assert!(at.1 + at.3 <= card.1 + card.3 + 0.5, "{button} is in the card at {width}: {at:?} and the card is {card:?}");
+        }
+        assert!(!boxes.contains_key("chat-ask-9-plan-all"), "three steps are not cut at {width}");
+    }
+}
+
+#[gpui_kit::test]
+fn a_step_that_is_long_wraps_in_a_narrow_pane_and_is_never_cut_off_at_the_side(cx: &mut TestAppContext) {
+    let long = "word ".repeat(30);
+    let (_guard, handle, _view) = asked(cx, &format!("1. Short\n2. {long}\n3. Short"));
+    let wide = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
+    let narrow = cx.update_window(handle, |_, window, cx| drawn(window, cx, 300.0, 700.0)).unwrap();
+    let (wide_rows, narrow_rows) = (rows_of(&wide, 3), rows_of(&narrow, 3));
+    assert!(narrow_rows[1].3 > wide_rows[1].3 + 20.0, "the long step takes more lines in the narrow pane: {:?} against {:?}", narrow_rows[1], wide_rows[1]);
+    assert!(narrow_rows[1].3 > narrow_rows[0].3 + 40.0, "and more than a short step does: {:?} against {:?}", narrow_rows[1], narrow_rows[0]);
+    let card = narrow["chat-ask-9"];
+    for row in &narrow_rows {
+        assert!(row.0 + row.2 <= card.0 + card.2 + 0.5, "no row is wider than the card at 300: {row:?} in {card:?}");
+    }
+    assert!(card.3 <= cap_of(700.0, narrow["chat-field"].3) + 0.5, "the card is within its room: {}", card.3);
+}
+
+#[gpui_kit::test]
+fn a_plan_that_is_not_steps_is_set_in_its_well_as_it_was_with_no_count(cx: &mut TestAppContext) {
+    for prose in ["I will look at the parser and then change it.", "# Plan\n\n## Step 1\n\n- read it\n\n## Step 2\n\n- change it"] {
+        let (_guard, handle, _view) = asked(cx, prose);
+        let boxes = cx.update_window(handle, |_, window, cx| drawn(window, cx, 700.0, 700.0)).unwrap();
+        assert!(boxes.contains_key("chat-ask-9-plan"), "the plan is drawn: {:?}", names_with(&boxes, "chat-ask"));
+        assert!(!boxes.contains_key("chat-ask-plan-count-9"), "words are no steps and have no count: {:?}", names_with(&boxes, "chat-ask"));
+        assert!(!boxes.contains_key("chat-ask-plan-step-9-1"), "and no rows: {:?}", names_with(&boxes, "chat-ask"));
+        assert!(boxes.contains_key("chat-ask-9-0"), "the buttons are where they were");
+    }
+}

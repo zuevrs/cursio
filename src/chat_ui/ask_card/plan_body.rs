@@ -9,7 +9,12 @@
 //! button). It is made never to say `long` of a plan that is shown in fewer lines than the cut keeps, so a button never stands under words
 //! that were not cut, and the words that a narrow pane wraps into more lines than are counted are not cut there: they are shown whole, where the
 //! card's own middle scrolls (`card`), as every plan was before.
+//!
+//! A plan that reads as steps (`plan_steps::read`: a numbered or bulleted list, with a heading over it, notes under each step and words after it) is not
+//! set as words but as numbered rows on a thin rail, with the count in the head of the card (`count`) and the notes under each step in the quiet ink. It
+//! is cut at the same first screenful and has the same `show all`; anything that is not read as steps is the well it always was.
 
+use super::plan_steps::{Step, Steps};
 use super::*;
 
 /// How many lines of the Thread's prose the first screenful of a plan is, as they are drawn (24 points each): twelve, a screen of a small window
@@ -75,9 +80,35 @@ pub(in crate::chat_ui) fn said_above(items: &[Item], ix: usize, plan: &str) -> b
     false
 }
 
-/// The plan of the card, in its well, cut at the fold where it is long, with the button that shows all of it. `block` of `chat-ask-N-plan`, and
-/// `chat-ask-N-plan-all` for the button, as the block of code has its `-code` and `-all`.
-pub(super) fn block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyElement {
+/// `show all` under a plan that is cut, and `show less` under one that is whole: `chat-ask-N-plan-all`, as the block of code has its `-all`.
+fn show_all(id: u64, look: &Look<'_>, whole: bool) -> AnyElement {
+    let (theme, on) = (look.theme, look.on.clone());
+    named(
+        div()
+            .id(("ask-plan-more", id as usize))
+            .w_full()
+            .cursor_pointer()
+            .px(px(design::SM))
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .child(if whole { "show less" } else { "show all" })
+            .on_click(move |_: &ClickEvent, window, cx| on(Act::WholePlan(!whole), window, cx)),
+        move || format!("chat-ask-{id}-plan-all"),
+    )
+    .into_any_element()
+}
+
+/// The plan of the card, cut at the fold where it is long, with the button that shows all of it: `block` of `chat-ask-N-plan`. Steps where the plan reads as
+/// steps (`steps`, which the card read once for its head), the well of words where it does not.
+pub(super) fn block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str, steps: Option<&Steps>) -> AnyElement {
+    match steps {
+        Some(steps) => steps_block(spec, draft, look, steps),
+        None => well_block(spec, draft, look, plan),
+    }
+}
+
+/// The plan as words, in its well.
+fn well_block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> AnyElement {
     let theme = look.theme;
     let id = spec.id;
     let fold = fold_height(look.cap);
@@ -106,21 +137,165 @@ pub(super) fn block(spec: &Spec, draft: &Draft, look: &Look<'_>, plan: &str) -> 
         .when(shut, |this| this.max_h(px(fold)))
         .child(div().w_full().child(prose_view_shared(("ask-plan", id as usize), SharedString::from(plan.to_string()), theme, &look.door)))
         .when(shut, |this| this.child(fade));
-    let on = look.on.clone();
-    let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| {
-        this.child(named(
-            div()
-                .id(("ask-plan-more", id as usize))
-                .w_full()
-                .cursor_pointer()
-                .px(px(design::SM))
-                .text_size(px(THREAD_META))
-                .text_color(dim(theme))
-                .child(if whole { "show less" } else { "show all" })
-                .on_click(move |_: &ClickEvent, window, cx| on(Act::WholePlan(!whole), window, cx)),
-            move || format!("chat-ask-{id}-plan-all"),
-        ))
+    let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| this.child(show_all(id, look, whole)));
+    named(block, move || format!("chat-ask-{id}-plan")).into_any_element()
+}
+
+// ---- the plan as steps -------------------------------------------------------------------------------------------------
+
+/// The tile that the number of a step stands in: a key's size (`controls::CAP`), a rectangle of the ladder (`R_SMALL`), as the badge in the head of the card is.
+const TILE: f32 = controls::CAP;
+
+/// How far the words of a step stand from the left edge of the block: the tile and the room after it.
+const GUTTER: f32 = TILE + design::SM;
+
+/// The room under a step, where the rail runs on to the tile of the next one.
+const STEP_GAP: f32 = design::MD;
+
+/// How far the rail stands from the tile it comes from and the tile it goes to.
+const RAIL_GAP: f32 = 3.0;
+
+/// How tall the shortest line of a note is when it is drawn, in points (12.5 on a line of 1.4 is 17.5): the notes are counted in lines no shorter than this.
+const NOTE_LEAST: f32 = 16.0;
+
+/// What the count in the head of the card says: `1 step`, `3 steps`.
+pub(super) fn count_words(count: usize) -> String {
+    if count == 1 { "1 step".to_string() } else { format!("{count} steps") }
+}
+
+/// The count of the steps, quiet, at the right of the head of the card, on the line of its first words. `chat-ask-plan-count-N` (a name that is no part of the
+/// family `chat-ask-N-*` that the layout lint holds apart: it is in the head, over the plan's own block).
+pub(super) fn count(id: u64, theme: Theme, steps: usize) -> AnyElement {
+    named(
+        div()
+            .flex_none()
+            .h(px(anatomy::HEAD_LINE))
+            .flex()
+            .items_center()
+            .text_size(px(THREAD_META))
+            .text_color(dim(theme))
+            .child(SharedString::from(count_words(steps))),
+        move || format!("chat-ask-plan-count-{id}"),
+    )
+    .into_any_element()
+}
+
+/// The most characters that a line of `size` holds in a card in a window of this width, when `gutter` of its width is taken: the same count as `line_chars`, and as
+/// safe, for words of another size and for rows that have a gutter.
+fn steps_line_chars(wide: f32, size: f32, gutter: f32) -> usize {
+    let room = wide.min(COLUMN) - 2.0 * anatomy::PAD - gutter;
+    ((room / (0.4 * size)).max(1.0)) as usize + 1
+}
+
+/// How tall the steps are when they are drawn, at the least, in points: the heading, each step and each note, in as many lines as their characters need at
+/// the most that a line holds, no line shorter than `LINE_LEAST` (a note's `NOTE_LEAST`), and none of the room between them. Never more than is drawn, so that
+/// it never says `long` of steps that are shown in fewer lines than the cut keeps.
+pub(super) fn steps_height_at_least(steps: &Steps, wide: f32) -> f32 {
+    let lines = |text: &str, chars: usize| text.trim().chars().count().div_ceil(chars).max(1) as f32;
+    let (words, small) = (steps_line_chars(wide, PROSE, GUTTER), steps_line_chars(wide, THREAD_META, GUTTER));
+    let whole = steps_line_chars(wide, PROSE, 0.0);
+    let heading = steps.title.as_deref().map_or(0.0, |title| lines(title, whole) * LINE_LEAST);
+    let rows: f32 = steps.steps.iter().map(|step| lines(&step.text, words) * LINE_LEAST + step.notes.iter().map(|note| lines(note, small) * NOTE_LEAST).sum::<f32>()).sum();
+    heading + rows + steps.after.iter().map(|note| lines(note, small) * NOTE_LEAST).sum::<f32>()
+}
+
+/// Whether the steps are too tall to be shown whole: they are cut at `fold` and have a button to show all of them.
+pub(super) fn steps_are_long(steps: &Steps, wide: f32, fold: f32) -> bool {
+    steps_height_at_least(steps, wide) > fold
+}
+
+/// What a view of one line of the plan is called to the library: the ask, the step and the line's place under it.
+fn key(id: u64, step: usize, line: usize) -> usize {
+    (id as usize).wrapping_mul(1_000).wrapping_add(step).wrapping_mul(1_000).wrapping_add(line)
+}
+
+/// The lines of notes, one under the other, each its own view of words in the quiet ink.
+fn quiet_lines(id: u64, step: usize, look: &Look<'_>, lines: &[String]) -> Div {
+    let theme = look.theme;
+    div().w_full().flex().flex_col().gap(px(2.0)).text_size(px(THREAD_META)).line_height(relative(1.4)).children(lines.iter().enumerate().map(|(n, line)| {
+        prose_view_inked(("ask-plan-note", key(id, step, n)), SharedString::from(plan_steps::plain(line)), theme, Some(dim(theme)), &look.door)
+    }))
+}
+
+/// One step: its number in a tile on the rail, its words, and its notes under them in the quiet ink. The rail runs from under the tile to the next one, and
+/// the last step has none. `chat-ask-plan-step-N-M` for the Mth step.
+fn step_row(id: u64, look: &Look<'_>, ix: usize, total: usize, step: &Step) -> AnyElement {
+    let theme = look.theme;
+    let last = ix + 1 == total;
+    // The tile is centred on the first line of the words.
+    let tile_top = (PROSE_LINE_DRAWN - TILE) / 2.0;
+    let tile = div()
+        .mt(px(tile_top))
+        .w(px(TILE))
+        .h(px(TILE))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_SMALL))
+        .bg(design::fill(&theme, Tone::Sunken))
+        .text_size(px(11.0))
+        .text_color(dim(theme))
+        .child(SharedString::from((ix + 1).to_string()));
+    let rail = ring(theme);
+    let gutter = div().w(px(TILE)).flex_none().relative().child(tile).when(!last, |this| {
+        this.child(div().absolute().left(px((TILE - 1.0) / 2.0)).top(px(tile_top + TILE + RAIL_GAP)).bottom_0().w(px(1.0)).bg(rail))
     });
+    let words = div()
+        .flex_1()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(2.0))
+        .pb(px(if last { 0.0 } else { STEP_GAP }))
+        .text_size(px(PROSE))
+        .line_height(relative(PROSE_LINE))
+        .text_color(theme.text)
+        .child(prose_view_shared(("ask-plan-step", key(id, ix, 0)), SharedString::from(plan_steps::plain(&step.text)), theme, &look.door))
+        .when(!step.notes.is_empty(), |this| this.child(quiet_lines(id, ix, look, &step.notes)));
+    named(div().w_full().flex_none().flex().gap(px(design::SM)).child(gutter).child(words), move || format!("chat-ask-plan-step-{id}-{}", ix + 1)).into_any_element()
+}
+
+/// The plan as steps on a rail: the heading over them, each step, and what was said after the last. Cut at the first screenful where it is long, as the well is.
+fn steps_block(spec: &Spec, draft: &Draft, look: &Look<'_>, steps: &Steps) -> AnyElement {
+    let theme = look.theme;
+    let id = spec.id;
+    let fold = fold_height(look.cap);
+    let long = steps_are_long(steps, look.wide, fold);
+    let whole = draft.whole_plan;
+    let shut = long && !whole;
+    let card = ground(theme);
+    // The rows that run on past the cut are let go of as the words of the well are: they fade into the card.
+    let fade = div().absolute().left_0().right_0().bottom_0().h(px(FADE)).bg(gpui_kit::linear_gradient(
+        180.0,
+        gpui_kit::linear_color_stop(design::fade(card, 0.0), 0.0),
+        gpui_kit::linear_color_stop(card, 1.0),
+    ));
+    let title = steps.title.as_ref().map(|title| {
+        div()
+            .w_full()
+            .flex_none()
+            .pb(px(design::SM))
+            .font_weight(FontWeight::MEDIUM)
+            .text_size(px(PROSE))
+            .line_height(relative(PROSE_LINE))
+            .text_color(theme.text)
+            .child(prose_view_shared(("ask-plan-title", id as usize), SharedString::from(plan_steps::plain(title)), theme, &look.door))
+    });
+    let rows = steps.steps.iter().enumerate().map(|(ix, step)| step_row(id, look, ix, steps.steps.len(), step));
+    let after = (!steps.after.is_empty()).then(|| div().w_full().flex_none().pl(px(GUTTER)).pt(px(design::MD)).child(quiet_lines(id, steps.steps.len(), look, &steps.after)));
+    let words = div()
+        .id(("ask-plan-words", id as usize))
+        .relative()
+        .w_full()
+        .flex()
+        .flex_col()
+        .when(shut, |this| this.max_h(px(fold)).overflow_hidden())
+        .children(title)
+        .children(rows)
+        .children(after)
+        .when(shut, |this| this.child(fade));
+    let block = div().w_full().flex().flex_col().gap(px(design::XS)).child(words).when(long, |this| this.child(show_all(id, look, whole)));
     named(block, move || format!("chat-ask-{id}-plan")).into_any_element()
 }
 
@@ -196,5 +371,49 @@ mod tests {
     fn nothing_is_counted_of_words_that_are_not_there() {
         assert_eq!(height_at_least("", 700.0), 0.0);
         assert_eq!(height_at_least("\n  \n\n", 700.0), 0.0);
+    }
+
+    /// The steps that a plan reads as.
+    fn steps_of(plan: &str) -> Steps {
+        plan_steps::read(plan).expect("a numbered list is steps")
+    }
+
+    #[test]
+    fn the_count_says_one_step_and_then_steps() {
+        assert_eq!(count_words(1), "1 step");
+        assert_eq!(count_words(3), "3 steps");
+        assert_eq!(count_words(12), "12 steps");
+    }
+
+    #[test]
+    fn nine_steps_are_shown_whole_and_sixty_are_cut_where_the_well_cut_them() {
+        let fold = fold_height(500.0);
+        assert!(!steps_are_long(&steps_of(&numbered(9, 40)), 700.0, fold), "nine steps of forty letters are not cut");
+        assert!(steps_are_long(&steps_of(&numbered(60, 40)), 700.0, fold), "sixty are");
+        assert!(steps_are_long(&steps_of(&numbered(60, 40)), 410.0, fold), "and in a narrow window too");
+    }
+
+    #[test]
+    fn a_narrow_window_counts_the_lines_that_a_long_step_wraps_into() {
+        let fold = fold_height(500.0);
+        // Nine steps of 90 letters are nine lines at 780 points and, at the least, two each at 410.
+        assert!(!steps_are_long(&steps_of(&numbered(9, 90)), 1200.0, fold));
+        assert!(steps_are_long(&steps_of(&numbered(9, 90)), 410.0, fold));
+    }
+
+    #[test]
+    fn the_count_never_says_long_of_steps_that_the_widest_column_shows_in_fewer_lines_than_the_cut_keeps() {
+        // The most that a line of a step holds in the widest column, in the narrowest letters: twelve steps of them are not more than the cut.
+        let widest = steps_line_chars(10_000.0, PROSE, GUTTER);
+        let plan = (1..=12).map(|n| format!("{n}. {}", "i".repeat(widest))).collect::<Vec<_>>().join("\n");
+        assert!(!steps_are_long(&steps_of(&plan), 10_000.0, FOLD_LINES * PROSE_LINE_DRAWN), "{widest} letters a line, twelve steps");
+    }
+
+    #[test]
+    fn the_notes_and_the_words_around_the_steps_are_lines_too() {
+        assert_eq!(steps_height_at_least(&steps_of("1. one\n2. two"), 700.0), 2.0 * LINE_LEAST);
+        // A title, two steps, a note under the first and a line said after them: three lines of the plan's size and two of the notes'.
+        let rich = steps_of("# Plan\n\n1. one\n   - a note\n2. two\n\n- said after");
+        assert_eq!(steps_height_at_least(&rich, 700.0), 3.0 * LINE_LEAST + 2.0 * NOTE_LEAST);
     }
 }
