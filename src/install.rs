@@ -617,12 +617,14 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
         // An agent that was not asked for by name, and is not here, is not
         // given a file to be created. (Cursor's folder is the editor's too:
         // there it is the program that says whether the agent is here.)
-        let here = folder.exists()
-            && (!spec.first_screen.needs_its_program
-                || crate::agents::installed(&[spec.tui_binary], &crate::agents::search_dirs()).contains(spec.tui_binary));
-        if which.is_none() && !here {
-            println!("{name}: not found ({} does not exist)", shown(&folder));
-            continue;
+        if which.is_none() {
+            let program = spec.first_screen.needs_its_program.then(|| {
+                (spec.tui_binary, crate::agents::installed(&[spec.tui_binary], &crate::agents::search_dirs()).contains(spec.tui_binary))
+            });
+            if let Some(words) = not_here(name, &shown(&folder), folder.exists(), program) {
+                println!("{words}");
+                continue;
+            }
         }
         let (lines, problem) = hooks.install_or_remove(verb, dry, trust);
         failed |= tell(name, lines, problem);
@@ -633,6 +635,18 @@ pub fn command(verb: &str, args: &[String]) -> i32 {
         println!("{word}: nothing to {verb}: {word} tells Cursio how it is by itself, in a pane of Cursio");
     }
     i32::from(failed)
+}
+
+/// What `cursio hooks` says of an agent that it leaves alone because it is not here, or none when it is. An agent is here when its folder is, and, where the
+/// folder is another program's too (Cursor's is the editor's) and the card asks for the agent's own program (`program`: its name, and whether it is found), when
+/// that is too. `folder` is as a person is told it. What is said is what is not there: the folder when it is not, and when it is, the program (the folder of
+/// Cursor Agent is there for a person who has the editor and not the agent, and `.cursor does not exist` was not true of them).
+fn not_here(name: &str, folder: &str, folder_is_there: bool, program: Option<(&str, bool)>) -> Option<String> {
+    match (folder_is_there, program) {
+        (false, _) => Some(format!("{name}: not found ({folder} does not exist)")),
+        (true, Some((binary, false))) => Some(format!("{name}: not found ({binary} is not on this computer)")),
+        (true, _) => None,
+    }
 }
 
 /// What `cursio hooks install` (or `uninstall`) comes to for one agent, for the
@@ -1155,6 +1169,9 @@ mod windows_text_tests;
 /// The status line of Claude Code where the program that runs is `cursio.exe` and the launcher `cursio.cmd` stands beside the folders of the builds (b1549).
 #[cfg(test)]
 mod windows_usage_tests;
+/// Where the config of Cursio is on Windows, and what is said of an agent that is not found (b1553).
+#[cfg(test)]
+mod windows_config_tests;
 
 #[cfg(test)]
 mod tests {
