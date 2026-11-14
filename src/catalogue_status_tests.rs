@@ -33,9 +33,40 @@ fn the_answer_to_auth_status_is_read_in_the_schemas_shape_and_in_the_older_one()
     // What the check makes of it: an agent that needs no sign-in is ready whatever ways it lists, one that says it needs one is not, and one
     // that cannot tell leaves it to the sign on this Mac, as one that said nothing does.
     let ways = vec![Way { id: "login".into(), name: "Log in".into(), terminal: true }];
-    let said = |answer: Value| Reply::Initialized { who: None, ways: ways.clone(), signed_in: signed_in_of(&answer) };
+    let said = |answer: Value| Reply::Initialized { who: None, ways: ways.clone(), signed_in: signed_in_of(&answer), not_required: is_not_required(&answer) };
     assert_eq!(state_after(&said(json!({"state": "not_required"})), false), State::Ready);
     assert_eq!(state_after(&said(json!({"state": "unauthenticated"})), true), State::NeedsSignIn);
     assert_eq!(state_after(&said(json!({"state": "unknown"})), true), State::Ready);
     assert_eq!(state_after(&said(json!({"state": "unknown"})), false), State::NeedsSignIn);
+}
+
+/// `signed_in_of` reads `not_required` as a yes, as it does `authenticated`, because for the state of the agent both leave nothing to do; what a person is told of its sign-in is
+/// not the same (b1472: an agent that needs none was told as one whose sign-in was found), so the reply keeps the two apart.
+#[test]
+fn an_agent_that_needs_no_sign_in_is_told_from_one_that_is_signed_in() {
+    let ways = [Way { id: "login".into(), name: "Log in".into(), terminal: true }];
+    let said = |answer: Value, ways: &[Way]| {
+        Reply::Initialized { who: None, ways: ways.to_vec(), signed_in: signed_in_of(&answer), not_required: is_not_required(&answer) }
+    };
+    // (what `auth/status` answered, the ways it lists, whether the page says that no sign-in is needed)
+    let table: [(Value, &[Way], bool); 10] = [
+        (json!({"state": "not_required"}), &ways, true),
+        (json!({"state": "not_required"}), &[], true),
+        (json!({"state": "authenticated"}), &ways, false),
+        (json!({"state": "authenticated"}), &[], false),
+        (json!({"state": "unauthenticated"}), &ways, false),
+        (json!({"state": "unauthenticated"}), &[], false),
+        // It cannot tell, or it was not asked: with ways it is taken to need one, and with none the card says `ready` for there is nothing to do.
+        (json!({"state": "unknown"}), &ways, false),
+        (json!({}), &ways, false),
+        (json!({"state": "unknown"}), &[], true),
+        (json!({}), &[], true),
+    ];
+    for (answer, listed, none_needed) in table {
+        assert_eq!(said(answer.clone(), listed).needs_no_sign_in(), none_needed, "{answer} with {} ways", listed.len());
+    }
+    // An agent that did not answer `initialize` says nothing of it.
+    for reply in [Reply::AuthRequired("sign in".into()), Reply::Refused("no".into()), Reply::Silent, Reply::Unstarted("no".into())] {
+        assert!(!reply.needs_no_sign_in(), "{reply:?}");
+    }
 }

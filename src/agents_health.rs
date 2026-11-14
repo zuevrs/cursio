@@ -305,6 +305,9 @@ pub struct Found {
     /// `Some(true)` where a file or a variable of its card says so, or the agent said so when it was asked; `Some(false)` where it said it
     /// is signed out; None where nothing says.
     pub signed_in: Option<bool>,
+    /// The agent said that there is no sign-in for a person to make (it answered `not_required`, or it lists no way to sign in), and no file or variable of its card
+    /// found one: `signed_in` is `Some(true)` then, for there is nothing left to do, and the fact says that none is needed, which is not that one was found.
+    pub no_sign_in_needed: bool,
     /// How its hooks stand, as the first run says it.
     pub hooks: Option<welcome::Standing>,
     pub adapter: Option<AdapterFound>,
@@ -374,6 +377,8 @@ fn signed_in(card: &VendorSpec, found: &Found) -> Fact {
         return not_here(Kind::SignedIn);
     }
     match found.signed_in {
+        // Nothing is left to do, and nothing was found: the agent said that none is needed, so the line does not claim a sign-in that is not there.
+        Some(true) if found.no_sign_in_needed => Fact::new(Kind::SignedIn, Grade::Ok, "No sign-in is needed"),
         Some(true) => Fact::new(Kind::SignedIn, Grade::Ok, "A sign-in was found"),
         Some(false) => Fact::missing(Kind::SignedIn, "Signed out", "It said so when it was asked").with((!card.sign_in.is_empty()).then_some(Fix::SignIn)),
         None => {

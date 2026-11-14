@@ -139,7 +139,7 @@ fn what_else_a_launcher_does_is_worded_as_it_was() {
         let checked = check(&entry_of("npx"), &dirs, &HashSet::new(), false, &|_| reply.clone());
         assert_eq!(checked.state, State::Failed(line.into()), "{reply:?}");
     }
-    let init = Reply::Initialized { who: Some("Stand-in 1.0".into()), ways: Vec::new(), signed_in: None };
+    let init = Reply::Initialized { who: Some("Stand-in 1.0".into()), ways: Vec::new(), signed_in: None, not_required: false };
     assert_eq!(check(&entry_of("npx"), &dirs, &HashSet::new(), false, &|_| init.clone()).state, State::Ready);
     let _ = std::fs::remove_dir_all(dir);
 }

@@ -17,6 +17,7 @@ pub(super) fn fine(folder: &str) -> Found {
         version: Some("2.1.2".into()),
         place: None,
         signed_in: Some(true),
+        no_sign_in_needed: false,
         hooks: Some(Hooks::Done),
         adapter: None,
         sessions: Some(Sessions::Counted { n: 3, more: false }),
