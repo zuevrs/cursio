@@ -618,10 +618,17 @@ impl Line {
         let room = room.max(4);
         let shown: Vec<char> = self.text.iter().map(|ch| if *ch == '\n' { '\u{23ce}' } else { *ch }).collect();
         let width = |chars: &[char]| -> usize { chars.iter().map(|ch| ch.width().unwrap_or(0)).sum() };
-        // Start so that the cursor, and a column after it, are in the room.
-        let mut start = 0;
-        while width(&shown[start..self.cursor]) + 1 > room && start < self.cursor {
-            start += 1;
+        // Start so that the cursor, and a column after it, are in the room. The columns are counted back from the cursor, so that a line that was
+        // pasted whole (an agent's default of tens of thousands of letters) is looked at in the time of a short one and not in the time of its square.
+        let mut start = self.cursor;
+        let mut used = 0;
+        while start > 0 {
+            let step = shown[start - 1].width().unwrap_or(0);
+            if used + step + 1 > room {
+                break;
+            }
+            used += step;
+            start -= 1;
         }
         let mut end = start;
         let mut used = 0;

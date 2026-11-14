@@ -1,5 +1,10 @@
 use super::*;
 
+/// How many of the messages that the agent says it holds behind its turn (omp's `queue_update`) are read from one list and kept in the Thread's queue. A
+/// person has a few waiting; a list of thirty thousand was five seconds of work, each message compared with every one before it, and a Thread of rows that
+/// nobody had written. What is past the bound is left out, as the asks that wait past `MOST_WAITING_ASKS` are.
+const MOST_AGENT_QUEUED: usize = 100;
+
 impl Engine {
     // ---- what the agent sends
 
@@ -21,6 +26,11 @@ impl Engine {
                     }
                 }
             },
+            // An id that begins as the ids of the Thread's own questions do is the Thread's: the replies that go under one are given to a call of the
+            // tool, so an agent's request under it would have its answer taken by a call, or be taken away in place of the card that has the id.
+            Message::Request { id, .. } if id.as_str().is_some_and(|id| id.starts_with(super::tool_ask::ID_PREFIX)) => {
+                out.push(Out::Agent(refuse(&id, crate::acp::wire::INVALID_REQUEST, "that id is the Thread's own: make the request under another")));
+            }
             Message::Request { id, method, params } => match method.as_str() {
                 "session/request_permission" => self.permission(id, &params, out),
                 // What agents ask by the standard way of asking a user for words: a form.
@@ -434,7 +444,7 @@ impl Engine {
                 let mut remote = Vec::new();
                 for key in ["steering", "followUp"] {
                     if let Some(arr) = update.get(key).and_then(Value::as_array) {
-                        for item in arr.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()) {
+                        for item in arr.iter().filter_map(Value::as_str).map(str::trim).filter(|s| !s.is_empty()).take(MOST_AGENT_QUEUED) {
                             remote.push(item.to_string());
                         }
                     }
@@ -454,6 +464,9 @@ impl Engine {
                 // that one as a follow-up, `streamingBehavior`, and omp lists it all the same). Those are shown already; only the rest came from elsewhere,
                 // and a message shown twice was the twin that a person saw in a Thread on 2026-11-01 (`fix170`, b620).
                 for msg in remote {
+                    if self.queue.len() >= MOST_AGENT_QUEUED {
+                        break;
+                    }
                     if !self.queue.iter().any(|q| q.text == msg) && !self.steered.iter().any(|s| s == &msg) && !self.again.is_words(&msg) {
                         self.queue.push_back(Saying::words(msg.clone()));
                         self.window(out, chat::Event::User { text: msg, queued: true, files: Vec::new() });

@@ -55,6 +55,33 @@ const MAX_NODES: usize = 200_000;
 /// the memory of the window, a frame at a time.
 const MAX_TEXT: usize = 8 << 20;
 pub(crate) const MAX_DEPTH: usize = 64;
+/// How deep the arrays and objects of a message's body may nest. JSON is read to 128 levels, and what a frame holds is told to a window inside more
+/// of them (`Reply::Surface`, the news, the frame, its operations, a node and its properties: nine on the way to a property in a snapshot), so a body
+/// that nests to 128 was taken here and then not read where it was sent on, and a window whose reading of one message fails is a window whose
+/// conversation with the server is over, with every pane that it shows.
+const MAX_NEST: usize = 100;
+/// How many of the operations of one frame that fail are told to the program one by one, with the rest counted in one more message: a frame of a hundred
+/// thousand that are not lists was nine megabytes of replies, to a program that may not read them.
+const MOST_ERRORS_TOLD: usize = 50;
+
+/// How deep `value` nests, found without recursion, so that no depth stops it.
+fn nesting_of(value: &Value) -> usize {
+    let (mut deepest, mut stack) = (0, vec![(value, 1_usize)]);
+    while let Some((here, depth)) = stack.pop() {
+        match here {
+            Value::Array(items) => {
+                deepest = deepest.max(depth);
+                stack.extend(items.iter().map(|item| (item, depth + 1)));
+            }
+            Value::Object(fields) => {
+                deepest = deepest.max(depth);
+                stack.extend(fields.values().map(|item| (item, depth + 1)));
+            }
+            _ => {}
+        }
+    }
+    deepest
+}
 
 /// The role of the overlay that is omp's Ask dialog in omp 18.6, in the layer.
 pub const ASK_ROLE: &str = "omp.overlay.ask";
@@ -518,8 +545,13 @@ impl Surface {
                 if size > MAX_TEXT {
                     return Err(format!("a text of more than {MAX_TEXT} bytes"));
                 }
-                let next = if how == "append" { format!("{held}{text}") } else { text.to_string() };
-                node.props.insert("text".into(), Value::String(next));
+                // An append is made where the text is: a program that streams a long answer a word at a time is not made to copy all of it for each word.
+                match node.props.get_mut("text") {
+                    Some(Value::String(kept)) if how == "append" => kept.push_str(text),
+                    _ => {
+                        node.props.insert("text".into(), Value::String(text.to_string()));
+                    }
+                }
                 self.touch(id);
                 Ok(())
             }
@@ -1057,6 +1089,10 @@ impl Tsp {
                 return;
             }
         };
+        if nesting_of(&body) > MAX_NEST {
+            reply.extend(error_event(None, None, None, &format!("malformed {verb} body: nested deeper than {MAX_NEST} levels")));
+            return;
+        }
         match verb {
             'q' => self.query(&body, reply, news),
             'o' => self.open(&body, reply, news),
@@ -1131,10 +1167,17 @@ impl Tsp {
             reply.extend(error_event(Some(sf), Some(s), None, "unknown surface"));
             return;
         };
+        let mut failed = 0_usize;
         for (at, op) in ops.iter().enumerate() {
             if let Err(why) = surface.apply(op) {
-                reply.extend(error_event(Some(sf), Some(s), Some(at), &why));
+                failed += 1;
+                if failed <= MOST_ERRORS_TOLD {
+                    reply.extend(error_event(Some(sf), Some(s), Some(at), &why));
+                }
             }
+        }
+        if failed > MOST_ERRORS_TOLD {
+            reply.extend(error_event(Some(sf), Some(s), None, &format!("{} more operations failed and are not listed", failed - MOST_ERRORS_TOLD)));
         }
         self.dirty = true;
         news.push(Native::Frame { sf: sf.to_string(), ops: ops.clone() });
@@ -2266,6 +2309,8 @@ mod omp_kinds_tests;
 mod omp_verbs_tests;
 #[cfg(test)]
 mod omp_motion_tests;
+#[cfg(test)]
+mod hostile_second_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -22,8 +22,10 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::time::{Duration, Instant};
 
-/// What the id of a question of the tool starts with: no agent's request has it, and the replies that go under it are the tool's own.
-const ID_PREFIX: &str = "cursio-ask-";
+/// What the id of a question of the tool starts with: no agent's request has it, and the replies that go under it are the tool's own. An agent that
+/// makes a request under such an id is refused at the door (`Engine::agent`), because its answer would be given to a call of the tool, and its request
+/// would be taken away in place of the card that has the id (`take_card_away`).
+pub(super) const ID_PREFIX: &str = "cursio-ask-";
 
 /// How often a call that waits for the person looks whether it was taken back, and whether its hold is over.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
