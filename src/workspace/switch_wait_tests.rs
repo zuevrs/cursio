@@ -13,6 +13,7 @@ use super::switch_wait::{self, HINT, SWEEP};
 use super::*;
 use crate::chat;
 use crate::sessions::Product;
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::Path;
 

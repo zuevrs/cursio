@@ -55,7 +55,7 @@ mod schedules_view;
 mod popover_kit;
 pub mod prompt_bar;
 mod switch_cover;
-// The Thread's last picture under the card of a switch to the agent's own screen (build226); its tests are declared in `forms.rs` beside the other tests of the switch.
+// The Thread's last picture while a switch to the agent's own screen is on its way (build226); its tests are declared in `forms.rs` beside the other tests of the switch.
 mod switch_picture;
 // What the head of a pane says while its other form is on its way: the words, the mark that breathes and the line that sweeps (design45).
 mod switch_wait;
