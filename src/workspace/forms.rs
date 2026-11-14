@@ -200,6 +200,8 @@ impl Workspace {
                 ChatEvent::Isolation(choice) => this.isolation_choose(id, choice.clone(), window, cx),
                 // The person carried the card of `Ask on the side` or sized it: the memory that every Thread shares has it already, the layout is written soon.
                 ChatEvent::SideCard => this.touch(cx),
+                // `Implement in a new Thread` under a plan that was decided: a new Thread of this agent in this folder with the plan in its field, unsent.
+                ChatEvent::ImplementPlan(draft) => this.implement_plan_in_new_thread(id, draft.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

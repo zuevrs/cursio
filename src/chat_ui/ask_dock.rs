@@ -298,7 +298,12 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
         .flatten()
         .unwrap_or_default();
     let from = view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten();
-    ask_card::line(ask, answer, &kind, from, theme)
+    let line = ask_card::line(ask, answer, &kind, from, theme);
+    // The approval of a plan has the door to the work under its line (`plan_door`): `Copy plan` and `Implement in a new Thread`.
+    match plan_door::under(format!("ask-{}", ask.id), ix, theme, view, cx) {
+        Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(line).child(door).into_any_element(),
+        None => line,
+    }
 }
 
 /// Where a key goes when the keyboard is in the card that asks and not in the field of its own.
