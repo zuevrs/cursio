@@ -73,6 +73,8 @@ mod interactions;
 mod interactions_sweep;
 mod quiet_start;
 mod extra_dirs;
+// The paragraph that tells an agent where it runs, as the system prompt of its session (b1544).
+mod system_paragraph;
 mod self_compaction;
 // The adapter's own compaction of an idle Claude Code session (build224, A4).
 mod adapter_idle_compaction;

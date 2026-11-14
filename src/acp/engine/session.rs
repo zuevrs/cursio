@@ -249,6 +249,7 @@ impl Engine {
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
         self.can_extra_dirs = can.get("sessionCapabilities").and_then(|sessions| sessions.get("additionalDirectories")).is_some_and(|dirs| !dirs.is_null());
+        self.can_system_prompt = super::super::system_paragraph::advertised(can);
         let prompts = can.get("promptCapabilities").unwrap_or(&Value::Null);
         self.can_image = prompts.get("image").and_then(Value::as_bool).unwrap_or(false);
         self.can_embed = prompts.get("embeddedContext").and_then(Value::as_bool).unwrap_or(false);

@@ -770,6 +770,9 @@ pub struct Engine {
     /// The agent takes more folders for a session than the one it works in (`sessionCapabilities.additionalDirectories`): the git folders of
     /// a Worktree are told to it that way (`session.rs`, `extra_dirs`).
     can_extra_dirs: bool,
+    /// The agent takes a system prompt in the request that begins a session or goes back to one (`sessionCapabilities.systemPrompt`): the paragraph
+    /// that tells it where it runs is given that way (`system_paragraph`).
+    can_system_prompt: bool,
     can_image: bool,
     /// The agent takes the text of a file in the message itself (`promptCapabilities.embeddedContext`), as an embedded resource.
     can_embed: bool,
@@ -984,6 +987,7 @@ impl Engine {
             can_load: false,
             can_resume: false,
             can_extra_dirs: false,
+            can_system_prompt: false,
             can_image: false,
             can_embed: false,
             replaying: false,

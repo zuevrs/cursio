@@ -38,6 +38,8 @@ mod options;
 pub mod plan;
 mod preview;
 mod stages;
+// The paragraph that tells an agent where it runs, as the system prompt of its session, and what an agent says that decides whether it is given one.
+mod system_paragraph;
 #[cfg(test)]
 pub(crate) mod tests;
 mod tools;
