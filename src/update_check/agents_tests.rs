@@ -1,7 +1,8 @@
 //! The agents' half of the pass (`agents.rs`), each rule with a test. What runs here are stand-ins that the test stages itself, whole under
 //! their names and runnable at once (`testkit::stage`): a `curl` that writes down how it was asked and answers from a file for each address,
-//! and agents that print a version for `--version` and write down that they were started. No real `curl`, no real agent, no network and no
-//! environment is read: the programs and the places they are searched in are given.
+//! and agents that print a version for `--version` and write down that they were started (each agent is run once when it is staged, ending at once,
+//! so that the system's first look at a program that it has not seen is not paid out of the five seconds that the read of a version is given: see
+//! `agent`). No real `curl`, no real agent, no network and no environment is read: the programs and the places they are searched in are given.
 
 use super::agents::*;
 use super::{Record, DAY};
@@ -19,6 +20,10 @@ use std::path::Path;
 use std::time::Duration;
 
 const NOW: u64 = 1_800_000_000;
+
+/// What tells the first run of an agent that this run only pays the system's first look at the program: the agent ends at once and writes nothing down.
+#[cfg(unix)]
+const FIRST_LOOK: &str = "CURSIO_AGENT_FIRST_LOOK";
 
 /// A folder of this test's own: `bin` is where its agents are, `answers` is what its `curl` says.
 fn folder(name: &str) -> PathBuf {
@@ -69,14 +74,29 @@ fn first_call(dir: &Path) -> Vec<String> {
     calls.lines().take_while(|line| *line != "--end").map(str::to_string).collect()
 }
 
-/// An agent in `bin` that prints `line` for `--version` and writes down every start in `agent-runs` (what it was asked, a line for each).
+/// An agent in `bin` that has not been run: it prints `line` for `--version` and writes down every start in `agent-runs` (what it was asked, a line for
+/// each), except a start that says it is only the first look (`FIRST_LOOK`). For a test that only looks for the agent, and starts nothing.
 #[cfg(unix)]
-fn agent(dir: &Path, name: &str, line: &str) {
+fn stand_in(dir: &Path, name: &str, line: &str) -> PathBuf {
     let here = dir.display();
     stage::executable(
         &dir.join("bin").join(name),
-        format!("#!/bin/sh\nprintf '%s %s\\n' {name} \"$*\" >> '{here}/agent-runs'\nif [ \"$1\" = \"--version\" ]; then echo '{line}'; fi\n"),
-    );
+        format!("#!/bin/sh\n[ -z \"${FIRST_LOOK}\" ] || exit 0\nprintf '%s %s\\n' {name} \"$*\" >> '{here}/agent-runs'\nif [ \"$1\" = \"--version\" ]; then echo '{line}'; fi\n"),
+    )
+}
+
+/// `stand_in`, run once with nothing written down, for a test whose look starts the agent. The system holds back the first run of a program that it has
+/// not seen, one at a time over the whole Mac (sixteen scripts started together began up to three seconds late), and the read of a version is given
+/// `VERSION_WITHIN` from the moment that it starts the program, that wait included: an agent that was written a moment ago, when the shards of a gate
+/// have each written their own, can lose all five seconds before it has begun, and the look says `Unread` of an agent that was never asked (so no
+/// request of `curl`, and no row). The look is paid here, in the time of the test, and the five seconds are what they are for: the agent's own answer.
+/// An agent that is staged again (a new version of it) is a new file and is paid again. `curl` is not: nothing waits for it with a time.
+#[cfg(unix)]
+fn agent(dir: &Path, name: &str, line: &str) {
+    let program = stand_in(dir, name, line);
+    stage::first_run_with(&program, |command| {
+        command.env(FIRST_LOOK, "1");
+    });
 }
 
 #[cfg(unix)]
@@ -254,7 +274,7 @@ fn a_program_that_says_no_version_is_not_asked_about_and_one_that_does_has_its_f
 fn the_agents_that_are_looked_at_are_the_installed_ones_that_have_a_feed_in_the_order_of_the_agents_page() {
     let dir = folder("candidates");
     for name in ["gemini", "claude", "grok", "cursor-agent", "dsh", "pi", "codex"] {
-        agent(&dir, name, "1.0.0");
+        stand_in(&dir, name, "1.0.0");
     }
     let keys: Vec<&str> = candidates(&bin(&dir)).iter().map(|candidate| candidate.vendor.spec().key).collect();
     // The cards have Pi before Gemini CLI; the Agents page (the first screen's order) has Gemini CLI first.
