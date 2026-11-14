@@ -130,3 +130,43 @@ fn a_settings_file_that_another_program_holds_is_refused_in_words_or_written_who
     }
     assert!(faults.is_empty(), "{faults:#?}");
 }
+
+#[cfg(windows)]
+#[test]
+fn a_settings_file_that_windows_powershell_saved_as_utf16_is_refused_in_words_that_say_so_and_is_left_as_it_is() {
+    // What `>` and `Out-File` of Windows PowerShell 5.1 make of a text: UTF-16 with a mark in front. It is not text that Cursio reads (`os_fs::read_text`).
+    let mut faults = Vec::new();
+    for case in cases() {
+        let scratch = Scratch::new("agent-files-utf16");
+        let home = scratch.create().to_path_buf();
+        let place = (case.make)(&home);
+        let file = &place.files[0];
+        let Ok(text) = std::fs::read_to_string(file) else { continue };
+        let mut wide = vec![0xFF, 0xFE];
+        wide.extend(text.encode_utf16().flat_map(u16::to_le_bytes));
+        std::fs::write(file, &wide).unwrap();
+        match (case.ask)(&place, "install") {
+            None => faults.push(format!("{}: an install went into a file that is UTF-16", case.name)),
+            Some(words) => {
+                if let Some(fault) = words_fault(&words) {
+                    faults.push(format!("{}: the words: {fault}", case.name));
+                }
+                if !words.contains("UTF-16") {
+                    if words.contains(crate::io_words::NOT_TEXT_WORDS) {
+                        eprintln!("CELL utf16 | {} | NOTE n-utf16: refused as text that cannot be read, which does not say that it is UTF-16", case.name);
+                    } else {
+                        faults.push(format!("{}: the words do not say that the file is not text that Cursio reads: {words}", case.name));
+                    }
+                }
+            }
+        }
+        if std::fs::read(file).unwrap() != wide {
+            faults.push(format!("{}: the file was changed", case.name));
+        }
+        let left = leftovers_beside(&place);
+        if !left.is_empty() {
+            faults.push(format!("{}: left {left:?}", case.name));
+        }
+    }
+    assert!(faults.is_empty(), "{faults:#?}");
+}
