@@ -100,6 +100,8 @@ mod range;
 mod unhappy_repos_tests;
 #[cfg(test)]
 mod halfway_tests;
+#[cfg(test)]
+mod unhappy_repos2_tests;
 pub use cli::command;
 pub use graph::{Graph, Lane, graph};
 pub use halfway::{halfway, way_back, words as halfway_words};
