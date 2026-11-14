@@ -1664,6 +1664,12 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/tree", json!({}))));
                 }
             }
+            // The chip of a helper's card: omp's bridge reads the helper's file (`get_subagent_messages`); any other agent has no such file.
+            chat::Input::ReadHelper { id, card } => {
+                if self.opts.omp_rpc && !id.trim().is_empty() && !card.trim().is_empty() {
+                    out.push(Out::Agent(notice("omp/read_helper", json!({"subagentId": id, "card": card}))));
+                }
+            }
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),

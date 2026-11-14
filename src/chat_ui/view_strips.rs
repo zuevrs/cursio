@@ -139,6 +139,17 @@ impl ChatView {
         cx.notify();
     }
 
+    /// Reads the words of a helper that is over out of omp's file of it, from the chip `Transcript` of its card (`chat-subagent-transcript-{id}`), for an
+    /// agent that has such a file (`Event::Steerable`: omp's bridge). It only asks: the words come as rows of the card, and a link that is down sends nothing,
+    /// and then the chat says that and the chip stays.
+    pub(crate) fn read_helper(&mut self, id: String, card: String, cx: &mut Context<Self>) {
+        if !self.can_steer_subagents(cx) {
+            return;
+        }
+        self.tell(&chat::Input::ReadHelper { id, card }, cx);
+        cx.notify();
+    }
+
     /// Sends a goal lifecycle command (`pause`, `resume`, `drop`, `create`) to the agent (`chat-goal-pause`, `chat-goal-resume`, `chat-goal-clear`).
     pub(crate) fn goal_op(&mut self, op: &str, objective: Option<String>, cx: &mut Context<Self>) {
         // A command that did not go says so, as anything said to the agent does (`tell`): the line of the goal does not look as if it had.

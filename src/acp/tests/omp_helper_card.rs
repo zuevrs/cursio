@@ -343,7 +343,7 @@ fn a_long_paragraph_is_kept_whole_in_lines_that_the_transcript_does_not_cut_and_
     assert_eq!(kinds(&rows), ["helper_text"], "{rows:?}");
     assert!(rows[0].2.len() > 3 && rows[0].2.iter().all(|line| line.chars().count() <= 160), "no line is cut at the 160 letters that the transcript keeps: {:?}", rows[0].2);
     let details: Vec<crate::acp::Detail> = rows[0].2.iter().cloned().map(crate::acp::Detail::Output).collect();
-    assert_eq!(crate::chat_tools::paragraphs(&details), [paragraph, first.to_string()], "the lines of a paragraph are one paragraph again, and the paragraphs are two");
+    assert_eq!(crate::chat::paragraphs(&details), [paragraph, first.to_string()], "the lines of a paragraph are one paragraph again, and the paragraphs are two");
 }
 
 #[test]
@@ -359,7 +359,7 @@ fn a_message_of_many_lines_is_rows_that_the_transcript_does_not_cut_in_their_mid
     assert!(rows.len() >= 3 && kinds(&rows).iter().all(|kind| *kind == "helper_text"), "{} rows: {:?}", rows.len(), kinds(&rows));
     assert!(rows.iter().all(|row| (1..=16).contains(&row.2.len())), "at most sixteen lines in a row: {:?}", rows.iter().map(|row| row.2.len()).collect::<Vec<_>>());
     let all: Vec<crate::acp::Detail> = rows.iter().flat_map(|row| row.2.iter().cloned().map(crate::acp::Detail::Output)).collect();
-    assert_eq!(crate::chat_tools::paragraphs(&all), [paragraph], "the lines of the rows go on from one to the next, and are one paragraph again");
+    assert_eq!(crate::chat::paragraphs(&all), [paragraph], "the lines of the rows go on from one to the next, and are one paragraph again");
 }
 
 #[test]
@@ -432,4 +432,201 @@ fn a_helper_that_ends_says_what_it_had_said_and_has_no_row_for_what_it_never_sai
     let told = tell(&mut talk, &mut bridge, &grew("text_delta", "  \n ", "  \n "));
     let told: Vec<_> = told.into_iter().chain(tell(&mut talk, &mut bridge, &message_ended("  "))).collect();
     assert!(card_rows(&told).is_empty(), "{told:?}");
+}
+
+// ---- the transcript chip (b1543) --------------------------------------------------------------------------------------------------------------
+
+/// What the engine says to the bridge: a notice of the wire, `method` and its params.
+fn engine_says(method: &str, params: Value) -> String {
+    crate::acp::wire::notice(method, params)
+}
+
+/// The press of the chip of helper `id`, whose card is the call `card`: what omp is asked, and what the Thread is told at once.
+fn ask_in(talk: &mut Talk, bridge: &mut OmpRpcBridge, id: &str, card: &str) -> (Vec<String>, Vec<chat::Event>) {
+    let (to_omp, told) = bridge.from_engine(&engine_says("omp/read_helper", json!({"subagentId": id, "card": card})));
+    for message in told {
+        match message {
+            Message::Notice { params, .. } => talk.update(params["update"].clone()),
+            other => panic!("a notice was wanted, not {other:?}"),
+        }
+    }
+    (to_omp, talk.heard())
+}
+
+/// The press of the chip of helper `Scout`, whose card is `CARD`.
+fn ask(talk: &mut Talk, bridge: &mut OmpRpcBridge, id: &str) -> (Vec<String>, Vec<chat::Event>) {
+    ask_in(talk, bridge, id, CARD)
+}
+
+/// What omp answers to the request that `to_omp` holds: a `response` frame of the same id.
+fn answered(talk: &mut Talk, bridge: &mut OmpRpcBridge, to_omp: &[String], success: bool, data: Value, error: Option<&str>) -> Vec<chat::Event> {
+    let sent: Value = serde_json::from_str(&to_omp[0]).expect("a command line");
+    let mut frame = json!({"type": "response", "id": sent["id"], "command": "get_subagent_messages", "success": success});
+    if success {
+        frame["data"] = data;
+    }
+    if let Some(error) = error {
+        frame["error"] = json!(error);
+    }
+    tell(talk, bridge, &frame.to_string())
+}
+
+/// The file of the helper `Scout` as `get_subagent_messages` answers it (hand-made from the shape in the study: `entries` are the lines of the helper's
+/// file, `messages` the `message` entries of them): a brief, an answer with its thinking and a call, the result, an IRC card, and the last answer.
+fn transcript() -> Value {
+    let entries = json!([
+        {"type": "session", "id": "s1", "version": 3},
+        {"type": "message", "id": "e1", "message": {"role": "user", "content": "Look at the loaders"}},
+        {"type": "message", "id": "e2", "message": {"role": "assistant", "content": [
+            {"type": "thinking", "thinking": "Where are they?"},
+            {"type": "text", "text": "I will read the loader."},
+            {"type": "toolCall", "id": "c9", "name": "read", "arguments": {"path": "src/load.rs"}}
+        ]}},
+        {"type": "message", "id": "e3", "message": {"role": "toolResult", "toolCallId": "c9", "isError": false, "content": [{"type": "text", "text": "fn load() {}"}]}},
+        {"type": "custom_message", "id": "e4", "customType": "irc:incoming", "content": "<irc>x</irc>", "display": true, "details": {"from": "main", "message": "check src/load.rs too"}},
+        {"type": "message", "id": "e5", "message": {"role": "assistant", "content": [{"type": "text", "text": "The loader is in src/load.rs."}]}}
+    ]);
+    let messages: Vec<Value> = entries.as_array().expect("a list").iter().filter(|entry| entry["type"] == "message").map(|entry| entry["message"].clone()).collect();
+    json!({"sessionFile": "/tmp/helper/scout.jsonl", "fromByte": 0, "nextByte": 4096, "reset": false, "entries": entries, "messages": messages})
+}
+
+/// The helper `Scout` began and is over, as the card of a helper that finished is (a frame of an end for a helper that never began says nothing).
+fn over(talk: &mut Talk, bridge: &mut OmpRpcBridge) {
+    tell(talk, bridge, BEGAN);
+    tell(talk, bridge, &BEGAN.replace("\"running\"", "\"completed\""));
+}
+
+#[test]
+fn the_press_of_the_chip_asks_omp_once_for_the_helper_by_its_id_and_a_second_press_before_the_answer_asks_nothing() {
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let (to_omp, told) = ask(&mut talk, &mut bridge, "Scout");
+    assert_eq!(to_omp.len(), 1, "one command: {to_omp:?}");
+    let command: Value = serde_json::from_str(&to_omp[0]).expect("a command line");
+    assert_eq!((command["type"].as_str(), command["subagentId"].as_str()), (Some("get_subagent_messages"), Some("Scout")), "{command}");
+    assert!(command.get("sessionFile").is_none() && command.get("fromByte").is_none(), "only what is wanted is said: {command}");
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_read"], "the card says that its words are being read, in a row of its own: {rows:?}");
+    assert!(rows[0].2.is_empty() && rows[0].3, "a row that has begun and has not ended: {rows:?}");
+    let (again, told) = ask(&mut talk, &mut bridge, "Scout");
+    assert!(again.is_empty() && told.is_empty(), "the second press asks nothing and says nothing: {again:?} {told:?}");
+}
+
+#[test]
+fn the_answer_is_the_words_of_the_helper_in_the_order_of_its_file_with_its_calls_and_its_irc_cards_and_not_its_brief() {
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let (to_omp, mut told) = ask(&mut talk, &mut bridge, "Scout");
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, true, transcript(), None));
+    let all = card_rows(&told);
+    let rows: Vec<_> = all.iter().filter(|row| row.0 != "helper_read").cloned().collect();
+    assert_eq!(kinds(&rows), ["helper_thought", "helper_text", "read", "helper_note", "helper_text"], "{rows:?}");
+    assert_eq!(rows[0].2, ["Where are they?"]);
+    assert_eq!(rows[1].2, ["I will read the loader."]);
+    assert_eq!((rows[2].1.as_str(), rows[2].2.clone()), ("Scout:c9", vec!["fn load() {}".to_string()]), "the helper's own call is the row it is in the card, with what it printed");
+    assert_eq!(rows[3].2, ["IRC from main: check src/load.rs too"]);
+    assert_eq!(rows[4].2, ["The loader is in src/load.rs."]);
+    assert!(!rows.iter().any(|row| row.2.iter().any(|line| line.contains("Look at the loaders"))), "its brief is the card's own assignment, said already: {rows:?}");
+    // The row that said that it was reading has ended, with nothing in it, and it ended before the words came: it is not drawn.
+    let reading: Vec<_> = all.iter().filter(|row| row.0 == "helper_read").collect();
+    assert!(reading.len() == 1 && reading[0].2.is_empty() && reading[0].3, "{all:?}");
+    assert_eq!(all[0].0, "helper_read", "and it stands first: {all:?}");
+}
+
+#[test]
+fn a_call_that_the_card_already_has_from_the_live_frames_is_not_made_again() {
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let mut told = tell(&mut talk, &mut bridge, &tool_began("c9", "read", json!({"path": "src/load.rs"})));
+    told.extend(tell(&mut talk, &mut bridge, &tool_ended("c9", "read")));
+    let (to_omp, asked) = ask(&mut talk, &mut bridge, "Scout");
+    told.extend(asked);
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, true, transcript(), None));
+    let made = card_rows(&told).iter().filter(|row| row.1 == "Scout:c9").count();
+    assert_eq!(made, 1, "the call is a row once: {:?}", card_rows(&told));
+    assert!(card_rows(&told).iter().any(|row| row.0 == "helper_text" && row.2 == ["The loader is in src/load.rs."]), "and its words are still read");
+}
+
+#[test]
+fn an_answer_that_omp_could_not_give_is_said_in_the_row_that_was_reading_and_the_chip_may_ask_again() {
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let (to_omp, mut told) = ask(&mut talk, &mut bridge, "Scout");
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, false, Value::Null, Some("response exceeded the transport limit (1048576 bytes)")));
+    let rows = card_rows(&told);
+    assert_eq!(kinds(&rows), ["helper_read"], "{rows:?}");
+    assert_eq!(
+        rows[0].2,
+        ["Could not read this helper here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the helper found"],
+        "the limit says why, and that a second press would not help"
+    );
+    assert!(!rows[0].3, "it did not go well, and the row says so");
+    // Another press asks again, in a row of its own; the old line stays where it is told (a row that ended cannot be told again) and the window draws only
+    // the last.
+    let (to_omp, again) = ask(&mut talk, &mut bridge, "Scout");
+    assert_eq!(to_omp.len(), 1, "the chip stayed, and asks again: {to_omp:?}");
+    let mut all: Vec<chat::Event> = told.into_iter().chain(again).collect();
+    assert_eq!(card_rows(&all).len(), 2, "{:?}", card_rows(&all));
+    // Another failure says its own words: the agent's text cut to one line, with nothing in it that turns the line round.
+    all.extend(answered(&mut talk, &mut bridge, &to_omp, false, Value::Null, Some("Unknown subagent\u{202e} Scout\nsecond line")));
+    let rows = card_rows(&all);
+    let words = &rows[1].2;
+    assert_eq!(words.len(), 1, "{rows:?}");
+    assert!(words[0].starts_with("Could not read this helper here: ") && !words[0].contains('\n') && !words[0].contains('\u{202e}'), "{words:?}");
+    assert!(words[0].contains("Unknown subagent Scout second line"), "{words:?}");
+    assert!(words[0].ends_with(". Press Transcript to try again"), "the chip stays, and the line says to press it: {words:?}");
+}
+
+#[test]
+fn a_helper_that_this_bridge_never_saw_begin_is_asked_for_all_the_same_and_omps_refusal_is_said_in_its_card() {
+    // A window that was opened late did not see the helper begin, and omp, which keeps the helpers of its process, may still have it: omp's error is to say.
+    let (mut talk, mut bridge) = in_a_turn();
+    let (to_omp, mut told) = ask_in(&mut talk, &mut bridge, "Ghost", "call-9:Ghost");
+    assert_eq!(to_omp.len(), 1, "{to_omp:?}");
+    let command: Value = serde_json::from_str(&to_omp[0]).expect("a command line");
+    assert_eq!((command["type"].as_str(), command["subagentId"].as_str()), (Some("get_subagent_messages"), Some("Ghost")), "{command}");
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, false, Value::Null, Some("Unknown subagent: Ghost")));
+    let rows: Vec<_> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::ToolBegan { id, kind, parent: Some(parent), .. } if parent == "call-9:Ghost" => Some((kind.clone(), id.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 1, "one row, in the card that the window named: {rows:?}");
+    let said: Vec<&String> = told
+        .iter()
+        .filter_map(|event| match event {
+            chat::Event::ToolEnded { details, ok: false, .. } => details.iter().find_map(|detail| if let crate::acp::Detail::Output(line) = detail { Some(line) } else { None }),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(said, ["Could not read this helper here: Unknown subagent: Ghost. Press Transcript to try again"], "{told:?}");
+}
+
+#[test]
+fn a_file_with_no_words_in_it_says_so_in_a_row_and_a_helper_may_be_asked_for_again_after_the_answer() {
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let (to_omp, mut told) = ask(&mut talk, &mut bridge, "Scout");
+    let data = json!({"sessionFile": "/tmp/helper/scout.jsonl", "fromByte": 0, "nextByte": 10, "reset": false,
+        "entries": [{"type": "message", "id": "e1", "message": {"role": "user", "content": "Look"}}], "messages": [{"role": "user", "content": "Look"}]});
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, true, data, None));
+    let said: Vec<Vec<String>> = card_rows(&told).into_iter().map(|row| row.2).filter(|lines| !lines.is_empty()).collect();
+    assert_eq!(said, [vec!["No words of this helper to show.".to_string()]], "{told:?}");
+    let (again, _) = ask(&mut talk, &mut bridge, "Scout");
+    assert_eq!(again.len(), 1, "the answer was given, so a press asks again (the window offers no chip where this stands): {again:?}");
+}
+
+#[test]
+fn an_answer_that_is_the_messages_only_is_read_as_the_file_is_without_the_irc_cards() {
+    // omp answers `entries` and `messages` both; a host that is told `messages` only has the words and the calls, and the cards of IRC are not in it.
+    let (mut talk, mut bridge) = in_a_turn();
+    over(&mut talk, &mut bridge);
+    let (to_omp, mut told) = ask(&mut talk, &mut bridge, "Scout");
+    let mut data = transcript();
+    data.as_object_mut().expect("an object").remove("entries");
+    told.extend(answered(&mut talk, &mut bridge, &to_omp, true, data, None));
+    let rows: Vec<_> = card_rows(&told).into_iter().filter(|row| row.0 != "helper_read").collect();
+    assert_eq!(kinds(&rows), ["helper_thought", "helper_text", "read", "helper_text"], "{rows:?}");
 }

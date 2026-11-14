@@ -37,6 +37,7 @@ impl ChatView {
         forget_named("chat-send-now-");
         forget_named("chat-goal-");
         forget_named("chat-subagent-tree-stop-");
+        forget_named("chat-subagent-transcript-");
         forget_named("queue-up-");
         forget_named("queue-down-");
         forget_named("queue-edit-");
