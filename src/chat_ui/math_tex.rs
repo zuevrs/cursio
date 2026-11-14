@@ -627,14 +627,14 @@ impl Parser {
             "mathbb" => self.alphabet(symbols::double_struck),
             "mathcal" => self.alphabet(symbols::script),
             "left" => self.fenced(),
-            "overline" => self.accent(Accent::Over),
-            "underline" => self.accent(Accent::Under),
-            "hat" | "widehat" => self.accent(Accent::Hat),
-            "tilde" | "widetilde" => self.accent(Accent::Tilde),
-            "bar" => self.accent(Accent::Bar),
-            "dot" => self.accent(Accent::Dot),
-            "ddot" => self.accent(Accent::DoubleDot),
-            "vec" => self.accent(Accent::Vec),
+            "overline" => self.marked(Accent::Over),
+            "underline" => self.marked(Accent::Under),
+            "hat" | "widehat" => self.marked(Accent::Hat),
+            "tilde" | "widetilde" => self.marked(Accent::Tilde),
+            "bar" => self.marked(Accent::Bar),
+            "dot" => self.marked(Accent::Dot),
+            "ddot" => self.marked(Accent::DoubleDot),
+            "vec" => self.marked(Accent::Vec),
             "begin" => self.environment(),
             "," => Ok(Tex::Space(3.0 / 18.0)),
             ":" | ">" => Ok(Tex::Space(4.0 / 18.0)),
@@ -654,7 +654,7 @@ impl Parser {
         }
     }
 
-    fn accent(&mut self, kind: Accent) -> Result<Tex, Refused> {
+    fn marked(&mut self, kind: Accent) -> Result<Tex, Refused> {
         let body = self.arg()?;
         Ok(Tex::Accent { kind, body: Box::new(body) })
     }

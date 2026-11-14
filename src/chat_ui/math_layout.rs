@@ -205,7 +205,7 @@ impl Lay<'_> {
                 let inner = self.lay(body, style);
                 self.fence(inner, *open, *close, style)
             }
-            Tex::Accent { kind, body } => self.accent(*kind, body, style),
+            Tex::Accent { kind, body } => self.marked(*kind, body, style),
             Tex::Grid { rows, pattern, open, close } => self.grid(rows, *pattern, *open, *close, style),
             Tex::Space(em) => Boxed { w: (em * style.scale()).max(0.0), ..Boxed::default() },
             Tex::Styled { style: asked, body } => self.lay(body, *asked),
@@ -496,7 +496,7 @@ impl Lay<'_> {
         Boxed { w: width, h: -top, d: bottom, items: shape_lines(shape, open, width, top, bottom, 0.08 * scale) }
     }
 
-    fn accent(&self, kind: Accent, body: &Tex, style: Style) -> Boxed {
+    fn marked(&self, kind: Accent, body: &Tex, style: Style) -> Boxed {
         let scale = style.scale();
         let inside = self.lay(body, style);
         let theta = RULE * scale;
