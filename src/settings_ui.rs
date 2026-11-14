@@ -4306,6 +4306,7 @@ impl SettingsView {
                     None,
                 ),
                 (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),
+                (rail_page::HAPTICS_ROW.0, rail_page::HAPTICS_ROW.1.to_string(), rail_page::HAPTICS_ROW.2, None),
             ]
             .into_iter()
             .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))

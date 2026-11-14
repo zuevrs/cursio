@@ -2110,6 +2110,8 @@ pub struct RailConfig {
     pub outside: bool,
     /// Whether Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the first nine tiles, from anywhere (a key is held only for a tile that is drawn).
     pub tile_keys: bool,
+    /// Whether the trackpad gives a soft tap when a pull of the rail comes to the point where it counts, and when the rail is pinned out or given back.
+    pub haptics: bool,
 }
 
 impl Default for RailConfig {
@@ -2121,6 +2123,7 @@ impl Default for RailConfig {
             key: "ctrl-alt-i".to_string(),
             outside: true,
             tile_keys: true,
+            haptics: true,
         }
     }
 }
@@ -4816,7 +4819,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # under the others, once `cursio hooks install` has put its hooks in them; the
 # `outside` setting turns that off. Ctrl-Opt-1 to Ctrl-Opt-9 open the card of the
 # first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
-# them off.
+# them off. Pull the rail away from the edge and let go past the point where the
+# trackpad taps, and it stays out when the pointer leaves; pull it again and it
+# goes back. `haptics` turns the taps off.
 # [rail]
 # show = "auto"
 # side = "right"
@@ -4824,6 +4829,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # key = "ctrl-alt-i"
 # outside = true
 # tile_keys = true
+# haptics = true
 
 # Pointing at the screen. The key dims the screen for you to drag a frame round
 # something, an error in another window, a part of a page; let go, and a picture
@@ -7970,6 +7976,15 @@ mod tests {
         assert!(!Config::parse("[rail]\noutside = false").unwrap().rail.outside);
         assert!(Config::parse("[rail]\noutside = true").unwrap().rail.outside);
         assert!(Config::parse("[rail]\noutside = \"no\"").is_err());
+    }
+
+    #[test]
+    fn the_taps_for_the_pull_are_on_unless_the_user_says_not() {
+        assert!(Config::parse("").unwrap().rail.haptics);
+        assert!(Config::parse("[rail]\nshow = \"never\"").unwrap().rail.haptics);
+        assert!(!Config::parse("[rail]\nhaptics = false").unwrap().rail.haptics);
+        assert!(Config::parse("[rail]\nhaptics = true").unwrap().rail.haptics);
+        assert!(Config::parse("[rail]\nhaptics = \"no\"").is_err());
     }
 
     #[test]

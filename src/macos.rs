@@ -782,6 +782,22 @@ pub fn play_tone(wav: &[u8]) {
 #[cfg(feature = "offscreen")]
 pub fn play_tone(_wav: &[u8]) {}
 
+/// A soft tap on the trackpad (`NSHapticFeedbackManager`, the "alignment" pattern: the one a thing that snaps to a place gives), at once. A Mac with no Force Touch
+/// trackpad does nothing, as does a call from any thread but the main one. Offscreen builds, which scripts run, have no hand on a trackpad and never tap: a script reads the
+/// record of the taps instead (`Shell::rail_taps`).
+#[cfg(not(feature = "offscreen"))]
+pub fn tap() {
+    use objc2_app_kit::{NSHapticFeedbackManager, NSHapticFeedbackPattern, NSHapticFeedbackPerformanceTime, NSHapticFeedbackPerformer as _};
+    if MainThreadMarker::new().is_none() {
+        return;
+    }
+    NSHapticFeedbackManager::defaultPerformer()
+        .performFeedbackPattern_performanceTime(NSHapticFeedbackPattern::Alignment, NSHapticFeedbackPerformanceTime::Now);
+}
+
+#[cfg(feature = "offscreen")]
+pub fn tap() {}
+
 #[cfg(not(feature = "offscreen"))]
 #[link(name = "ServiceManagement", kind = "framework")]
 unsafe extern "C" {}
