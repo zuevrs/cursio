@@ -1202,7 +1202,9 @@ mod tests {
             (line.mark, line.says)
         };
         let (mark, says) = said(&facts);
-        assert!(mark == Mark::Ok && says.starts_with("/Applications/Google Chrome.app, for `cursio browser`"), "{says}");
+        // The app is put together from the parts of its path (`browser::place_of`), and a Windows joins them with `\`, the root too.
+        let app = if cfg!(windows) { "\\Applications\\Google Chrome.app" } else { "/Applications/Google Chrome.app" };
+        assert!(mark == Mark::Ok && says.starts_with(&format!("{app}, for `cursio browser`")), "{says}");
         facts.browser = browser::Standing::Chosen { path: PathBuf::from("/opt/brave/brave") };
         assert!(said(&facts).1.starts_with("/opt/brave/brave, the one you chose, for `cursio browser`"), "{}", said(&facts).1);
         facts.browser = browser::Standing::NotFound;
