@@ -160,6 +160,10 @@ impl SettingsView {
 
     /// The switch of a card was flipped: off is at once, and on asks first.
     fn plugin_flip(&mut self, id: &str, on: bool, cx: &mut Context<Self>) {
+        // A plugin that this Cursio will not turn on says why on its card and asks nothing: the host would refuse the turn-on anyway.
+        if on && self.plugins.list.iter().any(|plugin| plugin.id == id && plugin.cannot_turn_on.is_some()) {
+            return;
+        }
         if on {
             self.plugins.asking = Some(id.to_string());
             self.plugins.removing = None;
@@ -270,6 +274,9 @@ impl SettingsView {
                     (false, false) => "none",
                 },
             ));
+            if let Some(words) = &plugin.cannot_turn_on {
+                out.push_str(&format!("  plugin {} cannot turn on: {words}\n", plugin.id));
+            }
         }
         if let Some(asking) = &self.plugins.asking {
             out.push_str(&format!("  plugins asking: turn on {asking}\n"));
@@ -499,7 +506,7 @@ impl SettingsView {
         let (tint, ink) = plugin_words::mood_colours(mood, &theme);
         let failed = matches!(plugin.status, PluginStatus::Failed(_));
         let on = matches!(plugin.status, PluginStatus::Running | PluginStatus::Building | PluginStatus::Failed(_));
-        let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode);
+        let can_flip = !matches!(plugin.status, PluginStatus::Invalid(_) | PluginStatus::SafeMode) && plugin.cannot_turn_on.is_none();
         let (offers_reload, offers_logs) = plugin_words::offers(&plugin.status, self.plugins.logged.contains(&plugin.id));
         let open = self.plugins.open.contains(&plugin.id);
         let has_settings = !plugin.settings.is_empty();
@@ -642,6 +649,13 @@ impl SettingsView {
             card = card.child(
                 div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child("Its manifest or its program changed since you turned it on (a new build changes the program). Turn it on again to approve the change."),
             );
+        }
+        // Why this Cursio will not turn it on, before the switch is pressed.
+        if let Some(words) = plugin.cannot_turn_on.as_deref() {
+            card = card.child(named(div().pl(px(44.0)).text_size(px(12.0)).text_color(theme.warn).child(SharedString::from(words.to_string())), {
+                let name = format!("plugin-cannot-turn-on-{id}");
+                move || name
+            }));
         }
         if let Some(under) = under {
             // 44 points is the column of the words; the buttons have 14 of their own before theirs, so that Reload starts where they do.

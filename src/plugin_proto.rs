@@ -561,6 +561,19 @@ pub struct PluginCliSpec {
     pub usage: String,
 }
 
+/// What a plugin asks of the Cursio that runs it (`[engines]` in `plugin.toml`): the lowest build it runs on. A table that names nothing asks nothing.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginEngines {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cursio: Option<String>,
+}
+
+impl PluginEngines {
+    pub fn is_empty(&self) -> bool {
+        self.cursio.is_none()
+    }
+}
+
 /// Parsed and validated `plugin.toml` manifest.
 ///
 /// Unknown tables (`[[tools]]`, `[[cli]]`, etc.) are recorded in `unknown` and ignored so an older Cursio never refuses a newer
@@ -600,6 +613,9 @@ pub struct PluginManifest {
     /// not enforced: Cursio checks none of it.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
+    /// What the plugin asks of the Cursio that runs it (`[engines] cursio = "0.2.0"`: the lowest build it runs on).
+    #[serde(default, skip_serializing_if = "PluginEngines::is_empty")]
+    pub engines: PluginEngines,
     /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
@@ -1402,6 +1418,10 @@ pub struct PluginSummary {
     /// plugin that says nothing, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub capabilities: Vec<String>,
+    /// Why this Cursio will not turn the plugin on, in words that say which Cursio it needs (or what is wrong with its SDK stamp): the card says it and
+    /// has no switch to press. None where the plugin can be turned on, where it is on already, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cannot_turn_on: Option<String>,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.
