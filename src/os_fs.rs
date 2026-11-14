@@ -696,6 +696,15 @@ pub fn drop_mark(line: &mut Vec<u8>) {
     let _ = line;
 }
 
+/// `drop_mark` for a line that is a part of a buffer that is not to be changed: what is after the mark.
+pub fn without_mark(line: &[u8]) -> &[u8] {
+    #[cfg(windows)]
+    if let Some(rest) = line.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
+        return rest;
+    }
+    line
+}
+
 /// `std::fs::canonicalize`, with one answer taken for no answer on Windows: the name of a file that was deleted while a program still held
 /// it open. A file that another writer has just put a new one over is in that state for as long as a reader holds it, and a path asked for
 /// in that moment can come back as `\\?\C:\$Extend\$Deleted\...`, a place that no one may make a file in, so the second writer of a state

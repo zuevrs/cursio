@@ -30,6 +30,9 @@ pub(crate) mod codex;
 mod hostile_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+// The second pass of the same audit, on what was written after the first: cells that run on Windows as well as on a Unix.
+#[cfg(test)]
+mod hostile_night2_tests;
 #[cfg(test)]
 mod codex_fixture;
 #[cfg(test)]
@@ -86,6 +89,8 @@ pub use everywhere::earlier_everywhere;
 // what each source says as plain data, and the one `merge` that makes a list of them.
 #[cfg(feature = "gui")]
 mod running;
+#[cfg(all(test, feature = "gui"))]
+mod running_hostile_tests;
 // Cursor Agent's persistent sessions, which are a list that a program can ask for without starting anything (build272). They are tmux sessions, so the
 // reading is a Unix one, and a Windows is given a reader that says there is nothing to read (no row, no word).
 #[cfg(feature = "gui")]
@@ -117,6 +122,8 @@ mod persistent_tests;
 // What a person typed in omp's sessions, for the history window of a Thread (`ctrl+r`).
 #[cfg(feature = "gui")]
 mod prompts;
+#[cfg(all(test, feature = "gui"))]
+mod prompts_hostile_tests;
 #[cfg(feature = "gui")]
 pub use prompts::{MOST_PROMPTS, Prompt, omp_prompts};
 // What "Write for me" leaves in an agent's own list of sessions: how it is told, left out of the lists and swept (`acp::write_within`).

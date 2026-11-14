@@ -80,9 +80,10 @@ fn claude(home: &Path, id: &str) -> Option<Past> {
         if !meta.is_file() {
             continue;
         }
-        let head = claude_head_to(&path, Reach::one(id).head())?;
-        // Nothing asked is a header and no more: it is not a session that was written.
-        let (title, named) = head.shown()?;
+        // A copy that cannot be opened, or has nothing asked in it (a header and no more: it is not a session that was written), is no reason
+        // not to look in the folders after it for a copy of the same session that has.
+        let Some(head) = claude_head_to(&path, Reach::one(id).head()) else { continue };
+        let Some((title, named)) = head.shown() else { continue };
         return Some(Past {
             product: Product::Claude,
             id: id.to_string(),
