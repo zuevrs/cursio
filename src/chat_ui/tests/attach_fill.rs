@@ -7,7 +7,7 @@
 
 use super::*;
 use crate::theme::{contrast, mix, over, schemes};
-use gpui_kit::{Fill, Hsla, Styled as _};
+use gpui_kit::{Fill, Hsla};
 
 /// The figure that the outline of the field is held to in a Light look (`OUTLINE_LEAST`): printed beside each reading of the disc.
 const READS: f32 = crate::theme::OUTLINE_LEAST;
