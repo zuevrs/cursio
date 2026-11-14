@@ -32,10 +32,11 @@ pub(super) fn name_of(running: &Running, given: Option<&str>) -> String {
     tabs::first_non_empty([given, Some(running.title.as_str())], running.product.name())
 }
 
-/// The name as a line keeps it: not longer than `NAME_MOST`, so that a line stays a line.
+/// The name as a line keeps it: its words with one space between them, and not longer than `NAME_MOST`, so that a line stays a line.
 fn short(name: &str) -> String {
-    let cut = crate::graphemes::head(name.trim(), NAME_MOST);
-    if cut.len() < name.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() }
+    let one = name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let cut = crate::graphemes::head(&one, NAME_MOST);
+    if cut.len() < one.len() { format!("{cut}\u{2026}") } else { cut.to_string() }
 }
 
 /// The quiet line under the name of a row: whose it is, whether it works or waits for the person, and how long ago it began (`since 12m`).
@@ -116,3 +117,7 @@ pub(super) fn refusal(running: &Running, name: &str, asked: &Asked) -> Option<St
         Asked::Unsaid(why) => unsaid(agent, name, why),
     })
 }
+
+#[cfg(test)]
+#[path = "join_words_tests.rs"]
+mod join_words_tests;

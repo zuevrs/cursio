@@ -115,8 +115,8 @@ impl Workspace {
         }));
     }
 
-    /// What the readers said is here: the sessions that run, newest first and those that wait for the person first of all, as the rows of a list of their own; with none, the
-    /// words that say so, and which agent could not be read.
+    /// What the readers said is here: the sessions that run, those that wait for the person first and the one that began last first among either (as the group `Running` of the
+    /// panel has them), as the rows of a list of their own; with none, the words that say so, and which agent could not be read.
     fn join_heard(&mut self, readings: Vec<(Product, sessions::Reading)>, held: Vec<String>, window: &mut Window, cx: &mut Context<Self>) {
         self.files.card.join.reading = None;
         if self.palette.is_some() {
@@ -134,7 +134,9 @@ impl Workspace {
         unreadable.sort_by_key(|product| product.key());
         unreadable.dedup();
         let held: Vec<&str> = held.iter().map(String::as_str).collect();
-        let list = sessions::merge(found, &held, sessions::Scope::Everywhere);
+        let mut list = sessions::merge(found, &held, sessions::Scope::Everywhere);
+        // A session that asks something of the person is the one to go to first: the sort keeps the order of the rest, which is the newest first.
+        list.sort_by_key(|running| !running.doing.is_some_and(sessions::Doing::asks));
         let now = sessions::wall_now();
         let entries: Vec<Entry> = list.iter().map(|running| self.join_entry(running, now)).collect();
         let names: Vec<&str> = unreadable.iter().map(|product| product.name()).collect();
@@ -225,7 +227,7 @@ pub(super) mod stand {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     /// The answer of a stand-in door for a card's door and a session.
-    pub(in crate::workspace) type Answer = Arc<dyn Fn(Door, &Running) -> Asked + Send + Sync>;
+    pub(in crate::workspace) type Answer = Arc<dyn Fn(Door, &Running) -> Asked + std::marker::Send + Sync>;
 
     /// A door that answers `answer` after `delay` of the test's clock and counts the questions it was asked.
     #[derive(Clone)]
@@ -236,7 +238,7 @@ pub(super) mod stand {
     }
 
     impl Stand {
-        pub(in crate::workspace) fn new(delay: Duration, answer: impl Fn(Door, &Running) -> Asked + Send + Sync + 'static) -> Stand {
+        pub(in crate::workspace) fn new(delay: Duration, answer: impl Fn(Door, &Running) -> Asked + std::marker::Send + Sync + 'static) -> Stand {
             Stand { delay, answer: Arc::new(answer), asked: Arc::new(AtomicUsize::new(0)) }
         }
 
@@ -271,3 +273,7 @@ pub(super) mod stand {
         INSTALLED.with(|slot| slot.borrow().clone())
     }
 }
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "join_tests.rs"]
+mod join_tests;
