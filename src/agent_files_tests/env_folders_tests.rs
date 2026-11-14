@@ -111,7 +111,7 @@ fn install_goes_where_the_variable_says_and_nowhere_else_and_uninstall_comes_bac
         // the way the window and `cursio hooks install` reach it: by the environment
         let (lines, problem) = crate::install::change_for("install", "claude");
         assert!(problem.is_none(), "{problem:?}");
-        assert!(lines.iter().any(|line| line.contains(&claude_settings.display().to_string()) || line.contains("cc/settings.json")), "{lines:?}");
+        assert!(lines.iter().any(|line| line.contains(&claude_settings.display().to_string()) || line.contains("cc/settings.json") || line.contains("cc\\settings.json")), "{lines:?}");
         assert_ne!(std::fs::read(&claude_settings).unwrap(), before, "the settings named by the variable were changed");
         let (_, problem) = crate::install::change_for("install", "codex");
         assert!(problem.is_none(), "{problem:?}");

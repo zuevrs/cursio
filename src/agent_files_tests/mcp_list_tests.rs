@@ -105,10 +105,12 @@ impl Doc {
 
     /// What Cursio cannot read as the format says, or what is not a file: it is left alone and says so.
     fn is_refused(self) -> bool {
-        matches!(
-            self,
-            Doc::Bom | Doc::Comments | Doc::TrailingComma | Doc::NotAnObject | Doc::ServersNotAnObject | Doc::NotUtf8 | Doc::IsAFolder
-        )
+        // A Windows reads the mark in front of the text off (`os_fs::read_text`): a list that has one is read, added to, and written without it.
+        (self == Doc::Bom && !cfg!(windows))
+            || matches!(
+                self,
+                Doc::Comments | Doc::TrailingComma | Doc::NotAnObject | Doc::ServersNotAnObject | Doc::NotUtf8 | Doc::IsAFolder
+            )
     }
 
     /// The states whose layout is not the one Cursio writes (two spaces, LF, a final newline).
@@ -203,7 +205,10 @@ fn make(agent: Agent, state: Doc, home: &Path) -> Made {
         Doc::OneLine => put(format!("{}\n", compact(&theirs)).as_bytes()),
         Doc::Bom => {
             put(format!("\u{feff}{base}").as_bytes());
-            wanted = None;
+            // what a Windows reads is the list without the mark
+            if !cfg!(windows) {
+                wanted = None;
+            }
         }
         Doc::Comments => {
             put(base.replacen("{\n", &format!("{{\n  // my settings, key {SECRET}\n"), 1).as_bytes());
@@ -333,6 +338,9 @@ fn exercise(agent: Agent, state: Doc) -> (Broken, String) {
             broken.0.push(("i", format!("the words of the status: {fault}")));
         }
 
+    if state == Doc::Bom && cfg!(windows) {
+        broken.note("n-mark", "f", true, || "a list that begins with a byte-order mark is read without it, and written without it, on Windows (`os_fs::read_text`)".into());
+    }
     let installed = inst1.is_ok();
     let outcome = match &inst1 {
         Ok(Wrote::Nothing) => "already there".to_string(),
