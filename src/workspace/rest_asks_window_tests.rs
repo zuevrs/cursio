@@ -12,8 +12,10 @@
 //! What it found: after the panels are in (600 ms) the window and the Thread ask for nothing. One view, the screen under the Thread, is told once
 //! at about 2 s, which is a scrollbar's hold ending (the library's bar holds itself in view for the 2 s that `theme::scrollbar_motion` gives it
 //! after the list last moved, and its timer tells the view that has it, so that the bar may go). After that nothing asks. A Thread whose agent
-//! is at work asks by timers (about 60 times a second for the Thread and 23 for the window, the same on a display of 60 and one of 120 hertz,
-//! and no callback is left for the next refresh); within a second of the turn's end it all stops.
+//! is at work asks by a timer, the same on a display of 60 and one of 120 hertz, and no callback is left for the next refresh: since A829 only the
+//! Thread asks, for its live line, which is the one thing that moves for the Thread in front (about 24 times a second; before, the dots of the tab
+//! and of the head and the dots and the words of the pill moved too: about 60 for the Thread and 23 for the window), and the window asks for nothing
+//! (a tab behind that works is what makes it ask, 12 times a second: `one_working_window_tests`); within a second of the turn's end it all stops.
 //!
 //! The window of seven tabs (the last test) asks for the next refresh for between 1.5 and 2.7 s of the stepped clock after it comes up, and for
 //! nothing after that, except that one screen is told every 1.7 s for as long as the test runs. The first was traced in fix139 (b405 a): it is
@@ -84,8 +86,8 @@ const TURN_ENDS_MS: u64 = 3_000;
 const QUIET_AFTER_TURN_MS: u64 = 1_000;
 
 /// The most asks a second (not frames: the asks of all the views together) that a window with an agent at work may make. The window asks about
-/// 80 times a second at 60 Hz and the same at 120 Hz, since what asks is a timer; a loop that asked at every refresh of a fast display would
-/// ask for the 120 of it and more.
+/// 25 times a second at 60 Hz and the same at 120 Hz (the Thread's live line, the one thing that moves: A829), since what asks is a timer; a loop
+/// that asked at every refresh of a fast display would ask for the 120 of it and more.
 const ASKS_A_SECOND_AT_MOST: f32 = 100.0;
 
 /// The most tasks that may run in one step of the clock before the window is said not to come to rest: a window that is at rest runs a few
@@ -440,11 +442,17 @@ fn a_thread_whose_agent_is_at_work_asks_by_timers_the_same_on_any_display_and_st
     let seconds = (TURN_ENDS_MS - SETTLED_AFTER_MS) as f32 / 1000.0;
     let mut asked_by_thread = Vec::new();
     for (hz, seen) in at_both(cx, working(), Some(status(AgentState::Working)), card::View::Files, Some(TURN_ENDS_MS)) {
-        // While the agent is at work the Thread and the window ask (the line that says what it does, the dots), and no other view does but the
-        // screen once at the end of a scrollbar's hold.
+        // While the agent is at work the Thread asks (the line that says what it does: the one thing that moves for the Thread in front, A829) and the window
+        // does not (the marks of its tab and of its head stand still while the line stands), and no other view asks but the screen once at the end of a
+        // scrollbar's hold.
         let at_work = seen.by_whom(SETTLED_AFTER_MS, TURN_ENDS_MS);
         assert!(at_work.get("a Thread").copied().unwrap_or(0) > 0, "an agent at work is seen at work in the Thread on a display of {hz} Hz: {}", said(&at_work));
-        assert!(at_work.get("the window").copied().unwrap_or(0) > 0, "and in the window: {}", said(&at_work));
+        assert_eq!(
+            at_work.get("the window").copied().unwrap_or(0),
+            0,
+            "the work of the Thread in front is told by its line alone, so the window asks for nothing on a display of {hz} Hz: {}",
+            said(&at_work)
+        );
         for who in at_work.keys() {
             assert!(["a Thread", "the window", "a screen"].contains(who), "on a display of {hz} Hz the {who} asked while the agent was at work: {}", said(&at_work));
         }
