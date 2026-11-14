@@ -54,10 +54,15 @@ fn an_agent_that_npm_made_a_cmd_shim_of_is_started_through_cmd_in_powershell_and
             assert_eq!(go(line), line, "{shell}: {line:?}");
         }
     }
-    // `cmd` runs a bare name as it is (its own search takes the shim), and so does a Git Bash or any shell that reads as a POSIX one does.
-    for shell in [CMD, GIT_BASH, "/bin/zsh", "bash"] {
+    // `cmd` runs a bare name as it is (its own search takes the shim), and so does any shell that reads as a POSIX one does, but a Git Bash.
+    for shell in [CMD, "/bin/zsh", "bash"] {
         for line in ["codex\r", "codex resume abc-1\r", "opencode\r"] {
             assert_eq!(through_cmd_for(Path::new(shell), line, found), line, "{shell}: {line:?}");
         }
+    }
+    // Mended to the new fact (b1551): a Git Bash finds no `.cmd` by its bare name, and where no script with no ending stands beside the shim (the files of this
+    // table are no computer's, so none does) the line names the file with its ending. `git_bash_cmd_tests` has the folders of npm, whose script is run as it was.
+    for (typed, named) in [("codex\r", "codex.cmd\r"), ("codex resume abc-1\r", "codex.cmd resume abc-1\r"), ("opencode\r", "opencode.cmd\r")] {
+        assert_eq!(through_cmd_for(Path::new(GIT_BASH), typed, found), named, "{typed:?}");
     }
 }
