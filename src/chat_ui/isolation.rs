@@ -79,6 +79,9 @@ pub enum Choice {
     Cancel,
     /// The Thread is in its room: look at its folder, so that it can say whether there is a choice. Said once for a Thread.
     Look,
+    /// The line that the first Task says (`COPY_NOTE`) is in a frame that the Thread draws: it was said, and the window keeps that it was. Said once for a Thread, by the first
+    /// frame that has the line (the window used to count the line as said when it decided that the Thread was to say it, and a pane too low for the line never drew it).
+    NoteDrawn,
 }
 
 /// How the window says what the chip of a Thread says, asked at each frame: none where there is nothing to choose.
@@ -159,6 +162,25 @@ pub(super) fn note_fits(room: Option<chat_states::starters::Room>, lines: impl F
     let Some(room) = room else { return true };
     // A hair of slack, as the starters have it: the room is read from a box that is laid out on whole points.
     room.under + 0.5 >= note_need(lines(room.line))
+}
+
+/// How tall the line of a worktree in the making is, as the room reckons it: Cancel, the tallest thing in it. The words are one line (cut with an ellipsis where they do not fit
+/// beside Cancel), so that the height that the room works out for the line is the height it is drawn at, whatever a project's setup says.
+pub(super) const MAKING_LINE: f32 = CHIP;
+
+/// How much room the line of a worktree in the making needs under the block of the field: from the block's foot, the line and the air that the starters keep from the pane's foot.
+pub(super) fn making_need() -> f32 {
+    S1 + MAKING_LINE + chat_states::starters::AIR_UNDER
+}
+
+/// Whether the line of a worktree in the making stands in `room`. It hangs from the foot of the block like the note and the starters and takes no room of its own, so a pane that is too
+/// low ran it past its foot, where nothing scrolls, with its Cancel: where the room under the block is less than it needs it is not drawn, and nothing else hangs in its place (the
+/// starters are for a Thread that has said nothing yet); Escape still asks for the same as Cancel, and the field, the row over it and the pane stay as they were. A pane that has not
+/// measured its room yet (the first frame) gives it its room, and the next frame says whether it stays.
+pub(super) fn making_fits(room: Option<chat_states::starters::Room>) -> bool {
+    let Some(room) = room else { return true };
+    // A hair of slack, as the note has it: the room is read from a box that is laid out on whole points.
+    room.under + 0.5 >= making_need()
 }
 
 /// The words of the line under the field while a Cancel waits for git: git is let finish what it began, so that no half of a worktree is left.
@@ -323,21 +345,26 @@ impl ChatView {
             .on_click(move |_, _, cx| {
                 view.update(cx, |_, cx| cx.emit(ChatEvent::Isolation(Choice::Cancel))).ok();
             });
+        // The words give way to Cancel, which stays inside the pane: what a project's setup says can be as long as its command, and set on one line that is as wide as the text it pushed
+        // Cancel out of the pane; it is cut with an ellipsis now (`min_w_0`, `truncate`), so the line is one line high and as wide as the room beside Cancel.
         let line = named(
             div()
                 .flex()
                 .items_center()
                 .gap(px(S2))
+                .min_w_0()
                 .text_size(px(THREAD_ROW))
                 .text_color(dim(theme))
                 .child(widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "chat-isolation-spinner"))
-                .child(SharedString::from(making.words.clone())),
+                .child(div().min_w_0().truncate().child(SharedString::from(making.words.clone()))),
             || "chat-isolation-making".to_string(),
         );
         div()
             .flex()
             .items_center()
             .gap(px(S2))
+            .w_full()
+            .min_w_0()
             .child(line)
             .children((!making.stopping).then(|| named(div().flex_none().child(cancel), || "chat-isolation-cancel".to_string())))
             .into_any_element()
@@ -358,13 +385,28 @@ impl ChatView {
         note_fits(self.starters_room(), |line| note_lines(window, line))
     }
 
-    /// What hangs under the field in place of the starters: while the worktree is made, the line that says so with its Cancel, and, in the room of the first
-    /// Task (`Isolation::note_stands`), the quiet line that says what a Task makes, where the pane has the room for it (`note_fits`).
+    /// The line of the first Task is in this frame: the window is told, once for this Thread, so that it counts the line as said (`Choice::NoteDrawn`). A line that gave way for
+    /// lack of room is not told of, and the window keeps it to be said by the next Thread that draws it.
+    fn note_was_drawn(&self, cx: &mut Context<Self>) {
+        if !self.placing.note_drawn.replace(true) {
+            cx.emit(ChatEvent::Isolation(Choice::NoteDrawn));
+        }
+    }
+
+    /// What hangs under the field in place of the starters: while the worktree is made, the line that says so with its Cancel, where the pane has the room for it (`making_fits`),
+    /// and, in the room of the first Task (`Isolation::note_stands`), the quiet line that says what a Task makes, where the pane has the room for it (`note_fits`); the window is
+    /// told when that one is in a frame (`note_was_drawn`).
     pub(super) fn isolation_line(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let isolation = self.isolation_now(cx)?;
         match &isolation.making {
-            Some(making) => Some(self.isolation_making_view(making, cx)),
-            None => (isolation.note_stands() && self.note_has_room(window)).then(|| self.isolation_note_view()),
+            Some(making) => making_fits(self.starters_room()).then(|| self.isolation_making_view(making, cx)),
+            None => {
+                let stands = isolation.note_stands() && self.note_has_room(window);
+                if stands {
+                    self.note_was_drawn(cx);
+                }
+                stands.then(|| self.isolation_note_view())
+            }
         }
     }
 

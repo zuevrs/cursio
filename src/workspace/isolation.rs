@@ -100,7 +100,8 @@ pub(super) struct State {
     /// The number of the last making, so that each has its own.
     makings: u64,
     /// The first Task said, in a line under its field, that it makes a copy of the project: said once and never again. The layout file keeps it
-    /// (`config::State::task_worktree_told`), so that a Cursio that is opened again does not say it again.
+    /// (`config::State::task_worktree_told`), so that a Cursio that is opened again does not say it again. It is said when the Thread has drawn the line
+    /// (`isolation_note_drawn`), not when the window decides that the Thread is to say it.
     told: bool,
 }
 
@@ -166,10 +167,11 @@ impl Workspace {
                 held.wanted = false;
                 refused.push(*id);
             } else if held.wanted && !held.fixed && !self.isolation.told {
-                // The first Task that has a copy to make says so, once, in a line of its own (`COPY_NOTE`), and the layout file keeps that it was said. One that
-                // `always` made says nothing (the person said it for every Task), and one in a folder that cannot make a worktree has no copy to speak of.
+                // The first Task that has a copy to make is to say so, once, in a line of its own (`COPY_NOTE`). That it was said is not decided here: the line may have no room
+                // (a pane too low for it, a tab that nobody looks at), and a line that was never drawn was read by nobody. The window counts it as said when a Thread draws it
+                // (`isolation_note_drawn`), and the layout file keeps that. One that `always` made says nothing (the person said it for every Task), and one in a folder that
+                // cannot make a worktree has no copy to speak of.
                 held.says_copy = true;
-                self.isolation.told = true;
             }
         }
         let why = match &project {
@@ -178,6 +180,22 @@ impl Workspace {
         };
         for id in refused {
             self.say_why(id, format!("{why} This Thread works in the folder itself."), false, cx);
+        }
+        cx.notify();
+    }
+
+    /// The Thread in pane `id` has the line of the first Task (`COPY_NOTE`) in a frame that it draws: it is said, once for the window, and the layout file keeps it (`State::told`).
+    /// A Thread that was told to say it and has not drawn it (a pane too low for it, a tab nobody looks at) is told to say nothing now, as the line is said once; the one that drew
+    /// it keeps the line for as long as it is in its room. A Thread that was not told to say it (the line was said already, or it is not a Task that makes a copy) is left alone.
+    fn isolation_note_drawn(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        if self.isolation.told || !self.isolation.panes.get(&id).is_some_and(|held| held.says_copy) {
+            return;
+        }
+        self.isolation.told = true;
+        for (other, held) in self.isolation.panes.iter_mut() {
+            if *other != id {
+                held.says_copy = false;
+            }
         }
         cx.notify();
     }
@@ -229,6 +247,7 @@ impl Workspace {
             IsolationChoice::Look => self.isolation_begin(id, cx),
             IsolationChoice::Make { words, files } => self.isolation_make(id, words, files, window, cx),
             IsolationChoice::Cancel => self.isolation_cancel(id, cx),
+            IsolationChoice::NoteDrawn => self.isolation_note_drawn(id, cx),
             IsolationChoice::Folder | IsolationChoice::Worktree | IsolationChoice::Base(_) => {
                 let Some(held) = self.isolation.panes.get_mut(&id) else { return };
                 match choice {
