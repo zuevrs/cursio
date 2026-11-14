@@ -328,22 +328,17 @@ fn a_session_that_a_pane_took_up_since_the_list_was_made_is_brought_forward_and_
     let _readers = readers_say(&[Product::Codex], std::slice::from_ref(&codex));
     let (door, _asked) = door_saying("never");
     let _door = doors::install(door.clone());
-    let (_guard, handle, view) = open(cx, &[&[1]]);
+    let (_guard, handle, view) = open(cx, &[&[1], &[2]]);
     ask_to_join(cx, handle, &view);
     assert!(palette_says(cx, &view).contains("Fix the loader"));
-    // While the list is open, a pane of the window goes to the session, as a press on an earlier session of the panel does.
-    let holder = run(cx, handle, &view, |ws, window, cx| {
-        ws.open_tab(None, None, window, cx);
-        let pane = ws.tabs[ws.active].focused;
-        ws.files.card.resumed.push(("thread-held".to_string(), pane));
-        ws.pane_resumes(pane, "thread-held", cx);
-        ws.active = 0;
-        pane
-    });
+    // While the list is open, the pane of the second tab goes to the session: its agent said which one it is in.
+    run(cx, handle, &view, |ws, _, cx| ws.pane_resumes(2, "thread-held", cx));
+    assert!(palette_says(cx, &view).contains("Fix the loader"), "the list is still there");
+    assert_eq!(view.read_with(cx, |ws, _| ws.active), 0, "the first tab is in front");
     press(cx, handle, "enter");
     assert_eq!(door.questions(), 0, "a session that a pane holds is not asked about: two programs in one session make each other wait");
     assert_eq!(tabs_open(cx, &view), 2, "no pane was opened for it");
-    assert_eq!(view.read_with(cx, |ws, _| ws.tabs[ws.active].focused), holder, "the pane that holds it is brought to the front");
+    assert_eq!(view.read_with(cx, |ws, _| (ws.active, ws.tabs[ws.active].focused)), (1, 2), "the pane that holds it is brought to the front");
 }
 
 // ---- where it stands -------------------------------------------------------------------------------------------------------
