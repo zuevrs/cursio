@@ -1,4 +1,5 @@
-//! The words of a helper in its card: what it said, what it thought and the IRC cards that came to it (b1542).
+//! The words of a helper in its card: what it said, what it thought and the IRC cards that came to it (b1542), and the same read back from the file that
+//! omp keeps of its conversation, for a card that has none of them (b1543).
 //!
 //! omp runs a helper as a session of its own and tells the host what happens in it (`subagent_event`); the Thread drew its CALLS in its card, as rows, and
 //! had none of its words. They are rows of the card too, of the kinds `HELPER_TEXT`, `HELPER_THOUGHT` and `HELPER_NOTE`, told as calls that began and
@@ -8,9 +9,9 @@
 //! at most 16 lines.
 
 use serde_json::{Value, json};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use crate::chat_tools::{CONTINUES, CONTINUES_IN_WORD, HELPER_NOTE, HELPER_TEXT, HELPER_THOUGHT};
+use crate::chat::{CONTINUES, CONTINUES_IN_WORD, HELPER_NOTE, HELPER_READ, HELPER_TEXT, HELPER_THOUGHT};
 
 /// The most letters of a line of a row, before the mark that says that it goes on.
 const LINE: usize = 150;
@@ -26,6 +27,9 @@ const LEFT_OUT: &str = "More words of this helper are left out.";
 const TITLE: &str = "Helper words";
 /// The most letters of that title.
 const TITLE_MOST: usize = 60;
+/// What the row that says that the file of a helper is being read is called, and what the card says when the file has no words in it.
+const READING: &str = "Reading this helper";
+const NOTHING: &str = "No words of this helper to show.";
 
 /// The lines that a text is told in. Each line of the text is a paragraph and a blank one is none; a paragraph of more than `LINE` letters is wrapped at its
 /// spaces, each line but the last ending with `CONTINUES`, and a word longer than a line is cut inside it with `CONTINUES_IN_WORD`. What turns a line round,
@@ -115,6 +119,18 @@ struct Held {
     /// How many rows the helper was given, and whether the card was told that more are left out.
     made: usize,
     left_out: bool,
+    /// The calls of the helper that its card has, by the id that omp gave them: a read of its file does not make them again.
+    calls: HashSet<String>,
+    /// How many times its file was asked for, which numbers the rows that say so.
+    reads: usize,
+}
+
+/// A read of a helper's file that omp was asked for and has not answered: whose it is, the card it is for, and the row that says that it goes on.
+#[derive(Clone, Debug)]
+pub(super) struct Reading {
+    pub(super) helper: String,
+    card: String,
+    row: String,
 }
 
 /// The words of the helpers that omp runs, as the bridge keeps them.
@@ -131,7 +147,12 @@ impl Words {
         match event.get("type").and_then(Value::as_str) {
             Some("message_update") => held.grew(card, event),
             Some("message_end") => held.ended(card, event.get("message")),
-            Some("tool_execution_start") => held.said(card),
+            Some("tool_execution_start") => {
+                if let Some(call) = event.get("toolCallId").and_then(Value::as_str) {
+                    held.calls.insert(call.to_string());
+                }
+                held.said(card)
+            }
             Some("irc_message") => {
                 let mut out = held.said(card);
                 if let Some(words) = event.get("message").and_then(super::omp_rpc::irc_words) {
@@ -147,6 +168,66 @@ impl Words {
     pub(super) fn end(&mut self, helper: &str, card: &str) -> Vec<Value> {
         self.helpers.get_mut(helper).map(|held| held.said(card)).unwrap_or_default()
     }
+
+    /// The chip of a card was pressed: the row that says that the file of helper `helper` is being read. It is a call that has begun and does not end until omp
+    /// answers (`read`, `read_failed`).
+    pub(super) fn reading(&mut self, helper: &str, card: &str) -> (Reading, Vec<Value>) {
+        let held = self.helpers.entry(helper.to_string()).or_default();
+        held.reads += 1;
+        let row = format!("{card}:read-{}", held.reads);
+        let began = json!({"sessionUpdate": "tool_call", "toolCallId": row, "title": READING, "kind": HELPER_READ, "status": "in_progress", "parentToolCallId": card});
+        (Reading { helper: helper.to_string(), card: card.to_string(), row }, vec![began])
+    }
+
+    /// omp sent the file of the helper (`entries`, the lines of it, as omp writes them): what is in it that the card does not have, as rows in the order of the
+    /// file. What was said TO the helper is not told (its brief is what the card was begun with), a call that the card has already is not made again, and
+    /// the cards of IRC that came to it are notes. The row that was reading ends first, with nothing in it, so that it is no more drawn when the words come;
+    /// a file with no words says that, in the same row.
+    pub(super) fn read(&mut self, reading: &Reading, entries: &[Value]) -> Vec<Value> {
+        let held = self.helpers.entry(reading.helper.clone()).or_default();
+        let (helper, card) = (reading.helper.as_str(), reading.card.as_str());
+        let (mut said, mut made_now) = (Vec::new(), HashSet::new());
+        for entry in entries {
+            match entry.get("type").and_then(Value::as_str) {
+                Some("message") => {
+                    let Some(message) = entry.get("message") else { continue };
+                    for update in super::omp_rpc::message_updates(message) {
+                        held.file_update(helper, card, update, &mut made_now, &mut said);
+                    }
+                }
+                Some("custom_message") => {
+                    if let Some(words) = super::omp_rpc::irc_words(entry) {
+                        said.extend(held.rows(card, HELPER_NOTE, &words));
+                    }
+                }
+                _ => {}
+            }
+        }
+        if said.is_empty() {
+            return vec![ended(reading, true, &[NOTHING.to_string()])];
+        }
+        let mut out = vec![ended(reading, true, &[])];
+        out.extend(said);
+        out
+    }
+
+    /// omp could not send the file: the row that was reading ends as a call that failed, with `words` of why. The chip is still there to ask again.
+    pub(super) fn read_failed(&mut self, reading: &Reading, words: &str) -> Vec<Value> {
+        vec![ended(reading, false, &[words.to_string()])]
+    }
+}
+
+/// The end of the row that was reading: it did not go well, or it did, holding `lines`.
+fn ended(reading: &Reading, ok: bool, lines: &[String]) -> Value {
+    // A row with nothing in it has no content at all: an empty text would be a line of its own.
+    let content: Vec<Value> = if lines.is_empty() { Vec::new() } else { vec![json!({"type": "content", "content": {"type": "text", "text": lines.join("\n")}})] };
+    json!({
+        "sessionUpdate": "tool_call_update",
+        "toolCallId": reading.row,
+        "status": if ok { "completed" } else { "failed" },
+        "content": content,
+        "parentToolCallId": reading.card,
+    })
 }
 
 impl Held {
@@ -211,6 +292,32 @@ impl Held {
             _ => {}
         }
         out
+    }
+
+    /// One update of what the file says (`omp_rpc::message_updates`) as it stands in the card: the words of the helper as rows, its calls as rows of the card
+    /// under the ids that the live frames give them, and nothing of what was said to it.
+    fn file_update(&mut self, helper: &str, card: &str, mut update: Value, made_now: &mut HashSet<String>, out: &mut Vec<Value>) {
+        let text = update.get("content").and_then(|content| content.get("text")).and_then(Value::as_str).map(str::to_string);
+        match (update.get("sessionUpdate").and_then(Value::as_str), text) {
+            (Some("agent_message_chunk"), Some(text)) => out.extend(self.rows(card, HELPER_TEXT, &text)),
+            (Some("agent_thought_chunk"), Some(text)) => out.extend(self.rows(card, HELPER_THOUGHT, &text)),
+            (Some(kind @ ("tool_call" | "tool_call_update")), _) => {
+                let Some(id) = update.get("toolCallId").and_then(Value::as_str).map(str::to_string) else { return };
+                if kind == "tool_call" {
+                    // A call that the card has from the live frames is the same call: it is not made twice, and neither is its end.
+                    if !self.calls.insert(id.clone()) {
+                        return;
+                    }
+                    made_now.insert(id.clone());
+                } else if !made_now.contains(&id) {
+                    return;
+                }
+                update["toolCallId"] = json!(format!("{helper}:{id}"));
+                update["parentToolCallId"] = json!(card);
+                out.push(update);
+            }
+            _ => {}
+        }
     }
 
     /// What is open is said: it is rows now.

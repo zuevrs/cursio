@@ -220,3 +220,91 @@ fn a_helper_never_holds_more_than_64_kib_of_words_and_the_oldest_whole_row_is_em
     assert_eq!(held.iter().sum::<usize>(), 32 * 2000, "what is held is the newest 32 rows: 64,000 bytes, the most whole rows under 65,536");
     assert!(held[..28].iter().all(|size| *size == 0) && held[28..].iter().all(|size| *size == 2000), "the oldest go, whole, and none after a kept one: {held:?}");
 }
+
+// ---- the transcript chip (b1543) ---------------------------------------------------------------------------------------------------------------
+
+/// The window over the card of a helper that is `status`, followed by `rows`, for an agent that `takes` the chip or does not (`Event::Steerable`: omp's
+/// bridge is the one that takes it), with the call and the card inside it opened.
+fn chip_window(cx: &mut TestAppContext, takes: bool, status: &str, rows: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let mut said = said(vec![helper(json!({"tool_count": 3, "tokens": 0, "millis": 0}), status)]);
+    said.push(Event::Steerable { can: takes });
+    said.extend(rows);
+    let (guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(900.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+        view.update(cx, |view, cx| {
+            view.toggle("tool-1", 1, cx);
+            view.toggle("tool-2", 1, cx);
+        });
+        window.render_frame(cx);
+        // The rows that were opened ease in on the clock of the window (about 200 ms): a press is aimed at where the chip stands when they have settled, and
+        // not at where it stood on the way, which the wall clock of a quick run would leave to chance.
+        crate::widgets::advance_clock(std::time::Duration::from_millis(400));
+        let _ = frames_of(window, cx);
+    })
+    .unwrap();
+    (guard, handle, terminal, view)
+}
+
+/// A read of the helper's file that was asked for and has not been answered: a row that began.
+fn reading(id: &str) -> Vec<Event> {
+    vec![Event::ToolBegan { id: id.into(), title: String::new(), kind: "helper_read".into(), parent: Some("t1:Scout".into()), agent: None, args: None }]
+}
+
+/// Whether the card of the helper has the chip `Transcript`.
+fn has_the_chip(cx: &mut TestAppContext, takes: bool, status: &str, rows: Vec<Event>) -> bool {
+    let (_guard, handle, _terminal, _view) = chip_window(cx, takes, status, rows);
+    cx.update_window(handle, |_, window, cx| frames_of(window, cx).contains_key("chat-subagent-transcript-Scout")).unwrap()
+}
+
+#[gpui_kit::test]
+fn a_helper_that_is_over_and_has_no_words_in_its_card_has_the_chip_and_a_press_asks_omp_once_by_its_id(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chip_window(cx, true, "completed", Vec::new());
+    cx.update_window(handle, |_, window, cx| {
+        forget_told();
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-subagent-transcript-Scout"), "{:?}", names(&boxes));
+        click_named(window, cx, "chat-subagent-transcript-Scout");
+        assert_eq!(
+            said_so(),
+            vec![crate::chat::Input::ReadHelper { id: "Scout".into(), card: "t1:Scout".into() }],
+            "one ask, by the helper's id and the card it is for, and nothing said to the agent beside it"
+        );
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_chip_is_not_offered_while_the_helper_runs_nor_where_its_words_are_nor_while_a_read_is_out_nor_to_an_agent_that_does_not_take_it(cx: &mut TestAppContext) {
+    assert!(has_the_chip(cx, true, "completed", Vec::new()), "a helper that is over and has said nothing here");
+    assert!(!has_the_chip(cx, true, "running", Vec::new()), "a helper at work says its words as it goes");
+    assert!(!has_the_chip(cx, false, "completed", Vec::new()), "an agent that does not take the chip has none");
+    assert!(!has_the_chip(cx, true, "completed", words("Scout:w1", "helper_text", &["Done."], true)), "its words are in its card");
+    assert!(!has_the_chip(cx, true, "completed", reading("Scout:r1")), "the read is out, and a second press would ask twice");
+    let failed = words("Scout:r1", "helper_read", &["Could not read this helper here: nobody asked"], false);
+    assert!(has_the_chip(cx, true, "completed", failed), "a read that failed leaves the chip, to ask again");
+}
+
+#[gpui_kit::test]
+fn a_failed_read_is_a_line_in_the_card_and_a_read_that_goes_on_takes_its_place(cx: &mut TestAppContext) {
+    let failed = words("Scout:r1", "helper_read", &["Could not read this helper here: it is over the 1 MiB that omp sends in one answer. Ask the agent what the helper found"], false);
+    let boxes = drawn(cx, failed.clone());
+    assert!(boxes.contains_key("chat-helper-words-3"), "the failure is said in the card: {:?}", names(&boxes));
+    let mut again = failed;
+    again.extend(reading("Scout:r2"));
+    let boxes = drawn(cx, again);
+    assert!(!boxes.contains_key("chat-helper-words-3"), "the old failure is not said again beside the new read: {:?}", names(&boxes));
+    assert!(boxes.contains_key("chat-helper-words-4"), "the read that is going on says so: {:?}", names(&boxes));
+}
+
+#[gpui_kit::test]
+fn the_row_that_read_and_found_words_is_not_drawn_and_one_that_found_none_says_so(cx: &mut TestAppContext) {
+    let mut rows = words("Scout:r1", "helper_read", &[], true);
+    rows.extend(words("Scout:w1", "helper_text", &["Found it."], true));
+    let boxes = drawn(cx, rows);
+    assert!(!boxes.contains_key("chat-helper-words-3") && boxes.contains_key("chat-helper-words-4"), "{:?}", names(&boxes));
+    let boxes = drawn(cx, words("Scout:r1", "helper_read", &["No words of this helper to show."], true));
+    assert!(boxes.contains_key("chat-helper-words-3"), "{:?}", names(&boxes));
+}

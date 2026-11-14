@@ -616,46 +616,10 @@ pub fn starts_child(tool: &Tool) -> bool {
 
 // ---- what a helper says in its card ----------------------------------------------------------------------------------------
 
-/// The kinds of the rows that hold the words of a helper (a child agent of omp) in its card: what it said, what it thought, and a note about it (an IRC
-/// card that came to it, that its words are being read, that they could not be). The program tells each as a call that began and ended with the words as what
-/// it printed, so that all that keeps a call keeps them: in the order they came, in the card that they belong to.
-pub const HELPER_TEXT: &str = "helper_text";
-pub const HELPER_THOUGHT: &str = "helper_thought";
-pub const HELPER_NOTE: &str = "helper_note";
-
-/// The marks at the end of a line of such a row, which say that the line goes on in the next: `CONTINUES` where a space would stand between the two,
-/// `CONTINUES_IN_WORD` where a word was cut. They are of the private use area, which no text of a model is made of, and the window takes them out
-/// when it joins the lines (`paragraphs`).
-pub const CONTINUES: char = '\u{e000}';
-pub const CONTINUES_IN_WORD: char = '\u{e001}';
-
-/// Whether a row holds the words of a helper (`HELPER_TEXT`, `HELPER_THOUGHT`, `HELPER_NOTE`) and is no call of it.
-pub fn is_words(kind: &str) -> bool {
-    matches!(kind, HELPER_TEXT | HELPER_THOUGHT | HELPER_NOTE)
-}
-
-/// The paragraphs that the printed lines of a row of words are: the lines that go on (`CONTINUES`, `CONTINUES_IN_WORD`) are joined to the line after
-/// them, and a line that does not ends a paragraph. A row that stops where a line goes on ends its paragraph there.
-pub fn paragraphs(details: &[Detail]) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut open = String::new();
-    for detail in details {
-        let Detail::Output(line) = detail else { continue };
-        if let Some(head) = line.strip_suffix(CONTINUES) {
-            open.push_str(head);
-            open.push(' ');
-        } else if let Some(head) = line.strip_suffix(CONTINUES_IN_WORD) {
-            open.push_str(head);
-        } else {
-            open.push_str(line);
-            out.push(std::mem::take(&mut open));
-        }
-    }
-    if !open.trim().is_empty() {
-        out.push(open.trim_end().to_string());
-    }
-    out
-}
+/// The kinds of the rows that hold the words of a helper in its card, the marks at the ends of their lines and the rules that say which rows they are and what
+/// paragraphs they make are the log's own (`chat`), since the program that tells them runs in a build that has no window; the window asks for the ones it
+/// draws by here, as it asks `starts_child`.
+pub use crate::chat::{HELPER_READ, HELPER_TEXT, is_words, paragraphs};
 
 /// What the steps of a call that started a child came to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

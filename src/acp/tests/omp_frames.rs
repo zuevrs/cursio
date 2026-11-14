@@ -160,7 +160,7 @@ fn the_list_holds_the_frames_the_audit_counts() {
     let commands: Vec<&str> = list.iter().filter(|(group, _)| *group == "command").map(|(_, name)| *name).collect();
     let spoken = commands.iter().filter(|name| SPOKEN.contains(name)).count();
     let not_spoken = commands.iter().filter(|name| NOT_SPOKEN.iter().any(|(command, _)| command == *name)).count();
-    assert_eq!((spoken, not_spoken), (40, 20), "the 60 commands of the list are 40 that the bridge speaks and 20 that it does not (`omp_surface.rs`)");
+    assert_eq!((spoken, not_spoken), (41, 19), "the 60 commands of the list are 41 that the bridge speaks and 19 that it does not (`omp_surface.rs`)");
 }
 
 #[test]

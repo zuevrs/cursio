@@ -1235,14 +1235,18 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     let (tool, ix, theme) = (look.tool, look.ix, look.theme);
     let dim = dim(theme);
     let sub_id = tool.id.rsplit_once(':').map(|(_, sub)| sub).unwrap_or(tool.id.as_str()).to_string();
-    let (family, (steps, cut), locally_cancelled, can_stop) = look
+    let (family, (steps, cut), locally_cancelled, can_stop, can_read) = look
         .view
         .read_with(cx, |this, cx| {
             let cancelled = this.cancelled_subagents.contains(&sub_id);
             let Some(log) = this.terminal.read(cx).chat() else {
-                return (tools::Family::default(), (Vec::new(), None), cancelled, false);
+                return (tools::Family::default(), (Vec::new(), None), cancelled, false, None);
             };
-            (this.tree.family(&log.items, ix), shown_steps(&log.items, this.tree.steps(ix)), cancelled, log.can_steer_subagents)
+            // The chip reads a file that omp keeps of a helper that is over, so it needs an agent that has the file, a card with none of those words, and the
+            // roster's word for how the helper is: `Some(over)`.
+            let can_read = (log.can_steer_subagents && !has_words(&log.items, this.tree.steps(ix)))
+                .then(|| log.subagents.iter().find(|sub| sub.id == sub_id).is_some_and(|sub| sub.status.is_over()));
+            (this.tree.family(&log.items, ix), shown_steps(&log.items, this.tree.steps(ix)), cancelled, log.can_steer_subagents, can_read)
         })
         .unwrap_or_default();
     let eff_state = if locally_cancelled && look.state == ToolState::Running { ToolState::Stopped } else { look.state };
@@ -1268,7 +1272,7 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     // the quiet line under it.
     if can_stop && eff_state == ToolState::Running && (tool.parent.is_some() || tool.id.contains(':')) {
         let stop_id = sub_id.clone();
-        let stop_probe = sub_id;
+        let stop_probe = sub_id.clone();
         let stop_agent = tool.agent.clone().unwrap_or_else(|| "subagent".to_string());
         let stop_view = look.view.clone();
         chips.push(
@@ -1288,6 +1292,34 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
                     })
                     .child("Stop"),
                 move || format!("chat-subagent-tree-stop-{stop_probe}"),
+            )
+            .into_any_element(),
+        );
+    }
+    // The words of a helper that is over that this window did not hear (it was opened late, or omp told none) are in omp's file of it: the chip reads them,
+    // once, and goes where they stand. It is for a helper that is over, in the card of an agent that has such a file, and not while a read is out.
+    if let Some(told_over) = can_read
+        && (told_over || eff_state != ToolState::Running)
+        && (tool.parent.is_some() || tool.id.contains(':'))
+    {
+        let (read_id, read_card, read_probe, read_view) = (sub_id.clone(), tool.id.clone(), sub_id.clone(), look.view.clone());
+        chips.push(
+            named(
+                div()
+                    .id(("chat-subagent-tree-transcript", ix))
+                    .px(px(S1))
+                    .py(px(1.0))
+                    .rounded(px(crate::design::R_SMALL))
+                    .cursor_pointer()
+                    .text_size(px(THREAD_ROW))
+                    .text_color(dim)
+                    .hover(|s| s.bg(theme.pill_hover).text_color(theme.text))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        read_view.update(cx, |this, cx| this.read_helper(read_id.clone(), read_card.clone(), cx)).ok();
+                    })
+                    .child("Transcript"),
+                move || format!("chat-subagent-transcript-{read_probe}"),
             )
             .into_any_element(),
         );
@@ -1406,10 +1438,13 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
 fn shown_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Option<usize>) {
     let mut shown = Vec::with_capacity(steps.len().min(MOST_STEPS * 2));
     let (mut calls, mut cut) = (0, None);
-    for at in steps {
+    let last_words = steps.iter().rposition(|at| matches!(items.get(*at), Some(Item::Tool(tool)) if tools::is_words(&tool.kind)));
+    for (place, at) in steps.iter().enumerate() {
         let Some(Item::Tool(tool)) = items.get(*at) else { continue };
         if tools::is_words(&tool.kind) {
-            if !tool.details.is_empty() {
+            // A line that says that a read failed is the last word on it only until another words row comes after it: the next press, or the words.
+            let superseded = tool.kind == tools::HELPER_READ && tool.state == ToolState::Failed && last_words.is_some_and(|last| last > place);
+            if (reading_now(tool) || !tool.details.is_empty()) && !superseded {
                 shown.push(*at);
             }
         } else if calls < MOST_STEPS {
@@ -1422,14 +1457,38 @@ fn shown_steps(items: &[Item], steps: &[usize]) -> (Vec<usize>, Option<usize>) {
     (shown, cut)
 }
 
+/// Whether this is the line that says that the file of a helper is being read: a read that was asked for and that omp has not answered.
+fn reading_now(tool: &Tool) -> bool {
+    tool.kind == tools::HELPER_READ && tool.state == ToolState::Running
+}
+
+/// Whether the card of a helper has words that its Thread holds: a row of what it said, thought or was told, or of a read that found nothing, which is the last
+/// word on its file. A read that is out (its row has not ended) is no words yet, and a read that failed is none; the chip `Transcript` is for a card that has none.
+/// A read that is out hides the chip all the same, so that a second press would not ask twice.
+fn has_words(items: &[Item], steps: &[usize]) -> bool {
+    steps.iter().any(|at| match items.get(*at) {
+        Some(Item::Tool(tool)) if tools::is_words(&tool.kind) => match (tool.kind.as_str(), tool.state) {
+            (tools::HELPER_READ, ToolState::Running) => true,
+            (tools::HELPER_READ, ToolState::Failed) => false,
+            _ => !tool.details.is_empty(),
+        },
+        _ => false,
+    })
+}
+
 /// The row of the words of a helper where they came in its card: what it said in the ink of a row, what it thought and what its card was told about it in
 /// the quiet ink, a line for each paragraph (`tools::paragraphs`). It has no icon and no title, it is not pressed, and it is named for a script.
 fn helper_words(tool: &Tool, at: usize, theme: Theme) -> Option<AnyElement> {
-    let paragraphs = tools::paragraphs(&tool.details);
+    // A read that goes on says so; a row that has ended with nothing in it has nothing to say.
+    let paragraphs = if reading_now(tool) { vec!["Reading\u{2026}".to_string()] } else { tools::paragraphs(&tool.details) };
     if paragraphs.is_empty() {
         return None;
     }
-    let ink = if tool.kind == tools::HELPER_TEXT { theme.text } else { dim(theme) };
+    let ink = match (tool.kind.as_str(), tool.state) {
+        (_, ToolState::Failed) => red(theme),
+        (tools::HELPER_TEXT, _) => theme.text,
+        _ => dim(theme),
+    };
     Some(
         named(
             div()

@@ -967,6 +967,10 @@ pub enum Input {
     /// it is still there, ends it with no asking; a number that is not in the list is not touched, and the window never says which signal
     /// (`running::Watch::stop`).
     StopRun { pid: i32 },
+    /// Read the words of a helper that is over out of omp's file of it (the chip `Transcript` of its card, `card` being the call that holds that card): they
+    /// stand in the card, in the order of the file, and where the file cannot be read the card says why. Only omp's bridge takes it (`get_subagent_messages`),
+    /// any other agent has no such file.
+    ReadHelper { id: String, card: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1225,6 +1229,55 @@ pub fn count_lines(details: &[Detail]) -> (usize, usize) {
         Detail::Skip(_) | Detail::More(_) | Detail::Cut { .. } => (kept, left),
         _ => (kept + 1, left),
     })
+}
+
+// ---- what a helper says in its card -----------------------------------------------------------------------------------------
+// These belong to the log, as `Tool::starts_child` does: the program that tells the words of a helper and the log that bounds them are both in a build that
+// has no window, and the window asks for them through `chat_tools`.
+
+/// The kinds of the rows that hold the words of a helper (a child agent of omp) in its card: what it said, what it thought, and a note about it (an IRC
+/// card that came to it, that its words are being read, that they could not be). The program tells each as a call that began and ended with the words as what
+/// it printed, so that all that keeps a call keeps them: in the order they came, in the card that they belong to.
+pub const HELPER_TEXT: &str = "helper_text";
+pub const HELPER_THOUGHT: &str = "helper_thought";
+pub const HELPER_NOTE: &str = "helper_note";
+/// A line about the reading of the helper's own file (`Input::ReadHelper`): that it goes on (a call that has not ended), that it did not go (a call that
+/// failed, with the words of why) or that there was nothing in it. It is the only one of the four that the window may draw no more when something comes
+/// after it.
+pub const HELPER_READ: &str = "helper_read";
+
+/// The marks at the end of a line of such a row, which say that the line goes on in the next: `CONTINUES` where a space would stand between the two,
+/// `CONTINUES_IN_WORD` where a word was cut. They are of the private use area, which no text of a model is made of, and the window takes them out
+/// when it joins the lines (`chat_tools::paragraphs`).
+pub const CONTINUES: char = '\u{e000}';
+pub const CONTINUES_IN_WORD: char = '\u{e001}';
+
+/// Whether a row holds the words of a helper (`HELPER_TEXT`, `HELPER_THOUGHT`, `HELPER_NOTE`, `HELPER_READ`) and is no call of it.
+pub fn is_words(kind: &str) -> bool {
+    matches!(kind, HELPER_TEXT | HELPER_THOUGHT | HELPER_NOTE | HELPER_READ)
+}
+
+/// The paragraphs that the printed lines of a row of words are: the lines that go on (`CONTINUES`, `CONTINUES_IN_WORD`) are joined to the line after
+/// them, and a line that does not ends a paragraph. A row that stops where a line goes on ends its paragraph there.
+pub fn paragraphs(details: &[Detail]) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut open = String::new();
+    for detail in details {
+        let Detail::Output(line) = detail else { continue };
+        if let Some(head) = line.strip_suffix(CONTINUES) {
+            open.push_str(head);
+            open.push(' ');
+        } else if let Some(head) = line.strip_suffix(CONTINUES_IN_WORD) {
+            open.push_str(head);
+        } else {
+            open.push_str(line);
+            out.push(std::mem::take(&mut open));
+        }
+    }
+    if !open.trim().is_empty() {
+        out.push(open.trim_end().to_string());
+    }
+    out
 }
 
 /// How many lines of what a command that is at work has printed are told to a window while it goes on, and how many letters of them at most: Cursor's own
@@ -2123,7 +2176,7 @@ impl ChatLog {
                         tool.details = details;
                         // What it printed comes after, and is not what an earlier ending of it said.
                         tool.whole.clear();
-                        if crate::chat_tools::is_words(&tool.kind) {
+                        if is_words(&tool.kind) {
                             words_of = tool.parent.clone();
                         }
                     }
@@ -2869,8 +2922,8 @@ impl ChatLog {
         }
     }
 
-    /// The most bytes of its own words that the card of one helper keeps (the lines of the rows of `chat_tools::HELPER_TEXT`, `HELPER_THOUGHT` and
-    /// `HELPER_NOTE`): a helper that talks for ever must not be what the Thread's memory goes to.
+    /// The most bytes of its own words that the card of one helper keeps (the lines of the rows of `HELPER_TEXT`, `HELPER_THOUGHT`, `HELPER_NOTE` and
+    /// `HELPER_READ`): a helper that talks for ever must not be what the Thread's memory goes to.
     const MOST_HELPER_WORDS: usize = 64 << 10;
 
     /// Keeps the words of the card `card` within `MOST_HELPER_WORDS`: the newest rows are kept whole and the oldest are emptied whole, never cut in the middle
@@ -2883,7 +2936,7 @@ impl ChatLog {
             if tool.id == card && tool.starts_child() {
                 break;
             }
-            if tool.parent.as_deref() != Some(card) || !crate::chat_tools::is_words(&tool.kind) || tool.state == ToolState::Running {
+            if tool.parent.as_deref() != Some(card) || !is_words(&tool.kind) || tool.state == ToolState::Running {
                 continue;
             }
             let size: usize = tool.details.iter().map(|detail| if let Detail::Output(line) = detail { line.len() } else { 0 }).sum();

@@ -16,7 +16,7 @@
 //! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
 //!
 //! Audit of omp 18.16.0 (build153, A5): the RPC mode of its program has 74 commands and 12 host UI methods (read from the text that the program carries,
-//! nothing run). The bridge speaks 48 of the commands (`RpcCommand::kind_name`) and does not speak the other 26, each of which has its reason in
+//! nothing run). The bridge speaks 49 of the commands (`RpcCommand::kind_name`) and does not speak the other 25, each of which has its reason in
 //! `src/acp/tests/omp_surface.rs`; it names all 12 methods (`ExtensionUiRequest`). That file holds this header and the code to its table: a command
 //! that omp adds, or that the bridge learns, is red there until the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
 //!
@@ -325,6 +325,15 @@ pub enum RpcCommand {
         #[serde(rename = "includeCompleted", default, skip_serializing_if = "Option::is_none")]
         include_completed: Option<bool>,
     },
+    /// A helper's own file, whole or from a byte: by the id that the roster gives it, or by the path of its file (omp answers `entries` and `messages`).
+    GetSubagentMessages {
+        #[serde(rename = "subagentId", default, skip_serializing_if = "Option::is_none")]
+        subagent_id: Option<String>,
+        #[serde(rename = "sessionFile", default, skip_serializing_if = "Option::is_none")]
+        session_file: Option<String>,
+        #[serde(rename = "fromByte", default, skip_serializing_if = "Option::is_none")]
+        from_byte: Option<u64>,
+    },
     SetAskDialog {
         enabled: bool,
     },
@@ -422,6 +431,7 @@ impl RpcCommand {
             RpcCommand::CancelSubagent { .. } => "cancel_subagent",
             RpcCommand::SteerSubagent { .. } => "steer_subagent",
             RpcCommand::GetSubagents { .. } => "get_subagents",
+            RpcCommand::GetSubagentMessages { .. } => "get_subagent_messages",
             RpcCommand::SetAskDialog { .. } => "set_ask_dialog",
             RpcCommand::SetHostTools { .. } => "set_host_tools",
             RpcCommand::Btw { .. } => "btw",
@@ -1141,12 +1151,105 @@ pub(super) fn irc_words(message: &Value) -> Option<String> {
     crate::wire::tidy(&note, IRC_NOTE_MOST)
 }
 
+/// The words that omp's `success: false` carries when a frame would be over the 1 MiB of protocol 1.
+const TRANSPORT_LIMIT: &str = "exceeded the transport limit";
+
+/// What a card says when omp would not send the file of a helper (a failed `get_subagent_messages`): that it could not be read here, why, and the way on.
+/// The file of a long helper is over the 1 MiB that omp sends in one answer, which is the failure that comes in practice, so it is said in plain words,
+/// and a second press would only meet it again: the way on is to ask the agent, which was told what the helper found. Another failure says omp's own
+/// words (the agent's text: one line, cut, and without the characters that turn a line round) and the way on is the chip, which stays.
+pub(super) fn helper_read_failed_words(error: Option<&str>) -> String {
+    let head = "Could not read this helper here";
+    let again = "Press Transcript to try again";
+    match error.map(str::trim).filter(|error| !error.is_empty()) {
+        Some(error) if error.contains(TRANSPORT_LIMIT) => {
+            crate::io_words::with_next(&format!("{head}: it is over the 1 MiB that omp sends in one answer"), "Ask the agent what the helper found")
+        }
+        Some(error) => {
+            let said = crate::wire::tidy(error, 200).map_or_else(|| head.to_string(), |why| format!("{head}: {why}"));
+            crate::io_words::with_next(&said, again)
+        }
+        None => crate::io_words::with_next(head, again),
+    }
+}
+
+/// What one message of omp's own file says, as updates of the Thread: the words of the user and of the assistant, its thinking, its calls and what they
+/// printed. The session's own `get_messages` and the file of a helper (`get_subagent_messages`) are read with the same words, so that a message says the
+/// same in both.
+pub(super) fn message_updates(inner: &Value) -> Vec<Value> {
+    let mut updates = Vec::new();
+    let role = inner.get("role").and_then(Value::as_str).unwrap_or_default();
+    match role {
+        "user" | "assistant" => {
+            let update_kind = if role == "user" { "user_message_chunk" } else { "agent_message_chunk" };
+            if let Some(text) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                updates.push(json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}));
+            } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
+                for block in blocks {
+                    match block.get("type").and_then(Value::as_str) {
+                        Some("thinking" | "reasoning") if role == "assistant" => {
+                            if let Some(thought) = block.get("thinking").or_else(|| block.get("text")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                updates.push(json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": thought}}));
+                            }
+                        }
+                        Some("toolCall" | "tool_use" | "tool-call") if role == "assistant" => {
+                            if let Some(call_id) = block.get("id").or_else(|| block.get("toolCallId")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
+                                let args = block.get("arguments").or_else(|| block.get("input")).cloned().unwrap_or_else(|| json!({}));
+                                let intent = block.get("intent").and_then(Value::as_str);
+                                let title = tool_title(name, &args, intent);
+                                let kind = tool_kind_for(name, &args);
+                                updates.push(json!({
+                                    "sessionUpdate": "tool_call",
+                                    "toolCallId": call_id,
+                                    "name": name,
+                                    "title": title,
+                                    "kind": kind,
+                                    "status": "in_progress",
+                                    "rawInput": args
+                                }));
+                            }
+                        }
+                        _ => {
+                            if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                                updates.push(json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        "toolResult" => {
+            if let Some(call_id) = inner.get("toolCallId").or_else(|| inner.get("tool_call_id")).and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                let is_err = inner.get("isError").and_then(Value::as_bool).unwrap_or(false);
+                let mut content = Vec::new();
+                if let Some(s) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                    content.push(json!({"type": "content", "content": {"type": "text", "text": s}}));
+                } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
+                    for block in blocks {
+                        if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
+                            content.push(json!({"type": "content", "content": {"type": "text", "text": text}}));
+                        }
+                    }
+                }
+                updates.push(json!({
+                    "sessionUpdate": "tool_call_update",
+                    "toolCallId": call_id,
+                    "status": if is_err { "failed" } else { "completed" },
+                    "content": content
+                }));
+            }
+        }
+        _ => {}
+    }
+    updates
+}
+
 /// What a Thread says when omp would not send the messages of the session that it went back to (a failed `get_messages`). In protocol 1 omp sends
 /// no frame over `maxFrameBytes`, 1 MiB (its `ready` frame says so), and a longer answer is replaced by `success: false` with the words that
 /// `TRANSPORT_LIMIT` holds; the messages of a long session are over it, and that is the failure that comes in practice, so it is said in plain words
 /// and with the reason. Another failure says omp's own words (the agent's text: cut, and without the characters that turn a line round).
 pub fn replay_failed_words(error: Option<&str>) -> String {
-    const TRANSPORT_LIMIT: &str = "exceeded the transport limit";
     let head = "omp could not send the earlier messages of this session";
     match error.map(str::trim).filter(|error| !error.is_empty()) {
         Some(error) if error.contains(TRANSPORT_LIMIT) => format!("{head}: they are over the 1 MiB that omp sends in one answer. omp remembers them, and this Thread goes on from them"),
@@ -3379,6 +3482,8 @@ pub struct OmpRpcBridge {
     in_flight_host_tools: HashMap<String, crate::mcp::Cancel>,
     /// What the helpers said, which is kept between their frames until a block of it ends (`omp_helper`).
     helper_words: super::omp_helper::Words,
+    /// The reads of a helper's file that omp was asked for and has not answered, by the id of the request.
+    helper_reads: HashMap<String, super::omp_helper::Reading>,
 }
 
 impl Default for OmpRpcBridge {
@@ -3514,6 +3619,7 @@ impl OmpRpcBridge {
             host_tool_routes: HashMap::new(),
             in_flight_host_tools: HashMap::new(),
             helper_words: super::omp_helper::Words::default(),
+            helper_reads: HashMap::new(),
         }
     }
 
@@ -4003,6 +4109,23 @@ impl OmpRpcBridge {
                             .filter(|s| !s.is_empty())
                         {
                             self.send_cmd(RpcCommand::CancelSubagent { subagent_id: id.to_string() }, &mut to_rpc);
+                        }
+                    }
+                    "omp/read_helper" => {
+                        // The chip of a helper's card: its file is asked for once at a time. The helper need not be one that this bridge saw begin (a window
+                        // that was opened late did not): omp knows the helpers that ran in its process, and an id that it does not know is its error to say.
+                        if let (Some(id), Some(card)) = (
+                            params.get("subagentId").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                            params.get("card").and_then(Value::as_str).filter(|s| !s.is_empty()),
+                        ) && !self.helper_reads.values().any(|read| read.helper == id)
+                        {
+                            let (reading, rows) = self.helper_words.reading(id, card);
+                            let asked = RpcCommand::GetSubagentMessages { subagent_id: Some(id.to_string()), session_file: None, from_byte: None };
+                            let request = self.send_cmd(asked, &mut to_rpc);
+                            self.helper_reads.insert(request, reading);
+                            for update in rows {
+                                to_engine.push(session_update_notice(&self.session_id, update));
+                            }
                         }
                     }
                     "omp/steer_subagent" => {
@@ -4558,104 +4681,34 @@ impl OmpRpcBridge {
                 {
                     for msg in messages {
                         let inner = msg.get("message").unwrap_or(msg);
-                        let role = inner.get("role").and_then(Value::as_str).unwrap_or_default();
-                        match role {
-                            "user" | "assistant" => {
-                                let update_kind = if role == "user" { "user_message_chunk" } else { "agent_message_chunk" };
-                                if let Some(text) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                    to_engine.push(session_update_notice(
-                                        &self.session_id,
-                                        json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
-                                    ));
-                                } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
-                                    for block in blocks {
-                                        match block.get("type").and_then(Value::as_str) {
-                                            Some("thinking" | "reasoning") if role == "assistant" => {
-                                                if let Some(thought) = block
-                                                    .get("thinking")
-                                                    .or_else(|| block.get("text"))
-                                                    .and_then(Value::as_str)
-                                                    .filter(|s| !s.is_empty())
-                                                {
-                                                    to_engine.push(session_update_notice(
-                                                        &self.session_id,
-                                                        json!({"sessionUpdate": "agent_thought_chunk", "content": {"type": "text", "text": thought}}),
-                                                    ));
-                                                }
-                                            }
-                                            Some("toolCall" | "tool_use" | "tool-call") if role == "assistant" => {
-                                                if let Some(call_id) = block
-                                                    .get("id")
-                                                    .or_else(|| block.get("toolCallId"))
-                                                    .and_then(Value::as_str)
-                                                    .filter(|s| !s.is_empty())
-                                                {
-                                                    let name = block.get("name").and_then(Value::as_str).unwrap_or("tool");
-                                                    let args = block
-                                                        .get("arguments")
-                                                        .or_else(|| block.get("input"))
-                                                        .cloned()
-                                                        .unwrap_or_else(|| json!({}));
-                                                    let intent = block.get("intent").and_then(Value::as_str);
-                                                    let title = tool_title(name, &args, intent);
-                                                    let kind = tool_kind_for(name, &args);
-                                                    to_engine.push(session_update_notice(
-                                                        &self.session_id,
-                                                        json!({
-                                                            "sessionUpdate": "tool_call",
-                                                            "toolCallId": call_id,
-                                                            "name": name,
-                                                            "title": title,
-                                                            "kind": kind,
-                                                            "status": "in_progress",
-                                                            "rawInput": args
-                                                        }),
-                                                    ));
-                                                }
-                                            }
-                                            _ => {
-                                                if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                                    to_engine.push(session_update_notice(
-                                                        &self.session_id,
-                                                        json!({"sessionUpdate": update_kind, "content": {"type": "text", "text": text}}),
-                                                    ));
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                            "toolResult" => {
-                                if let Some(call_id) = inner
-                                    .get("toolCallId")
-                                    .or_else(|| inner.get("tool_call_id"))
-                                    .and_then(Value::as_str)
-                                    .filter(|s| !s.is_empty())
-                                {
-                                    let is_err = inner.get("isError").and_then(Value::as_bool).unwrap_or(false);
-                                    let mut content = Vec::new();
-                                    if let Some(s) = inner.get("content").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                        content.push(json!({"type": "content", "content": {"type": "text", "text": s}}));
-                                    } else if let Some(blocks) = inner.get("content").and_then(Value::as_array) {
-                                        for block in blocks {
-                                            if let Some(text) = block.get("text").and_then(Value::as_str).filter(|s| !s.is_empty()) {
-                                                content.push(json!({"type": "content", "content": {"type": "text", "text": text}}));
-                                            }
-                                        }
-                                    }
-                                    to_engine.push(session_update_notice(
-                                        &self.session_id,
-                                        json!({
-                                            "sessionUpdate": "tool_call_update",
-                                            "toolCallId": call_id,
-                                            "status": if is_err { "failed" } else { "completed" },
-                                            "content": content
-                                        }),
-                                    ));
-                                }
-                            }
-                            _ => {}
+                        for update in message_updates(inner) {
+                            to_engine.push(session_update_notice(&self.session_id, update));
                         }
+                    }
+                }
+            }
+            "get_subagent_messages" => {
+                // The file of a helper, asked for by the chip of its card: its words and calls stand in the card, or the row that was reading says why not.
+                if let Some(reading) = resp.id.as_ref().and_then(|id| self.helper_reads.remove(id)) {
+                    let data = resp.data.as_ref().filter(|_| resp.success);
+                    let entries: Vec<Value> = match data {
+                        Some(data) => match data.get("entries").and_then(Value::as_array).filter(|entries| !entries.is_empty()) {
+                            Some(entries) => entries.clone(),
+                            None => data
+                                .get("messages")
+                                .and_then(Value::as_array)
+                                .map(|messages| messages.iter().map(|message| json!({"type": "message", "message": message})).collect())
+                                .unwrap_or_default(),
+                        },
+                        None => Vec::new(),
+                    };
+                    let updates = if data.is_some() {
+                        self.helper_words.read(&reading, &entries)
+                    } else {
+                        self.helper_words.read_failed(&reading, &helper_read_failed_words(resp.error.as_deref()))
+                    };
+                    for update in updates {
+                        to_engine.push(session_update_notice(&self.session_id, update));
                     }
                 }
             }
