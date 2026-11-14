@@ -590,11 +590,18 @@ impl Workspace {
         })
     }
 
+    /// The pane that the card of the tab at `ix` speaks for: the one that asks, failed or works (`Stand::pane`), else the pane that names the tab (`naming_pane`), which is the card in
+    /// front of its stack (`card_badges`, b1457). Not the pane that has the keyboard: where a page stands beside a Thread and has it, the page has no agent of its own to speak of, and
+    /// a card that said its foot, its state and its Answer for it would say nothing of the Thread that the tab is called by (b1471).
+    pub(super) fn card_pane(&self, ix: usize, stand: &Stand) -> PaneId {
+        stand.pane.unwrap_or_else(|| self.naming_pane(&self.tabs[ix]))
+    }
+
     /// What the card of the tab at `ix` says in place of the state's word, when there is something to say: a helper whose Worktree changed the
     /// same file as another helper's (`Same file as NAME`: a person can act on it) before one that has been quiet for a quarter of an hour. A card
     /// that asks for the person or that failed says its own, and neither.
     fn card_remark(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<Remark> {
-        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        let pane = self.card_pane(ix, stand);
         let failed = stand.look == Some(rail::Look::Error);
         if !stand.asks
             && !failed
@@ -608,7 +615,7 @@ impl Workspace {
     /// The whole minutes that the helper of the card of the tab at `ix` has shown nothing, when it works and its server says it has shown none
     /// for 15 minutes or more (`server_quiet`): the card says it in place of the state's word, and says it nowhere else.
     fn card_quiet(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<u64> {
-        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        let pane = self.card_pane(ix, stand);
         (stand.look.or(self.card_rest(ix, stand, agents)) == Some(rail::Look::Working)).then(|| self.session.quiet_minutes(pane)).flatten()
     }
 
@@ -616,7 +623,7 @@ impl Workspace {
     /// word of the card fall back to when no pane of the tab asks, failed or works (it finished, or has said nothing). None for a card with
     /// no agent in it.
     fn card_rest(&self, ix: usize, stand: &Stand, agents: &[rail::Agent]) -> Option<rail::Look> {
-        let pane = stand.pane.unwrap_or(self.tabs[ix].focused);
+        let pane = self.card_pane(ix, stand);
         self.card_agent(pane, agents).map(|agent| rail::look_by_queue(agent.look, self.queue_view.get(&pane)))
     }
 
@@ -635,7 +642,7 @@ impl Workspace {
         let tab = &self.tabs[ix];
         let stand = self.card_stand(ix, agents);
         let glance = self.board_glance(ix, column, &stand, agents, overview, cx);
-        let agent = stand.pane.or(Some(tab.focused)).and_then(|pane| self.card_agent(pane, agents));
+        let agent = self.card_agent(self.card_pane(ix, &stand), agents);
         let failed = stand.look == Some(rail::Look::Error);
         let state = stand.look.or(self.card_rest(ix, &stand, agents));
         let foot = self.card_foot(ix, column, &kin, &stand, agents);
@@ -646,7 +653,7 @@ impl Workspace {
             Kin::Alone | Kin::Kid => Count::default(),
         };
         let manager = self.float.panes(tab).into_iter().any(|pane| self.session.is_manager(pane));
-        let pane = stand.pane.or(Some(tab.focused));
+        let pane = Some(self.card_pane(ix, &stand));
         let strip = titles.get(ix).cloned().unwrap_or_else(|| self.tab_label(ix, cx).0);
         let title = self.card_title_for(ix, &stand, agents, strip, cx);
         let project = if many { self.card_project(ix, cx).filter(|name| *name != title) } else { None };
@@ -685,7 +692,8 @@ impl Workspace {
     pub(super) fn failed_pane(&self, ix: usize, agents: &[rail::Agent]) -> Option<PaneId> {
         let tab = self.tabs.get(ix)?;
         let leaves = self.float.panes(tab);
-        std::iter::once(tab.focused).chain(leaves.into_iter().filter(|pane| *pane != tab.focused)).find(|pane| {
+        let front = self.naming_pane(tab);
+        std::iter::once(front).chain(leaves.into_iter().filter(|pane| *pane != front)).find(|pane| {
             self.card_agent(*pane, agents)
                 .is_some_and(|agent| rail::look_by_queue(agent.look, self.queue_view.get(pane)) == rail::Look::Error)
         })
@@ -700,7 +708,7 @@ impl Workspace {
         if let Some(remark) = self.card_remark(ix, stand, agents) {
             return remark.words();
         }
-        let agent = stand.pane.or(Some(self.tabs[ix].focused)).and_then(|pane| self.card_agent(pane, agents));
+        let agent = self.card_agent(self.card_pane(ix, stand), agents);
         // What the agent says when nothing in the tab asks, failed or works decides between `Done` and `Idle`: an agent that has said
         // nothing has finished nothing.
         steps::foot_words(column, stand.look.or(self.card_rest(ix, stand, agents)), agent.map(|agent| agent.for_secs))
@@ -1710,3 +1718,8 @@ mod pr_arrival_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "family_banner_tests.rs"]
 mod family_banner_tests;
+
+/// What a card speaks for when nothing in its tab asks, fails or works: the pane that names the tab, not the pane that has the keyboard (b1471).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "trays_front_tests.rs"]
+mod front_tests;
