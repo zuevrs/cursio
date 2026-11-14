@@ -777,6 +777,19 @@ fn opened_with_a_shell(cx: &mut TestAppContext, home: &TestHome) -> Scene {
     (guard, handle, ws)
 }
 
+/// `opened`, but the one pane is a shell: a Terminal in the tab (pane `BASE`), the catalogue of `own_catalogue` and no memory of an agent used.
+fn opened_on_a_shell(cx: &mut TestAppContext, home: &TestHome) -> Scene {
+    let (guard, handle, ws) = window_of(cx, home, &[(BASE, "zsh")], false);
+    cx.update(|cx| {
+        ws.update(cx, |ws, _| {
+            own_catalogue(ws);
+            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
+            ws.projects.agents = Default::default();
+        })
+    });
+    (guard, handle, ws)
+}
+
 /// The shape of the tab's tree, as the axes of its splits from the top: `[columns]` for two panes side by side.
 fn axes_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Vec<Axis> {
     fn walk(node: &Node, out: &mut Vec<Axis>) {
@@ -968,21 +981,54 @@ fn the_split_buttons_and_the_menu_of_the_head_of_a_thread_open_the_page(cx: &mut
     assert_eq!(panes(cx, &ws), 4);
 }
 
+// A792, his A787/A789 «сплит терминала всегда терминал»: this pin said that a split of a Terminal is a shell and the page is not there. It is mended to the NEW fact: the page is
+// the answer of a split for every pane, and the tile that is lit is the KIND of the pane that was split, so that Return gives what the split gave before.
 #[gpui_kit::test]
-fn a_split_of_a_terminal_is_a_terminal_and_the_page_is_not_there(cx: &mut TestAppContext) {
+fn a_split_of_a_terminal_is_the_page_with_the_terminal_lit_over_a_shell_and_no_agent_is_started_for_it(cx: &mut TestAppContext) {
     let home = TestHome::new("split-terminal");
-    let (_guard, handle, ws) = window_of(cx, &home, &[(BASE, "zsh")], false);
+    let (_guard, handle, ws) = opened_on_a_shell(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "one more pane");
+    assert!(page != BASE && is_page(cx, &ws, page), "the new pane is the page, as it is beside a Thread");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha | beta | terminal lit ring"), "the Terminal is lit and has the ring: the kind of the pane that was split");
+    assert_eq!(line_of(cx, &ws, page), "", "a shell is under the page: no agent's line was typed into it, nothing is warm");
+    assert!(rail_panes(cx, &ws).is_empty(), "and the rail has no agent to list");
+    assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), None, "no agent was noted as the one used last");
+    cx.update(|cx| assert_eq!(ws.read(cx).tabs[0].root.leaves(), vec![BASE, page], "beside it, at the right"));
+    // Return gives the shell that the split gave before: a Terminal in the same place, in the same folder, and the page is gone.
+    frames(cx, handle);
+    cx.simulate_keystrokes(handle, "enter");
+    cx.run_until_parked();
+    let shell = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "the page was the pane: no pane is added or left");
     cx.update(|cx| {
-        ws.update(cx, |ws, _| {
-            own_catalogue(ws);
-            ws.config.new_tab = Some(crate::config::NewTabOpens::Thread);
-        })
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, shell], "the shell stands where the page stood");
+        let terminal = ws.panes[&shell].terminal.read(cx);
+        assert!(terminal.chat().is_none() && !ws.panes[&shell].page, "a shell, and no page");
+        assert_eq!(terminal.cwd.as_deref(), Some(home.project().as_path()), "in the folder of the pane that was split");
     });
-    let shell = split(cx, handle, &ws, Command::SplitRight);
-    assert_eq!(panes(cx, &ws), 2);
-    assert!(!is_page(cx, &ws, shell) && page_of(cx, &ws, shell).is_none(), "no page beside a shell");
-    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "a Terminal, as it was"));
-    assert!(spots(cx, handle, "chat-start-").is_empty());
+    assert!(spots(cx, handle, "chat-start-").is_empty(), "nothing of the page is drawn any more");
+}
+
+#[gpui_kit::test]
+fn another_tile_of_the_page_of_a_split_terminal_puts_that_agents_empty_thread_in_the_same_pane(cx: &mut TestAppContext) {
+    let home = TestHome::new("split-terminal-beta");
+    let (_guard, handle, ws) = opened_on_a_shell(cx, &home);
+    let page = split(cx, handle, &ws, Command::SplitRight);
+    assert!(is_page(cx, &ws, page), "the split of a Terminal is the page");
+    click(cx, handle, "chat-start-", "chat-start-tile-beta");
+    cx.run_until_parked();
+    let now = front(cx, &ws);
+    assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "the pane that was the page is the agent's: no pane is added");
+    assert!(line_of(cx, &ws, now).contains("--name \"Beta\"") && !is_page(cx, &ws, now), "Beta's Thread, and no page");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, now], "where the page stood");
+        assert!(!ws.panes.contains_key(&page), "the shell that was under the page is let go of");
+        assert!(ws.panes[&BASE].terminal.read(cx).chat().is_none(), "and the Terminal beside it is as it was");
+        assert_eq!(ws.projects.agents.latest(), Some("beta"), "the choice is the agent used last");
+    });
 }
 
 #[gpui_kit::test]

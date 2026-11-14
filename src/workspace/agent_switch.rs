@@ -50,6 +50,8 @@ enum Lit<'a> {
     Thread(&'a str),
     /// The agent that a new tab would take in a folder where the project's last agent is `last` (`agent_for_new_thread`).
     NewTab { last: Option<&'a str> },
+    /// No agent: the Terminal is the lit tile (the page of a split of a Terminal, `start_tab::split_terminal_page`).
+    Shell,
 }
 
 /// The catalogue and how each agent of it stood when the page's tiles last looked (`Workspace::start_rows`, `START_KEEPS`).
@@ -283,7 +285,7 @@ pub(super) fn agent_rows(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false }
 }
 
 impl Workspace {
@@ -500,7 +502,9 @@ impl Workspace {
             return None;
         }
         let named = self.settings_of_pane(id, cx).default_chat_agent;
-        Some(self.start_rows(named.as_deref(), Lit::Thread(&log.who)))
+        // A Thread that has no agent is the host of the page of a split of a Terminal: its Terminal is the lit tile, and no agent is.
+        let lit = if log.agentless { Lit::Shell } else { Lit::Thread(&log.who) };
+        Some(self.start_rows(named.as_deref(), lit))
     }
 
     /// The tiles of the page of the window that has no tab, which is no Thread yet: the same list, with the agent that a new tab in the start folder would take lit
@@ -530,17 +534,19 @@ impl Workspace {
         // No agent is in use and none was used last for the order of the list: it is the order of the page and does not move with a press.
         let mut list = agent_rows(&kept.merged.entries, named, None, "", &state_of, &left_of, &|_| 0);
         let chosen = match lit {
-            Lit::Thread(_) => None,
+            Lit::Thread(_) | Lit::Shell => None,
             Lit::NewTab { last } => agent_for_new_thread(&kept.merged.entries, named, last, self.projects.agents.latest(), &state_of).map(|entry| entry.id.clone()),
         };
         for row in &mut list.rows {
             row.in_use = match lit {
                 Lit::Thread(who) => kept.merged.entries.iter().find(|entry| entry.id == row.id).is_some_and(|entry| same_agent(entry, who)),
                 Lit::NewTab { .. } => chosen.as_deref() == Some(row.id.as_str()),
+                Lit::Shell => false,
             };
         }
         list.current = list.rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
         list.terminal = true;
+        list.shell_lit = matches!(lit, Lit::Shell);
         list
     }
 

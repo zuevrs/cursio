@@ -14,6 +14,7 @@ use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat_ui::agent_list;
 use crate::chat_ui::start_page::{self, Chips, PageEvent, Sources, StartPage};
+use super::agent_switch::is_a_row;
 
 /// The page of the window that has no tab, which the window holds from its first frame as such, with what it hears of it.
 pub(super) struct EmptyPage {
@@ -55,11 +56,12 @@ impl Workspace {
         self.panes.get(&self.naming_pane(tab)).is_some_and(|pane| pane.page)
     }
 
-    /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): when that pane holds a Thread, the new pane is the
-    /// PAGE, with a Thread of the same agent in the same folder warm under it and that agent lit and ringed, so that Return is a second Thread of it and the Terminal is one tile away.
-    /// A split of a Terminal is a Terminal, as it was (the head's Show Thread is its way to a Thread), and so is a split that carries a line to type or a program (`split_with`,
-    /// `split_into_program`, which do not come here), a split of a Thread on another computer, of a Manager and of omp's own screen, a split where `new_tab = "terminal"` says that
-    /// what is new is a shell, and a split where no agent can be started. Whether the new pane is the page is the answer.
+    /// A split of the pane in front (Split right, Split down and Split best fit: the keys, the pane head's menu, the palette): the new pane is the PAGE, and the tile that is lit is the
+    /// KIND of the pane that was split. Where that pane holds a Thread, a Thread of the same agent in the same folder is warm under the page and that agent is lit and ringed, so that
+    /// Return is a second Thread of it and the Terminal is one tile away. Where it is anything else (a Terminal, a Manager's Thread, omp's own screen) the Terminal is lit and ringed over
+    /// a plain shell, nothing is warmed and no agent is noted (`split_terminal_page`), so that Return is the shell that the split gave before and another tile puts that agent's
+    /// Thread in the same pane. A split that carries a line to type or a program (`split_with`, `split_into_program`, which do not come here), a split on another computer, a split
+    /// where `new_tab = "terminal"` says that what is new is a shell, and a split where no agent can be started are a shell as they were. Whether the new pane is the page is the answer.
     pub(super) fn split_as_page(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.config.new_tab() != crate::config::NewTabOpens::Thread {
             return false;
@@ -78,7 +80,7 @@ impl Workspace {
         // A float is in no tree, so a split from it is the split of the pane it floats over: that pane's Thread is the one that is split.
         let Some(target) = self.tabs.get(self.active).map(|tab| self.float.lead(tab)) else { return false };
         if !self.is_switchable_thread(target, cx) || self.session.is_manager(target) {
-            return false;
+            return self.split_terminal_page(axis, window, cx);
         }
         let Some(who) = self.panes.get(&target).and_then(|held| held.terminal.read(cx).chat().map(|log| log.who.clone())) else { return false };
         let cwd = self.current_directory(cx);
@@ -99,6 +101,34 @@ impl Workspace {
         let Some(pane) = self.start_thread_split(axis, cwd, &entry, line, window, cx) else { return false };
         self.show_page(pane, window, cx);
         true
+    }
+
+    /// The split of a pane that holds no Thread to switch from here (a Terminal, a Manager's Thread, omp's own screen): the new pane is the page too, with the Terminal lit and ringed
+    /// (`AgentList::shell_lit`) over the plain shell that a split of it always was, in the folder of the pane in front. The shell is given a Thread that has no agent
+    /// (`seed_agentless`, as a new tab with no agent found has), which is only what holds the page: nothing is warmed and no agent is noted as the one used last. Return is the
+    /// shell (`pick_agent`, `replace_with_shell`), another tile is that agent's empty Thread in the same pane. Not on another computer (what an agent there is made of is not known
+    /// from here) and not where no agent can be started: then the split is the shell and the page is not there. Whether a pane was made is the answer, and it is always the page.
+    fn split_terminal_page(&mut self, axis: Axis, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.machine.is_some() || !self.has_an_agent_to_choose() {
+            return false;
+        }
+        let cwd = self.current_directory(cx);
+        let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
+        self.split_into(axis, cwd, None, window, cx);
+        let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return true };
+        if let Some(terminal) = self.panes.get(&pane).map(|held| held.terminal.clone()) {
+            terminal.update(cx, |terminal, cx| terminal.seed_agentless(folder, cx));
+        }
+        self.chat_changed(pane, window, cx);
+        self.show_page(pane, window, cx);
+        true
+    }
+
+    /// Whether the page has an agent among its tiles: one that is here and that is a row of the list (`is_a_row`), which is the page's own rule for showing tiles at all.
+    fn has_an_agent_to_choose(&self) -> bool {
+        let merged = catalogue::merged(&self.config);
+        let dirs = agents::search_dirs();
+        merged.entries.iter().any(|entry| entry.kind == EntryKind::Acp && is_a_row(entry, &catalogue::standing(entry, &dirs, &self.found)))
     }
 
     /// The Thread in `pane` is the page now, if it can be: it has said nothing, it is on this computer, it is no Manager's and there is an agent to choose. Whether it is.
