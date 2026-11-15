@@ -27,6 +27,7 @@ fn drawn_card(cx: &mut gpui_kit::TestAppContext, card: &Card, wanted: &[&str]) -
         card: Some(card.clone()),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);

@@ -51,6 +51,7 @@ fn the_exit_that_ends_the_why_of_a_computer_is_on_its_card_as_drawn_for_a_line_o
         card: None,
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);

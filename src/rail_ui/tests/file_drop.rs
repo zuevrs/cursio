@@ -17,6 +17,7 @@ fn pill_of(agents: Vec<Agent>, open: Option<usize>, cx: &mut gpui_kit::TestAppCo
         agents: agents.clone(),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
     let handle = cx.update(|cx| {
@@ -207,6 +208,7 @@ fn the_paths_of_a_drop_go_into_the_reply_as_words_with_the_keyboard_there_and_no
         card: Some(live.clone()),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
     let (handle, view) = cx.update(|cx| {

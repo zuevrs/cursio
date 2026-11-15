@@ -18,6 +18,7 @@ fn a_bubble_given_the_key_of_its_tile_draws_one_cap_level_with_its_first_line_an
         card: None,
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);

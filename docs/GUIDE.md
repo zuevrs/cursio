@@ -63,7 +63,7 @@ Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp
 
 You get to answer an agent without going to its tab, or even to the window.
 
-1. The rail is a slim plate against the edge of the screen with a mark for every coding agent that runs in Cursio. It shows while agents run and the window is not in front. Pull it away from the edge, far enough that the trackpad taps, and let go: it stays out when the pointer leaves. Pull it again and it goes back.
+1. The rail is a slim plate against the edge of the screen with a mark for every coding agent that runs in Cursio. It shows while agents run and the window is not in front. Pull it away from the edge, far enough that the trackpad taps, and let go: it stays out when the pointer leaves. Pull it again and it goes back. When an agent finishes while the window is behind, a small plate with its tile and name comes out of the rail for a few seconds and goes back; a click on it opens the card, and `peeks = "never"` in `[rail]` turns it off.
 2. A dot at the corner of each mark says how its agent is. A turning arc is working, and the colour of the dot says that it needs you, is done or has failed.
 3. Click a mark. A card opens with what the agent was asked, what it said, its screen, the choices it offers and a field to answer in.
 4. ⌃⌥I opens the card of the agent that wants you most, from anywhere.

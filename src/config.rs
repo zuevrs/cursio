@@ -1633,6 +1633,28 @@ pub enum RailShow {
     Never,
 }
 
+/// Whether the rail comes out of its rest for a few seconds when an agent finishes (`rail::peek`): a small plate with the agent's tile, its
+/// name and how it stands, which goes back by itself and is opened by a click.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum RailPeeks {
+    /// The plate comes for a few seconds, and goes back.
+    #[default]
+    Briefly,
+    /// The rail stays as it rests: what finished is a mark that turned green, what asks is the dot.
+    Never,
+}
+
+impl RailPeeks {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            RailPeeks::Briefly => "briefly",
+            RailPeeks::Never => "never",
+        }
+    }
+}
+
 /// Where the tabs are: in a strip along the top of the window, or in a list down its left side (the sidebar), where
 /// every tab says how its agent is.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -2143,6 +2165,8 @@ pub struct RailConfig {
     pub tile_keys: bool,
     /// Whether the trackpad gives a soft tap when a pull of the rail comes to the point where it counts, and when the rail is pinned out or given back.
     pub haptics: bool,
+    /// Whether a small plate comes out of the rail's rest for a few seconds when an agent finishes (`briefly`), or never.
+    pub peeks: RailPeeks,
 }
 
 impl Default for RailConfig {
@@ -2155,6 +2179,7 @@ impl Default for RailConfig {
             outside: true,
             tile_keys: true,
             haptics: true,
+            peeks: RailPeeks::default(),
         }
     }
 }
@@ -4880,7 +4905,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
 # them off. Pull the rail away from the edge and let go past the point where the
 # trackpad taps, and it stays out when the pointer leaves; pull it again and it
-# goes back. `haptics` turns the taps off.
+# goes back. `haptics` turns the taps off. When an agent finishes, a small
+# plate with its tile and its name comes out of the rail for a few seconds and goes
+# back, and a click on it opens the card: `peeks` is "briefly" or "never".
 # [rail]
 # show = "auto"
 # side = "right"
@@ -4889,6 +4916,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # outside = true
 # tile_keys = true
 # haptics = true
+# peeks = "briefly"
 
 # Pointing at the screen. The key dims the screen for you to drag a frame round
 # something, an error in another window, a part of a page; let go, and a picture
@@ -8240,6 +8268,16 @@ mod tests {
         assert!(!Config::parse("[rail]\nhaptics = false").unwrap().rail.haptics);
         assert!(Config::parse("[rail]\nhaptics = true").unwrap().rail.haptics);
         assert!(Config::parse("[rail]\nhaptics = \"no\"").is_err());
+    }
+
+    #[test]
+    fn the_rail_peeks_briefly_unless_the_user_says_never() {
+        assert_eq!(Config::parse("").unwrap().rail.peeks, RailPeeks::Briefly);
+        assert_eq!(Config::parse("[rail]\nshow = \"never\"").unwrap().rail.peeks, RailPeeks::Briefly);
+        assert_eq!(Config::parse("[rail]\npeeks = \"never\"").unwrap().rail.peeks, RailPeeks::Never);
+        assert_eq!(Config::parse("[rail]\npeeks = \"briefly\"").unwrap().rail.peeks, RailPeeks::Briefly);
+        assert!(Config::parse("[rail]\npeeks = \"always\"").is_err());
+        assert_eq!((RailPeeks::Briefly.word(), RailPeeks::Never.word()), ("briefly", "never"));
     }
 
     #[test]

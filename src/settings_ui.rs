@@ -6,7 +6,7 @@
 use crate::agent_sense;
 use crate::agents;
 use crate::assets;
-use crate::config::{self, Config, MachineConfig, RailShow, RailSide, ThemeChoice};
+use crate::config::{self, Config, MachineConfig, RailPeeks, RailShow, RailSide, ThemeChoice};
 use crate::config_edit::{Pick, Shortcut};
 use crate::controls;
 use crate::design::{self, Surface as _, Tone};
@@ -4414,6 +4414,7 @@ impl SettingsView {
                 ),
                 (rail_page::TILE_KEYS_ROW.0, rail_page::TILE_KEYS_ROW.1.to_string(), rail_page::TILE_KEYS_ROW.2, None),
                 (rail_page::HAPTICS_ROW.0, rail_page::HAPTICS_ROW.1.to_string(), rail_page::HAPTICS_ROW.2, None),
+                (rail_page::PEEKS_ROW.0, rail_page::PEEKS_ROW.1.to_string(), rail_page::PEEKS_ROW.2, None),
             ]
             .into_iter()
             .chain(Self::pack_searchable(&[rail_page::IDLE_ROW, rail_page::EACH_ROW]))

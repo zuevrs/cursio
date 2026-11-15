@@ -4,6 +4,7 @@
 //! of this computer's agents is read, written or run.
 
 use super::agents_calm::{open_more, open_panel};
+use super::cursor_rows::into_view;
 use super::*;
 use crate::catalogue::{self, Entry, State};
 use crate::config_edit::Change;
@@ -76,15 +77,31 @@ pub(super) fn found(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Ent
     results.split("; ").filter(|row| !row.is_empty()).map(str::to_string).collect()
 }
 
-// Mended to the NEW fact (build274, the keys of the tiles; build275, the pull of the rail): the card of the rail has a sixth row, `Keys for the tiles`, after the one for
-// the agents started outside Cursio, and a seventh, `Taps for the pull`, after it.
-const RAIL_ROWS: [&str; 7] =
-    ["Show", "Side", "Position", "Take an answer back for", "Show agents started outside Cursio", "Keys for the tiles", "Taps for the pull"];
-const RAIL_CONTROLS: [&str; 7] =
-    ["rail-show-smart", "rail-side-left", "rail-position-middle", "undo-up", "rail-outside", "rail-tile-keys", "rail-haptics"];
+// Mended to the NEW fact (build274, the keys of the tiles; build275, the pull of the rail; build276, the peeks): the card of the rail has a sixth row, `Keys for the tiles`, after
+// the one for the agents started outside Cursio, a seventh, `Taps for the pull`, after it, and an eighth, `Peeks`, the last.
+const RAIL_ROWS: [&str; 8] = [
+    "Show",
+    "Side",
+    "Position",
+    "Take an answer back for",
+    "Show agents started outside Cursio",
+    "Keys for the tiles",
+    "Taps for the pull",
+    "Peeks",
+];
+const RAIL_CONTROLS: [&str; 8] = [
+    "rail-show-smart",
+    "rail-side-left",
+    "rail-position-middle",
+    "undo-up",
+    "rail-outside",
+    "rail-tile-keys",
+    "rail-haptics",
+    "rail-peeks-briefly",
+];
 
 #[gpui_kit::test]
-fn the_rail_has_a_page_of_its_own_under_agents_with_its_seven_rows_in_one_card(cx: &mut TestAppContext) {
+fn the_rail_has_a_page_of_its_own_under_agents_with_its_eight_rows_in_one_card(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     // In the list of pages it comes right after Agents, and has the same left edge.
@@ -132,6 +149,10 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
     click(cx, handle, "rail-tile-keys");
     // The taps for the pull are on from the start too: a press turns them off, and writes the key of their own.
     click(cx, handle, "rail-haptics");
+    // The peeks are `Briefly` from the start: a press on `Never` writes the key of their own. The eighth row is under the fold of this window, so it is brought into view first,
+    // as a script does with `ctlinto`.
+    into_view(cx, handle, &view, "rail-peeks-never");
+    click(cx, handle, "rail-peeks-never");
     assert_eq!(
         *picked.borrow(),
         [
@@ -140,9 +161,10 @@ fn the_controls_of_the_rail_page_write_the_keys_that_they_wrote_on_the_agents_pa
             Pick::RailUndo(2.5),
             Pick::RailOutside(false),
             Pick::RailTileKeys(false),
-            Pick::RailHaptics(false)
+            Pick::RailHaptics(false),
+            Pick::RailPeeks(config::RailPeeks::Never)
         ],
-        "the same picks as the page of the agents gave, and the one of the new switch"
+        "the same picks as the page of the agents gave, and the ones of the new rows"
     );
 }
 
@@ -157,6 +179,7 @@ fn a_search_for_a_rail_word_opens_the_rail_page_and_one_for_an_agent_word_the_ag
         ("middle", "rail/Position"),
         ("tiles", "rail/Keys for the tiles"),
         ("trackpad", "rail/Taps for the pull"),
+        ("peeks", "rail/Peeks"),
     ] {
         let rows = found(cx, handle, &view, typed);
         assert!(rows.contains(&row.to_string()), "{typed:?} finds {row}: {rows:?}");

@@ -80,6 +80,7 @@ fn a_rail_card_of_a_thread_whose_usage_says_cny_has_no_dollar_figure_and_one_tha
         card: Some(cny_card),
         side: rail::Side::Right,
         tucked: false,
+        peek: None,
     });
     let card_handle = cx.update(|cx| {
         let (handle, _view) = gpui_kit::open_window(gpui_kit::WindowOptions::default(), cx, |window, cx| {

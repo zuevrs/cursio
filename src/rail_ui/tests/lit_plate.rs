@@ -16,6 +16,7 @@ fn pill_over(count: u32, open: Option<u32>, cx: &mut gpui_kit::TestAppContext) -
         agents,
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);

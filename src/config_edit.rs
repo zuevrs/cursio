@@ -246,6 +246,8 @@ pub enum Pick {
     RailTileKeys(bool),
     /// Whether the trackpad taps for a pull of the rail: where it comes to the point that counts, and at the pin and the unpin.
     RailHaptics(bool),
+    /// Whether the rail comes out of its rest for a few seconds when an agent finishes or asks.
+    RailPeeks(config::RailPeeks),
     /// How the marks of agents are drawn: a quiet tile with the logo in the text's colour, or the same tile with the logo in the agent's own colours. A file that
     /// says an older word (`brand`, `tile`, `cards`) is read as the second and keeps its word until a person picks a look here.
     AgentIcons(config::AgentIcons),
@@ -620,6 +622,7 @@ impl Pick {
             Pick::RailOutside(on) => one("rail", "outside", Setting::Bool(*on)),
             Pick::RailTileKeys(on) => one("rail", "tile_keys", Setting::Bool(*on)),
             Pick::RailHaptics(on) => one("rail", "haptics", Setting::Bool(*on)),
+            Pick::RailPeeks(peeks) => one("rail", "peeks", Setting::Text(peeks.word().to_string())),
             Pick::Tools(set) => vec![
                 Change::Set {
                     table: "tools",
@@ -2005,6 +2008,7 @@ mod tests {
             Pick::RailUndo(3.5),
             Pick::RailTileKeys(false),
             Pick::RailHaptics(false),
+            Pick::RailPeeks(config::RailPeeks::Never),
             Pick::Tools(config::ToolsSet::Screen),
             Pick::Track("my-agent".to_string()),
             Pick::Scrollback(5000),
@@ -2037,6 +2041,7 @@ mod tests {
             assert_eq!((config.rail.show, config.rail.side, config.rail.undo), (RailShow::Always, RailSide::Left, 3.5));
             assert!(!config.rail.tile_keys, "the keys of the tiles are turned off with one key of the rail's table");
             assert!(!config.rail.haptics, "the taps for the pull are turned off with one key of the rail's table");
+            assert_eq!(config.rail.peeks, config::RailPeeks::Never, "the peeks are turned off with one key of the rail's table");
             assert_eq!(config.agent_programs, vec!["my-agent"]);
             assert_eq!(config.tools.set, config::ToolsSet::Screen);
             assert_eq!(config.terminal.scrollback, 5000);
