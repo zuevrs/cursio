@@ -74,7 +74,7 @@ fn the_row_the_live_line_and_the_hooks_say_the_same_command() {
         "CI=1 cargo test",
         "Run `CI=1 cargo test`",
         "Terminal: git status",
-        "bash: A=1 ls -la",
+        "bash: A=1 make -j4",
         "`cargo test --release`",
         "./scripts/run.sh",
         "A=1",
@@ -86,4 +86,15 @@ fn the_row_the_live_line_and_the_hooks_say_the_same_command() {
         assert_eq!(hook, Some(format!("Ran {row}")), "and so do the hooks: `{title}`");
     }
     assert_eq!(object_of("execute", "rounds='/Users/me/rounds'; python3 report.py"), "python3 report.py");
+}
+
+/// Mended to the new fact in b1665: a command that only looks (a cat, an ls, an rg) is said by the row of the Thread as what it looks at, and the
+/// live line and the hooks still say the command: the row is `Listed files`, the live line `ls -la` and the hooks `Ran ls -la`.
+#[cfg(feature = "gui")]
+#[test]
+fn a_command_that_only_looks_is_the_look_in_the_row_and_the_command_in_the_live_line_and_the_hooks() {
+    let title = "bash: A=1 ls -la";
+    assert_eq!(crate::chat_tools::words(&execute(title), ToolState::Done), ("Listed".to_string(), "files".to_string()));
+    assert_eq!(object_of("execute", title), "ls -la");
+    assert_eq!(crate::hooks::step("Bash", &json!({"command": "A=1 ls -la"})), Some("Ran ls -la".to_string()));
 }

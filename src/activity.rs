@@ -15,6 +15,10 @@ use crate::wire::AgentState;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
+// The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
+mod inspect;
+pub use inspect::{Looks, inspection};
+
 /// The kind that says a call starts a child agent (see `acp::child`).
 pub const SUBAGENT: &str = "subagent";
 
@@ -389,18 +393,28 @@ fn shell_words(line: &str) -> Option<Vec<(String, bool)>> {
     Some(words)
 }
 
-/// The words of a shell command that say what it does: the command without the quotes that the agent may have put round it and without the
-/// assignments that a script begins with (`rounds='/Users/me/rounds'; python3 report.py` is `python3 report.py`, `CI=1 cargo test` is
-/// `cargo test`). An assignment sets the script up and says nothing of what it does: a row, a pill and a line that began with one said
-/// `Ran rounds='/Users/...'` and a person could not tell what had run (b720). The row of the Thread, the pill over the field, the live line and
-/// the hooks' words all ask this one function. A command that is nothing but assignments, or that goes on in a way that is not read here (a
-/// pipe, a `&` or a bracket after an assignment), is left whole.
+/// The words of a shell command that say what it does: the command without the quotes that the agent may have put round it, without the shell
+/// that was started only to run it (`/bin/zsh -lc 'ls'` is `ls`: Codex words every command so), without the folder it was sent to first
+/// (`cd /Users/me/p && rg x` is `rg x`) and without the assignments that a script begins with (`rounds='/Users/me/rounds'; python3 report.py`
+/// is `python3 report.py`, `CI=1 cargo test` is `cargo test`). A wrapper, a folder and an assignment set the script up and say nothing of what
+/// it does: a row, a pill and a line that began with one said `Ran rounds='/Users/...'` and a person could not tell what had run (b720). The
+/// row of the Thread, the pill over the field, the live line and the hooks' words all ask this one function; the command as it was worded is
+/// what the card of the row opens to. A command that is nothing but these, or that goes on in a way that is not read here (a pipe, a `&` or a
+/// bracket after an assignment, a shell line that takes arguments or is put together from pieces), is left whole.
 pub fn command_words(command: &str) -> &str {
     let whole = command.trim().trim_matches('`').trim();
     let mut rest = whole;
-    while let Some(after) = after_assignment(rest) {
-        let after = after.trim_start();
-        rest = after.strip_prefix("&&").or_else(|| after.strip_prefix(';')).unwrap_or(after).trim_start();
+    loop {
+        if let Some(script) = inspect::unwrapped(rest) {
+            rest = script.trim();
+        } else if let Some(after) = inspect::after_cd(rest) {
+            rest = after;
+        } else if let Some(after) = after_assignment(rest) {
+            let after = after.trim_start();
+            rest = after.strip_prefix("&&").or_else(|| after.strip_prefix(';')).unwrap_or(after).trim_start();
+        } else {
+            break;
+        }
     }
     if rest.is_empty() || rest.starts_with(['|', '&', ';', ')', '<', '>']) { whole } else { rest }
 }
@@ -1359,6 +1373,8 @@ pub fn rank(state: Option<AgentState>, unseen: bool) -> u8 {
 mod hostile_tests;
 #[cfg(test)]
 mod command_words_tests;
+#[cfg(test)]
+mod inspect_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

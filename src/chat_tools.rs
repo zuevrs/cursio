@@ -8,7 +8,7 @@ use crate::chat::{Item, Tool, ToolState};
 use std::collections::HashMap;
 
 /// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
-pub use crate::activity::{SUBAGENT, WEB_SEARCH, web_query};
+pub use crate::activity::{Looks, SUBAGENT, WEB_SEARCH, web_query};
 
 // ---- what a command printed ------------------------------------------------------------------------------------------
 
@@ -54,8 +54,50 @@ pub fn printed(details: &[Detail]) -> (Vec<String>, usize) {
 
 /// A title as a verb and what it was done to: `Read` and `src/main.rs`. The verb is of the kind of the call and of how it is going
 /// (`Running` while it does, `Ran` when it did, `Run` when it was stopped before it did), except when an `execute` call's title is a
-/// human description that already begins with its own capitalised verb (`Reading opencode's latest full answer`), which keeps that verb.
+/// human description that already begins with its own capitalised verb (`Reading opencode's latest full answer`), which keeps that verb,
+/// and when it is a command that only looks (`cat`, `ls`, `rg` ...): that is said as the read, the listing or the search it is (`said`).
 pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
+    let row = said(tool, state);
+    (row.verb, row.object)
+}
+
+/// What a row of a call says of it: the verb and the object (`words`), whether the call is a command that only looks and how, and the command
+/// as the agent worded it where the row says it in other words (the shell round it, the folder before it, or what it looks at), so that the card
+/// of the row can keep it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Said {
+    pub verb: String,
+    pub object: String,
+    pub looks: Option<Looks>,
+    pub raw: Option<String>,
+}
+
+/// What a call of a command that only looks is, as its row says it: none for any other call, for one that did not go well (a `cat` of a file
+/// that is not there is said as the command that ran, with its code) and for a command that does more than look.
+pub fn looks(tool: &Tool, state: ToolState) -> Option<Looks> {
+    if tool.kind != "execute" {
+        return None;
+    }
+    said(tool, state).looks
+}
+
+/// The verb of a command that only looks, as that of the read, the search or the listing of a tool of the agent's own: `Reading` while it goes,
+/// `Read` when it did.
+fn looking_verb(looks: Looks, state: ToolState) -> &'static str {
+    match (looks, state) {
+        (Looks::Read, ToolState::Running) => "Reading",
+        (Looks::List, ToolState::Running) => "Listing",
+        (Looks::Search, ToolState::Running) => "Searching",
+        (Looks::Read, _) => "Read",
+        (Looks::List, ToolState::Stopped) => "List",
+        (Looks::List, _) => "Listed",
+        (Looks::Search, ToolState::Stopped) => "Search",
+        (Looks::Search, _) => "Searched",
+    }
+}
+
+/// `words`, and what else the row of the call is told (`Said`).
+pub fn said(tool: &Tool, state: ToolState) -> Said {
     let going = state == ToolState::Running;
     let title = tool.title.trim();
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
@@ -99,15 +141,27 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
         Some(word) if verbs.contains(&word.as_str()) => title[title.find(char::is_whitespace).unwrap_or(title.len())..].trim(),
         _ if tool.kind == "execute" => {
             if let Some((lead, rest)) = own_leading_verb(title) {
-                return (lead.to_string(), rest.to_string());
+                return Said { verb: lead.to_string(), object: rest.to_string(), looks: None, raw: None };
             }
             title
         }
         _ => title,
     };
-    // What a command is is its words, which the agent may put in quotes of its own.
-    let object = if tool.kind == "execute" { crate::activity::command_words(object) } else { object };
-    let object = if object.is_empty() { title } else { object };
+    // What a command is is its words, which the agent may put in quotes of its own, without the shell round it and the folder before it.
+    let worded = if tool.kind == "execute" { crate::activity::command_words(object) } else { object };
+    let worded = if worded.is_empty() { title } else { worded };
+    // The command as it was worded, when the row says it in other words.
+    let written = object.trim().trim_matches('`').trim();
+    let raw = (tool.kind == "execute" && !written.is_empty() && written != worded).then(|| written.to_string());
+    let object = worded;
+    // A command that only looks is said as what it looks at, as the read, the listing or the search of a tool of the agent's own is; one that
+    // did not go well is said as the command that ran.
+    if tool.kind == "execute" && state != ToolState::Failed && !crate::activity::went_badly(tool) {
+        if let Some((looks, object)) = crate::activity::inspection(object) {
+            let raw = Some(written.to_string()).filter(|written| !written.is_empty());
+            return Said { verb: looking_verb(looks, state).to_string(), object, looks: Some(looks), raw };
+        }
+    }
     // What a search was for is its pattern and its places, not the flags and the quotes of the command line that Claude Code words it as, and the
     // query of a search of the web is in quotes once.
     let object = match tool.kind.as_str() {
@@ -115,7 +169,7 @@ pub fn words(tool: &Tool, state: ToolState) -> (String, String) {
         WEB_SEARCH => web_query(object),
         _ => object.to_string(),
     };
-    (if going { now } else { then }.to_string(), object)
+    Said { verb: if going { now } else { then }.to_string(), object, looks: None, raw }
 }
 
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
@@ -1016,6 +1070,8 @@ mod hostile_tests;
 #[cfg(test)]
 mod disk_failure_tests;
 #[cfg(test)]
+mod command_looks_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::acp::Step;
@@ -1129,7 +1185,11 @@ mod tests {
         // Plain shell commands still get `Ran` / `Running`.
         assert_eq!(said("git status -sb", ToolState::Done), ("Ran".into(), "git status -sb".into()));
         assert_eq!(said("cargo test --locked", ToolState::Running), ("Running".into(), "cargo test --locked".into()));
-        assert_eq!(said("/bin/zsh -lc 'ls'", ToolState::Done), ("Ran".into(), "/bin/zsh -lc 'ls'".into()));
+        // Mended to the new fact (b1665): the shell that was started only to run a command is not the command, and a command that only looks is
+        // said as what it does: this was `Ran /bin/zsh -lc 'ls'`. The command as it was worded is kept for the card of the row
+        // (`command_looks_tests.rs`).
+        assert_eq!(said("/bin/zsh -lc 'ls'", ToolState::Done), ("Listed".into(), "files".into()));
+        assert_eq!(said("/bin/zsh -lc 'cargo test'", ToolState::Done), ("Ran".into(), "cargo test".into()));
         assert_eq!(said("./scripts/run.sh", ToolState::Done), ("Ran".into(), "./scripts/run.sh".into()));
     }
 

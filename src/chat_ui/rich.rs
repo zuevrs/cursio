@@ -125,8 +125,14 @@ pub(super) fn plain_row(tool: &Tool, (ix, root): (usize, usize), theme: Theme, m
 /// failed says `attempted` in its verb (`attempted_words`).
 fn mark(look: &Look) -> AnyElement {
     let faint = look.theme.text_faint;
+    // A command that only looks (a cat, an ls, an rg) has the picture of the read or the search that it is.
+    let kind = match tools::looks(look.tool, look.state) {
+        Some(tools::Looks::Read) => "read",
+        Some(_) => "search",
+        None => look.tool.kind.as_str(),
+    };
     match look.state {
-        ToolState::Running | ToolState::Done | ToolState::Failed => glyph(kind_icon(&look.tool.kind), crate::controls::ICON_SMALL, faint).into_any_element(),
+        ToolState::Running | ToolState::Done | ToolState::Failed => glyph(kind_icon(kind), crate::controls::ICON_SMALL, faint).into_any_element(),
         ToolState::Stopped => crate::controls::stop_mark(faint).into_any_element(),
     }
 }
@@ -617,15 +623,25 @@ pub(super) fn counted(tool: &Tool, lines: &[Detail]) -> (usize, usize) {
 /// printed, the code that it ended with among it, in a box of at most 200 that is scrolled, and to all of it.
 fn command(look: &Look, cx: &App) -> AnyElement {
     let tool = look.tool;
-    let (verb, said) = tools::words(tool, look.state);
-    let (line, more) = first(&said);
+    let said = tools::said(tool, look.state);
+    let (line, more) = first(&said.object);
     let lines = lines_of(&tool.details);
-    let object = shell_el(&if more { format!("{line} \u{2026}") } else { line }, look.theme, look.mono);
+    let shown = if more { format!("{line} \u{2026}") } else { line };
+    // A command that only looks is said as what it looks at, as the row of a read or of a search is (a path, or words), and not as a line of the
+    // shell; the line itself is the first of its card.
+    let object = match said.looks {
+        Some(tools::Looks::Read) => object_el(&object_of(&shown, None), look),
+        Some(_) => object_el(&Object::Words(shown), look),
+        None => shell_el(&shown, look.theme, look.mono),
+    };
     let (kept, left) = counted(tool, lines);
     let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
-    let parts = Parts { verb, object, chips, usual: turn::opens(&tool.details).then_some(false), line: tail_under(look) };
+    // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
+    // if it printed nothing: the card keeps what ran.
+    let raw = said.raw;
+    let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: tail_under(look) };
     let ix = look.ix;
     frame(
         look,
@@ -634,11 +650,38 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
-            Some(scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx))
+            let well = || scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx);
+            Some(match &raw {
+                Some(raw) if source.is_empty() => raw_el(raw, look),
+                Some(raw) => div().w_full().flex().flex_col().gap(px(S1)).child(raw_el(raw, look)).child(well()).into_any_element(),
+                None => well(),
+            })
         },
         all,
         cx,
     )
+}
+
+/// How many lines of the command as it was worded its card holds before it says there are more: a script of a hundred lines is not what the
+/// card is for, and the row has always said the first line of it.
+const MOST_RAW: usize = 6;
+
+/// The command as the agent worded it, in the font of code and the quiet colour of a command, the first of the card that its row opens to: what
+/// ran, where the row says it in fewer words. It is set in lines, so that a script is read as one. Named `chat-raw-…` and not `chat-tool-…`: what
+/// counts the boxes of that prefix counts the rows.
+fn raw_el(raw: &str, look: &Look) -> AnyElement {
+    let ix = look.ix;
+    let (theme, mono) = (look.theme, look.mono);
+    let mut lines: Vec<String> = raw.lines().map(str::trim_end).skip_while(|line| line.trim().is_empty()).take(MOST_RAW + 1).map(str::to_string).collect();
+    if lines.len() > MOST_RAW {
+        lines.truncate(MOST_RAW);
+        lines.push("\u{2026}".to_string());
+    }
+    if let Some(first) = lines.first_mut() {
+        first.insert_str(0, "$ ");
+    }
+    let body = div().w_full().min_w_0().flex().flex_col().font_family(mono.clone()).text_size(px(CODE)).text_color(command_ink(theme));
+    named(body.children(lines.into_iter().map(|line| div().w_full().child(SharedString::from(line)))), move || format!("chat-raw-{ix}")).into_any_element()
 }
 
 /// The last lines of what a command that is at work has printed, which its row shows under its line while it is shut (`fix186` t3, b765; Cursor's row shows
