@@ -2152,7 +2152,9 @@ impl Workspace {
             .children(inside)
             .children(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.
-            .children(self.drop_zones(id, rect, cx));
+            .children(self.drop_zones(id, rect, cx))
+            // While a row of an earlier session is carried: the pane takes it, and the session goes back here (`session_drop`).
+            .children(self.session_drop_zone(id, cx));
         let outer = match in_row {
             None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)),
             // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge, and the card fills what is under the head.

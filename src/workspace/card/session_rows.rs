@@ -1596,6 +1596,8 @@ impl Workspace {
                             this.session_go_soon(click_seen.clone(), window, cx);
                         }
                     }));
+                // Carried over a pane, the row goes back to its session in that pane (`session_drop`).
+                let row = self.session_carry(row, seen, SharedString::from(title.clone()), cx);
                 // A session that is back says why, whether or not its title was cut: the mark at the end of the row is a word and a dot
                 // (never while a menu of the panel is open: the menu and the tooltip are never up together).
                 // A Claude session that has been quiet for an hour or more is read whole when it is resumed: the tip says so, last and dim, and a row whose
@@ -2541,3 +2543,7 @@ mod session_no_title_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "wake_chip_tests.rs"]
 mod wake_chip_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_drop_tests.rs"]
+mod session_drop_tests;

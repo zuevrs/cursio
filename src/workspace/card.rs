@@ -27,6 +27,8 @@ pub(in crate::workspace) use session_marks::Archiving;
 mod session_rows;
 mod session_tail;
 mod list_earlier;
+// A row of an earlier session carried onto a pane: the session goes back there (b1662).
+mod session_drop;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
 // `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
@@ -197,6 +199,8 @@ pub(super) struct Card {
     pub(super) family_open: HashMap<rail::Key, bool>,
     /// A click on a row that waits to see whether a second one comes (a double click names the session).
     pending: Option<Task<()>>,
+    /// A row of an earlier session is carried: every pane takes a drop (`session_drop`). Put down with every other carry (`put_down_pane`).
+    pub(super) carrying_session: bool,
     /// The Used block of the Subscriptions page is told for the last 30 days and not the last 7 (its switch): what it was left at is kept
     /// with the layout (the page asks the window to keep it: `Workspace::set_usage_month`).
     usage_month: bool,
@@ -512,6 +516,14 @@ impl Seen {
             Seen::Said(said) => said.when(),
         }
     }
+}
+
+/// Where a way back to a session starts: in a tab of its own, as a press on a row does it, or in the place of a pane, which a row that was let go over
+/// that pane does (`session_drop`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum ResumeAt {
+    Tab,
+    Pane(PaneId),
 }
 
 static NEXT_COUNTED_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -1511,7 +1523,12 @@ impl Workspace {
     /// in, which says to the agent to carry on from it. A session that a pane
     /// is in has that pane brought to the front and no tab of its own.
     pub(super) fn resume_session(&mut self, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reveal_holder(&past.id, window, cx) {
+        self.resume_session_at(ResumeAt::Tab, past, as_chat, window, cx);
+    }
+
+    /// `resume_session`, in a tab of its own or in the place of the pane that a row was let go over (`session_drop`).
+    pub(super) fn resume_session_at(&mut self, at: ResumeAt, past: &sessions::Past, as_chat: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reveal_holder(&past.id, window, cx) || self.pane_refuses(at, cx) {
             return;
         }
         // As a chat: the agent is run by `cursio acp`, which shows what was said in the session as a conversation. The pane is in
@@ -1527,24 +1544,52 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
             return;
         }
-        self.open_tab(Some(past.cwd.clone()), Some(format!("{command}\r")), window, cx);
+        let line = format!("{command}\r");
+        let pane = self.start_session_at(at, Some(past.cwd.clone()), line, Some(session.clone()), window, cx);
         self.session_taken_up(&sessions::name_key(past.product, &past.id), cx);
-        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+        if let Some(pane) = pane {
             self.files.card.resumed.push((past.id.clone(), pane));
             self.pane_resumes(pane, &session, cx);
         }
-        // A session that has a name goes back to its tab with it.
-        if let Some(name) = self.session_given(&sessions::name_key(past.product, &past.id))
+        // A session that has a name goes back to its tab with it (a pane that took it has its tab's name).
+        if matches!(at, ResumeAt::Tab)
+            && let Some(name) = self.session_given(&sessions::name_key(past.product, &past.id))
             && let Some(tab) = self.tabs.get_mut(self.active)
         {
             tab.name = Some(name);
         }
     }
 
+    /// A row let go over a pane that has something running in it (`Terminal::resume_refusal`) does nothing but say why, in the pane: the pane is not ended
+    /// for it, as `Resume thread` does not end one. Whether it said so.
+    fn pane_refuses(&mut self, at: ResumeAt, cx: &mut Context<Self>) -> bool {
+        let ResumeAt::Pane(id) = at else { return false };
+        let Some(words) = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).resume_refusal()) else { return false };
+        self.say_for(id, words.to_string(), true, TROUBLED, cx);
+        true
+    }
+
+    /// Starts `line` in the folder `cwd` where `at` says, and gives the pane that runs it: a tab of its own, or the place of a pane (which keeps its tab,
+    /// room and neighbours, `replace_pane`).
+    fn start_session_at(&mut self, at: ResumeAt, cwd: Option<PathBuf>, line: String, session: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        match at {
+            ResumeAt::Tab => {
+                self.open_tab(cwd, Some(line), window, cx);
+                self.tabs.get(self.active).map(|tab| tab.focused)
+            }
+            ResumeAt::Pane(id) => self.replace_pane(id, line, cwd, session, window, cx),
+        }
+    }
+
     /// Goes back to a session that an agent said it had, as a chat with that agent: a tab in the folder it was in, where
     /// `cursio acp` starts the agent and asks it for the session (`session/load`, or `session/resume` where that is all it can).
     fn resume_asked(&mut self, said: &asked::Said, window: &mut Window, cx: &mut Context<Self>) {
-        if self.reveal_holder(&said.id, window, cx) {
+        self.resume_asked_at(ResumeAt::Tab, said, window, cx);
+    }
+
+    /// `resume_asked`, in a tab of its own or in the place of the pane that a row was let go over (`session_drop`).
+    pub(super) fn resume_asked_at(&mut self, at: ResumeAt, said: &asked::Said, window: &mut Window, cx: &mut Context<Self>) {
+        if self.reveal_holder(&said.id, window, cx) || self.pane_refuses(at, cx) {
             return;
         }
         let askers = self.card_askers();
@@ -1563,9 +1608,9 @@ impl Workspace {
             cx.emit(WorkspaceEvent::Tell(format!("{shown} is not there any more.")));
             return;
         }
-        self.open_tab(Some(cwd), Some(format!("{command}\r")), window, cx);
+        let pane = self.start_session_at(at, Some(cwd), format!("{command}\r"), Some(said.id.clone()), window, cx);
         self.session_taken_up(&session_marks::key_of(&said.agent, &said.id), cx);
-        if let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) {
+        if let Some(pane) = pane {
             self.files.card.resumed.push((said.id.clone(), pane));
             self.pane_resumes(pane, &said.id, cx);
         }
