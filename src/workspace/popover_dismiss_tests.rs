@@ -325,9 +325,18 @@ fn a_press_in_the_head_of_the_panel_beside_the_picker_puts_it_away(cx: &mut Test
     let root = Scratch::new("picker-press-head");
     let (_guard, handle, view) = with_the_picker_open(cx, root.create());
     let changes = spots(cx, handle, "card-changes")["card-changes"];
-    let close = spots(cx, handle, "files-close")["files-close"];
-    // Between the word that is the panel's and its close control: nothing there takes a press.
-    click_at(cx, handle, (changes[0] + changes[2] + close[0]) / 2.0, changes[1] + changes[3] / 2.0);
+    // Mended to the new fact (his A899e, rule 8): the head has no cross of its own where the bar's buttons lie over it, so the bare place is between the word that is the panel's and the first of
+    // those buttons that is drawn (the ones that stand over the head's right end).
+    let all = spots(cx, handle, "");
+    let first = ["update-mark", "projects-chip", "palette", "bar-board", "files", "bar-more"]
+        .iter()
+        .filter_map(|name| all.get(*name))
+        .map(|spot| spot[0])
+        .filter(|left| *left > changes[0] + changes[2])
+        .fold(f32::MAX, f32::min);
+    assert!(first < f32::MAX, "a button of the bar stands over the head's right end: {:?}", all.keys().collect::<Vec<_>>());
+    // Between the word that is the panel's and that button: nothing there takes a press.
+    click_at(cx, handle, (changes[0] + changes[2] + first) / 2.0, changes[1] + changes[3] / 2.0);
     settled(cx, handle);
     assert!(!picker_is_open(cx, &view), "a press in the head of the panel puts the picker away; {}", picker_facts(cx, handle, &view));
 }

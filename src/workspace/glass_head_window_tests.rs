@@ -185,6 +185,33 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
     }
 }
 
+/// His A899e (shot05): the head of the card of Files and Changes had a cross, and the bar's own Files button lay over the right end of the same head and puts the card away too: two ways to do one
+/// thing, side by side. Where the bar's buttons are over the head it draws no cross of its own, and the card is put away by the bar's Files button, which is drawn right there. (Where no button of
+/// the bar is over the head, a window with the list put away, the cross is the one way and stays: `one_row_tests`.)
+#[gpui_kit::test]
+fn the_head_of_files_has_no_cross_where_the_bars_files_button_is_over_it(cx: &mut TestAppContext) {
+    for (name, style) in LOOKS {
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        let size = (1180.0, 760.0);
+        let (_guard, handle, view) = open_scene(cx, scene_named("one pane, Files dock at right"), style, false, size);
+        resize(cx, handle, size);
+        let seen = spots(cx, handle, "");
+        let (dock, over, under, away) = cx.update(|cx| {
+            let ws = view.read(cx);
+            let dock = ws.card_room(size).files.expect("the card of Files is drawn");
+            (dock, ws.bar_over_the_heads(), ws.dock_under_the_group(dock), ws.bar_away.borrow().clone())
+        });
+        assert!(over && under > 0.0, "{name}: the bar's buttons are over the head of the card of Files: {under}");
+        let files = seen.get("files").unwrap_or_else(|| panic!("{name}: the bar's Files button is drawn: {away:?}"));
+        assert!(files[0] >= dock.x - SAME && files[0] + files[2] <= dock.right() + SAME, "{name}: and it is over the head of the card: {files:?} in {dock:?}");
+        assert!(!seen.contains_key("files-close"), "{name}: so the head has no cross of its own: {:?}", seen.get("files-close"));
+        assert!(seen.contains_key("card-files") && seen.contains_key("card-changes"), "{name}: the switch is the head's left end");
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}
+
 /// A person who has the list at the left in a narrow window still reaches the two doors that the others fold into: the one menu's button and the search are always drawn. Mended to the
 /// new fact (his A858, rule 8): from 480 points the list is drawn and holds the search in its head and the one menu in its foot, so no card's head has to give up the search's room any
 /// more (it was a line of the menu at 480 and drawn from 560); under 480 the list is not drawn, the tabs go along the top and the bar's own row keeps both, as they always did.

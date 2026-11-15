@@ -36,6 +36,14 @@ pub(super) fn dock_close_fits(card_width: f32, under_group: f32, extra: f32) -> 
     card_width - under_group >= card::HEAD_BARE + extra + 2.0 * one_row::PANE_EDGE
 }
 
+/// Whether the head of the card of Files and Changes draws a cross of its own to put the card away. Where the bar's buttons lie over the right end of the head (`under_group` is more than nothing: the
+/// window of a Mac) the bar's Files button stands right there and puts the card away too, so a cross beside it would be a second way to do one thing (his A899e, shot05): the head has none. Where no
+/// button of the bar is over the head (a window in one row with the list put away, a Windows window, a list at the right) the cross is the one way and stays, and so it does where the bar's
+/// button is not drawn (`files_away`: a person hid it, or the room took it), so that the card is never left with no way to put it away in sight. Either way it is drawn only where it fits (`dock_close_fits`).
+pub(super) fn dock_close_drawn(card_width: f32, under_group: f32, extra: f32, files_away: bool) -> bool {
+    (under_group == 0.0 || files_away) && dock_close_fits(card_width, under_group, extra)
+}
+
 /// What one frame decided about the heads in the bar's row (`Workspace::note_head_row`): written when the window is laid out, read by what draws the heads, the bar and
 /// the menus that hang from a head. None while every head is inside its card and no bar's buttons stand over one.
 #[derive(Clone, Debug, PartialEq)]
@@ -257,6 +265,20 @@ mod tests {
         // What the buttons lie over is taken off, and the tabs of plugins that stand in the switch keep their room first.
         assert!(!dock_close_fits(DOCK_HEAD_LEAST + 10.0, 30.0, 0.0));
         assert!(!dock_close_fits(DOCK_HEAD_LEAST, 0.0, 20.0) && dock_close_fits(DOCK_HEAD_LEAST + 20.0, 0.0, 20.0));
+    }
+
+    /// His A899e: the cross of the Files head is the one way where no button of the bar is over the head, and the bar's Files button is the way where one is.
+    #[test]
+    fn the_files_head_has_a_cross_of_its_own_only_where_the_bars_files_button_is_not_over_it() {
+        let wide = files_panel::CHANGES_LEAST + 100.0;
+        // Nothing of the bar over the head: the cross is the way.
+        assert!(dock_close_drawn(wide, 0.0, 0.0, false));
+        // The bar's buttons are over the head and its Files button is drawn: the head has no cross of its own.
+        assert!(!dock_close_drawn(wide, 40.0, 0.0, false));
+        // They are over the head but the Files button is not drawn (hidden, or no room for it): the cross is the way, where it fits.
+        assert!(dock_close_drawn(wide, 40.0, 0.0, true));
+        assert!(!dock_close_drawn(DOCK_HEAD_LEAST + 10.0, 30.0, 0.0, true), "where it does not fit it is not drawn, as it was not");
+        assert!(!dock_close_drawn(DOCK_HEAD_LEAST - 1.0, 0.0, 0.0, false));
     }
 
     /// The head of the Files card keeps what it cannot do without: its margins, the switch and the way to put the card away, inside the card's line. The card at its own least holds that
