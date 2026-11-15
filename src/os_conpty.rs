@@ -54,6 +54,12 @@
 //! resized four times lost one or two of them in 12 of 50 runs with no flag and in 9, 12 and 18 of 40 with the passthrough, the win32 input mode and the quirk, a spread that a
 //! slow minute of the machine makes as well. The numbers that were missing were always about 22 to 32 or about 80 to 93, and a line was never said twice. `display_tests` were not
 //! run with a flag, since no flag is worth taking. Whether a build newer than this one takes any of them is a run of `matrix_tests` with the 0 of `open_console` changed.
+//!
+//! Pictures (the last rows of `matrix_tests`, with the flags at 0 and again at 8: the same): the console hands the terminal the OSC 1337 of iTerm2 whole and drops the APC of the kitty
+//! graphics protocol and the DCS of a sixel, so a program that prints the first (`wezterm imgcat`, `chafa -f iterm`) shows a picture in a pane and one that prints the others (`icat`,
+//! `chafa -f kitty`, `chafa -f sixels`) shows nothing; the question that such a program asks first (the kitty query) does not reach the terminal either, though the answer, typed, reaches
+//! the program. A flag of 1, tried to see that a flag does reach the call, held the program back until the terminal told where its cursor is. What the console of this Windows drops is not
+//! this program's to mend; the ConPTY that Windows Terminal ships with (a `conpty.dll` and an `OpenConsole.exe` of its own) was not tried, and is not here.
 
 #[cfg(any(windows, test))]
 use std::collections::VecDeque;
