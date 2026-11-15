@@ -435,6 +435,9 @@ mod tab_list_chip_tests;
 // The head of the list for a person who never opened Customize View: the layout button is in the calm set and keeps a door (`build149`, t1); the eye is not (design36).
 #[cfg(all(test, feature = "offscreen"))]
 mod calm_list_head_tests;
+// The Sessions and the Projects have no button where the list of tabs holds them, and keep it everywhere else (`build297_sessions_in_the_list`, his A857, R5).
+#[cfg(all(test, feature = "offscreen"))]
+mod chrome_doors_tests;
 // The filter of the list is a funnel in its foot, drawn whenever the list is; its line in the bar's one menu is for a list that is put away and for the drawer (design36, his A735 and A762).
 #[cfg(all(test, feature = "offscreen"))]
 mod filter_funnel_tests;

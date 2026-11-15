@@ -291,6 +291,10 @@ pub enum Home {
     Menu,
     /// By the filter's funnel, at the left of the list's foot: the Board's count stands there while something waits.
     Funnel,
+    /// The list's own rows, where a door that moved into the list stands: the group `Earlier` for the Sessions and the heading of a project for the Projects
+    /// (`build297_sessions_in_the_list`, his A857). Such a door has no button in the head, the foot or the bar and no line of the one menu; its key, its command and its
+    /// palette line are what they are everywhere.
+    Rows,
 }
 
 /// What `plan` is asked about one frame.
@@ -321,13 +325,24 @@ pub struct Plan {
     /// with its number while something waits (`Hidden::board_back_when`) and is there all the time where the person kept it. The Board's line in the funnel's menu is no part of this:
     /// it stands there whether anything waits or not.
     pub board: Option<Home>,
+    /// The Sessions: while the list stands in the layout they are its group `Earlier` (`Rows`: no button, ⌥⌘S and the palette open it in place); everywhere else the bar's
+    /// button, the first after the traffic lights (with the panel at the left), or a line of the one menu where the person hid it.
+    pub sessions: Home,
+    /// The projects: while the list stands in the layout the heading of a project is the way to it (`Rows`: no chip, ⌘O and the palette go to another project); everywhere
+    /// else the bar's chip, or a line of the one menu where the person hid it.
+    pub projects: Home,
 }
 
 /// Where each door stands. A button that the person hid is theirs: a hidden search is a line of the one menu in every window. The one menu is never hidden (it holds the lines
 /// for what is).
 pub fn plan(facts: Facts<'_>) -> Plan {
     let column = facts.column == Column::Shown;
+    // A door that moved into the list is the list's own while the column is shown, and the person's choice to hide its button is the bar's: it does nothing there (the word stays
+    // in the file) and is a line of the one menu where the bar would draw the button.
+    let moved = |id: &str| if column { Home::Rows } else if facts.hidden.has(id) { Home::Menu } else { Home::Bar };
     Plan {
+        sessions: moved("sessions"),
+        projects: moved("projects-chip"),
         search: if facts.hidden.has("palette") { Home::Menu } else if column { Home::Head } else { Home::Bar },
         more: if column { Home::Foot } else { Home::Bar },
         update: facts.update.then_some(if column { Home::Foot } else { Home::Bar }),
@@ -647,6 +662,49 @@ mod tests {
                     assert_eq!(names.contains(&"side-eye-badge") || names.contains(&"bar-board"), waits, "{column:?}: the count is drawn exactly while something waits");
                 }
             }
+        }
+    }
+
+    /// R5 (`build297_sessions_in_the_list`, his A857, the study `research95`): the Sessions and the Projects are the list's own rows (its group `Earlier`, its project headings)
+    /// while the list stands in the layout, with no button and no line of the menu, and the bar's buttons in every window that has no column. The four windows of the order, and
+    /// the frame in which a list that was put away comes back.
+    #[test]
+    fn the_sessions_and_the_projects_are_the_lists_own_rows_while_the_column_is_shown_and_the_bars_buttons_everywhere_else() {
+        let none = Hidden::default();
+        for (window, column, home) in [
+            ("vertical", Column::of(true, true, false), Home::Rows),
+            ("horizontal", Column::of(false, false, false), Home::Bar),
+            ("narrow, a vertical setting under 480 points", Column::of(true, false, false), Home::Bar),
+            ("the list put away, or hiding in its drawer", Column::of(true, false, true), Home::Bar),
+            ("the frame in which the list comes back", Column::of(true, true, true), Home::Rows),
+        ] {
+            let seen = plan(Facts { column, hidden: &none, update: false, waits: false });
+            assert_eq!((seen.sessions, seen.projects), (home, home), "{window}");
+        }
+    }
+
+    /// A button that the person hid is a line of the one menu wherever the bar would draw it, and is nothing where the list holds the door: the word stays in the file and does
+    /// nothing there. Hiding one of the two does not hide the other.
+    #[test]
+    fn a_door_that_moved_is_a_line_of_the_menu_where_its_button_was_hidden_and_none_where_the_list_holds_it() {
+        let both = Hidden::saved(&words(&["sessions", "projects-chip"]));
+        for (column, home) in [(Column::Shown, Home::Rows), (Column::Away, Home::Menu), (Column::Strip, Home::Menu)] {
+            let seen = plan(Facts { column, hidden: &both, update: false, waits: false });
+            assert_eq!((seen.sessions, seen.projects), (home, home), "{column:?}");
+        }
+        let chip = Hidden::saved(&words(&["projects-chip"]));
+        let seen = plan(Facts { column: Column::Strip, hidden: &chip, update: false, waits: false });
+        assert_eq!((seen.sessions, seen.projects), (Home::Bar, Home::Menu));
+    }
+
+    /// The Sessions and the Projects change nothing of the other doors: the search, the menu, the mark of an update and the Board's count stand where they stood in every column.
+    #[test]
+    fn the_new_homes_leave_the_other_doors_where_they_were() {
+        let none = Hidden::default();
+        for (column, search, more) in [(Column::Shown, Home::Head, Home::Foot), (Column::Away, Home::Bar, Home::Bar), (Column::Strip, Home::Bar, Home::Bar)] {
+            let seen = plan(Facts { column, hidden: &none, update: true, waits: true });
+            assert_eq!((seen.search, seen.more), (search, more), "{column:?}");
+            assert!(seen.update.is_some() && seen.board.is_some(), "{column:?}");
         }
     }
 }
