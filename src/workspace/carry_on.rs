@@ -7,11 +7,13 @@
 //!   session id was reported;
 //! - Chat agents (`chat == true`) run `cursio acp --name <agent> --resume <session> -- <adapter>` (`session/load`);
 //! - Agents that never reported a session id (`GuessOnly`, e.g. `omp` or `pi` without a hook session), or whose binary is not on
-//!   `PATH` (`MissingCommand`), or whose session file is gone (`MissingSession`), leave the pane a plain shell with one quiet
-//!   selectable line saying why — never a crash loop and never a blank new agent session. The one exception is a Thread that went on
-//!   with another agent and was not spoken to since (`Fresh`, `fix179` t1): its session does not exist yet because it is written at the
-//!   first message, but the window kept the rows above it and the pointer to the brief that the first message carries
-//!   (`chat_kept`), so it opens as a Thread with those and begins its session at that message.
+//!   `PATH` (`MissingCommand`), or whose session file is gone (`MissingSession`), are not started — never a crash loop and never a
+//!   blank new agent session. A screen is left a plain shell with one quiet selectable line saying why; a Thread is left as the Thread
+//!   of an agent that could not be opened is, with its card and the ways out of it (`Terminal::fail_to_open`, `chat_states::ended`).
+//!   The exceptions are Threads that nothing was lost in: one that went on with another agent and was not spoken to since (`Fresh`,
+//!   `fix179` t1: its session does not exist yet because it is written at the first message, but the window kept the rows above it and
+//!   the pointer to the brief that the first message carries (`chat_kept`), so it opens as a Thread with those and begins its session
+//!   at that message), and one that nobody ever spoke in (`Blank`, `SavedAgent::spoken`), which begins anew with no note.
 //!
 //! Agent launches are staggered: the active tab's panes start first, followed by remaining tabs `RESUME_STAGGER` (700 ms) apart,
 //! capped by CPU core count (`std::thread::available_parallelism`), showing `"Resuming"` in the tab and rail activity states until
@@ -48,6 +50,13 @@ pub(crate) enum WhatToDo {
     Fresh {
         command: String,
         session: String,
+        label: String,
+    },
+    /// A Thread that nothing was ever said in (`SavedAgent::spoken` is false), whose session is not on disk or was never reported: most agents write a session's
+    /// file at the first message, so there is none to go back to and nothing was lost. The Thread begins anew with `command` (no `--resume`), in the same place, and
+    /// no note says that a session is gone: none was.
+    Blank {
+        command: String,
         label: String,
     },
     /// The agent was running before the restart, but no session id was reported (e.g. `omp` or `pi` without a session hook).
@@ -210,16 +219,87 @@ pub(crate) fn decide_with_rows(
     pointer_waits: impl Fn(&str) -> bool,
 ) -> WhatToDo {
     let action = decide(saved, binary_installed, session_exists);
-    let WhatToDo::MissingSession { label, session, note } = action else {
-        return action;
+    // A Thread that nobody spoke in has no session to lose, whether the id it holds is not on disk or it never held one: it begins anew (`WhatToDo::Blank`). Only where the
+    // agent's own line for it is known, and never where the session IS there: that one is gone back to, as it always was.
+    let begins_anew = |label: &str| if saved.chat && !saved.spoken { begin_anew_line(saved, label) } else { None };
+    let (label, session, note) = match action {
+        WhatToDo::MissingSession { label, session, note } => (label, session, note),
+        WhatToDo::GuessOnly { label, note } => {
+            return match begins_anew(&label) {
+                Some(command) => WhatToDo::Blank { command, label },
+                None => WhatToDo::GuessOnly { label, note },
+            };
+        }
+        other => return other,
     };
     let product = saved.product.or_else(|| Product::named(&saved.agent));
     let extra = saved.command.as_deref().map(split_command_words).unwrap_or_default();
     let command = product.filter(|_| saved.chat && pointer_waits(&session)).and_then(|product| product.chat_with_args(None, &extra));
     match command {
         Some(command) => WhatToDo::Fresh { command, session, label },
-        None => WhatToDo::MissingSession { label, session, note },
+        // The pointer of a Thread that went on with another agent waits in its kept rows and is the one thing to carry (`Fresh`, above); with none, a session that was never
+        // filed is no loss.
+        None => match begins_anew(&label) {
+            Some(command) => WhatToDo::Blank { command, label },
+            None => WhatToDo::MissingSession { label, session, note },
+        },
     }
+}
+
+/// The line that begins a Thread of this agent anew, with no session to go back to, when the saved record says how: a custom agent's own `acp` line (the one `decide` rebuilds
+/// with `--resume`, without it), else the product's line with the words the Thread was begun with (`Product::chat_with_args`). None where neither is known.
+fn begin_anew_line(saved: &SavedAgent, label: &str) -> Option<String> {
+    if let Some((_, after_dash)) = saved.command.as_deref().filter(|_| saved.chat).and_then(custom_acp_after_dash_dash) {
+        return Some(format!("\"$CURSIO_BIN\" acp --name \"{label}\" -- {after_dash}"));
+    }
+    let product = saved.product.or_else(|| Product::named(&saved.agent))?;
+    let extra = saved.command.as_deref().map(split_command_words).unwrap_or_default();
+    product.chat_with_args(None, &extra)
+}
+
+/// Whether anything was said in the Thread (`SavedAgent::spoken`): a message of the person's is in it, queued or sent, or it went back to a session (told, or still being
+/// asked for), which has what was said in it. A Thread that is up and has none of these holds the id of a session that its agent has not filed yet.
+pub(crate) fn thread_spoken(log: &crate::chat::ChatLog) -> bool {
+    crate::chat_states::something_was_asked(log) || log.resumed.is_some() || (!log.ready && log.session.is_some())
+}
+
+/// What a pane that was not started says in the place of its agent (`unstarted_of`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Unstarted {
+    /// One quiet selectable line in the shell: a screen, or an agent that never said which session it was in.
+    Line(String),
+    /// A Thread that could not be brought back stands as the Thread of an agent that could not be opened, with its card and the ways out of it
+    /// (`Terminal::fail_to_open`): who it is with, the line it was started with (what `Try again` begins from) and why it was not brought back.
+    Card { who: String, command: Option<String>, why: crate::chat_states::NotBroughtBack },
+}
+
+/// What a decision that starts nothing leaves in the pane: a Thread whose session is gone or whose agent is not installed is the card of one that did not open (the same
+/// failure by hand has it); every other pane is left a shell with its one line, as it always was. None where something is started.
+pub(crate) fn unstarted_of(saved: &SavedAgent, action: &WhatToDo) -> Option<Unstarted> {
+    use crate::chat_states::NotBroughtBack;
+    let card = |who: &String, why: NotBroughtBack| Unstarted::Card { who: who.clone(), command: saved.command.clone(), why };
+    match action {
+        WhatToDo::MissingSession { label, session, .. } if saved.chat => Some(card(label, NotBroughtBack::SessionGone(session.clone()))),
+        WhatToDo::MissingCommand { label, binary, .. } if saved.chat => Some(card(label, NotBroughtBack::NotInstalled(binary.clone()))),
+        WhatToDo::GuessOnly { note, .. } | WhatToDo::MissingCommand { note, .. } | WhatToDo::MissingSession { note, .. } => Some(Unstarted::Line(note.clone())),
+        WhatToDo::Screen { .. } | WhatToDo::Chat { .. } | WhatToDo::Fresh { .. } | WhatToDo::Blank { .. } => None,
+    }
+}
+
+/// Leaves `unstarted` in the pane of `terminal`: its one line, or its card (`cwd` is the folder the Thread worked in).
+pub(crate) fn leave_in_pane(terminal: &mut crate::terminal::Terminal, unstarted: &Unstarted, cwd: &str, cx: &mut Context<crate::terminal::Terminal>) {
+    match unstarted {
+        Unstarted::Line(note) => terminal.note_quiet_line(note, cx),
+        Unstarted::Card { who, command, why } => {
+            terminal.fail_to_open(&crate::chat_states::not_brought_back_events(who, cwd, why), command.as_deref(), cx);
+        }
+    }
+}
+
+/// The record that a Thread begun anew (`WhatToDo::Blank`) is kept under until it says a session of its own: the id it held belongs to the session that was never filed, and the
+/// pane must not be told that it goes back to it.
+pub(crate) fn begun_anew_record(saved: &SavedAgent) -> SavedAgent {
+    SavedAgent { session: None, ..saved.clone() }
 }
 
 /// Whether the rows kept for `session` (`chat_kept`) still hold the pointer that the person's first message carries: the Thread went on with another
@@ -645,7 +725,9 @@ impl Workspace {
         // 1. A chat pane (`cursio acp`):
         if let Some(chat) = terminal.chat() {
             if chat.over && !chat.ready {
-                return None;
+                // A Thread that a restart could not bring back stands as its card, and its record is kept, so that the next layout still says what was here until the
+                // person answers the card (`WhatToDo::MissingSession`, `MissingCommand`); any other Thread that did not open is not saved.
+                return self.pending_carry_on.get(&id).cloned();
             }
             let who = tabs::non_empty(Some(chat.who.as_str()))
                 .or_else(|| terminal.agent_name())
@@ -674,6 +756,10 @@ impl Workspace {
                 worn: terminal.worn().map(str::to_string),
                 // The page that nobody answered is saved as the page it is, so that it comes back as one (`start_tab`).
                 page: pane.page,
+                // A turn that runs is cut by a restart, and so is one that the offer to go on still stands for (a restart cut it, and nobody has answered): the Thread that
+                // comes back says so (`chat_ui::continue_where`).
+                in_turn: chat.working.is_some() || terminal.continue_offer,
+                spoken: thread_spoken(chat),
                 ..SavedAgent::default()
             });
         }
@@ -725,6 +811,8 @@ impl Workspace {
                     picks: if screen { saved_picks(terminal) } else { thread_picks(pane, terminal) },
                     worn: terminal.worn().map(str::to_string),
                     page: false,
+                    in_turn: false,
+                    spoken: true,
                 });
             }
             if let Some(kept) = self.pending_carry_on.get(&id) {
@@ -762,6 +850,8 @@ impl Workspace {
             picks: saved_picks(terminal),
             worn: terminal.worn().map(str::to_string),
             page: false,
+            in_turn: false,
+            spoken: true,
         })
     }
 
@@ -885,7 +975,7 @@ impl Workspace {
                 session_exists_on_disk,
                 pointer_waits_in_kept_rows,
             );
-            match action {
+            match &action {
                 WhatToDo::Screen { command, session, .. }
                 | WhatToDo::Chat { command, session, .. }
                 | WhatToDo::Fresh { command, session, .. } => {
@@ -893,20 +983,37 @@ impl Workspace {
                         old_pane_id,
                         format!("{command}\r"),
                         Some(cwd),
-                        Some(session),
+                        Some(session.clone()),
                         window,
                         cx,
                     ) {
+                        // A Thread that was in a turn when the restart cut it offers to go on, as it does where the carry-on is at the start (`restore`).
+                        if matches!(action, WhatToDo::Chat { .. }) && saved.in_turn {
+                            if let Some(pane) = self.panes.get(&new_id) {
+                                pane.terminal.update(cx, |terminal, _| {
+                                    terminal.continue_offer = true;
+                                    terminal.restart_cut = true;
+                                });
+                            }
+                        }
                         new_pending.insert(new_id, saved);
                     }
                 }
-                WhatToDo::GuessOnly { note, .. }
-                | WhatToDo::MissingCommand { note, .. }
-                | WhatToDo::MissingSession { note, .. } => {
-                    if let Some(pane) = self.panes.get(&old_pane_id) {
-                        pane.terminal.update(cx, |terminal, cx| {
-                            terminal.note_quiet_line(&note, cx);
-                        });
+                WhatToDo::Blank { command, .. } => {
+                    if let Some(new_id) = self.replace_pane(old_pane_id, format!("{command}\r"), Some(cwd), None, window, cx) {
+                        new_pending.insert(new_id, begun_anew_record(&saved));
+                    }
+                }
+                WhatToDo::GuessOnly { .. } | WhatToDo::MissingCommand { .. } | WhatToDo::MissingSession { .. } => {
+                    if let Some(unstarted) = unstarted_of(&saved, &action) {
+                        let folder = cwd.to_string_lossy().into_owned();
+                        if let Some(pane) = self.panes.get(&old_pane_id) {
+                            pane.terminal.update(cx, |terminal, cx| leave_in_pane(terminal, &unstarted, &folder, cx));
+                        }
+                        // A Thread that stands as its card keeps its record, as it does at the start of the window.
+                        if matches!(unstarted, Unstarted::Card { .. }) {
+                            new_pending.insert(old_pane_id, saved);
+                        }
                     }
                 }
             }

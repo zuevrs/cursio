@@ -378,10 +378,15 @@ pub struct Terminal {
     /// its agent is up. They are set where a Thread is begun again in the place of one: `Try again`, `Resume Thread` and `Continue in a copy`
     /// (build81_thread_ready_start, `b7`). Nothing else sets it.
     pub pending_words: Vec<(String, Vec<String>)>,
-    /// This pane's Thread is the Thread of an omp that died in the middle of a turn, opened again with `Resume Thread`: the Thread offers
-    /// `Continue where it stopped` (`chat_ui/continue_where.rs`) until something is said in it, and the press sends the plain words
-    /// `Continue where you stopped.` (`build156_when_things_go_away`, D5; not omp's `/retry`, which runs again a failed turn only). Set by `Workspace::resume_thread_here` and by nothing else; `ChatView::sync` puts it down when a turn runs.
+    /// This pane's Thread is the Thread of an agent whose turn was cut: an omp that died in the middle of one and was opened again with `Resume Thread`, or any agent whose
+    /// Thread was in a turn when a restart cut it and was carried on (`restart_cut`, `SavedAgent::in_turn`). The Thread offers `Continue where it stopped`
+    /// (`chat_ui/continue_where.rs`) until something is said in it, and the press sends plain words (omp: `Continue where you stopped.`, `build156_when_things_go_away`, D5; not
+    /// its `/retry`, which runs again a failed turn only; every other agent: `continue`). Set by `Workspace::resume_thread_here` and by the carry-on of a restart, and by nothing
+    /// else; `ChatView::sync` puts it down when a turn runs.
     pub continue_offer: bool,
+    /// The offer stands because a restart cut the turn (`carry_on`), and not because the agent's program died: the strip says so, in the words of the cause, and it is made for
+    /// every agent, one that does not tell its earlier rows as well.
+    pub restart_cut: bool,
     /// The window's own first message to the agent of this pane (the pointer to the brief of a switch of agent, `Workspace::replace_chat_in_pane`) has
     /// not gone yet. What a person said while the agent started waits for it, so that the agent reads the brief before the words that follow it
     /// (`ChatView::flush_held`). It is set where that message is waited for and cleared where it went or was given up (`say_files_when_up`).
@@ -693,6 +698,7 @@ impl Terminal {
             pending_seam: None,
             pending_words: Vec::new(),
             continue_offer: false,
+            restart_cut: false,
             pointer_waits: false,
             picks_wait: false,
             across: across::Across::default(),
@@ -997,21 +1003,11 @@ impl Terminal {
         let new_ready = self.chat.as_ref().is_some_and(|chat| chat.ready);
         let new_over = self.chat.as_ref().is_some_and(|chat| chat.over);
         let new_asleep = self.chat.as_ref().is_some_and(|chat| chat.asleep);
-        if new_over
-            && !new_ready
-            && let Some((agent_label, session)) = self.carry_on_pending.take()
-        {
-            self.resuming_until = None;
-            self.chat = None;
-            self.status = None;
-            self.input(b"\x03");
-            let hint = open_sessions_hint();
-            let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
-            );
-            self.note_quiet_line(&note, cx);
-            cx.emit(TerminalEvent::Chat);
-            return;
+        // A Thread that a restart went back to a session for, and that ended before it was up, is a Thread that did not open: it stays, with the words the agent gave and the
+        // ways out of its card (`chat_states::did_not_open`). It is no longer thrown away for a bare shell and a line that says the session is gone, which the agent did not
+        // say: a program that is not on the network, or an adapter that is being installed, ends a start as well.
+        if new_over && !new_ready {
+            self.carry_on_pending = None;
         }
         if new_ready || new_over {
             self.resuming_until = None;
@@ -1355,6 +1351,22 @@ impl Terminal {
     /// session is gone, the shell shows a quiet selectable line explaining why.
     pub fn set_carry_on_pending(&mut self, agent_label: String, session: String) {
         self.carry_on_pending = Some((agent_label, session));
+    }
+
+    /// A Thread that a restart could not bring back: no program is started for it (one that is known to fail is not run), the pane's shell stays under it, and the Thread is told
+    /// what the agent's own start would have told (`chat_states::not_brought_back_events`), so that it stands as the Thread of an agent that could not be opened does, with its
+    /// card and the ways out of it, and not as a bare shell with one line. `command` is the line the Thread was started with, kept for `Try again`. A pane that has a Thread
+    /// already is left as it is.
+    pub fn fail_to_open(&mut self, events: &[chat::Event], command: Option<&str>, cx: &mut Context<Self>) {
+        if self.chat.is_some() {
+            return;
+        }
+        self.remember_chat_command(command.map(str::to_string));
+        for event in events {
+            if let Ok(json) = serde_json::to_string(event) {
+                self.hear_chat(&json, cx);
+            }
+        }
     }
 
     /// Feeds one quiet selectable line into the terminal screen and keeps it across initial scrollback replay.
@@ -1733,6 +1745,8 @@ impl Terminal {
                 self.end_progress(cx);
                 if self.agent_session.is_none()
                     && let Some((agent_label, session)) = self.carry_on_pending.take()
+                    // A Thread that did not come up has its card and what the agent said (`thread_ended`, below): that its session is gone is a guess, and a screen's.
+                    && self.chat_command.is_none()
                 {
                     let hint = open_sessions_hint();
                     let note = format!(
@@ -1864,11 +1878,14 @@ impl Terminal {
             if self.status.as_ref().is_some_and(|s| s.serial == 0) {
                 self.status = None;
             }
-            let hint = open_sessions_hint();
-            let note = format!(
-                "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
-            );
-            self.note_quiet_line(&note, cx);
+            // A Thread that did not come up has its card and what the agent said (`thread_ended`, below): that its session is gone is a guess, and a screen's.
+            if self.chat_command.is_none() {
+                let hint = open_sessions_hint();
+                let note = format!(
+                    "{agent_label} could not resume session {session} (the session is gone) \u{2014} {hint} to pick another session."
+                );
+                self.note_quiet_line(&note, cx);
+            }
         }
         // A shell that says its command is over has said that the program behind the conversation is gone, also where the pane's
         // foreground was never seen to change (a program that is not found is over before it could be looked at).

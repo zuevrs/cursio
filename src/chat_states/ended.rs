@@ -210,6 +210,36 @@ pub fn end_thread(log: &mut ChatLog, shell_exit: Option<i32>, heard: bool, comma
     }
 }
 
+/// What a restart found when it went to bring a Thread back (`workspace::carry_on`), and did not start it for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotBroughtBack {
+    /// The agent has no session of that id any more: its file is gone.
+    SessionGone(String),
+    /// The agent's program is not on this computer: its name.
+    NotInstalled(String),
+}
+
+/// What `cursio acp` would have told the window of a Thread that it failed to bring up for this reason, in the shape in which it tells it, so that the pane has what a Thread
+/// that failed to open has and nothing else: the Thread, its card, the reason in the card's own words and the ways out of it (`Try again`, `Open in Terminal`, the lines that
+/// install the agent). It is the same card that a start by hand gets (`state_of`, `ended_from_log`); only no program was run to fail, because the restart already knows that it would.
+/// A gone session is the `Hello` that names it and the failure of the load; a program that is not there is the end with the code 127 and the quiet note that says what could
+/// not be run.
+pub fn not_brought_back_events(who: &str, cwd: &str, why: &NotBroughtBack) -> Vec<crate::chat::Event> {
+    use crate::chat::Event;
+    let hello = |session: Option<String>| Event::Hello { who: who.to_string(), cwd: cwd.to_string(), ready: false, session };
+    match why {
+        NotBroughtBack::SessionGone(session) => {
+            vec![hello(Some(session.clone())), Event::Note { text: "no session: session not found".to_string(), bad: true }, Event::Over]
+        }
+        NotBroughtBack::NotInstalled(binary) => vec![
+            hello(None),
+            Event::Note { text: format!("{ENDED_WITH}127)"), bad: true },
+            Event::Note { text: format!("cursio: acp: cannot run {binary}: it is not there"), bad: false },
+            Event::Over,
+        ],
+    }
+}
+
 /// Why a Thread cannot go on: it could not open a session, its program stopped after it was up, or its program was not found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeadEnd {

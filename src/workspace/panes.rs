@@ -354,8 +354,9 @@ impl Workspace {
                     let page_again = self.machine.is_none()
                         && self.config.resume_agents()
                         && saved_agent.as_ref().is_some_and(|saved| saved.page && saved.chat && saved.command.is_some());
-                    let (input, fallback_note, keep_pending) = match saved_agent {
-                        Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None),
+                    // The last is whether the Thread that comes back was in the middle of a turn that the restart cut: it offers to go on (`chat_ui::continue_where`), and never goes on by itself.
+                    let (input, fallback, keep_pending, cut_turn) = match saved_agent {
+                        Some(ref saved) if page_again => (saved.command.as_ref().map(|command| format!("{command}\r")), None, None, false),
                         Some(ref saved) if self.machine.is_none() && self.config.resume_agents() => {
                             let action = carry_on::decide_with_rows(
                                 saved,
@@ -363,19 +364,23 @@ impl Workspace {
                                 carry_on::session_exists_on_disk,
                                 carry_on::pointer_waits_in_kept_rows,
                             );
-                            match action {
-                                carry_on::WhatToDo::Screen { command, .. }
-                                | carry_on::WhatToDo::Chat { command, .. }
-                                | carry_on::WhatToDo::Fresh { command, .. } => {
-                                    (Some(format!("{command}\r")), None, Some(saved.clone()))
+                            match &action {
+                                carry_on::WhatToDo::Chat { command, .. } => (Some(format!("{command}\r")), None, Some(saved.clone()), saved.in_turn),
+                                carry_on::WhatToDo::Screen { command, .. } | carry_on::WhatToDo::Fresh { command, .. } => {
+                                    (Some(format!("{command}\r")), None, Some(saved.clone()), false)
                                 }
-                                carry_on::WhatToDo::GuessOnly { note, .. }
-                                | carry_on::WhatToDo::MissingCommand { note, .. }
-                                | carry_on::WhatToDo::MissingSession { note, .. } => (None, Some(note), None),
+                                // A Thread that nobody spoke in begins anew, and is kept under no session: the id it held was never filed.
+                                carry_on::WhatToDo::Blank { command, .. } => (Some(format!("{command}\r")), None, Some(carry_on::begun_anew_record(saved)), false),
+                                _ => {
+                                    let unstarted = carry_on::unstarted_of(saved, &action);
+                                    // A Thread that stands as its card keeps its record, so that the next layout still says what was here until the person answers the card.
+                                    let kept = matches!(unstarted, Some(carry_on::Unstarted::Card { .. })).then(|| saved.clone());
+                                    (None, unstarted, kept, false)
+                                }
                             }
                         }
-                        Some(saved) if self.machine.is_none() => (None, None, Some(saved)),
-                        _ => (None, None, None),
+                        Some(saved) if self.machine.is_none() => (None, None, Some(saved), false),
+                        _ => (None, None, None, false),
                     };
                     // The server starts a pane whose folder is gone where it is itself, so that the pane comes all the same; the pane says it
                     // (b436). A folder on another computer is for its shell to say.
@@ -397,8 +402,13 @@ impl Workspace {
                             if let Some(ref note) = gone_note {
                                 terminal.note_quiet_line(note, cx);
                             }
-                            if let Some(ref note) = fallback_note {
-                                terminal.note_quiet_line(note, cx);
+                            // An agent that was not started says so in its pane: a screen with one line, a Thread with its card (`carry_on::unstarted_of`).
+                            if let Some(ref unstarted) = fallback {
+                                carry_on::leave_in_pane(terminal, unstarted, cwd.unwrap_or_default(), cx);
+                            }
+                            if cut_turn {
+                                terminal.continue_offer = true;
+                                terminal.restart_cut = true;
                             }
                         });
                     }

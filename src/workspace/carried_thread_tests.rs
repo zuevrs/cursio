@@ -150,7 +150,8 @@ fn a_tab_that_was_closed_before_the_first_message_is_brought_back_as_a_thread_wi
 #[gpui_kit::test]
 fn a_thread_whose_first_message_was_sent_keeps_the_note_of_a_session_that_is_gone(cx: &mut TestAppContext) {
     // The person spoke to Codex, so the session was written once and is gone now: that is a lost session, and there is no brief left to carry. The
-    // pane is a shell with the line that says so, as it always was, and no blank session of the agent is begun in its place.
+    // pane is the Thread of an agent that did not open, with the card that a start by hand has (`restart_truth_tests`; before `build288_restart_tells_the_truth` it
+    // was a shell with one line, which is the old fact this pin was written to), and no blank session of the agent is begun in its place.
     let _store = no_accounts("carried-spoke");
     let saved = {
         let (scene, codex) = switched_and_up(cx, "carried-spoke", "carried-spoke-codex");
@@ -176,8 +177,9 @@ fn a_thread_whose_first_message_was_sent_keeps_the_note_of_a_session_that_is_gon
 
 #[gpui_kit::test]
 fn a_thread_that_begins_a_session_of_its_own_is_not_told_that_a_session_is_gone_when_its_program_ends_early(cx: &mut TestAppContext) {
-    // A pane that goes back to a session and finds it gone becomes a shell with the line that says so (`carry_on_pending`). This pane is going back to
-    // none: when its program ends before it is up, the Thread says that, as any Thread that fails to start does, and keeps its rows.
+    // A pane that goes back to a session and ends before it is up stays as the Thread of an agent that did not open (`carry_on_pending` is put down; until
+    // `build288_restart_tells_the_truth` it was thrown away for a shell and a line that said the session is gone). This pane is going back to none: when its
+    // program ends before it is up, the Thread says that, as any Thread that fails to start does, and keeps its rows.
     let _store = no_accounts("carried-ends");
     let saved = {
         let (scene, codex) = switched_and_up(cx, "carried-ends", "carried-ends-codex");

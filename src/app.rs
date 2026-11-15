@@ -70,16 +70,15 @@ pub fn run() {
         Ok("0") => false,
         _ => !scripted,
     };
-    let session = match Session::connect(persistent) {
-        Ok(session) => session,
-        Err(error) => {
-            eprintln!(
-                "cursio: the session server is not available ({error}); \
-                 programs will end with this window"
-            );
-            Session::connect(false).expect("a server inside the window")
-        }
-    };
+    // A server that could not be reached is told on the command line, and in the window as well (`Workspace::tell_no_server`): the person who opens Cursio from the Dock never sees
+    // the line, and finds out that nothing is kept only when it is gone.
+    let (session, no_server) = connect_or_inside(persistent, Session::connect);
+    if let Some(error) = &no_server {
+        eprintln!(
+            "cursio: the session server is not available ({error}); \
+             programs will end with this window"
+        );
+    }
     let state = if session.persistent() {
         State::load()
     } else {
@@ -283,6 +282,10 @@ pub fn run() {
             // window's log and nudged. A scripted run has no display link of a screen to be left stopped.
             crate::frame_watch::install(window, cx);
         }
+        // Where the session server could not be reached the programs end with the window, and the window says so once (`connect_or_inside`).
+        if no_server.is_some() {
+            shell.update(cx, |shell, cx| shell.local().update(cx, |workspace, cx| workspace.tell_no_server(cx)));
+        }
         // Secure Keyboard Entry is the system's and it counts the asks: whatever ends the app, the ask of this window is let go first.
         cx.on_app_quit({
             let shell = shell.downgrade();
@@ -386,6 +389,16 @@ pub(crate) fn answer_banners(window: gpui_kit::AnyWindowHandle, shell: &gpui_kit
             shell.update(cx, |shell, cx| shell.banner_pressed(&response.tag, response.action_id.as_deref(), window, cx))
         });
     });
+}
+
+/// The session server of this window: the one that keeps the programs of the panes through a quit and a restart when `persistent`, and where it cannot be reached a server
+/// inside the window, which ends with it and brings nothing back (no layout is loaded for it). The second comes with the words of the error, so that it is told on the command
+/// line and in the window (`Workspace::tell_no_server`); `connect` is `Session::connect`, and a test hands another.
+fn connect_or_inside(persistent: bool, connect: impl Fn(bool) -> std::io::Result<Session>) -> (Session, Option<String>) {
+    match connect(persistent) {
+        Ok(session) => (session, None),
+        Err(error) => (connect(false).expect("a server inside the window"), Some(error.to_string())),
+    }
 }
 
 /// Where the window was last time, if that place can still be seen. The
@@ -765,6 +778,10 @@ mod sequence_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod mode_tests;
+
+// A window that could not reach its session server says so (`build288_restart_tells_the_truth`).
+#[cfg(all(test, feature = "offscreen"))]
+mod no_server_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

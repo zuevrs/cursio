@@ -5592,7 +5592,7 @@ pub struct FloatHome {
 
 /// What an agent pane had in it when the layout was saved, so that a new session server after a restart or a crash can
 /// carry the agent on in the same pane (`workspace/carry_on`).
-#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct SavedAgent {
     /// The known product when the agent is one of Cursio's six (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`, `OpenCode`). A word of an
@@ -5639,6 +5639,41 @@ pub struct SavedAgent {
     /// opened again shows the page over that Thread again, and never a shell in its place. False for any other pane, and for what a build before this one saved.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub page: bool,
+    /// Whether the Thread was in the middle of a turn when the layout was saved (`ChatLog::working`, or the offer to go on that stood for it): a restart cuts such a turn, and the
+    /// window that carries the Thread on says so and offers `Continue where it stopped` (`chat_ui::continue_where`). False for a Thread that was at rest, for a screen, and for
+    /// what a build before this one saved.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_turn: bool,
+    /// Whether anything was said in the Thread: a message was sent, or the Thread went back to a session that had some. A Thread that was never spoken to holds the id of a session that
+    /// its agent has not filed yet (most agents write a session's file at the first message), so a restart that finds no file is no loss: the Thread begins anew, with no note that a
+    /// session is gone. It is written only when it is false, and a layout without it is read as spoken, so that nothing a build before this one saved is read differently
+    /// (`Default` says true, and this field has no default of its own, so that the container's is the one that fills it).
+    #[serde(skip_serializing_if = "is_true")]
+    pub spoken: bool,
+}
+
+impl Default for SavedAgent {
+    fn default() -> Self {
+        SavedAgent {
+            product: None,
+            agent: String::new(),
+            command: None,
+            session: None,
+            chat: false,
+            seen_at: 0,
+            seam: None,
+            began_at: None,
+            picks: Vec::new(),
+            worn: None,
+            page: false,
+            in_turn: false,
+            spoken: true,
+        }
+    }
+}
+
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 /// One option that a screen holds for its Thread (`SavedAgent::picks`): the option, the value it stands at, and the first of its choices (the agent's own first mode is the one it
@@ -8505,6 +8540,8 @@ mod tests {
                 picks: vec![SavedPick { id: "model".to_string(), category: "model".to_string(), current: "opus".to_string(), first: "sonnet".to_string() }],
                 worn: Some("Arithmetic".to_string()),
                 page: false,
+                in_turn: false,
+                spoken: true,
             },
         );
         state.tabs[0].agents.insert(
@@ -8528,6 +8565,42 @@ mod tests {
         let plain = serde_json::to_string(&SavedAgent { page: false, ..page.clone() }).unwrap();
         assert!(!plain.contains("\"page\""), "a Thread that is no page writes no key: {plain}");
         assert!(!serde_json::from_str::<SavedAgent>(&plain).unwrap().page, "a file written before the page was saved reads as no page");
+    }
+
+    #[test]
+    fn a_turn_that_was_running_is_written_only_when_it_was_and_an_older_file_reads_as_none() {
+        // The text of a Thread as a build before this one wrote it: no `in_turn`.
+        let old = r#"{"agent":"Codex","session":"sess-1","chat":true,"seen_at":1760000000}"#;
+        let read: SavedAgent = serde_json::from_str(old).expect("an older Thread loads");
+        assert!(!read.in_turn, "a Thread that an older build saved was not known to be in a turn");
+        let in_turn = SavedAgent { agent: "Codex".to_string(), chat: true, in_turn: true, ..SavedAgent::default() };
+        let written = serde_json::to_string(&in_turn).unwrap();
+        assert!(written.contains("\"in_turn\":true"), "{written}");
+        assert_eq!(serde_json::from_str::<SavedAgent>(&written).unwrap(), in_turn);
+        let rest = serde_json::to_string(&SavedAgent { in_turn: false, ..in_turn.clone() }).unwrap();
+        assert!(!rest.contains("in_turn"), "a Thread at rest writes no key: {rest}");
+        // A build that does not know the key leaves it where it is: the layout is read, the word is let go of.
+        assert_eq!(serde_json::from_str::<SavedAgent>(r#"{"agent":"Codex","chat":true,"in_turn":true,"newer":1}"#).unwrap().agent, "Codex");
+    }
+
+    #[test]
+    fn a_thread_nobody_spoke_in_is_written_as_such_and_an_older_file_reads_as_spoken() {
+        // The text of a Thread as a build before this one wrote it: no `spoken`, and it must read as a Thread that was spoken to, so that nothing old is read differently.
+        let old = r#"{"agent":"Claude Code","session":"sess-1","chat":true,"seen_at":1760000000}"#;
+        assert!(serde_json::from_str::<SavedAgent>(old).expect("an older Thread loads").spoken, "no word is the same as spoken");
+        assert!(SavedAgent::default().spoken, "a record that nobody filled says spoken as well");
+        let silent = SavedAgent { agent: "Claude Code".to_string(), chat: true, session: Some("sess-1".to_string()), spoken: false, ..SavedAgent::default() };
+        let written = serde_json::to_string(&silent).unwrap();
+        assert!(written.contains("\"spoken\":false"), "{written}");
+        assert_eq!(serde_json::from_str::<SavedAgent>(&written).unwrap(), silent);
+        let said = serde_json::to_string(&SavedAgent { spoken: true, ..silent.clone() }).unwrap();
+        assert!(!said.contains("spoken"), "a Thread that was spoken to writes no key: {said}");
+        assert!(serde_json::from_str::<SavedAgent>(&said).unwrap().spoken);
+        // Inside a layout, an entry without the key reads as spoken too, and one with it reads as it says.
+        let layout = r#"{"server_id":7,"active":0,"tabs":[{"root":{"leaf":{"pane":1,"cwd":"/tmp"}},"focused":1,
+            "agents":{"1":{"agent":"Codex","chat":true,"session":"s-1"},"2":{"agent":"Codex","chat":true,"session":"s-2","spoken":false}}}]}"#;
+        let state: State = serde_json::from_str(layout).expect("a layout with both loads");
+        assert!(state.tabs[0].agents[&1].spoken && !state.tabs[0].agents[&2].spoken);
     }
 }
 
