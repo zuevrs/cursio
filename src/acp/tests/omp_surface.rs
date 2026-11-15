@@ -6,8 +6,8 @@
 
 use std::collections::BTreeSet;
 
-/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 52 of omp 18.16.0's 74. A command is added here with the variant.
-pub(super) const SPOKEN: [&str; 52] = [
+/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 53 of omp 18.16.0's 74. A command is added here with the variant.
+pub(super) const SPOKEN: [&str; 53] = [
     "prompt", "steer", "follow_up", "abort", "abort_and_prompt", "get_state", "set_model", "cycle_model", "get_available_models", "get_available_thinking_levels",
     "set_thinking_level", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "compact", "set_auto_compaction", "set_auto_retry", "abort_retry",
     "bash", "abort_bash", "get_session_stats", "fork", "branch", "get_branch_messages", "get_tree", "switch_session", "set_session_name", "new_session",
@@ -15,15 +15,15 @@ pub(super) const SPOKEN: [&str; 52] = [
     "steer_subagent", "get_subagents", "set_ask_dialog", "set_host_tools", "btw", "btw_cancel", "get_btw_history", "get_logout_accounts", "logout",
     "set_fast_mode", "set_slow_mode", "abort_and_restore_queue", "get_session_lease", "get_subagent_messages", "set_event_filter",
     "get_login_providers", "login",
+    "navigate_tree",
 ];
 
 /// The commands of omp 18.16.0 that the bridge does not speak, each with why (the `Need` column of `omp_rpc_parity.md`). A reason that says `later` is a
 /// thing that a person would see or a large step; `nobody asked` is a thing that no window has a place for.
-pub(super) const NOT_SPOKEN: [(&str, &str); 22] = [
+pub(super) const NOT_SPOKEN: [(&str, &str); 21] = [
     ("open_session", "switch_session, which the bridge sends, calls the same resolver of omp's source"),
-    ("navigate_tree", "moves the leaf inside one session file; the Tree window forks and branches instead (later)"),
-    ("abort_branch_summary", "stops the summary that navigate_tree may make"),
-    ("set_label", "names an entry of the tree; no window asks for it"),
+    ("abort_branch_summary", "stops the summary that navigate_tree may make; the window asks for no summary, so there is none to stop"),
+    ("set_label", "names an entry of the tree; later (the Tree window has no field to name a point in, and what a real omp tells of a name is not seen)"),
     ("get_entries", "entries since a cursor; the window reads the session files"),
     ("get_messages_page", "messages by cursor and limit, the paged cure for a replay over 1 MiB; later (a failed replay says why since A1)"),
     ("get_last_assistant_text", "the last answer's text; the Thread has it"),

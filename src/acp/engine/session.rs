@@ -557,7 +557,15 @@ impl Engine {
             self.window(out, chat::Event::Preview { rows: Vec::new() });
         }
         self.enter(Phase::Session(id));
-        out.push(Out::Agent(request(id, method, self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers})))));
+        let mut params = self.with_extra_dirs(json!({"sessionId": earlier, "cwd": cwd, "mcpServers": servers}));
+        // A place in the session's tree that a move of the Thread asked for (`Input::GoToTurn`): told with the load, which is of the session the Thread is in, so that omp
+        // stands there before it tells what was said. It is looked at, not taken: a session that is waited for is asked for again with it.
+        if method == "session/load"
+            && let Some(leaf) = &self.leaf
+        {
+            params["leaf"] = json!(leaf);
+        }
+        out.push(Out::Agent(request(id, method, params)));
     }
 
     /// The agent made a session of the one it was asked to fork. What was said in it is shown by going back to it (`session/load`) where

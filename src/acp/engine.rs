@@ -28,6 +28,7 @@ pub(super) mod tree;
 mod command_end;
 mod paragraph;
 mod login;
+mod navigate;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -879,6 +880,9 @@ pub struct Engine {
     /// A session that is being opened in this Thread (`Input::OpenSession`): what the Thread was, to be put back when it cannot be opened. While
     /// it is held the window is told nothing (`window`).
     swap: Option<swap::Swap>,
+    /// The place in the session's tree that a move of the Thread asks to stand at (`Input::GoToTurn`), as the id of an entry: told in the request that opens the session
+    /// (`new_session`), and forgotten when that session is open or cannot be.
+    leaf: Option<String>,
     /// What the account of the agent's process is looked at by, for an agent that has profiles (`account::Watch`); none looks at none.
     account: Option<account::Watch>,
     /// The turn that waits for the agent to be begun again on the account that is in use (`account::Held`).
@@ -1040,6 +1044,7 @@ impl Engine {
             fetching_told: None,
             by_npx: false,
             swap: None,
+            leaf: None,
             account: None,
             held: None,
             switching: None,
@@ -1690,6 +1695,7 @@ impl Engine {
             }
             chat::Input::ReadLoginProviders => self.read_login_providers(out),
             chat::Input::SignIn { provider, name } => self.sign_in_to_provider(provider, name, out),
+            chat::Input::GoToTurn { id } => self.go_to_turn(id, out),
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),

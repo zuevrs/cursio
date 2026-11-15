@@ -8,7 +8,6 @@ use crate::chat::TreeTurn;
 use std::time::Duration;
 
 /// What the window says when it does not go back, as words that a person reads: the tests hold them.
-const DROPPED: &str = "That turn is on a branch that the Thread does not show. Going to another branch is not done from here yet.";
 const UNEVEN: &str = "The Thread and omp do not agree on how many turns there have been, so nothing was changed.";
 const OTHER_WORDS: &str = "The Thread says something else at that turn than omp does, so nothing was changed.";
 const NO_ANSWER: &str = "omp did not answer. The session may be too long for this window to read.";
@@ -169,8 +168,10 @@ fn return_on_a_turn_of_the_way_takes_the_thread_back_to_just_before_it_and_puts_
     .unwrap();
 }
 
+// Mended to the new fact: a turn of a dropped branch was refused in words and the window stayed open (`a_dropped_turn_is_refused_in_words_and_the_window_stays_open_for_another_pick`);
+// since omp can move its place inside the session (`navigate_tree`) the window goes away and omp is asked to stand at the turn.
 #[gpui_kit::test]
-fn a_dropped_turn_is_refused_in_words_and_the_window_stays_open_for_another_pick(cx: &mut TestAppContext) {
+fn a_turn_of_another_branch_is_gone_to_by_asking_omp_to_stand_there_and_the_window_goes_away(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = tree_thread(cx, "omp", &["first", "second", "third"]);
     let (seen, _listening) = watch_events(&view, cx);
     typed(cx, handle, &view, "/tree");
@@ -179,22 +180,37 @@ fn a_dropped_turn_is_refused_in_words_and_the_window_stays_open_for_another_pick
         press(cx, handle, "down");
     }
     assert!(report(cx, handle, &view).contains("lit second, said another way"));
+    forget_told();
     press(cx, handle, "enter");
-    let said = report(cx, handle, &view);
-    assert!(said.contains(&format!("note \"{}\"", DROPPED)), "{said}");
-    assert!(seen.borrow().is_empty(), "nothing was taken back: {:?}", seen.borrow());
+    assert!(is_shut(cx, handle, &view), "the window goes away");
+    assert_eq!(said_so(), [chat::Input::GoToTurn { id: "u4".into() }], "omp is asked to stand at the turn, by its own name for it");
+    assert!(seen.borrow().is_empty(), "the Thread is not cut here: omp tells it again when it has moved: {:?}", seen.borrow());
     cx.update_window(handle, |_, _, cx| {
-        assert_eq!(view.read(cx).draft(cx), "", "and no words were moved");
-        assert_eq!(terminal.read(cx).chat().expect("a conversation").items.len(), 9);
+        assert_eq!(terminal.read(cx).chat().expect("a conversation").items.len(), 9, "the Thread is as it was until omp has answered");
     })
     .unwrap();
-    // Another turn can be picked from the same window.
-    press(cx, handle, "up");
-    press(cx, handle, "up");
-    press(cx, handle, "up");
+}
+
+#[gpui_kit::test]
+fn a_turn_of_another_branch_is_not_gone_to_while_the_agent_works(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = tree_thread(cx, "omp", &["first", "second", "third"]);
+    typed(cx, handle, &view, "/tree");
+    omp_says(cx, &terminal, the_tree(), true, None);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::User { text: "go on".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 1 }], cx);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    for _ in 0..3 {
+        press(cx, handle, "down");
+    }
+    forget_told();
     press(cx, handle, "enter");
-    assert!(is_shut(cx, handle, &view));
-    assert_eq!(seen.borrow().len(), 1);
+    assert!(said_so().is_empty(), "nothing is asked of omp: {:?}", said_so());
+    let said = report(cx, handle, &view);
+    assert!(said.contains("note \"Stop what the agent is doing, or answer it, and then go back.\""), "{said}");
 }
 
 #[gpui_kit::test]
