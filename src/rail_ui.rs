@@ -14,6 +14,7 @@ use crate::design::{self, Surface as _, Tone};
 use crate::field::{Field, FieldEvent};
 use crate::menu::Kind as MenuKind;
 use crate::panel::{self, Look as PanelLook, Native, Shape};
+use crate::rail::hand_over::{self, Phase};
 use crate::rail::{
     self, ACTIVITY, Agent, Block, CARD_WIDTH, Card, DOT, DOT_GAP, Dismissal, FOOT_GAP, FOOTER,
     HEADER, HELPER, INSET, Key, LABEL, LINE, Look, OPTION, OPTION_GAP, PAD, PILL_PAD, PILL_WIDTH, REPLY, SECTION, Show,
@@ -1164,7 +1165,20 @@ pub struct CardView {
     prepared: Option<(Key, bool)>,
     /// Whether the keyboard is in the card: a key opened it (`take_keyboard`) or one was pressed in it. The line of keys says `esc` only then.
     keyed: bool,
+    /// The card that was drawn last, and how much of it showed: what a hand-over fades out when the card goes to another agent's (`rail::hand_over`). Kept only where cards are handed over.
+    shown: Option<(Card, f32)>,
+    /// The card that stood, and since when it goes, while the card of another agent comes in its place: what is drawn until it is gone, and how much of it showed when it began to go.
+    hand: Option<Hand>,
+    /// Whether a card that goes to another agent's is handed over: in a window that the system moves, and where motion is wanted. Elsewhere (a test) it takes the place of the other in one frame.
+    hands_over: bool,
     _subscriptions: Vec<Subscription>,
+}
+
+/// A card on its way out for the card of another agent (`CardView::hand`).
+struct Hand {
+    card: Card,
+    since: Instant,
+    level: f32,
 }
 
 impl CardView {
@@ -1176,7 +1190,7 @@ impl CardView {
             cx.subscribe(&field, |_, _, _: &FieldEvent, cx| cx.notify()),
         ];
         let focus = cx.focus_handle();
-        let mut this = CardView { state, field, focus, prepared: None, keyed: false, _subscriptions: subscriptions };
+        let mut this = CardView { state, field, focus, prepared: None, keyed: false, shown: None, hand: None, hands_over: false, _subscriptions: subscriptions };
         this.prepare(window, cx);
         cx.defer_in(window, |this, window, cx| {
             let focus = this.focus.clone();
@@ -1186,7 +1200,7 @@ impl CardView {
     }
 
     /// Readies the reply for the agent that is shown: what was typed for
-    /// another is not for this one.
+    /// another is not for this one. A card that goes to another agent's is handed over first (`hand_over_to`): the reply is readied when the card that stood is gone.
     fn prepare(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, card) = {
             let state = self.state.read(cx);
@@ -1195,6 +1209,8 @@ impl CardView {
         let Some(card) = &card else {
             self.prepared = None;
             self.keyed = false;
+            self.shown = None;
+            self.hand = None;
             if self.typing(window, cx) {
                 window.focus(&self.focus, cx);
             }
@@ -1204,6 +1220,15 @@ impl CardView {
         if !card_can_reply(card) && self.typing(window, cx) {
             window.focus(&self.focus, cx);
         }
+        self.hand_over_to(&card.agent.key);
+        if !self.leaving() {
+            self.ready_for(card, theme, window, cx);
+        }
+        cx.notify();
+    }
+
+    /// Readies the reply for the agent of `card`: what was typed for another is not for this one.
+    fn ready_for(&mut self, card: &Card, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
         let key = card.agent.key.clone();
         // An agent that asks for words of the user's own (omp's `Other (type your own)`) is answered in the field.
         let own = card.menu.as_ref().is_some_and(|menu| menu.kind == MenuKind::Text);
@@ -1216,7 +1241,72 @@ impl CardView {
             });
         }
         self.field.update(cx, |field, cx| field.set_theme(theme, cx));
-        cx.notify();
+    }
+
+    /// The card of the agent with `key` is to be shown. Where cards are handed over (a window that the system moves, and motion wanted) the card that is drawn goes first and this one comes after,
+    /// each over half of `Motion::FAST` (`rail::hand_over`); else it takes the other's place in the same frame. A hand-over that is going goes on, and one that has begun to come in is taken over from
+    /// where it stands, so that a card that is half seen is not seen whole again for a moment to be seen going.
+    fn hand_over_to(&mut self, key: &Key) {
+        if !self.hands_over || !widgets::moves() {
+            self.hand = None;
+            return;
+        }
+        if !self.prepared.as_ref().is_some_and(|(was, _)| was != key) {
+            return;
+        }
+        let now = widgets::now();
+        let level = match self.hand.as_ref().map(|hand| hand_over::phase(now.saturating_duration_since(hand.since), hand.level)) {
+            Some(Phase::Out(_)) => return,
+            Some(Phase::In(opacity)) => opacity,
+            Some(Phase::Done) | None => 1.0,
+        };
+        if let Some((card, _)) = self.shown.clone() {
+            self.hand = Some(Hand { card, since: now, level });
+        }
+    }
+
+    /// Whether the card that stood is still on its way out: the reply is not readied for the card that comes until it is gone.
+    fn leaving(&self) -> bool {
+        self.hand.as_ref().is_some_and(|hand| {
+            matches!(hand_over::phase(widgets::now().saturating_duration_since(hand.since), hand.level), Phase::Out(_))
+        })
+    }
+
+    /// The card to draw and how much of it shows. While a card is handed over to this one, the card that stood is drawn first, going, and then this one, coming; the reply is readied for it at the turn.
+    fn handed(&mut self, card: Card, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> (Card, f32) {
+        let Some(hand) = &self.hand else {
+            return (card, 1.0);
+        };
+        match hand_over::phase(widgets::now().saturating_duration_since(hand.since), hand.level) {
+            Phase::Out(opacity) => {
+                let stood = hand.card.clone();
+                window.request_animation_frame();
+                (stood, opacity)
+            }
+            Phase::In(opacity) => {
+                self.ready_at_the_turn(&card, theme, window, cx);
+                window.request_animation_frame();
+                (card, opacity)
+            }
+            Phase::Done => {
+                self.hand = None;
+                self.ready_at_the_turn(&card, theme, window, cx);
+                (card, 1.0)
+            }
+        }
+    }
+
+    /// The reply is readied for `card` the first time it is drawn after the card that stood has gone.
+    fn ready_at_the_turn(&mut self, card: &Card, theme: Theme, window: &mut Window, cx: &mut Context<Self>) {
+        if self.prepared.as_ref().map(|(key, _)| key) != Some(&card.agent.key) {
+            self.ready_for(card, theme, window, cx);
+        }
+    }
+
+    /// Which agent's card was drawn last and how much of it showed, where cards are handed over: for a test to read.
+    #[cfg(test)]
+    fn drawn(&self) -> Option<(Key, f32)> {
+        self.shown.as_ref().map(|(card, shows)| (card.agent.key.clone(), *shows))
     }
 
     /// Types in the reply, as the input method would.
@@ -2588,6 +2678,11 @@ impl Render for CardView {
         let Some(card) = state.card.clone() else {
             return div().size_full().into_any_element();
         };
+        // While a card is handed over to this one, what stood is drawn first, going, and then this, coming (`rail::hand_over`).
+        let (card, shows) = self.handed(card, theme, window, cx);
+        if self.hands_over {
+            self.shown = Some((card.clone(), shows));
+        }
         // The runs of the schedules are no agent: their card is a list.
         if card.agent.key.1 == crate::runs_inbox::ENTRY {
             return self.runs_card(&card, cx);
@@ -2617,6 +2712,7 @@ impl Render for CardView {
             .relative()
             .size_full()
             .p(px(PAD as f32))
+            .when(shows < 1.0, |root| root.opacity(shows))
             .key_context("RailCard")
             .track_focus(&self.focus)
             .capture_key_down(cx.listener(Self::on_key))
@@ -2754,6 +2850,10 @@ struct Panel {
 const STEP: Duration = Duration::from_millis(15);
 const STEPS: usize = 9;
 
+/// How many steps the plate takes to go from one agent's card to another's: as many as `Motion::BASE` holds, so that the card's top and height arrive in the time of a small
+/// move and not in the 135 ms of a card that opens (`rail::hand_over`).
+const HAND_STEPS: usize = (widgets::Motion::BASE.as_millis() / STEP.as_millis()) as usize;
+
 /// How far a panel comes from when it appears.
 const SLIDE: f64 = 26.0;
 
@@ -2784,6 +2884,9 @@ pub struct Host {
     rest: rail::Rest,
     began: Instant,
     rest_wake: Option<Task<()>>,
+    /// Which tile the pointer means to have the card of, while a card is open, and the tile it was found to have rested on until the shell has taken it (`rail::hand_over`).
+    intent: rail::hand_over::Intent,
+    meant: Option<usize>,
     /// The pill's and the card's boxes while a card is open, read by `card_watch`.
     frames: Rc<Cell<Option<(Frame, Frame)>>>,
     card_watch: Option<Task<()>>,
@@ -2955,6 +3058,8 @@ impl Host {
             rest: rail::Rest::default(),
             began: Instant::now(),
             rest_wake: None,
+            intent: rail::hand_over::Intent::default(),
+            meant: None,
             frames: Rc::new(Cell::new(None)),
             card_watch: None,
             show,
@@ -3191,6 +3296,14 @@ impl Host {
         });
         self.wake_peek(cx);
         let tucked = rail::tucked(self.show, card.is_some(), self.forced, self.hovered && peek.is_none(), self.pinned);
+        // A card that goes to another agent's tile is handed over: the plate glides to the new card over `Motion::BASE` and what is in the card gives way to what comes
+        // (`rail::hand_over`, `CardView`). Where motion is not wanted it is put there in one step, as a card that opens is.
+        let hands_over = widgets::moves()
+            && matches!((self.state.read(cx).card.as_ref(), card.as_ref()), (Some(was), Some(now)) if was.agent.key != now.agent.key);
+        if card.is_none() {
+            self.intent.forget();
+            self.meant = None;
+        }
         let doings = std::mem::replace(&mut self.doings, rail::doings_version());
         let said_more = doings != self.doings;
         self.state.update(cx, |state, cx| {
@@ -3220,7 +3333,7 @@ impl Host {
         let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
         self.keep_boxes(&pill, card_look.as_ref());
         let plate = self.plate_of(area, &pill, card_look.as_ref(), peek.is_some());
-        self.place_pill(plate, ceiling, cx);
+        self.place_pill(plate, ceiling, if hands_over { HAND_STEPS } else { STEPS }, cx);
         if card_look.is_some() {
             self.watch_card(cx);
         } else {
@@ -3295,7 +3408,9 @@ impl Host {
     /// Calls `tell` again when a rest on a tile, or a leaving, is over, if nothing is said before: the pointer that does not
     /// move says nothing.
     fn wake_when_rested(&mut self, cx: &mut Context<Shell>) {
-        self.rest_wake = self.rest.wait(self.clock()).map(|ms| {
+        let now = self.clock();
+        let wait = [self.rest.wait(now), self.intent.wait(now)].into_iter().flatten().min();
+        self.rest_wake = wait.map(|ms| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(ms + 1)).await;
                 let _ = this.update(cx, |shell, cx| shell.rail_rested(cx));
@@ -3313,8 +3428,58 @@ impl Host {
             };
             self.sync(agents, card, self.was_wanted, cx);
         }
+        // The pointer may have stayed on a tile long enough for the card to go to it: it is looked for where it is now.
+        if self.intent.wait(self.clock()) == Some(0) {
+            let slot = panel::pointer(self.scripted).and_then(|at| self.slot_under(at, cx));
+            self.mean(slot, cx);
+        }
         let shown = self.rest.tick(self.clock());
         self.tell(shown, cx);
+    }
+
+    /// Whether the card that is open goes to the tile of `key` now. `may` says that it can at all: a card is open, it is another agent's, and no answer is held. The pointer
+    /// coming onto a tile is a wish and no more: where motion is wanted and the pointer is looked for, the tile has to keep it for `rail::hand_over::INTENT`, so a hand on its
+    /// way along the column opens none of the cards it passes over, and the host says the tile it rested on when the time is up (`rested`), which this is asked about again.
+    /// Where motion is not wanted, or the pointer is not looked for (a test), it is at once, as it always was.
+    pub fn peek_now(&mut self, key: &Key, may: bool, cx: &mut Context<Shell>) -> bool {
+        if !may {
+            self.intent.forget();
+            self.meant = None;
+            return false;
+        }
+        if !widgets::moves() || !self.watches_the_pointer() {
+            return true;
+        }
+        let slot = rail::slot_of(&self.state.read(cx).agents, key);
+        if slot.is_some() && self.meant.take() == slot {
+            return true;
+        }
+        self.mean(slot, cx);
+        false
+    }
+
+    /// The pointer is on `slot` (none: on no tile): once it has had a tile for the intent, the shell is told of it as a peek, and `meant` holds the tile until the shell takes it.
+    fn mean(&mut self, slot: Option<usize>, cx: &mut Context<Shell>) {
+        let now = self.clock();
+        let granted = match self.open_slot(cx) {
+            Some(open) => self.intent.over(slot, Some(open), now),
+            None => {
+                self.intent.forget();
+                None
+            }
+        };
+        let key = granted.and_then(|slot| rail::heads(&self.state.read(cx).agents).get(slot).map(|agent| agent.key.clone()));
+        if let Some(key) = key {
+            self.meant = granted;
+            emit(&self.state, RailEvent::Peek(key), cx);
+        }
+        self.wake_when_rested(cx);
+    }
+
+    /// The tile the open card is on, counted from the top.
+    fn open_slot(&self, cx: &App) -> Option<usize> {
+        let state = self.state.read(cx);
+        state.card.as_ref().and_then(|card| rail::slot_of(&state.agents, &card.agent.key))
     }
 
     /// Calls `rested` when the peek on the plate is to end by itself, if nothing is said before (none is called while the pointer keeps it).
@@ -3401,7 +3566,7 @@ impl Host {
         })
     }
 
-    fn place_pill(&mut self, look: PanelLook, ceiling: f64, cx: &mut Context<Shell>) {
+    fn place_pill(&mut self, look: PanelLook, ceiling: f64, steps: usize, cx: &mut Context<Shell>) {
         if Self::outgrown(&self.pill, &look) {
             self.close(false, cx);
         }
@@ -3414,14 +3579,19 @@ impl Host {
                 *slot.borrow_mut() = Some(card.clone());
                 cx.new(|cx| Pill::new(state, cx).hosted(at, card))
             });
+            // Only a card in a window that the system moves hands over: where nothing moves (a test) the card goes in one frame, as it did.
+            let card = self.card_slot.borrow().clone();
+            if let Some(card) = card.filter(|_| self.pill.as_ref().is_some_and(|panel| panel.native.is_some())) {
+                card.update(cx, |card, _| card.hands_over = true);
+            }
             let Some(panel) = &mut self.pill else {
                 return;
             };
-            Self::glide(panel, look, cx);
+            Self::glide(panel, look, steps, cx);
             return;
         }
         if let Some(panel) = &mut self.pill {
-            Self::glide(panel, look, cx);
+            Self::glide(panel, look, steps, cx);
         }
     }
 
@@ -3448,7 +3618,7 @@ impl Host {
         // A window that the system cannot resize (a test has none) is opened again at the size that a pull gives it; one that the system resizes is
         // changed from between two updates (`put_apart`), for it tells GPUI of its new size on the spot.
         if Self::outgrown(&self.pill, &look) {
-            self.place_pill(look, ceiling, cx);
+            self.place_pill(look, ceiling, STEPS, cx);
         } else if self.pill.as_ref().is_some_and(|panel| {
             let at = panel.at.borrow();
             panel.native.is_some() && (at.frame.w != look.frame.w || at.frame.h != look.frame.h)
@@ -3525,7 +3695,7 @@ impl Host {
         }
         self.said = Some(tip);
         if let Some(panel) = &mut self.tip {
-            Self::glide(panel, look, cx);
+            Self::glide(panel, look, STEPS, cx);
         }
     }
 
@@ -3596,7 +3766,7 @@ impl Host {
     /// where it is already going is left to get there; one that is not yet
     /// fully there fades in on the way. Where motion is not wanted (Reduce
     /// motion) it is there, and whole, in one step (`way`).
-    fn glide(panel: &mut Panel, to: PanelLook, cx: &mut Context<Shell>) {
+    fn glide(panel: &mut Panel, to: PanelLook, steps: usize, cx: &mut Context<Shell>) {
         let first = panel.alpha.get() < 1.0;
         let going = panel.target == to;
         panel.target = to.clone();
@@ -3613,12 +3783,12 @@ impl Host {
         if from == to && !first {
             return;
         }
-        let steps = way(&from, &to, STEPS);
+        let path = way(&from, &to, steps);
         let (at, alpha) = (panel.at.clone(), panel.alpha.clone());
         let started = alpha.get();
         panel.motion = Some(cx.spawn(async move |_, cx| {
-            let count = steps.len();
-            for (ix, look) in steps.into_iter().enumerate() {
+            let count = path.len();
+            for (ix, look) in path.into_iter().enumerate() {
                 cx.background_executor().timer(STEP).await;
                 native.show(&look);
                 if started < 1.0 {
@@ -3802,6 +3972,8 @@ mod tests {
     mod lit_plate;
     #[cfg(feature = "offscreen")]
     mod file_drop;
+    #[cfg(feature = "offscreen")]
+    mod card_hand_over;
     #[cfg(feature = "offscreen")]
     mod tip_key;
     #[cfg(feature = "offscreen")]

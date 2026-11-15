@@ -13,6 +13,7 @@ use crate::summon::Frame;
 use crate::wire::{AgentState, Subagent};
 use unicode_segmentation::UnicodeSegmentation;
 
+pub mod hand_over;
 pub mod peek;
 pub mod plate;
 pub mod pull;
@@ -5309,3 +5310,5 @@ mod plate_tests;
 mod pull_tests;
 #[cfg(test)]
 mod peek_tests;
+#[cfg(test)]
+mod hand_over_tests;
