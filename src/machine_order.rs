@@ -27,8 +27,8 @@ pub fn place(order: &[String], name: &str) -> Option<usize> {
 
 /// The names as they stand once the computer `taken` is let go on the line of `onto`: it takes the place of that one, from above it goes under the line and
 /// from below it goes over it, as a project does at the side of the window. None when that is the order they stand in already, which is a drop on its own
-/// line or on a name that is not in the list. Only a window moves a line, so the server alone has no use for it.
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
+/// line or on a name that is not in the list. Only a window moves a line, so a build with no window has no use for it (its tests still do).
+#[cfg(any(feature = "gui", test))]
 pub fn moved(names: &[String], taken: &str, onto: &str) -> Option<Vec<String>> {
     let at = |name: &str| names.iter().position(|each| each.trim() == name.trim());
     let (from, to) = (at(taken)?, at(onto)?);

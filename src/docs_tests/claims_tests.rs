@@ -22,6 +22,8 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     "tabs",
     // Not set until a person chooses a prefix key on the Keyboard page (a key added after this audit's base): there is no value to comment out.
     "keymap_prefix",
+    // Written by Settings, Computers when a person lets one computer's line go on another's: there is no order to comment out until one is made.
+    "machine_order",
 ];
 
 /// A word that the pages quote from the windows, and the file of the code that has it as a string. A rename in the code fails here, and
