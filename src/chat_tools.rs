@@ -32,6 +32,40 @@ pub fn strip_ansi(text: &str) -> String {
     }
 }
 
+/// The one line that stands for what a call printed when that was bytes and not text (b1812): the program that `cat /bin/ls` sends to the screen, a picture, an archive.
+/// A card that showed those lines showed boxes and a line of replacement marks that nobody can read. What a call printed is bytes when a NUL is in it (no text has one), or
+/// when more than a quarter of its characters are control marks or replacement marks (U+FFFD, what a reader makes of bytes that are no text); the escapes of a terminal are
+/// no marks, so a line in colours is text, and a tab, a break and a return are no marks either. The words say how big it was, in the bytes of the lines that the Thread holds
+/// of it (a long output is held in part, so for one it is the least that it was); the lines themselves stay in the call, so what a copy takes of the card is as it came.
+/// None for any call that printed text, and for one that printed nothing. This reads the lines as they came, never after `strip_ansi`, which takes the control marks away.
+pub fn binary_words(lines: &[Detail]) -> Option<String> {
+    let (mut chars, mut marks, mut bytes, mut seen, mut nul) = (0usize, 0usize, 0usize, 0usize, false);
+    for line in lines {
+        let Detail::Output(text) = line else { continue };
+        seen += 1;
+        bytes += text.len();
+        for c in crate::escapes::without_escapes(text).chars() {
+            chars += 1;
+            match c {
+                '\0' => {
+                    nul = true;
+                    marks += 1;
+                }
+                '\u{fffd}' => marks += 1,
+                '\t' | '\n' | '\r' => {}
+                c if c.is_control() => marks += 1,
+                _ => {}
+            }
+        }
+    }
+    if seen == 0 || (!nul && marks * 4 <= chars) {
+        return None;
+    }
+    // The breaks between the lines are bytes of it too.
+    bytes += seen - 1;
+    Some(format!("binary output, {} {}", crate::diff::thousands(bytes), if bytes == 1 { "byte" } else { "bytes" }))
+}
+
 /// The printed lines of the details, without the escapes of the terminal, and the notes that stand for lines that were left out:
 /// how many were left out, in all.
 pub fn printed(details: &[Detail]) -> (Vec<String>, usize) {
@@ -1073,6 +1107,8 @@ mod hostile_tests;
 mod disk_failure_tests;
 #[cfg(test)]
 mod command_looks_tests;
+#[cfg(test)]
+mod binary_words_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -574,6 +574,10 @@ fn lit(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>
 
 /// `lit`, where the lines that the call printed in colour (`ink`: `ChatLog::inks` for the call) are drawn in them.
 fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::Lang>, ink: &[Inked]) -> AnyElement {
+    // A call of any card that printed bytes and no text is the one line that says so (`binary_el`), as the card of a command has it.
+    if let Some(words) = tools::binary_words(lines) {
+        return binary_el(words, look);
+    }
     let ink = (!ink.is_empty()).then_some((look.ix, ink));
     if !pictures::carries(lines) {
         return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).into_any_element();
@@ -582,6 +586,13 @@ fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::L
     details_ink(&words, most.min(MOST_CARD), look.theme, look.mono, lang, ink)
         .child(pictures::tool_pictures(&addresses, look.ix, look.theme, !words.is_empty(), look.view))
         .into_any_element()
+}
+
+/// What a card holds of a call that printed bytes and no text (`tools::binary_words`): ONE quiet line, in the well of the lines that it stands for, named
+/// `chat-binary-…` so that a test or a script knows that the bytes were not set. The lines themselves stay in the call.
+fn binary_el(words: String, look: &Look) -> AnyElement {
+    let ix = look.ix;
+    named(details_lit(&[Detail::Output(words)], 1, look.theme, look.mono, None), move || format!("chat-binary-{ix}")).into_any_element()
 }
 
 /// The lines that the call printed in colour, as the log of the window was told them (`Event::Ink`): none for a call that printed none.
@@ -635,8 +646,11 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         Some(_) => object_el(&Object::Words(shown), look),
         None => shell_el(&shown, look.theme, look.mono),
     };
+    // What it printed when that was bytes and no text (a program, a picture) is ONE quiet line that says so, with no way to more lines: the lines are boxes and replacement
+    // marks that nobody reads, and they stay in the call (`binary_el`). It is read from the lines as they came, which `plain` takes the control marks out of.
+    let binary = tools::binary_words(if tool.whole.is_empty() { lines } else { &tool.whole });
     let (kept, left) = counted(tool, lines);
-    let all = Some((opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
+    let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
@@ -651,7 +665,10 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let source = if all_open && !whole.is_empty() { &whole } else { &details };
             // What the command printed in colour, read only for a card that is open.
             let ink = inks_of(look, cx);
-            let well = || scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx);
+            let well = || match &binary {
+                Some(words) => binary_el(words.clone(), look),
+                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx),
+            };
             Some(match &raw {
                 Some(raw) if source.is_empty() => raw_el(raw, look),
                 Some(raw) => div().w_full().flex().flex_col().gap(px(S1)).child(raw_el(raw, look)).child(well()).into_any_element(),
@@ -694,7 +711,11 @@ fn tail_under(look: &Look) -> Option<AnyElement> {
     if tool.state != ToolState::Running {
         return None;
     }
-    let lines = chat::tail_of(&plain(&tool.whole));
+    // What a command at work has printed that is bytes is the one line that says so, as in its card: a build that prints a program is not a tail of boxes.
+    let lines = match tools::binary_words(&tool.whole) {
+        Some(words) => vec![Detail::Output(words)],
+        None => chat::tail_of(&plain(&tool.whole)),
+    };
     if lines.is_empty() {
         return None;
     }

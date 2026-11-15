@@ -21,6 +21,11 @@ fn turn(said: &str, call: [Event; 2]) -> Vec<Event> {
     events
 }
 
+/// The first bytes of a program as a reader that does not know them makes lines of them: replacement marks among a few letters, a NUL and some controls.
+fn program(lines: usize) -> Vec<Detail> {
+    (0..lines).map(|n| Detail::Output(format!("\u{fffd}\u{fffd}\u{fffd}\u{fffd}\0\u{1}\u{2}__TEXT{n}\u{fffd}\u{fffd}\u{fffd}\0\0"))).collect()
+}
+
 fn inside(inner: (f32, f32, f32, f32), outer: (f32, f32, f32, f32)) -> bool {
     inner.0 >= outer.0 - 0.5 && inner.1 >= outer.1 - 0.5 && inner.0 + inner.2 <= outer.0 + outer.2 + 0.5 && inner.1 + inner.3 <= outer.1 + outer.3 + 0.5
 }
@@ -48,6 +53,53 @@ fn at_rest(cx: &mut TestAppContext, events: Vec<Event>) -> (WindowGuard, AnyWind
         })
         .unwrap();
     (guard, handle, terminal, boxes)
+}
+
+#[gpui_kit::test]
+fn the_bytes_of_a_program_are_one_quiet_line_in_the_card_of_the_command(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, rest) = at_rest(cx, turn("what is in it", call("c1", "head -c 96 /bin/ls", "execute", program(6))));
+    assert!(rest.contains_key("chat-tool-1") && !rest.contains_key("chat-tool-body-1"), "the row of the command is shut: {:?}", names_with(&rest, "chat-"));
+    cx.update_window(handle, |_, window, cx| {
+        let open = pressed(window, cx, "chat-tool-1");
+        let (body, line) = (
+            open.get("chat-tool-body-1").copied().unwrap_or_else(|| panic!("the card is open: {:?}", names_with(&open, "chat-"))),
+            open.get("chat-binary-1").copied().unwrap_or_else(|| panic!("the card holds the line that says it was bytes: {:?}", names_with(&open, "chat-"))),
+        );
+        assert!(inside(line, body), "the line is inside the card: {line:?} in {body:?}");
+        assert!(body.3 <= 3.0 * 24.0, "and it is the one line, not the six lines of boxes that were printed: {body:?}");
+        // A `head` only looks, so its row says what it looks at and the card keeps the command as it was worded, first; the one line stands under it.
+        let raw = open.get("chat-raw-1").copied().unwrap_or_else(|| panic!("the card keeps the command that ran: {:?}", names_with(&open, "chat-")));
+        assert!(inside(raw, body) && raw.1 < line.1, "the command stands over the one line: {raw:?} over {line:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_bytes_of_a_command_that_does_more_than_look_are_the_one_line_alone_in_its_card(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _rest) = at_rest(cx, turn("run it", call("c1", "./prog --dump", "execute", program(40))));
+    cx.update_window(handle, |_, window, cx| {
+        let open = pressed(window, cx, "chat-tool-1");
+        let (body, line) = (
+            open.get("chat-tool-body-1").copied().unwrap_or_else(|| panic!("the card is open: {:?}", names_with(&open, "chat-"))),
+            open.get("chat-binary-1").copied().unwrap_or_else(|| panic!("the card holds the line that says it was bytes: {:?}", names_with(&open, "chat-"))),
+        );
+        assert!(inside(line, body) && body.3 <= 2.0 * 24.0, "the one line is all of the card, not forty lines of boxes: {body:?}");
+        assert!(!open.contains_key("chat-raw-1") && !open.contains_key("chat-tool-all-1"), "no command to keep and no way to more lines: {:?}", names_with(&open, "chat-"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_lines_of_a_command_that_printed_text_are_set_as_they_were(cx: &mut TestAppContext) {
+    let text: Vec<Detail> = (1..=6).map(|n| Detail::Output(format!("test case {n} ... ok"))).collect();
+    let (_guard, handle, _terminal, _rest) = at_rest(cx, turn("run them", call("c1", "cargo test", "execute", text)));
+    cx.update_window(handle, |_, window, cx| {
+        let open = pressed(window, cx, "chat-tool-1");
+        let body = open.get("chat-tool-body-1").copied().unwrap_or_else(|| panic!("the card is open: {:?}", names_with(&open, "chat-")));
+        assert!(!open.contains_key("chat-binary-1"), "text is not bytes: {:?}", names_with(&open, "chat-"));
+        assert!(body.3 >= 6.0 * 16.0, "its six lines are in the card: {body:?}");
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
