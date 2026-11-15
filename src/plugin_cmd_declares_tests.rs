@@ -31,3 +31,27 @@ fn enable_says_what_a_plugin_declares_and_that_it_is_not_enforced_and_nothing_wh
     let empty = enable_lines(&manifest("capabilities = []\n"), &dir, None, "none");
     assert_eq!(empty.len(), 4, "an empty list says nothing: {empty:?}");
 }
+
+#[test]
+fn enable_says_that_a_plugin_checks_a_turn_at_its_end_and_what_that_does_not_let_it_do_and_nothing_where_it_does_not() {
+    let dir = Scratch::new("enable-checks-turns");
+    dir.create();
+    let lines = enable_lines(&manifest("checks_turns = true\n"), &dir, None, "none");
+    let words = lines.join("\n");
+    assert_eq!(
+        lines.iter().find(|line| line.starts_with("Checks a turn")).map(String::as_str),
+        Some("Checks a turn at its end: can hold Done, never allow"),
+        "{words}"
+    );
+    let at = |start: &str| lines.iter().position(|line| line.starts_with(start));
+    assert!(at("Run:") < at("Checks a turn") && at("Checks a turn") < at("Env:"), "after what runs, before what it is given\n{words}");
+
+    // After what it declares, where it declares something too.
+    let both = enable_lines(&manifest("capabilities = [\"panes.read\"]\nchecks_turns = true\n"), &dir, None, "none");
+    let at = |start: &str| both.iter().position(|line| line.starts_with(start));
+    assert!(at("Declares:") < at("Checks a turn") && at("Checks a turn") < at("Env:"), "{both:?}");
+
+    let off = enable_lines(&manifest("checks_turns = false\n"), &dir, None, "none");
+    assert_eq!(off.len(), 4, "a plugin that does not check turns is told as it always was: {off:?}");
+    assert!(off.iter().all(|line| !line.starts_with("Checks")), "{off:?}");
+}

@@ -288,6 +288,10 @@ fn enable_lines(
     if let Some(declares) = plugin_host::needs::declares_line(manifest) {
         lines.push(format!("{declares} ({})", plugin_host::needs::NOT_ENFORCED));
     }
+    // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508).
+    if manifest.checks_turns {
+        lines.push(crate::turn_check::CHECKS_TURNS_LINE.to_string());
+    }
     lines.push(format!("Env:     {env_display}"));
     lines
 }

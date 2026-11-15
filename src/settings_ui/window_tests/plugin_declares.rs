@@ -46,3 +46,33 @@ fn the_card_that_asks_to_turn_a_plugin_on_says_what_it_declares_and_that_nothing
     let told = said(cx, &view);
     assert!(told.contains("plugins asking: turn on script") && !told.contains("plugins asking declares"), "{told}");
 }
+
+#[gpui_kit::test]
+fn the_card_that_asks_to_turn_a_plugin_on_says_that_it_checks_a_turn_at_its_end_and_never_allows_and_only_for_a_plugin_that_does(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Plugins, &Config::default());
+    let checking = PluginSummary { checks_turns: true, ..plugin("checker", &[]) };
+    let both = PluginSummary { checks_turns: true, ..plugin("both", &["panes.read"]) };
+    cx.update_window(handle, |_, _, cx| {
+        view.update(cx, |view, cx| view.set_plugins(vec![checking, both, plugin("script", &[])], true, cx))
+    })
+    .unwrap();
+
+    // The line stands alone for a plugin that declares nothing else: it is a reason for the card's dim lines to be there at all.
+    ask(cx, handle, &view, "checker");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("plugin-confirm") && boxes.has("plugin-confirm-checks"), "drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
+    assert!(!boxes.has("plugin-confirm-declares"), "it declares no capability");
+    let told = said(cx, &view);
+    assert!(told.contains("plugins asking checks: Checks a turn at its end: can hold Done, never allow"), "{told}");
+
+    // And with the capabilities it declares: both lines.
+    ask(cx, handle, &view, "both");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("plugin-confirm-declares") && boxes.has("plugin-confirm-checks"), "drawn: {:?}", boxes.0.keys().collect::<Vec<_>>());
+
+    ask(cx, handle, &view, "script");
+    let boxes = drawn(cx, handle);
+    assert!(boxes.has("plugin-confirm") && !boxes.has("plugin-confirm-checks"), "a plugin that does not check turns gets the card it had");
+    let told = said(cx, &view);
+    assert!(!told.contains("plugins asking checks"), "{told}");
+}
