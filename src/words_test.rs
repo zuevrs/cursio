@@ -1451,7 +1451,8 @@ mod translations {
         ("Thread", 1307),
         ("Other window files", 920),
         ("Palette", 24),
-        ("Rail, Manager, Board", 352),
+        // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
+        ("Rail, Manager, Board", 356),
         ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 282),
     ];
     const WORKSPACE: usize = 0;

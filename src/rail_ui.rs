@@ -1759,7 +1759,7 @@ fn options_view(menu: &crate::menu::Menu, card: &Card, tone: Hsla, pill: &Entity
                         let (ink, fill) = if chosen {
                             (primary.ink, crate::theme::mix(primary.fill, primary.ink, keycaps::CAP_SHARE + 0.06))
                         } else {
-                            (theme.text_faint, crate::theme::mix(if cursor { quiet.hover } else { quiet.fill }, theme.text, keycaps::CAP_SHARE))
+                            (theme.text_faint, keycaps::cap_ground(if cursor { quiet.hover } else { quiet.fill }, &theme))
                         };
                         crate::controls::key_cap_over(text, ink, fill).into_any_element()
                     }
