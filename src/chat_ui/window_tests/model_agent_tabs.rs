@@ -102,6 +102,11 @@ fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) 
             cx,
         );
         window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1 }), cx);
+        // The hand lets the alt key go: the window keeps the modifiers of the last event it had, and a key pressed later is not an alt key.
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseMove(gpui_kit::MouseMoveEvent { position, pressed_button: None, modifiers: gpui_kit::Modifiers::none() }),
+            cx,
+        );
         window.render_frame(cx);
     })
     .unwrap();
