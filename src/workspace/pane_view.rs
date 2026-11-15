@@ -404,12 +404,12 @@ fn chip_with_head(chip: gpui_kit::AnyElement, group: &SharedString, kept: bool) 
 /// A part of the head that the window test reads: GPUI's own account of whether it is drawn, given what the pointer is on (`test_support`, which
 /// is a part that has an id of its own). In the app, and in any build that is not a test, it is the part and nothing more.
 #[cfg(test)]
-fn seen<E: gpui_kit::TestSupportExt + gpui_kit::IntoElement + 'static>(part: E) -> gpui_kit::AnyElement {
+pub(super) fn seen<E: gpui_kit::TestSupportExt + gpui_kit::IntoElement + 'static>(part: E) -> gpui_kit::AnyElement {
     part.test_support().into_any_element()
 }
 
 #[cfg(not(test))]
-fn seen<E: gpui_kit::IntoElement>(part: E) -> gpui_kit::AnyElement {
+pub(super) fn seen<E: gpui_kit::IntoElement>(part: E) -> gpui_kit::AnyElement {
     part.into_any_element()
 }
 

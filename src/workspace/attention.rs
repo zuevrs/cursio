@@ -125,6 +125,10 @@ impl Workspace {
         let Some(pane) = self.panes.get(&id) else {
             return "Terminal".to_string();
         };
+        // The Browser is called by its page (`browser_view::pane`); the shell under it has no name to be told by.
+        if pane.browser.is_some() {
+            return self.browser_name();
+        }
         let terminal = pane.terminal.read(cx);
         match terminal.process.as_deref() {
             Some(process) if !is_shell(process) => self.program_name(process),

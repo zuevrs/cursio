@@ -321,7 +321,8 @@ impl Workspace {
         let candidates: Vec<PaneId> = leaves
             .iter()
             .copied()
-            .filter(|id| *id != from && self.panes.get(id).is_some_and(|pane| pane.chat.is_none() && pane.terminal.read(cx).chat().is_none()))
+            // The shell under a pane of the Browser has nothing on its screen that anybody wrote: it is not a terminal that `@terminal` can read.
+            .filter(|id| *id != from && self.panes.get(id).is_some_and(|pane| pane.browser.is_none() && pane.chat.is_none() && pane.terminal.read(cx).chat().is_none()))
             .collect();
         let near = super::panes::nearest_agent_pane_in_tab(from, &leaves, &candidates)?;
         let terminal = self.panes.get(&near)?.terminal.read(cx);

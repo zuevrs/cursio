@@ -38,6 +38,8 @@ mod chooser_tests;
 mod no_browser_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod annotating_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod pane_tests;
 use area::Pick;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
@@ -2201,7 +2203,7 @@ impl Workspace {
                             .child("Browser"),
                     ),
             )
-            .child(div().flex_1().min_w_0().child(self.browser_address(live, NAV_HEIGHT, true, window, cx)))
+            .child(div().flex_1().min_w_0().child(self.browser_address(live, NAV_HEIGHT, true, true, window, cx)))
             .child(
                 div()
                     .flex_none()
@@ -2500,11 +2502,12 @@ impl Workspace {
     }
 
     /// The bar: back, forward, reload (or stop), and the address, then (`tools`) the buttons that read the page for an agent and the one that opens it outside. It is `height`
-    /// high: the card's 34, or the head's where the bar is the head of a pane.
-    fn browser_address(&self, live: bool, height: f32, tools: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// high: the card's 34, or the head's where the bar is the head of a pane. The address is typed in the bar where `typing` (the one field is in one place: a bar that is not
+    /// the one that draws the page, in a tab that has two panes of the Browser, only says it).
+    fn browser_address(&self, live: bool, height: f32, tools: bool, typing: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let loading = live && self.browser.at.loading;
-        let editing = self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
+        let editing = typing && self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let address = shown_address(&self.browser.at.url);
         let reload = if loading {
             probe::named(

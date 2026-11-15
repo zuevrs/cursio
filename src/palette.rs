@@ -5871,3 +5871,6 @@ mod menu_rows_tests;
 // The commands that only a Mac has, which the palette of Windows does not list (`build208_win_words_and_dead_rows`, w3).
 #[cfg(test)]
 mod mac_only_tests;
+// `New Browser tab` (`build294_browser_is_a_tab`): its words, that it has no key or list, and where it stands among the lines that make a tab.
+#[cfg(test)]
+mod browser_tab_tests;

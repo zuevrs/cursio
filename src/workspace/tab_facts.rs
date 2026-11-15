@@ -367,13 +367,17 @@ impl Workspace {
         let agent = agents.iter().find(|agent| agent.key == (self.machine.clone(), id));
         // The pane's own shell at its prompt is no program that a person started, so it is none and the row says `Terminal` (`facts::called`): the window
         // hears a fresh pane's program as the pane is seated (b950), and a row called `zsh` said what no other place of the window says. A program that
-        // ended has the name it had, a shell too; where none was ever heard, the pane says what it is called.
-        let program = terminal
-            .process
-            .as_deref()
-            .filter(|process| terminal.exited.is_some() || !is_shell(process))
-            .map(|process| self.program_name(process))
-            .or_else(|| terminal.exited.map(|_| terminal.heading()));
+        // ended has the name it had, a shell too; where none was ever heard, the pane says what it is called. The Browser is called by its page, and the shell that is hidden
+        // under it is nobody's program (`browser_view::pane`).
+        let browser = pane.browser.is_some();
+        let program = browser.then(|| self.browser_name()).or_else(|| {
+            terminal
+                .process
+                .as_deref()
+                .filter(|process| terminal.exited.is_some() || !is_shell(process))
+                .map(|process| self.program_name(process))
+                .or_else(|| terminal.exited.map(|_| terminal.heading()))
+        });
         let called = (!here)
             .then(|| self.tabs.iter().find(|tab| self.float.holds(tab, id)))
             .flatten()
@@ -393,8 +397,8 @@ impl Workspace {
                 held: Some(agent.for_secs),
                 how: super::rail_agents::how_of(terminal),
             }),
-            folder: terminal.cwd.as_ref().map(|cwd| cwd.display().to_string()),
-            exited: terminal.exited,
+            folder: terminal.cwd.as_ref().filter(|_| !browser).map(|cwd| cwd.display().to_string()),
+            exited: terminal.exited.filter(|_| !browser),
             parent: self.session.parent_pane(id),
             called,
         })
