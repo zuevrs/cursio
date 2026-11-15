@@ -306,7 +306,7 @@ impl Workspace {
             .filter(|process| is_shell(process));
         let name = in_front.unwrap_or_else(crate::pty::shell_name);
         let Some(kind) = history::Kind::of(&name) else {
-            return (none, format!("The commands are read from zsh, bash and fish. {name} keeps them in its own way."));
+            return (none, format!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way."));
         };
         let commands = self.history.commands(kind);
         if !commands.is_empty() {

@@ -354,12 +354,12 @@ fn fish() -> Option<PathBuf> {
 }
 
 /// Whether there is a shell of this kind to ask what it would offer: zsh and
-/// fish are asked, and bash is not.
+/// fish are asked, and bash and PowerShell are not.
 pub fn available_for(kind: Kind) -> bool {
     match kind {
         Kind::Zsh => zsh().is_some(),
         Kind::Fish => fish().is_some(),
-        Kind::Bash => false,
+        Kind::Bash | Kind::PowerShell => false,
     }
 }
 
@@ -396,6 +396,7 @@ pub fn candidates_in(kind: Kind, dir: &Path, line: &str) -> Result<Vec<Candidate
         Kind::Zsh => candidates(dir, line),
         Kind::Fish => ask_fish(&fish().ok_or("fish is not here")?, dir, line, None),
         Kind::Bash => Err("bash is not asked".to_string()),
+        Kind::PowerShell => Err("PowerShell is not asked".to_string()),
     }
 }
 

@@ -27,6 +27,7 @@ fn written(kind: Kind, command: &str) -> String {
         Kind::Zsh => format!(": 1700000000:0;{command}\n"),
         Kind::Bash => format!("#1700000000\n{command}\n"),
         Kind::Fish => format!("- cmd: {command}\n  when: 1700000000\n"),
+        Kind::PowerShell => format!("{command}\n"),
     }
 }
 
@@ -118,6 +119,11 @@ fn a_bash_history_with_every_damage_of_bytes() {
 #[test]
 fn a_fish_history_with_every_damage_of_bytes() {
     damage_matrix(Kind::Fish);
+}
+
+#[test]
+fn a_powershell_history_with_every_damage_of_bytes() {
+    damage_matrix(Kind::PowerShell);
 }
 
 /// What `load` says of a place that is not a history file: it comes back, with the words a person can use, and never waits.

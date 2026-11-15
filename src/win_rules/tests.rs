@@ -27,7 +27,6 @@ const HOME: Table = Table {
     places: |line, code| count(line, code, "var(\"HOME\")", false) + count(line, code, "var_os(\"HOME\")", false),
     rows: &[
         ("src/codex_bridge.rs", 1, "`here` lists the Codex homes in which the steering sockets are looked for: the sockets are in a folder of a Unix"),
-        ("src/history.rs", 1, "`Env::current` reads the home folder to find the history file of a Unix shell"),
         ("src/theme/custom/delete.rs", 1, "`real_bin` finds `~/.Trash` of a Mac and returns nothing, before it reads HOME, on any other system"),
     ],
 };
