@@ -1,0 +1,38 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 12: what Windows Terminal left on a PC is taken in. A settings.json of Windows Terminal (a fixture made by hand, with the comments at the top that the program writes, a comma before
+# a closing bracket, a font, a colour scheme, a cursor, a history size and two keys) is put where its package keeps it, under the scratch home. `cursio import` with no word says which
+# terminals left settings; `--dry-run` says what would be taken; the import writes a look and the font into the scratch world's config; `--undo` puts the config back as it was.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\w01_import_none.txt import
+chatstart Copy-Item "$env:CURSIO_CONFIG" "$env:PROOF_LOG\config_0_before.toml"; $d = "$env:USERPROFILE\AppData\Local\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState"; New-Item -Force -ItemType Directory $d | Out-Null; Copy-Item {{PROOFBIN}}\wt_settings.json "$d\settings.json"; Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\w02_import_found.txt import
+cli {{OUT}}\w03_dry_run.txt import --from wt --dry-run
+cli {{OUT}}\w04_dry_run_json.txt import --from wt --dry-run --json
+cli {{OUT}}\w05_import.txt import --from wt
+chatstart Copy-Item "$env:CURSIO_CONFIG" "$env:PROOF_LOG\config_1_after_import.toml"; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+cli {{OUT}}\w06_undo.txt import --undo
+chatstart Copy-Item "$env:CURSIO_CONFIG" "$env:PROOF_LOG\config_2_after_undo.toml"; Write-Host "OK$(0+3)"
+wait_for dump 30000 OK3
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has w01_import_none.txt no settings of another terminal were found
+#? has w02_import_found.txt Windows Terminal %LOCALAPPDATA%\Packages\Microsoft.WindowsTerminal_8wekyb3d8bbwe\LocalState\settings.json
+#? has w03_dry_run.txt Font            Cascadia Code, 11 pt
+#? has w03_dry_run.txt Colours         Imported: Windows Terminal Proof Dark (text #dcdfe4 on #282c34, and the 16 of ANSI)
+#? has w03_dry_run.txt Scrollback      12,000 lines
+#? has w03_dry_run.txt Cursor shape    bar
+#? has w03_dry_run.txt Dry run: nothing was written.
+#? has w04_dry_run_json.txt "dry_run":true
+#? has w05_import.txt Brought along, into
+#? has config_1_after_import.toml theme = "imported-wt-proof-dark"
+#? has config_1_after_import.toml family = "Cascadia Code"
+#? has config_1_after_import.toml scrollback = 12000
+#? has w06_undo.txt is as it was.
+#? same config_0_before.toml config_2_after_undo.toml
