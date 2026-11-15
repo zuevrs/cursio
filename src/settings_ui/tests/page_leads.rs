@@ -4,6 +4,8 @@
 //! of the card still fit in the lowest window.
 
 use super::*;
+// The module of this file is called `page_leads` too, and `use super::*` brings it in over the page's own: the page's module is named in full.
+use crate::settings_ui::page_leads;
 
 /// What the pages whose body opens with a line of their own say, and the page that says it.
 fn own_lines() -> [(Page, &'static str); 5] {
