@@ -1367,6 +1367,8 @@ mod home_pin_tests;
 mod windows_look_tests;
 #[cfg(test)]
 mod parent_tests;
+#[cfg(all(test, windows))]
+mod chain_tests;
 
 #[cfg(test)]
 mod tests {
