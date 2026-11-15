@@ -280,6 +280,13 @@ impl Voice {
     }
 }
 
+/// What is left of a list of tasks when those that have ended are let go, in the order they had. The window starts a task each time dictation begins, to
+/// tell it the time for as long as it goes on, and that task ends when dictation does; its handle stayed in the window's list for good, one for every press of the
+/// key for as long as the window lived (`b1610`). A task that has not ended keeps its handle: letting go of it would cancel it.
+pub fn unfinished<T>(tasks: Vec<T>, is_finished: impl Fn(&T) -> bool) -> Vec<T> {
+    tasks.into_iter().filter(|task| !is_finished(task)).collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -467,5 +474,25 @@ mod tests {
         assert_eq!(voice.heard(Heard::Words("late".into()), t0), None);
         assert_eq!(voice.describe(), None);
         assert!(!voice.wants_ticks());
+    }
+
+    #[test]
+    fn the_tasks_that_ended_are_let_go_and_those_that_go_on_are_kept_in_their_order() {
+        // (name, ended): the listener that lives as long as the window, the clocks of three presses of the key, the last of which still goes.
+        let tasks = vec![("listener", false), ("press 1", true), ("press 2", true), ("press 3", false)];
+        assert_eq!(unfinished(tasks, |&(_, ended)| ended), [("listener", false), ("press 3", false)]);
+        assert!(unfinished(vec![("a", true), ("b", true)], |&(_, ended)| ended).is_empty(), "every task ended");
+        assert_eq!(unfinished(vec![("a", false), ("b", false)], |&(_, ended)| ended), [("a", false), ("b", false)], "none ended");
+        assert!(unfinished(Vec::<(&str, bool)>::new(), |&(_, ended)| ended).is_empty());
+        // A window that is dictated into a thousand times holds the listener and the clock that goes now, and not a thousand clocks.
+        let mut held: Vec<(u32, bool)> = vec![(0, false)];
+        for press in 1..=1_000 {
+            for clock in held.iter_mut().skip(1) {
+                clock.1 = true;
+            }
+            held = unfinished(held, |&(_, ended)| ended);
+            held.push((press, false));
+        }
+        assert_eq!(held, [(0, false), (1_000, false)]);
     }
 }
