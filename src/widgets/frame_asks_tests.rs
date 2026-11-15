@@ -158,6 +158,16 @@ const ROWS: &[Row] = &[
         reason: "one spring of about a quarter of a second (`springs::SETTLE`); `Glide::wants_frame` is false once the square is at rest, under reduced motion and where the \
                  clock is stepped by hand, so a pill at rest asks nothing",
     },
+    // New with the card that goes from one agent's tile to the next as one card (his A899f, `rail::hand_over`): the two fades of its words, one call for each.
+    Row {
+        file: "src/rail_ui.rs",
+        calls: 2,
+        what: "the words of the rail's card fade out and the next agent's fade in when the card goes from one tile to another",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "two fades of half of `Motion::FAST` each (`hand_over::OUT`, `hand_over::IN`), asked for from the first frame of the hand-over until it is done; a card that stands, one that \
+                 came cold, a run under reduced motion, a scripted run and a window that the system does not move ask nothing (`hand_over_to` needs `moves()`)",
+    },
     Row {
         file: "src/element.rs",
         calls: 1,
