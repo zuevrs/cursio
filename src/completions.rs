@@ -123,7 +123,7 @@ pub const VERBS: &[Verb] = &[
         "what a person does with git before the work leaves the machine",
         &[
             "status", "branch-status", "diff", "stage", "unstage", "stage-hunk", "unstage-hunk", "revert-hunk", "discard", "commit", "push", "pull",
-            "branches", "switch", "log", "undo-commit", "stash", "pr", "issue", "base", "checks", "check-log", "ci-report", "pr-comments", "author", "message",
+            "branches", "switch", "log", "undo-commit", "stash", "tag", "pr", "issue", "base", "checks", "check-log", "ci-report", "pr-comments", "author", "message",
             "graph", "probe", "halfway", "clone",
         ],
         &["--root", "--pane", "--json", "--machine", "--help"],

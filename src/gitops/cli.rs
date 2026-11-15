@@ -46,6 +46,10 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               last commit has it; nothing changed is refused, and so is a file in conflict (settle it first)
   stash apply STASH           bring its changes back to the folder; the stash stays in the list
   stash drop STASH --yes      let it go (not done without --yes; the hash it says is the way back for as long as git keeps the commit)
+  tag [list]                  the tags, the newest first: a name, the commit it names, and `(here)` for the commit the folder is on
+  tag new NAME [-m TEXT]      name the commit the folder is on (with -m, a tag that has words and a maker of its own); a name that is a
+                              tag already is refused, never moved. Nothing is pushed
+  tag delete NAME --yes       take the name away (not done without --yes); the commit stays, and so does any copy of the tag on a remote
   halfway --old BRANCH --new BRANCH
                               whether a switch from the first to the second was stopped halfway (by a hook of yours that refused
                               the move of HEAD, which git 2.50 and newer ask it for after the files were written): the folder
@@ -643,6 +647,34 @@ fn execute(args: &[String]) -> Result<Said, Told> {
                     Ok(said(format!("dropped {}; `git stash apply {}` brings it back until git collects it\n", stash::told(&gone), gone.oid), "dropped", gone))
                 }
                 _ => Err(Told::Usage(format!("stash: not something to do: {} (list, save, apply or drop)", one_line(&sub)))),
+            }
+        }
+        "tag" => {
+            let sub = if line.words.first().is_some_and(|word| !word.starts_with('-')) { line.words.remove(0) } else { "list".to_string() };
+            match sub.as_str() {
+                "list" => {
+                    if !line.rest()?.is_empty() {
+                        return Err(Told::Usage("tag list: takes no words".to_string()));
+                    }
+                    let all = tags(root)?;
+                    let text: String = all.iter().map(|tag| format!("{} {}{}\n", tag.short, one_line(&tag.name), if tag.here { " (here)" } else { "" })).collect();
+                    Ok(said(text, "tags", all))
+                }
+                "new" => {
+                    let mut parts = line.values("-m")?;
+                    parts.extend(line.values("--message")?);
+                    let [name]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("tag new: name one tag".to_string()))?;
+                    let words = (!parts.is_empty()).then(|| parts.join(" "));
+                    let made = tags::tag_new(root, &name, words.as_deref())?;
+                    Ok(said(format!("tagged {}\n", tags::told(&made)), "tag", made))
+                }
+                "delete" => {
+                    let yes = line.flag("--yes");
+                    let [name]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("tag delete: name one tag".to_string()))?;
+                    let gone = tags::tag_delete(root, &name, yes)?;
+                    Ok(said(format!("deleted the tag {}; `git tag {} {}` puts it back\n", tags::told(&gone), one_line(&gone.name), gone.oid), "deleted", gone))
+                }
+                _ => Err(Told::Usage(format!("tag: not something to do: {} (list, new or delete)", one_line(&sub)))),
             }
         }
         "check-log" => {

@@ -147,6 +147,11 @@ pub mod stash;
 #[cfg(test)]
 mod stash_tests;
 pub use stash::{Stash, stashes};
+/// The tags of a project: names on commits, made at the commit the folder is on and taken away (`cursio git tag`; the menu behind the three dots).
+pub mod tags;
+#[cfg(test)]
+mod tags_tests;
+pub use tags::{Tag, tags};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;

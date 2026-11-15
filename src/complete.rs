@@ -1502,6 +1502,7 @@ fn complete_cursio(dir: &Path, home: &Path, args: &[String], word: &str) -> Vec<
             ("log", "show recent commits"),
             ("undo-commit", "take the last commit off the branch"),
             ("stash", "put changes aside, list them, bring one back or drop it"),
+            ("tag", "list the tags, name this commit or take a name away"),
             ("pr", "show or create pull request"),
             ("issue", "show an issue"),
             ("base", "show the branch this one was cut from"),

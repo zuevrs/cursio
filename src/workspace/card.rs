@@ -43,6 +43,8 @@ pub(in crate::workspace) mod branch_cleanup;
 mod ship_view;
 // What the foot of the Changes panel says beside the commit: the stashes (and, after them, the tags and the history of a file).
 pub(in crate::workspace) mod ship_depth;
+// The tags section of that foot.
+pub(in crate::workspace) mod ship_tags;
 pub(super) mod turn_group;
 mod review_ask;
 // The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.
