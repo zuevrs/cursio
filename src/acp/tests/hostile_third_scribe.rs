@@ -168,9 +168,12 @@ fn a_read_that_names_a_pipe_a_path_of_megabytes_or_a_hundred_thousand_places_is_
         let path = format!("/{}", "a/".repeat(2 << 20));
         need(read_asked(&[path]), || "a read of a path of 4 MB was taken for one of Cursio's own files".to_string())
     });
-    matrix.cell_costing("a call that names 100,000 places", 8 << 20, 1, 80, || {
-        let paths: Vec<String> = (0..100_000).map(|n| format!("/tmp/x/{n}")).collect();
-        need(read_asked(&paths), || "a read of 100,000 places was taken for one of Cursio's own files".to_string())
+    // Mended to the new fact in b1784: a place is three parts of a message (its object, its two members and the comma of the list), a message of more than `wire::MOST_PARTS`
+    // (262,144, it was a million) is told as talk and not read, so the largest call that is still read names 80,000 places (240,000 parts); the one that is not read is
+    // pinned by `hostile_wire_parts`. The name of this test keeps the number of before.
+    matrix.cell_costing("a call that names 80,000 places", 8 << 20, 1, 80, || {
+        let paths: Vec<String> = (0..80_000).map(|n| format!("/tmp/x/{n}")).collect();
+        need(read_asked(&paths), || "a read of 80,000 places was taken for one of Cursio's own files".to_string())
     });
     matrix.end();
 }

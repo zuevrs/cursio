@@ -192,16 +192,16 @@ fn a_message_of_ten_megabytes_that_is_all_parts_is_read_and_handled_in_a_bounded
         "j".repeat(10 << 20)
     );
     // A message of more parts than `MOST_PARTS` is refused whole (a few bytes held for it, three times its size at most). One that has fewer is read, and a part
-    // is a few hundred bytes of the tree that holds it, thirty times the text of a key and its value: so what the most that is read (a million keys) holds, a third
-    // of a gigabyte at once, is told and bounded at forty times the line.
+    // is a few hundred bytes of the tree that holds it, thirty times the text of a key and its value: so what the most that is read (a quarter of a million keys, and
+    // not a million as before b1784) holds, about a hundred megabytes at once, is told and bounded at forty times the line.
     let cells: Vec<(&str, String, u64)> = vec![
         ("one string of 10 MiB (the control)", one_string, 3),
         ("five million zeros", dense("0", 5_000_000), 3),
         ("three million empty objects", dense("{}", 3_000_000), 3),
         ("three million empty arrays", dense("[]", 3_000_000), 3),
         ("two and a half million one-letter strings", dense("\"a\"", 2_500_000), 3),
-        ("six hundred thousand keys", many_keys(600_000), 40),
-        ("a million keys, the most that is read", many_keys(1_000_000), 40),
+        ("six hundred thousand keys, past the most that is read", many_keys(600_000), 40),
+        ("a quarter of a million keys, the most that is read", many_keys(262_135), 40),
     ];
     for (damage, line, times) in cells {
         let size = line.len() as u64;
