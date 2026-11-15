@@ -1,0 +1,50 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 8: `cursio hooks install` and `uninstall` for Codex, Gemini CLI and Grok, in the scratch world's own home (proof 6 did Claude Code). Each agent keeps its hooks in a file of its
+# own under the home folder; a word that the pane's shell prints only when the command has ended is what the script waits for, as in proof 6. Cursor Agent is left out on purpose:
+# its folder can be named by a variable that the person's shell may carry, and no scratch world should be the place to learn that.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\k00_usage.txt hooks install nonsense
+cli {{OUT}}\k01_look_before.txt hooks look codex gemini grok
+cli {{OUT}}\k02_install_codex.txt hooks install codex
+cli {{OUT}}\k03_install_gemini.txt hooks install gemini
+cli {{OUT}}\k04_install_grok.txt hooks install grok
+cli {{OUT}}\k05_status.txt hooks status
+cli {{OUT}}\k06_look_after.txt hooks look codex gemini grok
+chatstart Get-ChildItem "$env:USERPROFILE" -Recurse -Force -File | Where-Object { $_.FullName -notmatch '\\\.git\\' } | ForEach-Object { $_.FullName.Substring($env:USERPROFILE.Length) + ' ' + $_.Length } | Set-Content "$env:PROOF_LOG\files_after_install.txt"; Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\k07_uninstall_codex.txt hooks uninstall codex
+cli {{OUT}}\k08_uninstall_gemini.txt hooks uninstall gemini
+cli {{OUT}}\k09_uninstall_grok.txt hooks uninstall grok
+cli {{OUT}}\k10_look_end.txt hooks look codex gemini grok
+chatstart Get-ChildItem "$env:USERPROFILE" -Recurse -Force -File | Where-Object { $_.FullName -notmatch '\\\.git\\' } | ForEach-Object { $_.FullName.Substring($env:USERPROFILE.Length) + ' ' + $_.Length } | Set-Content "$env:PROOF_LOG\files_after_uninstall.txt"; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has k00_usage.txt exit 2
+#? has k00_usage.txt usage: cursio hooks install [claude|codex|gemini|cursor|grok|pi|opencode|dsh]
+#? match k01_look_before.txt ^codex\topen\t
+#? match k01_look_before.txt ^gemini\topen\t
+#? match k01_look_before.txt ^grok\topen\t
+#? has k02_install_codex.txt Codex: added Cursio's hooks to %USERPROFILE%\.codex\hooks.json (a new file)
+#? has k02_install_codex.txt Codex: recorded that Codex trusts Cursio's hooks
+#? has k03_install_gemini.txt Gemini CLI: added Cursio's hooks to %USERPROFILE%\.gemini\settings.json (a new file)
+#? has k04_install_grok.txt Grok: added Cursio's hooks to %USERPROFILE%\.grok\hooks\cursio.json (a new file)
+#? has k05_status.txt Codex: installed in %USERPROFILE%\.codex\hooks.json, and Codex trusts them
+#? has k05_status.txt Gemini CLI: installed in %USERPROFILE%\.gemini\settings.json
+#? has k05_status.txt Grok: installed in %USERPROFILE%\.grok\hooks\cursio.json
+#? match k06_look_after.txt ^codex\tdone\t
+#? match k06_look_after.txt ^gemini\tdone\t
+#? match k06_look_after.txt ^grok\tdone\t
+#? has k07_uninstall_codex.txt Codex: took Cursio's hooks out of %USERPROFILE%\.codex\hooks.json
+#? has k07_uninstall_codex.txt Codex: took what Codex was told about Cursio's hooks out of %USERPROFILE%\.codex\config.toml
+#? has k08_uninstall_gemini.txt Gemini CLI: took Cursio's hooks out of %USERPROFILE%\.gemini\settings.json
+#? has k09_uninstall_grok.txt Grok: took Cursio's hooks out of %USERPROFILE%\.grok\hooks\cursio.json
+#? same k01_look_before.txt k10_look_end.txt
+#? match files_after_install.txt ^\\\.grok\\hooks\\cursio\.json \d+
+#? nomatch files_after_uninstall.txt ^\\\.grok\\hooks\\cursio\.json \d+
+#? has files_after_uninstall.txt \.grok\hooks\cursio.json.cursio-backup 7034
