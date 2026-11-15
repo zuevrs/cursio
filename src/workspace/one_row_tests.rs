@@ -137,6 +137,7 @@ fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_th
     // The Files panel at the right is a card of the row too, so its head is in the row (the gutter and the head's height down) and not 44 points down.
     cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
     let with_files = boxes(cx, handle);
+    // His A899e: the bar is not drawn here, so no button of it lies over this head and the cross is the one way to put the panel away (where the bar is over the head, its Files button is, and the head has none).
     let close = with_files.get("files-close").unwrap_or_else(|| panic!("the Files panel is drawn: {:?}", names(&with_files)));
     assert!(close[1] + close[3] <= GUTTER + crate::design::pane_head().height + 1.0, "its head is in the one row: {close:?}");
 }

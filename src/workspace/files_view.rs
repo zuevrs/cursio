@@ -196,7 +196,7 @@ impl Workspace {
 
     /// The files and the changes of the project, a panel at the right of the panes. Its head is the switch between the two (with how
     /// many files have changed beside Changes), the chip of the pull request when the branch has one, and the way to put the panel
-    /// away: no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
+    /// away where the bar's Files button is not over the head (`head_row::dock_close_drawn`): no name of the project (the bar, the pane's head and the panel at the left say it), no branch and no second count.
     pub(super) fn render_files(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let tree = self.files.tree.as_ref();
@@ -215,6 +215,8 @@ impl Workspace {
         let tabs = self.plugin_tabs();
         // Where the bar's buttons stand over the head of this card (the Glass of a Mac, `head_row.rs`) the head has that much less room, and keeps clear of them.
         let under_group = self.dock_under_the_group(rect);
+        // The bar's Files button, as the last frame left it: where it is not drawn (hidden, or no room for it) the cross is the way to put the panel away.
+        let files_away = self.bar_away.borrow().contains(&"files");
         let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
         let extra = plugin_panels::switch_extra(&tabs, shown);
         let fit = card::head_fit_with(rect.w - under_group, digits, self.files.card.ship.pr().is_some(), extra);
@@ -234,8 +236,9 @@ impl Workspace {
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
-            // Not where the bar's buttons lie over the place it would stand in (`dock_close_fits`): a button that cannot be pressed is not drawn.
-            .when(super::head_row::dock_close_fits(rect.w, under_group, extra), |header| {
+            // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
+            // (`dock_close_fits`): a button that cannot be pressed is not drawn.
+            .when(super::head_row::dock_close_drawn(rect.w, under_group, extra, files_away), |header| {
                 header.child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
                     "files-close",
                     close_button,
