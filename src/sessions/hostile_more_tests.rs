@@ -109,7 +109,7 @@ fn cstring(path: &Path) -> CString {
 #[cfg(unix)]
 fn set_age(path: &Path, now: SystemTime, ago: Duration) {
     let since = now.checked_sub(ago).unwrap().duration_since(UNIX_EPOCH).unwrap();
-    let stamp = libc::timespec { tv_sec: since.as_secs() as libc::time_t, tv_nsec: since.subsec_nanos() as _ };
+    let stamp = libc::timespec { tv_sec: since.as_secs() as _, tv_nsec: since.subsec_nanos() as _ };
     let times = [stamp, stamp];
     let done = unsafe { libc::utimensat(libc::AT_FDCWD, cstring(path).as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) };
     assert_eq!(done, 0, "{path:?}: {}", std::io::Error::last_os_error());

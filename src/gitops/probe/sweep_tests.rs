@@ -32,7 +32,7 @@ fn age_link(path: &Path, ago: Duration) {
     use std::os::unix::ffi::OsStrExt;
     let name = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     let secs = (SystemTime::now() - ago).duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
-    let when = libc::timespec { tv_sec: secs as libc::time_t, tv_nsec: 0 };
+    let when = libc::timespec { tv_sec: secs as _, tv_nsec: 0 };
     let times = [when, when];
     // SAFETY: `name` is a path ended by a NUL and `times` holds the two times that the call reads.
     let done = unsafe { libc::utimensat(libc::AT_FDCWD, name.as_ptr(), times.as_ptr(), libc::AT_SYMLINK_NOFOLLOW) };

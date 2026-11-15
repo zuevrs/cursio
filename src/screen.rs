@@ -659,14 +659,15 @@ const LOG_KEEPS: usize = 600;
 
 #[cfg(unix)]
 fn stamp() -> String {
-    let mut text = [0 as libc::c_char; 32];
+    // Bytes, not `c_char`: that is a signed byte on Intel and on Apple silicon and an unsigned one on arm64 Linux, where a cast to `u8` says nothing.
+    let mut text = [0u8; 32];
     // SAFETY: plain calls of the C library, on memory of ours.
     unsafe {
         let now = libc::time(std::ptr::null_mut());
         let mut local: libc::tm = std::mem::zeroed();
         libc::localtime_r(&now, &mut local);
-        let length = libc::strftime(text.as_mut_ptr(), text.len(), c"%Y-%m-%d %H:%M:%S".as_ptr(), &local);
-        text[..length].iter().map(|byte| *byte as u8 as char).collect()
+        let length = libc::strftime(text.as_mut_ptr().cast(), text.len(), c"%Y-%m-%d %H:%M:%S".as_ptr(), &local);
+        text[..length].iter().map(|&byte| char::from(byte)).collect()
     }
 }
 
