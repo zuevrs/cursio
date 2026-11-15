@@ -95,8 +95,27 @@ fn the_title_is_the_commands_own_name_with_its_slash_and_a_plain_word_where_omp_
     assert_eq!(title(Some("ext-hello")), "/ext-hello");
     assert_eq!(title(Some("/ext-hello")), "/ext-hello", "a name that has its slash is not given a second");
     assert_eq!(title(Some("  context  ")), "/context");
-    assert_eq!(title(None), "Command");
-    assert_eq!(title(Some("  ")), "Command");
+    assert_eq!(title(None), "Command reply");
+    assert_eq!(title(Some("  ")), "Command reply");
+}
+
+/// The engine reads a call's title for the kind it names (`dialect::canonical_kind`: a bare `Command` is the name of the tool that runs commands), so whatever title the
+/// reply is given, with a command named or not, it must come out of the engine as the kind `slash` and not as a command that ran. Found after b1813 was built: the title
+/// that a reply without a command had was `Command`, and the ACP path made an `execute` of it (the terminal session path gives the kind itself and never met it).
+#[test]
+fn a_reply_comes_out_of_the_engine_as_a_slash_reply_whatever_its_title_is_and_a_nameless_one_is_no_command() {
+    let mut talk = thread();
+    for command in [None, Some("  "), Some("context"), Some("/context"), Some("bash"), Some("command"), Some("grep")] {
+        let told = translate_event_to_acp("s1", &reply(command, TABLE), 0);
+        talk.update(update_of(&told[0]).clone());
+        let heard = talk.heard();
+        let began = heard.iter().find_map(|event| match event {
+            chat::Event::ToolBegan { title, kind, .. } => Some((title.clone(), kind.clone())),
+            _ => None,
+        });
+        let (title, kind) = began.unwrap_or_else(|| panic!("{command:?}: the call began: {heard:?}"));
+        assert_eq!(kind, SLASH, "{command:?}: titled {title:?}");
+    }
 }
 
 #[test]
