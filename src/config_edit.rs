@@ -1723,7 +1723,10 @@ pub fn save_in(path: &Path, changes: &[Change]) -> Result<Wrote, String> {
         let template = config::template();
         let text = before.unwrap_or(&template);
         let after = apply(text, changes)?;
-        Ok((after != text).then_some(after))
+        // A byte-order mark is not a line of the file: a Unix keeps it in the text (`os_fs::read_text`), the reader of the config drops it, so a save that
+        // changed nothing else would be written, with a copy beside it. A change that is made drops the mark, as on Windows.
+        let unchanged = after.trim_start_matches('\u{feff}') == text.trim_start_matches('\u{feff}');
+        Ok((!unchanged).then_some(after))
     })
 }
 

@@ -3,7 +3,7 @@
 //! tiles do not move when the card opens or goes.
 //!
 //! This is its geometry as data, with no window in it: where the column and the card are in the plate's window, and the outline that
-//! goes round the plate. The outline has the plate's corners where it faces the screen (`CORNER`) and, where it meets the edge, a
+//! goes round the plate. The outline has the plate's corners where it faces the screen (`PLATE_CORNER`) and, where it meets the edge, a
 //! concave fillet (`FILLET`) that makes the plate grow out of the edge and not stand on it. The window draws the outline with a path;
 //! glass cannot be cut to such a shape (`NSGlassEffectView` is one rounded rectangle), and the floating tone is solid in every scheme,
 //! so the plate has none behind it and nothing of the look changes (`plate_tests.rs` holds both facts).
@@ -12,8 +12,9 @@ use super::{PAD, PILL_WIDTH, Side};
 use crate::summon::Frame;
 use std::f64::consts::{FRAC_PI_2, PI};
 
-/// How round the plate is where it faces the screen: the corner of a panel (`design::R_PANEL`).
-pub const CORNER: f64 = crate::design::R_PANEL as f64;
+/// How round the plate is where it faces the screen: the corner of a panel (`design::R_PANEL`). Not called `CORNER`: the corner lint
+/// (`look_rules`) finds a const by its name across the program, and a second `CORNER` made every use of `anatomy::CORNER` unreadable to it.
+pub const PLATE_CORNER: f64 = crate::design::R_PANEL as f64;
 
 /// How far the plate flares out along the edge where it meets it, on each side: a quarter of a circle of this radius, concave, that joins
 /// the plate's flat top (or bottom) to the line of the edge.
@@ -201,7 +202,7 @@ pub fn outline(body: Rect, side: Side, bell: Option<Bell>) -> Vec<(f64, f64)> {
     // Worked out as if the edge were on the left, in `u`, the distance from the edge, and `y`; the other edge is the same turned over.
     let (top, bottom, w) = (body.y, body.bottom(), body.w);
     // A plate that is too small for its corners has smaller ones.
-    let r = CORNER.min(body.h / 2.0).min((w - FILLET).max(0.0) / 2.0);
+    let r = PLATE_CORNER.min(body.h / 2.0).min((w - FILLET).max(0.0) / 2.0);
     let mut line: Vec<(f64, f64)> = Vec::new();
     // Where the plate leaves the edge, above it: a concave quarter of a circle that ends flat on the plate's top.
     arc(&mut line, (FILLET, top - FILLET), FILLET, PI, FRAC_PI_2);
