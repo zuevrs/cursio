@@ -14,6 +14,7 @@ use super::*;
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
 
+mod annotating;
 pub mod chooser;
 pub mod passkey;
 
@@ -818,6 +819,9 @@ impl Host {
                 | Cmd::TakeOver
                 | Cmd::HandBack
                 | Cmd::SetFiles { .. }
+                | Cmd::AnnotateAt { .. }
+                | Cmd::AnnotateHover { .. }
+                | Cmd::AnnotateBoxes { .. }
         );
         if !said {
             return self.run(cmd);
@@ -1161,6 +1165,12 @@ impl Host {
                     {
                         continue;
                     }
+                    // The same for the outline under the pointer while an element is picked: only the newest point is looked at.
+                    if matches!(cmd, Cmd::AnnotateHover { .. })
+                        && pending.iter().any(|c| matches!(c, Cmd::AnnotateHover { .. } | Cmd::AnnotateAt { .. }))
+                    {
+                        continue;
+                    }
                     host.run_window_cmd(view_id, cmd, &out, &wake);
                 }
             })
@@ -1196,6 +1206,9 @@ impl Host {
                 | Cmd::InputCopy { .. }
                 | Cmd::InspectAt { .. }
                 | Cmd::InspectHover { .. }
+                | Cmd::AnnotateAt { .. }
+                | Cmd::AnnotateHover { .. }
+                | Cmd::AnnotateBoxes { .. }
                 | Cmd::Back
                 | Cmd::Forward
                 | Cmd::Reload
@@ -1297,6 +1310,27 @@ impl Host {
                 lock(&self.log).renew_lease(view_id, now);
                 let rect = self.inspect_hover(x, y);
                 let _ = tell(out, &Header::InspectHover { rect });
+            }
+            Cmd::AnnotateAt { x, y } => {
+                lock(&self.log).renew_lease(view_id, now);
+                match self.annotate_at(x, y) {
+                    Ok((annotation, outline)) => {
+                        let _ = tell(out, &Header::Annotated { annotation: Box::new(annotation), outline });
+                    }
+                    Err(text) => {
+                        let _ = tell(out, &Header::AnnotateMiss { text });
+                    }
+                }
+                self.touch();
+            }
+            Cmd::AnnotateHover { x, y } => {
+                lock(&self.log).renew_lease(view_id, now);
+                let outline = self.annotate_hover(x, y);
+                let _ = tell(out, &Header::AnnotateHover { outline });
+            }
+            Cmd::AnnotateBoxes { nodes } => {
+                let rects = self.annotate_boxes(&nodes);
+                let _ = tell(out, &Header::AnnotateBoxes { rects });
             }
             Cmd::Back | Cmd::Forward | Cmd::Reload => {
                 lock(&self.log).renew_lease(view_id, now);
@@ -2694,6 +2728,7 @@ mod tests {
     mod wire_doors_tests;
     mod passkey_tests;
     mod chooser_tests;
+    mod annotate_tests;
 }
 
 #[cfg(test)]

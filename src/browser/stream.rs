@@ -21,6 +21,7 @@ use serde::{Deserialize, Serialize};
 use crate::os_socket::Stream as UnixStream;
 
 use super::Cmd;
+use super::annotate;
 
 /// The largest picture that is taken in: what is bigger is junk, and ends the stream.
 pub const MAX_FRAME: usize = 8 << 20;
@@ -124,6 +125,18 @@ pub enum Header {
     /// A page opened a file chooser and it was the person's own press that asked for it: the window opens the system's picker (more than
     /// one file when `multiple`) and answers with `Cmd::SetFiles` for this `node`, the input as the browser numbers it.
     FileChooser { node: i64, multiple: bool },
+    /// What `Cmd::AnnotateAt` found at a point of the page: the element as the annotation that goes along with a message (every field of it
+    /// bounded: `annotate::Annotation::bounded`) and the outline that the window draws for it. The number of the chip is the window's to give.
+    Annotated { annotation: Box<annotate::Annotation>, outline: annotate::Outline },
+    /// What `Cmd::AnnotateAt` could not read: nothing is at that point, or the element was gone when it was looked at. The words are the person's.
+    AnnotateMiss { text: String },
+    /// What `Cmd::AnnotateHover` found under the pointer while the window picks an element, none where nothing is.
+    AnnotateHover {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outline: Option<annotate::Outline>,
+    },
+    /// What `Cmd::AnnotateBoxes` found: the box of each element that was asked for, in the order it was asked, none for one that is gone.
+    AnnotateBoxes { rects: Vec<Option<annotate::Rect>> },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -1171,3 +1184,5 @@ mod tests {
 mod field_search_tests;
 #[cfg(test)]
 mod wire_doors_tests;
+#[cfg(test)]
+mod annotate_wire_tests;
