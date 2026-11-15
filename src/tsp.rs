@@ -2316,6 +2316,8 @@ mod omp_table_tests;
 #[cfg(test)]
 mod omp_theme_tests;
 #[cfg(test)]
+mod hostile_third_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
 

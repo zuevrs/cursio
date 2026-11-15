@@ -858,3 +858,7 @@ mod first_prompt_working;
 mod omp_delta;
 mod omp_login;
 mod omp_navigate;
+mod hostile_third;
+mod hostile_third_inputs;
+mod hostile_third_pipes;
+mod hostile_third_scribe;
