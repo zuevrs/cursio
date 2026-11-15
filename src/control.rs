@@ -165,7 +165,7 @@ Cursio is a terminal cockpit and session server for coding agents. Any outer cod
 
 ## 4. Agent & Subagent Lifecycle (`agent`, `spawn`, `close`, `kill`)
 - `cursio agent list [--json]`: List the nine known coding agents (`claude`, `codex`, `omp`, `pi`, `cursor-agent`, `opencode`, `gemini`, `grok`, `dsh`) and then the agents that are no card (the ones added in the config as `[[agents]]`, and any other agent Cursio knows that is installed: for these `command` is the line that starts them, and the version, the sign-in and the models are `unknown`, since their program is never run to ask), whether each is installed on `PATH`, its version, whether `agent start` opens it as a Thread or in a Terminal, whether it is signed in (`yes`, `no`, `unknown`), and its models where Cursio knows them (`unknown` otherwise). The person's profiles (`[[profile]]` in the config) come after the agents: with `--json` an entry with `profile` true, a `name`, an `agent`, a `model`, an `effort` and a `mode` (`null` for the agent's own) and `when_to_use`; none, nothing is added. Call `agent list` before picking an agent or model when the user did not name one, and ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do.
-- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the helper asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the helper takes the prompt as its first turn the moment it is ready (a start with `--wait`, `--model` or `--terminal` waits until the helper is up and then says it).
+- `cursio agent start [--name <name>] [--cwd <dir>] [--model <model>] [--idem <key>] [--prompt <text>] [--wait] [--notify <end|stuck|off>] [--terminal] [--same-folder] [--json] [--profile <name> | [--] <command...>]`: Spawn a new agent pane in `--cwd` (the project's Folder). `--profile` starts a profile of the config by its name (see `agent list`): its agent as a Thread, with its model, effort and mode (`--model` says another model); the mode counts as part of the power it asks for, so a profile whose mode gives more than the Manager has is refused whole (exit `5`), and one whose agent is not installed, or opens in a Terminal while the profile sets an effort or a mode, is refused in words with no pane made. A helper that may write files (its start line asks for edits or full power) gets a Worktree of its own from a Manager in a git repository: a Task on the Board, on a branch `cursio/NAME` named from `--name` or the prompt; the answer says where it is (`note:` lines, or `worktree`, `branch` and `path` with `--json`), and a Worktree that cannot be made refuses the start (exit `5`) and never starts the helper in your Folder. `--same-folder` keeps the helper in the Folder; one that only reads shares it. A plain known agent opens a Thread (`--terminal` or a command with flags runs in its own screen); repeating the same `--idem <key>` and command within 10 minutes returns the existing pane; a different command under the same key exits `5`. When run inside an existing pane (`$CURSIO_PANE`), the new pane records `parent_pane` automatically; when the helper transitions to `waiting` (needs input) or finishes (`done`/`error`), Cursio wakes the parent pane (`[cursio] pane N (name) finished ...`) and surfaces the helper's ask. `--notify` says when that wake comes: `end` (the default) at every end, `stuck` only when the helper asks or fails, `off` never (the person's window shows every end of it either way); it needs a parent pane, and a server of an older build refuses it in words. `--prompt` for a Thread goes with its start: the call returns the pane at once, and the helper takes the prompt as its first turn the moment it is ready (a start with `--wait` or `--model` waits until the helper is up and then says it). A program in its own screen (`--terminal`) is started with the prompt in its line where its card says how the program takes a first message, and the call returns at once too; a program that has no such way is typed to once it is up.
 - `cursio agent prompt <pane> [--wait] [--interrupt] [--timeout <secs>] [--] <text...>`: Send a prompt to an agent pane and optionally wait. A prompt sent without `--interrupt` to a helper at work waits in its queue until the turn ends (and stopping the helper drops it); `--interrupt` stops the current turn first and runs `<text...>` as the next turn.
 - `cursio agent stop <pane> [--json] [--timeout <secs>]`: Stop the running turn in `<pane>` without closing the pane or killing the agent (cancels a Thread's turn and drops any queued prompt, or sends Escape (`esc`) to a Terminal agent; if a subprocess in a Terminal pane ignores Escape, send `ctrl-c` with `cursio keys`).
 - `cursio agent explain [<pane>] [--json]`: Inspect the exact signals contributing to `<pane>`'s current agent state (last hook event & age, screen prompt/spinner match, active ACP turn/ask, child process tree PIDs, output silence duration; for a Thread also `thread_stage`: the stage of its start it is in (`hello`, `ready`, `composer_ready` ...) and how long ago it came).
@@ -3778,12 +3778,15 @@ fn agent_start(rest: &[String]) -> Done {
     let json = args.flag(&["--json"]);
     // A Thread's first prompt goes WITH its start, in a file that the Thread reads when it is ready, and the call is done as soon as the pane is
     // there: a Manager whose calls run one after the other (omp's) no longer pays a whole start for each helper (`start_prompt`).
-    let with_start = match args.option(&["--prompt"]) {
-        Some(text) if prompt_goes_with_the_start(is_thread, options_set, args.flag(&["--wait"]), text, machine().is_none(), line.same_build()) => {
-            put_prompt_in_start(&mut line, &mut request, &command, text, caller)
+    let wait = args.flag(&["--wait"]);
+    let (mut with_start, mut in_the_line) = (None, false);
+    if let Some(text) = args.option(&["--prompt"]) {
+        if prompt_goes_with_the_start(is_thread, options_set, wait, text, machine().is_none(), line.same_build()) {
+            with_start = put_prompt_in_start(&mut line, &mut request, &command, text, caller);
+        } else if prompt_goes_in_the_line(is_thread, wait, machine().is_none()) {
+            in_the_line = put_prompt_in_line(&mut line, &mut request, &command, text, caller);
         }
-        _ => None,
-    };
+    }
     let pane = match launch(&mut line, request) {
         Ok(pane) => pane,
         Err(error) => {
@@ -3819,16 +3822,16 @@ fn agent_start(rest: &[String]) -> Done {
         say_shared_folder_note(shared);
         return Ok(0);
     };
-    let done = finish_prompted_start(&mut line, caller, pane, prompt, (args.flag(&["--wait"]), timeout), &first, with_start.is_some());
+    let done = finish_prompted_start(&mut line, caller, pane, prompt, (wait, timeout), &first, with_start.is_some() || in_the_line);
     if done.is_ok() {
         say_shared_folder_note(shared);
     }
     done
 }
 
-/// What `agent start --prompt` does once the pane is there. A prompt that went with the start (`with_start`: `put_prompt_in_start`) is in the line
-/// that starts the Thread, so there is nothing to wait for or to type and the pane is said at once; any other waits until the helper is up and
-/// says it (`agent_start_prompt_saying`).
+/// What `agent start --prompt` does once the pane is there. A prompt that went with the start (`with_start`: `put_prompt_in_start` for a Thread,
+/// `put_prompt_in_line` for a program in its own screen) is in what starts the helper, so there is nothing to wait for or to type and the pane is
+/// said at once; any other waits until the helper is up and says it (`agent_start_prompt_saying`).
 fn finish_prompted_start(
     line: &mut Line, caller: Option<u32>, pane: u32, prompt: &str, (wait, timeout): (bool, Option<Duration>), first: &str, with_start: bool,
 ) -> Done {
@@ -3859,9 +3862,7 @@ pub(crate) fn with_prompt_file(command: &str, file: &std::path::Path) -> Option<
 /// into the line that `request` types. The file's place; none where the prompt could not be carried this way (no folder to write in, a line with no
 /// place for the flag), and the call then types it as it always did.
 fn put_prompt_in_start(line: &mut Line, request: &mut Launch, command: &str, prompt: &str, caller: Option<u32>) -> Option<std::path::PathBuf> {
-    let panes = panes_of(line).unwrap_or_default();
-    let from_name = caller.and_then(|from| panes.iter().find(|pane| pane.id == from)).and_then(|pane| pane.name.as_deref());
-    let file = crate::start_prompt::save(&tagged(prompt, caller, from_name)).ok()?;
+    let file = crate::start_prompt::save(&marked_for_start(line, prompt, caller)).ok()?;
     match with_prompt_file(command, &file) {
         Some(typed) => {
             request.input = Some(format!("{typed}\r"));
@@ -3872,6 +3873,68 @@ fn put_prompt_in_start(line: &mut Line, request: &mut Launch, command: &str, pro
             None
         }
     }
+}
+
+/// The prompt as an agent that is started sends it: with the mark of the pane that sends it, as the typed way marks it (`tagged`).
+fn marked_for_start(line: &mut Line, prompt: &str, caller: Option<u32>) -> String {
+    let panes = panes_of(line).unwrap_or_default();
+    let from_name = caller.and_then(|from| panes.iter().find(|pane| pane.id == from)).and_then(|pane| pane.name.as_deref());
+    tagged(prompt, caller, from_name)
+}
+
+/// Whether the first prompt of `agent start` goes in the line that starts a program in its own screen, as its card says the program takes a first
+/// message (`VendorSpec::initial_prompt_flag`), and not typed into the screen once it is up: where it is no Thread, nothing is waited for (`--wait` waits
+/// for the answer, which the typed way has the means for), it is started on this computer, and the shell is one that the line is written for.
+pub(crate) fn prompt_goes_in_the_line(is_thread: bool, wait: bool, local: bool) -> bool {
+    !is_thread && !wait && local && !cfg!(windows)
+}
+
+/// The line that starts `command`, a program in its own screen, with `prompt` as its first message the way its card says the program takes one
+/// (`handoff` does as much for a Task): the program has it from its start, so nothing is typed into a screen that is not reading yet. None, and the
+/// typed way as it was, when
+/// - no card says the program takes one, or `command` is more than the program and its flags (`cd x && claude`, `NAME=1 claude`, `npx ...`);
+/// - a flag stands before the prompt that the card does not know to stand alone: only the words that raise what an agent may do
+///   (`--dangerously-skip-permissions`) and the model's (`--model X`, which `agent start` adds) do; a flag that takes a list would take the prompt as
+///   one more of its values;
+/// - the prompt is of one word (it may be a command of the program), begins with a dash (it would be read as a flag), is empty, or has a control
+///   character other than a line break or a tab;
+/// - the line is longer than a shell that has not yet read its startup files holds (`handoff::MOST_TYPED_LINE`).
+pub(crate) fn terminal_start_with_prompt(command: &str, prompt: &str) -> Option<String> {
+    let words: Vec<&str> = command.split_whitespace().collect();
+    let program = *words.first()?;
+    if crate::agents::binary_of(command) != Some(program) {
+        return None;
+    }
+    let spec = crate::vendors::by_binary(program)?.spec();
+    let flag = spec.initial_prompt_flag?;
+    let mut tail = words[1..].iter();
+    while let Some(&word) = tail.next() {
+        let takes_a_value = spec.terminal_model_flag == Some(word);
+        // A word the card only names (`--allowedTools`, `--add-dir`: level Safe, no value) may be one that takes a list, and would take the prompt for
+        // one more of its values; the words that raise what an agent may do (`--dangerously-skip-permissions`) are the ones that stand alone.
+        let stands_alone = spec.power.words.iter().any(|power| {
+            use crate::vendors::power::Level;
+            power.value.is_none() && matches!(power.level, Level::Edits | Level::Full) && power.flags.contains(&word)
+        });
+        if !(takes_a_value && tail.next().is_some() || stands_alone) {
+            return None;
+        }
+    }
+    let one_word = prompt.split_whitespace().nth(1).is_none();
+    if one_word || prompt.starts_with('-') || prompt.chars().any(|ch| ch.is_control() && ch != '\n' && ch != '\t') {
+        return None;
+    }
+    let typed = format!("{command} {flag}{}", crate::handoff::shell_word(prompt));
+    (typed.len() <= crate::handoff::MOST_TYPED_LINE).then_some(typed)
+}
+
+/// Puts the prompt, marked as a sender's, in the line that `request` types, where `terminal_start_with_prompt` says it can go. Whether it went.
+fn put_prompt_in_line(line: &mut Line, request: &mut Launch, command: &str, prompt: &str, caller: Option<u32>) -> bool {
+    let Some(typed) = terminal_start_with_prompt(command, &marked_for_start(line, prompt, caller)) else {
+        return false;
+    };
+    request.input = Some(format!("{typed}\r"));
+    true
 }
 
 /// Takes away the file of a prompt that did not go with a start after all (the start was refused, or the server had the helper already).
@@ -5072,3 +5135,8 @@ mod roster_own_names_tests;
 #[cfg(test)]
 #[path = "control/start_prompt_file_tests.rs"]
 mod start_prompt_file_tests;
+
+/// What `agent start --terminal --prompt` does with a program's first message: it goes in the line that starts the program (`handoff`'s way).
+#[cfg(test)]
+#[path = "control/start_prompt_line_tests.rs"]
+mod start_prompt_line_tests;
