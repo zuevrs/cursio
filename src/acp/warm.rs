@@ -47,6 +47,10 @@ mod unix {
     const LET_GO_FOR: Duration = Duration::from_secs(2);
     /// What is kept of what the adapter prints before anybody takes it: the first of it is the one that says why a start failed.
     const KEEP_BEFORE_TAKE: usize = 64 << 10;
+    /// The most that the holder keeps of what the adapter says BEFORE it answers `initialize`, to give it to the Thread that takes it: an adapter that says a
+    /// banner says a few lines, and one that floods its output while it starts is not one to hold, for the holder keeps every line of it for as long as the
+    /// answer is not there (up to `INIT_WITHIN`, which is a flood of gigabytes). The start is cold then, as it was before an adapter was held.
+    const MOST_BEFORE_ANSWER: usize = 1 << 20;
     /// The most that one line of the holder's talk with the adapter or with a Thread may be.
     const MOST_LINE: usize = 1 << 20;
     /// What the holder reads of the adapter at a time, and the most that one frame carries.
@@ -276,11 +280,14 @@ mod unix {
     fn complete_lines(held: &mut Vec<u8>, bytes: &[u8]) -> Vec<Vec<u8>> {
         held.extend_from_slice(bytes);
         let mut lines = Vec::new();
-        while let Some(end) = held.iter().position(|byte| *byte == b'\n') {
-            let mut line: Vec<u8> = held.drain(..=end).collect();
-            line.pop();
-            lines.push(line);
+        // One pass, and what is left is moved once: taking each line from the front of what is held moves all that is left for each of them, which for a
+        // chunk that is all line ends is the square of its size.
+        let mut from = 0;
+        while let Some(at) = held[from..].iter().position(|byte| *byte == b'\n') {
+            lines.push(held[from..from + at].to_vec());
+            from += at + 1;
         }
+        held.drain(..from);
         if held.len() > MOST_LINE {
             held.clear();
         }
@@ -439,6 +446,7 @@ mod unix {
             std::thread::spawn(move || {
                 let mut reader = BufReader::new(stdout);
                 let mut said: Vec<String> = Vec::new();
+                let mut kept = 0_usize;
                 loop {
                     let mut line = Vec::new();
                     let read = (&mut reader).take(MOST_LINE as u64).read_until(b'\n', &mut line);
@@ -457,6 +465,13 @@ mod unix {
                     }
                     let text = String::from_utf8_lossy(&line).trim_end().to_string();
                     let value: Option<Value> = serde_json::from_str(&text).ok();
+                    // A line of any size is a line here, and so is one for each byte of a flood: what is kept is the number of bytes, and an empty line counts for its place.
+                    kept = kept.saturating_add(text.len() + 24);
+                    if kept > MOST_BEFORE_ANSWER && !value.as_ref().is_some_and(|value| value.get("id") == Some(&json!(1))) {
+                        let _ = answered_tx.send(Err(format!("the adapter said more than {} bytes before it answered", MOST_BEFORE_ANSWER)));
+                        readers_done.fetch_add(1, Ordering::AcqRel);
+                        return;
+                    }
                     said.push(text);
                     let Some(value) = value.filter(|value| value.get("id") == Some(&json!(1)) && (value.get("result").is_some() || value.get("error").is_some())) else {
                         continue;
