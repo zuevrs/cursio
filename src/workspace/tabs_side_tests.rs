@@ -451,9 +451,9 @@ fn a_list_at_the_right_stands_at_the_windows_right_edge_and_the_panes_have_the_r
     let hide = seen["side-hide"];
     assert!(hide[0] >= 860.0 - list && hide[0] + hide[2] <= 860.0 + 0.01, "the hide button is in the list's head: {hide:?}");
     assert!(!seen.contains_key("tabs-layout"), "and no layout button is drawn: {:?}", names(&seen));
-    // The bar keeps the lights and the Sessions button at its left: both are left of the list.
-    let sessions = seen["sessions"];
-    assert!(sessions[0] >= left_room(false, 1.0) - 8.0 && sessions[0] + sessions[2] <= 860.0 - list, "the Sessions button is in the bar, after the lights: {sessions:?}");
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the bar kept the lights and the Sessions button at its left for a list at the right (the panel
+    // opened at the left); the Sessions are the list's last group at either edge now and no button of the window opens them, so the bar has none.
+    assert!(!seen.contains_key("sessions"), "the Sessions are the list's own group, no button of the bar: {:?}", names(&seen));
     // The list says where it is for a script, in words only when it is the right.
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide at the right, 0 unread\n"), "{said}");

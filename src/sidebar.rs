@@ -51,33 +51,14 @@ pub const INSET: f32 = 8.0;
 #[cfg(test)]
 pub const ROW_RADIUS: f32 = crate::design::R_CONTROL;
 
-/// Where two things stand while the tabs are in the sidebar. With the tabs along the top neither is asked: the strip
-/// has the tabs, and the bar keeps the button that opens the sessions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Top {
-    /// The button that opens the sessions of the project is in the sidebar's first row, level with the eye, and not
-    /// in the bar over the panes, which keeps what is left (the project, the files, the search, the settings).
-    pub sessions_in_sidebar: bool,
-    /// The bar over the panes names the tab in front, because the sidebar does not: it is away, or its list leaves that tab
-    /// out (the eye shows only what is going on).
-    pub front_in_bar: bool,
-}
-
-/// Where the sessions button and the name of the tab in front stand for a list at the LEFT, as the tests of the rule pin it: the window asks `top_on`,
-/// which is told the side (`tabs_side`, build187). `drawn` is whether the sidebar is on screen, and `front_listed` whether its list has the tab in front.
-#[cfg(test)]
-pub fn top(vertical: bool, drawn: bool, front_listed: bool) -> Top {
-    top_on(TabsSide::Left, vertical, drawn, front_listed)
-}
-
-/// `top` for a list that stands on `side` (`tabs_side`, build187): the Sessions panel opens at the LEFT of the window, so a list at the right does not
-/// have its button; it stays in the bar, in the left group after the traffic lights, where a window with the tabs along the top has it. The name of the
-/// tab in front is the bar's by the same rule as at the left.
-pub fn top_on(side: TabsSide, vertical: bool, drawn: bool, front_listed: bool) -> Top {
+/// Whether the bar over the panes names the tab in front, because the sidebar does not: it is away, or its list leaves that tab out (the eye shows only what is going on).
+/// With the tabs along the top it is never asked: the strip has the tabs. `drawn` is whether the sidebar is on screen, and `front_listed` whether its list has the tab in front.
+/// The same at either edge (`tabs_side`, build187). Where the Sessions button stands is not this model's any more: it is `chrome_buttons::plan`'s (`build297_sessions_in_the_list`).
+pub fn front_in_bar(vertical: bool, drawn: bool, front_listed: bool) -> bool {
     match (vertical, drawn) {
-        (false, _) => Top { sessions_in_sidebar: false, front_in_bar: false },
-        (true, true) => Top { sessions_in_sidebar: side == TabsSide::Left, front_in_bar: !front_listed },
-        (true, false) => Top { sessions_in_sidebar: false, front_in_bar: true },
+        (false, _) => false,
+        (true, true) => !front_listed,
+        (true, false) => true,
     }
 }
 
@@ -994,32 +975,26 @@ mod tests {
         }
     }
 
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the Sessions button was a thing this model placed (in the sidebar's first row, else in the bar);
+    // the sessions are the list's own group now and the button is in neither (`chrome_buttons::plan`, its tests), so what is left to pin here is the name of the tab in front.
     #[test]
-    fn the_sessions_button_moves_into_the_sidebar_while_it_is_drawn() {
-        // Tabs along the top: the bar keeps everything and the strip has the tabs.
-        assert_eq!(top(false, true, true), Top { sessions_in_sidebar: false, front_in_bar: false });
-        assert_eq!(top(false, false, false), Top { sessions_in_sidebar: false, front_in_bar: false });
-        // A sidebar on screen: the button goes into its first row; the bar names the tab in front only if the list leaves it out.
-        assert_eq!(top(true, true, true), Top { sessions_in_sidebar: true, front_in_bar: false });
-        assert_eq!(top(true, true, false), Top { sessions_in_sidebar: true, front_in_bar: true });
-        // A sidebar that a panel has taken the room of: the bar has the button and the tab in front, whatever the list holds.
-        assert_eq!(top(true, false, true), Top { sessions_in_sidebar: false, front_in_bar: true });
-        assert_eq!(top(true, false, false), Top { sessions_in_sidebar: false, front_in_bar: true });
+    fn the_bar_names_the_tab_in_front_only_where_the_list_does_not() {
+        // Tabs along the top: the strip has the tabs, and the bar names nothing.
+        assert!(!front_in_bar(false, true, true));
+        assert!(!front_in_bar(false, false, false));
+        // A sidebar on screen: the bar names the tab in front only if the list leaves it out.
+        assert!(!front_in_bar(true, true, true));
+        assert!(front_in_bar(true, true, false));
+        // A sidebar that a panel has taken the room of, or that is put away: the bar names the tab in front, whatever the list holds.
+        assert!(front_in_bar(true, false, true));
+        assert!(front_in_bar(true, false, false));
     }
 
     #[test]
-    fn no_button_is_left_in_a_sidebar_that_is_not_there_and_no_front_tab_is_left_unnamed() {
-        for vertical in [false, true] {
-            for drawn in [false, true] {
-                for front_listed in [false, true] {
-                    let at = top(vertical, drawn, front_listed);
-                    if at.sessions_in_sidebar {
-                        assert!(vertical && drawn, "the button is in a sidebar that is not on screen");
-                    }
-                    if vertical {
-                        assert!((drawn && front_listed) || at.front_in_bar, "nothing names the tab in front");
-                    }
-                }
+    fn no_front_tab_is_left_unnamed() {
+        for drawn in [false, true] {
+            for front_listed in [false, true] {
+                assert!((drawn && front_listed) || front_in_bar(true, drawn, front_listed), "nothing names the tab in front: {drawn} {front_listed}");
             }
         }
     }

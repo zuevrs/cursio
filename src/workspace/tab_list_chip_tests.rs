@@ -3,6 +3,8 @@
 //! project, with its name and its branch, and a pane that is in none has no chip. The doors to the projects stay: the search (⌘O) and `Go to project`
 //! of the palette, the View menu's `Go to a Project…`, and a line `Projects` of the bar's one menu, which every button that is not drawn has.
 //! The windows are GPUI's test platform and nothing is saved anywhere.
+//! Mended by `build297_sessions_in_the_list` (his A857, rule 8): with the tabs in the list the heading of each project is the way to it, so the bar has no chip at all, and no line
+//! of the one menu for it; the strip keeps the chip as it was.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
@@ -81,14 +83,13 @@ fn chip_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
     cx.update(|cx| workspace.read(cx).describe(cx).lines().find(|line| line.starts_with("bar: projects chip:")).unwrap_or("").to_string())
 }
 
-/// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout`.
+/// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout` (the strip: the list has no chip at all, below).
 fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
     let (_guard, handle, workspace) = open(cx, layout);
     let none = boxes_in(cx, handle, &workspace, None);
     assert!(!none.contains_key("projects-chip"), "{layout:?}: a pane in no project has no chip: {:?}", none.keys().collect::<Vec<_>>());
     assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{layout:?}: and the describe does not name a chip that is not drawn");
-    // The search is the list's head's while the list stands beside the panes (MENDED to the new fact of his A858, rule 8: it was the bar's in both layouts).
-    let search = if layout == TabsLayout::Vertical { "side-search" } else { "palette" };
+    let search = "palette";
     assert!(none.contains_key(search), "{layout:?}: the rest of the bar is drawn, and the search where it stands: {:?}", none.keys().collect::<Vec<_>>());
     assert!(menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: the way to the projects stays, as a line of the one menu");
     let named = boxes_in(cx, handle, &workspace, Some("/work/alpha"));
@@ -98,9 +99,18 @@ fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
     assert!(!boxes_in(cx, handle, &workspace, None).contains_key("projects-chip"), "{layout:?}: the chip goes when the pane leaves the project");
 }
 
+/// With the tabs in the list the bar has no chip for a pane that is in a project either, and the one menu has no line for the way to the projects: the headings of the list are
+/// that way (`build297_sessions_in_the_list`).
 #[gpui_kit::test]
-fn a_pane_in_no_project_has_no_chip_and_a_pane_in_one_has_it_with_the_tabs_in_the_list(cx: &mut TestAppContext) {
-    the_chip_follows_the_project(cx, TabsLayout::Vertical);
+fn with_the_tabs_in_the_list_the_bar_has_no_chip_for_any_pane_and_the_menu_no_line_for_it(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, TabsLayout::Vertical);
+    for root in [None, Some("/work/alpha")] {
+        let seen = boxes_in(cx, handle, &workspace, root);
+        assert!(!seen.contains_key("projects-chip"), "{root:?}: the list's headings are the projects, no chip: {:?}", seen.keys().collect::<Vec<_>>());
+        assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{root:?}: and the describe names no chip");
+        assert!(!menu_has_a_line_for(cx, &workspace, "projects-chip"), "{root:?}: and the one menu has no line for the way to the projects");
+        assert!(seen.contains_key("side-search"), "{root:?}: the search is the list's head's: {:?}", seen.keys().collect::<Vec<_>>());
+    }
 }
 
 #[gpui_kit::test]

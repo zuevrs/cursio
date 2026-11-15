@@ -286,10 +286,9 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    /// The button that opens the sessions of the project, at the left of the panes. It wears the clock (`assets::HISTORY`): the panel at the left edge
-    /// is the button that puts the whole list of tabs away (`hide_toggle`, `build130_tab_list_one_list`). With the tabs along the top it is the first
-    /// thing in the bar; with the tabs in the sidebar it is in the sidebar's first row after the hide button (a column too narrow for four buttons drops
-    /// it, `head_has_sessions`), and the bar has it while the list is away or a panel has taken the sidebar's room.
+    /// The button that opens the sessions of the project, at the left of the panes. It wears the clock (`assets::HISTORY`). It is the first thing in the bar where the tabs
+    /// are along the top, and the bar of a list that is put away or hides in its drawer has it too (`chrome_buttons::plan`: `Home::Bar`); where the list stands in the layout
+    /// the sessions are its own group `Earlier` and there is no button at all (`build297_sessions_in_the_list`, his A857): ⌥⌘S and the palette open the group.
     pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::bar_button("sessions", assets::HISTORY, self.theme)
@@ -331,15 +330,14 @@ impl Workspace {
         let put_away = self.list_put_away(window_width);
         let vertical = self.vertical() && (listed || hides || put_away);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
-        // A list at the right has no Sessions button in its head (the panel opens at the left): it stays in the bar, after the lights (`top_on`).
-        let top = crate::sidebar::top_on(self.tabs_side(), vertical, listed, self.front_is_listed(cx));
+        // Whether the bar names the tab in front, because the list does not (it is away, or its list leaves that tab out).
+        let front_in_bar = crate::sidebar::front_in_bar(vertical, listed, self.front_is_listed(cx));
         // With the list at the left the heads of the panes at the top stand in this row (`head_row.rs`): the bar draws its buttons at the right end of it, and the tab in front is
         // named by the head of its pane. A list at the right is not that (`heads_in_the_bar`): its heads stay in their cards and the bar names the tab as it always did.
         let merged = self.heads_are_in_the_bar();
-        let front = (top.front_in_bar && !merged).then(|| self.render_front_tab(!listed, cx));
+        let front = (front_in_bar && !merged).then(|| self.render_front_tab(!listed, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
-        let sessions_drawn = !top.sessions_in_sidebar && !bar_hidden.has("sessions");
         let new_tab_drawn = draw_strip && !bar_hidden.has("new-tab");
         let list_toggle = hides.then(|| self.list_toggle(cx));
         let show_toggle = put_away.then(|| self.show_toggle(cx));
@@ -803,6 +801,8 @@ impl Workspace {
             waits: alerts.total() > 0,
         });
         let carried = doors.more == chrome_buttons::Home::Foot;
+        // The Sessions button is the bar's everywhere the list does not stand in the layout, unless the person hid it: where it does, the sessions are the list's own group.
+        let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
         // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
@@ -846,7 +846,9 @@ impl Workspace {
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let room = window_width - edges.list() - taken;
-        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, waits_in_the_bar, !self.dock_drawn(files_panel::Side::Left, window));
+        // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), and where no panel at the left tells the project.
+        let project_asked = doors.projects != chrome_buttons::Home::Rows && !self.dock_drawn(files_panel::Side::Left, window);
+        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
@@ -874,7 +876,7 @@ impl Workspace {
                 // while the list stands at the left (`left > 0`). A list that is put away has no layout button anywhere.
                 let hid_here = bar_hidden.has(id)
                     && match *id {
-                        "sessions" => !top.sessions_in_sidebar,
+                        "sessions" => doors.sessions == chrome_buttons::Home::Menu,
                         "new-tab" => draw_strip,
                         _ => false,
                     };
@@ -985,7 +987,7 @@ impl Workspace {
             })
             .children(front)
             // With nothing named here the free part of the bar is a place to take the window by, as the strip's free end is.
-            .when(vertical && !top.front_in_bar && !merged, |this| {
+            .when(vertical && !front_in_bar && !merged, |this| {
                 this.child(
                     crate::caption::drags_the_window(div().flex_1().h_full())
                         .on_mouse_down(MouseButton::Right, self.customize_on_right_press(cx)),

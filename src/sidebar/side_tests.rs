@@ -1,6 +1,7 @@
 //! Which edge of the window the list of the vertical tabs stands at (`tabs_side`, build187, b673): what the model answers, with no window in it. `width` does
 //! not know a side (the same column at either edge), so what is pinned here is that the side only MOVES the column: how much of the window it takes at each
-//! edge (`edges`), where a point is from the edge it stands at (`from_edge`), and where the Sessions button is (`top_on`), in the three windows that tell the
+//! edge (`edges`), where a point is from the edge it stands at (`from_edge`), and who names the tab in front (`front_in_bar`: the Sessions button is no part of it since
+//! `build297_sessions_in_the_list`, the sessions are the list's own group at either edge), in the three windows that tell the
 //! story: 410 points (no list: the tabs go along the top), 700 (the list and the least of the panes) and 1440 (room for everything).
 
 use super::*;
@@ -50,20 +51,15 @@ fn a_point_is_measured_from_the_edge_the_list_stands_at() {
     }
 }
 
+// Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): `top_on` told a list at the right from a list at the left because the Sessions button stood in the
+// head of the one and, for the other, in the bar (the panel opens at the left). The button is in neither now, the sessions are the list's own group at either edge, so there is
+// no side to tell: what is pinned is that the bar names the tab in front, in the three windows, by whether a list is on the screen and whether it has that tab.
 #[test]
-fn only_a_list_at_the_left_has_the_sessions_button_in_its_head() {
-    let every = [(true, true, true), (true, true, false), (true, false, true), (true, false, false), (false, true, true), (false, true, false), (false, false, true), (false, false, false)];
-    for (vertical, drawn, front_listed) in every {
-        // A list at the left answers as `top` always did: the one function that the window asked before there was a side.
-        assert_eq!(top_on(Left, vertical, drawn, front_listed), top(vertical, drawn, front_listed), "left: {vertical} {drawn} {front_listed}");
-        if !(vertical && drawn) {
-            // No list is on the screen (the tabs are along the top, or the list is put away or hides): nothing about the side is in the answer.
-            assert_eq!(top_on(Right, vertical, drawn, front_listed), top(vertical, drawn, front_listed), "no list drawn: {vertical} {drawn} {front_listed}");
-        }
+fn the_bar_names_the_tab_in_front_in_the_three_windows_by_whether_the_list_is_there_and_has_it() {
+    for window in WINDOWS {
+        let drawn = width(window, true, None) > 0.0;
+        assert_eq!(front_in_bar(true, drawn, true), !drawn, "{window}: a list that is there names it, and the bar names it where the list is not");
+        assert!(front_in_bar(true, drawn, false), "{window}: a list that leaves it out (the eye) leaves it to the bar");
+        assert!(!front_in_bar(false, drawn, true) && !front_in_bar(false, drawn, false), "{window}: the strip has the tabs and the bar names none");
     }
-    // A list at the right on the screen: Sessions opens a panel at the LEFT of the window, so its button stays in the bar after the lights (where a window
-    // with the tabs along the top has it); the name of the tab in front is the bar's by the same rule as at the left.
-    assert_eq!(top_on(Right, true, true, true), Top { sessions_in_sidebar: false, front_in_bar: false });
-    assert_eq!(top_on(Right, true, true, false), Top { sessions_in_sidebar: false, front_in_bar: true });
-    assert_eq!(top_on(Left, true, true, true), Top { sessions_in_sidebar: true, front_in_bar: false }, "and at the left it is in the head, as it was");
 }
