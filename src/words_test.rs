@@ -1447,10 +1447,11 @@ mod translations {
     /// Rail, Manager and Board that was wrapped lowers its row by 8, to 352.
     /// r289 raised three rows at the merge by what the workers of that round wrote before they were told the rule (the Windows login item, shortcut and tray lines
     /// and the cards of the vendors: Workspace +6, Settings +4, Other window files +21, 31 texts (the gate of the mend read 941, one text less than the first count); `b1898` takes them too and lowers the rows again).
+    /// The new tab page, drawn from one table of numbers (`design56_new_tab_modern`), leaves two English texts fewer in the Thread's files: its row is lowered by 2, to 1305.
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2590),
         ("Settings", 1923),
-        ("Thread", 1307),
+        ("Thread", 1305),
         ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
