@@ -2,14 +2,10 @@
 //! the other buttons of a mouse do nothing new. A script cannot press a button 4 or 5 of a mouse (the harness has the three), so these
 //! tests are the proof: the handler is called through the window's own input path with the events a mouse makes.
 use super::*;
-#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
-#[cfg(unix)]
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::NavigationDirection;
-#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 
 #[test]
@@ -22,9 +18,8 @@ fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
 }
 
 /// A window with the browser open in a pane, on a page that is live: the commands that the window sends come out of the receiver.
-#[cfg(unix)]
-fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
-    let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, crate::os_socket::Stream) {
+    let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (tx, rx) = mpsc::channel();
     let conn = Conn::Live(Live {
@@ -46,7 +41,6 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
 }
 
 /// A press and a release of `button` at this point of the window, as a mouse makes them.
-#[cfg(unix)]
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, (x, y): (f32, f32)) {
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
@@ -59,12 +53,10 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, button: MouseButton, 
 }
 
 /// What came out of the receiver since it was last looked at, of the two commands that are about the page's history.
-#[cfg(unix)]
 fn history(rx: &mpsc::Receiver<Cmd>) -> Vec<Cmd> {
     rx.try_iter().filter(|cmd| matches!(cmd, Cmd::Back | Cmd::Forward)).collect()
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx);
@@ -89,7 +81,6 @@ fn the_buttons_of_a_mouse_send_what_the_toolbars_arrows_send(cx: &mut TestAppCon
     assert_eq!(history(&rx), by_arrows, "the two buttons in a row send what the two arrows do");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_button_pressed_off_the_page_does_not_go_back(cx: &mut TestAppContext) {
     let (_guard, handle, rx, _peer) = open_page(cx);
