@@ -748,11 +748,7 @@ fn main() {
     // says); a script that must tell the two apart reads the number. The table is compiled and read on every system (a build of a Mac has no field
     // of it that nothing reads), and it refuses where this is Windows only.
     if let Some(shown) = args.first().filter(|shown| cfg!(windows) && windows_not_yet(verb_of(shown))) {
-        // The browser says it in the words that the card in Settings, the panel and the agents' tools use, so that one sentence is met everywhere.
-        match verb_of(shown) {
-            "browser" => eprintln!("cursio: browser: {}", browser::Standing::NotOnThisSystemYet.sentence()),
-            _ => eprintln!("cursio {shown} is not available on Windows yet"),
-        }
+        eprintln!("{}", windows_refusal(shown));
         std::process::exit(3);
     }
     // A verb of `FAR_VERBS`: with `--machine NAME` Cursio on that computer runs it, and without, this one does.
@@ -831,13 +827,23 @@ fn main() {
 }
 
 /// The verbs that do not run on Windows yet, each with its reason (the table is `verbs.tsv` of `build113`): `screen` and `rail` are about a Mac's own
-/// screen and panel, `--voice` is dictation (Apple's speech), and `app-server` is the relay to the Unix socket of the shared Codex server, which a program
-/// cannot connect to there yet. `browser` was the fifth: it handed Chrome its debugging pipe as the descriptors 3 and 4, a Unix way, and it is run now, with
+/// screen and panel, `--voice` is dictation (Apple's speech), and `app-server` is the relay to the Unix socket of the shared Codex server, which this
+/// program does not go to there yet (`codex_bridge::WINDOWS_WHY` says why). `browser` was the fifth: it handed Chrome its debugging pipe as the descriptors 3 and 4, a Unix way, and it is run now, with
 /// the two handles that Windows lets a child inherit and a job that ends the browser with its host (`browser::win`). Every other verb is files, text or
 /// the socket of the server, and is run. They are the verbs of `doctor::windows::NOT_YET`, so that what is refused here and what `cursio doctor` lists
 /// as not working yet are the same list.
 fn windows_not_yet(verb: &str) -> bool {
     doctor::windows::NOT_YET.iter().any(|row| row.verb == Some(verb))
+}
+
+/// The one line that a verb of `windows_not_yet` says on Windows before it leaves with 3. The browser says it in the words that the card in Settings, the panel and the agents' tools use, so that
+/// one sentence is met everywhere, and `app-server` in the words of its line in `cursio doctor` (`codex_bridge::WINDOWS_WHY`).
+fn windows_refusal(shown: &str) -> String {
+    match verb_of(shown) {
+        "browser" => format!("cursio: browser: {}", browser::Standing::NotOnThisSystemYet.sentence()),
+        "app-server" => format!("cursio app-server is not available on Windows yet: {}", codex_bridge::WINDOWS_WHY),
+        _ => format!("cursio {shown} is not available on Windows yet"),
+    }
 }
 
 #[cfg(feature = "gui")]

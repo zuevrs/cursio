@@ -722,9 +722,24 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
 /// the window's door (the `gui` build, where `sessions::join` is) say it, so it is not built where neither does.
 #[cfg(any(unix, feature = "gui"))]
 pub const NONE_RUNNING: &str = "none is running";
-/// The end of what `find_socket` says on Windows, where no program can connect to the server's Unix socket yet. Only `find_socket` on a Windows and the window's door say it.
+/// The end of what `find_socket` says on Windows, where this program does not go to the server's Unix socket yet (`WINDOWS_WHY` says why). Only `find_socket` on a Windows and the
+/// window's door say it.
 #[cfg(any(windows, feature = "gui"))]
 pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
+
+/// What is so of `cursio app-server` on Windows, said once for the two places that tell it: the line that `cursio doctor` lists for it (`doctor::windows::NOT_YET`) and the one the command
+/// ends with. It used to say that the shared server of Codex "listens at a Unix address that no program can connect to there", and that is not so: Windows has such sockets, and the Codex
+/// of Windows keeps the socket of its server in `%CODEX_HOME%\app-server-control` (its own `app-server daemon version` goes there, and says which place). What is so is this relay's own: it
+/// opens such a socket as a Unix does (`find_socket`), and no Codex server was run on a Windows to try another way against.
+macro_rules! windows_why {
+    () => {
+        "it joins the shared Codex server by a Unix socket; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control), but this relay opens sockets as a Unix does and was not tried against that server"
+    };
+}
+/// The reason, as the command says it after `cursio app-server is not available on Windows yet: `.
+pub const WINDOWS_WHY: &str = windows_why!();
+/// The same as a line of `cursio doctor`.
+pub const WINDOWS_SAYS: &str = concat!("not on Windows yet: ", windows_why!());
 
 /// What runs the proxy. It is always told the socket to go to: it has none to look for, and so has nothing to start.
 fn proxy_command(target: &Target, socket: &Path) -> Command {
@@ -1212,6 +1227,10 @@ mod compile_cache_tests;
 /// The program that the adapter is run as when it is given as a name (b1550).
 #[cfg(test)]
 mod adapter_program_tests;
+
+/// What `cursio app-server` says on Windows.
+#[cfg(test)]
+mod windows_words_tests;
 
 #[cfg(test)]
 mod tests {
