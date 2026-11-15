@@ -1,7 +1,8 @@
 //! The Browser as a kind of tab (`pane.rs`), in a window: the palette's line opens a tab whose pane is the Browser, called by its page and marked with the globe in the strip's
 //! row, the Go-to list and the vertical list; the tile of the new tab's page makes a pane of it beside a Thread; the tab closes as any tab does and is not kept to be reopened
 //! as a shell; the address in its head takes a URL; its head is drawn at rest where the head of a shell is not; a tab with two panes of it draws the page once; the layout
-//! keeps which panes they are; and what a pane of a tab may do and the page cannot (pop out, be parked) it does not. The windows are GPUI's test platform with stand-in panes (a
+//! keeps which panes they are; what a pane of a tab may do and the page cannot (pop out, be parked) it does not; and who makes a tab or a pane of it: a page that a program opens (behind the tab in front, with a note), and a
+//! link of a Thread (beside it where there is room). The windows are GPUI's test platform with stand-in panes (a
 //! closed session, nothing is spawned), and the browser is a view that is being reached and never is: nothing here looks for the person's browser or starts one.
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
@@ -40,7 +41,7 @@ fn with_a_shell(cx: &mut TestAppContext) -> Scene {
 /// The browser is being reached, as it is in the first moments of a window that wants it: `browser_follow` leaves it alone, so nothing looks for the person's browser or starts
 /// one while a test opens a tab of the Browser kind.
 fn quiet(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
-    cx.update(|cx| ws.update(cx, |ws, _| ws.browser.conn = Conn::Starting));
+    cx.update(|cx| ws.update(cx, |ws, _| ws.browser_being_reached()));
 }
 
 fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, command: Command) {
@@ -227,7 +228,7 @@ fn the_browser_is_split_beside_a_thread_by_the_tile_of_the_page_that_a_split_mak
         assert_eq!(ws.browser_holder(), Some(browser), "the pane that has the keyboard draws the page");
         assert!(ws.panes[&browser].terminal.read(cx).chat().is_none(), "what stands under it is a plain shell, which nobody sees");
     });
-    // Both heads are drawn, and the Browser's has the address in it, with the arrows and reload that the card has.
+    // Both heads are drawn, and the Browser's has the address in it, with the arrows and the reload of the page.
     let heads = kit::drawn(cx, handle, "pane-head-");
     assert!(heads.contains(&format!("pane-head-{BASE}")) && heads.contains(&format!("pane-head-{browser}")), "{heads:?}");
     let bar = kit::drawn(cx, handle, "browser-");
@@ -306,7 +307,7 @@ fn the_address_in_the_head_takes_a_url_and_asks_for_the_page_and_the_keyboard_go
     let (_guard, handle, ws) = with_a_shell(cx);
     quiet(cx, &ws);
     run(cx, handle, &ws, Command::NewBrowserTab);
-    // The address is in the head of the pane, with the buttons of the page: the card's own bar.
+    // The address is in the head of the pane, with the buttons of the page.
     let bar = kit::drawn(cx, handle, "browser-");
     for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
         assert!(bar.contains(&name.to_string()), "{name} is in the head: {bar:?}");
@@ -484,4 +485,206 @@ fn the_menu_of_a_browser_pane_has_what_is_done_to_a_pane_and_nothing_of_a_screen
     let lines = kit::drawn(cx, handle, "pane-menu-");
     assert!(lines.contains(&"pane-menu-split-right".to_string()) && lines.contains(&"pane-menu-close".to_string()), "{lines:?}");
     assert!(!lines.contains(&"pane-menu-find".to_string()), "{lines:?}");
+}
+
+// ---- who makes a Browser tab or pane: a page that a program opens (`browser_looked`), and a link of a Thread (`browser_open_from_chat`) ----------------------------------
+
+/// The time that the browser's host says a page was last opened at: each is later than the one before it, which is how a look tells a page that is new.
+fn opened_at(second: u64) -> Option<SystemTime> {
+    Some(SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000 + second))
+}
+
+/// The window looks, and sees that a program opened a page at `seen` (what `browser_look` does with the host's own answer).
+fn look(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, seen: Option<SystemTime>) {
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_looked(seen, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// What the note that says a program opened a tab is about: who opened the tabs (`None` is a program that is no pane of the window) and what the tabs were called.
+fn the_note(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<(Option<String>, Vec<String>)> {
+    cx.update(|cx| ws.read(cx).tab_pill.shown().map(|pill| (pill.who.clone(), pill.tabs.iter().map(|one| one.name.clone()).collect())))
+}
+
+/// The tab at `ix` is gone to, the browser being reached as it is in the first moments of a window that wants it, so that nothing looks for the person's browser.
+fn go_to_quietly(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, ix: usize) {
+    handle
+        .update(cx, |_, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.browser_being_reached();
+                ws.select_tab_at(ix, window, cx);
+            })
+        })
+        .expect("the window is open");
+    cx.run_until_parked();
+}
+
+fn wanted(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> bool {
+    cx.update(|cx| ws.read(cx).browser_wanted())
+}
+
+/// A link of the Thread in `from` is chosen (the preview of a local address): what the window does with the Thread's `OpenBrowser`.
+fn link(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, from: PaneId, url: &str) {
+    let url = url.to_string();
+    handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.browser_open_from_chat(from, url, window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    crate::workspace::float_window_tests::settle(cx, handle);
+}
+
+fn resize(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32, height: f32) {
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(width), gpui_kit::px(height)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    crate::workspace::float_window_tests::settle(cx, handle);
+}
+
+#[gpui_kit::test]
+fn a_page_that_a_program_opens_makes_a_tab_of_the_browser_behind_the_one_in_front_and_tells_of_it(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    quiet(cx, &ws);
+    assert_eq!(the_note(cx, &ws), None);
+    look(cx, handle, &ws, opened_at(1));
+    assert_eq!(tabs(cx, &ws), 2, "a tab was made for the page");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.active, 0, "behind the one in front: the person is where they were");
+        assert_eq!(ws.tabs[0].focused, SHELL, "and so is the keyboard");
+        let made = ws.tabs[1].root.leaves();
+        assert!(made.len() == 1 && ws.is_browser_pane(made[0]), "the tab is the Browser's: its one pane is the page");
+        assert!(!ws.browser_wanted(), "the browser is looked for when the person goes to the tab and not before: nothing is spent on a page that nobody looks at");
+    });
+    assert_eq!(called(cx, &ws, 1), ["Browser", "Browser", "Browser"], "it is called as the tab of the Browser is");
+    // The person is told, as of any tab that a program opened: by a program that is no pane of this window, and by the name of the tab.
+    assert_eq!(the_note(cx, &ws), Some((None, vec!["Browser".to_string()])), "the note says that a program opened Browser");
+    // The same time again is no new page, and a page that comes after it is shown by the tab there is: the window has one browser, and one tab for it.
+    look(cx, handle, &ws, opened_at(1));
+    look(cx, handle, &ws, opened_at(2));
+    assert_eq!((tabs(cx, &ws), the_note(cx, &ws).map(|(_, names)| names.len())), (2, Some(1)), "no second tab, and no second line in the note");
+    // Going to the tab, as the note's Go does, shows the page there, and the note is over.
+    go_to_quietly(cx, handle, &ws, 1);
+    frames(cx, handle);
+    assert!(cx.update(|cx| ws.read(cx).browser_holder().is_some()), "the pane of the tab in front draws the page");
+    assert_eq!(the_note(cx, &ws), None, "the person went to the tab: there is nothing left to tell");
+}
+
+#[gpui_kit::test]
+fn a_page_that_a_program_opens_goes_to_the_tab_of_the_browser_that_there_is_and_that_tab_is_told_of(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    quiet(cx, &ws);
+    run(cx, handle, &ws, Command::NewBrowserTab);
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.select_tab_at(0, window, cx))).expect("the window is open");
+    assert_eq!(the_note(cx, &ws), None, "the person made the tab: nobody is told of it");
+    look(cx, handle, &ws, opened_at(1));
+    assert_eq!(tabs(cx, &ws), 2, "the tab that the window has for the browser is the tab for this page too");
+    assert_eq!(the_note(cx, &ws), Some((None, vec!["Browser".to_string()])), "and it is the one that the note speaks of");
+}
+
+#[gpui_kit::test]
+fn a_page_that_a_program_opens_while_the_browser_is_in_front_is_shown_there_and_is_told_of_to_nobody(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    quiet(cx, &ws);
+    run(cx, handle, &ws, Command::NewBrowserTab);
+    look(cx, handle, &ws, opened_at(1));
+    assert_eq!(tabs(cx, &ws), 2, "the person is looking at the page already: no tab is made");
+    assert_eq!(the_note(cx, &ws), None, "and nothing is told");
+}
+
+#[gpui_kit::test]
+fn a_page_that_a_program_opens_makes_nothing_where_the_person_chose_that_nothing_opens_by_itself(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    quiet(cx, &ws);
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.browser_panel = BrowserPanel::Manual));
+    look(cx, handle, &ws, opened_at(1));
+    assert_eq!((tabs(cx, &ws), the_note(cx, &ws)), (1, None), "a tab of the Browser is the person's to make");
+    // It was the setting that held the tab back: with it set to `auto` again the next page makes the tab.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.config.browser_panel = BrowserPanel::Auto));
+    look(cx, handle, &ws, opened_at(2));
+    assert_eq!(tabs(cx, &ws), 2, "as it is made when the person has not chosen otherwise");
+}
+
+#[gpui_kit::test]
+fn the_browser_is_wanted_exactly_while_a_pane_of_it_is_in_the_tab_in_front(cx: &mut TestAppContext) {
+    let (_guard, handle, ws) = with_a_shell(cx);
+    assert!(!wanted(cx, &ws), "a window with shells only has no use for the browser");
+    quiet(cx, &ws);
+    run(cx, handle, &ws, Command::NewBrowserTab);
+    assert!(wanted(cx, &ws), "the page is in front");
+    cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.select_tab_at(0, window, cx))).expect("the window is open");
+    assert!(!wanted(cx, &ws), "the shell is in front: the page is a tab behind");
+    go_to_quietly(cx, handle, &ws, 1);
+    assert!(wanted(cx, &ws), "and it is wanted again when the person is back at it");
+    run(cx, handle, &ws, Command::ClosePane);
+    assert_eq!((tabs(cx, &ws), wanted(cx, &ws)), (1, false), "with the tab gone nothing is left that wants it");
+}
+
+#[gpui_kit::test]
+fn a_link_of_a_thread_opens_the_page_in_a_pane_beside_the_thread_when_the_pane_has_the_room(cx: &mut TestAppContext) {
+    let home = TestHome::new("browser-link-beside");
+    let (_guard, handle, ws) = beside_a_thread(cx, &home);
+    resize(cx, handle, 1400.0, 800.0);
+    quiet(cx, &ws);
+    link(cx, handle, &ws, BASE, "http://localhost:3000/");
+    let browser = front(cx, &ws);
+    assert!(browser != BASE && is_browser(cx, &ws, browser), "the pane that has the keyboard is the Browser");
+    let url = resolve_browser_address(None, &[], "http://localhost:3000/").expect("a local address is an address");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs.len(), 1, "it is the Thread's own tab");
+        assert_eq!(ws.tabs[0].root.leaves(), vec![BASE, browser], "the Thread, and the page beside it, where it can be read with the link in view");
+        assert!(ws.panes[&BASE].chat.is_some() && !ws.is_browser_pane(BASE), "the Thread is the Thread it was");
+        assert_eq!(ws.browser_holder(), Some(browser));
+        assert_eq!(ws.browser.pending.as_deref(), Some(url.as_str()), "the page is asked for: the browser is still being reached, so it is kept for it");
+        assert_eq!(ws.browser.at.url, url);
+    });
+    assert!(cx.update_window(handle, |_, window, cx| ws.read(cx).browser_has_keyboard(window)).expect("the window is open"), "the page has the keyboard");
+    // A second link is the same pane: the window has one browser, and it goes to the address that was chosen.
+    link(cx, handle, &ws, BASE, "http://localhost:4000/");
+    let other = resolve_browser_address(None, &[], "http://localhost:4000/").expect("a local address is an address");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!((ws.tabs.len(), ws.tabs[0].root.leaves()), (1, vec![BASE, browser]), "no pane, and no tab, was made for it");
+        assert_eq!(ws.browser.pending.as_deref(), Some(other.as_str()));
+    });
+}
+
+#[gpui_kit::test]
+fn a_link_of_a_thread_whose_pane_has_no_room_for_a_page_beside_it_opens_a_tab_of_the_browser(cx: &mut TestAppContext) {
+    let home = TestHome::new("browser-link-narrow");
+    let (_guard, handle, ws) = beside_a_thread(cx, &home);
+    resize(cx, handle, 640.0, 700.0);
+    quiet(cx, &ws);
+    link(cx, handle, &ws, BASE, "http://localhost:3000/");
+    let browser = front(cx, &ws);
+    assert!(is_browser(cx, &ws, browser), "the pane that has the keyboard is the Browser");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs.len(), 2, "a Thread that cannot be halved is left whole: the page has a tab of its own");
+        assert_eq!((ws.tabs[0].root.leaves(), ws.tabs[1].root.leaves()), (vec![BASE], vec![browser]));
+        assert_eq!(ws.active, 1, "the person asked for the page, and is taken to it");
+        assert!(ws.browser.pending.is_some(), "and it is asked for");
+    });
+    // A second link goes to that tab, and makes none.
+    link(cx, handle, &ws, BASE, "http://localhost:4000/");
+    assert_eq!(tabs(cx, &ws), 2, "the window has one browser, and one tab for it");
+}
+
+#[gpui_kit::test]
+fn a_link_of_a_thread_that_is_behind_goes_to_the_page_that_the_window_has_and_makes_no_pane(cx: &mut TestAppContext) {
+    let home = TestHome::new("browser-link-behind");
+    let (_guard, handle, ws) = beside_a_thread(cx, &home);
+    quiet(cx, &ws);
+    run(cx, handle, &ws, Command::NewBrowserTab);
+    let browser = front(cx, &ws);
+    // The Thread's tab is behind the tab of the Browser, so there is no room to be taken beside the Thread: the page that the window has is the page of the link.
+    link(cx, handle, &ws, BASE, "http://localhost:3000/");
+    cx.update(|cx| {
+        let ws = ws.read(cx);
+        assert_eq!(ws.tabs.len(), 2);
+        assert_eq!(ws.panes.values().filter(|pane| pane.browser.is_some()).count(), 1, "one browser, one pane: none was made for the link");
+        assert_eq!(ws.browser_holder(), Some(browser));
+        assert!(ws.browser.pending.is_some(), "and the page of the link is asked for in it");
+    });
 }

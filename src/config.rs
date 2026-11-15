@@ -3122,15 +3122,15 @@ impl DiffView {
     }
 }
 
-/// Whether the browser panel (the page that an agent drives with `cursio browser`) comes up by itself.
+/// Whether the Browser (the page that an agent drives with `cursio browser`) comes up by itself, as a tab.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum BrowserPanel {
-    /// The panel at the right shows the browser when an agent opens a page in it, if there is room and the panel is not
-    /// showing something else the person asked for. The keyboard stays where it was.
+    /// A page that an agent opens makes a tab of the Browser behind the one in front (or is shown by the one that the window has), and a note over the panes says
+    /// so, with a way to it. The keyboard stays where it was.
     #[default]
     Auto,
-    /// The panel shows the browser only when it is asked to (its button in the panel's head, or the palette).
+    /// Nothing opens by itself: the Browser is made when it is asked for (the palette's `New Browser tab`, the tile `Browser` of a new tab, a link of a Thread).
     Manual,
 }
 
@@ -3474,8 +3474,8 @@ pub struct Config {
     /// A prototype, off unless asked for: the change over the panes is drawn by the kit's `Diff` (virtual list, split view,
     /// selection and copy) and not by Cursio's own rows. The study `diffkit` (the kit's against ours) says why it is not the default.
     pub diff_kit: bool,
-    /// `auto` (the default) or `manual`: whether the browser panel comes up by itself when an agent opens a page with
-    /// `cursio browser open`. `auto` never takes the keyboard, and needs the room; `manual` shows it only when asked.
+    /// `auto` (the default) or `manual`: whether a tab of the Browser comes up by itself when an agent opens a page with
+    /// `cursio browser open`. `auto` never takes the keyboard (the tab is behind the one in front, and a note says so); `manual` opens nothing by itself.
     pub browser_panel: BrowserPanel,
     /// The browser that agents use, when the person has chosen one: the program of a Chromium, or on a Mac its `.app`, as the card in Settings
     /// (Tools, Browser) writes it with `Choose a browser` and takes out with `Use the one Cursio finds`. It is looked at before `CURSIO_BROWSER` and
@@ -5056,11 +5056,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether that change is drawn by the kit's viewer: a prototype, off (false) unless asked for.
 # diff_kit = false
 
-# Whether the browser panel (the page an agent drives with `cursio browser`, shown live at
-# the right of the panes, where you can click and type in it too) comes up by itself when
-# an agent opens a page: "auto" (the default; it never takes the keyboard, and needs the
-# room) or "manual" (only when you ask: the Browser button in the panel's head, or
-# "Show the Browser" in the palette).
+# Whether the Browser (the page an agent drives with `cursio browser`, shown live in a tab
+# or a pane, where you can click and type in it too) comes up by itself when an agent opens
+# a page: "auto" (the default; the tab is made behind the one you are in, a note over the
+# panes has a way to it, and the keyboard stays where it was) or "manual" (nothing opens
+# by itself: "New Browser tab" in the palette, or the tile Browser of a new tab, makes one).
 # browser_panel = "auto"
 # The browser that agents use, when you want a particular one: the program of a Chromium
 # (Chrome, Chromium, Brave, Edge), or the app that holds one. The card in Settings (Tools,

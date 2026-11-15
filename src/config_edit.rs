@@ -292,7 +292,7 @@ pub enum Pick {
     DefaultChatAgent(String),
     /// Whether the Dock icon carries the number of agents that ask for the user (`dock_badge`, which is on unless it says `false`).
     DockBadge(bool),
-    /// Whether the browser panel shows by itself when an agent opens a page (`browser_panel`).
+    /// Whether a tab of the Browser is made by itself when an agent opens a page (`browser_panel`).
     BrowserPanel(config::BrowserPanel),
     /// The browser that agents use, as a person chose it (`browser_path`): the program of a Chromium or, on a Mac, its app. Empty takes the key out, and
     /// Cursio looks for one again.

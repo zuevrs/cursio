@@ -2561,7 +2561,7 @@ impl Render for Workspace {
                 }),
             )
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none. A window of a Mac has none either, in either style:
-            // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window, the browser's window) stands on the ground, as Rex's list column does.
+            // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window) stands on the ground, as Rex's list column does.
             // So it is the Glass in a window of Windows that has it.
             .when(self.theme.glass && !one_row && !self.glass_cards(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))

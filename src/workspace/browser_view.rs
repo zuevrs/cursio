@@ -180,15 +180,15 @@ pub(super) fn history_of(pc: bool, step: PaneStep) -> Option<History> {
     }
 }
 
-/// How the panel stands with the browser.
+/// How the window stands with the browser.
 enum Conn {
-    /// Nothing is shown: the panel is shut, or shows another view.
+    /// Nothing is shown: no pane of the Browser is in a tab that is in front (`browser_wanted`).
     Off,
     /// The browser is being looked for, started or reached (`Browser::starting` is the task that does it).
     Starting,
-    /// It is not running: a page can be opened from the panel (which starts it), and so can an agent.
+    /// It is not running: a page can be opened from a pane of the Browser (which starts it), and so can an agent.
     Idle,
-    /// It was running and stopped or lost its connection while the card was open.
+    /// It was running and stopped or lost its connection while a pane of the Browser was in front.
     Disconnected,
     /// There is none to run on this computer: how the browser stands says why (none found, the one chosen is not there, not on this system yet).
     NoBrowser(browser::Standing),
@@ -408,7 +408,7 @@ fn line_opacity(age: Duration) -> f32 {
     (1.0 - age.as_secs_f32() / LINE_FADES.as_secs_f32()).clamp(LINE_LEAST, 1.0)
 }
 
-/// A port of a remote computer that can be opened in the Browser panel through an SSH local port forward.
+/// A port of a remote computer that can be opened in the Browser through an SSH local port forward.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct RemoteBrowserPort {
     pub remote: u16,
@@ -417,7 +417,7 @@ pub(super) struct RemoteBrowserPort {
     pub label: Option<String>,
 }
 
-/// Gathers the remote ports available for 1-click `Open in Browser Panel`: listening ports in the remote panes,
+/// Gathers the remote ports available for 1-click `Open in the Browser`: listening ports in the remote panes,
 /// configured port forwards for `machine`, and active on-demand forwards.
 pub(super) fn collect_remote_browser_ports(
     machine: &str,
@@ -462,7 +462,7 @@ pub(super) fn collect_remote_browser_ports(
         .collect()
 }
 
-/// Resolves an address typed or clicked for the Browser panel: on a remote computer, loopback and bare port URLs
+/// Resolves an address typed or clicked for the Browser: on a remote computer, loopback and bare port URLs
 /// ensure an SSH `-L` forward is running and route to `http://127.0.0.1:local_port/...`.
 pub(super) fn resolve_browser_address(
     machine: Option<&crate::config::MachineConfig>,
@@ -548,7 +548,7 @@ pub(super) fn format_console_errors_for_agent(url: &str, title: &str, errors: &[
     Some(out.trim_end().to_string())
 }
 
-/// What an address that is asked for does, by how the browser stands. A page asked for in the first moments of the card (while
+/// What an address that is asked for does, by how the browser stands. A page asked for in the first moments of a pane of the Browser (while
 /// the browser is still being looked for) is kept and not lost.
 #[derive(Debug, PartialEq, Eq)]
 enum Meets {
@@ -1046,7 +1046,7 @@ impl Workspace {
         }
     }
 
-    /// Listening and forwarded ports on the remote computer that can be opened in the Browser panel with one click.
+    /// Listening and forwarded ports on the remote computer that can be opened in the Browser with one click.
     pub(super) fn browser_remote_ports(&self, cx: &gpui_kit::App) -> Vec<RemoteBrowserPort> {
         let Some(machine) = self.machine.as_deref() else {
             return Vec::new();
@@ -1061,7 +1061,7 @@ impl Workspace {
         collect_remote_browser_ports(machine, &listening, &self.config.forwards)
     }
 
-    /// Listening TCP ports in local terminal panes that can be opened in the Browser card with one click.
+    /// Listening TCP ports in local terminal panes that can be opened in the Browser with one click.
     pub(super) fn browser_local_ports(&self, cx: &gpui_kit::App) -> Vec<u16> {
         if self.machine.is_some() {
             return Vec::new();
@@ -1144,7 +1144,7 @@ impl Workspace {
         match reached {
             Reached::Idle => {
                 self.browser.conn = Conn::Idle;
-                // A page was asked for while the browser was being looked for (a link of the chat opens the card and the page
+                // A page was asked for while the browser was being looked for (a link of the chat opens the pane and the page
                 // at once): the browser is started for it now, and `browser_live` takes the page to it. `reach` with `start`
                 // never answers Idle, so this does not go round again.
                 if self.browser.pending.is_some() {
@@ -1585,6 +1585,13 @@ impl Workspace {
         self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))
     }
 
+    /// The browser is being reached, as it is in the first moments of a window that wants it: `browser_follow` leaves it alone, so a window of a test that shows the Browser does
+    /// not look for the person's own browser or start one.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub(in crate::workspace) fn browser_being_reached(&mut self) {
+        self.browser.conn = Conn::Starting;
+    }
+
     // ---- the address --------------------------------------------------------
 
     /// The place an address is typed in, made the first time it is wanted.
@@ -1650,8 +1657,7 @@ impl Workspace {
     }
 
     /// A localhost preview pill of the Thread in `from` was clicked: the page opens in a pane beside that Thread when its pane has the room for both, and in a tab of the
-    /// Browser kind when it has not (`open_browser_beside`). A tab that has a pane of the Browser already is where it opens. The panel at the right is not touched: it keeps the
-    /// files and the changes.
+    /// Browser kind when it has not (`open_browser_beside`). A tab that has a pane of the Browser already is where it opens. The files and the changes at the right are not touched.
     pub(super) fn browser_open_from_chat(&mut self, from: PaneId, url: String, window: &mut Window, cx: &mut Context<Self>) {
         self.open_browser_beside(from, window, cx);
         self.browser_open_url(&url, window, cx);
@@ -2212,7 +2218,7 @@ impl Workspace {
         }
     }
 
-    /// 1-click `Open in Browser Panel` strip for remote dev server ports and configured forwards.
+    /// 1-click `Open in the Browser` strip for remote dev server ports and configured forwards.
     fn browser_remote_ports_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let ports = self.browser_remote_ports(cx);
         if ports.is_empty() {
@@ -2230,10 +2236,10 @@ impl Workspace {
                 .items_center()
                 .gap(px(4.0))
                 .child(probe::named(
-                    controls::chip("browser-open-in-panel", format!("Open in Browser Panel (:{first_remote})"), theme)
+                    controls::chip("browser-open-in-panel", format!("Open in the Browser (:{first_remote})"), theme)
                         .bright(true)
                         .tooltip(widgets::tip(
-                            "Open in Browser Panel",
+                            "Open in the Browser",
                             Some("Opens the remote port here"),
                             None,
                             theme,
@@ -2261,7 +2267,7 @@ impl Workspace {
                     probe::named(
                         // accent: transient — the port chip while it listens
                         (if listening { chip.tint(theme.accent) } else { chip })
-                            .tooltip(widgets::tip_with("Open in Browser Panel".to_string(), tip_detail, theme))
+                            .tooltip(widgets::tip_with("Open in the Browser".to_string(), tip_detail, theme))
                             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                 this.browser_open_remote_port(remote, window, cx);
                             })),
