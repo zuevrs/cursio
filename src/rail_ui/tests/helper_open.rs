@@ -25,6 +25,7 @@ fn a_helper_row_has_open(cx: &mut gpui_kit::TestAppContext) {
         card: None,
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
     let card_handle = cx.update(|cx| {

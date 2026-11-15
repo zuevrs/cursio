@@ -1,5 +1,5 @@
 //! The switches of the pack "the rail and the tabs" (`build117`) on the Rail page: each is off until the file says otherwise, stands under the
-//! heading of the vertical tabs in a card of its own after the seven rows of the rail, says in its row what it does, and a press picks its own
+//! heading of the vertical tabs in a card of its own after the eight rows of the rail, says in its row what it does, and a press picks its own
 //! key. The walk of the whole pack is one script (`$RUN/rail_and_tabs_gui.sh`).
 
 use super::agent_list::found;
@@ -26,8 +26,9 @@ fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view
 fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    // Mended to the new fact (design51, his A835): the head of the page has its lead now and the switch stands just under the first screen of the page, so the page is taken down as a
-    // script would do it before the press, and the switch is then in the page's window.
+    // Mended to the new facts (design51, his A835: the head of the page has its lead now and the switch stands just under the first screen of the page; build276, the peeks: the card of the rail has an
+    // eighth row, which puts this switch under the fold of the window that the test opens, as the seventh put the one under it). The page is taken down first, as a script does with `ctlinto`, before the
+    // switch is looked at and pressed, and the page's window and the switch are then read from the same frame.
     let boxes = into_view(cx, handle, &view, "activity-idle");
     let (body, switch) = (boxes.at("settings-body"), boxes.at("activity-idle"));
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window: {body:?} {switch:?}");
@@ -46,13 +47,13 @@ fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(
 }
 
 #[gpui_kit::test]
-fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_seven_rows_of_the_rail(cx: &mut TestAppContext) {
+fn the_row_stands_under_the_note_of_the_eye_in_a_card_after_the_eight_rows_of_the_rail(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let boxes = drawn(cx, handle);
     let (first, second) = (boxes.at("settings-card-0"), boxes.at("settings-card-1"));
-    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's seven rows, the vertical tabs' rows and the tabs' rows");
+    assert!(boxes.has("settings-card-2") && !boxes.has("settings-card-3"), "three cards: the rail's eight rows, the vertical tabs' rows and the tabs' rows");
     let (outside, switch) = (boxes.at("rail-outside"), boxes.at("activity-idle"));
-    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the seven rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
+    assert!(outside.bottom() <= first.bottom() + 1.0 && first.bottom() <= second.y + 1.0, "the eight rows of the rail are in the first card: {outside:?} {first:?} {second:?}");
     assert!(switch.y >= second.y && switch.bottom() <= second.bottom() + 1.0, "the switch is in the second: {switch:?} {second:?}");
     assert!(boxes.has("settings-header-vertical-tabs"), "the heading is drawn");
     assert!(boxes.at("settings-header-vertical-tabs").bottom() <= second.y + 1.0, "the heading is over the card of its rows");
@@ -86,7 +87,7 @@ fn the_switch_for_each_process_is_off_to_begin_with_stands_under_the_first_and_a
     let (idle, each) = (boxes.at("activity-idle"), boxes.at("activity-each-process"));
     assert!(idle.bottom() <= each.y + 1.0, "the second switch is under the first: {idle:?} {each:?}");
     assert!(said(cx, &view).contains("activity each process: off"), "{}", said(cx, &view));
-    // Mended to the NEW fact (build275, the taps for the pull): the card of the rail has a seventh row, which puts this switch under the fold of the window that the test
+    // Mended to the NEW fact (build275, the taps for the pull; build276, the peeks): the card of the rail has a seventh row and an eighth, which put this switch under the fold of the window that the test
     // opens, and a press on a control that is clipped lands on what is over it. It is brought into view first, as a script does with `ctlinto`, before each press.
     into_view(cx, handle, &view, "activity-each-process");
     click(cx, handle, "activity-each-process");

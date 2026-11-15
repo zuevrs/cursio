@@ -26,6 +26,7 @@ fn card_window(cx: &mut gpui_kit::TestAppContext) -> (AnyWindowHandle, Entity<Ca
         card: Some(plain_card(first)),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let heard: Heard = Rc::default();
     let (handle, card) = cx.update(|cx| {

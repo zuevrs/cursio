@@ -29,6 +29,7 @@ fn open_card(cx: &mut gpui_kit::TestAppContext, card: &Card) -> (gpui_kit::AnyWi
         card: Some(card.clone()),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     cx.update(|cx| {
         gpui_kit::init(cx);

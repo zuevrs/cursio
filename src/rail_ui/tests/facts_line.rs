@@ -39,6 +39,7 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         card: Some(card.clone()),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -100,6 +101,7 @@ fn an_agent_in_a_terminal_has_no_facts_and_its_arrow_is_not_the_threads(cx: &mut
         card: Some(card.clone()),
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let handle = cx.update(|cx| {
         gpui_kit::init(cx);

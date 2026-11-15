@@ -7,6 +7,7 @@
 //! moves and closes the two windows as the agents come and go.
 
 use crate::assets;
+use crate::config::RailPeeks;
 use crate::design::card as anatomy;
 use crate::design::springs;
 use crate::design::{self, Surface as _, Tone};
@@ -118,6 +119,9 @@ pub struct RailState {
     /// The rail is the strip at the edge, not the pill: nothing wants the
     /// user, and the pointer is elsewhere.
     pub tucked: bool,
+    /// What peeks out of the strip for a moment: an agent that finished or asks (`rail::peek`). The plate with its tile and words is drawn in
+    /// place of the strip while there is one.
+    pub peek: Option<rail::peek::Peek>,
 }
 
 impl EventEmitter<RailEvent> for RailState {}
@@ -834,8 +838,84 @@ fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_ki
     })
 }
 
+/// How far the words of a peek stand in from the corner of the plate that faces the screen, and from the column of the tile.
+const PEEK_OUTER: f32 = 12.0;
+const PEEK_INNER: f32 = 2.0;
+
+/// What peeks out of the rail's rest: the plate, with the agent's tile in its column and, beside the tile, its name and how it stands (`rail::peek::words`). A press
+/// on it opens the agent's card; the pointer on it keeps it up. The plate under it is the one that the pill and its card stand on (`plate_layer`), made wider.
+fn peek_view(
+    peek: &rail::peek::Peek,
+    agent: &Agent,
+    parts: rail::plate::Parts,
+    side: Side,
+    theme: Theme,
+    clock: Duration,
+    pill: Entity<RailState>,
+) -> gpui_kit::Div {
+    let said = rail::peek::words(peek, agent);
+    let (column, room, body) = (parts.column, parts.card, parts.body());
+    let key = agent.key.clone();
+    let group = SharedString::from("rail-peek-tile");
+    let tile = div()
+        .absolute()
+        .left(px(column.x as f32))
+        .top(px(column.y as f32))
+        .w(px(column.w as f32))
+        .h(px(column.h as f32))
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(div().group(group.clone()).child(item(agent, None, &[], 1.0, &group, theme, clock)));
+    let words = div()
+        .absolute()
+        .left(px(room.x as f32))
+        .top(px(room.y as f32))
+        .w(px(room.w as f32))
+        .h(px(room.h as f32))
+        .flex()
+        .flex_col()
+        .justify_center()
+        .overflow_hidden();
+    // The corner that faces the screen is round: the words keep clear of it, and stand close to the column.
+    let words = match side {
+        Side::Right => words.pl(px(PEEK_OUTER)).pr(px(PEEK_INNER)),
+        Side::Left => words.pl(px(PEEK_INNER)).pr(px(PEEK_OUTER)),
+    }
+    .child(crate::probe::named(
+        div().w_full().truncate().text_size(px(12.5)).line_height(px(16.0)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(said.first)),
+        || "rail-peek-first".into(),
+    ))
+    .child(crate::probe::named(
+        div().w_full().truncate().text_size(px(11.0)).line_height(px(14.0)).text_color(theme.text_dim).child(SharedString::from(said.second)),
+        || "rail-peek-second".into(),
+    ));
+    // The whole plate is what is pressed.
+    let hit = div()
+        .id("rail-peek")
+        .absolute()
+        .left(px(body.x as f32))
+        .top(px(body.y as f32))
+        .w(px(body.w as f32))
+        .h(px(body.h as f32))
+        .cursor(cursor_of(rail::hand(true, rail::carried())))
+        .on_click(move |_: &ClickEvent, _, cx| emit(&pill, RailEvent::Pick(key.clone()), cx));
+    // The plate is laid out in the window that it ends in, and its window is drawn in while it grows out of the notch's (`Host::glide`): a box of that size, which `Pill::render`
+    // puts against the edge and in the middle of the window along it, so that the plate does not slide while the window changes its height.
+    let (w, h) = (body.w + PAD, body.h + 2.0 * PAD);
+    div()
+        .relative()
+        .flex_none()
+        .w(px(w as f32))
+        .h(px(h as f32))
+        .child(plate_layer(&theme, parts, side))
+        .child(tile)
+        .child(words)
+        .child(crate::probe::named(hit, || "rail-peek".into()))
+}
+
 fn forget_pill_probes() {
-    for prefix in ["rail-slot-", "rail-more", "rail-lit"] {
+    for prefix in ["rail-slot-", "rail-more", "rail-lit", "rail-peek"] {
         crate::probe::forget_named(prefix);
     }
 }
@@ -885,6 +965,11 @@ impl Render for Pill {
         let agents = rail::heads(&state.agents);
         let open = state.card.as_ref().map(|card| rail::head_of(&state.agents, &card.agent.key));
         let (tucked, side) = (state.tucked, state.side);
+        // An agent that peeks out of the strip: its plate is drawn in place of the strip while it is up. One that is no longer on the rail has nobody to say.
+        let peeking = state.peek.as_ref().and_then(|peek| {
+            let agent = state.agents.iter().find(|agent| agent.key == peek.key)?;
+            Some((peek.clone(), agent.clone()))
+        });
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
         let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
@@ -930,11 +1015,17 @@ impl Render for Pill {
         // the pointing one; while a hand carries the rail it is closed wherever the pointer is (`rail::hand`).
         let carried = rail::carried();
         if tucked {
-            // The notch lies against the edge, and its window has no margin there.
-            return root
-                .relative()
-                .overflow_hidden()
-                .child(notch(&agents, side, theme, clock).cursor(cursor_of(rail::hand(false, carried))));
+            // What rests lies against the edge, and its window has no margin there. What is drawn in it is as big as it is in the window it ends in, and stands against the edge and in
+            // the middle of the window along it, so that it does not slide while the window grows or shrinks into the look of another (`Host::glide`).
+            let root = root.relative().overflow_hidden().flex().items_center();
+            let root = match side {
+                Side::Left => root.justify_start(),
+                Side::Right => root.justify_end(),
+            };
+            if let Some((peek, agent)) = peeking {
+                return root.child(peek_view(&peek, &agent, self.parts(side, window), side, theme, clock, pill.clone()));
+            }
+            return root.child(notch(&agents, side, theme, clock).cursor(cursor_of(rail::hand(false, carried))));
         }
 
         let chips = rail::host_chips(&agents);
@@ -2740,6 +2831,13 @@ pub struct Host {
     hovered: bool,
     /// What the pill is now: the strip at the edge, or the pill.
     tucked: bool,
+    /// What peeks out of the strip (`rail::peek`): the rule of it, whether the setting lets it, whether Cursio's window was in front at the last look,
+    /// whether the rail was wanted, and the call that comes when the peek on the plate is to end by itself.
+    plan: rail::peek::Plan,
+    pub peeks: RailPeeks,
+    front: bool,
+    was_wanted: bool,
+    peek_wake: Option<Task<()>>,
     /// A hand that pulls the plate away from the edge, as the shell reads it (`rail::pull`): the plate is drawn stretched, with a bell, in a window that holds both.
     pull: Option<rail::pull::Pull>,
     /// Whether the rail is pinned out: a pull let go of past the threshold keeps it as the pill when the pointer leaves, and one more gives it back to its rest.
@@ -2751,6 +2849,8 @@ pub struct Host {
     doings: u64,
     /// A test: windows open only where there is no real screen to put them on.
     panels_allowed: bool,
+    /// Whether a peek may come (`peeks_in`): where a script drives the window, only when the script says so.
+    peeks_allowed: bool,
     scripted: bool,
     dark: bool,
 }
@@ -2828,6 +2928,17 @@ fn plate_look(pill: &PanelLook, card: Option<&PanelLook>, side: Side, tucked: bo
     PanelLook { frame: made.frame, shapes: Vec::new(), parts: Some(made.parts) }
 }
 
+/// The look of the plate's window while an agent peeks out of the strip: the column of ONE tile at the edge and, on its inner side and touching it, the room for
+/// the words, as if a card `rail::peek::WORDS` wide were open beside a pill of one agent (`rail::plate`): a plate 150 points wide and one slot tall, in the window
+/// that holds it and its margin. The strip's window grows into it and goes back (`Host::glide`) as the pill's does.
+pub fn peek_look(area: Frame, side: Side, at: f64) -> PanelLook {
+    let pill = rail::rail_frame(area, rail::rail_size(1), side, at);
+    let size = (rail::peek::WORDS + 2.0 * PAD, pill.h);
+    let card = rail::card_frame_with(area, pill, size, side, pill.y + pill.h / 2.0, 0.0);
+    let made = rail::plate::plate(pill, Some(card), side);
+    PanelLook { frame: made.frame, shapes: Vec::new(), parts: Some(made.parts) }
+}
+
 /// Where a panel is opened: `SLIDE` out of its place toward the edge it is next to, for the system to move it in (`slides`), or in its place when
 /// nothing will move it (a window that the system cannot move stays where it began, and would be partly past the edge of the screen for good).
 fn edge_start(look: &PanelLook, toward: Side, slides: bool) -> PanelLook {
@@ -2849,6 +2960,12 @@ pub fn tip_look(area: Frame, side: Side, at: f64, agents: &[Agent], slot: usize,
     PanelLook { frame, shapes: tip_shapes(size), parts: None }
 }
 
+/// Whether a peek may come where `scripted` says that a script drives the window: only when the script says so (`CURSIO_RAIL_PEEKS`, `asked`), so that a picture
+/// never depends on how long the script took to reach it, and one that waits for a state and then points at the rail finds the rail where it was.
+fn peeks_in(scripted: bool, asked: bool) -> bool {
+    !scripted || asked
+}
+
 impl Host {
     pub fn new(
         theme: Theme,
@@ -2858,7 +2975,7 @@ impl Host {
         scripted: bool,
         cx: &mut App,
     ) -> Host {
-        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side, tucked: false });
+        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side, tucked: false, peek: None });
         Host {
             state,
             pill: None,
@@ -2878,6 +2995,11 @@ impl Host {
             forced: false,
             hovered: false,
             tucked: false,
+            plan: rail::peek::Plan::default(),
+            peeks: RailPeeks::default(),
+            front: false,
+            was_wanted: false,
+            peek_wake: None,
             pull: None,
             pinned: false,
             dropping: None,
@@ -2885,6 +3007,7 @@ impl Host {
             // A scripted run on a real screen must not put windows on it; one
             // that has no screen (the offscreen build) may.
             panels_allowed: !scripted || cfg!(feature = "offscreen") || std::env::var_os("CURSIO_RAIL_PANELS").is_some(),
+            peeks_allowed: peeks_in(scripted, std::env::var_os("CURSIO_RAIL_PEEKS").is_some()),
             scripted,
             dark: theme.appearance == crate::theme::Appearance::Dark,
         }
@@ -3042,6 +3165,8 @@ impl Host {
     pub fn wanted(&mut self, agents: &[Agent], window_in_front: bool) -> bool {
         // The limits of the agents are read only while Cursio is the app in front (see `limits`), which is said here.
         crate::limits::set_front(window_in_front);
+        // What peeks out of the strip is told no news while the window is in front: its tabs say it there.
+        self.front = window_in_front;
         let urgent = Tally::of(agents).urgent();
         let dismissed = self.dismissed.holds(urgent);
         // Asked for with the key: it is there, in front or not, unless it is turned off.
@@ -3087,22 +3212,36 @@ impl Host {
             tally.waiting = 0;
             tally.failed = 0;
         }
-        let tucked = rail::tucked(
-            self.show,
-            &tally,
-            card.is_some(),
-            self.forced,
-            self.hovered,
-            self.pinned,
-        );
+        self.was_wanted = wanted;
+        // What peeks out of the strip (`rail::peek`) is looked at every time, with nothing on the plate too: it is by how the agents were at the last
+        // look that it knows what is news. A peek on the plate is HELD by the pointer on it, not turned into the pill.
+        let showing = self.plan.is_showing();
+        let at_rest = rail::tucked(self.show, &tally, card.is_some(), self.forced, self.hovered && !showing, self.pinned);
+        let peek = self.plan.step(rail::peek::Moment {
+            at: self.clock(),
+            agents: &agents,
+            rest: at_rest && wanted,
+            front: self.front,
+            allowed: self.peeks == RailPeeks::Briefly && self.panels_allowed && self.peeks_allowed,
+            held: self.hovered && showing,
+        });
+        self.wake_peek(cx);
+        let tucked = rail::tucked(self.show, &tally, card.is_some(), self.forced, self.hovered && peek.is_none(), self.pinned);
         let doings = std::mem::replace(&mut self.doings, rail::doings_version());
         let said_more = doings != self.doings;
         self.state.update(cx, |state, cx| {
-            if state.agents != agents || state.card != card || state.side != side || state.tucked != tucked || said_more {
+            if state.agents != agents
+                || state.card != card
+                || state.side != side
+                || state.tucked != tucked
+                || state.peek != peek
+                || said_more
+            {
                 state.agents = agents.clone();
                 state.card = card.clone();
                 state.side = side;
                 state.tucked = tucked;
+                state.peek = peek.clone();
                 cx.notify();
             }
         });
@@ -3116,7 +3255,7 @@ impl Host {
         let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, self.side, self.at, &agents, card.as_ref(), tucked);
         self.keep_boxes(&pill, card_look.as_ref());
-        let plate = plate_look(&pill, card_look.as_ref(), self.side, tucked, self.pull);
+        let plate = self.plate_of(area, &pill, card_look.as_ref(), peek.is_some());
         self.place_pill(plate, ceiling, cx);
         if card_look.is_some() {
             self.watch_card(cx);
@@ -3200,10 +3339,37 @@ impl Host {
         });
     }
 
-    /// A rest on a tile, or a leaving, may be over: the pointer has not moved since.
+    /// A rest on a tile, or a leaving, may be over: the pointer has not moved since. So may be the time of a peek on the plate: when it is
+    /// up, the rail is put in order again as it was, and the peek goes if its time is over.
     pub fn rested(&mut self, cx: &mut Context<Shell>) {
+        if self.plan.wake_in(self.clock()) == Some(0) {
+            let (agents, card) = {
+                let state = self.state.read(cx);
+                (state.agents.clone(), state.card.clone())
+            };
+            self.sync(agents, card, self.was_wanted, cx);
+        }
         let shown = self.rest.tick(self.clock());
         self.tell(shown, cx);
+    }
+
+    /// Calls `rested` when the peek on the plate is to end by itself, if nothing is said before (none is called while the pointer keeps it).
+    fn wake_peek(&mut self, cx: &mut Context<Shell>) {
+        self.peek_wake = self.plan.wake_in(self.clock()).map(|ms| {
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(ms + 1)).await;
+                let _ = this.update(cx, |shell, cx| shell.rail_rested(cx));
+            })
+        });
+    }
+
+    /// The look of the plate's window: the peek's while one is on the strip, else the pill's with its card, or the strip itself (`plate_look`).
+    fn plate_of(&self, area: Frame, pill: &PanelLook, card: Option<&PanelLook>, peeking: bool) -> PanelLook {
+        if peeking && self.tucked {
+            peek_look(area, self.side, self.at)
+        } else {
+            plate_look(pill, card, self.side, self.tucked, self.pull)
+        }
     }
 
     /// Opens a window that does not take the keyboard: the card is for
@@ -3301,9 +3467,9 @@ impl Host {
     pub fn follow(&mut self, at: f64, side: Side, cx: &mut Context<Shell>) {
         self.at = at.clamp(0.0, 1.0);
         self.side = side;
-        let (agents, card) = {
+        let (agents, card, peeking) = {
             let state = self.state.read(cx);
-            (state.agents.clone(), state.card.clone())
+            (state.agents.clone(), state.card.clone(), state.peek.is_some())
         };
         self.state.update(cx, |state, cx| {
             if state.side != side {
@@ -3314,7 +3480,7 @@ impl Host {
         let (area, ceiling) = panel::area(self.scripted);
         let (pill, card_look) = looks(area, side, self.at, &agents, card.as_ref(), self.tucked);
         self.keep_boxes(&pill, card_look.as_ref());
-        let look = plate_look(&pill, card_look.as_ref(), side, self.tucked, self.pull);
+        let look = self.plate_of(area, &pill, card_look.as_ref(), peeking);
         // A window that the system cannot resize (a test has none) is opened again at the size that a pull gives it; one that the system resizes is
         // changed from between two updates (`put_apart`), for it tells GPUI of its new size on the spot.
         if Self::outgrown(&self.pill, &look) {
@@ -3670,6 +3836,8 @@ mod tests {
     mod file_drop;
     #[cfg(feature = "offscreen")]
     mod tip_key;
+    #[cfg(feature = "offscreen")]
+    mod peek_view;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
@@ -3692,6 +3860,13 @@ mod tests {
             plan: None,
             gone: None,
         }
+    }
+
+    #[test]
+    fn a_script_has_no_peek_unless_it_asks_for_one_and_a_persons_window_always_has() {
+        assert!(peeks_in(false, false) && peeks_in(false, true), "a person's window peeks");
+        assert!(!peeks_in(true, false), "a script's pictures never wait on a peek");
+        assert!(peeks_in(true, true), "unless the script says that it wants one");
     }
 
     fn screen() -> Frame {
@@ -4049,6 +4224,7 @@ mod tests {
             card: Some(card),
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
         let handle = cx.update(|cx| {
@@ -4129,6 +4305,7 @@ mod tests {
             card: None,
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let handle = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -4255,6 +4432,7 @@ mod tests {
             card: None,
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let handle = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -4354,6 +4532,7 @@ mod tests {
             card: None,
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
         let handle = cx.update(|cx| {
@@ -4426,6 +4605,7 @@ mod tests {
             card: Some(plain_card(agents[0].clone())),
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let handle = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -4487,6 +4667,7 @@ mod tests {
             card: None,
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -4644,6 +4825,7 @@ mod tests {
             card: Some(live.clone()),
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let (handle, view) = cx.update(|cx| {
             gpui_kit::init(cx);
@@ -4748,6 +4930,7 @@ mod tests {
             card: Some(card.clone()),
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
         let handle = cx.update(|cx| {
@@ -4852,6 +5035,7 @@ mod tests {
             card: None,
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
         let (pill_handle, card_handle) = cx.update(|cx| {
@@ -4978,6 +5162,7 @@ mod tests {
             card: Some(card.clone()),
             side: Side::Right,
             tucked: false,
+            peek: None,
         });
         let events: Rc<RefCell<Vec<RailEvent>>> = Rc::new(RefCell::new(Vec::new()));
         let (pill_handle, card_handle) = cx.update(|cx| {

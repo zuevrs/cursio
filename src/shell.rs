@@ -461,6 +461,7 @@ impl Shell {
             cx,
         );
         rail.at = state.rail_at.map_or(rail::MIDDLE, |at| at.clamp(0.0, 1.0));
+        rail.peeks = config.rail.peeks;
         // The order the person chose for the slots is the one they come back to; the first list of the slots is put in it.
         rail::set_sort_mode(rail::SortMode::from_saved(state.rail_sort.as_deref()));
         let subscriptions = vec![
@@ -1749,6 +1750,9 @@ impl Shell {
         if new.rail.side != old.rail.side {
             self.rail.side = new.rail.side;
             self.rail_card = None;
+        }
+        if new.rail.peeks != old.rail.peeks {
+            self.rail.peeks = new.rail.peeks;
         }
         if new.rail_everywhere() != old.rail_everywhere() {
             self.rail.set_everywhere(new.rail_everywhere());

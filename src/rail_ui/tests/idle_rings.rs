@@ -14,6 +14,7 @@ fn pill_over(agents: Vec<Agent>, cx: &mut gpui_kit::TestAppContext) -> (Entity<R
         card: None,
         side: Side::Right,
         tucked: false,
+        peek: None,
     });
     let made: Rc<RefCell<Option<Entity<Pill>>>> = Rc::default();
     let notes = Rc::new(Cell::new(0));
