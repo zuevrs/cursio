@@ -1038,6 +1038,8 @@ impl Workspace {
                     .rounded_b(px(TRAY_CORNER))
                     .tone(&self.theme, Tone::Sunken)
                     .edge(&self.theme, Tone::Sunken)
+                    // A press on the tray's own surface is not a press on the ground.
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .child(scroller)
                     .vertical_scrollbar(handle);
                 probe::named(well, move || column.probe_name().to_string()).into_any_element()
@@ -1075,7 +1077,7 @@ impl Workspace {
                 } else {
                     head.pt(px(TRAY_PAD)).rounded_t(px(TRAY_CORNER)).child(self.tray_heading(column, number, cards))
                 };
-                probe::named(head, move || column.head_name().to_string()).into_any_element()
+                probe::named(head.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()), move || column.head_name().to_string()).into_any_element()
             })
             .collect();
         div()
@@ -1143,13 +1145,23 @@ impl Workspace {
                 this.board_new_tab(window, cx);
             }));
         let hint = div().flex_1().min_w_0().flex().items_center().child(fit::Forms::new(&forms, 12.5, gpui_kit::FontWeight::NORMAL, theme.text_dim, inbox.hint.clone()));
+        // The Board's own way out, at the end of the line: Escape and a press on the empty ground do the same, and the tip says the key.
+        let close = controls::icon_button("overview-close", assets::CLOSE, theme)
+            .tooltip(widgets::tip("Close the Board", None, Some("Esc".to_string()), theme))
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                cx.stop_propagation();
+                this.close_overview(window, cx);
+            }));
         head_line(
             width,
             div()
                 .gap(px(design::MD))
                 .child(probe::named(new_task, || "overview-new-task".to_string()))
-                .child(probe::named(hint, || "overview-hint".to_string())),
+                .child(probe::named(hint, || "overview-hint".to_string()))
+                .child(div().flex_none().child(probe::named(close, || "overview-close".to_string()))),
         )
+        // The header is a strip of its own and not the ground: a press on its words does not put the Board away.
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
     }
 }
 
