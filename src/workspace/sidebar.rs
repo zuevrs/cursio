@@ -22,6 +22,13 @@ const EDGE: f32 = 6.0;
 pub(super) const FOOT: f32 = 46.0;
 /// What the foot keeps clear at each side of its row.
 pub(super) const FOOT_SIDE: f32 = 14.0;
+/// How far the Board's count stands from the funnel in the foot (his A858, R6), and how wide its button is at the least: a number of one or two digits is a button of that width, and
+/// `99+` is a little wider.
+pub(super) const FUNNEL_COUNT_GAP: f32 = 2.0;
+pub(super) const FUNNEL_COUNT_LEAST: f32 = 20.0;
+/// What the foot keeps for that count at the most: the gap and the widest button (`99+` takes 32 points), so that the mark of an update in the foot (`update_notice::foot_dot`) is
+/// judged in the room that is left.
+pub(super) const FUNNEL_COUNT_ROOM: f32 = FUNNEL_COUNT_GAP + 32.0;
 /// How far above the window's bottom edge the menu of the foot's `...` ends: the button stands on the middle of the foot (the last row of the window, `FOOT` tall) and the menu ends
 /// two points over its top.
 pub(super) const FOOT_MENU_RISE: f32 = (FOOT + crate::design::rhythm::CONTROL) / 2.0 + 2.0;
@@ -482,6 +489,10 @@ pub(super) fn with_mute_line(mut items: Vec<(&'static str, &'static str, TabDo)>
     items.insert(at, if muted { ("Unmute tab", "unmute", TabDo::Unmute) } else { ("Mute tab", "mute", TabDo::Mute) });
     items
 }
+
+/// The Board's line at the top of the funnel's menu (his A858, the study `research95`, R6): the door to the Board that the funnel carries beside its count, there whether anything waits
+/// or not (the count is only there while something does). The name scripts know it by, and its words; its picture and its keys are the Board button's own.
+pub(super) const EYE_BOARD: (&str, &str) = ("eye-menu-board", "Board");
 
 /// One line of the menu of the eye: the name scripts know it by, its words, the order it picks, and whether it is the one in force.
 #[derive(Clone, Copy)]
@@ -1948,11 +1959,16 @@ impl Workspace {
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
         // foot while the list is in the layout, in the bar everywhere else. The drawer of a hidden list is not in the layout (it lies over the panes, with the bar whole beneath
         // it), so it holds neither.
+        let door_column = if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) };
+        // What waits for the person, counted as the Board counts it: only a column that is in the layout can carry the number by its funnel, so the other frames do not read it.
+        let alerts = if door_column == chrome_buttons::Column::Shown { self.board_alerts(&self.agents(cx), cx) } else { super::overview::Alerts::default() };
         let doors = chrome_buttons::plan(chrome_buttons::Facts {
-            column: if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) },
+            column: door_column,
             hidden: &self.config.bar_buttons(),
             update: self.update_mark_count() > 0,
+            waits: alerts.total() > 0,
         });
+        let board_count = doors.board == Some(chrome_buttons::Home::Funnel);
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
@@ -2049,10 +2065,12 @@ impl Workspace {
         // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
         // too narrow for the chip or more than three things are newer (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
         let update = if doors.update == Some(chrome_buttons::Home::Foot) {
-            self.render_update_mark(update_notice::foot_dot(self.update_mark_count(), width), window, cx)
+            self.render_update_mark(update_notice::foot_dot(self.update_mark_count(), width, board_count), window, cx)
         } else {
             None
         };
+        // The number of what waits for the person stands by the funnel while the bar has no Board button for it to come back as (his A858, R6): the Board's door at the foot.
+        let count = if board_count { self.funnel_count(alerts, window, cx) } else { None };
         let foot = div()
             .flex_none()
             .h(px(FOOT))
@@ -2060,7 +2078,7 @@ impl Workspace {
             .flex()
             .items_center()
             .justify_between()
-            .child(funnel)
+            .child(div().flex().items_center().gap(px(FUNNEL_COUNT_GAP)).child(funnel).children(count))
             .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).child(plus));
         let scrolling = probe::named(
             div()
@@ -2353,8 +2371,21 @@ impl Workspace {
     pub(super) fn open_eye_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this, now) = (self.theme, cx.entity().downgrade(), self.config.eye_group);
         let (idle, each) = (self.config.activity_idle, self.config.activity_each_process);
+        let board_keys = crate::keymap::live::hint("show-all-tabs");
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(200.0));
+            // The Board first, with its picture and its keys: the funnel carries its count while something waits, and the way to it is a line here at all times.
+            menu = menu.item({
+                let this = this.clone();
+                PopupMenuItem::element(move |_, _| {
+                    let look = controls::MenuLook { icon: Some(assets::KANBAN), keys: board_keys.map(Into::into), ..Default::default() };
+                    probe::named(controls::menu_line(EYE_BOARD.1, look, true, theme), || EYE_BOARD.0.to_string())
+                })
+                .on_click(move |_, window, cx| {
+                    this.update(cx, |this, cx| this.eye_menu_board(window, cx)).ok();
+                })
+            });
+            menu = menu.separator();
             menu = menu.item(
                 PopupMenuItem::element(move |_, _| probe::named(super::popover_kit::caption("Keep in the list", theme), || "eye-menu-keep-heading".to_string())).disabled(true),
             );
@@ -2389,6 +2420,14 @@ impl Workspace {
             menu
         });
         self.show_tab_menu("eye-menu", None, at, popup, window, cx);
+    }
+
+    /// The Board's line of the funnel's menu was picked: the menu goes and the Board opens (or goes, when it was open: the same press as the bar's button and the key).
+    fn eye_menu_board(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        self.toggle_overview(window, cx);
+        cx.notify();
     }
 
     /// A line of `Keep in the list` was picked: the menu goes, and the filter is flipped by the setter that its command has (`toggle_activity_idle`,
