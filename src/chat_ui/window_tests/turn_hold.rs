@@ -171,7 +171,11 @@ fn the_row_gives_way_to_the_line_of_a_turn_at_work_and_a_narrow_pane_keeps_the_b
     assert!(lies_in(boxes["turn-hold-words"], row) && boxes["turn-hold-words"].3 < 30.0, "the words are cut, not wrapped: {:?}", boxes["turn-hold-words"]);
     // There is no room for the question and both buttons on one line: `Tell the agent` stands under `Done?` and `Done anyway`, and the room that the row keeps says so.
     let (question, done, tell) = (boxes["turn-hold-question"], boxes["turn-hold-done-anyway"], boxes["turn-hold-tell-agent"]);
-    assert!(question.1 + question.3 <= tell.1 + 1.0 && (question.1 - done.1).abs() < 1.0, "two lines of buttons: {question:?} {done:?} {tell:?}");
+    let middle = |at: (f32, f32, f32, f32)| at.1 + at.3 / 2.0;
+    assert!(
+        question.1 + question.3 <= tell.1 + 1.0 && (middle(question) - middle(done)).abs() < 1.0 && middle(tell) > middle(done) + 10.0,
+        "`Done?` and `Done anyway` stand on one line and `Tell the agent` under them: {question:?} {done:?} {tell:?}"
+    );
     let want = super::super::turn_hold::room(&held(true, "x").unwrap(), true) - 4.0;
     assert!((row.3 - want).abs() < 1.5, "the row is as high as the room it keeps ({want}): {row:?}");
 
