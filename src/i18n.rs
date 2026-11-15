@@ -33,7 +33,9 @@ use std::sync::OnceLock;
 
 use crate::config::Language;
 
-/// The text itself in English and the words of the table in another language (see the top of the file).
+/// The text itself in English and the words of the table in another language (see the top of the file). Only a screen asks for a plain text, and
+/// the session server has none, so a build without the window does not use it.
+#[cfg_attr(not(feature = "gui"), allow(unused_macros))]
 macro_rules! tr {
     ($text:expr $(,)?) => {
         $crate::i18n::text($text)
