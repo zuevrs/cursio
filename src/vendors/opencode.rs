@@ -381,6 +381,26 @@ impl VendorAskedStore for OpenCodeSessions {
     fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool {
         crate::asked::has_content(dir, who, cwd, id)
     }
+
+    /// Found with a real OpenCode 1.19.5 on 2026-11-15: `session/new` makes a session at once and titles it `New session - 2026-11-14T20:21:03.817Z` (the time
+    /// it was made, in ISO form, with or without milliseconds) until a first prompt names it; `session/load` of such a session replays nothing, as it has nothing.
+    fn is_placeholder(&self, title: &str) -> bool {
+        is_new_session_title(title)
+    }
+}
+
+/// OpenCode's own title for a session that nobody has written in: `New session - ` and then an ISO time (`YYYY-MM-DDTHH:MM:SS`, `.fff` and `Z`), and nothing
+/// after it, so that a title that a person's first words made is never taken for it.
+fn is_new_session_title(title: &str) -> bool {
+    let Some(time) = title.trim().strip_prefix("New session - ") else { return false };
+    let time = time.strip_suffix('Z').unwrap_or(time);
+    let (seconds, fraction) = match time.split_once('.') {
+        Some((seconds, fraction)) => (seconds, Some(fraction)),
+        None => (time, None),
+    };
+    // `YYYY-MM-DDTHH:MM:SS` as bytes: a digit where the mask says `9`, the very sign where it says a sign (never a slice of the text: it may be any).
+    let shaped = seconds.len() == 19 && seconds.bytes().zip(b"9999-99-99T99:99:99").all(|(byte, mask)| if *mask == b'9' { byte.is_ascii_digit() } else { byte == *mask });
+    shaped && fraction.is_none_or(|fraction| !fraction.is_empty() && fraction.bytes().all(|byte| byte.is_ascii_digit()))
 }
 
 /// The two forms in which OpenCode takes a plugin, by the line of its versions. The file that Cursio puts in the `plugins` folder

@@ -1,7 +1,8 @@
 //! A click on a row of dsh and the lines of its menu: the agent's own screen is there only where dsh has one (`fix21_dsh_no_screen2`: the real
 //! dsh has no terminal profile on the Mac it was found on, and `dsh --resume ID` typed there ends at once). The rule is `session_route` and
 //! `own_screen`, which are given the fact of the screen, so that no test reads the dsh home of a person; the window's part is that another
-//! computer is never taken to have one.
+//! computer is never taken to have one. Since `fix419` a click goes to the Thread wherever the agent has a chat form for the session, so the
+//! screen is the menu's line and the click's way only where there is no chat form.
 
 use super::*;
 use crate::sessions::Product;
@@ -24,6 +25,7 @@ fn said(agent: &str, id: &str) -> Seen {
 fn route(go: &Go) -> (&'static str, String) {
     match go {
         Go::Past(past) => ("screen", format!("{} {}", past.product.key(), past.id)),
+        Go::Chat(past) => ("thread", format!("{} {}", past.product.key(), past.id)),
         Go::Asked(told) => ("thread", format!("{} {}", told.agent, told.id)),
     }
 }
@@ -34,24 +36,26 @@ fn all_but_dsh(product: Product) -> bool {
 }
 
 #[test]
-fn a_click_on_a_row_of_dsh_goes_to_its_screen_where_it_has_one_and_opens_the_thread_where_it_has_none() {
+fn a_click_on_a_row_of_dsh_opens_the_thread_whether_or_not_it_has_a_screen() {
     let row = said("dsh", ID);
-    assert_eq!(route(&session_route(&row, |_| true)), ("screen", format!("dsh {ID}")), "with the profile: the screen, `dsh --profile tui --resume ID`");
-    assert_eq!(route(&session_route(&row, all_but_dsh)), ("thread", format!("dsh {ID}")), "without it: the Thread, which asks dsh for the session");
+    // Mended to the new fact of fix419 (it went to the screen with the profile): the Thread is the way of a click, the screen is the menu's other line.
+    assert_eq!(route(&session_route(&row, |_| true)), ("thread", format!("dsh {ID}")), "with the profile: the Thread, which asks dsh for the session");
+    assert_eq!(route(&session_route(&row, all_but_dsh)), ("thread", format!("dsh {ID}")), "without it: the Thread too");
 }
 
 #[test]
-fn the_rows_of_the_other_agents_go_where_they_went_whatever_dsh_has() {
-    // Cursor Agent and OpenCode keep their sessions where only they can read them: said rows, and they go to their screens as they did.
+fn the_rows_of_the_other_agents_go_to_the_thread_whatever_dsh_has() {
+    // Cursor Agent and OpenCode keep their sessions where only they can read them: said rows. They went to their screens before fix419 (a person who
+    // pressed an OpenCode session got a Terminal and had to find the way to the Thread); now they open the Thread, and the screen is the menu's line.
     for (agent, id) in [("Cursor Agent", "5c1b2f7e-30d4-4a8e-9b61-0f2e7d3a9c44"), ("OpenCode", "ses_abc123")] {
-        assert_eq!(route(&session_route(&said(agent, id), all_but_dsh)).0, "screen", "{agent}");
-        assert_eq!(route(&session_route(&said(agent, id), |_| true)).0, "screen", "{agent}");
+        assert_eq!(route(&session_route(&said(agent, id), all_but_dsh)), ("thread", format!("{agent} {id}")), "{agent}");
+        assert_eq!(route(&session_route(&said(agent, id), |_| true)), ("thread", format!("{agent} {id}")), "{agent}");
     }
     // An agent that is none of ours (a custom ACP server that lists sessions) has a Thread and no screen; an id that is not typed has a Thread too.
     assert_eq!(route(&session_route(&said("Aider", ID), all_but_dsh)).0, "thread");
     assert_eq!(route(&session_route(&said("Cursor Agent", "--resume"), all_but_dsh)).0, "thread");
-    // A session that a file tells of goes to the screen of its agent. (A pane that goes back to a session of an agent with no screen
-    // is a Thread all the same: `Product::resume_pane`, tested with it.)
+    // A session that a file tells of goes to a Thread too, where its agent has a chat form for it (mended to the new fact of fix419: it went to the
+    // screen). The screen is `Go::Past`, which a row with no chat form has.
     let file = Seen::File(sessions::Past {
         product: Product::Claude,
         id: "c1".to_string(),
@@ -62,7 +66,7 @@ fn the_rows_of_the_other_agents_go_where_they_went_whatever_dsh_has() {
         named: false,
         archived: false,
     });
-    assert_eq!(route(&session_route(&file, all_but_dsh)).0, "screen");
+    assert_eq!(route(&session_route(&file, all_but_dsh)), ("thread", "claude c1".to_string()));
 }
 
 #[test]
@@ -72,7 +76,7 @@ fn the_menu_of_a_dsh_row_has_the_screen_and_its_command_only_where_there_is_a_sc
     };
     let with = own_screen(Some(Product::Dsh), ID, |_| true);
     assert_eq!(with, Some(Product::Dsh));
-    assert_eq!(keys(with), ["resume", "chat", "rename", "pin", "hide", "copy-id", "copy-command"]);
+    assert_eq!(keys(with), ["chat", "resume", "rename", "pin", "hide", "copy-id", "copy-command"]);
     let without = own_screen(Some(Product::Dsh), ID, all_but_dsh);
     assert_eq!(without, None);
     assert_eq!(keys(without), ["chat", "rename", "pin", "hide", "copy-id"], "the Thread is the one way back, and no command is there to copy");
@@ -99,16 +103,17 @@ fn the_window_sends_a_click_on_a_dsh_row_to_its_screen_where_dsh_has_one_and_to_
     let (_guard, _handle, view) = panel(cx, 244.0, Vec::new());
     // Five profiles and none is a screen: the Thread, and the menu has neither `Open in Terminal` nor the command to copy.
     assert_eq!(dsh_row_in(cx, &view), ("thread", false));
-    // The profile is made (`dsh plugin --profile tui add <package>`): the row goes to the screen, at once, with no restart.
+    // The profile is made (`dsh plugin --profile tui add <package>`): the menu has the screen's lines at once, with no restart, and the click is still the
+    // Thread (fix419: it went to the screen).
     home.make_the_screen();
-    assert_eq!(dsh_row_in(cx, &view), ("screen", true));
+    assert_eq!(dsh_row_in(cx, &view), ("thread", true));
     // On another computer its `profiles/` cannot be seen from here, and a Thread is what is safe to open there: whatever this computer has.
     cx.update(|cx| view.update(cx, |ws, _| ws.machine = Some("devbox".to_string())));
     assert_eq!(dsh_row_in(cx, &view), ("thread", false));
-    // The other agents' rows are as they were, here and there: OpenCode keeps its screen.
+    // The other agents' rows: OpenCode keeps its screen as a line of the menu, and its click is the Thread, here and there.
     cx.update(|cx| {
         view.update(cx, |ws, _| {
-            assert_eq!(route(&ws.session_default_go(&said("OpenCode", "ses_abc123"))).0, "screen");
+            assert_eq!(route(&ws.session_default_go(&said("OpenCode", "ses_abc123"))).0, "thread");
             assert_eq!(ws.own_screen_of(Some(Product::OpenCode), "ses_abc123"), Some(Product::OpenCode));
         })
     });

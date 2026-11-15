@@ -521,11 +521,12 @@ pub(super) fn menu_lines(
     archived: bool,
 ) -> Vec<(&'static str, &'static str, SessionDo)> {
     let mut lines = Vec::new();
-    if terminal {
-        lines.push(("Open in Terminal", "resume", SessionDo::Resume));
-    }
+    // The Thread is the first line, as it is what a click does (`session_route`); the agent's own screen is the other line.
     if chat {
         lines.push(("Open as Thread", "chat", SessionDo::Chat));
+    }
+    if terminal {
+        lines.push(("Open in Terminal", "resume", SessionDo::Resume));
     }
     lines.push(("Rename\u{2026}", "rename", SessionDo::Rename));
     lines.push((pin_word(pinned), "pin", SessionDo::Pin));
@@ -547,16 +548,25 @@ fn own_screen(product: Option<sessions::Product>, id: &str, screen: impl Fn(sess
     product.filter(|product| screen(*product) && product.resume(id).is_some())
 }
 
-/// What a single click on an earlier session row does. From a file, the agent's own screen (a pane that goes back to a session whose agent
-/// has none is a Thread all the same: `Product::resume_pane`); from what an agent said it had, a Thread, or the agent's own screen where
-/// `screen` says it has one (Cursor Agent, OpenCode and dsh keep their sessions where only they can read them, so these rows are said ones).
+/// What a single click on an earlier session row, and Return on it, does: the Thread, where the agent has a chat form for the session
+/// (`Product::resume_as_chat`: the way a new tab goes since `thread_first`, and the way that shows what was said); where it has none, its own screen
+/// where `screen` says it has one, and for a said row of an agent that is none of ours (a custom ACP server), the Thread asked for the session.
+/// The agent's own screen is the menu's other line, `Open in Terminal` (`menu_lines`). Before `fix419` the click went to the screen, and a person who
+/// pressed an OpenCode session got a Terminal and had to look for the way to the Thread.
 fn session_route(seen: &Seen, screen: impl Fn(sessions::Product) -> bool) -> Go {
     match seen {
+        Seen::File(past) if past.product.resume_as_chat(&past.id).is_some() => Go::Chat(past.clone()),
         Seen::File(past) => Go::Past(past.clone()),
-        Seen::Said(told) => match own_screen(sessions::Product::named(&told.agent), &told.id, screen) {
-            Some(product) => Go::Past(told.past(product)),
-            None => Go::Asked(told.clone()),
-        },
+        Seen::Said(told) => {
+            let product = sessions::Product::named(&told.agent);
+            if product.is_some_and(|product| product.resume_as_chat(&told.id).is_some()) {
+                return Go::Asked(told.clone());
+            }
+            match own_screen(product, &told.id, screen) {
+                Some(product) => Go::Past(told.past(product)),
+                None => Go::Asked(told.clone()),
+            }
+        }
     }
 }
 
@@ -574,6 +584,8 @@ pub(super) struct SessionMenu {
 pub(super) enum Go {
     /// A session that has a command of the agent's own: in its terminal.
     Past(sessions::Past),
+    /// A session that a file tells of, gone back to as a Thread.
+    Chat(sessions::Past),
     /// A session an agent said it had, which goes back as a chat only.
     Asked(asked::Said),
 }
@@ -1621,6 +1633,7 @@ impl Workspace {
     pub(super) fn session_go(&mut self, go: &Go, window: &mut Window, cx: &mut Context<Self>) {
         match go {
             Go::Past(past) => self.resume_session(past, false, window, cx),
+            Go::Chat(past) => self.resume_session(past, true, window, cx),
             Go::Asked(said) => self.resume_asked(said, window, cx),
         }
     }
@@ -2414,7 +2427,8 @@ mod tests {
     fn the_menu_offers_what_the_session_can_do_and_says_what_it_would_undo() {
         let all = menu_lines(true, true, true, true, false, false);
         let keys: Vec<&str> = all.iter().map(|line| line.1).collect();
-        assert_eq!(keys, ["resume", "chat", "rename", "pin", "hide", "copy-id", "copy-command", "reveal"]);
+        // Mended to the new fact of fix419: the Thread is the first line (it is what a click does), the agent's own screen the second.
+        assert_eq!(keys, ["chat", "resume", "rename", "pin", "hide", "copy-id", "copy-command", "reveal"]);
         // Going back as a thread is no button of the row any more: this line is the one way to it from there, in the words the button's
         // tip had (Thread has its capital: fix6_thread_capital).
         assert_eq!(all.iter().find(|line| line.1 == "chat").map(|line| line.0), Some("Open as Thread"));
