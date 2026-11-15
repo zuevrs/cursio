@@ -69,21 +69,11 @@ fn words_marks_rings_and_rims_read_on_every_surface_of_the_glass_over_both_deskt
             }
         }
     }
-    // The calm glass is the one that ships: no pair of it reads under its number. The clear one is drawn into pictures and ships nowhere, so it is asked
-    // what it can give: over a white desktop the sidebar and a panel of Nord and of Everforest Dark are so light at that strength that even white words
-    // read 4.49 to 1 on them, so those pairs cannot be mended by moving a colour; they are counted, so that a change in either direction is seen (mend
-    // the alphas of the clear strength and this number goes down to nothing, and the line below goes with it).
-    const CLEAR_SHORT: usize = 16;
-    let (clear, calm): (Vec<_>, Vec<_>) = under.into_iter().partition(|line| line.contains("(Clear)"));
-    assert!(calm.is_empty(), "{} of {pairs} pairs of the calm glass read under their number:\n{}", calm.len(), calm.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
-    assert_eq!(clear.len(), CLEAR_SHORT, "the pairs of the clear glass under their number:\n{}", clear.join("\n"));
-    assert!(
-        clear.iter().all(|line| {
-            (line.starts_with("Nord") || line.starts_with("Everforest Dark")) && line.contains("over white") && (line.contains("on surface 1 ") || line.contains("on surface 2 "))
-        }),
-        "only the sidebar and a panel of those two looks over a white desktop:\n{}",
-        clear.join("\n")
-    );
+    // No pair of either glass reads under its number. The calm glass is the one that ships; the clear one is drawn into pictures and ships nowhere, and it is held to the very same numbers. It used to be
+    // counted instead (16 pairs: the sidebar and a panel of Nord and of Everforest Dark over a white desktop, where even white words read 4.49 to 1, and no colour of words mends that). The number that
+    // mends it is the sidebar's: a whole step under the calm one takes it to 60, where twelve dark looks read under (102 pairs), so the clear sidebar of a dark look is `glass_style::CLEAR_SIDE_DARK`,
+    // 67, the point where Nord and Everforest Dark read again (at 66 they do not). The rule is not loosened and nothing is counted: a pair that reads under its number is a failure.
+    assert!(under.is_empty(), "{} of {pairs} pairs read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
     // A pair is a colour and a surface over one desktop at one strength of one scheme; the report says this number.
     assert_eq!(pairs, schemes_walked * PAIRS_PER_SCHEME, "pairs read: {pairs}");
 }
