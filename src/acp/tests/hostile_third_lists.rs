@@ -1,6 +1,7 @@
 //! The third pass of the audit `night_wire_hostile_agent` (2026-11-15), item 5, the side of the engine: what a window is given of the lists that an agent says.
 //! The window looks at every value of a list in each frame (the bar at rest asks which of them name a window of context) and again for each key typed in the
-//! model menu, so a list of a hundred thousand models was a frame of minutes: the menu of the window test did not open in thirteen minutes. The bound is here,
+//! model menu, which draws a row for each of them: the menu of the window test did not open in thirteen minutes over a list of a hundred thousand models (that
+//! program is not optimised, and how long it takes in the shipped build is not measured). The bound is here,
 //! where the list comes in: the first `MOST_CHOICES` that the agent listed and the one that the session holds, not more than `MOST_SETTINGS` settings, and the
 //! names and notes cut for the window (the value, which goes back to the agent, never).
 
