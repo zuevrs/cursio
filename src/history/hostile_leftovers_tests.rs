@@ -51,6 +51,18 @@ fn old_parse(kind: Kind, bytes: &[u8]) -> Vec<String> {
             let text = String::from_utf8_lossy(bytes);
             old_clean(text.lines().filter_map(|line| line.strip_prefix("- cmd: ")).filter_map(unescape_fish).collect())
         }
+        Kind::PowerShell => {
+            let text = String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes));
+            let mut commands = Vec::new();
+            let mut before = "";
+            for line in text.lines() {
+                if !(line.ends_with('`') || before.ends_with('`') || line.trim().is_empty()) {
+                    commands.push(line.to_string());
+                }
+                before = line;
+            }
+            old_clean(commands)
+        }
     }
 }
 
@@ -104,6 +116,12 @@ fn pieces(kind: Kind) -> Vec<Vec<u8>> {
                 all.push(piece.to_vec());
             }
         }
+        // PSReadLine: one command to a line, a command of more lines has a backtick at the end of each but the last, and the file may begin with a mark.
+        Kind::PowerShell => {
+            for piece in [&b"Get-ChildItem -Recurse"[..], b"git status `", b"echo a`", b"`", b"``", b"\xef\xbb\xbfGet-Date", b"cd C:\\Users\\x", b"Write-Host 'a`b'"] {
+                all.push(piece.to_vec());
+            }
+        }
     }
     all
 }
@@ -124,7 +142,7 @@ fn file_of(kind: Kind, dice: &mut Dice) -> Vec<u8> {
 
 #[test]
 fn the_commands_read_from_the_end_are_the_commands_that_were_read_from_the_top_for_any_file() {
-    for kind in [Kind::Zsh, Kind::Bash, Kind::Fish] {
+    for kind in [Kind::Zsh, Kind::Bash, Kind::Fish, Kind::PowerShell] {
         let mut dice = Dice(0x9E37_79B9_7F4A_7C15);
         for round in 0..600 {
             let bytes = file_of(kind, &mut dice);
