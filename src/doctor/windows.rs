@@ -54,11 +54,8 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     NotYet { what: "cursio app-server", verb: Some("app-server"), says: crate::codex_bridge::WINDOWS_SAYS },
     // The row of `cursio browser` (verb `browser`) was here. Mended to the new fact: the browser starts on Windows now, on two inherited handles and in a job
     // (`browser::win`), so `main` no longer refuses the verb and `cursio doctor` has a line `browser` (which browser it would run) instead of this one.
-    NotYet {
-        what: "parent of a program",
-        verb: None,
-        says: "not on Windows yet: a hook cannot ask which program started it, so it cannot walk up to the agent above it",
-    },
+    // The row `parent of a program` was here. Mended to the new fact: a hook asks the list of the programs that the system gives (`procinfo::program_list`) for its own parent and
+    // walks up through it (`outside::find_agent` over `outside::processes`), through `cmd` inside `cmd` as through the shells of an agent; `procinfo::chain_tests` starts such a chain.
     NotYet {
         what: "pictures in memory",
         verb: None,
