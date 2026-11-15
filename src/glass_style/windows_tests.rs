@@ -19,6 +19,9 @@ fn the_windows_table_is_these_numbers_and_the_macs_is_the_table_of_the_style() {
     let calm = |platform, dark| Strength::Calm.alphas_on(platform, dark);
     assert_eq!(calm(Platform::Mac, true), Alphas { pane: GLASS_DARK, side: SIDE_DARK, panel: PANEL_DARK, well: WELL_DARK });
     assert_eq!(calm(Platform::Mac, false), Alphas { pane: GLASS_LIGHT, side: SIDE_LIGHT, panel: PANEL_LIGHT, well: WELL_LIGHT });
+    // The glass of macOS 26 is the Mac's table with the dark pane and sidebar that the counted tint leaves room for (build298).
+    assert_eq!(calm(Platform::MacTinted, true), Alphas { pane: GLASS_DARK_TINTED, side: SIDE_DARK_TINTED, panel: PANEL_DARK, well: WELL_DARK });
+    assert_eq!(calm(Platform::MacTinted, false), calm(Platform::Mac, false));
     assert_eq!(calm(Platform::Windows, true), Alphas { pane: WIN_PANE_DARK, side: WIN_SIDE_DARK, panel: WIN_PANEL_DARK, well: WIN_WELL_DARK });
     assert_eq!(calm(Platform::Windows, false), Alphas { pane: WIN_PANE_LIGHT, side: WIN_SIDE_LIGHT, panel: WIN_PANEL_LIGHT, well: WIN_WELL_LIGHT });
     assert_eq!((WIN_PANE_DARK, WIN_SIDE_DARK, WIN_PANEL_DARK, WIN_WELL_DARK), (0.84, 0.74, 0.80, 0.60), "a dark look on the acrylic of Windows");
@@ -37,6 +40,13 @@ fn both_tables_keep_the_order_of_the_surfaces_and_none_is_all_but_gone_at_either
                 assert!(a.well > 0.3 && a.pane < 1.0, "{platform:?} dark {dark} {strength:?}: {a:?}");
             }
         }
+    }
+    // The dark look on the glass of macOS 26 is not in the loop above on purpose, and says why over the line (build298): its pane (62) and sidebar (45) are the pair that the counted tint leaves room for, and
+    // they stand UNDER the panel (80) and the well (60), which that change did not move. What still holds is that the sidebar is the most see-through of the four and that nothing is all but gone.
+    for strength in [Strength::Calm, Strength::Clear] {
+        let a = strength.alphas_on(Platform::MacTinted, true);
+        assert!(a.side < a.pane && a.side < a.well && a.side < a.panel, "{strength:?}: {a:?}");
+        assert!(a.well > 0.3 && a.pane < 1.0, "{strength:?}: {a:?}");
     }
 }
 

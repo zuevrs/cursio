@@ -32,7 +32,7 @@ use alacritty_terminal::vte::ansi::{Color, NamedColor, Rgb};
 // `GLASS_DARK` and `GLASS_LIGHT` of the Glass style's own table (`glass_style::Alphas` hands them to `glassy_with`): the desktop is meant to
 // be seen faintly, and words are held to the worst desktop there could be. The tests of the glass read the two numbers themselves.
 #[cfg(test)]
-use crate::glass_style::{GLASS_DARK, GLASS_LIGHT};
+use crate::glass_style::{GLASS_DARK, GLASS_DARK_TINTED, GLASS_LIGHT};
 use crate::backdrop::Backdrop;
 use gpui_kit::{Hsla, black, hsla, rgb, rgba, transparent_black, white};
 
@@ -127,6 +127,9 @@ pub struct Theme {
     pub bar: Hsla,
     /// What the system's glass behind the whole window is tinted with, as red, green, blue and alpha.
     pub tint: [f32; 4],
+    /// Whether the system lays that tint over the blur itself, as the glass of macOS 26 does (`glass_style::Platform::counts_the_tint`), so that the hold reads a dark look's words on the desktop under it
+    /// (`held_desktop`). Set by `glassy_held`; false for a look that is not Glass and for the glass of every other system, where the words are held to the bare desktop.
+    pub tint_counted: bool,
 
     // The tones of the Calm design (`design.rs` says how they are used): solid, one step apart. Raised is a pane, Ground the
     // window it lies on (the one that takes an alpha when the desktop shows through: `glassy`), Sunken a well in either.
@@ -281,6 +284,7 @@ impl Theme {
             backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [1.0, 1.0, 1.0, crate::glass_style::tint_alpha(false)],
+            tint_counted: false,
             ground,
             raised,
             sunken,
@@ -368,6 +372,7 @@ impl Theme {
             backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [0.04, 0.04, 0.04, crate::glass_style::tint_alpha(true)],
+            tint_counted: false,
             ground,
             raised,
             sunken,
@@ -514,6 +519,7 @@ impl Theme {
             backdrop: Backdrop::Solid,
             bar: transparent_black(),
             tint: [tint.r, tint.g, tint.b, crate::glass_style::tint_alpha(dark)],
+            tint_counted: false,
             ground,
             raised,
             sunken,
@@ -610,7 +616,7 @@ impl Theme {
     }
 
     /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top take an alpha (a dark
-    /// card keeps 0.82 of itself, a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
+    /// card keeps 0.82 of itself, or 0.62 on the glass of macOS 26 that the system tints itself; a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
     /// controls (`glass_style::Alphas`, `GlassFills`). The words, the marks of a state, the ring of the keyboard and the line round a
     /// control are held to the worst desktop there could be behind (white behind a dark look, black behind a light one) on EVERY one of those
     /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed.
@@ -618,11 +624,20 @@ impl Theme {
         self.glassy_on(crate::glass_style::Platform::here(), strength)
     }
 
-    /// glassy_with for the table of a platform (glass_style): the Mac's or Windows'. The words are held to the worst desktop in both.
+    /// glassy_with for the table of a platform (glass_style): the Mac's, the Mac with the glass of macOS 26, or Windows'. The words are held to the worst desktop in all of them, and under the system's tint
+    /// where it lays one over the blur (`Platform::counts_the_tint`).
     pub fn glassy_on(self, platform: crate::glass_style::Platform, strength: crate::glass_style::Strength) -> Theme {
+        let alphas = strength.alphas_on(platform, self.appearance == Appearance::Dark);
+        self.glassy_held(alphas, platform.counts_the_tint())
+    }
+
+    /// The hold itself, at the alphas of a table: the Glass of this look with those fills, and every word, mark and line moved only as far as it takes to read on the worst desktop (`glassy_with` says how).
+    /// `counts_the_tint` says whether the system lays the window's tint over the blur (macOS 26's glass), so that a dark look's worst desktop is read under it (`held_desktop`). It is also the way for a test to
+    /// ask what a pair of numbers costs, with the tint counted and without it.
+    pub fn glassy_held(self, alphas: crate::glass_style::Alphas, counts_the_tint: bool) -> Theme {
         let dark = self.appearance == Appearance::Dark;
-        let alphas = strength.alphas_on(platform, dark);
         let mut theme = self;
+        theme.tint_counted = counts_the_tint;
         theme.card = Hsla { a: alphas.pane, ..self.card };
         theme.bar = theme.card;
         // The window of the Calm design is the one tone that lets the desktop through, as much as a card does.
@@ -641,7 +656,7 @@ impl Theme {
         // it takes. Where that end never reads on every surface (a look whose ground is neither dark nor light, as a mid grey is, can have the other end
         // read better) it goes to the other end, and where neither does on every surface, to the first end that reads on the pane alone, and at the
         // last to the end that reads more there.
-        let desktop = if dark { white() } else { black() };
+        let desktop = theme.held_desktop(if dark { white() } else { black() });
         let toward = if dark { white() } else { black() };
         let away = if dark { black() } else { white() };
         let readable = |colour: Hsla, surfaces: &[Hsla], least: f32| {
@@ -675,7 +690,7 @@ impl Theme {
         // worst desktops, the pill's fill half way down over the bar as the pill's own shadow has darkened it.
         let look = crate::design::picked_look(&theme);
         let pill = [white(), black()].map(|desktop| {
-            let bar = over(theme.bar, desktop);
+            let bar = over(theme.bar, theme.held_desktop(desktop));
             let shaded = over(Hsla { a: look.shadow.color.a, ..black() }, bar);
             over(mix(look.top, look.bottom, 0.5), shaded)
         });
@@ -697,6 +712,18 @@ impl Theme {
         theme.glass_fills.rim = firm(text, &surfaces, if dark { 0.30 } else { 0.40 }, RIM_LEAST);
         theme.glass_fills.top = if dark { Hsla { a: crate::glass_style::TOP_DARK, ..text } } else { Hsla { a: crate::glass_style::TOP_LIGHT, ..white() } };
         theme
+    }
+
+    /// A desktop as the hold reads it, behind the window: itself, or, for a dark look on the glass that the system tints itself (`tint_counted`, macOS 26), the desktop UNDER the window's tint, which is what that
+    /// glass shows (a white desktop under 34 per cent of the look's own near-black tone is a mid grey, never white). This is the one place that says it: the words, the pill of the picked tab, the ground of the
+    /// frame's buttons and the track of an off switch are all read through it. A light look is read on the bare desktop here too: its tint is white, which only lifts the black desktop that its words are held to,
+    /// its numbers did not move, and counting the tint would move its words.
+    pub fn held_desktop(&self, desktop: Hsla) -> Hsla {
+        if !self.tint_counted || self.appearance != Appearance::Dark {
+            return desktop;
+        }
+        let [r, g, b, a] = self.tint;
+        over(gpui_kit::Rgba { r, g, b, a }.into(), desktop)
     }
 
     /// What the window is laid on, under everything it draws: the sidebar's own tone. The list, the bar and the gaps between the cards paint nothing of their own, so this IS
@@ -721,7 +748,7 @@ impl Theme {
     }
 
     /// The colour a pane's card is PAINTED with. The table of the Glass says what a pane lets through (`Alphas::pane`: a dark pane keeps 0.82 of itself, so 18 per cent of the desktop shows) and
-    /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.68 of the desktop already in a dark look (0.62 in a light one), and a card
+    /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.68 of the desktop already in a dark look (0.45 on the glass of macOS 26; 0.62 in a light one), and a card
     /// painted at its own alpha on that hid the two multiplied: 94.2 per cent in a dark look and 89.4 in a light one, where the table says 82 and 72 (`fix412`, which found it with the numbers of its day, 84
     /// and 74 for a dark look: 95.8 per cent; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the
     /// ground and the card together hide what the table says: `1 - (1 - card.a) / (1 - ground.a)` (0.438 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
@@ -1018,6 +1045,7 @@ impl Theme {
             // The Glass has no fixed colour behind a card: the track reads 3 : 1 on the pane and on the panel over each of the two worst
             // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey).
             for desktop in [white(), black()] {
+                let desktop = self.held_desktop(desktop);
                 stands_on.extend([over(self.card, desktop), over(self.glass_fills.panel, desktop)]);
             }
         }
@@ -1071,6 +1099,7 @@ impl Theme {
             return [white(), black()]
                 .into_iter()
                 .flat_map(|desktop| {
+                    let desktop = self.held_desktop(desktop);
                     [
                         over(self.bar, desktop),
                         over(self.ground, desktop),
@@ -1714,7 +1743,8 @@ mod tests {
     /// words stand on is a matter of the desktop: over the bar over each of the two worst, white and black. The title is held at the
     /// pill's top and at its foot; the quiet words of a row of the sidebar stand lower, in the middle, where the shadow that is
     /// painted under the whole pill has darkened what lies behind it a little (a thin pill is one step lighter than that, and the
-    /// faintest words need the darkening; a pill of paper hides it, being solid).
+    /// faintest words need the darkening; a pill of paper hides it, being solid). On the glass of macOS 26, whose tint the hold counts, the two
+    /// desktops are read under it as the hold reads them (`Theme::held_desktop`).
     fn picked_pairs(theme: &Theme) -> Vec<(String, Hsla, Hsla, f32)> {
         let look = crate::design::picked_look(theme);
         let mut pairs = Vec::new();
@@ -1728,7 +1758,7 @@ mod tests {
         let behind: Vec<(String, Hsla)> = if theme.glass {
             [("white", white()), ("black", black())]
                 .iter()
-                .map(|(name, desktop)| (format!(" on the glass over {name}"), over(theme.bar, *desktop)))
+                .map(|(name, desktop)| (format!(" on the glass over {name}"), over(theme.bar, theme.held_desktop(*desktop))))
                 .collect()
         } else {
             vec![(String::new(), to_hsla(theme.term.bg))]
@@ -1747,7 +1777,9 @@ mod tests {
         let mut misses = String::new();
         for scheme in schemes::all() {
             let theme = Theme::from_scheme(scheme);
-            for (what, top, ground, least) in chrome_pairs(&theme).into_iter().chain(picked_pairs(&theme.glassy())) {
+            // The pill of the picked tab is read on the glass of both sides of the line: the older Mac's, and the glass of macOS 26 whose tint the hold counts (build298).
+            let tinted = theme.glassy_on(crate::glass_style::Platform::MacTinted, crate::glass_style::Strength::Calm);
+            for (what, top, ground, least) in chrome_pairs(&theme).into_iter().chain(picked_pairs(&theme.glassy())).chain(picked_pairs(&tinted)) {
                 let got = reads(top, ground);
                 if got < least {
                     misses.push_str(&format!("{:<18} {:<34} {got:5.2} (least {least})\n", scheme.name, what));
@@ -1832,8 +1864,11 @@ mod tests {
 
     #[test]
     fn the_glass_asks_for_the_alpha_that_was_chosen() {
-        // fix414 (his point, the glass of Zeron and of Rex) asked for 0.74 and the pill of the picked tab stops it at 0.82 (`glass_style::GLASS_DARK`), which the range already had.
-        assert!((0.80..=0.88).contains(&GLASS_DARK), "dark cards: {GLASS_DARK}");
+        // fix414 (his point, the glass of Zeron and of Rex) asked for 0.74 and the pill of the picked tab stops it at 0.82 (`glass_style::GLASS_DARK`), which the range already had: that is the glass with
+        // no tint of the system's over its blur (a Mac before macOS 26, and every test). build298 (his A865: the glass of Rex shows more of the desktop) gave the glass of macOS 26, whose tint the hold
+        // counts, a range of its own, a dark pane of 0.62 (`GLASS_DARK_TINTED`), of which 25 per cent of the desktop shows through the tint.
+        assert!((0.80..=0.88).contains(&GLASS_DARK), "dark cards before macOS 26: {GLASS_DARK}");
+        assert!((0.60..=0.64).contains(&GLASS_DARK_TINTED), "dark cards on the glass of macOS 26: {GLASS_DARK_TINTED}");
         assert!((GLASS_LIGHT - 0.72).abs() < 1e-6, "light cards: {GLASS_LIGHT}");
         let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
         assert!(dark.glassy().card.a > dark.card.a, "a dark card is the more solid for it");

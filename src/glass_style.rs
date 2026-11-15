@@ -12,7 +12,8 @@
 //! blur of the system's acrylic, tinted by the system under the window's cards (`backdrop`), and a stack of see-through layers that GPUI adds up rather than lays over each other. The one
 //! look is made from either table (`Strength::alphas_on`), and in both the words are held to the worst desktop.
 
-/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 82 per cent. The first Glass
+/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look, on the glass that has no tint of the system's over its blur (a Mac before macOS 26, `CURSIO_GLASS=vibrancy`, and
+/// every test and picture; `GLASS_DARK_TINTED` is macOS 26's): 82 per cent. The first Glass
 /// (`translucent window`) had 84 here and 74 for the sidebar. fix414 (his point, the glass of Zeron and of Rex: more of the desktop in a dark window)
 /// asked for 74 and for 62, and the pins of the words stopped each number where it is: the sidebar at 68 (`SIDE_DARK`) and the pane at 82. A pane
 /// of 74 reads the words of the picked tab's pill (`theme::tests::picked_pairs`, the pill over the card on a white desktop) at 3.8 to 1 in Nord and in Everforest
@@ -26,13 +27,22 @@ pub const GLASS_DARK: f32 = 0.82;
 pub const GLASS_LIGHT: f32 = 0.72;
 
 /// The sidebar (the vertical list of tabs) is a panel of its own on the Glass: the quietest surface of the window, so it keeps the least of
-/// its colour, on a dark look 68 per cent. It was 74 before fix414, which asked for 62. Over a white desktop a sidebar that keeps 62 is so light in Nord and in
+/// its colour, on a dark look 68 per cent (45 on the glass that the system tints itself, `SIDE_DARK_TINTED`; the rest of this is the glass that has no such tint). It was 74 before fix414, which asked for 62. Over a white desktop a sidebar that keeps 62 is so light in Nord and in
 /// Everforest Dark that even PURE WHITE words read 4.0 to 1 on it (4.8 at 68), under the 4.5 that words are asked and the 4.6 of the quiet words; and where white never
 /// reads, `Theme::glassy` takes the words the other way, to the dark end, which is read 1.3 to 1 over a black desktop. No colour of words mends that, only this number can,
 /// and 68 is the least on a step of two points that every look of the catalogue reads on. The window's ground is this number too: the cards lie on it.
 pub const SIDE_DARK: f32 = 0.68;
 /// The sidebar on a light look: 62 per cent.
 pub const SIDE_LIGHT: f32 = 0.62;
+
+/// The pane of a DARK look on the glass that the system tints itself (`Platform::MacTinted`: the `NSGlassEffectView` of macOS 26 and later, which lays the window's tint over the blur), 62 per cent where
+/// `GLASS_DARK` keeps 82. With `SIDE_DARK_TINTED` it is the one pair of the table that a Mac chooses by whether that tint is there (build298, his words of 2026-11-14 that Rex's glass shows more of the desktop: 36 per cent in
+/// the chrome and 25 in a pane, which is Rex's 35 and 24.5). The hold used to read the words on a bare white desktop under every dark look, a desktop that this glass never shows (the tint lies over it), and
+/// so held the pane at 82 and the sidebar at 68; where the tint is laid it reads the desktop under it (`Theme::held_desktop`) and these two numbers are what that leaves room for. A Mac before macOS 26 has no tint over its
+/// blur, the same pane would read under 7 to 1 there, and it keeps the first pair. The panels, the wells and a light look are the same on both.
+pub const GLASS_DARK_TINTED: f32 = 0.62;
+/// The sidebar of a DARK look on the glass that the system tints itself: 45 per cent where `SIDE_DARK` keeps 68. The window's ground is this number too, the cards lie on it (see `GLASS_DARK_TINTED`).
+pub const SIDE_DARK_TINTED: f32 = 0.45;
 
 /// The panels beside the panes (Sessions at the left, Files and Changes at the right) and everything that is a raised tone on the Glass: a
 /// step more of itself than the sidebar and a step less than a pane, on a dark look 80 per cent.
@@ -65,8 +75,9 @@ pub const CLEAR_SIDE_DARK: f32 = 0.67;
 /// place that says it (build119, t4): `Theme::tint` (the window's own glass, and the miniature in the settings, which lays the same tint over a
 /// backdrop of its own), `macos::family_tint` (the glass of the rail's panels) and the pictures of the offscreen build (`harness::over_glass` lays it
 /// over the backdrop before it lays the window) all read these two numbers, so the strength of the tint is changed in one line and every one of them
-/// follows. The words of the window do not depend on it: they are held to a desktop with NO tint (white behind a dark look, black behind a light
-/// one), which is the one `NSVisualEffectView` has (`CURSIO_GLASS=vibrancy`, and every Mac before macOS 26), so the tint can only make them read better.
+/// follows. The words of the window are held to the worst desktop there could be (white behind a dark look, black behind a light one), and on a Mac whose glass the system tints itself (macOS 26,
+/// `Platform::MacTinted`) a DARK look's is read under this tint, because that is what the screen shows there (`Theme::held_desktop`); a light look's is read bare, where the tint can only make
+/// the words read better, and so is every dark look on the blur that has no tint of the system's (`NSVisualEffectView`: `CURSIO_GLASS=vibrancy`, and every Mac before macOS 26).
 pub const TINT_DARK: f32 = 0.34;
 /// The same on a LIGHT look: 26 per cent.
 pub const TINT_LIGHT: f32 = 0.26;
@@ -127,19 +138,51 @@ impl Rim {
     }
 }
 
-/// Where the glass is worn. The Glass is one look on two different things: the system's glass behind a Mac's window, and the blur of the system's acrylic behind a Windows one.
+/// Where the glass is worn. The Glass is one look on three different things: the blur behind a Mac's window that has no tint of the system's over it, the glass of macOS 26 that the system tints itself, and the blur
+/// of the system's acrylic behind a Windows one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
+    /// A Mac whose window glass is a blur and nothing laid over it by the system: a Mac before macOS 26 (`NSVisualEffectView`), `CURSIO_GLASS=vibrancy`, and every test and picture. The window lays its own tint under
+    /// its cards, and the words are held to a desktop with none of it.
     Mac,
+    /// A Mac whose window glass the system tints itself: the `NSGlassEffectView` of macOS 26 and later lays the window's tint over the blur. The hold counts that tint (`counts_the_tint`), and a dark look takes
+    /// the pair of the table that it leaves room for (`GLASS_DARK_TINTED`, `SIDE_DARK_TINTED`).
+    MacTinted,
     Windows,
 }
 
 impl Platform {
-    /// The platform of this run: Windows in the program on Windows, the Mac's everywhere else. A test is the Mac's on every system (a Windows machine that runs the tests of the look reads the
-    /// numbers that the Mac's own read), and what is Windows' is read through the `_on` forms below, which take the platform as an argument.
-    pub const fn here() -> Platform {
-        if cfg!(all(windows, not(test))) { Platform::Windows } else { Platform::Mac }
+    /// The platform of this run: Windows in the program on Windows, a Mac with the glass of macOS 26 in the program on one (`macos::liquid_glass`, asked once), the other Mac's everywhere else. A test, and
+    /// the offscreen build, which draws no blur, are the older Mac's on every system (a Windows machine that runs the tests of the look reads the numbers that the Mac's own read, and a Mac of macOS 26 reads the
+    /// same pictures as one of macOS 15), and what is Windows' or the tinted glass's is read through the `_on` forms below, which take the platform as an argument.
+    pub fn here() -> Platform {
+        if cfg!(all(windows, not(test))) {
+            Platform::Windows
+        } else if system_tints_the_glass() {
+            Platform::MacTinted
+        } else {
+            Platform::Mac
+        }
     }
+
+    /// Whether the system lays the window's tint over the blur itself, so that the hold reads the words on the desktop under that tint (`Theme::held_desktop`). Only the glass of macOS 26 does: a Mac before it
+    /// and Windows draw the blur and nothing over it, and there the tint is under the cards and the words are held to the bare desktop.
+    pub const fn counts_the_tint(self) -> bool {
+        matches!(self, Platform::MacTinted)
+    }
+}
+
+/// Whether the window of this run is on glass that the system tints itself: the real app on a Mac that has `NSGlassEffectView` (macOS 26 and later) and has not been asked for the older blur. Asked once.
+#[cfg(all(target_os = "macos", not(test), not(feature = "offscreen")))]
+fn system_tints_the_glass() -> bool {
+    static TINTED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *TINTED.get_or_init(crate::macos::liquid_glass)
+}
+
+/// No system but the real app on a Mac of macOS 26 tints its glass itself: a picture of the offscreen build and a test never ask the system, so that they read the same on every machine.
+#[cfg(not(all(target_os = "macos", not(test), not(feature = "offscreen"))))]
+fn system_tints_the_glass() -> bool {
+    false
 }
 
 /// How much of the look's own colour the blur of Windows is tinted with, on a DARK look: 34 per cent, the Mac's. The system's acrylic lays it (a bright one lays more than a dark one: over a
@@ -194,8 +237,8 @@ pub fn tint_alpha(dark: bool) -> f32 {
 /// The alpha of the tint for a look, on a platform.
 pub fn tint_alpha_on(platform: Platform, dark: bool) -> f32 {
     match (platform, dark) {
-        (Platform::Mac, true) => TINT_DARK,
-        (Platform::Mac, false) => TINT_LIGHT,
+        (Platform::Mac | Platform::MacTinted, true) => TINT_DARK,
+        (Platform::Mac | Platform::MacTinted, false) => TINT_LIGHT,
         (Platform::Windows, true) => WIN_TINT_DARK,
         (Platform::Windows, false) => WIN_TINT_LIGHT,
     }
@@ -266,7 +309,9 @@ impl Strength {
     pub fn alphas_on(self, platform: Platform, dark: bool) -> Alphas {
         let (pane, side, panel, well) = match (platform, dark) {
             (Platform::Mac, true) => (GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK),
-            (Platform::Mac, false) => (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT),
+            // The tinted glass is the Mac's table with ONE pair replaced, the dark pane and sidebar that the tint leaves room for (the panel, the well and a light look are not asked to move).
+            (Platform::MacTinted, true) => (GLASS_DARK_TINTED, SIDE_DARK_TINTED, PANEL_DARK, WELL_DARK),
+            (Platform::Mac | Platform::MacTinted, false) => (GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT),
             (Platform::Windows, true) => (WIN_PANE_DARK, WIN_SIDE_DARK, WIN_PANEL_DARK, WIN_WELL_DARK),
             (Platform::Windows, false) => (WIN_PANE_LIGHT, WIN_SIDE_LIGHT, WIN_PANEL_LIGHT, WIN_WELL_LIGHT),
         };
@@ -305,10 +350,19 @@ mod tests {
 
     #[test]
     fn the_alphas_of_the_pane_are_the_ones_that_were_chosen() {
-        // A dark look since fix414: the pane 82 and the sidebar 68, where they were 84 and 74, and the panel and the well kept their 80 and 60. 74 and 62 were asked for, and the
-        // pins of the words stop them where they are (the sidebar: `glass_contrast_tests`; the pane: the pill of the picked tab, `theme::tests`). A light look is what it always was.
+        // A dark look since fix414, on the glass with no tint of the system's over its blur (a Mac before macOS 26, and every test): the pane 82 and the sidebar 68, where they were 84 and 74, and the panel
+        // and the well kept their 80 and 60. 74 and 62 were asked for, and the pins of the words stop them where they are (the sidebar: `glass_contrast_tests`; the pane: the pill of the picked tab,
+        // `theme::tests`). A light look is what it always was. These four are the older Mac's and did not move with build298, which gave the glass of macOS 26 a pair of its own (the next block).
         assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.82, 0.68, 0.80, 0.60));
         assert_eq!((GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT), (0.72, 0.62, 0.68, 0.50));
+        // build298 (his A865, the glass of Rex): where the system lays the window's tint over the blur (macOS 26) the hold counts it, and a dark look's pane is 62 and its sidebar 45. Of the desktop that
+        // shows through the whole window that is 25 per cent in a pane and 36 in the chrome, Rex's 24.5 and 35 within a point and a half. The panel, the well and a light look are the same on both sides of the line.
+        assert_eq!((GLASS_DARK_TINTED, SIDE_DARK_TINTED), (0.62, 0.45));
+        let tinted = Strength::Calm.alphas_on(Platform::MacTinted, true);
+        assert_eq!(tinted, Alphas { pane: GLASS_DARK_TINTED, side: SIDE_DARK_TINTED, panel: PANEL_DARK, well: WELL_DARK });
+        assert_eq!(Strength::Calm.alphas_on(Platform::MacTinted, false), Strength::Calm.alphas_on(Platform::Mac, false), "a light look is the same on both sides of the line");
+        let shows = |kept: f32| (1.0 - kept) * (1.0 - TINT_DARK);
+        assert!((shows(tinted.pane) - 0.245).abs() < 0.015 && (shows(tinted.side) - 0.35).abs() < 0.015, "what shows through the pane and the chrome: {} and {}", shows(tinted.pane), shows(tinted.side));
         // The clear glass of a dark look on a Mac is the calm one a step under on the pane, the panel and the well, and the sidebar one point under (`CLEAR_SIDE_DARK`): a whole step would
         // take twelve dark looks under the 4.5 to 1 of their words over a white desktop. A light look's, and Windows', are the plain step.
         assert_eq!(CLEAR_SIDE_DARK, 0.67);
@@ -380,6 +434,18 @@ mod tests {
         assert_eq!(light.colour_at(0.9)[3], 0.15, "the line is the same all down its one point");
         assert_eq!(light.colour_at(3.0), [1.0, 1.0, 1.0, 0.0], "and there is nothing at 3 points");
         assert_eq!(light.ends(), [0.15, 0.15], "the line does not fade");
+    }
+
+    /// Only the glass of macOS 26 has its tint counted by the hold, and only the real app on such a Mac is that platform: a test and the offscreen build never ask the system, so a picture and a pin read the
+    /// same on every machine. The tint is the same number on both Macs (the system lays it on one, the window's own lies under its cards on the other).
+    #[test]
+    fn the_hold_counts_the_tint_only_where_the_system_lays_it_and_a_test_is_never_there() {
+        assert_eq!([Platform::Mac, Platform::MacTinted, Platform::Windows].map(Platform::counts_the_tint), [false, true, false]);
+        assert_eq!(Platform::here(), Platform::Mac);
+        assert!(!Platform::here().counts_the_tint());
+        for dark in [true, false] {
+            assert_eq!(tint_alpha_on(Platform::MacTinted, dark), tint_alpha_on(Platform::Mac, dark), "dark {dark}");
+        }
     }
 
     #[test]
