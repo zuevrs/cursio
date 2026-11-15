@@ -1,6 +1,6 @@
 #@ size 1180 760
 #@ config theme = "dark"
-#@ env PATH={{PATH}}
+#@ env PATH={{PATHNPX}}
 #@ env PROOF_LOG={{OUT}}
 # Proof 18 (the second half of proof 11, with an npx that is there): the Sessions panel lists what an agent kept. A Thread of "Claude Code" (the stand-in agent behind claude-agent-acp.cmd, which files its session where Claude Code files its own,
 # under the home's .claude\projects, one file for the session whose first line is the first thing the person said) has one turn; the panel at the left is opened and must list that session

@@ -18,7 +18,8 @@
      compiled there into claude.exe with `rustc` (the one program that a script cannot be: a pane takes a program for an agent by the name of its file). That folder is put
      on the app's PATH, after the system's own folders and the app's, and before git's, so a proof finds `gh` and `claude` in it as it finds the real ones.
   2. Tokens in the script of a proof, filled in before the tool reads it: {{PROOFBIN}} (that folder), {{EXEDIR}} (the folder of the program), {{GITDIR}} (the folder of git),
-     {{SYSTEM}} (the system's folder) and {{PATH}} (the app's PATH as the tool makes it, with the folder of the stand-ins in it). The tool's own tokens ({{OUT}}, {{PROJECT}},
+     {{SYSTEM}} (the system's folder), {{PATH}} (the app's PATH as the tool makes it, with the folder of the stand-ins in it) and {{PATHNPX}} (the same with the folder of the
+     npx stand-in, npx\npx.cmd, as well: the PATH of a proof that has an npx, where {{PATH}} is that of one that has none). The tool's own tokens ({{OUT}}, {{PROJECT}},
      {{WORLD}}) are filled in by the tool. The line `#@ env PROOF_LOG={{OUT}}` makes the stand-ins write their logs where the run's results go.
   3. The asserts. A line of the proof that starts with `#?` is a comment to the harness and a check here, after the run, on a file of its results:
        #? has FILE TEXT          the file holds TEXT
@@ -58,9 +59,13 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 
 $bin = Join-Path $OutRoot 'proof_bin'
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim', 'npx.cmd') {
+foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim') {
     Copy-Item -LiteralPath (Join-Path $here $name) -Destination (Join-Path $bin $name) -Force
 }
+# The stand-in of npm's npx has a folder of its own: it is on the PATH only of a proof that says {{PATHNPX}}, because a proof of what happens where no npx is there (11) must not find it.
+$binNpx = Join-Path $bin 'npx'
+New-Item -ItemType Directory -Force -Path $binNpx | Out-Null
+Copy-Item -LiteralPath (Join-Path (Join-Path $here 'npx') 'npx.cmd') -Destination (Join-Path $binNpx 'npx.cmd') -Force
 $source = Join-Path $here 'claude_screen.rs'
 $screen = Join-Path $bin 'claude.exe'
 if (-not (Test-Path -LiteralPath $screen) -or (Get-Item -LiteralPath $screen).LastWriteTime -lt (Get-Item -LiteralPath $source).LastWriteTime) {
@@ -79,6 +84,9 @@ $gitDir = if ($git) { Split-Path -Parent $git.Source } else { '' }
 $path = @("$system\System32", $system, "$system\System32\Wbem", "$system\System32\WindowsPowerShell\v1.0", $exeDir, $bin)
 if ($gitDir) { $path += $gitDir }
 $pathText = $path -join ';'
+$pathNpx = @()
+foreach ($dir in $path) { if ($dir -eq $bin) { $pathNpx += $binNpx }; $pathNpx += $dir }
+$pathNpxText = $pathNpx -join ';'
 
 # ---- the proofs --------------------------------------------------------------------------------------------------------------------------------------------------
 
@@ -108,7 +116,7 @@ function Run-One([string]$name) {
             $one = @{ kind = $Matches[1]; file = $Matches[2]; text = $Matches[3]; line = $line.Trim() }
             if ($one.kind -eq 'gaps') { $notes.Add($one) } else { $checks.Add($one) }
         }
-        $line = $line.Replace('{{PROOFBIN}}', $bin).Replace('{{EXEDIR}}', $exeDir).Replace('{{GITDIR}}', $gitDir).Replace('{{SYSTEM}}', $system).Replace('{{PATH}}', $pathText)
+        $line = $line.Replace('{{PROOFBIN}}', $bin).Replace('{{EXEDIR}}', $exeDir).Replace('{{GITDIR}}', $gitDir).Replace('{{SYSTEM}}', $system).Replace('{{PATHNPX}}', $pathNpxText).Replace('{{PATH}}', $pathText)
         $lines.Add($line)
     }
     $script = Join-Path $work 'script.txt'
