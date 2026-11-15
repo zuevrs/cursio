@@ -26,6 +26,7 @@ mod repeats_tests;
 #[cfg(test)]
 mod dsh_rows_tests;
 mod stand;
+mod tabs_view;
 
 use super::agent_list::AgentsSource;
 use super::effort_card::{self, CardEvent, EffortCard};
@@ -33,6 +34,8 @@ use super::*;
 use crate::chat::setting_notes::{Called, WHAT_CONTEXT, WHAT_MODEL, WHAT_THINKING};
 use inside::Inside;
 use stand::{Flank, Stands};
+use tabs_view::TabsEvent;
+pub(super) use tabs_view::AgentTabs;
 use gpui_kit::base::POPUP_PRIORITY;
 use gpui_kit::base::actions::{Cancel, Confirm, SelectDown, SelectLeft, SelectRight, SelectUp};
 use gpui_kit::component::popover::Popover;
@@ -276,6 +279,31 @@ fn side_item(
 ) -> PopupMenuItem {
     let (view, id, value) = (view.clone(), id.to_string(), value.to_string());
     let called = Called { what, title: title.to_string() };
+    PopupMenuItem::element(side_row(&view, &id, &value, title, tip, thinks, lead, id_note, live, place, stars, most))
+        .checked(current)
+        .on_click(move |_, _, cx| {
+            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
+        })
+}
+
+/// What a value's row draws, without the menu's item round it: the name, the second text where another row has the name too, the mark of the company, the brain and the
+/// star. The library's list puts it in an item (`side_item`); the first menu's tab puts it in a line of its own (`tabs_view`), so that the two lists look as one.
+#[allow(clippy::too_many_arguments)]
+fn side_row(
+    view: &WeakEntity<ChatView>,
+    id: &str,
+    value: &str,
+    title: &str,
+    tip: Option<&str>,
+    thinks: bool,
+    lead: model_marks::Lead,
+    id_note: Option<repeats::Second>,
+    live: LiveTheme,
+    place: usize,
+    stars: Option<&model_stars::StarList>,
+    most: f32,
+) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
+    let (id, value) = (id.to_string(), value.to_string());
     let probe = id_note.as_ref().map(|_| format!("chat-menu-{id}-{}-id", crate::probe::slug(&value, || "value".to_string())));
     // Whether the card says that the row is only another spelling of a twin: its second text is in the quietest ink.
     let alias = id_note.as_ref().is_some_and(|second| second.quiet);
@@ -286,7 +314,7 @@ fn side_item(
     // The star of a row is a control of its own: its press is its own and never picks the model (`model_stars::with_star`).
     let star = stars.map(|stars| (stars.clone(), value.clone(), title.clone(), view.clone()));
     let (row_id, row_value) = (id.clone(), value.clone());
-    PopupMenuItem::element(move |window, cx| {
+    move |window, cx| {
         let room = name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some());
         let told = repeats::told(&title, tip.as_deref(), &row_value, id_note.as_ref().map(|second| second.words.as_str()), room, &|text| name_width(window, text), &|text| meta_width(window, text));
         let row = choice_row_marked(&row_id, &row_value, &told.name.text, told.tip.as_deref(), thinks, lead, quiet.clone())(window, cx);
@@ -299,11 +327,7 @@ fn side_item(
             None => row,
         };
         named(row, move || format!("chat-model-side-row-{place}"))
-    })
-        .checked(current)
-        .on_click(move |_, _, cx| {
-            view.update(cx, |this, cx| this.set(id.clone(), value.clone(), Some(called.clone()), cx)).ok();
-        })
+    }
 }
 
 /// How wide a text is in points at `size`, in the face of a row of a list (the window's own).
@@ -433,7 +457,7 @@ fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>
 impl ChatView {
     /// What the card of the agent that this Thread is with says of the rows of its models (`VendorAcpQuirks`). None where the agent is none of the cards: no row
     /// is quiet then.
-    fn model_card_here(&self, cx: &App) -> Option<&'static dyn crate::vendors::VendorAcpQuirks> {
+    pub(super) fn model_card_here(&self, cx: &App) -> Option<&'static dyn crate::vendors::VendorAcpQuirks> {
         let who = &self.terminal.read(cx).chat()?.who;
         Some(crate::vendors::by_name(who)?.spec().acp_quirks)
     }
@@ -464,6 +488,11 @@ pub(super) struct ModelMenu {
     /// the body of the card that stood beside the row of `Effort`. It is made with the menu and lasts as long as the menu is open.
     block: Option<Entity<EffortCard>>,
     _block_events: Option<Subscription>,
+    /// The head, where more than one agent is ready (`agent_tabs`): the row of tabs, the field and the lit tab's models, above all the rows. The keyboard is in
+    /// it (`in_head`) or in the rows; the rows are then without the row `Model`, which the lit tab's list is.
+    head: Option<Entity<AgentTabs>>,
+    in_head: bool,
+    _head_events: Option<Subscription>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -484,8 +513,12 @@ pub(super) struct ModelMenu {
 impl EventEmitter<DismissEvent> for ModelMenu {}
 
 impl Focusable for ModelMenu {
-    fn focus_handle(&self, _: &App) -> FocusHandle {
-        self.focus.clone()
+    fn focus_handle(&self, cx: &App) -> FocusHandle {
+        match (&self.head, self.in_head) {
+            // The keyboard is in the head's field while the head is where the menu is: what is typed there is searched.
+            (Some(head), true) => head.read(cx).focus_handle(cx),
+            _ => self.focus.clone(),
+        }
     }
 }
 
@@ -499,10 +532,15 @@ impl ModelMenu {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let mut rows = rows(&control);
+        let list = agents.as_ref().and_then(|source| source(cx));
+        // Where more than one agent is ready the menu has a head of tabs (`agent_tabs`): the lit tab's models stand in the place of the row `Model`. The agent whose own
+        // window of models stands in that row's place (omp) keeps the row as the door to the window.
+        let tabs = list.as_ref().and_then(agent_tabs::tabs);
+        let model_door = view.upgrade().is_some_and(|chat| chat.read(cx).is_omp_thread(cx));
+        let mut rows = agent_tabs::rows_for(&control, tabs.is_some(), model_door);
         // The row of the agent is the first of all: it says who the Thread is with, and its list is the one that switches it.
         let mut agent_who = String::new();
-        if let Some(list) = agents.as_ref().and_then(|source| source(cx)) {
+        if let Some(list) = list {
             rows.insert(0, Row { part: Part::Agent, value: list.current });
             agent_who = view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         }
@@ -523,6 +561,14 @@ impl ModelMenu {
             (Some(card), Some(events))
         } else {
             (None, None)
+        };
+        let (head, _head_events) = match tabs {
+            Some(tabs) => {
+                let head = cx.new(|cx| AgentTabs::new(tabs, control.clone(), live.clone(), view.clone(), window, cx));
+                let events = cx.subscribe_in(&head, window, |this: &mut Self, _, event: &TabsEvent, window, cx| this.head_event(event, window, cx));
+                (Some(head), Some(events))
+            }
+            None => (None, None),
         };
         // Tab is Return's twin (`build96`, t9): the action that Return makes is made from where the keyboard is, in a row, in a list or in the field
         // that searches one, and Tab does nothing else. It is asked for before the key bindings are, as the library binds Tab (to indent a line, to
@@ -548,6 +594,9 @@ impl ModelMenu {
             extras,
             block,
             _block_events,
+            in_head: head.is_some(),
+            head,
+            _head_events,
             live,
             view,
             lit: None,
@@ -563,13 +612,13 @@ impl ModelMenu {
     /// Says what is on now in each row again, from the agent's settings as they are at this draw: a choice that is made on the block of the
     /// levels leaves the menu open (so that the choice and the show of the top stop are seen), and a choice in a list of the agent's own can
     /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open.
-    fn read_values(&mut self, cx: &App) {
+    fn read_values(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.view.upgrade() else { return };
         let terminal = chat.read(cx).terminal.clone();
         let Some(log) = terminal.read(cx).chat() else { return };
         let here = chat.read(cx).agent_is_here();
         let Some(live) = chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(here).as_deref()).model else { return };
-        let mut fresh = rows(&live);
+        let mut fresh = agent_tabs::rows_for(&live, self.head.is_some(), self.model_door(cx));
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);
         }
@@ -587,6 +636,15 @@ impl ModelMenu {
         if fresh.len() == self.rows.len() && fresh.iter().zip(&self.rows).all(|(now, was)| now.part == was.part) {
             self.rows = fresh;
         }
+        // The head's own list says what the agent says now, too.
+        if let Some(head) = self.head.clone() {
+            head.update(cx, |head, cx| head.set_control(&live, cx));
+        }
+    }
+
+    /// Whether the row of the model is the door to omp's own window of models, which the tabs' list does not replace.
+    fn model_door(&self, cx: &App) -> bool {
+        self.view.upgrade().is_some_and(|chat| chat.read(cx).is_omp_thread(cx))
     }
 
     /// How many places the arrows walk to in all: the rows of the parts, then the rows below the second hairline, then the block of the levels
@@ -629,6 +687,7 @@ impl ModelMenu {
     /// that rests on a row leaves the keyboard where it was. A row that has no list (a press) only shuts the one that was open.
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
+        self.leave_head(window, cx);
         self.lit = Some(at);
         // The row of the model in the Thread of omp has no list: a press opens the window of models.
         if self.opens_the_model_window(at, cx) {
@@ -695,6 +754,7 @@ impl ModelMenu {
     /// track: Left, Right, Home and End move the handle, Return ends the menu, Up and Down leave it for the rows.
     fn hold_block(&mut self, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
+        self.leave_head(window, cx);
         self.lit = self.block_at();
         self.close_side(window, cx);
         if keys && let Some(block) = self.block.clone() {
@@ -708,13 +768,62 @@ impl ModelMenu {
     fn close_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.side.take().is_some() {
             self.side_bounds = Bounds::default();
-            self.focus.focus(window, cx);
+            self.home(window, cx);
             cx.notify();
+        }
+    }
+
+    /// The keyboard is the menu's own again: in the head's field where the keyboard is in the head, else on the menu's rows.
+    fn home(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let focus = Focusable::focus_handle(self, cx);
+        focus.focus(window, cx);
+    }
+
+    /// The keyboard leaves the head for the menu's rows (a row is pointed at, a list or the block of the levels takes it): no row of the head's list is lit.
+    fn leave_head(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !std::mem::take(&mut self.in_head) {
+            return;
+        }
+        if let Some(head) = self.head.clone() {
+            head.update(cx, |head, cx| head.leave(cx));
+        }
+        self.focus.focus(window, cx);
+    }
+
+    /// What the head tells the menu (`tabs_view`).
+    fn head_event(&mut self, event: &TabsEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            TabsEvent::Done => cx.emit(DismissEvent),
+            // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came.
+            TabsEvent::Walk(step) => {
+                self.lit = None;
+                self.leave_head(window, cx);
+                self.walk(*step, window, cx);
+            }
+            // The pointer is over the head: the list beside a row shuts, and no row of the menu is lit.
+            TabsEvent::Hovered => {
+                self._rest = None;
+                self.lit = None;
+                self.in_head = true;
+                self.close_side(window, cx);
+                cx.notify();
+            }
+            // A model of another agent, or the row that goes on with it: the Thread is switched (the window does it), and the menu is done.
+            TabsEvent::Switch { who, model, alt } => {
+                let (id, model, alt) = (who.id.clone(), model.clone(), *alt);
+                let event = match model {
+                    Some(model) => ChatEvent::PickAgentModel { id, model, alt },
+                    None => ChatEvent::PickAgent { id, alt },
+                };
+                self.view.update(cx, |_, cx| cx.emit(event)).ok();
+                cx.emit(DismissEvent);
+            }
         }
     }
 
     /// The pointer is on row `at`: it is the lit one, and its list opens once the pointer has rested there (at once where no motion is wanted).
     fn point_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
+        self.leave_head(window, cx);
         if self.lit != Some(at) {
             self.lit = Some(at);
             self._rest = None;
@@ -808,6 +917,18 @@ impl ModelMenu {
     /// menu; a list that is open goes with the lit row. Where the walk comes to the block the keyboard is the block's.
     fn walk(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) {
         let count = self.count() as isize;
+        // Where there is a head, the arrows come round through it: up from the first place is the end of the head's list, down from the last is its field.
+        if let (Some(head), Some(at)) = (self.head.clone(), self.lit)
+            && (step < 0 && at == 0 || step > 0 && at as isize + 1 == count)
+        {
+            self.lit = None;
+            self._rest = None;
+            self.close_side(window, cx);
+            self.in_head = true;
+            head.update(cx, |head, cx| head.enter(step < 0, window, cx));
+            cx.notify();
+            return;
+        }
         let next = match self.lit {
             None if step > 0 => 0,
             None => count - 1,
@@ -923,6 +1044,8 @@ impl Render for ModelMenu {
         let pane = self.view.upgrade().and_then(|view| view.read(cx).rest.marks.pane_span());
         // In a pane under 300 points the menu, its block of the levels and the lists beside it are made as wide as the pane's room (`room_of`).
         let room = room_of(pane);
+        // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
+        let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);
         let list_place = match &self.side {
             Some(side) => self.side_place(within(self.list_width(side.at), room), window),
             None => Place::Beside(Anchor::TopLeft, px(0.0)),
@@ -942,13 +1065,17 @@ impl Render for ModelMenu {
             rule: bool,
         }
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
+        // With the row of tabs on top the agent is chosen there: the row `Agent` is the door to every agent (the Terminal, an agent to add, one that waits for a
+        // sign-in), says so, and has no value or mark of its own.
+        let tabbed = self.head.is_some();
         for (ix, row) in self.rows.iter().enumerate() {
+            let door = tabbed && row.part == Part::Agent;
             shown.push(Shown {
                 key: format!("chat-model-row-{}", row.part.probe()),
                 also: None,
-                label: SharedString::from(row.part.label()),
-                value: SharedString::from(row.value.clone()),
-                mark: (row.part == Part::Agent).then(|| row.value.clone()),
+                label: SharedString::from(if door { "All agents" } else { row.part.label() }),
+                value: SharedString::from(if door { String::new() } else { row.value.clone() }),
+                mark: (row.part == Part::Agent && !door).then(|| row.value.clone()),
                 chevron: true,
                 door: false,
                 // The rule that sets the model apart from what is chosen about it.
@@ -968,7 +1095,15 @@ impl Render for ModelMenu {
                 rule: place == 0 && !self.rows.is_empty(),
             });
         }
-        let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 2);
+        let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
+        // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
+        if let Some(head) = &self.head {
+            head.update(cx, |head, _| head.set_width(panel));
+            items.push(head.clone().into_any_element());
+            if !shown.is_empty() || self.block.is_some() {
+                items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
+            }
+        }
         for (ix, row) in shown.into_iter().enumerate() {
             if row.rule {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
@@ -1093,8 +1228,6 @@ impl Render for ModelMenu {
                 .child(SharedString::from(words.clone()));
             items.push(named(said, || "chat-effort-ran".to_string()).into_any_element());
         }
-        // The panel is as wide as the block needs (it is as wide as the card was, and the air of the panel at each side of it) where there is one.
-        let panel = within(if self.block.is_some() { effort_card::CARD_W + 8.0 } else { PANEL }, room);
         if let Some(block) = &self.block {
             block.update(cx, |block, _| block.set_width(panel - 8.0));
         }

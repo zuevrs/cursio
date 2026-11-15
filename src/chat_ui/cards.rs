@@ -960,11 +960,20 @@ pub(super) fn switch_row(view: &WeakEntity<ChatView>, control: &chat_options::Ot
 /// (`next`) and shuts the menu, as a click on any row does. Named `chat-setting-{id}-switch`, its parts `chat-menu-{id}-switch-title`,
 /// `-note` and `-track`.
 pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::OtherControl, on: bool, next: &str, live: LiveTheme) -> PopupMenuItem {
+    let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
+    PopupMenuItem::element(switch_element(control, on, live)).on_click(move |_, _, cx| {
+        // A switch (Fast mode and the like) is said by its own row and by `/fast`; the Thread keeps no note of it from here.
+        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), None, cx)).ok();
+    })
+}
+
+/// What the row of a switch draws, without the menu's item round it (`switch_item`): the first menu's tab draws the same row in a line of its own (Fast mode in the
+/// list of the models).
+pub(super) fn switch_element(control: &chat_options::OtherControl, on: bool, live: LiveTheme) -> impl Fn(&mut Window, &mut App) -> Div + 'static {
     let key = format!("chat-setting-{}-switch", control.id);
     let stem = format!("chat-menu-{}-switch", control.id);
-    let (view, id, next) = (view.clone(), control.id.clone(), next.to_string());
     let (title, note) = (SharedString::from(control.name.clone()), control.note.clone().map(SharedString::from));
-    PopupMenuItem::element(move |_, _| {
+    move |_, _| {
         let theme = live.get();
         let title = named(div().text_size(px(MENU_WORDS)).line_height(px(MENU_WORDS_LINE)).text_color(theme.text).child(title.clone()), {
             let stem = stem.clone();
@@ -995,11 +1004,7 @@ pub(super) fn switch_item(view: &WeakEntity<ChatView>, control: &chat_options::O
             let key = key.clone();
             move || key.clone()
         })
-    })
-    .on_click(move |_, _, cx| {
-        // A switch (Fast mode and the like) is said by its own row and by `/fast`; the Thread keeps no note of it from here.
-        view.update(cx, |this, cx| this.set(id.clone(), next.clone(), None, cx)).ok();
-    })
+    }
 }
 
 /// A switch as Settings draws the small one, for a row that is clicked as a whole: a well with a lit thumb at its left where it is off, the

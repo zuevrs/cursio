@@ -102,6 +102,8 @@ pub(crate) mod carried;
 pub(crate) mod continue_where;
 // Which company made the model of a row, for the mark beside its name in the list of models (`build77_thread_first`).
 pub(crate) mod model_marks;
+// The first menu's row of tabs, one for each agent that is ready, and the plan of what the lit tab lists (`design50b_model_menu_agent_tabs`).
+pub(crate) mod agent_tabs;
 mod model_menu;
 mod model_search;
 mod model_stars;
@@ -962,6 +964,10 @@ pub enum ChatEvent {
     /// `Done anyway` in the row under the last row of a Thread whose turn a plugin that checks turns holds (`turn_hold`): the window asks the server to let the
     /// turn count done (`Request::TurnRelease`), the one way a hold is let go.
     TurnRelease,
+    /// A model of another agent was chosen in the first menu's row of tabs (`agent_tabs`): the agent's catalogue id, the model's value as that agent listed it, and
+    /// whether the alt key was held (a new tab, as `PickAgent` has it). The window switches the Thread as `PickAgent` does and starts the agent with the model where the
+    /// agent's card has a flag for one (`Workspace::pick_agent_with`).
+    PickAgentModel { id: String, model: String, alt: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

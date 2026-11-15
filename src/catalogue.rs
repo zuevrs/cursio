@@ -119,6 +119,19 @@ impl Entry {
         }
     }
 
+    /// The same line with the model that a Thread of the agent listed (`--model` of `cursio acp`, which takes it out of the models the agent offers in its session):
+    /// the first menu's tab of another agent starts it with the row that was pressed. A screen-only agent has no such flag and gets its line as it is.
+    pub fn start_line_with_model(&self, model: &str) -> String {
+        let line = self.start_line();
+        if self.kind == Kind::TerminalOnly {
+            return line;
+        }
+        match line.find(" -- ") {
+            Some(at) => format!("{} --model {}{}", &line[..at], shell_word(model), &line[at..]),
+            None => line,
+        }
+    }
+
     /// Where its program is, if anywhere: a path as it is, a name in the places programs are looked for.
     pub fn program_in(&self, dirs: &[PathBuf]) -> Option<PathBuf> {
         let word = self.needs.as_str();

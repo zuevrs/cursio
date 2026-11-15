@@ -118,6 +118,12 @@ pub(crate) fn is_listed(agent: &str, value: &str) -> Option<bool> {
     held(&LISTED).get(agent).map(|models| models.iter().any(|(own, _)| own == value))
 }
 
+/// Every model that the agent with this key listed the last time a Thread of it said (the value and the name, in the agent's order); none where no
+/// Thread of it has said in this run. The first menu's tab for another agent reads it (`agent_tabs`): it is all the window knows of that agent's models.
+pub(crate) fn listed(agent: &str) -> Vec<(String, String)> {
+    held(&LISTED).get(agent).cloned().unwrap_or_default()
+}
+
 /// The name that the agent gave to the model `value` the last time it listed it: what a chip of the row says in place of an id.
 pub(crate) fn title_of(agent: &str, value: &str) -> Option<String> {
     held(&LISTED).get(agent)?.iter().find(|(own, _)| own == value).map(|(_, name)| name.clone())
