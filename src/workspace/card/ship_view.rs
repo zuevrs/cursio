@@ -22,7 +22,7 @@ const MOST_CHECKS: usize = 40;
 
 /// A button of the foot of the panel: a word or two. It is dim and does nothing when it cannot be pressed, and its tooltip says
 /// why.
-fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+pub(super) fn foot_button(id: impl Into<ElementId>, label: impl Into<SharedString>, primary: bool, enabled: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
     small_button(id, label, primary, theme).when(!enabled, |button| button.opacity(controls::DISABLED).cursor_default())
 }
 
@@ -116,7 +116,7 @@ fn forget_the_failure(ship: &mut ship::Ship) {
 }
 
 /// A line of what went wrong or what is to be known, in a soft box: a tone of its own, the red's when it went wrong. No line round it.
-fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
+pub(super) fn notice(theme: Theme, bad: bool) -> gpui_kit::Div {
     div()
         .flex_none()
         .flex()
@@ -880,6 +880,8 @@ impl Workspace {
             .child(self.ship_commit_box(window, cx))
             .child(self.ship_facts(cx))
             .child(self.ship_recent(cx))
+            // The stashes, when there are some (`ship_depth`): nothing is drawn, and no gap made, while there is nothing to say.
+            .children(self.ship_depth_view(cx))
             .into_any_element()
     }
 
@@ -1118,7 +1120,7 @@ impl Workspace {
 
     /// What went wrong in a thing that was done: the words, the command when there is one, and what the program said, which is
     /// shown when it is asked for (a hook says why it stopped the commit).
-    fn ship_problem(&self, problem: &Problem, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn ship_problem(&self, problem: &Problem, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let mono = SharedString::from(self.config.font.family.clone());
         let mut column = div().flex_none().flex().flex_col().gap(px(5.0)).child(self.ship_notice(&problem.words, problem.command.as_deref(), true, cx));
@@ -1294,6 +1296,9 @@ impl Workspace {
         };
         let mut lines = review_lines((self.viewed_can_mark(), self.viewed_can_clear()));
         lines.extend(ship_lines(&push, ship.busy.is_none(), ship.amend, ship.recent_open, pull_request));
+        // What reaches beside the commit comes before the one line that asks twice.
+        let at_force = lines.iter().position(|line| line.act == ShipDo::Force).unwrap_or(lines.len());
+        lines.splice(at_force..at_force, depth_lines(ship.busy.is_none(), !read.status.files.is_empty()));
         let menu_has_review = lines.first().is_some_and(|line| matches!(line.act, ShipDo::MarkAllViewed | ShipDo::ClearViewed));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
@@ -1326,6 +1331,7 @@ impl Workspace {
                                 ShipDo::Chip => this.ship_toggle_chip(window, cx),
                                 ShipDo::Recent => this.ship_toggle_recent(cx),
                                 ShipDo::Force => this.ship_force_ask(window, cx),
+                                ShipDo::Stash => this.depth_stash(window, cx),
                                 ShipDo::MarkAllViewed => this.viewed_mark_all(cx),
                                 ShipDo::ClearViewed => this.viewed_clear(cx),
                             }
@@ -2037,6 +2043,8 @@ enum ShipDo {
     Chip,
     Recent,
     Force,
+    /// Puts the changes aside (`ship_depth`).
+    Stash,
     /// The review of the list (`card::viewed`).
     MarkAllViewed,
     ClearViewed,
@@ -2126,6 +2134,13 @@ fn review_lines(review: (bool, bool)) -> Vec<ShipLine> {
         lines.push(line(ShipDo::ClearViewed, "Clear viewed", "changes-viewed-clear", Some(("Take every viewed mark of this project back", "The files are shown as they were before"))));
     }
     lines
+}
+
+/// The lines of that menu that reach what lies beside the commit (`ship_depth`): put the changes aside. It can be chosen when one thing is not being
+/// done already and some file has changed (a new one counts: it is taken with the rest).
+fn depth_lines(idle: bool, changed: bool) -> Vec<ShipLine> {
+    let tip = ("Put the changes aside".to_string(), Some("The new files too. They come back from the list of stashes".to_string()));
+    vec![ShipLine { act: ShipDo::Stash, label: "Stash changes".to_string(), name: "ship-stash-save", enabled: idle && changed, ticked: false, meta: None, tip: Some(tip) }]
 }
 
 /// A line of that menu as it is drawn: a place for the tick, the words, and what it adds at the end.

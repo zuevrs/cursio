@@ -99,6 +99,14 @@ pub(super) enum Do {
     /// Whether a switch from `old` to `new` that a hook of the person's stopped is still halfway (`cursio git halfway`): asked after each look at the
     /// folder while the note of it stands, and what the folder holds of `new` or none is the answer.
     Halfway { old: String, new: String },
+    /// The stashes, for the quiet row under the commit box (`cursio git stash list`).
+    StashList,
+    /// Puts what has changed aside, the new files too (`cursio git stash save`).
+    StashSave,
+    /// Brings a stash back, named by its hash, and keeps it in the list (`cursio git stash apply`).
+    StashApply(String),
+    /// Lets a stash go, named by its hash (`cursio git stash drop --yes`): the second press of the question that Drop asks.
+    StashDrop(String),
 }
 
 impl Do {
@@ -255,6 +263,11 @@ impl Do {
                 opt(&mut all, "--new", new);
                 all
             }
+            Do::StashList => said(&["stash", "list"]),
+            Do::StashSave => said(&["stash", "save"]),
+            // After the two dashes it is a name and nothing else, whatever it begins with.
+            Do::StashApply(oid) => vec!["stash".to_string(), "apply".to_string(), "--".to_string(), oid.clone()],
+            Do::StashDrop(oid) => vec!["stash".to_string(), "drop".to_string(), "--yes".to_string(), "--".to_string(), oid.clone()],
         }
     }
 
@@ -274,6 +287,9 @@ impl Do {
             Do::IssueView(_) | Do::PullView(_) => "Reading it from GitHub\u{2026}",
             Do::CleanupDelete { .. } => "Deleting\u{2026}",
             Do::CleanupRestore { .. } => "Bringing them back\u{2026}",
+            Do::StashSave => "Putting it aside\u{2026}",
+            Do::StashApply(_) => "Bringing it back\u{2026}",
+            Do::StashDrop(_) => "Dropping\u{2026}",
             _ => "Working\u{2026}",
         }
     }
@@ -837,6 +853,8 @@ pub(super) enum Where {
     Push,
     /// Under the list of the last commits.
     Recent,
+    /// Under the stashes, the tags and the history of a file (`card/ship_depth.rs`).
+    Aside,
 }
 
 /// Something that went wrong: in words, the command that mends it, and what the program said (a hook's words).
@@ -1024,6 +1042,8 @@ pub(super) struct Ship {
     pub halfway: std::collections::HashMap<PathBuf, Halfway>,
     /// The look at the folder that is under way for those.
     pub halfway_reading: Option<Task<()>>,
+    /// What the foot says beside the commit: the stashes and what is asked of them (`card/ship_depth.rs`).
+    pub depth: super::card::ship_depth::Depth,
     /// A test asks for the polls of the branches by saying so: a window test must never reach a real `gh`.
     #[cfg(test)]
     pub branches_on: bool,
@@ -1056,6 +1076,8 @@ impl Ship {
         // The words that are being written are for the box that was shown: they are not wanted in this one.
         self.write.cancel();
         self.write.failed = None;
+        // A question about a stash of the project that was shown is not one about this project's.
+        self.depth.forget_questions();
         let kept = Kept {
             problem: self.problem.take(),
             note: self.note.take(),
@@ -1180,7 +1202,7 @@ impl Ship {
 
     /// Something that can be asked a second time is waiting for the answer.
     pub(super) fn asking(&self) -> bool {
-        self.discarding.asked().is_some() || self.force || self.chip || self.menu || self.branch_menu.is_some() || self.popover.is_some()
+        self.discarding.asked().is_some() || self.force || self.chip || self.menu || self.branch_menu.is_some() || self.popover.is_some() || self.depth.asking()
     }
 
     pub(super) fn pr(&self) -> Option<&gitops::Pr> {
@@ -1292,6 +1314,8 @@ impl Workspace {
                 });
             }));
         }
+        // What the foot says beside the commit (the stashes): each list is asked for by itself, out of the way of the window.
+        self.depth_follow(root, &place, cx);
         // Who the commit is by: asked once for each project.
         if ask_author {
             let asked = root.to_path_buf();
@@ -1548,13 +1572,14 @@ impl Workspace {
         ship.discarding.expire(Instant::now());
         // (Not the picker of branches: its own field has the keyboard, and it is put away below when that is lost.)
         if let Some(focus) = ship.focus.clone()
-            && (ship.discarding.asked().is_some() || ship.force || ship.menu)
+            && (ship.discarding.asked().is_some() || ship.force || ship.menu || ship.depth.asking())
             && !focus.is_focused(window)
             && !ship.chip
         {
             ship.discarding.forget();
             ship.force = false;
             ship.menu = false;
+            ship.depth.forget_questions();
             cx.notify();
         }
         if let Some(menu) = ship.branch_menu.as_mut() {
@@ -1574,7 +1599,7 @@ impl Workspace {
     }
 
     /// Takes the keyboard for a question that Escape answers.
-    fn ship_ask_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn ship_ask_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let ship = &mut self.files.card.ship;
         let focus = ship.focus.get_or_insert_with(|| cx.focus_handle()).clone();
         window.focus(&focus, cx);
@@ -1592,6 +1617,7 @@ impl Workspace {
         ship.menu = false;
         ship.branch_menu = None;
         ship.popover = None;
+        ship.depth.forget_questions();
         self.focus_current(window, cx);
         cx.notify();
     }
@@ -1638,6 +1664,7 @@ impl Workspace {
             Do::Commit { .. } => Where::Commit,
             Do::Push { .. } | Do::Force | Do::Pull | Do::Switch { .. } => Where::Push,
             Do::Undo => Where::Recent,
+            Do::StashSave | Do::StashApply(_) | Do::StashDrop(_) => Where::Aside,
             _ => Where::List,
         };
         match said {
@@ -1650,7 +1677,10 @@ impl Workspace {
                 ship.force = false;
             }
             Err(error) => {
-                let (words, command) = explain(&error);
+                let (words, command) = match super::card::ship_depth::problem_words(&what, &error) {
+                    Some(words) => (words, None),
+                    None => explain(&error),
+                };
                 let output = match (&what, error.output()) {
                     (Do::Commit { .. }, Some(output)) | (Do::Push { .. }, Some(output)) => Some(output.to_string()),
                     _ => None,
@@ -1697,6 +1727,12 @@ impl Workspace {
                     }
                     Do::Discard(_) | Do::RevertHunk { .. } => {
                         ship.stale = true;
+                    }
+                    // Put aside, brought back or let go: the files are read again, the lists are asked for again, and the note says which.
+                    Do::StashSave | Do::StashApply(_) | Do::StashDrop(_) => {
+                        ship.stale = true;
+                        ship.depth.forget_lists();
+                        ship.noted(&root, super::card::ship_depth::note_of(&what, &value));
                     }
                     Do::Switch { .. } => {
                         ship.stale = true;
