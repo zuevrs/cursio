@@ -247,7 +247,9 @@ pub const VERBS: &[Verb] = &[
     verb("actions", "every verb and every MCP tool, as one list that a program can read", &[], &["--json", "--help"], More::Nothing),
 ];
 
-/// The shells there are scripts for.
+/// The shells there are scripts for. `PowerShell` is written as the shell writes itself, as in `history::Kind` and `os_shell::Dialect`, so it keeps its
+/// "Shell" where `clippy::enum_variant_names` would have it dropped.
+#[allow(clippy::enum_variant_names)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shell {
     Zsh,
