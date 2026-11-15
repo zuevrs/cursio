@@ -89,7 +89,8 @@ fn an_agent_that_says_more_than_the_question_keeps_is_kept_to_the_bound_of_its_a
             Err(why) => need(!why.trim().is_empty(), || "no words".to_string()),
         }
     });
-    matrix.cell("10 MB said in one chunk", 10 << 20, || {
+    // The line is made, written, read and kept by the cell too: six copies of the 10 MB are the cell's own, and the answer that is kept is judged by its length.
+    matrix.cell_costing("10 MB said in one chunk", 10 << 20, 1, 8, || {
         let mut scribe = scribe_after(2);
         let _ = scribe.hear(heard(&says(&"y".repeat(10 << 20))).expect("a message"));
         let _ = scribe.hear(heard(&the_whole_way()[3]).expect("a message"));
@@ -158,11 +159,14 @@ fn a_read_that_names_a_pipe_a_path_of_megabytes_or_a_hundred_thousand_places_is_
         let _ = std::fs::remove_file(&pipe);
         need(asked, || "a read of a pipe was allowed at once as a read of Cursio's own file".to_string())
     });
-    matrix.cell("a path of 4 MB of separators", 8 << 20, || {
+    // The two cells below are judged by what the engine DOES (the person is asked, nothing hangs); what they hold is told and not bounded by the size of the
+    // call: the permission's way through the engine copies a call's parts many times (a place is one object of two parts, and a part costs 16 to 30 times its
+    // text as a `Value`), and the bound of that is `wire::MOST_PARTS` for one message.
+    matrix.cell_costing("a path of 4 MB of separators", 8 << 20, 1, 80, || {
         let path = format!("/{}", "a/".repeat(2 << 20));
         need(read_asked(&[path]), || "a read of a path of 4 MB was taken for one of Cursio's own files".to_string())
     });
-    matrix.cell("a call that names 100,000 places", 8 << 20, || {
+    matrix.cell_costing("a call that names 100,000 places", 8 << 20, 1, 80, || {
         let paths: Vec<String> = (0..100_000).map(|n| format!("/tmp/x/{n}")).collect();
         need(read_asked(&paths), || "a read of 100,000 places was taken for one of Cursio's own files".to_string())
     });
