@@ -26,6 +26,7 @@
        #? match FILE REGEX       a line of it matches the regular expression
        #? nomatch FILE REGEX     none does
        #? count FILE N REGEX     exactly N places of the file match the regular expression (a line start `^` and `$` are those of each line)
+       #? same FILE OTHER        the two files of the run hold the same text, to the byte
        #? exists FILE            the run wrote the file (a `*` in the name stands for the scale that a picture's name has: 2_open@*x.png)
      TEXT and REGEX are the rest of the line. The run ends with `PROOF NAME: N checks, M passed, K failed` and the exit code is 0 only when the scene ended well and none failed.
 
@@ -97,7 +98,7 @@ function Run-One([string]$name) {
     $checks = New-Object System.Collections.Generic.List[object]
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $file -Encoding UTF8)) {
-        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|exists)\s+(\S+)\s*(.*)$') {
+        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|exists|same)\s+(\S+)\s*(.*)$') {
             $checks.Add(@{ kind = $Matches[1]; file = $Matches[2]; text = $Matches[3]; line = $line.Trim() })
         }
         $line = $line.Replace('{{PROOFBIN}}', $bin).Replace('{{EXEDIR}}', $exeDir).Replace('{{GITDIR}}', $gitDir).Replace('{{SYSTEM}}', $system).Replace('{{PATH}}', $pathText)
@@ -133,6 +134,10 @@ function Run-One([string]$name) {
             'hasnt' { $ok = $have -and -not $body.Contains($check.text) }
             'match' { $ok = $have -and [regex]::IsMatch($body, $check.text, 'Multiline') }
             'nomatch' { $ok = $have -and -not [regex]::IsMatch($body, $check.text, 'Multiline') }
+            'same' {
+                $other = Join-Path $results $check.text.Trim()
+                $ok = $have -and (Test-Path -LiteralPath $other -PathType Leaf) -and ($body -ceq (Read-Utf8 $other))
+            }
             'count' {
                 if ($check.text -match '^(\d+)\s+(.*)$') { $ok = $have -and ([regex]::Matches($body, $Matches[2], 'Multiline').Count -eq [int]$Matches[1]) }
             }

@@ -142,7 +142,8 @@ function Answer-Prompt($got, $kept) {
             Edit-File $session $folder 'README.md' 'standin-edit-1' { param($text) $text + "A line the stand-in agent added in its turn.`n" }
             Edit-File $session $folder 'src\lib.rs' 'standin-edit-2' { param($text) $text.Replace('a + b', 'b + a') }
             Edit-File $session $folder 'docs\made_by_agent.txt' 'standin-edit-3' { param($text) "made by the stand-in agent`n" }
-            $words = "`n`nThe three files are changed."
+            # The turn's number in the session, so that a script that waits for the end of one edit turn is not answered by the end of an earlier one.
+            $words = "`n`nThe three files are changed (turn $(@($kept.turns).Count + 1))."
             Say $session $words
         }
     } elseif ($said -match '\bshow\s+(\S+)') {
