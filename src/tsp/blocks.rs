@@ -5,8 +5,10 @@
 //! - `button`: `label`, `tone` (`accent` is the one fill of the place, any other is quiet), `disabled`, and `actions.click`, which is what
 //!   the program is told when it is pressed.
 //! - `table`: `cols` (each a label, or `{ label, align: start|center|end, width }`) and rows, either as the prop `rows` (a list of lists of
-//!   texts) or as children (a `row` node for each row, with a node for each cell: a badge, a button), the prop rows first. More than
-//!   `TABLE_ROWS` rows are cut, and the table says how many are left out.
+//!   texts) or as children (a `row` node for each row, with a node for each cell: a badge, a button), the prop rows first. omp's own
+//!   table is read as well: its columns are `{ id, head, align, ... }` (the head is text or styled runs) and its rows `{ id, cells }`, the
+//!   cells keyed by the id of their column (a column that a row says nothing for is an empty cell). More than `TABLE_ROWS` rows are
+//!   cut, and the table says how many are left out.
 //! - `select`: `value` and `choices` (each a text, or `{ id, label }`). With at most `SEGMENTED_MOST` choices it is the segmented
 //!   control, and with more a menu; more than `SELECT_CHOICES` are cut and the node says so. A choice that is picked is told as a
 //!   pointer event whose id is the select's, a `/` and the choice's id (as a tab is), with what `actions.click` says to do.
@@ -71,6 +73,8 @@ impl Align {
 /// A column of a table: its head, how it sets its cells, and its width when it asks for one (else the columns share what is left).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Col {
+    /// What the cells of a row in omp's shape are keyed by (`cols: [{ id }]`, `rows: [{ cells: { <id>: text } }]`).
+    pub id: Option<String>,
     pub label: String,
     pub align: Align,
     pub width: Option<f32>,
@@ -104,11 +108,13 @@ impl Table {
             .take(TABLE_COLS)
             .map(|col| match col {
                 Value::Object(spec) => Col {
-                    label: plain(spec.get("label").or(spec.get("title"))),
+                    id: spec.get("id").and_then(Value::as_str).map(str::to_string),
+                    // A plugin's head is its `label` (or `title`); omp's is `head`, text or styled runs.
+                    label: plain(spec.get("label").or(spec.get("title")).or(spec.get("head"))),
                     align: Align::of(spec.get("align").and_then(Value::as_str)),
                     width: spec.get("width").and_then(Value::as_f64).filter(|w| *w > 0.0).map(|w| w.clamp(24.0, 480.0) as f32),
                 },
-                other => Col { label: plain(Some(other)), align: Align::Start, width: None },
+                other => Col { id: None, label: plain(Some(other)), align: Align::Start, width: None },
             })
             .collect();
         let mut rows: Vec<Vec<Cell>> = Vec::new();
@@ -122,6 +128,16 @@ impl Table {
         for row in node.props.get("rows").and_then(Value::as_array).into_iter().flatten() {
             let cells: Vec<Cell> = match row {
                 Value::Array(cells) => cells.iter().take(TABLE_COLS).map(|cell| Cell::Text(clip_chars(&plain(Some(cell)), CELL_CHARS))).collect(),
+                // omp's row: the texts keyed by the id of a column, set in the order of the columns.
+                Value::Object(spec) if spec.get("cells").is_some_and(Value::is_object) => {
+                    let cells = spec.get("cells").and_then(Value::as_object);
+                    cols.iter()
+                        .map(|col| {
+                            let said = col.id.as_deref().and_then(|id| cells.and_then(|cells| cells.get(id)));
+                            Cell::Text(clip_chars(&plain(said), CELL_CHARS))
+                        })
+                        .collect()
+                }
                 other => vec![Cell::Text(clip_chars(&plain(Some(other)), CELL_CHARS))],
             };
             take(cells, &mut rows);
@@ -134,7 +150,7 @@ impl Table {
         // A table with no columns of its own has as many as its longest row, with nothing in their heads.
         if cols.is_empty() {
             let widest = rows.iter().map(Vec::len).max().unwrap_or(0);
-            cols = (0..widest).map(|_| Col { label: String::new(), align: Align::Start, width: None }).collect();
+            cols = (0..widest).map(|_| Col { id: None, label: String::new(), align: Align::Start, width: None }).collect();
         }
         Table { cols, rows, cut: total.saturating_sub(TABLE_ROWS) }
     }

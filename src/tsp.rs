@@ -110,8 +110,8 @@ pub(crate) fn is_ask_root(node: &SurfaceNode) -> bool {
 /// so a kind is claimed after the window draws it and not before. Of the four above,
 /// `select` and `switch` are not omp's kinds at all (it never sends them: they are claimed for a plugin's screen); `button` was the same
 /// until 18.16.0, which sends its own `button` nodes (a `text`, or only an `icon` and a `title`) to a terminal that claims it; and `table`
-/// is omp's own kind with another shape of columns and rows (`{ id, head }` and `{ id, cells }`) than `blocks` reads. `omp_kinds_tests`
-/// pins these lists to the code and to this doc.
+/// is omp's own kind too, with its own shape of columns and rows (`{ id, head }` and `{ id, cells }`), which `blocks` reads beside the
+/// plugin's (`label` and lists of texts). `omp_kinds_tests` pins these lists to the code and to this doc.
 pub(crate) const KINDS: &[&str] = &[
     "col", "row", "card", "section", "rule", "spacer", "text", "md", "code", "diff", "ansi", "kv", "badge", "kbd", "icon",
     "spinner", "elapsed", "progress", "list", "item", "tabs", "editor", "input", "status", "seg", "overlay", "toast", "rows",
@@ -2311,6 +2311,8 @@ mod omp_verbs_tests;
 mod omp_motion_tests;
 #[cfg(test)]
 mod hostile_second_tests;
+#[cfg(test)]
+mod omp_table_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

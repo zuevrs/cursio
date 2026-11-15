@@ -89,8 +89,8 @@ fn the_claimed_kinds_that_are_not_omps_are_the_two_made_for_a_plugins_screen() {
     assert_eq!(own, ["select", "switch"], "omp never sends these: they are claimed for a plugin's screen (`blocks`)");
     // `button` was the third until 18.16.0, which sends its own: a `text` or an icon with a `title`, claimed with the shape that `blocks` reads.
     assert!(omps.contains("button") && KINDS.contains(&"button"));
-    // `table` is omp's kind too, claimed with the shape that `blocks` reads: its columns are `{ id, head }` and its rows `{ id, cells }`
-    // in omp, and `label` and arrays in `blocks`.
+    // `table` is omp's kind too, and `blocks` reads both shapes of it: its columns are `{ id, head }` and its rows `{ id, cells }` in omp,
+    // and `label` and arrays for a plugin (`omp_table_tests`).
     assert!(omps.contains("table") && KINDS.contains(&"table"));
 }
 
