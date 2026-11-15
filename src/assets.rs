@@ -130,11 +130,9 @@ pub const STEER: &str = "cursio/steer.svg";
 /// A window with a column down its left side, and with one down its right: the sessions' panel and the files' and changes'.
 pub const PANEL_LEFT: &str = "cursio/panel-left.svg";
 pub const PANEL_RIGHT: &str = "cursio/panel-right.svg";
-/// The layout button of the tabs: a list, one line under the
-/// other, is where the button of the strip takes the tabs; a window with a band across its top is where the button of the list takes them
-/// back. The list has no frame and the panel has its band, so neither is taken for the Sessions sign (`PANEL_LEFT`) beside it.
+/// A list, one line under the other: the button of the list of the tabs, and the sign of a list of processes or of plan mode. It has no frame, so it is not taken for the Sessions
+/// sign (`PANEL_LEFT`). (`panel-top.svg` was the layout button's other face, and stays in the folder for the icon list: fix417 took the button away.)
 pub const LIST: &str = "cursio/list.svg";
-pub const PANEL_TOP: &str = "cursio/panel-top.svg";
 /// Back, forward and reload: the head of the browser panel.
 pub const ARROW_LEFT: &str = "cursio/arrow-left.svg";
 pub const ARROW_RIGHT: &str = "cursio/arrow-right.svg";
