@@ -848,6 +848,9 @@ mod side_card_tests;
 // The list is ONE column (his A858, `research95`): its head holds the search and its foot the one menu while it stands in the layout, and the bar has neither then.
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_column_tests;
+// A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
+#[cfg(all(test, feature = "offscreen"))]
+mod family_starting_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

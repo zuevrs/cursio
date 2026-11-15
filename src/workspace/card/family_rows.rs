@@ -150,7 +150,7 @@ impl Workspace {
             return family::Bar::new(Vec::new(), refused);
         }
         let agents = self.agents(cx);
-        let kids = started
+        let kids: Vec<family::Kin> = started
             .into_iter()
             .filter_map(|pane| {
                 let shown = self.panes.get(&pane)?;
@@ -182,7 +182,26 @@ impl Workspace {
                 })
             })
             .collect();
-        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx))
+        let starting = self.starting_helpers(&kids, cx);
+        family::Bar::new(kids, refused).with_cost(self.family_cost(&[chat], &agents, cx)).with_starting(starting)
+    }
+
+    /// The helpers among `kids` whose Thread is on its way up (`ChatLog::is_starting`) and has been for `family::STARTING_AFTER`, as the row says it, each with the first install
+    /// of the agent's adapter named where that is what the start waits for (`adapters::preparing_line`, the words of the Thread's own line). A run that takes pictures that must
+    /// be the same every time has no clock to count the two seconds on, so there the start is said at once, as the Thread's own line is.
+    fn starting_helpers(&self, kids: &[family::Kin], cx: &gpui_kit::App) -> Vec<(u32, Option<String>)> {
+        #[cfg(feature = "offscreen")]
+        let steady = crate::widgets::deterministic_clock();
+        #[cfg(not(feature = "offscreen"))]
+        let steady = false;
+        kids.iter()
+            .filter_map(|kin| {
+                let terminal = self.panes.get(&kin.pane)?.terminal.read(cx);
+                let log = terminal.chat().filter(|log| log.is_starting())?;
+                let long_enough = steady || terminal.start_age() >= family::STARTING_AFTER;
+                long_enough.then(|| (kin.pane, log.preparing.as_ref().map(|(_, secs)| crate::adapters::preparing_line(&log.who, *secs))))
+            })
+            .collect()
     }
 
     /// `Close done` in the head of the roster over the field of the Thread in pane `chat`: the helpers it started that are done now are closed as a person closes each, by
