@@ -3334,7 +3334,7 @@ const SETTLE: Duration = Duration::from_millis(1500);
 
 /// The line a Thread's engine prints when it is ready to be talked to (`Engine::session_ready`): it is printed after the engine
 /// has begun to read keys, and not before.
-const THREAD_READY: &str = "Ctrl-C stops what it is doing";
+pub(crate) const THREAD_READY: &str = "Ctrl-C stops what it is doing";
 
 /// Whether the program in front of a pane is a Thread's: `cursio acp` is what a Thread's command line starts (`agents::start_line`).
 /// A Mac, and a Cursio on a Computer's PATH, run it as `cursio`; a Computer that Cursio updated runs the build that its link `current`
@@ -3832,7 +3832,7 @@ fn agent_start(rest: &[String]) -> Done {
 /// What `agent start --prompt` does once the pane is there. A prompt that went with the start (`with_start`: `put_prompt_in_start` for a Thread,
 /// `put_prompt_in_line` for a program in its own screen) is in what starts the helper, so there is nothing to wait for or to type and the pane is
 /// said at once; any other waits until the helper is up and says it (`agent_start_prompt_saying`).
-fn finish_prompted_start(
+pub(crate) fn finish_prompted_start(
     line: &mut Line, caller: Option<u32>, pane: u32, prompt: &str, (wait, timeout): (bool, Option<Duration>), first: &str, with_start: bool,
 ) -> Done {
     if with_start {
