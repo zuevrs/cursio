@@ -187,3 +187,99 @@ fn the_home_folder_is_refused_by_its_place_and_a_walk_over_the_limit_ends_at_the
     let failed: Vec<String> = ["home", "flood", "quiet"].iter().filter_map(|part| run_part(part).err().map(|why| format!("{part}: {why}"))).collect();
     assert!(failed.is_empty(), "{}", failed.join("\n\n"));
 }
+
+// ---- the pieces --------------------------------------------------------------------------------------------------------------------
+
+/// A list as git prints it with `-z`: each name ends with a NUL.
+fn listed(names: &[&str]) -> Vec<u8> {
+    names.iter().flat_map(|name| name.bytes().chain(std::iter::once(0))).collect()
+}
+
+#[test]
+fn a_name_that_comes_in_two_pieces_is_one_name_and_all_that_came_is_held() {
+    let mut tally = Tally::new(3, &[], &[]);
+    let whole = listed(&["alpha", "beta", "gamma"]);
+    for piece in whole.chunks(4) {
+        assert!(!tally.take(piece), "three names are not more than three");
+    }
+    assert_eq!(tally.over(), None);
+    assert_eq!(tally.into_bytes(), whole);
+}
+
+#[test]
+fn the_walk_ends_at_the_first_name_past_the_limit_however_much_more_is_in_the_piece() {
+    let names: Vec<String> = (0..10_000).map(|number| format!("file-{number}")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let mut tally = Tally::new(3, &[], &[]);
+    assert!(tally.take(&listed(&names)), "ten thousand names are more than three");
+    assert_eq!(tally.over(), Some(4), "the fourth name was the one that told");
+    // The same where the names come one at a time: it is the name that ends it, not the piece.
+    let mut tally = Tally::new(3, &[], &[]);
+    let one_each = listed(&names[..6]);
+    let ended_at = one_each.chunks("file-0\0".len()).position(|piece| tally.take(piece));
+    assert_eq!(ended_at, Some(3), "the fourth piece, which holds the fourth name");
+    assert_eq!(tally.over(), Some(4));
+}
+
+#[test]
+fn a_folder_of_exactly_the_limit_is_not_over_and_a_limit_of_nothing_is_over_at_the_first_file() {
+    let whole = listed(&["a", "b", "c"]);
+    let mut tally = Tally::new(3, &[], &[]);
+    assert!(!tally.take(&whole));
+    assert_eq!(tally.over(), None);
+    assert_eq!(tally.into_bytes(), whole);
+    let mut none = Tally::new(0, &[], &[]);
+    assert!(none.take(&listed(&["a"])));
+    assert_eq!(none.over(), Some(1));
+    assert!(!Tally::new(0, &[], &[]).take(b""), "a folder with no file is not over a limit of nothing");
+    assert!(!Tally::new(usize::MAX, &[], &[]).take(&listed(&["a", "b"])), "a limit that no count reaches");
+}
+
+#[test]
+fn a_name_that_is_listed_twice_is_one_file() {
+    // The path of a merge that is not settled has an entry for each side of it.
+    let mut tally = Tally::new(4, &[], &[]);
+    assert!(!tally.take(&listed(&["a", "a", "a", "b", "b", "b", "c", "c", "c"])), "three files in nine entries are not more than four");
+    assert_eq!(tally.over(), None);
+    let more: Vec<String> = (0..20).map(|number| format!("d{number}")).collect();
+    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+    assert!(tally.take(&listed(&more)), "twenty files more are");
+    let files = tally.over().unwrap();
+    assert!((5..=23).contains(&files), "{files}");
+}
+
+#[test]
+fn a_place_of_an_agent_and_a_name_that_the_store_ignores_are_not_files_of_the_folder() {
+    let own = [PathBuf::from(".claude")];
+    let ignored: [&[u8]; 2] = [b"build/out.o", b"cache.db"];
+    let mut tally = Tally::new(2, &own, &ignored);
+    let names = [".claude/plans/one.md", ".claude/settings.json", "build/out.o", "cache.db", "a.txt", "b.txt"];
+    assert!(!tally.take(&listed(&names)), "two files and four names that are not the folder's are not more than two");
+    assert_eq!(tally.over(), None);
+    assert!(tally.take(&listed(&["c.txt"])));
+    assert_eq!(tally.over(), Some(3));
+}
+
+#[cfg(unix)]
+#[test]
+fn the_home_folder_and_the_root_of_a_disk_are_refused_by_their_place_and_no_other_folder_is() {
+    let scratch = Scratch::new("refused-place");
+    let base = scratch.create().to_path_buf();
+    let (home, project) = (base.join("home"), base.join("home/project"));
+    std::fs::create_dir_all(&project).unwrap();
+    let real = crate::os_fs::canonical(&home).unwrap();
+    assert_eq!(refused_place(&home, &home), Some(real.clone()));
+    // A link to it and a way that goes up and down lead to the same folder, whichever of the two is spelled so.
+    let link = base.join("link");
+    std::os::unix::fs::symlink(&home, &link).unwrap();
+    assert_eq!(refused_place(&link, &home), Some(real.clone()));
+    assert_eq!(refused_place(&project.join(".."), &home), Some(real.clone()));
+    assert_eq!(refused_place(&home, &link), Some(real));
+    // A folder in it, beside it and above it is no home, and a folder that is not there is refused for nothing.
+    assert_eq!(refused_place(&project, &home), None);
+    assert_eq!(refused_place(&base, &home), None);
+    assert_eq!(refused_place(&base.join("not-there"), &home), None);
+    // The root of a disk is refused whatever the home is, and a home that is not there refuses nothing else.
+    assert_eq!(refused_place(Path::new("/"), &home), Some(PathBuf::from("/")));
+    assert_eq!(refused_place(&project, &base.join("no-home")), None);
+}

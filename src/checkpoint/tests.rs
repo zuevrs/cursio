@@ -987,7 +987,8 @@ fn a_project_that_is_too_big_gets_no_checkpoint_and_says_why_once() {
     }
     let few = Limits { max_files: 5, ..Limits::default() };
     match snapshot_with(&p.dir, "s", "1-start", &few) {
-        Err(Error::TooBig { files, what, .. }) => assert_eq!((files, what.as_str()), (8, "more than 5 files")),
+        // The walk ends at the first name past the limit (fix430): the eight files are not all counted, the sixth is the one that told.
+        Err(Error::TooBig { files, what, .. }) => assert_eq!((files, what.as_str()), (6, "more than 5 files")),
         other => panic!("{other:?}"),
     }
     assert!(list(&p.dir, "s").unwrap().is_empty(), "nothing was made");

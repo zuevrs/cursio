@@ -24,7 +24,7 @@ use crate::config::Config;
 use std::collections::{BTreeMap, HashMap};
 #[cfg(test)]
 use std::ffi::OsStr;
-use std::io::Write as _;
+use std::io::{Read as _, Write as _};
 use crate::os_fs::OsStrExt as _;
 use crate::os_fs::{OpenOptionsExt as _, PermissionsExt as _};
 use std::path::{Component, Path, PathBuf};
@@ -403,6 +403,12 @@ struct Said {
     err: String,
 }
 
+/// How a run of git that was read as it printed ended, when its reader did not end it (`Git::listing`): what it printed went to the reader.
+struct Listed {
+    code: i32,
+    err: String,
+}
+
 /// The most of what git prints that is held; the rest is read and let go, so that git is not left waiting to say it.
 const OUT_MOST: usize = 256 << 20;
 
@@ -524,6 +530,83 @@ impl Git {
             out: out.bytes,
             err: String::from_utf8_lossy(&err.bytes).trim().to_string(),
         })
+    }
+
+    /// Runs git for a list that may be very long and gives `enough` each piece of what it prints as it comes, in order, on this thread. The first
+    /// piece for which `enough` says yes ends git (its whole group, as a timeout does) and the call is over at once: the rest of the list is of no
+    /// use to the one who asked, and is not waited for. `say` reads all of it. What git ended with when nothing ended it early: its code and its
+    /// own words.
+    fn listing(&self, args: &[&str], mut enough: impl FnMut(&[u8]) -> bool) -> Result<Listed> {
+        let program = crate::disk::git().ok_or(Error::NoGit)?;
+        let mut command = self.command(&program, args, false);
+        crate::gitops::lead_group(&mut command);
+        let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
+        let mut out = child.stdout.take().ok_or_else(|| Error::Git("no output".into()))?;
+        let err = crate::gitops::drain(Some(child.stderr.take().ok_or_else(|| Error::Git("no output".into()))?), 64 << 10);
+        // Read on a thread of its own and not joined, as `say` reads: a hook or a filter that left something running keeps the pipe open for
+        // as long as that runs, and a call does not wait for it. What it reads comes over a channel, so that the one who says when it is
+        // enough is this thread, and git is ended from here.
+        let (send, come) = std::sync::mpsc::channel::<Vec<u8>>();
+        std::thread::spawn(move || {
+            let mut piece = vec![0u8; 64 << 10];
+            loop {
+                match out.read(&mut piece) {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        if send.send(piece[..read].to_vec()).is_err() {
+                            break;
+                        }
+                    }
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                    Err(_) => break,
+                }
+            }
+        });
+        let deadline = Instant::now() + self.timeout;
+        let mut ended = None;
+        let mut open = true;
+        let mut until = None;
+        let status = loop {
+            if ended.is_none() {
+                match child.try_wait() {
+                    Ok(Some(status)) => {
+                        ended = Some(status);
+                        until = Some(Instant::now() + crate::gitops::GRACE);
+                    }
+                    Ok(None) if Instant::now() < deadline => {}
+                    _ => {
+                        crate::gitops::end_group(&mut child);
+                        return Err(Error::Git(format!("git {} did not answer in {:?}", args.first().unwrap_or(&""), self.timeout)));
+                    }
+                }
+            }
+            // Git has ended: what is left in the pipe is read until the pipe is empty or for a moment more, never for as long as a program
+            // that git started keeps it open.
+            if let Some(status) = ended
+                && (!open || until.is_some_and(|until| Instant::now() >= until))
+            {
+                break status;
+            }
+            if !open {
+                std::thread::sleep(Duration::from_millis(1));
+                continue;
+            }
+            match come.recv_timeout(Duration::from_millis(10)) {
+                Ok(piece) => {
+                    if enough(&piece) {
+                        // A git that was waited for already is gone, and its number may be another's: only one that is running is ended.
+                        if ended.is_none() {
+                            crate::gitops::end_group(&mut child);
+                        }
+                        return Ok(Listed { code: 0, err: String::new() });
+                    }
+                }
+                Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => open = false,
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        };
+        let err = err.take(Instant::now() + crate::gitops::GRACE);
+        Ok(Listed { code: status.code().unwrap_or(-1), err: String::from_utf8_lossy(&err.bytes).trim().to_string() })
     }
 
     /// What git printed, when it succeeded; its own words when it did not.
@@ -761,24 +844,115 @@ fn git_spelling(place: &Path) -> Vec<u8> {
     }
 }
 
+/// What `survey` has of the list that git prints, and whether it is already more than a folder may have. The names are counted as they come, so that
+/// a folder over the limit is known at the first name past it and git is ended there, instead of being read to the end of a list that is only to
+/// be refused (a home folder is millions of names).
+struct Tally<'a> {
+    /// The most files a folder may have.
+    most: usize,
+    /// What is not a file of the folder: the places of agents (`agents_own`) and the names that a shadow store kept from an earlier look and now
+    /// ignores (sorted, for a search). A name here is not counted, as `survey` leaves it out of the snapshot.
+    own: &'a [PathBuf],
+    ignored: &'a [&'a [u8]],
+    /// All that came, as git printed it.
+    bytes: Vec<u8>,
+    /// Where the first name that has not been counted begins in `bytes`.
+    at: usize,
+    /// How many names were counted: a name that is listed twice (a path of a merge that is not settled has an entry for each side) is counted twice.
+    seen: usize,
+    /// The count of `seen` that has to be passed before the names are told apart again. A list rarely has a name twice, so it is the limit, and
+    /// the names are told apart once, when it is passed; where they were not all different it is put far enough on that this is not done for
+    /// each name that comes.
+    due: usize,
+    /// How many different names there were, once there were more than `most`.
+    over: Option<usize>,
+}
+
+impl<'a> Tally<'a> {
+    fn new(most: usize, own: &'a [PathBuf], ignored: &'a [&'a [u8]]) -> Tally<'a> {
+        Tally { most, own, ignored, bytes: Vec::new(), at: 0, seen: 0, due: most, over: None }
+    }
+
+    /// Whether a name is one of the folder's files: not empty, not an agent's own and not one that the store keeps and ignores now.
+    fn counts(&self, name: &[u8]) -> bool {
+        !name.is_empty()
+            && self.ignored.binary_search(&name).is_err()
+            && !self.own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(name)).starts_with(place))
+    }
+
+    /// How many different names there are, of those that count, in the first `end` bytes.
+    fn different(&self, end: usize) -> usize {
+        let mut names: Vec<&[u8]> = self.bytes[..end].split(|byte| *byte == 0).filter(|name| self.counts(name)).collect();
+        names.sort_unstable();
+        names.dedup();
+        names.len()
+    }
+
+    /// Takes the next piece of the list. True when the folder is already known to have more files than it may, and nothing more of the list
+    /// is wanted. What is held is what `OUT_MOST` allows, as with `Git::say`: the rest is not kept.
+    fn take(&mut self, piece: &[u8]) -> bool {
+        if self.over.is_some() {
+            return true;
+        }
+        let room = OUT_MOST.saturating_sub(self.bytes.len());
+        self.bytes.extend_from_slice(&piece[..piece.len().min(room)]);
+        while let Some(end) = self.bytes[self.at..].iter().position(|byte| *byte == 0).map(|length| self.at + length) {
+            let counted = self.counts(&self.bytes[self.at..end]);
+            self.at = end + 1;
+            if !counted {
+                continue;
+            }
+            self.seen += 1;
+            if self.seen > self.due {
+                let different = self.different(end);
+                if different > self.most {
+                    self.over = Some(different);
+                    return true;
+                }
+                self.due = self.seen.saturating_add((self.most - different).max(self.most / 8 + 1));
+            }
+        }
+        false
+    }
+
+    /// How many different files there were when the folder was found to have more than it may; none if it was not.
+    fn over(&self) -> Option<usize> {
+        self.over
+    }
+
+    /// All that came, as git printed it.
+    fn into_bytes(self) -> Vec<u8> {
+        self.bytes
+    }
+}
+
 fn survey(repo: &Repo) -> Result<Survey> {
-    let listed = repo.git().ask(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"])?;
+    let limits = &repo.limits;
+    let own = agents_own(repo);
+    // What a shadow store kept from an earlier look and ignores now is not a file of the folder. It is asked first, for it is quick (the store's
+    // own list, no folder is walked) and the walk below counts against the limit as the names come.
+    let ignored = if repo.shadow { repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])? } else { Vec::new() };
+    let mut now_ignored: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
+    now_ignored.sort_unstable();
+    let mut tally = Tally::new(limits.max_files, &own, &now_ignored);
+    let ran = repo.git().listing(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"], |piece| tally.take(piece))?;
+    // Git was ended at the first name past the limit, and what it had still to say is not asked for.
+    if let Some(files) = tally.over() {
+        return Err(Error::TooBig { what: too_many_files(limits), files, bytes: 0 });
+    }
+    if ran.code != 0 {
+        return Err(Error::Git(format!("ls-files: {}", ran.err)));
+    }
+    let listed = tally.into_bytes();
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     paths.sort_unstable();
     paths.dedup();
-    let own = agents_own(repo);
     if !own.is_empty() {
         paths.retain(|path| !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
     }
-    if repo.shadow && !paths.is_empty() {
-        let ignored = repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
-        if !ignored.is_empty() {
-            let mut drop: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
-            drop.sort_unstable();
-            paths.retain(|path| drop.binary_search(path).is_err());
-        }
+    if !now_ignored.is_empty() {
+        paths.retain(|path| now_ignored.binary_search(path).is_err());
     }
-    let limits = &repo.limits;
     if paths.len() > limits.max_files {
         return Err(Error::TooBig { what: too_many_files(limits), files: paths.len(), bytes: 0 });
     }
@@ -1884,25 +2058,61 @@ pub enum Edge {
     End,
 }
 
+/// The name of the note of a refusal: it is in the folder of the store that keeps the checkpoints of the project.
+const REFUSED: &str = "cursio-checkpoints-off";
+
 /// A refusal for being too big is said once: a note that stays in the project's git folder says it, and a project that
 /// said so within the hour is not walked again.
 fn refused(repo: &Repo) -> PathBuf {
-    repo.git_dir.join("cursio-checkpoints-off")
+    repo.git_dir.join(REFUSED)
+}
+
+/// The real folder of `root` when it is a place that is refused for what it is, whatever is counted in it: `home`, the home folder of the person,
+/// and the root of a disk. Everything the person has is "in" one of them, git reads all of it for most of a minute before it says how many files
+/// there are, and the answer is always too many (a Thread in a home of 50,000 files and more held the first turn of every hour for 40 to 50
+/// seconds); and what an agent changed there is mixed with what the browser, the mail and the system changed meanwhile, so no undo of it would
+/// be one to trust. A link to the folder and any other spelling of it are the folder.
+fn refused_place(root: &Path, home: &Path) -> Option<PathBuf> {
+    let top = crate::os_fs::canonical(root).ok()?;
+    let is_root = top.has_root() && top.parent().is_none();
+    let is_home = crate::os_fs::canonical(home).is_ok_and(|home| crate::os_fs::same_place(&home, &top));
+    (is_root || is_home).then_some(top)
+}
+
+/// Where the note of a refusal by place is kept: in the folder that the store of this folder would have if it had no repository of its own
+/// (`open_shadow` makes it there when a checkpoint is asked of the folder by name). The folder of a place that is refused by what it is is not
+/// opened, which asks git, so the note is not looked for where git says the repository is.
+fn place_note(top: &Path) -> PathBuf {
+    shadow_git_dir_in(&shadows_dir(), top).join(REFUSED)
 }
 
 /// Why checkpoints are not being made in this project, when they are not: it is too big, and was said so.
 pub fn why_off(root: &Path) -> Option<String> {
-    let repo = Repo::open_or_shadow(root, &Limits::default()).ok()?;
-    let text = std::fs::read_to_string(refused(&repo)).ok()?;
+    let note = match refused_place(root, &crate::os_paths::home_dir()) {
+        Some(top) => place_note(&top),
+        None => refused(&Repo::open_or_shadow(root, &Limits::default()).ok()?),
+    };
+    let text = std::fs::read_to_string(note).ok()?;
     text.split_once('\n').map(|(_, why)| why.trim().to_string()).filter(|why| !why.is_empty())
 }
 
 /// Runs a turn's checkpoint, for a caller that wants the refusal said once and the rest quiet: a project that is too
 /// big says so the first time, and answers `Ok(None)` for the hour after, without looking at it.
 fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Result<Option<Checkpoint>>) -> Result<Option<Checkpoint>> {
+    // The home folder and the root of a disk are refused for what they are, before git is asked anything: not if the folder is a repository,
+    // and not for the list of its files. It is the words of a folder over the limit, as the folder was told so on every hour's first turn.
+    if let Some(top) = refused_place(root, &crate::os_paths::home_dir()) {
+        let files = limits.max_files.saturating_add(1);
+        return said_once(&place_note(&top), limits, || Err(Error::TooBig { what: too_many_files(limits), files, bytes: 0 }));
+    }
     let repo = Repo::open_or_shadow(root, limits)?;
-    let note = refused(&repo);
-    let said = std::fs::read_to_string(&note).ok().and_then(|text| {
+    said_once(&refused(&repo), limits, || make(&repo))
+}
+
+/// The refusal of `automatically`, said once: `make` is run unless the note says that it was refused within the hour for these limits; a
+/// refusal is noted, and the checkpoint that follows it takes the note away.
+fn said_once(note: &Path, limits: &Limits, make: impl FnOnce() -> Result<Option<Checkpoint>>) -> Result<Option<Checkpoint>> {
+    let said = std::fs::read_to_string(note).ok().and_then(|text| {
         let (when, why) = text.split_once('\n')?;
         Some((when.trim().parse::<i64>().ok()?, why.trim().to_string()))
     });
@@ -1911,15 +2121,19 @@ fn automatically(root: &Path, limits: &Limits, make: impl FnOnce(&Repo) -> Resul
     if said.as_ref().is_some_and(|(when, why)| now() - when < REFUSAL_FRESH && current(why)) {
         return Ok(None);
     }
-    match make(&repo) {
+    match make() {
         Err(Error::TooBig { what, files, bytes }) => {
             let again = said.as_ref().is_some_and(|(_, why)| *why == what);
-            let _ = std::fs::write(&note, format!("{}\n{what}\n", now()));
+            // A place that is refused by what it is has no store, and so no folder for the note yet.
+            if let Some(folder) = note.parent() {
+                let _ = crate::atomic_file::make_private_folders(folder);
+            }
+            let _ = std::fs::write(note, format!("{}\n{what}\n", now()));
             if again { Ok(None) } else { Err(Error::TooBig { what, files, bytes }) }
         }
         made => {
             if made.as_ref().is_ok_and(Option::is_some) && said.is_some() {
-                let _ = std::fs::remove_file(&note);
+                let _ = std::fs::remove_file(note);
             }
             made
         }
