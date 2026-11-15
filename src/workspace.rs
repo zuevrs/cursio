@@ -824,7 +824,7 @@ mod plan_door_tests;
 mod block_run;
 #[cfg(all(test, feature = "offscreen"))]
 mod block_run_tests;
-// `Copy Thread as Markdown` in the head menu of a pane that shows a Thread: the Thread of the pane as a document on the clipboard (`chat::export`).
+// `Copy Thread as markdown` in the head menu of a pane that shows a Thread: the Thread of the pane as a document on the clipboard (`chat::export`).
 mod thread_export;
 #[cfg(all(test, feature = "offscreen"))]
 mod thread_export_tests;

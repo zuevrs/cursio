@@ -1,4 +1,4 @@
-//! `Copy Thread as Markdown`, the line of the head menu of a pane that shows a Thread (`chat::export` writes the document): a press puts the Thread of that pane on the clipboard
+//! `Copy Thread as markdown`, the line of the head menu of a pane that shows a Thread (`chat::export` writes the document): a press puts the Thread of that pane on the clipboard
 //! and says so in the pane. Nothing is written to a disk.
 
 use super::*;
@@ -20,7 +20,7 @@ impl Workspace {
             return;
         }
         cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(document));
-        self.say(id, "Thread copied as Markdown".to_string(), false, cx);
-        cx.emit(WorkspaceEvent::Tell("Thread copied as Markdown".to_string()));
+        self.say(id, "Thread copied as markdown".to_string(), false, cx);
+        cx.emit(WorkspaceEvent::Tell("Thread copied as markdown".to_string()));
     }
 }
