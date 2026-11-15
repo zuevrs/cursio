@@ -394,7 +394,8 @@ fn the_chip_over_the_field_says_where_the_branch_stands_and_a_folder_is_asked_on
     assert_eq!(gh.looks(), 1, "and GitHub is asked once for it: {:?}", gh.calls());
     assert!(gh.calls().iter().all(|call| call.starts_with("pr view")), "it only looks: {:?}", gh.calls());
     let drawn_chip = show(cx, &scene, "chat-above-", "chat-above-branch")["chat-above-branch"];
-    assert!((drawn_chip[3] - 24.0).abs() < 0.05, "the chip is 24 points tall: {drawn_chip:?}");
+    // The chip is the chain in the foot of the card now, and it is as high as the controls of the bar.
+    assert!((drawn_chip[3] - 28.0).abs() < 0.05, "the chain is 28 points tall: {drawn_chip:?}");
     let _ = fs::remove_dir_all(&repo);
 }
 
@@ -422,7 +423,9 @@ fn there_is_no_chip_where_there_is_no_gh(cx: &mut TestAppContext) {
     assert_eq!(chip_of(cx, &scene, PANE), None);
     let heard = cx.update(|cx| scene.workspace.read(cx).files.card.ship.folders.values().next().and_then(|folder| folder.pr.clone()));
     assert!(matches!(heard, Some(Err(gitops::Error::GhMissing))), "{heard:?}");
-    assert!(spots(cx, scene.handle, "chat-above-").is_empty(), "nothing is drawn over the field");
+    // What the chip said of the pull request is none, and the place where the Thread works is not GitHub's: the chain stands, and nothing else is over the field.
+    let over: Vec<String> = spots(cx, scene.handle, "chat-above-").into_keys().collect();
+    assert_eq!(over, ["chat-above-branch"], "only the chain is drawn over the field");
     let _ = fs::remove_dir_all(&repo);
 }
 
@@ -488,10 +491,11 @@ fn the_chip_opens_the_branch_view_in_the_panel_where_the_panel_has_room_and_the_
 
 #[cfg(unix)]
 #[gpui_kit::test]
-fn at_360_points_the_chip_opens_a_popover_with_the_same_block_over_itself_and_the_panel_stays_shut(cx: &mut TestAppContext) {
+fn in_a_window_too_narrow_for_the_panel_the_chain_opens_a_popover_with_the_same_block_over_itself_and_the_panel_stays_shut(cx: &mut TestAppContext) {
+    // The chain stands from 420 points and is the door; 460 points has no room for the panel at the right either.
     let (gh, repo) = (StandIn::new("popover"), project("popover", false));
     gh.view(&view_of(13, "feature", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("test", "IN_PROGRESS", "")]));
-    let scene = scene(cx, (360.0, 700.0), &repo, &[PANE], true);
+    let scene = scene(cx, (460.0, 700.0), &repo, &[PANE], true);
     until(cx, &scene, "the chip never came", |ws| ws.branch_chip_of(PANE).is_some());
     let chip = show(cx, &scene, "chat-above-", "chat-above-branch")["chat-above-branch"];
 
@@ -506,7 +510,7 @@ fn at_360_points_the_chip_opens_a_popover_with_the_same_block_over_itself_and_th
     let names = show(cx, &scene, "branch-", "branch-view");
     assert!(names.contains_key("branch-head") && names.contains_key("branch-verdict"), "the same block: {:?}", names.keys().collect::<Vec<_>>());
     let at = names["branch-view"];
-    assert!(at[0] >= 0.0 && at[0] + at[2] <= 360.5, "the popover is inside the window: {at:?}");
+    assert!(at[0] >= 0.0 && at[0] + at[2] <= 460.5, "the popover is inside the window: {at:?}");
     let root = folder_of(cx, &scene);
     let plan = cx.update(|cx| scene.workspace.read(cx).branch_plan_of(&root, cx)).expect("the plan that the block was drawn from");
     // The popover is a card since b123: its block has no gap of its own at the foot (the card's 12 points are there), so it is the plan's
@@ -597,7 +601,7 @@ fn merge_opens_the_sheet_of_the_board_that_asks_once_more_and_merges_nothing_its
 fn each_state_of_the_pull_request_has_the_one_button_that_it_has_and_merge_is_never_there_while_anything_holds_it_back(cx: &mut TestAppContext) {
     let (gh, (base, folder)) = (StandIn::new("states"), task("states"));
     gh.view(&view_of(12, "cursio/fix-parser", "MERGEABLE", &passed()));
-    let scene = scene(cx, (360.0, 700.0), &folder, &[PANE], false);
+    let scene = scene(cx, (460.0, 700.0), &folder, &[PANE], false);
     until(cx, &scene, "the folder of the Thread was never found", |ws| ws.branch_folder_of(PANE).is_some());
     let head = "cursio/fix-parser";
     tell(cx, &scene, None, graph(head), None);
@@ -655,7 +659,7 @@ fn each_state_of_the_pull_request_has_the_one_button_that_it_has_and_merge_is_ne
 #[gpui_kit::test]
 fn a_folder_that_is_no_task_has_no_merge_button_even_where_nothing_holds_the_pull_request_back(cx: &mut TestAppContext) {
     let repo = project("plain-merge", false);
-    let scene = scene(cx, (360.0, 700.0), &repo, &[PANE], false);
+    let scene = scene(cx, (460.0, 700.0), &repo, &[PANE], false);
     until(cx, &scene, "the folder of the Thread was never found", |ws| ws.branch_folder_of(PANE).is_some());
     tell(cx, &scene, Some(pr(12, "feature", green())), graph("feature"), Some(Probe::Clean { base: "main".into() }));
     frame(cx, &scene);

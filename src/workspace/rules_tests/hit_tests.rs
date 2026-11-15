@@ -21,6 +21,8 @@ const NOT_PRESSED: &[(&str, &str)] = &[
     // (`fix2_board_names` owns the Board and the Manager's rows).
     ("board-answer*", "fix2_board_names: the Answer button of a Board card is 51 x 18 (board.rs)"),
     ("session-family-toggle-*", "fix2_board_names: the fold line under a Manager in Sessions is 188 x 13 (card/family_rows.rs)"),
+    // The chain in the foot of a Thread's card: one button that is 28 high, and the parts inside it are cut to the room it has.
+    ("chat-where-*", "the computer, the folder and the branch inside the chain of a Thread's foot (chat-where, 28 high), which takes the press: words to read"),
     // Words and pictures that are shown, not pressed.
     ("overview-word-*", "the heading of a column of the Board: words"),
     ("overview-count-*", "the count in a column's heading: a number to read"),

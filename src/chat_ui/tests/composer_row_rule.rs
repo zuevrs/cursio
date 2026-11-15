@@ -295,12 +295,12 @@ fn the_chain_is_folder_then_branch_with_the_computer_first_where_the_thread_runs
     let made = chain(&facts).unwrap();
     assert_eq!(made.words(), "alpha > feature/chain");
     assert!(made.opens);
-    let far = ChainFacts { computer: Some("build-mini"), ..facts };
-    assert_eq!(chain(&far).unwrap().words(), "build-mini > alpha > feature/chain");
+    let far = ChainFacts { computer: Some("build-box"), ..facts };
+    assert_eq!(chain(&far).unwrap().words(), "build-box > alpha > feature/chain");
     // The tip: the whole path first, then where it runs and the branch as it is called.
     assert_eq!(made.path, "~/work/alpha");
     assert_eq!(made.more, "On MacBook Roman \u{b7} Branch feature/chain");
-    assert!(chain(&far).unwrap().more.starts_with("On build-mini"));
+    assert!(chain(&far).unwrap().more.starts_with("On build-box"));
 }
 
 #[test]

@@ -246,6 +246,7 @@ impl ChatView {
             part.style().flex_shrink = Some(shrink);
             part
         };
+        // look-allow: the mark between the parts of the chain is a quiet separator, smaller than the pictures that stand beside words, as the caret of a chip; it is drawn here and nowhere else
         let sign = || div().flex_none().child(glyph(assets::CHEVRON_RIGHT, 10.0, faint));
         let mut parts: Vec<AnyElement> = vec![div().flex_none().child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink)).into_any_element()];
         if let Some(computer) = &chain.computer {

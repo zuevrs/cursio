@@ -16,7 +16,7 @@ fn ages(names: &BTreeMap<String, [f32; 4]>) -> Vec<&String> {
 fn the_popover_is_a_card_with_twelve_points_round_the_block_an_age_at_the_right_of_every_commit_and_the_tag_on_the_fork_row(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("card-popover"), project("card-popover", true));
     gh.view(&view_of(15, "feature", "CONFLICTING", &passed()));
-    let scene = scene(cx, (360.0, 700.0), &repo, &[PANE], true);
+    let scene = scene(cx, (460.0, 700.0), &repo, &[PANE], true);
     until(cx, &scene, "the chip never came", |ws| ws.branch_chip_of(PANE).is_some());
     press_chip(cx, &scene);
 

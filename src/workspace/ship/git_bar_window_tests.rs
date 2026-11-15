@@ -657,7 +657,8 @@ fn a_pushed_branch_with_no_pull_request_offers_the_sheet_and_the_press_opens_it_
     let names = show(cx, &scene, "chat-git-", "chat-git-bar");
     assert!((names["chat-git-pr"][3] - 24.0).abs() < 0.6, "the button is 24 points tall: {names:?}");
     assert_eq!(names.keys().filter(|name| name.as_str() != "chat-git-bar").collect::<Vec<_>>(), ["chat-git-pr"], "ONE button: {names:?}");
-    assert!(!drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch"), "the chip says the same, so it is not said twice");
+    // The chain is the place where the Thread works and has no pull request to show where the line offers the sheet, so it stands there: the offer is said once, by the line.
+    assert!(drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch"), "the chain stands where the line offers the sheet");
     assert!(!cx.update(|cx| scene.workspace.read(cx).files.open), "the panel is shut until the button is pressed");
 
     press_git(cx, &scene, "chat-git-pr");
@@ -689,10 +690,10 @@ fn where_a_pull_request_exists_the_line_is_gone_and_the_chip_says_how_it_stands(
     gh.view(&view_of(7, "feature", "MERGEABLE", &passed()));
     let scene = scene(cx, (1280.0, 800.0), &repo, &[PANE], true);
     hear(cx, &scene, PANE, &edited(&repo, &["a.txt"]));
-    // The chip is the sign that GitHub has answered.
+    // What the chip says of the pull request is the sign that GitHub has answered (the chain itself is drawn before it).
     for _ in 0..80 {
         beat(cx, &scene);
-        if drawn(cx, scene.handle, "chat-above-").iter().any(|name| name == "chat-above-branch") {
+        if cx.update(|cx| scene.workspace.read(cx).branch_chip_of(PANE).is_some()) {
             break;
         }
     }
