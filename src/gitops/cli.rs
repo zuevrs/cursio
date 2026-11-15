@@ -39,6 +39,8 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   branches restore [BATCH]    bring back what one `branches delete --yes` deleted, at the tips it had (the newest batch if none
                               is named); a branch whose name is in use again stays as it is
   undo-commit                 take the last commit off the branch, what it changed staged again (not a merge, not the first)
+  log [-n N] FILE             the last N commits that touched a file (50 when N is not said), renames followed: each says the name the
+                              file had in it (`path`, with --json). A path that ends with / is a folder: what touched anything in it
   stash [list]                the stashes, the newest first: changes put aside, each named by its commit (STASH below is that hash,
                               seven digits or more, or its number in this list; the number moves when another is made)
   stash save [-m TEXT] [--tracked]
@@ -697,14 +699,24 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             Ok(said(text, "comments", report))
         }
         "log" => {
-            let count = match line.value("-n")? {
-                Some(count) => count.parse().map_err(|_| Told::Usage(format!("log: -n is a number, not {count}")))?,
-                None => 20,
+            let count: Option<usize> = match line.value("-n")? {
+                Some(count) => Some(count.parse().map_err(|_| Told::Usage(format!("log: -n is a number, not {count}")))?),
+                None => None,
             };
-            line.rest()?;
-            let commits = log(root, count)?;
-            let text: String = commits.iter().map(|commit| format!("{} {} ({})\n", commit.short, commit.subject, commit.author)).collect();
-            Ok(said(text, "commits", commits))
+            match line.rest()?.as_slice() {
+                [] => {
+                    let commits = log(root, count.unwrap_or(20))?;
+                    let text: String = commits.iter().map(|commit| format!("{} {} ({})\n", commit.short, commit.subject, commit.author)).collect();
+                    Ok(said(text, "commits", commits))
+                }
+                [path] => {
+                    let found = file_log(root, path, count.unwrap_or(history::MOST_FILE_LOG))?;
+                    let text: String =
+                        found.iter().map(|one| format!("{} {} ({})\n", one.commit.short, one.commit.subject, one.commit.author)).collect();
+                    Ok(said(text, "commits", found))
+                }
+                _ => Err(Told::Usage("log: name one file at most".to_string())),
+            }
         }
         "pr" => {
             let create = line.words.first().is_some_and(|word| word == "create");

@@ -41,6 +41,8 @@ pub(in crate::workspace) struct Depth {
     pub dropping: Option<Oid>,
     /// The tags (`ship_tags`).
     pub tags: super::ship_tags::Tags,
+    /// The history of a file, when the menu of a file asked for it (`ship_history`).
+    pub history: Option<super::ship_history::History>,
 }
 
 impl Depth {
@@ -154,6 +156,7 @@ impl Workspace {
         let mut sections = Vec::new();
         sections.extend(self.stashes_view(shown, cx));
         sections.extend(self.tags_view(shown, cx));
+        sections.extend(self.history_view(shown, cx));
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Aside) {
             sections.push(self.ship_problem(problem, cx));
         }

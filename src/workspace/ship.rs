@@ -113,6 +113,8 @@ pub(super) enum Do {
     TagNew(String),
     /// Takes a tag away (`cursio git tag delete --yes`): the second press of the question that Delete asks.
     TagDelete(String),
+    /// The commits that touched one file, newest first (`cursio git log -- FILE`), for the history that the menu of a file opens.
+    FileLog(String),
 }
 
 impl Do {
@@ -277,6 +279,7 @@ impl Do {
             Do::Tags => said(&["tag", "list"]),
             Do::TagNew(name) => vec!["tag".to_string(), "new".to_string(), "--".to_string(), name.clone()],
             Do::TagDelete(name) => vec!["tag".to_string(), "delete".to_string(), "--yes".to_string(), "--".to_string(), name.clone()],
+            Do::FileLog(path) => vec!["log".to_string(), "--".to_string(), path.clone()],
         }
     }
 
