@@ -173,11 +173,13 @@ const SWITCH: (f32, f32) = (36.0, 20.0);
 
 /// What the line under the marks says while the programs are still being asked: nothing is said of how an agent stands before they have
 /// answered, or of there being none.
-const LOOKING: &str = "Looking for your agents";
+const LOOKING: &str = tr_const!("Looking for your agents");
 
 /// What "What exactly?" says under its table.
-const TABLE_NOTE: &str = "Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. \
-    A settings file that is changed is kept as it was, beside it.";
+const TABLE_NOTE: &str = tr_const!(
+    "Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. \
+    A settings file that is changed is kept as it was, beside it."
+);
 
 /// Whether there is more of a body that scrolls above and below what it shows, from where it stands: how far it was taken up (an
 /// offset is never above 0) and how far it can go.
@@ -245,12 +247,12 @@ fn tail(text: &str, most: usize) -> String {
 /// left off (the words before it say the same).
 fn why_not(agent: Agent, lines: &[String]) -> String {
     let title = agent.title();
-    let first = lines.first().map(String::as_str).unwrap_or("its settings could not be written");
+    let first = lines.first().map(String::as_str).unwrap_or(tr!("its settings could not be written"));
     let first = first.strip_prefix("cursio: ").unwrap_or(first);
     let cause = first.strip_prefix(&format!("{title}: ")).unwrap_or(first);
     let cause = cause.strip_prefix("cursio: ").unwrap_or(cause);
     let cause = cause.find(" (os error").map_or(cause, |at| &cause[..at]);
-    format!("{title} could not be set up: {}.", cause.trim().trim_end_matches('.'))
+    tr_f!("{title} could not be set up: {cause}.", title = title, cause = cause.trim().trim_end_matches('.'))
 }
 
 /// What the welcome shows of this Mac, looked at once when it opens: the agents and how each stands, and where their folders are (none:
@@ -472,7 +474,7 @@ impl WelcomeView {
             return self.describe_folders();
         }
         let mut out = String::from("welcome: open\n");
-        out.push_str("  footer: [Continue]\n");
+        out.push_str(&format!("  footer: [{}]\n", tr!("Continue")));
         // What the fades at the edges of the body say, as the last frame drew them.
         match self.edges_seen.get() {
             Some((true, true)) => out.push_str("  scroll: more above and below\n"),
@@ -494,7 +496,7 @@ impl WelcomeView {
         }
         let readiness = plan::readiness(&self.rows);
         if self.asking {
-            out.push_str(&format!("  line: {LOOKING}\n"));
+            out.push_str(&format!("  line: {}\n", tr!(LOOKING)));
             out.push_str("  still asking the programs\n");
         } else if readiness.none_found() {
             out.push_str(&format!("  line: {} [{}]\n", plan::none_found(), firstrun::SHOW_HOW_TO_INSTALL));
@@ -532,13 +534,13 @@ impl WelcomeView {
             out.push_str(&format!("  trouble: {problem}\n"));
         }
         if !self.asking && !readiness.ready.is_empty() {
-            out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, plan::SWITCH_WORDS));
-            out.push_str(&format!("  sentence: {}\n", plan::ONE_SENTENCE));
+            out.push_str(&format!("  switch: {} ({})\n", if self.on { "on" } else { "off" }, tr!(plan::SWITCH_WORDS)));
+            out.push_str(&format!("  sentence: {}\n", tr!(plan::ONE_SENTENCE)));
             let all = plan::plan(&self.rows, true);
             for line in all.exceptions() {
                 out.push_str(&format!("  also: {line}\n"));
             }
-            out.push_str(&format!("  exactly: {} [What exactly?]\n", if self.exactly { "open" } else { "closed" }));
+            out.push_str(&format!("  exactly: {} [{}]\n", if self.exactly { "open" } else { "closed" }, tr!("What exactly?")));
             if self.exactly {
                 for gets in all.gets() {
                     let watching = if gets.watching == plan::Watching::Writes { "yes" } else { "itself" };
@@ -555,7 +557,7 @@ impl WelcomeView {
         }
         out.push_str(&self.describe_moved());
         // The look for a newer Cursio is said whatever else the screen says (it is under the sentence of the switch, or in the foot).
-        out.push_str(&format!("  update line: {}\n", plan::UPDATE_LINE));
+        out.push_str(&format!("  update line: {}\n", tr!(plan::UPDATE_LINE)));
         out
     }
 
@@ -825,11 +827,11 @@ impl WelcomeView {
                     .gap(px(controls::SM))
                     .cursor_pointer()
                     .on_click(move |event: &ClickEvent, window, cx| flip(event, window, cx))
-                    .child(div().flex_1().text_size(px(13.5)).text_color(theme.text).child(plan::SWITCH_WORDS))
+                    .child(div().flex_1().text_size(px(13.5)).text_color(theme.text).child(tr!(plan::SWITCH_WORDS)))
                     .child(switch),
                 || "welcome-switch-words".to_string(),
             ))
-            .child(self.said(plan::ONE_SENTENCE))
+            .child(self.said(tr!(plan::ONE_SENTENCE)))
             .children(all.exceptions().into_iter().map(|line| self.said(SharedString::from(line))))
             // The look for a newer Cursio, said last and in the same tone: it is about the app and not about an agent. A short window has it
             // in the foot instead (`update_line`, `render`), for the body there is full to the point.
@@ -842,9 +844,9 @@ impl WelcomeView {
     /// stay inside the foot's own height and move neither the foot nor the body over it.
     fn update_line(&self, in_foot: bool) -> impl IntoElement {
         let words = if in_foot {
-            div().text_size(px(12.5)).line_height(px(FOOT_LEADING)).text_color(self.theme.text_dim).child(plan::UPDATE_LINE)
+            div().text_size(px(12.5)).line_height(px(FOOT_LEADING)).text_color(self.theme.text_dim).child(tr!(plan::UPDATE_LINE))
         } else {
-            self.said(plan::UPDATE_LINE)
+            self.said(tr!(plan::UPDATE_LINE))
         };
         named(words, || "welcome-update-line".to_string())
     }
@@ -861,17 +863,17 @@ impl WelcomeView {
             .pb(px(4.0))
             .text_size(px(11.0))
             .text_color(theme.text_faint)
-            .child(div().flex_1().child("Agent"))
-            .child(div().flex_none().w(px(64.0)).child("Watching"))
-            .child(div().flex_none().w(px(64.0)).child("Skill"))
-            .child(div().flex_none().w(px(64.0)).child("Note"));
+            .child(div().flex_1().child(tr!("Agent")))
+            .child(div().flex_none().w(px(64.0)).child(tr!("Watching")))
+            .child(div().flex_none().w(px(64.0)).child(tr!("Skill")))
+            .child(div().flex_none().w(px(64.0)).child(tr!("Note")));
         let mut table = div().flex_none().flex().flex_col().gap(px(6.0)).pt(px(8.0)).child(head);
         for gets in plan::plan(&self.rows, true).gets() {
             let slug = probe::slug(gets.agent.title(), String::new);
             let (watching, watching_color) =
-                if gets.watching == plan::Watching::Writes { ("yes", theme.text) } else { ("itself", theme.text_dim) };
-            let (skill, skill_color) = if gets.skill { ("yes", theme.text) } else { ("no", theme.text_faint) };
-            let (note, note_color) = if gets.note { ("yes", theme.text) } else { ("no", theme.text_faint) };
+                if gets.watching == plan::Watching::Writes { (tr!("yes"), theme.text) } else { (tr!("itself"), theme.text_dim) };
+            let (skill, skill_color) = if gets.skill { (tr!("yes"), theme.text) } else { (tr!("no"), theme.text_faint) };
+            let (note, note_color) = if gets.note { (tr!("yes"), theme.text) } else { (tr!("no"), theme.text_faint) };
             let place = if gets.place.is_empty() { String::new() } else { tail(&gets.place, 30) };
             table = table.child(named(
                 div()
@@ -893,13 +895,13 @@ impl WelcomeView {
                 move || format!("welcome-row-{slug}"),
             ));
         }
-        named(table.child(div().pt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(TABLE_NOTE)), || "welcome-table".to_string())
+        named(table.child(div().pt(px(4.0)).text_size(px(12.0)).text_color(theme.text_dim).child(tr!(TABLE_NOTE))), || "welcome-table".to_string())
     }
 
     /// The press-down that shows the facts: "What exactly?".
     fn exactly_block(&self, cx: &mut Context<Self>) -> Div {
         let open = self.exactly;
-        let mut button = widgets::button("welcome-exactly", "What exactly?", if open { Kind::Secondary } else { Kind::Quiet }, self.theme);
+        let mut button = widgets::button("welcome-exactly", tr!("What exactly?"), if open { Kind::Secondary } else { Kind::Quiet }, self.theme);
         // In a short window the button is `HIT` high, not 28: it is one of the things that must be in the first view.
         if self.short {
             button = button.h(px(controls::HIT));
@@ -1011,7 +1013,7 @@ impl Render for WelcomeView {
         // The body, piece by piece: the child that "What exactly?" is, is remembered, for where the body goes when the table opens.
         let mut parts: Vec<AnyElement> = vec![div().flex_none().pt(px(if short { 0.0 } else { 4.0 })).child(self.marks()).into_any_element()];
         if !settled {
-            parts.push(self.line(LOOKING).text_color(theme.text_dim).into_any_element());
+            parts.push(self.line(tr!(LOOKING)).text_color(theme.text_dim).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
         } else if let Some(line) = plan::ready_line(&readiness.ready) {
@@ -1126,7 +1128,7 @@ impl Render for WelcomeView {
                                     .when(short, |title| title.line_height(px(26.0)))
                                     .font_weight(gpui_kit::FontWeight::SEMIBOLD)
                                     .text_color(theme.text)
-                                    .child("Welcome to Cursio"),
+                                    .child(tr!("Welcome to Cursio")),
                             )
                             .child(named(
                                 controls::icon_button("welcome-close", assets::CLOSE, theme)
@@ -1148,7 +1150,7 @@ impl Render for WelcomeView {
                             .gap(px(10.0))
                             .when(!line_in_box, |foot| foot.child(div().flex_1().min_w_0().child(self.update_line(true))))
                             .child(named(
-                                widgets::button("welcome-next", "Continue", Kind::Primary, theme)
+                                widgets::button("welcome-next", tr!("Continue"), Kind::Primary, theme)
                                     .on_click(cx.listener(|this, event: &ClickEvent, _, cx| this.press_continue(event.click_count(), cx))),
                                 || "welcome-next".to_string(),
                             ))

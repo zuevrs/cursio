@@ -13,6 +13,11 @@
 #[cfg(feature = "gui")]
 extern crate gpui_kit as gpui;
 
+// The window's words in the language a person chose: `tr!`, `tr_f!`, `tr_n!`. It is the first module because a macro is seen only by the modules
+// that come after it.
+#[macro_use]
+mod i18n;
+
 // The session server, and the protocol it is spoken to in.
 mod accounts;
 mod acp;

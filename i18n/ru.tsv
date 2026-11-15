@@ -1,0 +1,51 @@
+# The words of the window in Russian (src/i18n.rs): the English text, a tab, the words. A text that has no row here is shown in English.
+# A counted noun has four columns: the English one-form, then the forms for 1 (21, 101), for 2 to 4 (22 to 24) and for 5 to 20 (0, 11 to 14, 25).
+# The holes of a row ({name}, {n}) are the holes of its text. A word of the glossary with its capital (Thread, Terminal, Worktree, Project, Session,
+# Manager, Board, Pane, Computer, Task, Folder) stays English until the owner has looked at the glossary; the same word in plain speech is Russian.
+#
+# This is the first draft, written to prove the layer on the Welcome screen: these are all its rows so far. The names of the places in Settings
+# (Settings, Agents, About) are the labels that those pages have now, and change with them.
+
+# The Welcome screen, as it is drawn
+Welcome to Cursio	Добро пожаловать в Cursio
+Continue	Продолжить
+What exactly?	Что именно?
+Looking for your agents	Ищем ваших агентов
+No agent found on this Mac	На этом Mac не найден ни один агент
+Let Cursio watch and teach my agents	Разрешить Cursio следить за моими агентами и учить их
+Cursio watches your agents to tell you when one needs you, and teaches them to use it. It changes only their own settings folders, and you can undo it in Settings.	Cursio следит за вашими агентами, чтобы сообщить, когда кому-то из них нужны вы, и учит их им пользоваться. Он меняет только их собственные папки настроек, а отменить это можно в Settings.
+Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.	Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов, какие версии самые новые. Отключить это можно в Settings, About.
+
+# What the sentence does not say of an agent
+{one} is watched and not taught: there is no skills folder to teach in.	{one}: Cursio следит, но не обучает: нет папки навыков для обучения.
+{names} are watched and not taught: there is no skills folder to teach in.	{names}: Cursio следит, но не обучает: нет папки навыков для обучения.
+{names} tell Cursio by themselves: nothing is written for them.	{names} сами сообщают Cursio о себе: для них ничего не записывается.
+{names} tell Cursio by themselves: only their skills are written for them.	{names} сами сообщают Cursio о себе: для них записываются только навыки.
+{names} tell Cursio by themselves: only the note at the start of a session is written for them.	{names} сами сообщают Cursio о себе: для них записывается только заметка в начале сессии.
+{names} tell Cursio by themselves: only their skills and the note at the start of a session are written for them.	{names} сами сообщают Cursio о себе: для них записываются только навыки и заметка в начале сессии.
+{names} tells Cursio by itself: nothing is written for it.	{names} сам сообщает Cursio о себе: для него ничего не записывается.
+{names} tells Cursio by itself: only its skill is written for it.	{names} сам сообщает Cursio о себе: для него записывается только навык.
+{names} tells Cursio by itself: only the note at the start of a session is written for it.	{names} сам сообщает Cursio о себе: для него записывается только заметка в начале сессии.
+{names} tells Cursio by itself: only its skill and the note at the start of a session are written for it.	{names} сам сообщает Cursio о себе: для него записываются только навык и заметка в начале сессии.
+
+# Node.js, where a Thread needs it
+Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Thread для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
+Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.	Node.js не найден, а Threads для {names} без него не работают: скачайте его на {url} и снова запустите Cursio.
+
+# What is said when Continue is over
+Cursio is set up for {done}. You can undo it in Settings, Agents.	Cursio настроен для: {done}. Отменить можно в Settings, Agents.
+Cursio is set up for {done}. {failed} could not be set up: you can try again in Settings, Agents.	Cursio настроен для: {done}. Не удалось настроить: {failed}. Повторить можно в Settings, Agents.
+{failed} could not be set up: you can try again in Settings, Agents.	Не удалось настроить: {failed}. Повторить можно в Settings, Agents.
+{title} could not be set up: {cause}.	Не удалось настроить {title}: {cause}.
+its settings could not be written	не удалось записать его настройки
+{n} agent	{n} агент	{n} агента	{n} агентов
+
+# The table that "What exactly?" opens
+Agent	Агент
+Watching	Наблюдение
+Skill	Навык
+Note	Заметка
+yes	да
+no	нет
+itself	сам
+Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. A settings file that is changed is kept as it was, beside it.	Наблюдение сообщает Cursio, когда агент ждёт. Навык и заметка учат агента тому, что умеет Cursio. Изменённый файл настроек сохраняется рядом в прежнем виде.

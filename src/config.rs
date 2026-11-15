@@ -2039,6 +2039,25 @@ impl TabsSide {
     }
 }
 
+/// Which language the window's words are in, as `language` says it (build292, the owner's A846 (5)): `auto` follows the system's list of languages (the first
+/// one the window has words for, English when it has none), `en` and `ru` fix it. It is read once, when Cursio starts, so a change is seen the next time
+/// it opens (`i18n.rs`). A test and a Cursio with no window are English whatever the file says, and so is a scripted run with `auto`. (What dictation listens
+/// in is `[voice] language`, which is another key.)
+#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Language {
+    #[default]
+    Auto,
+    En,
+    Ru,
+}
+
+/// What the file chooses for the window's words, read at once and by itself: the words are asked for before anything holds a config. The notes of a file
+/// that has something left out are the window's to tell, when it loads its own copy; none is told here.
+pub(crate) fn language_chosen() -> Language {
+    Config::load().0.language
+}
+
 /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away, as `chrome_when_list_away` says it (design40, the owner's A759:
 /// Rex shows its chrome only while the pointer is over it). `always` is the one row as it was: the head of the first pane wears the room of the window's buttons,
 /// the way back for the list and Sessions. `hover` draws none of those buttons at rest, keeps their place clear at the left of the first head, and they come as a pill over the
@@ -3301,6 +3320,8 @@ fn cut_out_of(items: &mut toml::de::DeArray<'_>, span: &std::ops::Range<usize>, 
 #[serde(default)]
 pub struct Config {
     pub theme: ThemeChoice,
+    /// `auto`, `en` or `ru`: the language of the window's words (`i18n.rs`). `auto` until the file says otherwise; it is read once, when Cursio starts.
+    pub language: Language,
     /// Whether the desktop shows faintly through the window (macOS). The first form of what `interface_style` says: the two are kept equal
     /// (`Config::settled`), and a file that has only this one is read as the style it names.
     pub glass: bool,
@@ -3767,6 +3788,7 @@ impl Default for Config {
     fn default() -> Self {
         Config {
             theme: ThemeChoice::default(),
+            language: Language::Auto,
             glass: false,
             tabs: TabsLayout::default(),
             agent_icons: AgentIcons::default(),
@@ -4412,6 +4434,13 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # known is Cursio's own look for that side.
 # theme_light = "solarized-light"
 # theme_dark = "nord"
+
+# The language of the window's words: "auto" follows the system's list of
+# languages, "en" is English and "ru" is Russian. A place that has no words yet
+# in the language says it in English. It is read when Cursio starts, so a change
+# is seen the next time it opens. (The language that dictation listens in is
+# `language` under `[voice]`, which is another key.)
+# language = "auto"
 
 # Whether the desktop shows faintly through the window, blurred (macOS). It is
 # off while System Settings asks for Reduce transparency, and the edges of boxes
