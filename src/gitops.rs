@@ -146,16 +146,20 @@ pub use mention::{Beyond, MOST_BRANCH_COMMITS, branch_beyond, commit_text};
 pub mod stash;
 #[cfg(test)]
 mod stash_tests;
+// The window names `Stash`, `Tag` and `FileCommit`; the headless server only runs the verbs, and its tests name them through `super::*`.
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use stash::{Stash, stashes};
 /// The tags of a project: names on commits, made at the commit the folder is on and taken away (`cursio git tag`; the menu behind the three dots).
 pub mod tags;
 #[cfg(test)]
 mod tags_tests;
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use tags::{Tag, tags};
 /// The history of one file: the commits that touched it, renames followed (`cursio git log FILE`; the line `File history` of the menu of a file).
 pub mod history;
 #[cfg(test)]
 mod history_tests;
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use history::{FileCommit, file_log};
 
 /// A commit's name: its hash, in full.
