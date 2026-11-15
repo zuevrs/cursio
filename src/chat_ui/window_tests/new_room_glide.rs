@@ -275,7 +275,9 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
     // Mended for `build16_form_calm`: the bar has a chip of the mode only while it is not the usual, so this Thread is in Plan.
     // Mended again for `build115` t1: a menu is as tall as its plan says (`newroom::menus`) and the field comes down only for one that has no
     // room over its chip, so the mode has eight values here (a menu of about 340) where `claude_settings` has three (104, which fits at 520).
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![super::new_room_menu::claude_with_modes(8)]);
+    // Mended for the chip of the access: Claude's chip opens its three levels (a short menu that fits over the chip at 520), so this Thread is an agent that has no levels
+    // (Cursor Agent), whose chip opens the eight values of its own list.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(8)]);
     let middle = cx
         .update_window(handle, |_, window, cx| {
             sized(&view, window, cx, 900.0, 520.0);

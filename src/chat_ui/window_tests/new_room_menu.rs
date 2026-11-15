@@ -170,8 +170,9 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
 
 #[gpui_kit::test]
 fn a_pane_that_is_too_low_for_the_menu_brings_the_field_down_and_it_is_back_when_the_menu_is_shut(cx: &mut TestAppContext) {
-    // Ten values of a mode, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 680 points.
-    let (_guard, handle, _terminal, view) = room_of(cx, "Claude Code", footer(10));
+    // Ten values of a mode, each with a note of a line: a menu of about 355, which has room over its chip from a pane of about 680 points. (An agent that has no levels, as
+    // Cursor Agent: the chip of Claude opens its three levels, a short menu.)
+    let (_guard, handle, _terminal, view) = room_of(cx, "Cursor Agent", footer(10));
     let before = cx.update_window(handle, |_, window, cx| settled(window, cx, 700.0, 560.0)).unwrap();
     let field = at(&before, "chat-field");
     cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-mode")).unwrap();

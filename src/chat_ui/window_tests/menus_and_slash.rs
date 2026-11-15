@@ -902,7 +902,8 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         view.update(cx, |view, cx| view.sync(cx));
         let lit = drawn_again(window, cx);
         assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
-        assert!(!lit.contains_key("chat-setting-collaboration_mode") && !lit.contains_key("chat-setting-mode"), "the others are not: {:?}", names_with(&lit, "chat-"));
+        // The plan is no chip of the bar, and the mode is the chip of the access, which stands whatever the mode is.
+        assert!(!lit.contains_key("chat-setting-collaboration_mode") && lit.contains_key("chat-setting-mode"), "the plan is not a chip and the access is: {:?}", names_with(&lit, "chat-"));
         let (fast, model) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
         assert_eq!((fast.3, fast.1), (model.3, model.1), "it is a chip like the model: as high, on the same row");
         assert!(fast.0 > model.0 + model.2, "after the model: {fast:?} {model:?}");

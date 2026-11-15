@@ -469,7 +469,9 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
                 }
                 for name in ["chat-setting-mode", "chat-setting-model", "chat-model-level", "chat-setting-sandbox", "chat-setting-approval"] {
                     if let Some(b) = boxes.get(name) {
-                        wide.entry((format!("{appearance:?}"), name.to_string())).or_default().push((b.2, cut_allowed && name == "chat-setting-model"));
+                        // The chip of the access is its picture alone where that keeps one more control in the bar (`slots::compact_helps`): it is made so, and is not squeezed.
+                        let picture_alone = name == "chat-setting-mode" && !boxes.contains_key("chat-access-words");
+                        wide.entry((format!("{appearance:?}"), name.to_string())).or_default().push((b.2, (cut_allowed && name == "chat-setting-model") || picture_alone));
                     }
                 }
                 // What the chip of the model says of how much it thinks is inside the chip.
@@ -1182,9 +1184,12 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 // is whatever room lies between the top and the text.
                 let bar_rows = rows_of(&boxes, &bar_names(&boxes));
                 assert_eq!(bar_rows, 1, "the bar is one row at {width}px, {appearance:?}: {:?}", bar_names(&boxes));
+                // Where the text and the controls fit side by side (the ring and the chip of the access are short, so a pane of 860 points has room for them) the card is the one row
+                // of 44 and the text is centred in it, 2 points over where the stacked card begins it; otherwise it is the stacked card.
+                let one_row = (field_h - field::ONE_ROW).abs() <= 0.5;
                 let above_text = boxes["chat-input"].1 - field_top - field::TOP;
-                assert!(above_text >= -0.5, "the text starts under the top of the card at {width}px: {above_text}");
-                let want = field::height(field::REST_ROWS, bar_rows, field::LINE) + above_text;
+                assert!(above_text >= -0.5 || one_row, "the text starts under the top of the card at {width}px: {above_text}");
+                let want = if one_row { field::ONE_ROW } else { field::height(field::REST_ROWS, bar_rows, field::LINE) + above_text };
                 assert!(
                     (field_h - want).abs() <= 0.5,
                     "the card is {field_h} high with {bar_rows} rows of controls and {above_text} above the text at {width}px, {appearance:?}, and should be {want}"
