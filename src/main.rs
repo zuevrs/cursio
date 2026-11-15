@@ -610,8 +610,8 @@ usage: cursio                 open the window
        cursio rail status [--json]
                               what the rail's windows are as the system has them
                               (Spaces, level, Dock icon), asked of the window that runs
-       cursio completions zsh|bash|fish
-       cursio completions install [zsh|bash|fish] [--yes] [--dir DIR]
+       cursio completions zsh|bash|fish|powershell
+       cursio completions install [zsh|bash|fish|powershell] [--yes] [--dir DIR]
                               the completions of this whole command line for your
                               shell, printed, or put where the shell looks (a line
                               for ~/.zshrc is shown first and added only if you say

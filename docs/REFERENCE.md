@@ -4,7 +4,7 @@ The tables of Cursio: its command line, its settings, its shortcuts, and how its
 
 ## Command line
 
-`cursio` with no word opens the window. The verbs are below; each one has `--help`. `cursio completions install` puts the completions of the whole command line where your shell looks (zsh, bash and fish): they complete the numbers of panes and tabs and the names of machines as you type, asking the running session server and the config at that moment, and offer nothing for a name when no server answers within 300 ms.
+`cursio` with no word opens the window. The verbs are below; each one has `--help`. `cursio completions install` puts the completions of the whole command line where your shell looks (zsh, bash, fish and PowerShell; for PowerShell it keeps the file beside the settings and says the line for your profile that loads it, and writes nothing into the profile): they complete the numbers of panes and tabs and the names of machines as you type, asking the running session server and the config at that moment, and offer nothing for a name when no server answers within 300 ms.
 
 | Verb | What it does |
 | --- | --- |

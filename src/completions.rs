@@ -1,5 +1,5 @@
 //! Shell completions for the `cursio` command line: ONE list of the verbs, the words that may follow each and the flags it
-//! takes, from which the scripts for zsh, bash and fish are made. The usage text (`help` in main.rs) says the same in words;
+//! takes, from which the scripts for zsh, bash, fish and PowerShell are made. The usage text (`help` in main.rs) says the same in words;
 //! a test in main.rs holds the two together, so that a verb that is added to one and not to the other is caught.
 //!
 //! `cursio completions install` writes the script where the shell looks. It never edits a person's rc file without
@@ -232,8 +232,8 @@ pub const VERBS: &[Verb] = &[
     ),
     verb(
         "completions",
-        "a completion script for zsh, bash or fish, or put in place",
-        &["zsh", "bash", "fish", "install"],
+        "a completion script for zsh, bash, fish or PowerShell, or put in place",
+        &["zsh", "bash", "fish", "powershell", "install"],
         &["--yes", "--dir", "--help"],
         More::Nothing,
     ),
@@ -253,6 +253,7 @@ pub enum Shell {
     Zsh,
     Bash,
     Fish,
+    PowerShell,
 }
 
 impl Shell {
@@ -261,6 +262,8 @@ impl Shell {
             "zsh" => Some(Shell::Zsh),
             "bash" => Some(Shell::Bash),
             "fish" => Some(Shell::Fish),
+            // `pwsh` is what PowerShell 7 is called on every system, and what `$SHELL` says where a person has set it.
+            "powershell" | "pwsh" => Some(Shell::PowerShell),
             _ => None,
         }
     }
@@ -270,6 +273,7 @@ impl Shell {
             Shell::Zsh => "zsh",
             Shell::Bash => "bash",
             Shell::Fish => "fish",
+            Shell::PowerShell => "powershell",
         }
     }
 
@@ -296,6 +300,25 @@ fn fish_quoted(text: &str) -> String {
     format!("'{}'", text.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
+/// A word in single quotes for PowerShell, where a quote is written twice. PowerShell takes the four typographic single quotes (the two that curl, the
+/// low one and the reversed one) for quotes as well, so each of those is written twice too.
+fn powershell_quoted(text: &str) -> String {
+    let mut quoted = String::from("'");
+    for letter in text.chars() {
+        quoted.push(letter);
+        if matches!(letter, '\'' | '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}') {
+            quoted.push(letter);
+        }
+    }
+    quoted.push('\'');
+    quoted
+}
+
+/// `@('a', 'b')`: the words of a table of the PowerShell script.
+fn powershell_list(list: &[&str]) -> String {
+    format!("@({})", list.iter().map(|word| powershell_quoted(word)).collect::<Vec<_>>().join(", "))
+}
+
 /// What a verb that is a flag (`--list`) is called as a flag of fish's `complete`: `list`.
 fn flag_name(flag: &str) -> &str {
     flag.trim_start_matches('-')
@@ -307,6 +330,7 @@ pub fn script(shell: Shell) -> String {
         Shell::Zsh => zsh(),
         Shell::Bash => bash(),
         Shell::Fish => fish(),
+        Shell::PowerShell => powershell(),
     }
 }
 
@@ -588,6 +612,132 @@ fn fish() -> String {
     text
 }
 
+/// What PowerShell's completer does with the tables that come before it in the script (`$verbs`, `$table`): the same as bash does, a word at a time. It
+/// gives back nothing where there is nothing to offer, and PowerShell then completes files, as it does for any command. Plain ASCII, as the script
+/// is read as the code page of the computer when it is a file without a mark (`powershell_script_is_ascii`).
+const POWERSHELL_ENGINE: &str = r#"    $found = New-Object 'System.Collections.Generic.List[System.Management.Automation.CompletionResult]'
+    $add = {
+        param([string]$text, [string]$tip)
+        if (-not $text.StartsWith($wordToComplete, [System.StringComparison]::OrdinalIgnoreCase)) { return }
+        $shown = $text
+        if ($text -notmatch '^[\w.:@%+=,/\\-]+$') {
+            $text = "'" + ($text -replace '[\u0027\u2018\u2019\u201a\u201b]', '$0$0') + "'"
+        }
+        if (-not $tip) { $tip = $shown }
+        $found.Add([System.Management.Automation.CompletionResult]::new($text, $shown, 'ParameterValue', $tip))
+    }
+    $names = {
+        param([string]$kind)
+        # What follows --machine is about another computer: the panes and tabs of this one are not its.
+        if ($kind -ne 'machines') {
+            foreach ($typedWord in $typed) {
+                if ($typedWord -eq '--machine' -or $typedWord.StartsWith('--machine=')) { return }
+            }
+        }
+        try {
+            foreach ($line in @(& $program completions names $kind --described 2>$null)) {
+                $name, $about = ([string]$line) -split "`t", 2
+                if ($name) { & $add $name $about }
+            }
+        } catch { }
+    }
+    $textOf = {
+        param($element)
+        if ($element -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $element.Value } else { $element.Extent.Text }
+    }
+    $flagsOnly = {
+        param([string[]]$words)
+        foreach ($each in $words) { if (-not $each.StartsWith('-')) { return $false } }
+        $true
+    }
+    # The words before the one that is being typed, as the person wrote them.
+    $elements = @($commandAst.CommandElements)
+    $program = & $textOf $elements[0]
+    $typed = @()
+    foreach ($element in @($elements | Select-Object -Skip 1)) {
+        if ($element.Extent.EndOffset -ge $cursorPosition) { break }
+        $typed += & $textOf $element
+    }
+    $after = @($typed | Select-Object -Skip 1)
+    $beyond = @($after | Select-Object -Skip 1)
+    $previous = if ($typed.Count -gt 0) { $typed[$typed.Count - 1] } else { '' }
+    if ($typed.Count -eq 0) {
+        foreach ($verb in $verbs) { & $add $verb[0] $verb[1] }
+    } elseif ($previous -eq '--machine') {
+        & $names 'machines'
+    } elseif ($previous -eq '--pane') {
+        & $names 'panes'
+    } elseif ($table.ContainsKey($typed[0])) {
+        $info = $table[$typed[0]]
+        if ($wordToComplete.StartsWith('-')) {
+            foreach ($flag in $info['flags']) { & $add $flag $flag }
+        } else {
+            # A name where the verb takes one: after a word of the verb (`tab go TAB`) or as the first word, with only flags before it.
+            $named = $false
+            foreach ($place in $info['names']) {
+                $at, $kind = $place -split ':', 2
+                $here = $false
+                if ($at -ne '') { $here = $after.Count -ge 1 -and $after[0] -eq $at -and (& $flagsOnly $beyond) }
+                elseif ($info['then'].Count -eq 0) { $here = & $flagsOnly $after }
+                if ($here) { & $names $kind; $named = $true; break }
+            }
+            if (-not $named) {
+                $head = $typed.Count -eq 1 -and $info['then'].Count -gt 0
+                if ($head) { foreach ($word in $info['then']) { & $add $word $word } }
+                foreach ($word in $info['words']) { & $add $word $word }
+                if ($head) {
+                    foreach ($place in $info['names']) {
+                        $at, $kind = $place -split ':', 2
+                        if ($at -eq '') { & $names $kind }
+                    }
+                }
+            }
+        }
+    }
+    $found
+}
+"#;
+
+fn powershell() -> String {
+    let mut text = String::from(
+        "# PowerShell completion for cursio.\n\
+         # Made by `cursio completions powershell`; `cursio completions install powershell` writes it to a file and says the line for your profile that loads it.\n\
+         # The names of panes, tabs and machines are asked of `cursio completions names` while you type, and are nothing on any failure.\n\
+         Register-ArgumentCompleter -Native -CommandName cursio, cursio.exe -ScriptBlock {\n\
+         \x20   param($wordToComplete, $commandAst, $cursorPosition)\n\
+         \x20   $verbs = @(\n",
+    );
+    for verb in VERBS {
+        text.push_str(&format!("        ,@({}, {})\n", powershell_quoted(verb.name), powershell_quoted(verb.about)));
+    }
+    text.push_str("    )\n    $table = @{\n");
+    for verb in VERBS
+        .iter()
+        .filter(|verb| !verb.flags.is_empty() || !verb.then.is_empty() || matches!(verb.more, More::Words(_)) || pointing_of(verb.name).next().is_some())
+    {
+        let later: &[&str] = if let More::Words(list) = verb.more { list } else { &[] };
+        // A place of a name is `after:kind`, with nothing before the colon where the name is the first word.
+        let places: Vec<String> = pointing_of(verb.name)
+            .map(|place| match place.at {
+                At::First => format!(":{}", place.names.word()),
+                At::After(word) => format!("{word}:{}", place.names.word()),
+            })
+            .collect();
+        let places: Vec<&str> = places.iter().map(String::as_str).collect();
+        text.push_str(&format!(
+            "        {} = @{{ 'then' = {}; 'words' = {}; 'flags' = {}; 'names' = {} }}\n",
+            powershell_quoted(verb.name),
+            powershell_list(verb.then),
+            powershell_list(later),
+            powershell_list(verb.flags),
+            powershell_list(&places)
+        ));
+    }
+    text.push_str("    }\n");
+    text.push_str(POWERSHELL_ENGINE);
+    text
+}
+
 // ---- putting it in place ---------------------------------------------------------------------
 
 /// A line that has to be in a shell's rc file for the script to be found, and the file.
@@ -667,6 +817,12 @@ pub fn plan(
             let file = folder.map(Path::to_path_buf).unwrap_or_else(|| config.join("fish").join("completions")).join("cursio.fish");
             Plan { file, rc: None }
         }
+        Shell::PowerShell => {
+            // PowerShell reads no folder of completions, and its profile is the person's own: the file is kept beside the settings of Cursio and
+            // `put_in_place` says the line that loads it, which is not written anywhere.
+            let dir = folder.map(Path::to_path_buf).unwrap_or_else(|| crate::os_paths::config_dir().join("cursio"));
+            Plan { file: dir.join("cursio-completions.ps1"), rc: None }
+        }
     }
 }
 
@@ -727,7 +883,12 @@ pub fn put_in_place(
         .map_err(|error| crate::io_words::cannot("write", plan.file.display(), &error))?;
     writeln!(out, "Wrote the {} completions to {}", shell.word(), plan.file.display()).map_err(to)?;
     let Some(rc) = &plan.rc else {
-        writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
+        if shell == Shell::PowerShell {
+            writeln!(out, "PowerShell loads them when your profile does (`$PROFILE` is its path; Cursio does not change it). Add this line to it:").map_err(to)?;
+            writeln!(out, "    . {}", powershell_quoted(&plan.file.display().to_string())).map_err(to)?;
+        } else {
+            writeln!(out, "{} looks there by itself: open a new terminal to use them.", shell.word()).map_err(to)?;
+        }
         return Ok(());
     };
     // Bytes, and added to rather than written over: an rc file with a letter in Latin-1 in a comment is not UTF-8, and is
@@ -787,12 +948,15 @@ pub fn put_in_place(
     Ok(())
 }
 
-pub const USAGE: &str = "usage: cursio completions zsh|bash|fish
-       cursio completions install [zsh|bash|fish] [--yes] [--dir DIR]
+pub const USAGE: &str = "usage: cursio completions zsh|bash|fish|powershell
+       cursio completions install [zsh|bash|fish|powershell] [--yes] [--dir DIR]
        the completions of the whole command line for a shell, printed; or put where
        the shell looks (zsh: a folder of your fpath that you can write to; bash and
        fish: their usual folders). A line that has to go into ~/.zshrc or
        ~/.bash_profile is shown first and added only if you say yes (--yes says it).
+       PowerShell (pwsh is the same) reads no folder: its file is kept beside the
+       settings of Cursio, and the line for your profile ($PROFILE) that loads it is
+       only said, never written
        --dir puts the file in that folder and leaves the rc files alone
        The scripts complete the numbers of panes and tabs and the names of machines
        (after --machine, and where a verb takes one) by asking, while you type,
@@ -847,7 +1011,7 @@ pub fn command(args: &[String]) -> i32 {
                 None => Shell::of_environment(),
             };
             let Some(shell) = shell else {
-                eprintln!("cursio: completions: which shell? zsh, bash or fish ($SHELL says {})\n{USAGE}",
+                eprintln!("cursio: completions: which shell? zsh, bash, fish or powershell ($SHELL says {})\n{USAGE}",
                     std::env::var("SHELL").unwrap_or_default());
                 return 2;
             };
@@ -876,6 +1040,8 @@ mod new_verbs_tests;
 mod names_tests;
 #[cfg(test)]
 mod disk_failure_tests;
+#[cfg(test)]
+mod powershell_tests;
 
 #[cfg(test)]
 mod tests {
@@ -890,7 +1056,7 @@ mod tests {
 
     #[test]
     fn every_script_names_every_verb_and_the_words_and_flags_after_it() {
-        for shell in [Shell::Zsh, Shell::Bash, Shell::Fish] {
+        for shell in [Shell::Zsh, Shell::Bash, Shell::Fish, Shell::PowerShell] {
             let text = script(shell);
             for verb in VERBS {
                 assert!(text.contains(verb.name) || text.contains(flag_name(verb.name)), "{shell:?}: {}", verb.name);
@@ -1081,7 +1247,7 @@ mod tests {
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "c"]).unwrap(), ["claude", "codex", "cursor"]);
         assert_eq!(bash_offers(&["cursio", "hooks", "install", "claude", "--d"]).unwrap(), ["--dry-run"]);
         assert_eq!(bash_offers(&["cursio", "worktree", "n"]).unwrap(), ["new"]);
-        assert_eq!(bash_offers(&["cursio", "completions", ""]).unwrap(), ["zsh", "bash", "fish", "install"]);
+        assert_eq!(bash_offers(&["cursio", "completions", ""]).unwrap(), ["zsh", "bash", "fish", "powershell", "install"]);
         // Where there is nothing to offer, nothing is: the shell then offers files.
         assert!(bash_offers(&["cursio", "ps", ""]).unwrap().is_empty());
     }
