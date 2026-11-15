@@ -255,12 +255,84 @@ fn steady() -> bool {
     }
 }
 
+/// How many times its cores the one-minute load of the Mac must be above for the line of a silent start to say that the Mac is busy. A start that has said
+/// nothing for what its card calls a typical wait is most often a start on a machine that has more to do than it can: omp's session comes 14 to 17 s after the
+/// request on a loaded Mac. The load is a number the system already keeps (`getloadavg` is a call, not a program that is started), so the line can say it for nothing.
+const BUSY_TIMES_CORES: f64 = 1.5;
+
+/// Whether a Mac of `cores` cores with the one-minute load `load` is busy: the load is more than `BUSY_TIMES_CORES` times the cores. A load that is not a number, and a
+/// count of no cores, say nothing.
+pub(super) fn is_busy(load: f64, cores: usize) -> bool {
+    cores > 0 && load.is_finite() && load > BUSY_TIMES_CORES * cores as f64
+}
+
+/// What the line says of a busy Mac: `The Mac is busy (load 16)`, the load as a whole number, the way `uptime` words it.
+pub(super) fn busy_words(load: f64) -> String {
+    format!("The Mac is busy (load {})", load.round() as u64)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The load and the cores that a test says this Mac has. None, the default, is a Mac that says nothing: a pin of the line's words must not depend on how many
+    /// compilers were running on the machine that ran it.
+    static LOAD_IN_TEST: std::cell::Cell<Option<(f64, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Puts the Mac's load back to saying nothing when the test that set it ends, also when an assertion of it fails.
+#[cfg(test)]
+pub(super) struct LoadInTest;
+
+#[cfg(test)]
+impl Drop for LoadInTest {
+    fn drop(&mut self) {
+        LOAD_IN_TEST.with(|cell| cell.set(None));
+    }
+}
+
+/// Makes this thread's Mac have the one-minute load `load` on `cores` cores until the guard goes.
+#[cfg(test)]
+pub(super) fn load_in_test(load: f64, cores: usize) -> LoadInTest {
+    LOAD_IN_TEST.with(|cell| cell.set(Some((load, cores))));
+    LoadInTest
+}
+
+/// The one-minute load of this Mac and its cores, none where the system does not say (a call that fails, and Windows, which keeps no such number) and none in
+/// a run that takes pictures that must be the same every time (`steady`): a picture never has the load of the machine that drew it in it.
+fn load_now() -> Option<(f64, usize)> {
+    #[cfg(test)]
+    {
+        LOAD_IN_TEST.with(std::cell::Cell::get)
+    }
+    #[cfg(all(not(test), unix))]
+    {
+        if steady() {
+            return None;
+        }
+        let mut average = [0.0_f64];
+        // SAFETY: `getloadavg` writes at most as many numbers as it is asked for, and one is asked for into a buffer of one.
+        let got = unsafe { libc::getloadavg(average.as_mut_ptr(), 1) };
+        let cores = std::thread::available_parallelism().ok()?.get();
+        (got == 1).then_some((average[0], cores))
+    }
+    #[cfg(all(not(test), not(unix)))]
+    {
+        None
+    }
+}
+
+/// The clause of the line of a silent start that says the Mac is busy, when it is: the load of this Mac is the reason that is known of a start of an agent that runs here.
+fn busy_clause(local: bool) -> Option<String> {
+    let (load, cores) = load_now().filter(|_| local)?;
+    is_busy(load, cores).then(|| busy_words(load))
+}
+
 /// What the line under `Starting` says when the agent has said nothing for `silent_after`: the row of the agent's card that covers the version of
 /// its program (`bad`, from `VendorSpec::known_bad`: an old pi), else the words of the card where it knows why it would be silent whatever the
 /// version (`silent_start_note`: OpenCode with no provider), and else what is true of every agent, with the way to its Terminal where it has one
 /// (`Product::has_screen`: where it has none the line names no door that is not there). An agent that a
 /// launcher starts (`npx`, `bunx` ...) may only be fetching what it runs, which its own screen says from 30 s (`Engine::tick`), so the line
-/// puts one clause before the door: `npx may still be downloading it.` (b107). `command` is the pane's command, as a Thread keeps it (the
+/// puts one clause before the door: `npx may still be downloading it.` (b107). A Mac that is busy (`is_busy`) says so in one more clause after it, for an agent
+/// that runs on it. `command` is the pane's command, as a Thread keeps it (the
 /// agent's own program is what follows the `--` of `cursio acp`), for an agent that is known by its program and not by the name it was given.
 fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&str>) -> String {
     // A version that is known not to work says what is wrong and what to do, and nothing of a download.
@@ -279,10 +351,11 @@ fn silent_words_for(who: &str, command: Option<&str>, local: bool, bad: Option<&
         .filter(|first| crate::asked::fetches(first))
         .map(|first| format!(" {} may still be downloading it.", crate::os_paths::last_part(first)))
         .unwrap_or_default();
+    let busy = busy_clause(local).map(|words| format!(" {words}.")).unwrap_or_default();
     if product.is_some_and(|product| product.has_screen(local)) {
-        format!("It has not answered yet.{download} Its Terminal may show why.")
+        format!("It has not answered yet.{download}{busy} Its Terminal may show why.")
     } else {
-        format!("It has not answered yet.{download}")
+        format!("It has not answered yet.{download}{busy}")
     }
 }
 
@@ -2671,3 +2744,5 @@ mod hostile_tests;
 mod chip_words_tests;
 #[cfg(test)]
 mod silent_words_tests;
+#[cfg(test)]
+mod busy_words_tests;
