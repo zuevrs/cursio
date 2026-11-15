@@ -39,6 +39,8 @@ mod capsule_tests;
 mod baseline_tests;
 #[path = "look_rules/motion_tests.rs"]
 mod motion_tests;
+#[path = "look_rules/frame_tests.rs"]
+mod frame_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
