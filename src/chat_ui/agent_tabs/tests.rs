@@ -315,3 +315,22 @@ fn a_menu_with_the_row_of_tabs_is_planned_taller_than_the_old_menu_by_about_the_
         assert!(tabbed >= head, "{who}: the plan has the whole head in it: {tabbed} against {head}");
     }
 }
+
+#[test]
+fn a_wish_opens_the_menu_at_the_first_draw_and_holds_it_until_it_is_shut() {
+    let at = Instant::now();
+    assert_eq!(Wish::Idle.at_draw(at, false), (Wish::Idle, false), "no wish, no menu");
+    assert_eq!(Wish::Asked(at).at_draw(at, false), (Wish::Open, true), "the first draw of the chip lets the menu open");
+    assert_eq!(Wish::Open.at_draw(at, false), (Wish::Open, false), "a menu that was let open is held, and is not let open again");
+    assert!(Wish::Open.held() && !Wish::Idle.held() && !Wish::Asked(at).held(), "only an open one is held");
+}
+
+#[test]
+fn a_wish_never_takes_the_keyboard_from_a_person_who_writes_and_runs_out() {
+    let at = Instant::now();
+    assert_eq!(Wish::Asked(at).at_draw(at, true), (Wish::Idle, false), "words in the field: the menu would take what is typed, so it does not open and the wish is gone");
+    let late = at + WISH_FOR + Duration::from_secs(1);
+    assert_eq!(Wish::Asked(at).at_draw(late, false), (Wish::Idle, false), "an old wish is not met much later by a menu that opens by itself");
+    let in_time = at + WISH_FOR;
+    assert_eq!(Wish::Asked(at).at_draw(in_time, false), (Wish::Open, true), "up to the end of the time it is still served");
+}

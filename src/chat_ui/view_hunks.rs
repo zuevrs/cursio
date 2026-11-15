@@ -224,6 +224,7 @@ impl ChatView {
                 let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, way.anchor(), control, extras.clone(), live.clone(), view)
                     .agents(agents)
                     .tabbed_in(self.placing.tabbed.clone())
+                    .wish_in(self.placing.wish.clone(), self.has_draft(cx))
                     .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
                     });

@@ -4,14 +4,20 @@
 //! what a session would tell it.
 
 use super::agent_switch::model_goes_along;
-use super::limit_continue_window_tests::{PANE, Scene, THREE, at_its_limit, no_accounts, settle, thread_now};
+use super::limit_continue_window_tests::{Scene, THREE, at_its_limit, no_accounts, settle, thread_now};
 use crate::chat::Item;
 use crate::chat_ui::ChatEvent;
 use gpui_kit::TestAppContext;
 
+/// The Thread in the focused pane of the first tab: a switch makes a new pane, so the one that was there at the start is not always the one that is.
+fn thread_of_the_tab(scene: &Scene, cx: &gpui_kit::App) -> gpui_kit::Entity<crate::chat_ui::ChatView> {
+    let ws = scene.ws.read(cx);
+    ws.panes[&ws.tabs[0].focused].chat.clone().expect("the pane shows a Thread")
+}
+
 /// The Thread of the pane asks the window what its first menu's tab asks.
 fn ask(cx: &mut TestAppContext, scene: &Scene, event: ChatEvent) {
-    let chat = cx.update(|cx| scene.ws.read(cx).panes[&PANE].chat.clone().expect("the pane shows a Thread"));
+    let chat = cx.update(|cx| thread_of_the_tab(scene, cx));
     cx.update(|cx| chat.update(cx, |_, cx| cx.emit(event)));
     settle(cx, scene.handle);
     settle(cx, scene.handle);
@@ -35,7 +41,7 @@ fn a_model_of_another_agents_tab_goes_on_in_the_same_pane_with_the_old_messages_
     let scene = at_its_limit(cx, "model-tabs-same-pane", "Claude Code", &THREE, false, true);
     crate::small_jobs::seen(key_of("Codex"), vec![("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())]);
     let codex = entry_of(cx, &scene, "Codex").id;
-    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: "gpt-6.1-mini".into(), alt: false });
+    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: Some("gpt-6.1-mini".into()), alt: false });
     let (_, rows) = thread_now(cx, &scene);
     let first = rows.iter().position(|item| matches!(item, Item::User { text, .. } if text == "Now the tests"));
     let note = rows.iter().position(|item| matches!(item, Item::Note { text, bad: false } if text.starts_with("Continued with Codex")));
@@ -72,4 +78,34 @@ fn a_model_with_a_space_or_a_quote_is_one_word_on_the_line(cx: &mut TestAppConte
     let (word, tail) = rest.split_at(rest.find(" -- ").expect("the agent's own command follows"));
     assert!(word.starts_with('\'') || word.starts_with('"'), "a model with spaces and a quote is quoted as one word: {word}");
     assert!(tail.starts_with(" -- "), "{tail}");
+}
+
+/// What the Thread in the only pane wishes of its first menu.
+fn wish_of(cx: &mut TestAppContext, scene: &Scene) -> crate::chat_ui::agent_tabs::Wish {
+    cx.update(|cx| thread_of_the_tab(scene, cx).read(cx).model_menu_wish())
+}
+
+#[gpui_kit::test]
+fn a_row_that_carried_a_model_leaves_nothing_to_choose_and_the_menu_does_not_open_by_itself(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-wish-carried");
+    let scene = at_its_limit(cx, "model-tabs-wish-carried", "Claude Code", &THREE, false, true);
+    crate::small_jobs::seen(key_of("Codex"), vec![("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())]);
+    let codex = entry_of(cx, &scene, "Codex").id;
+    // A model that the card can start the agent with and the window saw listed goes on the line: nothing is left to choose.
+    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: Some("gpt-6.1-mini".into()), alt: false });
+    assert_eq!(wish_of(cx, &scene), crate::chat_ui::agent_tabs::Wish::Idle, "a carried model leaves nothing to choose: the menu does not open by itself");
+}
+
+#[gpui_kit::test]
+fn the_row_that_goes_on_with_an_agent_that_listed_none_asks_for_the_new_threads_first_menu(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-wish-none");
+    let scene = at_its_limit(cx, "model-tabs-wish-none", "Claude Code", &THREE, false, true);
+    let codex = entry_of(cx, &scene, "Codex").id;
+    // The agent starts at its own default: the model is for the person to choose, in the new Thread's first menu, which opens by itself once its chip is drawn.
+    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: None, alt: false });
+    assert!(
+        matches!(wish_of(cx, &scene), crate::chat_ui::agent_tabs::Wish::Asked(_)),
+        "a row with no model asks for the first menu of the new Thread: {:?}",
+        wish_of(cx, &scene)
+    );
 }

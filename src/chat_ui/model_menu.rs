@@ -687,7 +687,11 @@ impl ModelMenu {
     /// that rests on a row leaves the keyboard where it was. A row that has no list (a press) only shuts the one that was open.
     fn open_side(&mut self, at: usize, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
-        self.leave_head(window, cx);
+        if keys {
+            self.leave_head(window, cx);
+        } else {
+            self.unlight_head(cx);
+        }
         self.lit = Some(at);
         // The row of the model in the Thread of omp has no list: a press opens the window of models.
         if self.opens_the_model_window(at, cx) {
@@ -754,7 +758,11 @@ impl ModelMenu {
     /// track: Left, Right, Home and End move the handle, Return ends the menu, Up and Down leave it for the rows.
     fn hold_block(&mut self, keys: bool, window: &mut Window, cx: &mut Context<Self>) {
         self._rest = None;
-        self.leave_head(window, cx);
+        if keys {
+            self.leave_head(window, cx);
+        } else {
+            self.unlight_head(cx);
+        }
         self.lit = self.block_at();
         self.close_side(window, cx);
         if keys && let Some(block) = self.block.clone() {
@@ -779,7 +787,15 @@ impl ModelMenu {
         focus.focus(window, cx);
     }
 
-    /// The keyboard leaves the head for the menu's rows (a row is pointed at, a list or the block of the levels takes it): no row of the head's list is lit.
+    /// The pointer is on a row of the menu: no row of the head's list is lit, and the keyboard stays where it was. A pointer that rests on a row never moves it, and in a Thread
+    /// that has said nothing the menu opens under the pointer, because the field drops to make room: the field of the head must still hear what is typed.
+    fn unlight_head(&mut self, cx: &mut Context<Self>) {
+        if let Some(head) = self.head.clone() {
+            head.update(cx, |head, cx| head.leave(cx));
+        }
+    }
+
+    /// The keyboard leaves the head for the menu's rows (a key takes it to a row, a list or the block of the levels): no row of the head's list is lit.
     fn leave_head(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !std::mem::take(&mut self.in_head) {
             return;
@@ -810,11 +826,7 @@ impl ModelMenu {
             }
             // A model of another agent, or the row that goes on with it: the Thread is switched (the window does it), and the menu is done.
             TabsEvent::Switch { who, model, alt } => {
-                let (id, model, alt) = (who.id.clone(), model.clone(), *alt);
-                let event = match model {
-                    Some(model) => ChatEvent::PickAgentModel { id, model, alt },
-                    None => ChatEvent::PickAgent { id, alt },
-                };
+                let event = ChatEvent::PickAgentModel { id: who.id.clone(), model: model.clone(), alt: *alt };
                 self.view.update(cx, |_, cx| cx.emit(event)).ok();
                 cx.emit(DismissEvent);
             }
@@ -823,7 +835,7 @@ impl ModelMenu {
 
     /// The pointer is on row `at`: it is the lit one, and its list opens once the pointer has rested there (at once where no motion is wanted).
     fn point_at(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave_head(window, cx);
+        self.unlight_head(cx);
         if self.lit != Some(at) {
             self.lit = Some(at);
             self._rest = None;
@@ -1278,6 +1290,8 @@ pub(super) struct ModelMenuButton {
     agents: Option<AgentsSource>,
     /// Where the button tells whether the menu has its row of tabs (`ChatView::menu_tabbed` reads it for the plan of the menu's height).
     tabbed: Option<Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>>,
+    /// Whether the menu is to open by itself (`agent_tabs::Wish`), and whether the person has begun to write in the field, which a menu that opens by itself must not interrupt.
+    wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -1293,7 +1307,7 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, live, view: view.clone(), on_open_change: None }
     }
 
     /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first.
@@ -1310,6 +1324,13 @@ impl ModelMenuButton {
     /// Where to tell whether the menu has its row of tabs: the button asks the list of agents when it is drawn (once a second at most), which the Thread's own draw cannot do.
     pub(super) fn tabbed_in(mut self, memo: Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>) -> Self {
         self.tabbed = Some(memo);
+        self
+    }
+
+    /// Where the window's wish that this menu open by itself is kept (`ChatView::want_model_menu`), and whether the person has begun to write: the first draw after the wish opens the
+    /// menu, as a press on the chip does (the Thread is told it is open), and the button holds it open until it is dismissed.
+    pub(super) fn wish_in(mut self, wish: Rc<std::cell::Cell<agent_tabs::Wish>>, typing: bool) -> Self {
+        self.wish = Some((wish, typing));
         self
     }
 }
@@ -1330,12 +1351,33 @@ impl RenderOnce for ModelMenuButton {
                 view.update(cx, |_, cx| cx.notify()).ok();
             }
         }
+        // A menu the window wished open opens at this draw (the Thread is told, as a press tells it, so that the room makes way) and is held open until it is dismissed.
+        let mut held = false;
+        if let Some((wish, typing)) = &self.wish {
+            let (next, starts) = wish.get().at_draw(std::time::Instant::now(), *typing);
+            wish.set(next);
+            held = next.held();
+            if starts && let Some(callback) = &self.on_open_change {
+                callback(&true, window, cx);
+            }
+        }
+        let wish = self.wish.map(|(wish, _)| wish);
+        let told = self.on_open_change;
         Popover::new(SharedString::from(format!("popover:{:?}", self.id)))
             .appearance(false)
             .overlay_closable(false)
             .trigger(self.button)
             .anchor(self.anchor)
-            .when_some(self.on_open_change, |this, callback| this.on_open_change(move |open, window, cx| callback(open, window, cx)))
+            .when(held, |this| this.open(true))
+            .on_open_change(move |open, window, cx| {
+                // Shut, by a press, a key or the menu's own choice: it is not held open any more.
+                if !*open && let Some(wish) = &wish {
+                    wish.set(agent_tabs::Wish::Idle);
+                }
+                if let Some(callback) = &told {
+                    callback(open, window, cx);
+                }
+            })
             .content(move |_, window, cx| {
                 // The content is asked for on every frame: the menu is made once, and again after it was dismissed.
                 if let Some(menu) = state.read(cx).menu.clone() {
