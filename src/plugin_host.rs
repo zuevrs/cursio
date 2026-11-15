@@ -1228,6 +1228,10 @@ pub struct PanelFlow {
     pub last_toast: Option<Instant>,
 }
 
+/// How many closed panes a plugin's slot remembers by number (`PluginSlot::closed_panes`): a few hundred 4-byte numbers, and far more panes than a plugin closes
+/// again in the moments after they went (a person who closed a pane first, a close that is tried again after a time-out).
+const MOST_CLOSED_PANES: usize = 256;
+
 /// Runtime slot for one discovered plugin inside `Engine`.
 #[derive(Clone, Debug)]
 pub struct PluginSlot {
@@ -1257,7 +1261,12 @@ pub struct PluginSlot {
     pub last_agent_state_sent: BTreeMap<u32, Instant>,
     pub coalesced_agent_state: BTreeMap<u32, (Instant, PluginEvent)>,
     pub spawn_times: VecDeque<Instant>,
+    /// The panes this plugin started that are open, so that `panes.close` may close them and what they started. A pane that is closed is let go
+    /// (`Engine::forget_pane`): the list kept every pane that a plugin ever started for as long as the server ran (`b1614`).
     pub owned_panes: HashSet<u32>,
+    /// The newest `MOST_CLOSED_PANES` panes of this plugin that were closed, oldest first: a second `panes.close` of one of them is answered as it
+    /// always was, with nothing closed, and not refused as if the pane were another plugin's.
+    pub closed_panes: VecDeque<u32>,
     pub last_build: Option<BuildStatus>,
     pub kv: BTreeMap<String, Value>,
     /// `rpc_id -> (req_token, tool_name, deadline)`
@@ -1332,6 +1341,7 @@ impl PluginSlot {
             coalesced_agent_state: BTreeMap::new(),
             spawn_times: VecDeque::new(),
             owned_panes: HashSet::new(),
+            closed_panes: VecDeque::new(),
             last_build: None,
             kv: BTreeMap::new(),
             pending_tools: BTreeMap::new(),
@@ -2713,12 +2723,28 @@ impl Engine {
         }
     }
 
-    /// Returns whether `pane` (or one of its ancestors in `ancestors`) was started by plugin `id`.
+    /// Returns whether `pane` (or one of its ancestors in `ancestors`) was started by plugin `id`. A pane of the plugin that was closed a short while ago
+    /// still counts for itself (`closed_panes`): closing it again closes nothing, and that is what the plugin is told.
     pub fn owns_pane(&self, id: &str, pane: u32, ancestors: &[u32]) -> bool {
         let Some(slot) = self.slots.get(id) else {
             return false;
         };
-        slot.owned_panes.contains(&pane) || ancestors.iter().any(|a| slot.owned_panes.contains(a))
+        slot.owned_panes.contains(&pane) || slot.closed_panes.contains(&pane) || ancestors.iter().any(|a| slot.owned_panes.contains(a))
+    }
+
+    /// Takes the pane `pane`, which the server has closed, out of what every plugin that started it holds (`b1614`). `heirs` are the panes that were its children
+    /// and live on: their chain of parents names a pane that is gone, so what the plugin could close through it it holds by their own numbers now, and a
+    /// plugin that never held the pane is given nothing. The number is remembered among the closed panes of each plugin that held it, up to `MOST_CLOSED_PANES`.
+    pub fn forget_pane(&mut self, pane: u32, heirs: &[u32]) {
+        for slot in self.slots.values_mut() {
+            if slot.owned_panes.remove(&pane) {
+                slot.owned_panes.extend(heirs.iter().copied());
+                slot.closed_panes.push_back(pane);
+                if slot.closed_panes.len() > MOST_CLOSED_PANES {
+                    slot.closed_panes.pop_front();
+                }
+            }
+        }
     }
 
     /// Queues or sends a `PluginEvent` to all running plugins that subscribed to its kind in `init`.
@@ -3336,6 +3362,26 @@ enum ControlMsg {
         token: u64,
         params: TurnCheckParams,
     },
+    /// The server closed `pane`; `heirs` are the panes that were its children and are still open (`Engine::forget_pane`).
+    PaneClosed {
+        pane: u32,
+        heirs: Vec<u32>,
+    },
+}
+
+/// The end of `Handle::recording` that a test reads.
+#[cfg(test)]
+pub(crate) struct ClosesSent(mpsc::Receiver<ControlMsg>);
+
+#[cfg(test)]
+impl ClosesSent {
+    /// The panes that the server said it closed since this was last asked, in order, each with the children that were still open: `(pane, heirs)`.
+    pub(crate) fn closes(&self) -> Vec<(u32, Vec<u32>)> {
+        self.0.try_iter().filter_map(|msg| match msg {
+            ControlMsg::PaneClosed { pane, heirs } => Some((pane, heirs)),
+            _ => None,
+        }).collect()
+    }
 }
 
 struct LiveProcess {
@@ -3483,6 +3529,20 @@ impl Handle {
     /// Sends a server event (`pane_started`, `pane_exited`, `agent_state`, etc.) to subscribed plugins.
     pub fn notify_event(&self, event: PluginEvent) {
         let _ = self.tx.send(ControlMsg::NotifyEvent(event));
+    }
+
+    /// Tells the host that the server closed `pane`, and which of its children are still open (`heirs`): what the plugins hold of it is let go
+    /// (`Engine::forget_pane`). Nothing comes back, and a host that has ended is not told.
+    pub fn pane_closed(&self, pane: u32, heirs: Vec<u32>) {
+        let _ = self.tx.send(ControlMsg::PaneClosed { pane, heirs });
+    }
+
+    /// A handle that no host serves, for a test of what the server says to the host: the other end gives back, in order, what was said.
+    /// No plugin of it checks turns (`checkers` is 0, as a host that has just started counts), so a turn that ends in such a test is never held.
+    #[cfg(test)]
+    pub(crate) fn recording() -> (Handle, ClosesSent) {
+        let (tx, rx) = mpsc::channel();
+        (Handle { tx, checkers: Arc::new(std::sync::atomic::AtomicUsize::new(0)) }, ClosesSent(rx))
     }
 
     /// Reloads a plugin after `cursio plugin update` and activates the 20-second health watch.
@@ -4142,6 +4202,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 let effects = engine.check_turn(token, &params, now);
                 apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
             }
+            Ok(ControlMsg::PaneClosed { pane, heirs }) => engine.forget_pane(pane, &heirs),
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -4658,6 +4719,8 @@ mod declares_tests;
 mod engines_tests;
 #[cfg(test)]
 mod turn_asks_tests;
+#[cfg(test)]
+mod closed_panes_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

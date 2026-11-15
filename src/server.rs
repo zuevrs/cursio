@@ -2074,6 +2074,16 @@ impl Server {
         }
     }
 
+    /// Tells the plugin host, if it has been started, that the pane `id` was closed and which of its children are still open: what the plugins held of the
+    /// pane, so that they could close it and what it started, goes (`Engine::forget_pane`, `b1614`). The host was never told of a close, and kept every number.
+    fn notify_plugin_pane_closed(&self, id: u32) {
+        let handle = lock(&self.plugins).clone();
+        let Some(host) = handle else { return };
+        let mut heirs: Vec<u32> = lock(&self.panes).values().filter(|pane| pane.parent() == Some(id)).map(|pane| pane.id).collect();
+        heirs.sort_unstable();
+        host.pane_closed(id, heirs);
+    }
+
     /// Executes a reverse RPC call from a plugin against this server.
     fn handle_plugin_call(
         self: &Arc<Self>,
@@ -4032,6 +4042,7 @@ impl Server {
         // the set without an end.
         lock(&self.unwaited_wakes).retain(|&(parent, child)| parent != id && child != id);
         lock(&self.stop_timer).due.remove(&id);
+        self.notify_plugin_pane_closed(id);
         crate::asked::clear_subagent_asks_for(id);
         // What it started is kept: how it ended is what the Board says under its Manager, with a way back (`server_lineage`).
         self.lineage_ended(id, true, None);
@@ -6936,6 +6947,11 @@ mod daemon_log;
 #[cfg(test)]
 #[path = "server_log_tests.rs"]
 mod daemon_log_tests;
+
+/// That a pane that is closed is told to the plugin host, with the children that live on, and that a server with no host is not troubled by it.
+#[cfg(test)]
+#[path = "server_plugin_closed_tests.rs"]
+mod plugin_closed_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
