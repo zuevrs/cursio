@@ -858,6 +858,11 @@ impl Usage {
         self.percent().map(|percent| format!("{percent}% of {}", compact(self.size)))
     }
 
+    /// What the tip of the ring of the context says: `Context 12% used (24k of 200k)`. Nothing where the agent has not said how big its window is.
+    pub fn tip_words(&self) -> Option<String> {
+        self.percent().map(|percent| format!("Context {percent}% used ({} of {})", compact(self.used), compact(self.size)))
+    }
+
     /// What a chip says: the context, and the cost after it, or whichever of them there is. Nothing when there is neither.
     pub fn words(&self) -> Option<String> {
         let parts: Vec<String> = [self.context_words(), self.cost.as_ref().and_then(Cost::words)].into_iter().flatten().collect();

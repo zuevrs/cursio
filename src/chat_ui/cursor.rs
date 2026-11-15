@@ -1110,7 +1110,7 @@ pub(super) struct Pills {
     /// The item whose row has the card of the last changes, looked at when `changes` was.
     card: Option<usize>,
     asked: Option<(usize, usize, usize)>,
-    /// What the chip of the branch asks the window, and where it was drawn (`branch_chip`).
+    /// What the chain in the bar's foot asks the window, and where it was drawn (`branch_chip`).
     pub(super) branch: super::branch_chip::BranchHold,
     /// What the line that offers the next step of git asks the window (`git_bar`), and the files it asks about, looked at when `changes` was.
     pub(super) git: super::git_bar::GitHold,
@@ -1127,23 +1127,19 @@ pub(super) struct Pills {
 #[derive(Default)]
 pub(super) struct Acts {
     pub changes: Option<(String, AnyElement)>,
-    pub branch: Option<(String, Option<super::foot_row::Dot>, AnyElement)>,
     pub ports: Option<(String, AnyElement)>,
 }
 
 impl Acts {
     /// What the row did not take (a piece folded behind `+N` while the card of `+N` is shut, or no row at all) was not drawn in this frame, so the names
     /// INSIDE it are the ones of an earlier frame, and a script's `ctl` on one presses where the piece stood then. The row forgets the name of each chip
-    /// itself (`chat-foot-chip-`) every frame, but the names that the pieces carry are their own: the chip of the branch that stood 124 points wide in the
-    /// frame before the line `Not pushed yet · Push` folded it behind a `+1` of 37 kept its box, and `ctl chat-above-branch` clicked the empty place
-    /// beside the `+1` (b708: `branch_view_gui.sh` red from r163). A name is a promise that the thing is there to be pressed.
+    /// itself (`chat-foot-chip-`) every frame, but the names that the pieces carry are their own: the line `Not pushed yet · Push` that was folded behind a `+1`
+    /// of 37 kept its box, and a `ctl` on it clicked the empty place beside the `+1` (b708). A name is a promise that the thing is there to be pressed. (The chip
+    /// of the branch that stood among them is the chain in the bar's foot now, `branch_chip`.)
     pub(super) fn forget_unplaced(&self) {
         if self.changes.is_some() {
             forget_named("chat-above-commit");
             forget_named("chat-git-");
-        }
-        if self.branch.is_some() {
-            forget_named("chat-above-branch");
         }
         if self.ports.is_some() {
             forget_named("chat-above-localhost");
@@ -1449,10 +1445,22 @@ pub(super) fn usage_menu(
     }
 }
 
+/// The colour of the ring for how full the context is: the grey of the bar's other controls, the warning colour from `calm::RING_FROM` and the red from
+/// `calm::RING_DANGER`, each made legible on the pane's ground as the colour of a state's words is.
+pub(super) fn ring_ink(tone: super::calm::RingTone, theme: Theme) -> gpui_kit::Hsla {
+    let color = match tone {
+        super::calm::RingTone::Calm => dim(theme),
+        super::calm::RingTone::Warn => theme.warn,
+        super::calm::RingTone::Danger => theme.danger,
+    };
+    legible_on(color, pane(theme), theme)
+}
+
 /// What the session has used of its context, as a ring in the bar of the card (`slots`) that is as full as the context is: its tip says how
-/// much of how much, and what it cost; a click opens the menu of it. A context that is nearly full is a warning: the agent has to sum it
-/// up soon, or let go of some of it. An agent that says what it cost and not how much it holds has the cost in words in place of the ring.
-/// The button is a round one as high as the bar, with the ring in it, and widens only for the words that a full context adds to it.
+/// much of how much (`Context 12% used (24k of 200k)`) and what it cost; a click opens the menu of it. The ring is always there where the agent says how big
+/// its window is, grey while there is plenty and the colour of a warning as the context fills up (`ring_ink`); it draws no number. An agent that says what it
+/// cost and not how much it holds has the cost in words in place of the ring.
+/// The button is a round one as high as the bar, with the ring in it.
 pub(super) fn usage_ring(
     usage: Option<&chat::Usage>,
     breakdown: (u64, u64, u64),
@@ -1468,27 +1476,14 @@ pub(super) fn usage_ring(
     };
     let theme = live.get();
     let ground = pane(theme);
-    let color = match usage.percent() {
-        Some(95..) => theme.danger,
-        Some(80..) => theme.warn,
-        _ => dim(theme),
-    };
-    let color = legible_on(color, ground, theme);
+    let color = ring_ink(usage.percent().map_or(super::calm::RingTone::Calm, super::calm::ring_tone), theme);
     let mark = match usage.percent() {
-        Some(percent) => div()
-            .flex()
-            .items_center()
-            .gap(px(S1))
-            .child(widgets::ring(percent.min(100) as u32, super::slots::RING, color))
-            .when(percent >= 75, |this| {
-                this.child(div().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(color).child(SharedString::from(format!("{percent}%"))))
-            })
-            .into_any_element(),
+        Some(percent) => div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)).into_any_element(),
         None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
     };
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
-    // The ring by itself is a round button; the words of a full context, or of a cost, are what make it wider.
-    let bare = matches!(usage.percent(), Some(percent) if percent < 75);
+    // The ring by itself is a round button; the words of a cost are what make it wider.
+    let bare = usage.percent().is_some();
     let button = Button::new("chat-usage-menu")
         .custom(look)
         .compact()
@@ -1502,7 +1497,7 @@ pub(super) fn usage_ring(
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
     let menu = usage_menu(usage.clone(), breakdown, live, can_compact, view.clone());
-    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(words, usage.details(), theme));
+    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(usage.tip_words().unwrap_or(words), usage.details(), theme));
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }
 
@@ -1677,9 +1672,8 @@ impl ChatView {
     /// git has said how the folder stands (`git_bar`: the line is the place of the old offer to ask the agent to commit, which would be a second one, and,
     /// once the files are committed by hand, a stale one) and else `Commit`, a menu of what to ask the agent, when the conversation has changed files that
     /// nothing has been asked to commit and the card of the changes is out of sight (the card has the files, the numbers and the way to look at them, and
-    /// is not said a second time here; `strip_wants`); the branch, in one chip (`branch_chip`: the window says what, or that there is nothing to say; the
-    /// offer of the sheet of the pull request is one offer, so where the line has it the chip does not); and the pill of a server that the session has
-    /// started. Nothing is there while the agent works: a commit is for when it has ended.
+    /// is not said a second time here; `strip_wants`); and the pill of a server that the session has started. (The chip of the branch stood here until the chain
+    /// `folder > branch` took its place in the bar's foot, `branch_chip`.) Nothing is there while the agent works: a commit is for when it has ended.
     pub(super) fn pills_above(&mut self, working: bool, cx: &mut Context<Self>) -> Acts {
         let theme = self.theme;
         let Some((due_changes, card, localhost)) = self.terminal.read(cx).chat().map(|log| {
@@ -1708,12 +1702,6 @@ impl ChatView {
             // The whole family: the bar, and the button of each step (`chat-git-commit`, `-push`, `-pr`).
             forget_named("chat-git-");
         }
-        let branch = if git.bar.as_ref().is_some_and(|bar| bar.step == GitStep::CreatePullRequest) {
-            forget_named("chat-above-branch");
-            None
-        } else {
-            self.branch_chip(cx)
-        };
         let mut acts = Acts::default();
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
@@ -1763,15 +1751,6 @@ impl ChatView {
             if acts.changes.is_none() {
                 acts.changes = Some(("Commit".to_string(), commit.into_any_element()));
             }
-        }
-        if let (Some(chip), Some(branch)) = (self.branch_chip_now(cx), branch) {
-            let dot = chip.tone.map(|tone| match tone {
-                super::branch_chip::BranchTone::Waiting => super::foot_row::Dot::Waiting,
-                super::branch_chip::BranchTone::Done => super::foot_row::Dot::Done,
-                super::branch_chip::BranchTone::Danger => super::foot_row::Dot::Danger,
-                super::branch_chip::BranchTone::Quiet => super::foot_row::Dot::Quiet,
-            });
-            acts.branch = Some((chip.words, dot, branch));
         }
         if let Some((url, host_port)) = localhost {
             let open_browser = view.clone();
