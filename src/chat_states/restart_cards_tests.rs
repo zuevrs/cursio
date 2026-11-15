@@ -32,7 +32,8 @@ fn a_program_that_is_not_there_is_the_card_of_an_agent_that_is_not_installed() {
     assert!(log.over && !log.ready, "it never came up");
     assert!(!did_not_open(&log), "it held no session to go back to: the card is the one for an agent that is not installed");
     assert_eq!(ended_from_log(&log, None), Ended { code: Some(127), why: Why::NotInstalled });
-    assert_eq!(ended_details_in(&log), vec!["cursio: acp: cannot run codex: it is not there".to_string()], "what the program would have printed is under Details");
+    let said = format!("cursio: acp: cannot run codex: {}", crate::io_words::why(&std::io::Error::from_raw_os_error(2)));
+    assert_eq!(ended_details_in(&log), vec![said], "what the program would have printed is under Details");
 }
 
 #[test]
@@ -40,10 +41,13 @@ fn the_events_of_a_program_that_is_not_there_are_the_ones_the_start_of_the_agent
     let program = "/nonexistent/restart-truth-agent";
     let args: Vec<String> = ["--name", "Codex", "--cwd", "/tmp", "--", program, "acp"].into_iter().map(str::to_string).collect();
     let options = parse_acp_args(&args, true, true, 80).expect("valid acp args");
-    let err = std::io::Error::new(std::io::ErrorKind::NotFound, "No such file or directory (os error 2)");
+    // What the operating system says of a program that is not there (`ENOENT`), as a start that really failed is told it.
+    let err = std::io::Error::from_raw_os_error(2);
     let (_, _, told_by_the_start) = spawn_failure_events(&options, program, &err);
+    // The folder is written as the start writes it (a link in its path is followed), so the restart is given the folder that the start named.
+    let Event::Hello { cwd, .. } = &told_by_the_start[0] else { panic!("a start tells who it is first: {:?}", told_by_the_start[0]) };
     assert_eq!(
-        not_brought_back_events("Codex", "/tmp", &NotBroughtBack::NotInstalled(program.to_string())),
+        not_brought_back_events("Codex", cwd, &NotBroughtBack::NotInstalled(program.to_string())),
         told_by_the_start.to_vec(),
         "a start that failed and a restart that did not start are one card: the same events"
     );
