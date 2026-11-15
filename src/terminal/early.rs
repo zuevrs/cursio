@@ -31,6 +31,7 @@ impl Terminal {
         self.chat = Some(log);
         // A pane that was a Terminal for an hour and becomes a Thread starts now: the quiet of a start is counted from here.
         self.start_began = crate::widgets::now();
+        self.slow_shell = false;
         self.launch();
         cx.emit(TerminalEvent::Chat);
         cx.notify();
@@ -77,6 +78,21 @@ impl Terminal {
     /// Whether the rows of the preview are being read and it is early enough to wait for them (`expect_preview`, `PREVIEW_HOLD`).
     pub fn preview_pending(&self) -> bool {
         self.preview_wait.is_some_and(|since| crate::widgets::now().saturating_duration_since(since) < PREVIEW_HOLD)
+    }
+
+    /// The notes of the server say that the shell which starts the agent was slow to start (`switch_timeline::shell_was_slow`): the line is typed to it when the
+    /// wait for it is over and read when it has got through its startup files, so the agent starts late whatever it does. The card of the start says so
+    /// (`cards::SLOW_SHELL`) until the agent is up.
+    pub fn set_slow_shell(&mut self, cx: &mut Context<Self>) {
+        if !self.slow_shell {
+            self.slow_shell = true;
+            cx.notify();
+        }
+    }
+
+    /// Whether the shell that starts the agent of this pane was slow (`set_slow_shell`), for the start that is going on.
+    pub fn slow_shell(&self) -> bool {
+        self.slow_shell
     }
 
     /// How long ago the start of the agent began, on the clock that the window's waits are counted on (`start_began`): the age of the start of a Thread whose

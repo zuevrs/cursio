@@ -58,6 +58,36 @@ struct Going {
     pressed: Instant,
     /// The notes of the server and of `cursio acp` are on this computer's disk: the pane is local.
     local: bool,
+    /// What the window has read of the shell that starts the agent (`ShellLook`).
+    shell: ShellLook,
+}
+
+/// What the window knows of the shell that starts the agent of a pane: whether the notes of the server say it was slow (`Stage::ShellSlow`). The notes
+/// are a small file that grows as a start goes on, so the window asks for their size at each look and reads them only when they have grown and until
+/// they have said it, one way or the other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ShellLook {
+    /// The server has said whether the shell was slow.
+    said: bool,
+    /// The size of the notes at the last look.
+    size: u64,
+}
+
+impl ShellLook {
+    /// Whether the notes are to be read now, given their size: not once the shell has been said, and not while nothing has been added to them.
+    pub(super) fn is_to_read(&mut self, size: u64) -> bool {
+        if self.said || size == self.size {
+            return false;
+        }
+        self.size = size;
+        true
+    }
+
+    /// What the notes said: `Some(true)` when the shell was slow, `Some(false)` when it was not, none while they say neither.
+    pub(super) fn heard(&mut self, was_slow: Option<bool>) -> Option<bool> {
+        self.said |= was_slow.is_some();
+        was_slow
+    }
 }
 
 thread_local! {
@@ -143,7 +173,7 @@ impl Workspace {
         for &(stage, at) in early {
             clock.mark(stage, at.saturating_duration_since(pressed.at).as_millis() as u64);
         }
-        let going = Going { clock, pressed: pressed.at, local: self.machine.is_none() };
+        let going = Going { clock, pressed: pressed.at, local: self.machine.is_none(), shell: ShellLook::default() };
         if GOING.with(|all| register(&mut all.borrow_mut(), id, going, Instant::now())) {
             self.watch_start(id, cx);
         }
@@ -169,8 +199,25 @@ impl Workspace {
         .detach();
     }
 
+    /// Whether the shell that starts the agent of the pane `id` was slow: the server notes it once the line is typed (`Stage::ShellSlow`), and the card of
+    /// the start says why the agent takes long (`Terminal::set_slow_shell`). Only a pane of this computer has notes here.
+    fn look_at_shell(&mut self, id: PaneId, cx: &mut Context<Self>) {
+        let read = GOING.with(|all| all.borrow_mut().get_mut(&id).is_some_and(|going| going.local && going.shell.is_to_read(switch_timeline::notes_len(id))));
+        if !read {
+            return;
+        }
+        let heard = switch_timeline::shell_was_slow(id);
+        let slow = GOING.with(|all| all.borrow_mut().get_mut(&id).and_then(|going| going.shell.heard(heard)));
+        if slow == Some(true)
+            && let Some(pane) = self.panes.get(&id)
+        {
+            pane.terminal.update(cx, |terminal, cx| terminal.set_slow_shell(cx));
+        }
+    }
+
     /// One look, and whether the pane is still to be looked at.
     fn look_at_start(&mut self, id: PaneId, cx: &mut Context<Self>) -> bool {
+        self.look_at_shell(id, cx);
         let seen = self.panes.get(&id).map(|pane| {
             let terminal = pane.terminal.read(cx);
             let (rows, ready, field, preview, swapped) = terminal.chat().map_or((false, false, false, false, false), |log| {
@@ -201,3 +248,7 @@ mod tests;
 #[cfg(test)]
 #[path = "switch_preview_tests.rs"]
 mod preview_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "switch_shell_tests.rs"]
+mod shell_tests;

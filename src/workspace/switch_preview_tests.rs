@@ -7,7 +7,7 @@ use crate::switch_timeline::{Record, Stage, Way};
 fn started(way: Way) -> (HashMap<PaneId, Going>, Instant) {
     let pressed = Instant::now();
     let mut all = HashMap::new();
-    all.insert(7, Going { clock: Clock::press(way, "claude", 5_000), pressed, local: false });
+    all.insert(7, Going { clock: Clock::press(way, "claude", 5_000), pressed, local: false, shell: ShellLook::default() });
     (all, pressed)
 }
 

@@ -21,12 +21,12 @@ const WITH_A_DOOR: &str = "It has not answered yet. Its Terminal may show why.";
 const WITHOUT_ONE: &str = "It has not answered yet.";
 
 /// Whether the run takes pictures that are the same every time: then nothing is drawn because time went by, and the line never comes.
-fn steady() -> bool {
+pub(super) fn steady() -> bool {
     widgets::deterministic_clock()
 }
 
 /// The window at 900 by 700, drawn until it settles, and the boxes of what is named in it.
-fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
+pub(super) fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
     window.resize(gpui_kit::size(px(900.0), px(700.0)));
     window.bounds_changed(cx);
     for _ in 0..4 {
@@ -40,7 +40,7 @@ fn drawn(window: &mut Window, cx: &mut App) -> Boxes {
 /// The window after the line of the start has come: it comes `live_line::START_AFTER` after the start began (build240, his A709: two seconds; it came 300
 /// ms after the first frame, build81 b3), so this draws a first frame, lets that time of the motion clock go by and returns the frame in which the
 /// line is there. The count and the wait for the silent line are of the start (`Starting::already`), and the start began at the first frame here.
-fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
+pub(super) fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
     let first = drawn(window, cx);
     assert!(steady() || !first.contains_key("chat-starting"), "the first frame of a start has no line yet: {:?}", first.keys().collect::<Vec<_>>());
     widgets::advance_clock(START_AFTER);
@@ -48,16 +48,16 @@ fn drawn_with_the_line(window: &mut Window, cx: &mut App) -> Boxes {
 }
 
 /// A window over the Thread of `who`, asked for and not up: a `Reset`, and a `Hello` that is not ready.
-fn starting(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn starting(cx: &mut TestAppContext, who: &str) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     slash_window(cx, vec![Event::Reset, Event::Hello { who: who.into(), cwd: "/w".into(), ready: false, session: None }])
 }
 
 /// The box of what is drawn under `name`.
-fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
+pub(super) fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
     *boxes.get(name).unwrap_or_else(|| panic!("{name} is not drawn: {:?}", boxes.keys().collect::<Vec<_>>()))
 }
 
-fn bottom(one: (f32, f32, f32, f32)) -> f32 {
+pub(super) fn bottom(one: (f32, f32, f32, f32)) -> f32 {
     one.1 + one.3
 }
 
