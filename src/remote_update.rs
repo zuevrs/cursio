@@ -589,6 +589,10 @@ pub fn program_for(host: &str, theirs: &Platform, ours: &Platform, exe: &Path, d
         Some(kind) => {
             let name = format!("cursio-{kind}");
             dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
+                // A copy of Cursio for Windows carries no build for Linux: the same sentence as when the computer is set up, and nothing was sent either way.
+                if ours.os.eq_ignore_ascii_case("windows") {
+                    return format!("{} Nothing was sent.", crate::remote::linux_from_windows(host, &theirs.says(), &ours.says()));
+                }
                 format!(
                     "{host} is a {} computer, and this is a {} one: this program would not run there. It needs the headless build \
                      for it, `{name}`, and it is not in this copy of Cursio (./bundle.sh puts it in, once `rustup target add \
@@ -695,6 +699,8 @@ fn dir_for(machine: &crate::config::MachineConfig, from_env: Option<String>) -> 
 mod hostile_tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(test)]
+mod windows_window_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

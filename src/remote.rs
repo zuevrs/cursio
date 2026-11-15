@@ -1022,6 +1022,24 @@ pub fn helper_dirs(exe: &Path) -> Vec<PathBuf> {
     dirs
 }
 
+/// Whether `platform`, as `uname -sm` and `own_platform` say it, is Windows.
+fn is_windows(platform: &str) -> bool {
+    platform.split_whitespace().next().is_some_and(|os| os.eq_ignore_ascii_case("windows"))
+}
+
+/// What a window on Windows says when it is asked to put Cursio on a Linux computer and no build for that kind stands where the builds are looked for: the
+/// copy of Cursio for Windows carries none (the builds for Linux are made with the bundle of a Mac and come in the app there), so a Windows window cannot
+/// set a Linux computer up, and the way is another kind of window or a Cursio built on the computer itself. The steps of a Mac's bundle would be no help to
+/// the person it is said to, so they are not in it. `theirs` and `ours` are what `uname -sm` and `own_platform` say; the door that sends something adds
+/// that nothing was sent (`remote_update::program_for`).
+pub(crate) fn linux_from_windows(host: &str, theirs: &str, ours: &str) -> String {
+    format!(
+        "{host} is a {theirs} computer, and this is a {ours} one: this program would not run there, and the copy of Cursio for Windows carries no build for \
+         Linux. A window on Windows cannot set a Linux computer up: do it from Cursio on a Mac or on a Linux computer, or build Cursio on {host} \
+         (cargo build --release --no-default-features) and put it on its PATH."
+    )
+}
+
 /// The program to put on a computer that says `theirs` to `uname -sm`: this
 /// one, when that is the kind of computer this runs on, and otherwise the one
 /// made for that kind (`cursio-linux-x86_64`, `cursio-linux-aarch64`), found
@@ -1039,6 +1057,10 @@ fn program_for(host: &str, theirs: &str, ours: &str, exe: &Path, dirs: &[PathBuf
     };
     let name = format!("cursio-{kind}");
     dirs.iter().map(|dir| dir.join(&name)).find(|path| path.is_file()).ok_or_else(|| {
+        // The steps of a Mac's bundle are no help to a person on Windows, who has no way to take them.
+        if is_windows(ours) {
+            return linux_from_windows(host, theirs, ours);
+        }
         format!(
             "{host} is a {theirs}, and this is a {ours}: this program would not run there, \
              and the one for it is not in this copy of Cursio. ./bundle.sh puts it in, when \
@@ -1532,6 +1554,7 @@ mod tests {
     mod hostile_cuts;
     mod windows_computer;
     mod windows_ssh;
+    mod windows_window;
 
     #[test]
     fn a_computer_is_told_from_the_build_it_says_it_is() {
