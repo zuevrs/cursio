@@ -770,7 +770,15 @@ impl ChatView {
         } else {
             (starting && !covered && middle && line_up).then(|| {
                 let terminal = self.terminal.read(cx);
-                starting_view(&who, terminal.chat_command(), self.local, theme, preparing, self.silent_bad.words(), terminal.start_age())
+                starting_view(
+                    &who,
+                    terminal.chat_command(),
+                    self.local,
+                    theme,
+                    preparing,
+                    self.silent_bad.words(),
+                    cards::SoFar { already: terminal.start_age(), slow_shell: terminal.slow_shell() },
+                )
             })
         };
         // The room has its animation, the field of glyphs behind it and the creature of its corner, while nothing was said in the Thread and no state covers it:

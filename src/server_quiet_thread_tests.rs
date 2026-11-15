@@ -46,7 +46,7 @@ fn the_words_say_how_far_the_start_got_and_when_and_a_stage_after_ready_is_up() 
         quiet::not_up_clause(2, "omp", 15 * 60, Stage::Hello, 60),
         "pane 2 (omp) has shown nothing for 15 minutes; its Thread has not come up: it got as far as Thread said hello (1 minute ago) (read it: cursio read 2)"
     );
-    let early = [Stage::ShellUp, Stage::LineTyped, Stage::AcpStarted, Stage::AdapterSpawned, Stage::Hello, Stage::Initialized, Stage::LoadSent, Stage::FirstUpdate, Stage::ReplayQuiet];
+    let early = [Stage::ShellSlow, Stage::ShellUp, Stage::LineTyped, Stage::AcpStarted, Stage::AdapterSpawned, Stage::Hello, Stage::Initialized, Stage::LoadSent, Stage::FirstUpdate, Stage::ReplayQuiet];
     assert!(early.iter().all(|stage| !quiet::came_up(*stage)), "stages before the agent said it is ready are not up");
     let up = [Stage::Ready, Stage::SwapDone, Stage::FirstRow, Stage::ComposerReady];
     assert!(up.iter().all(|stage| quiet::came_up(*stage)), "ready, and what follows it, is up");

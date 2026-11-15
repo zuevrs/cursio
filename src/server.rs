@@ -3003,16 +3003,17 @@ impl Server {
                     let text = crate::os_shell::through_cmd_for(std::path::Path::new(&pty::user_shell()), &text, |name| {
                         crate::agents::find(name, &crate::agents::search_dirs())
                     });
-                    pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
+                    let shell = pty::wait_for_prompt(&target.master, Duration::from_millis(2500));
                     let shell_up = crate::switch_timeline::unix_ms();
                     server.type_start_line(&target, text);
                     let typed = crate::switch_timeline::unix_ms();
                     // From here on a shell that is found idle at its prompt `START_GRACE` later means that the program of the line is over (`line_is_over`).
                     lock(&target.inner).start_typed_at = Some(Instant::now());
-                    // The clock of a start (`switch_timeline`): the two stages are said once, after the line is on its way.
+                    // The clock of a start (`switch_timeline`): the two stages are said once, after the line is on its way. A shell that was still starting when the
+                    // wait gave up is said so (`ShellSlow` in place of `ShellUp`), which is what the card of the start tells a person.
                     crate::switch_timeline::notes(
                         pane_number,
-                        &[(crate::switch_timeline::Stage::ShellUp, shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
+                        &[(crate::switch_timeline::Stage::of_shell(shell == pty::ShellWait::Slow), shell_up), (crate::switch_timeline::Stage::LineTyped, typed)],
                     );
                 })
                 .map_err(|e| e.to_string())?;

@@ -3,7 +3,7 @@
 //! own (the last `KEPT` of them) and shown by `cursio doctor`, so that what makes a start slow is read from numbers and not guessed.
 //!
 //! A start passes through several programs and each notes the stages it sees: the window (the press, the line it chose, the old pane
-//! let go, the first row, the composer), the session server (the shell is up, the line is typed) and `cursio acp` (it began, the
+//! let go, the first row, the composer), the session server (the shell is up, or was still starting when the wait for it ended, and the line is typed) and `cursio acp` (it began, the
 //! adapter was spawned and answered `initialize`, `session/load` was sent, the replay began and went quiet, and since fix209 the Thread said
 //! hello and the agent said it is ready, for EVERY Thread: a helper that `agent start` made has no window that puts it on the clock, and its
 //! notes are what `agent explain` reads to say the stage it is in and since when, `last_note_in`). The server and `cursio acp`
@@ -53,6 +53,10 @@ pub enum Stage {
     /// The field of the Thread takes words (build81_thread_ready_start, `b2`): a message said now waits for the agent and goes the moment it
     /// is ready. It is the first thing a person can use, long before `ComposerReady`, which is the agent's.
     FieldReady,
+    /// The shell of the new pane was still starting when the wait for it ended (`pty::ShellWait::Slow`): its startup files take long, and the line that
+    /// starts the agent is typed to it anyway, to be read when it has got through them. What the card of the start says (`your shell is slow to start`) is
+    /// read from this note. It stands where `ShellUp` would, which a start that has it does not.
+    ShellSlow,
     /// The shell of the new pane is up: it has taken the terminal over and can be typed to.
     ShellUp,
     /// The line that starts the agent is typed into the shell.
@@ -98,11 +102,12 @@ pub enum Stage {
 
 impl Stage {
     /// Every stage in the order a start goes through them (the tests pin that order and the one word of each; `from_word` reads it).
-    pub const ALL: [Stage; 22] = [
+    pub const ALL: [Stage; 23] = [
         Stage::Press,
         Stage::Decided,
         Stage::OldEnded,
         Stage::FieldReady,
+        Stage::ShellSlow,
         Stage::ShellUp,
         Stage::LineTyped,
         Stage::AcpStarted,
@@ -130,6 +135,7 @@ impl Stage {
             Stage::Decided => "decided",
             Stage::OldEnded => "old_ended",
             Stage::FieldReady => "field_ready",
+            Stage::ShellSlow => "shell_slow",
             Stage::ShellUp => "shell_up",
             Stage::LineTyped => "line_typed",
             Stage::AcpStarted => "acp_started",
@@ -158,6 +164,7 @@ impl Stage {
             Stage::Decided => "line chosen",
             Stage::OldEnded => "old pane let go",
             Stage::FieldReady => "field ready",
+            Stage::ShellSlow => "shell slow to start",
             Stage::ShellUp => "shell up",
             Stage::LineTyped => "line typed",
             Stage::AcpStarted => "cursio acp began",
@@ -177,6 +184,11 @@ impl Stage {
             Stage::PromptSent => "prompt handed to the agent",
             Stage::FirstReply => "first row of the answer",
         }
+    }
+
+    /// The stage that the end of the wait for a shell notes: the shell is up, or it was still starting when the wait gave up.
+    pub fn of_shell(slow: bool) -> Stage {
+        if slow { Stage::ShellSlow } else { Stage::ShellUp }
     }
 
     /// The stage that has this word in the file of notes, when there is one (`agent explain` reads a pane's last note back by it).
@@ -541,6 +553,22 @@ pub(crate) fn last_note_in(dir: &Path, pane: u32) -> Option<(Stage, u64)> {
         .map(|(at, stage)| (stage, at))
 }
 
+/// Whether the shell of a pane was slow to start, as the notes of the pane say it: `Some(true)` once the server noted `ShellSlow`, `Some(false)` once it noted
+/// `ShellUp`, and none while it has noted neither (the wait for the shell is not over, or the pane is another computer's). The file is left as it is: the
+/// window asks while the start goes on, and takes the notes when it ends (`take`).
+pub fn shell_was_slow(pane: u32) -> Option<bool> {
+    shell_was_slow_in(&notes_dir(), pane)
+}
+
+pub(crate) fn shell_was_slow_in(dir: &Path, pane: u32) -> Option<bool> {
+    let text = std::fs::read_to_string(notes_file(dir, pane)).ok()?;
+    text.lines().filter_map(|line| serde_json::from_str::<Line>(line).ok()).find_map(|line| match line {
+        Line::Stage { stage: Stage::ShellSlow, .. } => Some(true),
+        Line::Stage { stage: Stage::ShellUp, .. } => Some(false),
+        _ => None,
+    })
+}
+
 pub(crate) fn take_in(dir: &Path, pane: u32) -> Taken {
     let file = notes_file(dir, pane);
     let text = std::fs::read_to_string(&file).unwrap_or_default();
@@ -571,3 +599,7 @@ fn forget_old(dir: &Path, kept: Duration) {
 #[cfg(test)]
 #[path = "switch_timeline_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "switch_timeline_shell_tests.rs"]
+mod shell_tests;

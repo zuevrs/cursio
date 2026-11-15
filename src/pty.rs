@@ -509,37 +509,58 @@ pub fn kill(master: &WinPtyHandle, shell_pid: u32) {
     master.kill();
 }
 
-/// Reads whatever is there, giving up after `timeout_ms` if there is nothing.
-/// Returns `Ok(None)` on a timeout.
+/// How the wait for a shell to take the terminal over ended (`wait_for_prompt`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShellWait {
+    /// The shell turned the echo off, which it does when it is ready to edit a line itself.
+    Ready,
+    /// The echo was still on when the limit came: the shell is slow to start (its startup files take long), and what is typed now is echoed raw and
+    /// read by the shell only when it has got through them.
+    Slow,
+    /// Nothing can be said: the settings could not be read (the pane is gone), or the terminal has no echo flag to read (a pseudo-console).
+    Unknown,
+}
+
 /// Waits until the program on the pty has taken over the terminal, for at
-/// most `limit`. A shell that is ready for a command turns the terminal's
+/// most `limit`, and says how the wait ended. A shell that is ready for a command turns the terminal's
 /// echo off so that it can edit the line itself; until then, anything typed
 /// is echoed raw by the terminal driver and then drawn again by the shell.
 #[cfg(unix)]
-pub fn wait_for_prompt(master: &File, limit: std::time::Duration) {
-    let started = std::time::Instant::now();
-    while started.elapsed() < limit {
+pub fn wait_for_prompt(master: &File, limit: std::time::Duration) -> ShellWait {
+    waited_for_echo_off(limit, std::time::Duration::from_millis(8), || {
         // SAFETY: reads the settings of a descriptor we keep open into a
         // value we own; a failure just ends the wait.
-        let ready = unsafe {
+        unsafe {
             let mut settings: libc::termios = std::mem::zeroed();
-            if libc::tcgetattr(master.as_raw_fd(), &mut settings) != 0 {
-                return;
-            }
-            settings.c_lflag & libc::ECHO == 0
-        };
-        if ready {
-            return;
+            (libc::tcgetattr(master.as_raw_fd(), &mut settings) == 0).then(|| settings.c_lflag & libc::ECHO == 0)
         }
-        std::thread::sleep(std::time::Duration::from_millis(8));
+    })
+}
+
+/// The loop of `wait_for_prompt` over any reading of the echo flag (`None`: it cannot be read), looking every `every` and at least once, so that a
+/// test can tell it what the flag says and when.
+#[cfg(unix)]
+fn waited_for_echo_off(limit: std::time::Duration, every: std::time::Duration, mut echo_off: impl FnMut() -> Option<bool>) -> ShellWait {
+    let started = std::time::Instant::now();
+    loop {
+        match echo_off() {
+            None => return ShellWait::Unknown,
+            Some(true) => return ShellWait::Ready,
+            Some(false) => {}
+        }
+        if started.elapsed() >= limit {
+            return ShellWait::Slow;
+        }
+        std::thread::sleep(every);
     }
 }
 
 /// A pseudo-console has no echo flag to read: whether the shell on it is ready is told by what it prints. The wait ends when the shell has begun
-/// to print and has been quiet for a moment (it has drawn its prompt), or at `limit`, or when its screen has ended.
+/// to print and has been quiet for a moment (it has drawn its prompt), or at `limit`, or when its screen has ended; which of them is not said.
 #[cfg(windows)]
-pub fn wait_for_prompt(master: &WinPtyHandle, limit: std::time::Duration) {
+pub fn wait_for_prompt(master: &WinPtyHandle, limit: std::time::Duration) -> ShellWait {
     master.wait_for_output(limit);
+    ShellWait::Unknown
 }
 
 /// Whether the program in the foreground of the pty waits for a password: it has switched the echo off and still reads a line, which is what
@@ -569,6 +590,8 @@ fn echo_off_in_a_line(local_flags: libc::tcflag_t) -> bool {
     local_flags & libc::ECHO == 0 && local_flags & libc::ICANON != 0
 }
 
+/// Reads whatever is there, giving up after `timeout_ms` if there is nothing.
+/// Returns `Ok(None)` on a timeout.
 #[cfg(unix)]
 pub fn read_timeout(file: &File, buffer: &mut [u8], timeout_ms: i32) -> io::Result<Option<usize>> {
     use std::io::Read as _;
@@ -944,3 +967,5 @@ mod tests {
 mod windows_tests;
 #[cfg(all(test, windows))]
 mod prompt_tests;
+#[cfg(all(test, unix))]
+mod shell_wait_tests;

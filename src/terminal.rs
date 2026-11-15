@@ -469,6 +469,9 @@ pub struct Terminal {
     /// making, and again each time the Thread is begun anew in it (`hear_chat` reads `ChatLog::is_starting` flip on). It is the age of a start while the agent is
     /// not up (`start_age`, `quiet_start`). `born` is the real clock's and is for the silence of a program.
     start_began: Instant,
+    /// The shell that starts the agent of this pane was still starting when the wait for it ended, which the server notes (`Stage::ShellSlow`) and the window reads
+    /// while the start goes on (`slow_shell`): the card of the start says why the agent takes long. Each start of the agent begins without it.
+    slow_shell: bool,
 
     cols: u16,
     rows: u16,
@@ -728,6 +731,7 @@ impl Terminal {
             activity: Activity::default(),
             born: Instant::now(),
             start_began: crate::widgets::now(),
+            slow_shell: false,
             cols,
             rows,
             cell_w: 8.0,
@@ -960,6 +964,7 @@ impl Terminal {
             self.chat = Some(log);
             // The first thing a pane hears of a Thread begins its start, whatever the pane was before.
             self.start_began = crate::widgets::now();
+            self.slow_shell = false;
         }
         // A Thread that a window attached to is told `Reset`, `Hello` and only then its rows: the window's own notes of the session that a file holds wait for
         // them before the first one comes (`b987`).
@@ -978,6 +983,7 @@ impl Terminal {
         // A start that begins again (a sign-in that was gone through, a switch of the agent, a Thread begun anew in the pane) is a start with a quiet of its own.
         if !was_starting && self.chat.as_ref().is_some_and(|chat| chat.is_starting()) {
             self.start_began = crate::widgets::now();
+            self.slow_shell = false;
         }
         self.keep_thread_title(titled, cx);
         // The session is told from its beginning again: the rows above it are put in the log that was made new, and filed once the session is known.
