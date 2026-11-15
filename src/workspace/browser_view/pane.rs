@@ -11,8 +11,12 @@
 //! pane's place is this module's, and what the keyboard is given is the browser's page or its address (`Pane::focus_handle`, `Pane::holds_keyboard`).
 //!
 //! ONE BROWSER, SEVERAL PLACES. The window has one browser: one page that is looked at, however many panes of the kind there are. A tab that holds more than one (a pane that
-//! was carried into the tab of another) draws the page in the one that has the keyboard, or the first, and says in the others where it is (`browser_holder`). The card that
-//! the `...` of the bar opens (`render_browser_window`) is the same browser in another place: while a tab has a pane of the Browser, the card is not opened over it.
+//! was carried into the tab of another) draws the page in the one that has the keyboard, or the first, and says in the others where it is (`browser_holder`).
+//!
+//! WHO MAKES ONE. The person does, with the tile `Browser` of the new tab's page and the palette's `New Browser tab`. A program does too, and the window has no other place to
+//! show a page in: a page that an agent opens (its `browser` tool, `cursio browser open`) is shown by the Browser's tab, or by a tab that is made for it behind the one in front
+//! and told of (`browser_opened_by_a_program`; not with `browser_panel = manual`); and a link of a Thread (the preview of a local address) opens a pane beside that Thread when
+//! its pane has the room for both, and a tab when it has not (`open_browser_beside`).
 
 use super::*;
 
@@ -52,7 +56,7 @@ impl Workspace {
     }
 
     /// The pane of the Browser kind that the window has: the one in the tab in front when it has one, else the first of them. None when there is none, which is when the
-    /// browser is shown in its card or not at all.
+    /// browser is not shown at all.
     pub(in crate::workspace) fn browser_pane(&self) -> Option<PaneId> {
         let here = self.tabs.get(self.active).and_then(|tab| self.float.panes(tab).into_iter().find(|id| self.is_browser_pane(*id)));
         here.or_else(|| self.panes.iter().filter(|(_, pane)| pane.browser.is_some()).map(|(id, _)| *id).min())
@@ -76,9 +80,9 @@ impl Workspace {
         shown.iter().copied().find(|id| *id == focused).or_else(|| shown.first().copied())
     }
 
-    /// Whether the browser is drawn now: in the card that the bar's `...` opens, or in a pane of the Browser kind that the tab in front draws.
+    /// Whether the browser is drawn now: in a pane of the Browser kind that the tab in front draws.
     pub(in crate::workspace) fn browser_shown(&self) -> bool {
-        self.browser.window_open || self.browser_holder().is_some()
+        self.browser_holder().is_some()
     }
 
     /// What the tab and the head of the Browser say it is: the page's title (`tab_name`).
@@ -102,17 +106,13 @@ impl Workspace {
         true
     }
 
-    /// The pane `id` is the Browser from now on: it keeps its place, its number and its tab, and the shell that it had is hidden under what the browser draws. The card of the
-    /// bar gives way where it was open over the tab (the browser is shown in one place at a time), the browser is looked for (`browser_follow`) and the keyboard is in the
-    /// page, as a Terminal's is in its screen.
+    /// The pane `id` is the Browser from now on: it keeps its place, its number and its tab, and the shell that it had is hidden under what the browser draws. The browser is
+    /// looked for (`browser_follow`) and the keyboard is in the page, as a Terminal's is in its screen.
     pub(in crate::workspace) fn make_browser(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         if !self.seat_browser(id, window, cx) {
             return;
         }
         self.browser.used = true;
-        if self.browser.window_open {
-            self.close_browser_window(window, cx);
-        }
         self.browser_follow(cx);
         self.focus_current(window, cx);
         self.touch(cx);
@@ -146,8 +146,8 @@ impl Workspace {
         Some(pane)
     }
 
-    /// `New Browser tab` (the palette): a tab of the Browser kind. The window has one browser, so where a pane of it stands already this goes to that pane, as the line
-    /// `Browser` of the `...` does to its card, and a second tab is not made for the same page.
+    /// `New Browser tab` (the palette): a tab of the Browser kind. The window has one browser, so where a pane of it stands already this goes to that pane, and a second tab is
+    /// not made for the same page.
     pub(in crate::workspace) fn new_browser_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(id) = self.browser_pane() {
             self.reveal(id, window, cx);
@@ -155,6 +155,94 @@ impl Workspace {
         }
         let cwd = self.current_directory(cx);
         self.open_browser_tab(cwd, window, cx);
+    }
+
+    /// Makes sure that the tab in front draws the browser before a page is opened in it: a page that is opened where no pane of the Browser is in front (an address chosen
+    /// from a list, a port) goes to the Browser's tab, which is made when the window has none.
+    pub(in crate::workspace) fn browser_in_front(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.browser_holder().is_none() {
+            self.new_browser_tab(window, cx);
+        }
+    }
+
+    /// The pane of the Browser kind that the tab at `ix` has, if it has one.
+    fn browser_pane_in(&self, ix: usize) -> Option<PaneId> {
+        let tab = self.tabs.get(ix)?;
+        self.float.panes(tab).into_iter().find(|id| self.is_browser_pane(*id))
+    }
+
+    /// A page that a program opened (an agent's `browser` tool, `cursio browser open`) where no pane of the Browser is in front. The person is not moved, and what they type
+    /// goes where it was going: the tab that has the Browser is told of (a note over the panes, with a way to it), and where the window has none, a tab of the Browser kind is
+    /// made at the end of the tabs and told of the same way. A Browser that is behind a pane that is zoomed is left as it is.
+    pub(in crate::workspace) fn browser_opened_by_a_program(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.used = true;
+        let ix = match self.browser_pane() {
+            Some(pane) => self.tab_of_pane(pane),
+            None => self.make_browser_tab_behind(window, cx),
+        };
+        if let Some(ix) = ix {
+            self.arrived(ix, false, window, cx);
+        }
+    }
+
+    /// A tab of the Browser kind at the end of the tabs, behind the one in front: the keyboard stays where it is, and the browser is looked for when the tab is gone to
+    /// (`browser_follow`). The place of the tab is the answer.
+    fn make_browser_tab_behind(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<usize> {
+        let cwd = self.current_directory(cx);
+        let pane = self.spawn_pane_with_program(cwd, None, None, window, cx);
+        if !self.seat_browser(pane, window, cx) {
+            return None;
+        }
+        let id = self.next_tab;
+        self.next_tab += 1;
+        self.tabs.push(Tab { id, root: Node::Leaf(pane), focused: pane, name: None, kept_with: None, pinned: false, zoomed: None });
+        self.touch(cx);
+        cx.notify();
+        Some(self.tabs.len() - 1)
+    }
+
+    /// Whether the pane `from` has the room for the page beside it: it is a tile of the tab in front, and it is as wide and as high as a pane must be for a file to be read
+    /// beside its Thread (`file_beside::has_room`).
+    fn browser_fits_beside(&self, from: PaneId, window: &Window) -> bool {
+        let Some(tab) = self.tabs.get(self.active) else { return false };
+        if self.float.get(tab.id, from).is_some() || !tab.root.leaves().contains(&from) {
+            return false;
+        }
+        let layout = tab.root.layout_zoomed(self.panes_area(window), GAP, tab.zoomed);
+        layout.rect_of(from).is_some_and(super::super::file_beside::has_room)
+    }
+
+    /// The pane `from` is split in two and the right half is the Browser, which has the keyboard. None when the split made no pane.
+    fn split_browser(&mut self, from: PaneId, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        self.focus_pane(from, window, cx);
+        let cwd = self.current_directory(cx);
+        self.split_into(Axis::Columns, cwd, None, window, cx);
+        let pane = self.tabs.get(self.active)?.focused;
+        if pane == from {
+            return None;
+        }
+        self.make_browser(pane, window, cx);
+        Some(pane)
+    }
+
+    /// A page is to be opened for the Thread in `from` (a link of its words): the Browser is put where both can be looked at. The tab of the Thread that has a pane of the Browser
+    /// already is where the page opens; else the Thread's pane is split in two with the page beside it, when the pane has the room (`browser_fits_beside`); else the page opens in a
+    /// tab of the Browser kind (`new_browser_tab`).
+    pub(in crate::workspace) fn open_browser_beside(&mut self, from: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let home = self.tab_of_pane(from);
+        if let Some(pane) = home.and_then(|ix| self.browser_pane_in(ix)) {
+            self.reveal(pane, window, cx);
+        } else if home == Some(self.active) && self.browser_fits_beside(from, window) {
+            self.split_browser(from, window, cx);
+        } else {
+            self.new_browser_tab(window, cx);
+        }
+    }
+
+    /// `⌘.` in a pane of the Browser (`PageKey::ToTerminal`): the keyboard goes to the pane before it in its tab, the Thread or the terminal that it stands beside. A pane that
+    /// is alone in its tab keeps it.
+    pub(in crate::workspace) fn browser_hands_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.step_pane(-1, window, cx);
     }
 
     /// The card of a pane that is the Browser, `rect` big at `rect`'s corner (a card at the corner of a box on its way is `rect` at the box's own corner): the head with the
@@ -283,7 +371,7 @@ impl Workspace {
             .child(controls);
         let header = probe::named(header.id(("pane-head", id)), move || format!("pane-head-{id}"));
         let body = if holds {
-            self.browser_body(rect.w, true, window, cx)
+            self.browser_body(cx)
         } else {
             // The page is drawn in the pane of this tab that has the keyboard: a press here is the way to it.
             div()
@@ -321,7 +409,7 @@ impl Workspace {
             .shadow(super::super::pane_fade::lift(&theme, fade.surface))
             .text_color(theme.text)
             // A key that is not the page's (Escape ends a pick, the window's own keys) comes up to the pane from the page or the address that has the keyboard.
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_card_key(event, true, window, cx)))
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_pane_key(event, window, cx)))
             .children(inside)
             .child(body)
             // While a pane is carried: where it would go if it were dropped against an edge of this one.

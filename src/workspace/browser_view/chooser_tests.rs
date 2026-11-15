@@ -12,7 +12,7 @@ use gpui_kit::{AnyWindowHandle, TestAppContext};
 #[cfg(unix)]
 use std::path::PathBuf;
 
-/// A window with the browser card open on a page: what the window sends to the browser comes out of the receiver.
+/// A window with the browser open in a pane, on a page: what the window sends to the browser comes out of the receiver.
 #[cfg(unix)]
 fn open_block(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>, mpsc::Receiver<Cmd>) {
     let (out_stream, _peer) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
@@ -26,13 +26,10 @@ fn open_block(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowH
     let (guard, handle, view) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[7600], "page", window, cx);
-        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "https://example.com/upload".into(), title: "Upload".into(), loading: false };
-        ws.browser.used = true;
-        ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(tab);
-        ws.browser.active_tab = Some(tab);
+        // The pane of the tab in front is the Browser: the page is where the pane is.
+        ws.make_browser(7600, window, cx);
         ws
     });
     (guard, handle, view, rx)

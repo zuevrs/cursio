@@ -160,9 +160,10 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.card_open(card::View::Changes, window, cx);
                 }
+                // A localhost preview pill of the words: the page is opened beside this Thread (in a pane, or in a tab when there is no room), by the Browser.
                 ChatEvent::OpenBrowser(url) => {
                     this.note_focus(id, cx);
-                    this.browser_open_from_chat(url.clone(), window, cx);
+                    this.browser_open_from_chat(id, url.clone(), window, cx);
                 }
                 // A path on a row of a tool: the file is shown (beside the Thread when the pane has room, over it when it has not) and
                 // the panel at the right stays as it was, open or shut.

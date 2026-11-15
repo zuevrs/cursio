@@ -153,7 +153,7 @@ fn the_palette_line_opens_a_tab_whose_pane_is_the_browser_called_by_its_page_and
     // The keyboard is in the page, as a Terminal's is in its screen, and the browser is the one that is looked for.
     assert!(cx.update_window(handle, |_, window, cx| ws.read(cx).browser_has_keyboard(window)).expect("the window is open"), "the page has the keyboard");
     assert!(cx.update(|cx| ws.read(cx).browser_shown()), "the browser is shown, in the pane");
-    assert!(!cx.update(|cx| ws.read(cx).browser.window_open), "and not in its card as well");
+    assert!(cx.update(|cx| ws.read(cx).browser_wanted()), "and it is wanted exactly because a pane of the Browser is in front");
 }
 
 #[gpui_kit::test]

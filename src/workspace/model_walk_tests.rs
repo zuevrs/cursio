@@ -260,7 +260,8 @@ fn part_of(command: Command) -> Part {
         | ReportProblem | SaveSelectionAsPrompt | CheckForUpdates => Part::Out(OPENS),
         RestartShell => Part::Out(NEEDS_A_SERVER),
         ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
-        Browser | NewBrowserTab => Part::Out(A_WEB_VIEW),
+        // Mended to the new fact (`build294_browser_is_a_tab`): `Show the browser` (`Browser`) is no command any more; the Browser is the tab that `New Browser tab` makes.
+        NewBrowserTab => Part::Out(A_WEB_VIEW),
         DesignGallery => Part::Out(ONLY_DRAWN),
         CustomizeView => Part::Out(A_MENU),
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).

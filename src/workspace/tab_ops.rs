@@ -407,7 +407,6 @@ impl Workspace {
                 let removed = self.tabs.remove(ix);
                 // A pane that ends keeps its own rule below (the tab that stood after it); it only leaves the list of the tabs that were in front.
                 self.goto.forget_tab(removed.id);
-                self.browser.open_tabs.remove(&removed.id);
                 self.forget_gone_chosen();
                 self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
@@ -438,7 +437,6 @@ impl Workspace {
         self.note_closing(ix, cx);
         let tab = self.tabs.remove(ix);
         self.goto.forget_tab(tab.id);
-        self.browser.open_tabs.remove(&tab.id);
         self.forget_gone_chosen();
         // Every pane of the tab ends with it: the floats too, which are in no tree.
         let panes = self.float.panes(&tab);

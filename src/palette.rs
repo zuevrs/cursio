@@ -217,8 +217,6 @@ pub enum Command {
     InsertPrompt,
     /// What is selected, kept in the library as a prompt, under a name that is asked for.
     SaveSelectionAsPrompt,
-    /// The panel at the right of the panes, at the browser an agent drives (`cursio browser`), live, and the person's to click in.
-    Browser,
     /// A schedule of the config, picked from a list, started now.
     RunSchedule,
     /// The rail's card of the runs of the schedules that the person has not seen.
@@ -610,7 +608,6 @@ impl Command {
         Command::InsertPrompt,
         Command::InsertRecentPath,
         Command::SaveSelectionAsPrompt,
-        Command::Browser,
         Command::RunSchedule,
         Command::ShowScheduleRuns,
         Command::ZoomPane,
@@ -809,7 +806,6 @@ impl Command {
             Command::InsertPrompt => "Insert prompt...",
             Command::InsertRecentPath => "Insert recent path...",
             Command::SaveSelectionAsPrompt => "Save selection as prompt...",
-            Command::Browser => "Show the browser",
             Command::RunSchedule => "Run an automation...",
             Command::ShowScheduleRuns => "Show automation runs",
             Command::ZoomPane => "Zoom pane",
@@ -1088,7 +1084,6 @@ impl Command {
             | Command::FetchFile
             | Command::InsertPrompt
             | Command::SaveSelectionAsPrompt
-            | Command::Browser
             | Command::NewBrowserTab
             | Command::RunSchedule
             | Command::ShowScheduleRuns
@@ -1343,7 +1338,6 @@ impl Command {
             Command::InsertPrompt => "library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse",
             Command::InsertRecentPath => "recent path folder directory lately quote",
             Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
-            Command::Browser => "browser web page chrome chromium screencast live agent drives driving panel right website url address tab click type see",
             Command::RunSchedule => "automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand",
             Command::ShowScheduleRuns => "automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results",
             Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",

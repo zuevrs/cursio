@@ -146,8 +146,8 @@ impl Workspace {
         }
     }
 
-    /// Whether something covers the window so that the drawer neither comes nor stays: the palette, the overview, a sheet, a viewer, the
-    /// browser's window. The menu of a tab and the menu of the mark are the drawer's own and are not here.
+    /// Whether something covers the window so that the drawer neither comes nor stays: the palette, the overview, a sheet, a viewer. The menu of a tab and the menu of the
+    /// mark are the drawer's own and are not here.
     pub(super) fn covers_the_window(&self) -> bool {
         self.palette.is_some()
             || self.overview.is_some()
@@ -158,7 +158,6 @@ impl Workspace {
             || self.schedules_open.is_some()
             || self.pane_menu.is_some()
             || self.files_menu.is_some()
-            || self.browser.window_open
             || self.update_covered()
     }
 

@@ -59,10 +59,9 @@ impl Pointer {
 
 impl Workspace {
     /// Whether something is open that the pointer is for, so that it must not carry the keyboard away from it: what Esc puts away (`over_the_window`: the
-    /// palette, a form, a menu, the overview, a rename), and what only a pointer is doing (the design gallery, a pane or a divider that is held, the browser's
-    /// window, a card of the pane's head).
+    /// palette, a form, a menu, the overview, a rename), and what only a pointer is doing (the design gallery, a pane or a divider that is held, a card of the pane's head).
     fn hover_is_busy(&self) -> bool {
-        self.over_the_window() || self.gallery || self.carrying.is_some() || self.drag.is_some() || self.browser.window_open || pane_hud_popover().is_some()
+        self.over_the_window() || self.gallery || self.carrying.is_some() || self.drag.is_some() || pane_hud_popover().is_some()
     }
 
     /// The pane that has the keyboard asks the person for something, or has a sheet of settings open over it.

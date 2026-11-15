@@ -153,9 +153,9 @@ fn window_line(line: MoreLine) -> MenuLine {
 
 impl Workspace {
     /// Whether the window is drawn in one row now: the tabs are in a list at the side and the list is put away (`list_put_away`: a window under 480 points and a list
-    /// that hides itself have their own ways), and the browser's window, which has all the room of the panes and a head of its own, is not open.
+    /// that hides itself have their own ways).
     pub(super) fn one_row(&self, window_width: f32) -> bool {
-        one_row_allowed(crate::caption::windows_window()) && self.list_put_away(window_width) && !self.browser.window_open
+        one_row_allowed(crate::caption::windows_window()) && self.list_put_away(window_width)
     }
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
