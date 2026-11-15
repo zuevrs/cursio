@@ -500,11 +500,49 @@ pub(crate) fn omp_session_exists(home: &Path, session_id: &str) -> bool {
 /// The name omp and pi give the folder that keeps the sessions of a folder: its path
 /// without the slash it begins with, the slashes (and colons) as dashes, and
 /// two dashes on each side (verified in a real Pi 0.73.1 run: `--private-tmp-pi-probe-work--`).
+/// It is the only name pi makes, the one of omp 15 and older, and the one of a folder outside the person's home in every omp; omp 18.20 and later
+/// name a folder under home another way (`home_folder`), so this is no longer the only name that an omp folder of sessions has.
 pub fn project_folder(root: &Path) -> String {
     let path = root.to_string_lossy();
     let path: String =
         path.trim_start_matches('/').chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
     format!("--{path}--")
+}
+
+/// The name omp 18.20 and later give the folder that keeps the sessions of a folder under the person's home: a dash, then the path below home with its
+/// slashes (and colons) as dashes, so that home itself is `-`, `~/Projects` is `-Projects` and `~/.bb/work` is `-.bb-work`. None where `root` is not
+/// under `home`: its folder has the `--path--` name of `project_folder`, as it has for pi and in omp 15 and older.
+pub fn home_folder(root: &Path, home: &Path) -> Option<String> {
+    let (root, home) = (root.to_string_lossy(), home.to_string_lossy());
+    let below = if crate::os_fs::same_place(Path::new(&*root), Path::new(&*home)) { "" } else { crate::os_paths::inside(&root, &home)? };
+    let below: String = below.trim_end_matches(['/', '\\']).chars().map(|c| if matches!(c, '/' | '\\' | ':') { '-' } else { c }).collect();
+    Some(format!("-{below}"))
+}
+
+/// The name, among those that `home_folder` makes, that stands for a project at `root` in the folders of omp's sessions: the one `home_folder` gives it
+/// where it is under `home`, and `-` where it is home itself or holds it (every folder named by a path below home is then inside the project). None for a
+/// project that is not rooted, or that has no place in home.
+fn home_name_of(root: &Path, home: &Path) -> Option<String> {
+    if !crate::os_paths::is_rooted(&root.to_string_lossy()) {
+        return None;
+    }
+    if crate::os_fs::is_within(home, root) { Some("-".to_string()) } else { home_folder(root, home) }
+}
+
+/// Whether `name`, a folder of omp's `sessions`, is the folder that `own` (a name from `home_name_of`) says, or one of a folder inside it: the name
+/// itself, or the name and a dash and more. The second may as well be the folder of a place beside it that begins with the same words (`~/Projects-two`
+/// next to `~/Projects`), which the header of each session tells apart, as it does for the other names. `-` is home, and every name made from a path
+/// below home is in it: any that is not the `--path--` kind of a place outside home.
+fn in_home_folder(name: &str, own: &str) -> bool {
+    if own == "-" {
+        return name.starts_with('-') && !is_outside_name(name);
+    }
+    super::after_name(name, own) == Some("") || super::after_name(name, &format!("{own}-")).is_some()
+}
+
+/// Whether `name` is made as `project_folder` makes one, two dashes on each side of a path.
+fn is_outside_name(name: &str) -> bool {
+    name.len() >= 4 && name.starts_with("--") && name.ends_with("--")
 }
 
 /// The newest sessions of omp, or of pi, in EVERY folder of `home/sessions` (the list of all projects, `/resume` in omp's own screen),
@@ -548,7 +586,8 @@ pub(crate) fn omp_every_session(product: Product, home: &Path, now: SystemTime, 
 
 /// The sessions of omp, or of pi, of a project that are not being written to. Both keep
 /// each one as `<time>_<id>.jsonl` in `sessions/<project_folder>/` (verified in Pi 0.73.1:
-/// `2026-10-18T17-06-02-445Z_01a14ffa-3e4a-75ce-9d6b-8ee87c471914.jsonl`). omp writes its
+/// `2026-10-18T17-06-02-445Z_01a14ffa-3e4a-75ce-9d6b-8ee87c471914.jsonl`); omp 18.20 and later name that folder by the path below the person's home
+/// where the project is under it (`home_folder`), and the person's home is `procinfo::home()`, as everywhere else. omp writes its
 /// own `title` record on the first line and `session` on the second; pi begins with `session`
 /// (`version: 3`, `id`, `timestamp`, `cwd`) on the first line and has no `title` line.
 pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now: SystemTime, going: bool, reach: Reach<'_>) -> Vec<Past> {
@@ -560,6 +599,12 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
         }
     };
     let own: Vec<String> = roots.iter().map(|root| project_folder(root)).collect();
+    // omp 18.20 and later name the folder of a place under the person's home by the path below home (`home_folder`), and have only a place outside
+    // home in the `--path--` form; the old form is still read, for omp 15 and older and for a place outside home. pi has the old form alone.
+    let under_home: Vec<String> = match crate::procinfo::home() {
+        Some(person) if product == Product::Omp => roots.iter().filter_map(|root| home_name_of(root, &person)).collect(),
+        _ => Vec::new(),
+    };
     // The folder of the project itself, and the ones of the folders in it (which begin with the same words,
     // and may be those of another project: the folder a session says it was in tells).
     let mine: Vec<PathBuf> = folders
@@ -568,6 +613,7 @@ pub(crate) fn omp_sessions(product: Product, roots: &[PathBuf], home: &Path, now
             let name = entry.file_name().to_string_lossy().into_owned();
             // The letters of the name are told apart by their case on a Unix and not on Windows (`after_name`, build228 t5).
             own.iter().any(|own| super::after_name(&name, own) == Some("") || super::after_name(&name, &format!("{}-", own.strip_suffix("--").unwrap_or(own))).is_some())
+                || under_home.iter().any(|own| in_home_folder(&name, own))
         })
         .map(|entry| entry.path())
         .collect();

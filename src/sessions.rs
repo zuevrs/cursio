@@ -56,6 +56,9 @@ mod one_off_cut_tests;
 // How far a project's list reaches: the bound is for the project (build164 s2), and the cut to the newest comes after what the card does not list (s5).
 #[cfg(test)]
 mod project_bound_tests;
+// omp 18.20 files a place under the person's home folder by the path below home (`-Projects`), which the list of a project there has to look for as well.
+#[cfg(test)]
+mod omp_home_names_tests;
 // A Codex thread that went on in a second rollout after a rewind: found by its id, handed over, searched and listed as one.
 #[cfg(test)]
 mod codex_rewound_tests;
@@ -2606,6 +2609,9 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    // These are the names that omp 15 and older made, that pi makes, and that every omp makes for a place outside the home folder. They are no longer the
+    // only names of an omp folder of sessions: omp 18.20 names a place under home by the path below it (`-Projects`), which `omp_sessions` reads as well
+    // (`omp_home_names_tests`).
     #[test]
     fn omp_names_the_folder_of_a_place_by_its_path() {
         assert_eq!(omp_folder(Path::new("/private/tmp")), "--private-tmp--");
