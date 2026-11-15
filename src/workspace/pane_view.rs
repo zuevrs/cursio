@@ -179,6 +179,8 @@ pub(super) enum HeaderMenuDo {
     CopyPaneNumber,
     /// Opens the list of the notices (`workspace/notices_list.rs`, build240): a line every pane's menu has, with the count of the problems that nobody has looked at.
     Notices,
+    /// Puts the Thread of the pane on the clipboard as a Markdown document (`workspace/thread_export.rs`): a line of the head menu of a Thread that has had something said in it.
+    CopyThreadMarkdown,
 }
 
 /// The name of the head menu's line for an agent's settings: omp's keeps the name that its scripts click, and the sheets that read the
@@ -1006,6 +1008,10 @@ impl Workspace {
                 true,
             ));
         }
+        // The Thread as a document, beside the number of its session: only where the pane shows a Thread that has had something said in it.
+        if self.has_thread_document(id, cx) {
+            rows.push(("Copy Thread as Markdown".to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
+        }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
         // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count).
@@ -1094,6 +1100,7 @@ impl Workspace {
             HeaderMenuDo::Wake => self.wake_thread(id, cx),
             HeaderMenuDo::CopyPaneNumber => self.copy_pane_number(id, cx),
             HeaderMenuDo::Notices => self.toggle_notices(window, cx),
+            HeaderMenuDo::CopyThreadMarkdown => self.copy_thread_markdown(id, cx),
         }
         cx.notify();
     }

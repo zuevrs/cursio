@@ -236,7 +236,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
         for line in head.into_iter().filter(|line| !shown.contains(&line.key)).map(pictured) {
             if matches!(line.what, LineDo::Bar(_)) {
                 window_group.push(line);
-            } else if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::OmpSettings)) {
+            } else if matches!(line.what, LineDo::Head(HeaderMenuDo::CopySessionId(_) | HeaderMenuDo::CopyThreadMarkdown | HeaderMenuDo::OmpSettings)) {
                 session_group.push(line);
             } else {
                 pane_group.push(line);
@@ -258,7 +258,7 @@ pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuL
 fn head_line_icon(key: &str) -> Option<&'static str> {
     Some(match key {
         "find-in-thread" => assets::SEARCH,
-        "copy-session-id" | "copy-pane-number" => assets::COPY,
+        "copy-session-id" | "copy-pane-number" | "copy-thread-markdown" => assets::COPY,
         "notices" => assets::BELL,
         "services" => assets::PLUG,
         "agent-settings" | "omp-settings" => assets::SETTINGS,
