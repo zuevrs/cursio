@@ -109,22 +109,27 @@ pub(super) fn note_times_at(took: &mut HashMap<usize, Took>, items: &[Item], fro
     }
 }
 
-/// A thought that took less than this is said to have been brief, and not given a time: the owner's "a second or two".
-pub(super) const BRIEFLY: Duration = Duration::from_secs(2);
+/// A thought that took less than this is said to have been brief, and not given a time: Cursor's thinking line says `Thought briefly` for under half a second.
+pub(super) const BRIEFLY: Duration = Duration::from_millis(500);
 
-/// What the header of a thought row says: `Thinking` while the agent thinks (no seconds that run, no dots), and once the thought is over
-/// how long it took in Cursor's words, `Thought 10s`, or `Thought briefly` when it took less than `BRIEFLY`; after them the title that the
-/// thought gave itself, when it gave one (`Thought 10s · Mapping the loader`; see `turn::thought_title`). Nothing else says these words.
+/// What the header of a thought row says, as Cursor's thinking line says it: `Thinking` while the agent thinks (no seconds that run, no dots; the title that the thought gave itself
+/// follows once it has one, `Thinking · Mapping the loader`), and once the thought is over the title FIRST and how long it took after it, `Mapping the loader 4s` (see
+/// `turn::thought_title`). A thought with no title says `Thought 10s`, or `Thought briefly` when it took less than `BRIEFLY`. Under that time a titled thought is its title
+/// alone, for the title says what it was, and one whose time is not known is the title, or `Thought`. Nothing else says these words.
 pub(super) fn thought_words(thinking: bool, took: Option<Duration>, title: Option<&str>) -> String {
-    let head = match (thinking, took) {
-        (true, _) => "Thinking".to_string(),
-        (false, Some(took)) if took < BRIEFLY => "Thought briefly".to_string(),
-        (false, Some(took)) => format!("Thought {}", crate::elapsed::took_secs(took.as_secs().max(1))),
-        (false, None) => "Thought".to_string(),
-    };
-    match title {
-        Some(title) => format!("{head} \u{b7} {title}"),
-        None => head,
+    if thinking {
+        return match title {
+            Some(title) => format!("Thinking \u{b7} {title}"),
+            None => "Thinking".to_string(),
+        };
+    }
+    let time = took.filter(|took| *took >= BRIEFLY).map(|took| crate::elapsed::took_secs(took.as_secs().max(1)));
+    match (title, time, took) {
+        (Some(title), Some(time), _) => format!("{title} {time}"),
+        (Some(title), None, _) => title.to_string(),
+        (None, Some(time), _) => format!("Thought {time}"),
+        (None, None, Some(_)) => "Thought briefly".to_string(),
+        (None, None, None) => "Thought".to_string(),
     }
 }
 
@@ -1322,7 +1327,7 @@ pub(super) fn thought_has_words(text: &str) -> bool {
 }
 
 /// A line that stands for what an agent thought, and ONE line at every time of it (`build120_thread_calm`, his form `thread_calm` Q1 A, as T3
-/// Code, Synara and MonoCode show it): `Thinking` while it is thought, `Thought 10s` when it ends, and its words behind a press, in the move
+/// Code, Synara and MonoCode show it): `Thinking` while it is thought, its title and the seconds (`Mapping the loader 4s`, `Thought 10s` where it had no title) when it ends, and its words behind a press, in the move
 /// that every row opens in. Nothing of it is open of itself, so nothing folds when it ends, and a reader who opened it keeps it open until he
 /// shuts it. The Find still reads the words of a shut thought and opens the one that is the match (`found_open`).
 pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
@@ -1378,8 +1383,9 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .rounded(px(design::R_SMALL))
         .text_size(px(THREAD_ROW))
         .text_color(dim)
-        .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::THINK, crate::controls::ICON_SMALL, theme.text_faint)))
-        .child(div().flex_1().min_w_0().truncate().child(label))
+        // No picture before the words, as Cursor's thinking line has none: the chevron at the end is the one mark of the line. The words are named `chat-thinking-label-N` and not
+        // `chat-thought-label-N`: the layout lint of the scripts takes every `chat-thought-` box that ends in a number for a row of the list, and this one stands inside its row.
+        .child(named(div().flex_1().min_w_0().truncate().child(label), move || format!("chat-thinking-label-{ix}")))
         .when(more, |this| {
             let line = this
                 .cursor_pointer()
@@ -1442,7 +1448,6 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             };
             let content = div()
                 .pt(px(S1))
-                .pl(px(16.0 + S2))
                 .text_size(px(CODE))
                 .text_color(dim)
                 .line_height(relative(PROSE_LINE))
@@ -1533,7 +1538,11 @@ pub(super) fn fold_words_of_run(
             _ => None,
         });
         let secs = worked.filter(|&s| s > 0).or_else(|| took_secs.filter(|&s| s > 0));
-        return (activity::thought_fold_line(secs, title.as_deref()), tally.failed);
+        // A title or a time is what the line says; where neither is known it is the count of the thoughts that any run is worded by, never the bare word `Thought`.
+        if title.is_some() || secs.is_some() {
+            return (activity::thought_fold_line(secs, title.as_deref()), tally.failed);
+        }
+        return (activity::fold_line(None, &tally), tally.failed);
     }
     (activity::fold_line(worked.map(worked_words), &tally), tally.failed)
 }

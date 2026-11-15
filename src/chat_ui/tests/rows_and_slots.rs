@@ -1046,27 +1046,28 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(clock_words(UNIX_EPOCH, UNIX_EPOCH, &|_| 0), "00:00");
     }
 
+    /// Mended to the new fact (Cursor's thinking line): the last title comes first and the seconds after it, and a run of only thoughts is never the bare word `Thought`.
     #[test]
-    fn a_run_of_thoughts_only_has_its_seconds_and_last_title_and_is_not_a_bare_thought() {
+    fn a_run_of_thoughts_only_has_its_last_title_and_its_seconds_after_it_and_is_never_a_bare_thought() {
         let titled = vec![
             Item::Thought("**First pass**\nLooking around.".into()),
             Item::Thought("**Mapping the loader**\nTracing imports.".into()),
         ];
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, Some(4), None, |_| false),
-            ("Thought 4s \u{b7} Mapping the loader".into(), 0)
+            ("Mapping the loader 4s".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, None, None, |_| false),
-            ("Thought \u{b7} Mapping the loader".into(), 0)
+            ("Mapping the loader".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, Some(0), None, |_| false),
-            ("Thought \u{b7} Mapping the loader".into(), 0)
+            ("Mapping the loader".into(), 0)
         );
         assert_eq!(
             fold_words_of_run(&titled, 0, 2, None, Some(6), |_| false),
-            ("Thought 6s \u{b7} Mapping the loader".into(), 0)
+            ("Mapping the loader 6s".into(), 0)
         );
 
         let untitled = vec![
@@ -1076,6 +1077,11 @@ use crate::testkit::mutate::thread_cpu_time;
         assert_eq!(
             fold_words_of_run(&untitled, 0, 2, Some(4), None, |_| false),
             ("Thought 4s".into(), 0)
+        );
+        // No title and no time: the count of the thoughts, as the line of any run says what was done, and not the bare word that says nothing.
+        assert_eq!(
+            fold_words_of_run(&untitled, 0, 2, None, None, |_| false),
+            ("Thought 2 times".into(), 0)
         );
 
         let with_tools = vec![
