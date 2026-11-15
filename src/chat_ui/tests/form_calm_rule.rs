@@ -1,6 +1,8 @@
 //! The rule of the bar under the field as data, with no window (`build16_form_calm`): at rest the bar shows what a person DOES (add, choose the
-//! model, speak, send), and what the agent is set to only when it is not the usual. Every agent of `chat_options::fixtures` is here, and so is
-//! the invariant that nothing the old bar had is left with no way to it: each control is either in the bar or a row of the model's first menu.
+//! model, speak, send), and what the agent is set to only when it is not the usual, except the access chip and the context ring, which are there
+//! always where the agent has a mode or says its context (`design50a_composer_row_where_access_context`). Every agent of `chat_options::fixtures`
+//! is here, and so is the invariant that nothing the old bar had is left with no way to it: each control is either in the bar or a row of the
+//! model's first menu.
 
 use crate::chat::{self, Cost, Usage};
 use crate::chat_options::{self, Footer, fixtures};
@@ -81,13 +83,15 @@ fn sorted(mut slots: Vec<Slot>) -> Vec<Slot> {
 }
 
 #[test]
-fn at_rest_the_bar_of_every_agent_of_the_fixtures_has_the_model_and_nothing_else_that_depends_on_the_agent() {
+fn at_rest_the_bar_of_every_agent_of_the_fixtures_has_the_model_and_the_access_chip_and_nothing_else_that_depends_on_the_agent() {
     for (case, who, said) in agents() {
         let footer = footer_of(who, &said);
         assert!(footer.model.is_some(), "{case}: an agent that is named has the chip of the model, the menu that holds the rest");
         let plan = at_rest(&footer);
-        assert_eq!(plan.bar, vec![Slot::Model], "{case}: every setting of these agents is at its usual, so the bar has the model and no more");
-        assert!(!plan.has(Slot::Mode) && !plan.has(Slot::Ring) && !plan.has(Slot::Left), "{case}: no mode, ring or plan: {:?}", plan.bar);
+        // MENDED by design50a_composer_row_where_access_context: the access chip is there at the usual too, for every agent that has a mode (it was only where the mode differed).
+        let wanted = if footer.mode.is_some() { vec![Slot::Model, Slot::Mode] } else { vec![Slot::Model] };
+        assert_eq!(plan.bar, wanted, "{case}: every setting of these agents is at its usual, so the bar has the model, and the access where the agent has a mode");
+        assert!(!plan.has(Slot::Ring) && !plan.has(Slot::Left), "{case}: no ring (nothing of the context was said) and no plan: {:?}", plan.bar);
     }
 }
 
@@ -118,12 +122,13 @@ fn the_rows_under_the_second_hairline_are_the_mode_then_the_other_options_of_the
 }
 
 #[test]
-fn a_thread_that_has_told_everything_has_one_chip_in_the_bar_and_every_other_control_as_a_row_in_the_order_of_the_old_bar() {
+fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_control_as_a_row_in_the_order_of_the_old_bar() {
     // The busiest Thread: omp, with its context a tenth full, the plan told and plenty left, the door to its sheet and two plugins.
     let footer = footer_of("omp", &fixtures::omp_reasoning());
     let (usage, left, plugins) = (used(12), calm_left(), two_plugins());
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins });
-    assert_eq!(plan.bar, vec![Slot::Model], "one chip, where the old bar had the model, the mode, the ring, the plan, the gear and two buttons");
+    // MENDED by design50a_composer_row_where_access_context: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still).
+    assert_eq!(plan.bar, vec![Slot::Model, Slot::Mode, Slot::Ring], "the model, the access and the ring, where the old bar had those, the plan, the gear and two buttons");
     assert_eq!(
         plan.lower,
         vec![Lower::Mode, Lower::Usage, Lower::Left, Lower::Door, Lower::Plugin(0), Lower::Plugin(1)],
@@ -133,18 +138,22 @@ fn a_thread_that_has_told_everything_has_one_chip_in_the_bar_and_every_other_con
 
 #[test]
 fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
-    // omp in Plan: its mode is a chip. Back in Default: it is not.
+    // omp in Plan: its mode is a chip, as in Default (MENDED by design50a_composer_row_where_access_context: the access chip is always there).
     let plan_mode = footer_of("omp", &with_option(fixtures::omp_reasoning(), "mode", json!("plan")));
     assert_eq!(at_rest(&plan_mode).bar, sorted(vec![Slot::Model, Slot::Mode]), "a mode that a person chose is told");
     assert!(plan_mode.mode.as_ref().is_some_and(|mode| !mode.usual));
+    let usual_mode = footer_of("omp", &fixtures::omp_reasoning());
+    assert_eq!(at_rest(&usual_mode).bar, sorted(vec![Slot::Model, Slot::Mode]), "and the mode at its usual is told as well");
+    // What the access chip adds to the bar of an agent, so that the options are read for what they alone put there.
+    let access = |footer: &Footer| if footer.mode.is_some() { vec![Slot::Mode] } else { Vec::new() };
     // Cursor Agent with Fast mode on: the chip of the option stays while it is on, the model's menu has the switch.
     let fast = footer_of("Cursor", &with_option(fixtures::cursor_boolean(), "fast_mode", json!(true)));
     let place = fast.others.iter().position(|other| other.chip.is_some()).expect("Fast mode on has a chip");
-    assert_eq!(at_rest(&fast).bar, sorted(vec![Slot::Model, Slot::Other(place)]), "an option that is on is told");
+    assert_eq!(at_rest(&fast).bar, sorted([vec![Slot::Model, Slot::Other(place)], access(&fast)].concat()), "an option that is on is told");
     assert!(at_rest(&fast).lower.iter().all(|row| *row != Lower::Other(place)), "Fast mode is the row of the model's list and not of the lower part");
     // The same Cursor Agent with it off: nothing of it.
     let off = footer_of("Cursor", &fixtures::cursor_boolean());
-    assert_eq!(at_rest(&off).bar, vec![Slot::Model]);
+    assert_eq!(at_rest(&off).bar, sorted([vec![Slot::Model], access(&off)].concat()));
     // Codex in Full Access (not the usual) and in Read Only (not either): both are told.
     for mode in ["full-access", "read-only"] {
         let footer = footer_of("Codex", &with_option(fixtures::codex(), "mode", json!(mode)));
@@ -153,13 +162,15 @@ fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
 }
 
 #[test]
-fn the_ring_is_in_the_bar_from_three_in_four_full_and_the_menu_has_the_words_at_any_figure() {
+fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_the_words_at_any_figure() {
+    // MENDED by design50a_composer_row_where_access_context: the ring was in the bar only from three in four full; it is there from the first per cent now (grey to RING_FROM,
+    // a warning from there, red from nine in ten: `the_ring_is_grey_to_75_warn_from_75_and_danger_from_90`).
     assert_eq!(RING_FROM, 75, "the number of the rule, as the doc comment says it");
     let footer = footer_of("Claude", &fixtures::claude_code());
-    for (percent, ring) in [(0, false), (12, false), (74, false), (75, true), (80, true), (95, true), (100, true), (140, true)] {
+    for percent in [0, 12, 74, 75, 80, 95, 100, 140] {
         let usage = used(percent);
         let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[] });
-        assert_eq!(plan.has(Slot::Ring), ring, "{percent} per cent full");
+        assert!(plan.has(Slot::Ring), "{percent} per cent full");
         assert!(plan.lower.contains(&Lower::Usage), "{percent} per cent full: the menu of the model says it at any figure");
     }
     // An agent that says only what it cost (no size to be a part of): no ring, a row of its cost.
