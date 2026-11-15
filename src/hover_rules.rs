@@ -34,6 +34,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     ("src/chat_ui/cards.rs", 1, "tint: the confirm button of a revert is the colour of a warning at 22 per cent and its hover is 34"),
     (
+        "src/chat_ui/model_menu/tabs_view.rs",
+        1,
+        "tint: a tab that is not the lit one shows its mark at 55 per cent and the pointer brings it to full, which no tone of the ladder says; the wash under it is the recipe's own",
+    ),
+    (
         "src/chat_ui/render.rs",
         1,
         "tint: the button that jumps to the latest message is the accent, and its hover is the accent taken 14 per cent towards white",

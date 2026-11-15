@@ -35,6 +35,16 @@ fn key_of(name: &str) -> &'static str {
     crate::vendors::by_name(name).unwrap_or_else(|| panic!("{name} is a card")).spec().key
 }
 
+/// The window of a Thread with Claude Code, with motion on the step clock, as a scripted run that asks for the steps has it (`CURSIO_MOTION=step`: the library's own animations stand at their
+/// end, and `widgets::now()` moves only where a test moves it, here with `settled`). The card of an empty Thread slides to make room for the menu on the wall clock, and a card that slides
+/// under a pointer at rest makes the rows hover at whatever moment the frames happen to come: a hover clears the lit row and takes the keys, so the same test passed on a quiet machine and
+/// failed on a busy one.
+fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, impl Sized) {
+    let (guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    cx.update(|cx| cx.set_reduce_motion(true));
+    (guard, handle, terminal, view, crate::widgets::step_clock_in_test())
+}
+
 fn tell(cx: &mut TestAppContext, view: &Entity<ChatView>, list: fn() -> AgentList) {
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list()))));
 }
@@ -139,7 +149,7 @@ fn rows_of(boxes: &Boxes, agent: &str) -> Vec<String> {
 
 #[gpui_kit::test]
 fn the_first_menu_has_a_row_of_tabs_where_two_agents_are_ready_and_none_where_one_is(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     // The window gives no list of agents: the menu is what it was, the row of the models and no tabs.
     let alone = opened(cx, handle, &terminal, &view);
     assert!(!alone.contains_key("chat-model-tabs"), "no list of agents, no tabs: {alone:?}");
@@ -166,7 +176,7 @@ fn the_first_menu_has_a_row_of_tabs_where_two_agents_are_ready_and_none_where_on
 
 #[gpui_kit::test]
 fn left_and_right_walk_the_tabs_round_and_the_words_in_the_search_keep_the_keys(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     opened(cx, handle, &terminal, &view);
     for (key, lit) in [("right", "codex"), ("right", "gemini-cli"), ("right", "star"), ("left", "gemini-cli"), ("left", "codex"), ("left", "claude-code")] {
@@ -190,7 +200,7 @@ fn left_and_right_walk_the_tabs_round_and_the_words_in_the_search_keep_the_keys(
 
 #[gpui_kit::test]
 fn the_search_looks_in_the_lit_tab_only_and_a_tab_that_knows_no_models_has_one_row(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     tell(cx, &view, three_ready);
     opened(cx, handle, &terminal, &view);
@@ -213,7 +223,7 @@ fn the_search_looks_in_the_lit_tab_only_and_a_tab_that_knows_no_models_has_one_r
 
 #[gpui_kit::test]
 fn the_star_tab_lists_the_starred_models_of_every_agent_with_the_mark_of_the_agent(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     tell(cx, &view, three_ready);
     star(cx, &view, &[("Claude Code", &["opus"]), ("Codex", &["gpt-6.1-mini"])]);
@@ -238,7 +248,7 @@ fn the_star_tab_lists_the_starred_models_of_every_agent_with_the_mark_of_the_age
 
 #[gpui_kit::test]
 fn a_press_under_another_tab_asks_the_window_to_switch_and_carries_the_model_where_the_tab_listed_it(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     tell(cx, &view, three_ready);
     let (asked, _listening) = watch_picks(&view, cx);
@@ -266,7 +276,7 @@ fn a_press_under_another_tab_asks_the_window_to_switch_and_carries_the_model_whe
 
 #[gpui_kit::test]
 fn with_alt_the_press_asks_for_a_new_tab_and_return_takes_the_lit_row(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     tell(cx, &view, three_ready);
     let (asked, _listening) = watch_picks(&view, cx);
@@ -289,7 +299,7 @@ fn with_alt_the_press_asks_for_a_new_tab_and_return_takes_the_lit_row(cx: &mut T
 
 #[gpui_kit::test]
 fn a_press_under_the_own_tab_chooses_the_model_as_the_list_always_did(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     let (asked, _listening) = watch_picks(&view, cx);
     forget_told();
@@ -304,7 +314,7 @@ fn a_press_under_the_own_tab_chooses_the_model_as_the_list_always_did(cx: &mut T
 
 #[gpui_kit::test]
 fn the_head_stays_inside_the_pane_at_every_width_a_menu_is_made_for(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     for width in [300.0, 420.0, 700.0, 1200.0] {
         let boxes = opened_at(cx, handle, &terminal, &view, width);
@@ -355,7 +365,7 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
         ("dsh", fixtures::dsh()),
         ("Gemini CLI", fixtures::gemini()),
     ];
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     codex_lists();
     tell(cx, &view, three_ready);
     let mut measured = 0;
@@ -418,7 +428,7 @@ fn chip_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entit
 
 #[gpui_kit::test]
 fn a_menu_that_the_window_wished_open_opens_once_at_the_first_draw_and_stays_shut_once_it_is_shut(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     let before = chip_drawn(cx, handle, &terminal, &view);
     assert!(!before.contains_key("chat-model-menu"), "the chip is drawn and no menu is open: {before:?}");
@@ -436,7 +446,7 @@ fn a_menu_that_the_window_wished_open_opens_once_at_the_first_draw_and_stays_shu
 
 #[gpui_kit::test]
 fn a_menu_that_the_window_wished_open_does_not_open_over_words_that_are_being_written(cx: &mut TestAppContext) {
-    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     chip_drawn(cx, handle, &terminal, &view);
     cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("fix the tests", window, cx)))).unwrap();
