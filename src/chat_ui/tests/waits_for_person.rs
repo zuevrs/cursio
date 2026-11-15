@@ -201,11 +201,12 @@ fn the_line_says_nothing_of_it_before_twenty_seconds_and_says_it_then() {
 #[test]
 fn it_stays_across_the_thoughts_and_the_counts_that_come_about_every_minute_while_the_last_word_still_says_it() {
     let (mut live, t0) = (Live::default(), Instant::now());
+    let words = waits_words("Codex");
     up_at(&mut live, t0, &codex(4, true));
-    assert!(waits_of(&mut live, &codex(4, true), at(t0, 25_000)).is_some());
-    // The real wire: a count of tokens at 60 s, a new thought of the same kind at 66 s, and so on. The line does not flicker for them.
+    assert_eq!(waits_of(&mut live, &codex(4, true), at(t0, 25_000)).as_deref(), Some(words.as_str()));
+    // The real wire: a count of tokens at 60 s, a new thought of the same kind at 66 s, and so on. The line does not flicker for them, and it says the same words.
     for (ms, news) in [(60_000, 5), (66_000, 6), (67_000, 7), (126_000, 8), (132_000, 9)] {
-        assert!(waits_of(&mut live, &codex(news, true), at(t0, ms)).is_some(), "{ms} ms, {news} things told");
+        assert_eq!(waits_of(&mut live, &codex(news, true), at(t0, ms)).as_deref(), Some(words.as_str()), "{ms} ms, {news} things told");
     }
 }
 

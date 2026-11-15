@@ -318,35 +318,3 @@ fn a_chord_with_a_name_or_without_command_or_control_is_nobodys_twin_work() {
         }
     }
 }
-
-/// Prints the table of the audit, for the report: `cargo test ... audit_table -- --ignored --nocapture`.
-#[test]
-#[ignore = "prints the audit table that the report carries"]
-fn audit_table() {
-    let layouts = nine();
-    let mut head = String::from("| chord |");
-    let mut rule = String::from("|---|");
-    for (who, _) in &layouts {
-        head.push_str(&format!(" {who} |"));
-        rule.push_str("---|");
-    }
-    println!("{head}\n{rule}");
-    for (chord, _) in old_chords() {
-        if !chord.is_char_key() || !chord.is_command_chord() {
-            continue;
-        }
-        let cells: Vec<String> = layouts
-            .iter()
-            .map(|(_, layout)| match layout.fires(&chord) {
-                Fires::AsWritten => "ok".to_string(),
-                Fires::WithShift => "Shift".to_string(),
-                Fires::Twin(twin) => format!("twin {}", twin.unparse()),
-                Fires::No => "NO".to_string(),
-            })
-            .collect();
-        if cells.iter().all(|cell| cell == "ok") {
-            continue;
-        }
-        println!("| {} | {} |", chord.unparse(), cells.join(" | "));
-    }
-}

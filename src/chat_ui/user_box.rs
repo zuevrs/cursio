@@ -180,7 +180,6 @@ mod tests {
     use super::super::{COLUMN, PROSE_LINE, S2, S4};
     use super::*;
     use crate::chat::How;
-    use crate::theme::SELECTED_STEP;
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
@@ -465,52 +464,6 @@ mod tests {
         for (name, theme) in looks() {
             let seen = contrast(over(super::super::dim(corner_theme(theme)), ground(&theme)), ground(&theme));
             assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the box");
-        }
-    }
-
-    /// The numbers of the report, a line for each look: `cargo test --release --features offscreen table_of_the_box -- --ignored --nocapture`.
-    #[test]
-    #[ignore = "prints the table of the contrast of the box for the report"]
-    fn table_of_the_box_in_every_look() {
-        fn lab(color: Hsla) -> [f32; 3] {
-            let rgb = color.to_rgb();
-            let line = |part: f32| if part <= 0.04045 { part / 12.92 } else { ((part + 0.055) / 1.055).powf(2.4) };
-            let (r, g, b) = (line(rgb.r), line(rgb.g), line(rgb.b));
-            let (x, y, z) = ((0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883);
-            let f = |t: f32| if t > 0.008856 { t.cbrt() } else { 7.787 * t + 16.0 / 116.0 };
-            [116.0 * f(y) - 16.0, 500.0 * (f(x) - f(y)), 200.0 * (f(y) - f(z))]
-        }
-        fn delta_e(a: Hsla, b: Hsla) -> f32 {
-            let (a, b) = (lab(a), lab(b));
-            ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2) + (a[2] - b[2]).powi(2)).sqrt()
-        }
-        for (name, theme) in looks() {
-            let (before, after) = (design::selected(&theme, Tone::Raised), ground(&theme));
-            let pane = pane_over(&theme, typical(&theme), true);
-            let ring = over(edge(&theme), after);
-            let mut worst = f32::MAX;
-            let mut each = Vec::new();
-            for desktop in desktops() {
-                let there = pane_over(&theme, desktop, true);
-                let (tone, edge) = (contrast(after, there), contrast(ring, there));
-                worst = worst.min(tone.max(edge));
-                each.push(format!("{}:{:.2}/{:.2}", hex(there), tone, edge));
-            }
-            println!(
-                "{name:<30} pane {} box {} -> {} step {:.2} -> {:.2}  old {:.3} new {:.3} dE {:.1} -> {:.1}  edge {:.3}  desktops {}  worst {:.3}",
-                hex(pane),
-                hex(before),
-                hex(after),
-                SELECTED_STEP,
-                step(&theme),
-                contrast(before, pane),
-                contrast(after, pane),
-                delta_e(before, pane),
-                delta_e(after, pane),
-                contrast(ring, pane),
-                each.join(" "),
-                worst
-            );
         }
     }
 }

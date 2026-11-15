@@ -15,10 +15,14 @@ const HEAD_LIMIT: f32 = 0.06;
 
 #[test]
 fn a_seed_and_a_time_give_the_same_picture_every_time_for_every_kind() {
+    const TIMES: [f32; 9] = [0.0, 0.01, 0.0417, 0.5, 1.999, 2.0, 7.31, 600.07, 7_200.5];
     for show in Show::ALL {
         for seed in [1_u64, 41, 9_000] {
-            for t in [0.0_f32, 0.01, 0.0417, 0.5, 1.999, 2.0, 7.31, 600.07, 7_200.5] {
-                assert_eq!(frame(show, seed, t, COLS), frame(show, seed, t, COLS), "{show:?} seed {seed} at {t} s");
+            // Asked in one order and then in the other, with another seed asked in between: a picture that kept anything of what was asked before would differ.
+            let first: Vec<_> = TIMES.iter().map(|&t| frame(show, seed, t, COLS)).collect();
+            for (&t, was) in TIMES.iter().zip(&first).rev() {
+                let _ = frame(show, seed + 1, t, COLS);
+                assert_eq!(&frame(show, seed, t, COLS), was, "{show:?} seed {seed} at {t} s");
             }
         }
     }

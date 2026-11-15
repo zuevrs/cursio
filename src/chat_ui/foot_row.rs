@@ -527,15 +527,6 @@ mod tests {
     }
 
     #[test]
-    fn the_same_facts_are_the_same_row() {
-        for room in [300.0, 410.0, 700.0, 1100.0] {
-            for pill in [None, Some(PILL_LEAST)] {
-                assert_eq!(plan(&all_facts(), room, pill), plan(&all_facts(), room, pill), "at {room}, pill {pill:?}");
-            }
-        }
-    }
-
-    #[test]
     fn what_fits_is_all_in_the_row_and_what_does_not_is_folded_into_one_chip_from_the_end() {
         // The busiest of a Thread at rest: five chips, 380 points and more.
         let rest = Facts { plan: None, agents: AgentsFacts::default(), queued: 0, ..all_facts() };

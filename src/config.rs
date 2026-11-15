@@ -7109,11 +7109,6 @@ mod tests {
     }
 
     #[test]
-    fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
-        crate::acp::tests::sessions::an_agent_that_refuses_mcp_servers_still_opens_its_thread();
-    }
-
-    #[test]
     fn the_tools_of_a_chat_follow_the_tools_page_until_a_level_is_said_and_each_level_is_a_way_to_start_the_server() {
         assert_eq!(ChatTools::default(), ChatTools::None, "the CLI still defaults to none");
         assert_eq!((Config::default().chat_tools, Config::default().chat_tools()), (None, ChatTools::Panes));
