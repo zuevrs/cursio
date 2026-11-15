@@ -1,4 +1,19 @@
 use super::*;
+use gpui_kit::Keystroke;
+
+/// Whether a press opens the plan over the field, or shuts it: the secondary key of the system, Alt and L, and no other modifier. That is Option-Command-L on a Mac and
+/// Control-Alt-L on a PC (`windows::secondary`: a PC read the Windows key here, which the system keeps for itself and no person holds for a chord). The other system's
+/// secondary key (Control on a Mac, the Windows key on a PC) and Shift are no part of it. On a PC, Control and Alt together is also what the AltGr key of a keyboard sends, and
+/// where that key types a letter with the L (`ł` on a Polish one) the press is the letter, which the field takes, and not the chord. A Mac reads the press as it always did.
+fn opens_the_plan(pc: bool, keys: &Keystroke) -> bool {
+    let held = &keys.modifiers;
+    keys.key == "l"
+        && crate::keymap::windows::secondary_as(pc, held)
+        && held.alt
+        && !held.shift
+        && !crate::keymap::windows::other_than_secondary_as(pc, held)
+        && !(pc && keys.key_char.is_some())
+}
 
 /// What the pill over the field says that the agent is doing, in the two parts it is set in: the first word, which is the verb
 /// (`Reading`, `Searching`, `Editing`) and shimmers while motion is wanted, and the rest of it.
@@ -910,8 +925,8 @@ impl ChatView {
                         this.stop(cx);
                         cx.stop_propagation();
                     }
-                    // Option-Command-L opens the plan over the field, or shuts it (Option-Command-P is the tab's pin).
-                    if keys.key == "l" && keys.modifiers.platform && keys.modifiers.alt && !keys.modifiers.control && !keys.modifiers.shift {
+                    // Option-Command-L opens the plan over the field, or shuts it (Option-Command-P is the tab's pin); Control-Alt-L on a PC.
+                    if opens_the_plan(crate::keymap::windows::windows_keys(), keys) {
                         this.toggle_strip(cx);
                         cx.stop_propagation();
                     }
@@ -982,5 +997,28 @@ impl ChatView {
                 .children(self.side_card()),
             || "chat".to_string(),
         )
+    }
+}
+
+#[cfg(test)]
+mod plan_key_tests {
+    use super::opens_the_plan;
+
+    #[test]
+    fn the_plan_opens_with_option_and_command_on_a_mac_and_with_control_and_alt_on_a_pc_and_with_no_other_modifier() {
+        let opens = |pc: bool, text: &str| opens_the_plan(pc, &crate::testkit::keys::parse(text).expect("a key"));
+        // A Mac: Option and Command, as it was, and nothing else held with them.
+        assert!(opens(false, "alt-cmd-l"), "Option-Command-L opens it on a Mac");
+        for key in ["cmd-l", "alt-l", "alt-cmd-shift-l", "ctrl-alt-cmd-l", "ctrl-alt-l", "alt-cmd-k"] {
+            assert!(!opens(false, key), "{key} does not open it on a Mac");
+        }
+        // A PC: Control, which is its secondary key, and Alt; the Windows key is the other system's secondary key, and the system's own.
+        assert!(opens(true, "ctrl-alt-l"), "Control-Alt-L opens it on a PC");
+        for key in ["alt-cmd-l", "ctrl-l", "alt-l", "ctrl-alt-shift-l", "ctrl-alt-cmd-l", "ctrl-alt-k"] {
+            assert!(!opens(true, key), "{key} does not open it on a PC");
+        }
+        // Control and Alt is also the AltGr key of a keyboard that has one: where it types a letter with the L (a Polish one does) the press is that letter.
+        assert!(!opens(true, "ctrl-alt-l->\u{142}"), "AltGr and L types a letter on a Polish keyboard, and is not the chord");
+        assert!(opens(false, "alt-cmd-l->\u{ac}"), "a Mac reads the press as it always did, whatever it types");
     }
 }
