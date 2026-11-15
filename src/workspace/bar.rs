@@ -330,17 +330,6 @@ impl Workspace {
         // head's hide button was). A window under 480 points has the strip, put away or not.
         let put_away = self.list_put_away(window_width);
         let vertical = self.vertical() && (listed || hides || put_away);
-        // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list is in the layout (its head and its
-        // foot draw them, `side_column`), at the right end of this bar everywhere else.
-        let doors = chrome_buttons::plan(chrome_buttons::Facts {
-            column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away),
-            hidden: &bar_hidden,
-            update: self.update_mark_count() > 0,
-        });
-        let carried = doors.more == chrome_buttons::Home::Foot;
-        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
-        // keeps no room for it.
-        let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         // A list at the right has no Sessions button in its head (the panel opens at the left): it stays in the bar, after the lights (`top_on`).
         let top = crate::sidebar::top_on(self.tabs_side(), vertical, listed, self.front_is_listed(cx));
@@ -805,6 +794,21 @@ impl Workspace {
         // tell what the eye was for; it is gone, and every tab at once is the Board (⇧⌘\).
         let bar_height = strip_bar_height(false);
         let alerts = self.board_alerts(&agents, cx);
+        // Where the search, the one menu, the mark of an update and the Board's count stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list
+        // is in the layout (its head and its foot draw them, `side_column`), at the right end of this bar everywhere else.
+        let doors = chrome_buttons::plan(chrome_buttons::Facts {
+            column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away),
+            hidden: &bar_hidden,
+            update: self.update_mark_count() > 0,
+            waits: alerts.total() > 0,
+        });
+        let carried = doors.more == chrome_buttons::Home::Foot;
+        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
+        // keeps no room for it.
+        let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
+        // What waits for the person is a count by the funnel in the foot while the list is in the layout and the Board's button is hidden (`funnel_count`, `side_column`): the bar does
+        // not bring its button back for it then, and a window that has no column has the button come back as it always did.
+        let waits_in_the_bar = alerts.total() > 0 && doors.board != Some(chrome_buttons::Home::Funnel);
         let ground = design::fill(&theme, Tone::Ground);
 
         let pad_left = if left > 0.0 {
@@ -842,7 +846,7 @@ impl Workspace {
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let room = window_width - edges.list() - taken;
-        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, waits_in_the_bar, !self.dock_drawn(files_panel::Side::Left, window));
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
@@ -1206,6 +1210,41 @@ impl Workspace {
             || "bar-board".to_string(),
         );
         div().flex_none().flex().items_center().gap(px(design::rhythm::BETWEEN_BUTTONS)).child(board)
+    }
+
+    /// The Board's count by the funnel in the foot of the list (his A858, the study `research95`, R6): the number of what waits for the person, in the words and the colour that the
+    /// bar's Board button says it in (the warn ink while a tab asks, the dim one while work only waits to be looked over), as a button of its own with no fill at rest. A press opens
+    /// the Board (and puts it away again) and leaves the filter as it is; the tip says what waits. None while nothing waits.
+    pub(super) fn funnel_count(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let text = alerts.badge()?;
+        let theme = self.theme;
+        let open = self.overview.is_some();
+        let count = div()
+            .id("side-eye-badge")
+            .h(px(design::rhythm::CONTROL))
+            .min_w(px(super::sidebar::FUNNEL_COUNT_LEAST))
+            .px(px(5.0))
+            .flex()
+            .flex_none()
+            .items_center()
+            .justify_center()
+            .rounded(px(design::R_CONTROL))
+            .cursor_pointer()
+            .text_size(px(11.5))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(if alerts.urgent() { theme.warn } else { theme.text_dim })
+            .when(open, |this| this.selected_tone(&theme, Tone::Ground));
+        let count = controls::lit_on(count, ElementId::from("side-eye-badge"), open, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+        Some(
+            probe::named(
+                count
+                    .child(SharedString::from(text))
+                    .tip_beside(door_tip(alerts, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_overview(window, cx))),
+                || "side-eye-badge".to_string(),
+            )
+            .into_any_element(),
+        )
     }
 
     /// The project a tab is in: that of the pane that names it (`naming_pane`: the pane in front, unless that is a page beside a Thread or a Terminal), or else of any pane it has.

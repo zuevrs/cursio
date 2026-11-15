@@ -101,9 +101,11 @@ const FOOT_KEEPS: f32 = 2.0 * super::sidebar::FOOT_SIDE
     + controls::SM;
 
 /// Whether the mark is its dot alone in the foot of a list `column` points wide for `count` newer things: from four of them (`FOOT_CHIP_MOST`), and wherever the chip would leave
-/// less than `FOOT_KEEPS` of the column to the rest of the foot (the list at its least, 200 points, has room for two marks and not for three).
-pub(super) fn foot_dot(count: usize, column: f32) -> bool {
-    count > FOOT_CHIP_MOST || chip_width(count) > column - FOOT_KEEPS
+/// less than `FOOT_KEEPS` of the column to the rest of the foot (the list at its least, 200 points, has room for two marks and not for three). While the Board's count stands by
+/// the funnel (`board_count`, `sidebar::FUNNEL_COUNT_ROOM`) the foot has that much less for the chip.
+pub(super) fn foot_dot(count: usize, column: f32, board_count: bool) -> bool {
+    let kept = FOOT_KEEPS + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
+    count > FOOT_CHIP_MOST || chip_width(count) > column - kept
 }
 
 /// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the chip of marks (`chip_width`, a gap after

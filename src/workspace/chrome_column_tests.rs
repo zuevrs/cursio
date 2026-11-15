@@ -6,11 +6,13 @@
 
 use super::bar::{bar_draws, bar_draws_with, keeps_room};
 use super::door_tests::{quiet_workspace, tab_of};
-use super::popover_kit::spots;
+use super::plus_door_tests::right_press;
+use super::popover_kit::{click, drawn, spots};
 use super::*;
 use crate::chrome_buttons::{self, Facts, Home};
 use crate::config::{TabsLayout, TabsSide};
 use crate::controls;
+use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 use std::collections::BTreeMap;
@@ -96,8 +98,36 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 fn plan_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>, width: f32) -> chrome_buttons::Plan {
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        chrome_buttons::plan(Facts { column: ws.door_column(width), hidden: &ws.config.bar_buttons(), update: ws.update_mark_count() > 0 })
+        let waits = ws.board_alerts(&ws.agents(cx), cx).total() > 0;
+        chrome_buttons::plan(Facts { column: ws.door_column(width), hidden: &ws.config.bar_buttons(), update: ws.update_mark_count() > 0, waits })
     })
+}
+
+/// What the server says of the agent in the pane `pane` when it asks the person something: the tab of that pane then waits for the person, and the Board counts it.
+fn asks(cx: &mut TestAppContext, workspace: &Entity<Workspace>, pane: PaneId) {
+    cx.update(|cx| {
+        let terminal = workspace.read(cx).panes[&pane].terminal.clone();
+        terminal.update(cx, |terminal, _| {
+            terminal.status = Some(PaneStatus {
+                state: AgentState::Waiting,
+                message: None,
+                serial: 1,
+                task: None,
+                activity: None,
+                agent: Some("claude".to_string()),
+                subagents: Vec::new(),
+                session: None,
+                doing: None,
+            });
+        });
+        workspace.update(cx, |_, cx| cx.notify());
+    });
+    settle(cx);
+}
+
+/// What the person's file says when the Board's button is hidden, as the calm set does for a person who never chose (a window of a test hides nothing unless it is told to).
+fn the_calm_bar(ws: &mut Workspace) {
+    ws.config.bar_buttons_hidden = Some(vec!["bar-board".to_string()]);
 }
 
 /// `count` newer things, as the notice tells them: the same row `count` times, so that the marks are the app's.
@@ -118,10 +148,16 @@ fn cross(a: [f32; 4], b: [f32; 4]) -> bool {
 
 /// What is drawn is what the plan says: the names of the doors that stand at each home are all drawn, and the doors that stand at another home are not drawn at this one.
 fn assert_the_doors_stand_where_the_plan_says(seen: &BTreeMap<String, [f32; 4]>, plan: chrome_buttons::Plan, what: &str) {
-    for home in [Home::Head, Home::Foot, Home::Bar] {
-        for name in plan.at(home) {
+    for home in [Home::Head, Home::Foot, Home::Bar, Home::Funnel] {
+        // The bar's Board button is also a matter of the room it has: where it stands in the bar is the plan's, whether it is drawn is `bar_draws_with`'s (read below).
+        for name in plan.at(home).into_iter().filter(|name| *name != "bar-board") {
             assert!(seen.contains_key(name), "{what}: {name} stands at {home:?} and is drawn: {:?}", seen.keys().collect::<Vec<_>>());
         }
+    }
+    // The Board's count: by the funnel exactly where the plan puts it, and never in the bar then; where the plan puts it in the bar nothing stands by the funnel.
+    assert_eq!(seen.contains_key("side-eye-badge"), plan.board == Some(Home::Funnel), "{what}: the count by the funnel is drawn exactly where the plan puts it ({:?})", plan.board);
+    if plan.board == Some(Home::Funnel) {
+        assert!(!seen.contains_key("bar-board") && !seen.contains_key("bar-board-badge"), "{what}: the bar does not bring its Board button back for a count that stands by the funnel");
     }
     for (bar, column, home) in [("palette", "side-search", plan.search), ("bar-more", "side-more", plan.more)] {
         assert_eq!(seen.contains_key(bar), home == Home::Bar, "{what}: {bar} is in the bar exactly where the plan puts it there ({home:?})");
@@ -384,19 +420,170 @@ fn the_mark_in_the_foot_opens_the_list_that_stays_under_the_top_row(cx: &mut Tes
 fn the_foot_draws_the_chip_where_it_has_the_room_and_the_dot_alone_where_it_has_not() {
     use crate::workspace::update_notice::{FOOT_CHIP_MOST, chip_width, foot_dot};
     assert_eq!(FOOT_CHIP_MOST, 3);
-    assert!(!foot_dot(1, 200.0) && !foot_dot(2, 200.0), "the least column has the room for one and for two marks");
-    assert!(foot_dot(3, 200.0), "and not for three");
-    assert!(!foot_dot(3, 240.0) && !foot_dot(3, 380.0), "the usual column has it for three");
-    assert!(foot_dot(4, 240.0) && foot_dot(4, 380.0) && foot_dot(10, 1000.0), "from four it is the dot alone, however wide the column is");
-    for count in 1..=10 {
-        for column in (200..=380).step_by(10).map(|column| column as f32) {
-            if !foot_dot(count, column) {
-                // Whatever it draws, the foot's other controls keep their room: the margins, the funnel, the menu and the plus, and a gap of `SM` after the funnel.
-                let rest = 2.0 * crate::workspace::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS + controls::SM;
-                assert!(chip_width(count) + rest <= column + 0.01, "{count} marks do not fit a column of {column}");
+    assert!(!foot_dot(1, 200.0, false) && !foot_dot(2, 200.0, false), "the least column has the room for one and for two marks");
+    assert!(foot_dot(3, 200.0, false), "and not for three");
+    assert!(!foot_dot(3, 240.0, false) && !foot_dot(3, 380.0, false), "the usual column has it for three");
+    assert!(foot_dot(4, 240.0, false) && foot_dot(4, 380.0, false) && foot_dot(10, 1000.0, false), "from four it is the dot alone, however wide the column is");
+    // The Board's count by the funnel takes its room (R6): the usual column has it for two marks and not for three, the least one for none, and a wide one is as it was.
+    assert!(!foot_dot(2, 240.0, true) && foot_dot(3, 240.0, true), "the usual column with the count: two marks, not three");
+    assert!(foot_dot(1, crate::sidebar::LEAST, true), "the least column with the count has the dot alone");
+    assert!(!foot_dot(3, 380.0, true) && foot_dot(4, 380.0, true), "a wide column with the count is as it was");
+    for board_count in [false, true] {
+        let count_room = if board_count { crate::workspace::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
+        for count in 1..=10 {
+            for column in (200..=380).step_by(10).map(|column| column as f32) {
+                if !foot_dot(count, column, board_count) {
+                    // Whatever it draws, the foot's other controls keep their room: the margins, the funnel and its count, the menu and the plus, and a gap of `SM` after the funnel.
+                    let rest = 2.0 * crate::workspace::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS + controls::SM + count_room;
+                    assert!(chip_width(count) + rest <= column + 0.01, "{count} marks do not fit a column of {column} (the count by the funnel: {board_count})");
+                }
+                if foot_dot(count, column + 10.0, board_count) {
+                    assert!(foot_dot(count, column, board_count), "{count} marks: a narrower column ({column}) never has the chip where a wider one has the dot");
+                }
+                assert!(!foot_dot(count, column, false) || foot_dot(count, column, true), "{count} marks in {column}: the count by the funnel never gives the chip more room");
             }
-            if foot_dot(count, column + 10.0) {
-                assert!(foot_dot(count, column), "{count} marks: a narrower column ({column}) never has the chip where a wider one has the dot");
+        }
+    }
+}
+
+// ---- the Board's count (R6) ----
+
+/// While something waits for the person and the Board's button is hidden (the calm set, what a person has who never chose), the foot carries the Board's count by the funnel
+/// (`side-eye-badge`: at the funnel's right, on the middle of the foot, inside the column) and the bar does not bring its Board button back, so the door is in one place; before
+/// anything waits there is neither, and the one menu has the Board's line either way.
+#[gpui_kit::test]
+fn the_foot_carries_the_boards_count_by_the_funnel_while_something_waits(cx: &mut TestAppContext) {
+    for side in [TabsSide::Left, TabsSide::Right] {
+        let (_guard, handle, workspace) = open(cx, 1000.0, move |ws| {
+            ws.config.tabs_side = side;
+            the_calm_bar(ws);
+        });
+        // Nothing waits: no count and no button.
+        let seen = boxes(cx, handle);
+        let plan = plan_now(cx, &workspace, 1000.0);
+        assert_eq!(plan.board, None, "{side:?}");
+        assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{side:?}, nothing waits"));
+        assert!(!seen.contains_key("side-eye-badge") && !seen.contains_key("bar-board"), "{side:?}: no count and no button while nothing waits");
+        assert!(cx.update(|cx| workspace.read(cx).bar_away.borrow().contains(&"bar-board")), "{side:?}: the Board is a line of the one menu");
+        // A tab asks.
+        asks(cx, &workspace, FIRST);
+        let seen = boxes(cx, handle);
+        let plan = plan_now(cx, &workspace, 1000.0);
+        assert_eq!(plan.board, Some(Home::Funnel), "{side:?}");
+        assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{side:?}, a tab asks"));
+        assert!(!seen.contains_key("bar-board"), "{side:?}: the bar has no Board button for it");
+        assert!(cx.update(|cx| workspace.read(cx).bar_away.borrow().contains(&"bar-board")), "{side:?}: and the Board is still a line of the one menu");
+        let (list, funnel, count, plus) = (seen["sidebar"], seen["side-eye"], seen["side-eye-badge"], seen["new-tab"]);
+        assert!(near(count[3], controls::CONTROL) && count[2] >= crate::workspace::sidebar::FUNNEL_COUNT_LEAST - 0.5, "{side:?}: a button of the bar's height: {count:?}");
+        assert!(near(count[1] + count[3] / 2.0, plus[1] + plus[3] / 2.0), "{side:?}: on the middle of the foot: {count:?} {plus:?}");
+        assert!(near(funnel[0] + funnel[2] + crate::workspace::sidebar::FUNNEL_COUNT_GAP, count[0]), "{side:?}: right after the funnel: {funnel:?} {count:?}");
+        assert!(count[0] >= list[0] && count[0] + count[2] <= list[0] + list[2], "{side:?}: inside the column: {count:?} in {list:?}");
+        assert!(count[1] > 700.0 - crate::workspace::sidebar::FOOT, "{side:?}: in the foot, the last row of the window: {count:?}");
+        // Nothing in the foot lies over another control.
+        let foot: Vec<(&str, [f32; 4])> = ["side-eye", "side-eye-badge", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
+        for (at, (name, one)) in foot.iter().enumerate() {
+            for (other_name, other) in &foot[at + 1..] {
+                assert!(!cross(*one, *other), "{side:?}: {name} {one:?} lies over {other_name} {other:?}");
+            }
+        }
+        // The tab is seen to and nothing asks: the count goes, with its place.
+        cx.update(|cx| {
+            let terminal = workspace.read(cx).panes[&FIRST].terminal.clone();
+            terminal.update(cx, |terminal, _| terminal.status = None);
+            workspace.update(cx, |ws, cx| {
+                if let Some(pane) = ws.panes.get_mut(&FIRST) {
+                    pane.attention = false;
+                }
+                cx.notify();
+            });
+        });
+        let seen = boxes(cx, handle);
+        assert!(!seen.contains_key("side-eye-badge") && !seen.contains_key("bar-board"), "{side:?}: nothing waits any more, and the count is gone");
+    }
+}
+
+/// A press on the count opens the Board, as the bar's button did, and leaves the filter as it is.
+#[gpui_kit::test]
+fn a_press_on_the_count_opens_the_board_and_does_not_turn_the_filter(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, the_calm_bar);
+    asks(cx, &workspace, FIRST);
+    boxes(cx, handle);
+    let activity = cx.update(|cx| workspace.read(cx).sidebar.activity);
+    assert!(cx.update(|cx| workspace.read(cx).overview.is_none()), "the Board is closed to begin with");
+    press(cx, handle, "side-eye-badge");
+    assert!(cx.update(|cx| workspace.read(cx).overview.is_some()), "the count opened the Board");
+    assert_eq!(cx.update(|cx| workspace.read(cx).sidebar.activity), activity, "and the press did not reach the filter's funnel");
+}
+
+/// Where the list is not in the layout (the tabs along the top, a window under 480 points) the Board's button comes back in the bar while something waits, with its number, as it
+/// always did; the foot is not drawn and nothing stands by a funnel.
+#[gpui_kit::test]
+fn the_boards_button_comes_back_in_the_bar_where_the_list_is_not_in_the_layout(cx: &mut TestAppContext) {
+    for (width, layout) in [(1000.0, TabsLayout::Horizontal), (440.0, TabsLayout::Vertical)] {
+        let (_guard, handle, workspace) = open(cx, width, move |ws| {
+            ws.config.tabs = layout;
+            the_calm_bar(ws);
+        });
+        assert!(!boxes(cx, handle).contains_key("bar-board"), "{width}: hidden while nothing waits");
+        asks(cx, &workspace, FIRST);
+        let seen = boxes(cx, handle);
+        let plan = plan_now(cx, &workspace, width);
+        assert_eq!(plan.board, Some(Home::Bar), "{width}");
+        assert!(seen.contains_key("bar-board") && seen.contains_key("bar-board-badge"), "{width}: it comes back with its number: {:?}", seen.keys().collect::<Vec<_>>());
+        assert!(!seen.contains_key("side-eye-badge"), "{width}: there is no funnel for a count to stand by");
+    }
+}
+
+/// A person who kept the Board's button has it in the bar all the time, with its number while something waits, and nothing stands by the funnel: the door is in one place.
+#[gpui_kit::test]
+fn a_person_who_kept_the_boards_button_has_its_count_there_and_not_by_the_funnel(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, |_| {});
+    assert!(boxes(cx, handle).contains_key("bar-board"), "the button is kept: it is there with nothing waiting");
+    asks(cx, &workspace, FIRST);
+    let seen = boxes(cx, handle);
+    let plan = plan_now(cx, &workspace, 1000.0);
+    assert_eq!(plan.board, Some(Home::Bar));
+    assert!(seen.contains_key("bar-board") && seen.contains_key("bar-board-badge"), "the number is on the button: {:?}", seen.keys().collect::<Vec<_>>());
+    assert!(!seen.contains_key("side-eye-badge"), "and not by the funnel");
+}
+
+/// The funnel's menu opens with the Board's line, whether anything waits or not, and a press on it opens the Board and closes the menu without turning the filter.
+#[gpui_kit::test]
+fn the_funnels_menu_has_the_board_first_and_a_press_on_it_opens_the_board(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, the_calm_bar);
+    let activity = cx.update(|cx| workspace.read(cx).sidebar.activity);
+    right_press(cx, handle, "side-eye");
+    assert!(drawn(cx, handle, "eye-menu").contains(&"eye-menu-board".to_string()), "the Board has its line in the funnel's menu with nothing waiting");
+    assert!(crate::probe::drawn_of("eye-menu-board").unwrap().1 < crate::probe::drawn_of("eye-menu-keep-heading").unwrap().1, "and it is the first line");
+    click(cx, handle, "eye-menu", "eye-menu-board");
+    cx.run_until_parked();
+    assert!(cx.update(|cx| workspace.read(cx).overview.is_some()), "the line opened the Board");
+    assert!(cx.update(|cx| workspace.read(cx).sidebar.menu.is_none()), "and the menu is gone");
+    assert_eq!(cx.update(|cx| workspace.read(cx).sidebar.activity), activity, "the filter was not turned");
+}
+
+/// The mark of an update and the Board's count share the foot: wherever the foot draws both, nothing lies over another control and everything is inside the column, and the mark is
+/// its dot alone exactly where `foot_dot` says (the count takes its room from the chip).
+#[gpui_kit::test]
+fn the_mark_of_an_update_and_the_boards_count_share_the_foot_without_lying_over_one_another(cx: &mut TestAppContext) {
+    for (count, column) in [(1, 240.0), (2, 240.0), (3, 240.0), (1, crate::sidebar::LEAST), (3, 380.0)] {
+        let (_guard, handle, workspace) = open(cx, 1000.0, move |ws| {
+            ws.sidebar.width = Some(column);
+            ws.update.rows = newer(count);
+            the_calm_bar(ws);
+        });
+        asks(cx, &workspace, FIRST);
+        let seen = boxes(cx, handle);
+        let what = format!("{count} newer in a column of {column}, and a tab asks");
+        assert_the_doors_stand_where_the_plan_says(&seen, plan_now(cx, &workspace, 1000.0), &what);
+        let dot = crate::workspace::update_notice::foot_dot(count, column, true);
+        assert_eq!(!seen.contains_key("update-mark-arrow"), dot, "{what}: the dot alone is {dot}");
+        let list = seen["sidebar"];
+        let foot: Vec<(&str, [f32; 4])> = ["side-eye", "side-eye-badge", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
+        for (at, (name, one)) in foot.iter().enumerate() {
+            assert!(one[0] >= list[0] && one[0] + one[2] <= list[0] + list[2], "{what}: {name} is inside the column: {one:?} in {list:?}");
+            for (other_name, other) in &foot[at + 1..] {
+                assert!(!cross(*one, *other), "{what}: {name} {one:?} lies over {other_name} {other:?}");
             }
         }
     }
