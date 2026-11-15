@@ -610,7 +610,7 @@ impl Theme {
     }
 
     /// The same look with the desktop meant to show through: the fills of the pane cards and of the strip at the top take an alpha (a dark
-    /// card keeps 0.84 of itself, a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
+    /// card keeps 0.74 of itself, a light one 0.72), and so do the sidebar, the panels beside the panes and the wells and raised tones of the
     /// controls (`glass_style::Alphas`, `GlassFills`). The words, the marks of a state, the ring of the keyboard and the line round a
     /// control are held to the worst desktop there could be behind (white behind a dark look, black behind a light one) on EVERY one of those
     /// surfaces (`glass_surfaces`), as far as is needed: a look that was readable already is not changed.
@@ -712,11 +712,18 @@ impl Theme {
         self.glass && !crate::caption::windows_window()
     }
 
-    /// The colour a pane's card is PAINTED with. The table of the Glass says what a pane lets through (`Alphas::pane`: a dark pane keeps 0.84 of itself, so 16 per cent of the desktop shows) and
-    /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.74 of the desktop already (0.62 in a light look), and a card painted
-    /// at its own alpha on that hid the two multiplied: 95.8 per cent in a dark look and 89.4 in a light one, where the table says 84 and 72 (`fix412`; his words of 2026-11-14: «у нас вроде хуже
-    /// просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the ground and the card together hide what the table says: `1 - (1 - card.a) /
-    /// (1 - ground.a)` (0.385 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
+    /// The light over the window's very top edge (`glass_style::Rim`, fix414: the glass of Rex catches light on its edge), or none. The Glass of a Mac has it and nothing else does: Classic is
+    /// solid and has no glass edge to catch light, a window of Windows has the system's own edge, and Reduce transparency turns the look into Classic before the window asks (`look.rs`).
+    /// So the rule is the one that lays the ground under the cards (`cards_lie_on_the_ground`), and the window paints what this says and reads nothing else of the style.
+    pub fn window_rim(&self) -> Option<crate::glass_style::Rim> {
+        self.cards_lie_on_the_ground().then(|| crate::glass_style::Rim::of(self.appearance == Appearance::Dark))
+    }
+
+    /// The colour a pane's card is PAINTED with. The table of the Glass says what a pane lets through (`Alphas::pane`: a dark pane keeps 0.74 of itself, so 26 per cent of the desktop shows) and
+    /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.68 of the desktop already in a dark look (0.62 in a light one), and a card
+    /// painted at its own alpha on that hid the two multiplied: 91.7 per cent in a dark look and 89.4 in a light one, where the table says 74 and 72 (`fix412`, which found it with the numbers of its day, 84
+    /// and 74 for a dark look: 95.8 per cent; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the
+    /// ground and the card together hide what the table says: `1 - (1 - card.a) / (1 - ground.a)` (0.188 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
     pub fn card_on_ground(&self) -> Hsla {
         let ground = self.window_ground().a;
         if !self.cards_lie_on_the_ground() || ground >= 1.0 {
@@ -1824,10 +1831,13 @@ mod tests {
 
     #[test]
     fn the_glass_asks_for_the_alpha_that_was_chosen() {
-        assert!((0.80..=0.88).contains(&GLASS_DARK), "dark cards: {GLASS_DARK}");
+        // fix414 (his point, the glass of Zeron and of Rex): a dark pane keeps 0.74 of itself where it kept 0.84, so the range is the one around the new number,
+        // and no wider than the old one was (0.80 to 0.88 around 0.84 is 0.70 to 0.78 around 0.74).
+        assert!((0.70..=0.78).contains(&GLASS_DARK), "dark cards: {GLASS_DARK}");
         assert!((GLASS_LIGHT - 0.72).abs() < 1e-6, "light cards: {GLASS_LIGHT}");
         let dark = Theme::from_scheme(schemes::default_for(Appearance::Dark));
-        assert!(dark.glassy().card.a > dark.card.a, "a dark card is the more solid for it");
+        // A dark card of the glass is a part of itself, and a part that is smaller than a plain dark card keeps (0.78): the glass shows more of the desktop than a Classic window does.
+        assert!(dark.glassy().card.a < dark.card.a, "a dark card lets more of the desktop through for it");
         assert_eq!(dark.bar.a, 0.0, "the bar has no fill without the glass");
     }
 

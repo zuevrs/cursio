@@ -4,7 +4,7 @@
 //! calmer or clearer turns one number here and every surface follows (the study `build119_rex_p3b_two_interface_styles` lists
 //! the surfaces and the number each reads).
 //!
-//! Every number is the share of a surface's OWN colour that is kept: 0.84 is 84 per cent of the pane's colour over 16 per cent of what lies
+//! Every number is the share of a surface's OWN colour that is kept: 0.74 is 74 per cent of the pane's colour over 26 per cent of what lies
 //! behind the window. The words, the rings and the lines on each surface are held to the worst desktop there could be behind it (white behind
 //! a dark look, black behind a light one), as far as is needed and no further, by `Theme::glassy`.
 //!
@@ -12,23 +12,30 @@
 //! blur of the system's acrylic, tinted by the system under the window's cards (`backdrop`), and a stack of see-through layers that GPUI adds up rather than lays over each other. The one
 //! look is made from either table (`Strength::alphas_on`), and in both the words are held to the worst desktop.
 
-/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 84 per cent.
-/// These two numbers are what the first Glass (`translucent window`) always had, and they are held unchanged: the panes are the part of the
-/// window that was already glass, and the words on them were measured against the worst desktop at these alphas. The strip at the top and
-/// the window's own ground take the same number, as they always did.
-pub const GLASS_DARK: f32 = 0.84;
+/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 74 per cent. The first
+/// Glass (`translucent window`) had 84 here and 74 for the sidebar; fix414 (his point, the glass of Zeron and of Rex: more of the desktop in a
+/// dark window) took ten points off the pane and six off the sidebar on a dark look, and left every light number where it was. The
+/// words are held to the worst desktop at whatever number is here (`Theme::glassy`: white behind a dark look, with no tint), and they are moved
+/// toward white as far as that needs, so a lower number costs the look nothing in contrast. The strip at the top and the window's own ground
+/// take the sidebar's number and the pane's card is laid over it (`Theme::card_on_ground`), so that the two together keep this one.
+pub const GLASS_DARK: f32 = 0.74;
 /// The same on a LIGHT look: 72 per cent. A light card is more see-through than a dark one because the desktop can only be darker than
 /// white paper by so much, while behind a dark card it can be white.
 pub const GLASS_LIGHT: f32 = 0.72;
 
 /// The sidebar (the vertical list of tabs) is a panel of its own on the Glass: the quietest surface of the window, so it keeps the least of
-/// its colour, on a dark look 74 per cent.
-pub const SIDE_DARK: f32 = 0.74;
+/// its colour, on a dark look 68 per cent. It was 74 before fix414, which asked for 62: over a white desktop a sidebar that keeps 62 is so light in
+/// Nord and in Everforest Dark (and nearly so in Material, One Dark and Dracula) that even PURE WHITE words read about 4.0 to 1 on it, under the 4.5 that words are asked and the 4.6 of
+/// the quiet words, and no colour of words can mend that: only this number can. 68 is the least that every look of the catalogue still reads on (Nord, the lightest, reads about 4.8).
+/// The window's ground is this number too: the cards lie on it.
+pub const SIDE_DARK: f32 = 0.68;
 /// The sidebar on a light look: 62 per cent.
 pub const SIDE_LIGHT: f32 = 0.62;
 
 /// The panels beside the panes (Sessions at the left, Files and Changes at the right) and everything that is a raised tone on the Glass: a
-/// step more of itself than the sidebar and a step less than a pane, on a dark look 80 per cent.
+/// step more of itself than the sidebar and, on a light look, a step less than a pane. On a dark look it is 80 per cent and stays there when
+/// the pane went to 74 (fix414): a panel is the raised tone, and the numbers of the two steps were asked for one at a time, so on a dark look
+/// a panel is for now the most solid surface of the window and the pane the one the desktop shows through the most.
 pub const PANEL_DARK: f32 = 0.80;
 /// The panels on a light look: 68 per cent.
 pub const PANEL_LIGHT: f32 = 0.68;
@@ -57,6 +64,62 @@ pub const TINT_DARK: f32 = 0.34;
 /// The same on a LIGHT look: 26 per cent.
 pub const TINT_LIGHT: f32 = 0.26;
 
+/// The alpha of the white at the very top edge of a window of the Glass, on a DARK look: 10 per cent (fix414, his point, the glass of Zeron and of Rex: a pane of glass catches light
+/// on its edge, and without it the ground, the list and the cards are one flat tone up to the window's top). It falls in a straight line to nothing at `RIM_DARK_REACH`.
+pub const RIM_DARK_EDGE: f32 = 0.10;
+/// How far under the window's top edge the light of a DARK look reaches: a band of 3 points.
+pub const RIM_DARK_REACH: f32 = 3.0;
+/// The alpha of the white of a LIGHT look's rim: 15 per cent, the same all down it. A light window has nothing lighter than white to make a band of, and a band of white laid on paper
+/// reads as a haze and not as an edge that is lit, so a light look has one line only.
+pub const RIM_LIGHT_EDGE: f32 = 0.15;
+/// How high the line of a LIGHT look's rim is: 1 point.
+pub const RIM_LIGHT_REACH: f32 = 1.0;
+
+/// The light over the very top edge of a window of the Glass: white, `edge` strong at the top, and `reach` points deep. A dark look's rim is a band that fades to nothing at `reach`
+/// (`fades`), a light look's is one line that is the same all down its height. It is only the numbers; `Theme::window_rim` says where there is one (the Glass of a Mac and nowhere
+/// else) and the window paints it (`Workspace::window_rim`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Rim {
+    /// The alpha of the white at the very edge.
+    pub edge: f32,
+    /// How many points under the window's top edge the light reaches.
+    pub reach: f32,
+    /// Whether the alpha falls from `edge` to nothing at `reach`, or stays `edge` all the way down.
+    pub fades: bool,
+}
+
+impl Rim {
+    /// The rim of a dark look or of a light one.
+    pub const fn of(dark: bool) -> Rim {
+        if dark {
+            Rim { edge: RIM_DARK_EDGE, reach: RIM_DARK_REACH, fades: true }
+        } else {
+            Rim { edge: RIM_LIGHT_EDGE, reach: RIM_LIGHT_REACH, fades: false }
+        }
+    }
+
+    /// The alpha of the white `depth` points under the top edge: `edge` at the edge itself, and none from `reach` on (and none above the edge). The window paints a gradient
+    /// between the two `ends`, and this is what the gradient comes to at a depth: the tests read the rim here, at the edge and at the foot of the band.
+    #[cfg(test)]
+    pub fn alpha_at(self, depth: f32) -> f32 {
+        if !(0.0..self.reach).contains(&depth) {
+            return 0.0;
+        }
+        if self.fades { self.edge * (1.0 - depth / self.reach) } else { self.edge }
+    }
+
+    /// The colour of the light `depth` points under the top edge: white, with `alpha_at` for its alpha (red, green, blue, alpha, as `Theme::tint` has them).
+    #[cfg(test)]
+    pub fn colour_at(self, depth: f32) -> [f32; 4] {
+        [1.0, 1.0, 1.0, self.alpha_at(depth)]
+    }
+
+    /// The alpha at the two ends of the band, the top of it and its foot, which are the two stops of the gradient the window paints: a band that fades ends in nothing, a line does not.
+    pub fn ends(self) -> [f32; 2] {
+        [self.edge, if self.fades { 0.0 } else { self.edge }]
+    }
+}
+
 /// Where the glass is worn. The Glass is one look on two different things: the system's glass behind a Mac's window, and the blur of the system's acrylic behind a Windows one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Platform {
@@ -79,7 +142,8 @@ pub const WIN_TINT_DARK: f32 = 0.34;
 /// 20 per cent reads 161 of 255 over a mid grey desktop, which is what the Mac's 26 per cent reads (161).
 pub const WIN_TINT_LIGHT: f32 = 0.20;
 
-/// A pane's card on Windows, on a DARK look: 84 per cent, as on the Mac.
+/// A pane's card on Windows, on a DARK look: 84 per cent. It was the Mac's too until fix414 took ten points off the Mac's dark pane and six off its sidebar:
+/// the acrylic of Windows is the system's own blur and its numbers were not asked to follow.
 pub const WIN_PANE_DARK: f32 = 0.84;
 /// A pane's card on a LIGHT look: 72 per cent, as on the Mac.
 pub const WIN_PANE_LIGHT: f32 = 0.72;
@@ -228,12 +292,22 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_calm_glass_keeps_the_pane_the_most_of_itself_and_the_clear_one_is_one_step_under_it_everywhere() {
+    fn the_alphas_of_the_pane_are_the_ones_that_were_chosen() {
+        // A dark look since fix414: the pane 74 and the sidebar 68, where they were 84 and 74, and the panel kept its 80 (62 was asked for the sidebar, and the hold of the words
+        // stops it at 68: `glass_contrast_tests`). A light look is what it always was.
+        assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.74, 0.68, 0.80, 0.60));
+        assert_eq!((GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT), (0.72, 0.62, 0.68, 0.50));
+    }
+
+    #[test]
+    fn the_surfaces_keep_their_order_and_the_clear_glass_is_one_step_under_the_calm_one_everywhere() {
         for dark in [true, false] {
             let calm = Strength::Calm.alphas(dark);
             let clear = Strength::Clear.alphas(dark);
-            // The panes hold the most of their colour (the words are on them), then the panels, then the sidebar, and a well is the least.
-            assert!(calm.pane > calm.panel && calm.panel > calm.side && calm.side > calm.well, "{calm:?}");
+            // A light look: the panes hold the most of their colour (the words are on them), then the panels, then the sidebar, and a well is the least.
+            // A dark look since fix414: the panel keeps its 80 and the pane is 74, so the panel holds the most; the sidebar and the well stay under both.
+            let (first, second) = if dark { (calm.panel, calm.pane) } else { (calm.pane, calm.panel) };
+            assert!(first > second && second > calm.side && calm.side > calm.well, "{calm:?}");
             for (name, calm, clear) in
                 [("pane", calm.pane, clear.pane), ("side", calm.side, clear.side), ("panel", calm.panel, clear.panel), ("well", calm.well, clear.well)]
             {
@@ -267,6 +341,26 @@ mod tests {
             let dark = scheme.family == crate::theme::Appearance::Dark;
             assert_eq!(glass.tint[3], tint_alpha(dark), "{}: and its strength is the table's", scheme.name);
         }
+    }
+
+    /// The light over the window's top edge (fix414): a dark look has a band of white that is 10 per cent at the very edge and nothing at 3 points, a light look has one line of white
+    /// at 15 per cent that is 1 point high. The colour at 0 and at 3 points is what the window's gradient comes to at its first row and below the band.
+    #[test]
+    fn the_rim_of_a_dark_look_is_a_band_of_three_points_from_ten_per_cent_to_nothing_and_a_light_look_has_one_line_of_fifteen() {
+        let dark = Rim::of(true);
+        assert_eq!((dark.edge, dark.reach, dark.fades), (0.10, 3.0, true));
+        assert_eq!(dark.colour_at(0.0), [1.0, 1.0, 1.0, 0.10], "white at 10 per cent at the very edge");
+        assert!((dark.colour_at(1.5)[3] - 0.05).abs() < 1e-6, "half as much half way down the band");
+        assert_eq!(dark.colour_at(3.0), [1.0, 1.0, 1.0, 0.0], "and nothing at 3 points");
+        assert_eq!(dark.colour_at(-1.0)[3], 0.0, "and nothing over the edge");
+        assert_eq!(dark.ends(), [0.10, 0.0], "the band's gradient goes from 10 per cent to nothing");
+
+        let light = Rim::of(false);
+        assert_eq!((light.edge, light.reach, light.fades), (0.15, 1.0, false));
+        assert_eq!(light.colour_at(0.0), [1.0, 1.0, 1.0, 0.15], "white at 15 per cent at the very edge");
+        assert_eq!(light.colour_at(0.9)[3], 0.15, "the line is the same all down its one point");
+        assert_eq!(light.colour_at(3.0), [1.0, 1.0, 1.0, 0.0], "and there is nothing at 3 points");
+        assert_eq!(light.ends(), [0.15, 0.15], "the line does not fade");
     }
 
     #[test]
