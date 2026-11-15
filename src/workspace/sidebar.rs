@@ -3,6 +3,7 @@
 //! clicks, drags and menu ask.
 
 use super::*;
+use crate::chrome_buttons;
 use crate::design::{self, Surface, Tone};
 use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
@@ -19,6 +20,11 @@ pub(super) const SIDE: f32 = model::INSET;
 const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
 pub(super) const FOOT: f32 = 46.0;
+/// What the foot keeps clear at each side of its row.
+const FOOT_SIDE: f32 = 14.0;
+/// How far above the window's bottom edge the menu of the foot's `...` ends: the button stands on the middle of the foot (the last row of the window, `FOOT` tall) and the menu ends
+/// two points over its top.
+pub(super) const FOOT_MENU_RISE: f32 = (FOOT + crate::design::rhythm::CONTROL) / 2.0 + 2.0;
 const LIST_END: f32 = 20.0;
 /// What the list lets for the one block that it says when no tab is listed (the eye is on and nothing is going on). The block is 32 points of
 /// its sentence with nothing under it, and 52 with `NO_AGENT_FILLS` under it on one line (68 on two: the words have the column's width less 64
@@ -111,6 +117,9 @@ pub(super) struct TabMenu {
     pub(super) layer: &'static str,
     /// Where, across the window and down it.
     pub(super) at: (f32, f32),
+    /// The corner of the menu that stands at `at`: none for a menu that hangs from it (its upper left corner), and a lower one for a menu that rises from a button at the window's
+    /// foot (the one menu's button in the foot of the list, `open_foot_menu`).
+    pub(super) rises: Option<gpui_kit::Anchor>,
     popup: Entity<PopupMenu>,
     _let_go: Subscription,
 }
@@ -1936,6 +1945,13 @@ impl Workspace {
         // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
         // left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered. The foot is not mirrored.
         let at_right = self.list_at_right();
+        // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
+        // foot while the list is in the layout, in the bar everywhere else. The drawer of a hidden list is not in the layout (it lies over the panes, with the bar whole beneath
+        // it), so it holds neither.
+        let doors = chrome_buttons::plan(chrome_buttons::Facts {
+            column: if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) },
+            hidden: &self.config.bar_buttons(),
+        });
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
@@ -1949,6 +1965,8 @@ impl Workspace {
         } else {
             None
         };
+        // The place at the far end that the head counted for the eye (`head_has_sessions`) is the search's now.
+        let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
         // top. The padding above them is what puts the middle of a row `bar_row()` tall there (the middle of a row of height `h` with `p` of padding on top is `(h + p) / 2`).
@@ -1979,7 +1997,9 @@ impl Workspace {
                     .children(sessions_button)
                     .children(door_button),
             )
-            .children(crate::caption::drag_between());
+            .children(crate::caption::drag_between())
+            // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).
+            .children(search);
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
         let plus = probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
@@ -2022,7 +2042,18 @@ impl Workspace {
             || "new-tab".to_string(),
         );
         // The foot is one row of the list's own ground: the filter's funnel at the left and the plus at the right, in the 28 point round-rects of the head.
-        let foot = div().flex_none().h(px(FOOT)).px(px(14.0)).flex().items_center().justify_between().child(funnel).child(plus);
+        // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
+        // the left end of the row and the group at the right.
+        let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
+        let foot = div()
+            .flex_none()
+            .h(px(FOOT))
+            .px(px(FOOT_SIDE))
+            .flex()
+            .items_center()
+            .justify_between()
+            .child(funnel)
+            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(more).child(plus));
         let scrolling = probe::named(
             div()
                 .id("side-list")
@@ -2417,7 +2448,7 @@ impl Workspace {
         let focus = popup.focus_handle(cx);
         Self::focus_popup_menu_first_item(&focus, window, cx);
         self.sidebar.menu_focus = Some(focus);
-        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), popup, _let_go: let_go });
+        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), rises: None, popup, _let_go: let_go });
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;
@@ -2514,7 +2545,7 @@ impl Workspace {
         let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
             this.update(cx, |this, cx| this.close_tab_menu(window, cx));
         });
-        controls::popup_layer(menu.layer, &menu.popup, menu.at, away)
+        controls::popup_layer_from(menu.layer, &menu.popup, menu.at, menu.rises.unwrap_or(gpui_kit::Anchor::TopLeft), away)
     }
 
     /// Takes the keyboard out of the menu when it is not there any more, and drops what the tabs that are gone had.

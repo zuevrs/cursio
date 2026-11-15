@@ -67,8 +67,10 @@ fn the_bars_buttons_stand_in_the_head_of_the_card_at_the_windows_right_edge(cx: 
             assert!((head[3] - design::pane_head().height).abs() <= SAME, "{look}: the head is as tall as a head: {head:?}");
 
             // The bar's buttons are on the head's middle line, the last as far from the card's edge as the last button of a head.
+            // Mended to the new fact (his A858, `research95`, rule 8): with the list at the left in the layout the search is the list's head's and the one menu its foot's, so what stands
+            // over the head of the card is the Board's button and Files' (a test window hides nothing, and this scene has no project).
             let group = group_of(&seen);
-            assert!(group.len() >= 3, "{look}: the bar's buttons are drawn: {group:?}");
+            assert_eq!(group.iter().map(|(name, _)| *name).collect::<Vec<_>>(), ["bar-board", "files"], "{look}: the bar's buttons are drawn: {group:?}");
             let middle = one_surface::head_middle();
             for (name, spot) in &group {
                 assert!((spot[1] + spot[3] / 2.0 - middle).abs() <= SAME, "{look}: {name} stands on the head's middle line {middle}: {spot:?}");
@@ -76,9 +78,12 @@ fn the_bars_buttons_stand_in_the_head_of_the_card_at_the_windows_right_edge(cx: 
             let (first, last) = span(&group);
             let want = card.right() - design::pane_head().right - one_row::PANE_EDGE;
             assert!((last - want).abs() <= SAME, "{look}: the last button ends at {last}; the last button of a head ends at {want}");
-            // A menu that hangs from them begins two points under them, as it did under the bar's row.
-            let more = seen["bar-more"];
-            assert!((menu_top - (more[1] + more[3]) - 2.0).abs() <= SAME, "{look}: the menu of `...` begins at {menu_top}, the button ends at {}", more[1] + more[3]);
+            // A menu that hangs from them begins two points under them, as it did under the bar's row (the buttons that the bar hangs menus from are `files` here: the one menu's button
+            // is in the foot of the list, and its menu rises from there).
+            let files = seen["files"];
+            assert!((menu_top - (files[1] + files[3]) - 2.0).abs() <= SAME, "{look}: a menu that hangs from the bar's buttons begins at {menu_top}, the button ends at {}", files[1] + files[3]);
+            assert!(!seen.contains_key("bar-more") && !seen.contains_key("palette"), "{look}: the bar has handed the one menu and the search to the list's column");
+            assert!(seen.contains_key("side-more") && seen.contains_key("side-search"), "{look}: and the column has them");
 
             // The head gives up what they lie over and keeps its own buttons clear of them.
             assert!(under > 0.0, "{look}: the buttons lie over the head and it is narrower by that: {under}");
@@ -126,7 +131,7 @@ fn with_two_panes_the_buttons_are_over_the_head_of_the_one_at_the_right_only(cx:
 
 /// Files open: the card of Files is the one at the window's right edge, the buttons stand over ITS head, and the pane keeps the whole of its own. The head of Files keeps what
 /// `DOCK_HEAD_LEAST` says at every width the card has (240 at its least, 280 as it begins, and wider): nothing of it (the switch, the way to put it away) is under the buttons, and
-/// where the card is too narrow to spare the room of the search it goes to the one menu and the menu's own button stays.
+/// where the card is too narrow to spare their room they go to the one menu (which stands in the foot of the list, not over a head).
 #[gpui_kit::test]
 fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_keeps_its_head(cx: &mut TestAppContext) {
     for (name, style) in LOOKS {
@@ -157,30 +162,32 @@ fn with_files_open_the_buttons_are_over_the_head_of_the_files_card_and_the_pane_
 
                 // The head keeps what it cannot do without, and the buttons stand where a head's last button stands.
                 assert!(left - dock.x >= head_row::DOCK_HEAD_LEAST - SAME, "{look}: the head of Files keeps {} of its card: the buttons are taken to begin at {left}, the card at {}", head_row::DOCK_HEAD_LEAST, dock.x);
+                // Mended to the new fact (his A858, rule 8): the one menu's button and the search are in the list's column, so what stands over this head is the Board's button, Files' and
+                // the project's, and a card too narrow for any of them folds them all into the one menu (before, it folded the search alone and kept the menu's own button over it).
                 let group = group_of(&seen);
-                let more = seen.get("bar-more").unwrap_or_else(|| panic!("{look}: the one menu's button is drawn"));
                 let want = dock.right() - design::pane_head().right - one_row::PANE_EDGE;
-                assert!((more[0] + more[2] - want).abs() <= SAME, "{look}: the last button ends at {}; the last button of a head ends at {want}", more[0] + more[2]);
+                match group.last() {
+                    Some((name, last)) => assert!((last[0] + last[2] - want).abs() <= SAME, "{look}: the last button {name} ends at {}; the last button of a head ends at {want}", last[0] + last[2]),
+                    None => assert!(away.contains(&"files"), "{look}: no button of the bar is over the head, and Files has its line in the one menu: {away:?}"),
+                }
                 let (first, _) = span(&group);
                 for name in ["card-files", "card-changes", "files-close"] {
                     if let Some(spot) = seen.get(name) {
                         assert!(spot[0] + spot[2] <= first + SAME, "{look}: {name} of the card of Files {spot:?} ends at {} and the bar's buttons begin at {first}", spot[0] + spot[2]);
                     }
                 }
-                // A card too narrow for the search's room has it in the one menu.
-                assert!(seen.contains_key("palette") || away.contains(&"palette"), "{look}: the search is drawn or a line of the one menu: {away:?}");
-                if width <= files_panel::CHANGES_LEAST {
-                    assert!(!seen.contains_key("palette") && away.contains(&"palette"), "{look}: the card at its least has no room for the search over its head, it is in the one menu: {away:?}");
-                }
+                // The search no longer lies over the head of a card: it is the list's head's (before, a card too narrow for its room had it in the one menu), at every width of the card.
+                assert!(!seen.contains_key("palette") && !away.contains(&"palette"), "{look}: the bar draws no search and the menu has no line for it: {away:?}");
+                assert!(seen.contains_key("side-search"), "{look}: the search is in the head of the list");
                 cx.update_window(handle, |_, window, _| window.remove_window()).ok();
             }
         }
     }
 }
 
-/// A person who has the list at the left in a narrow window still reaches the bar's two doors that the others fold into: the one menu's button is always drawn, and the search is drawn
-/// or is a line of that menu (and ⌘P). At 480 points the card has no room for the search over a head that keeps its least, at 560 it has; under 480 the list is not drawn and the tabs go
-/// along the top, as they always did.
+/// A person who has the list at the left in a narrow window still reaches the two doors that the others fold into: the one menu's button and the search are always drawn. Mended to the
+/// new fact (his A858, rule 8): from 480 points the list is drawn and holds the search in its head and the one menu in its foot, so no card's head has to give up the search's room any
+/// more (it was a line of the menu at 480 and drawn from 560); under 480 the list is not drawn, the tabs go along the top and the bar's own row keeps both, as they always did.
 #[gpui_kit::test]
 fn in_a_narrow_window_the_menu_is_in_reach_and_the_search_is_drawn_or_in_it(cx: &mut TestAppContext) {
     for (look, style) in LOOKS {
@@ -196,14 +203,22 @@ fn in_a_narrow_window_the_menu_is_in_reach_and_the_search_is_drawn_or_in_it(cx: 
                 let ws = view.read(cx);
                 (ws.layout.panes[0].1, ws.bar_over_the_heads(), ws.bar_away.borrow().clone())
             });
-            assert!(seen.contains_key("bar-more"), "{look}, {width} points: the one menu's button is drawn");
-            assert!(seen.contains_key("palette") || away.contains(&"palette"), "{look}, {width} points: the search is drawn or a line of the one menu: {away:?}");
-            for name in ["palette", "bar-more"] {
+            let in_the_list = width >= crate::sidebar::WINDOW_LEAST;
+            let (menu, search) = if in_the_list { ("side-more", "side-search") } else { ("bar-more", "palette") };
+            assert!(seen.contains_key(menu), "{look}, {width} points: the one menu's button is drawn");
+            assert!(seen.contains_key(search), "{look}, {width} points: the search is drawn");
+            assert!(!away.contains(&"palette"), "{look}, {width} points: and it is no line of the one menu: {away:?}");
+            for name in [search, menu] {
                 let Some(spot) = seen.get(name) else {
                     continue;
                 };
                 assert!(spot[0] >= 0.0 && spot[0] + spot[2] <= width + SAME, "{look}, {width} points: {name} is inside the window: {spot:?}");
-                assert!(spot[1] >= 0.0 && spot[1] + spot[3] <= card.y + design::pane_head().height + bar_row() + SAME, "{look}, {width} points: {name} is in the top of the window: {spot:?}");
+                if name == "side-more" {
+                    // The foot of the list is the window's last row.
+                    assert!(spot[1] >= 0.0 && spot[1] + spot[3] <= size.1 + SAME, "{look}, {width} points: {name} is in the window: {spot:?}");
+                } else {
+                    assert!(spot[1] >= 0.0 && spot[1] + spot[3] <= card.y + design::pane_head().height + bar_row() + SAME, "{look}, {width} points: {name} is in the top of the window: {spot:?}");
+                }
                 for own in OWN {
                     if let Some(under) = seen.get(own) {
                         let apart_across = spot[0] >= under[0] + under[2] - SAME || spot[0] + spot[2] <= under[0] + SAME;
@@ -215,7 +230,7 @@ fn in_a_narrow_window_the_menu_is_in_reach_and_the_search_is_drawn_or_in_it(cx: 
             if over {
                 let head = seen["pane-head-1"];
                 assert!(head[2] >= head_row::HEAD_LEAST - 1.0 - SAME, "{look}, {width} points: the head keeps its least of {}: {head:?}", head_row::HEAD_LEAST);
-                assert_eq!(seen.contains_key("palette"), width >= 560.0, "{look}, {width} points: the search is drawn over the head from 560 and is in the one menu under it: {away:?}");
+                assert!(!seen.contains_key("palette"), "{look}, {width} points: no search lies over the head of the card, at 480 as at 560");
             } else {
                 assert!(width < crate::sidebar::WINDOW_LEAST, "{look}, {width} points: only a window under {} has the bar in a row of its own", crate::sidebar::WINDOW_LEAST);
                 assert!(seen.contains_key("palette"), "{look}, {width} points: the bar's own row keeps the search");

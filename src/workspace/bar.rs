@@ -83,14 +83,21 @@ pub(super) struct Keeps {
 /// tabs in the column, has the bar 296 points of room, which is what the buttons at 28 points and this chip need, and keeps the project in it: the 6
 /// points that the taller buttons took came out of the 8 that were over, `build133` t3).
 const KEEPS_TAIL: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_GROUPS + design::rhythm::CONTROL + INSET;
+/// What the right side keeps always when the list's column holds the search and the one menu (`chrome_buttons::plan`, his A858): the gap between the groups and the margin, with
+/// no button of the two in it (`KEEPS_TAIL` less 56).
+const KEEPS_RIM: f32 = design::rhythm::BETWEEN_GROUPS + INSET;
 const KEEPS_FILES: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS;
 const KEEPS_BOARD: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS + 16.0;
 const KEEPS_PROJECT: f32 = 104.0;
 
-/// What the right side keeps in the bar's row for what it draws, in points: the search, the gap between the groups, the one menu and the margin always, and the slot of each of
-/// the rest that is drawn. The heads that stand in the row (`head_row.rs`) are laid to this until the frame that draws the buttons has measured where they begin.
-pub(super) fn keeps_room(files: bool, board: bool, project: bool) -> f32 {
-    KEEPS_TAIL + if files { KEEPS_FILES } else { 0.0 } + if board { KEEPS_BOARD } else { 0.0 } + if project { KEEPS_PROJECT } else { 0.0 }
+/// What the right side keeps in the bar's row for what it draws, in points: the search, the gap between the groups, the one menu and the margin always (the gap and the margin
+/// only, where the column of the list `carried` the search and the menu), and the slot of each of the rest that is drawn. The heads that stand in the row (`head_row.rs`) are
+/// laid to this until the frame that draws the buttons has measured where they begin.
+pub(super) fn keeps_room(carried: bool, files: bool, board: bool, project: bool) -> f32 {
+    (if carried { KEEPS_RIM } else { KEEPS_TAIL })
+        + if files { KEEPS_FILES } else { 0.0 }
+        + if board { KEEPS_BOARD } else { 0.0 }
+        + if project { KEEPS_PROJECT } else { 0.0 }
 }
 
 /// The old closed rule, as one call: the project goes first, then the door, then the files; the search and the one menu
@@ -111,8 +118,17 @@ pub(super) struct BarDraws {
     pub(super) board: bool,
     pub(super) files: bool,
     pub(super) project: bool,
+    /// The column of the list holds the search and the one menu (`chrome_buttons::plan`, his A858): the bar draws neither, keeps no room for them, and a search that the person
+    /// hid is still a line of the menu.
+    pub(super) carried: bool,
     /// The buttons of this side that are not drawn, whether a person hid them or the room took them: the one menu has a line for each.
     pub(super) away: Vec<&'static str>,
+}
+
+/// `bar_draws_with` for a bar that holds the search and the one menu itself: the old rule, which `bar_keeps` says for every room with nothing hidden.
+#[cfg(test)]
+pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
+    bar_draws_with(false, room, hidden, waits, project_asked)
 }
 
 /// What the right side of the bar draws when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
@@ -120,28 +136,40 @@ pub(super) struct BarDraws {
 /// something `waits` for the person. Under the room each goes in the order of `chrome_buttons::BAR_ORDER`, which is the old rule's:
 /// the project first, then the door, then the files. The search and the one menu are never taken away, and with
 /// nothing hidden every room gives what `bar_keeps` gave. `project_asked` is false where the sessions' panel tells the project already.
-pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
+/// `carried` is true while the column of the list holds the search and the one menu (`chrome_buttons::plan`): the bar draws neither and does not count their room, and the rest
+/// is judged in the room that this leaves (a search that was hidden is still said as a line of the menu).
+pub(super) fn bar_draws_with(carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     let hidden = hidden.board_back_when(waits);
+    // The search keeps its slot so that a hidden one is told apart (`Split::hidden`), at no width where the column draws it.
     let slots = [
-        Slot { id: "palette", width: design::rhythm::CONTROL },
+        Slot { id: "palette", width: if carried { 0.0 } else { design::rhythm::CONTROL } },
         Slot { id: "files", width: KEEPS_FILES },
         Slot { id: "bar-board", width: KEEPS_BOARD },
         Slot { id: "projects-chip", width: KEEPS_PROJECT },
     ];
     let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
     // What the one menu, the gap between the groups and the right margin take is counted before the buttons are judged.
-    let split = chrome_buttons::visible(room - (KEEPS_TAIL - design::rhythm::CONTROL), slots, &hidden, chrome_buttons::BAR_ORDER);
+    let tail = if carried { KEEPS_RIM } else { KEEPS_TAIL - design::rhythm::CONTROL };
+    let split = chrome_buttons::visible(room - tail, slots, &hidden, chrome_buttons::BAR_ORDER);
     let away = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.undrawn(id)).collect();
     BarDraws {
-        palette: split.draws("palette"),
+        palette: split.draws("palette") && !carried,
         board: split.draws("bar-board"),
         files: split.draws("files"),
         project: split.draws("projects-chip"),
+        carried,
         away,
     }
 }
 
 impl Workspace {
+    /// The list as the chrome's doors see it in a window this wide (`chrome_buttons::plan`): the column that draws its head and foot asks it, and the bar asks the same of its own
+    /// frame (`render_bar`), so a door is never drawn twice or in neither.
+    pub(super) fn door_column(&self, window_width: f32) -> chrome_buttons::Column {
+        let listed = self.list_edges(window_width).list() > 0.0;
+        chrome_buttons::Column::of(self.vertical(), listed, self.list_put_away(window_width) || self.list_hides(window_width))
+    }
+
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
     pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
@@ -302,6 +330,10 @@ impl Workspace {
         // head's hide button was). A window under 480 points has the strip, put away or not.
         let put_away = self.list_put_away(window_width);
         let vertical = self.vertical() && (listed || hides || put_away);
+        // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list is in the layout (its head and its
+        // foot draw them, `side_column`), at the right end of this bar everywhere else.
+        let doors = chrome_buttons::plan(chrome_buttons::Facts { column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away), hidden: &bar_hidden });
+        let carried = doors.more == chrome_buttons::Home::Foot;
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         // A list at the right has no Sessions button in its head (the panel opens at the left): it stays in the bar, after the lights (`top_on`).
         let top = crate::sidebar::top_on(self.tabs_side(), vertical, listed, self.front_is_listed(cx));
@@ -767,12 +799,6 @@ impl Workspace {
         let bar_height = strip_bar_height(false);
         let alerts = self.board_alerts(&agents, cx);
         let ground = design::fill(&theme, Tone::Ground);
-        let news = self.run_news();
-        let menu_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "bar-menu");
-        // What the schedules have to say is one quiet dot on the menu's button: the menu has the number.
-        let news_dot = (!news.is_empty()).then(|| {
-            widgets::dot(schedules_view::news_fill(theme, news), 6.0).absolute().top(px(3.0)).right(px(3.0))
-        });
 
         let pad_left = if left > 0.0 {
             controls::LG
@@ -809,10 +835,11 @@ impl Workspace {
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let room = window_width - edges.list() - taken;
-        let mut draws = bar_draws(room, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
+        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, alerts.total() > 0, !self.dock_drawn(files_panel::Side::Left, window));
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
-        // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered.
-        if self.bar_over_the_heads() && room < KEEPS_TAIL {
+        // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
+        // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
+        if !carried && self.bar_over_the_heads() && room < KEEPS_TAIL {
             draws.palette = false;
             if !draws.away.contains(&"palette") {
                 draws.away.push("palette");
@@ -1085,53 +1112,47 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                                .when(draws.palette, |this| {
-                                    this.child(probe::named(
-                                        controls::bar_button("palette", assets::SEARCH, theme)
-                                            .tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), theme))
-                                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                                this.toggle_palette(window, cx);
-                                            }))
-                                            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("palette", cx)),
-                                        || "palette".to_string(),
-                                    ))
-                                })
+                                .when(draws.palette, |this| this.child(self.search_button("palette", cx)))
                                 .when(draws.board, |this| this.child(self.cockpit_strip(alerts, window, cx))),
                         )
                     })
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                            .when(draws.files, |this| {
-                                this.child(probe::named(
-                                    controls::bar_button("files", assets::PANEL_RIGHT, theme)
-                                        .selected(self.files.open)
-                                        .tooltip(widgets::tip("Files and changes", None, tip_keys("toggle-files", "\u{2318}B"), theme))
-                                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
-                                        .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
-                                    || "files".to_string(),
-                                ))
-                            })
-                            .child(
-                                div()
-                                    .relative()
-                                    .flex_none()
-                                    .child(probe::named(
-                                        controls::bar_button("bar-more", assets::MORE, theme)
-                                            .selected(menu_open)
-                                            .opens_list(menu_open)
-                                            .tooltip(widgets::tip("More", None, None, theme))
-                                            .on_click(cx.listener(|this, event: &ClickEvent, window, cx| {
-                                                this.open_more_menu(event.position(), window, cx);
-                                            })),
-                                        || "bar-more".to_string(),
+                    // The panel of files and changes and the one menu. The menu is in the foot of the list while the list stands in the layout (`carried`), and a group with neither
+                    // is not there, with its gap.
+                    .when(draws.files || !carried, |this| {
+                        this.child(
+                            div()
+                                .flex()
+                                .items_center()
+                                .gap(px(design::rhythm::BETWEEN_BUTTONS))
+                                .when(draws.files, |this| {
+                                    this.child(probe::named(
+                                        controls::bar_button("files", assets::PANEL_RIGHT, theme)
+                                            .selected(self.files.open)
+                                            .tooltip(widgets::tip("Files and changes", None, tip_keys("toggle-files", "\u{2318}B"), theme))
+                                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
+                                            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
+                                        || "files".to_string(),
                                     ))
-                                    .children(news_dot),
-                            ),
-                    ),
+                                })
+                                .when(!carried, |this| this.child(self.more_button("bar-more", cx))),
+                        )
+                    }),
             )
+    }
+
+    /// The search: the one button that opens the palette. It is the last button of the head of the list while the list stands in the layout and the bar's own at its right end
+    /// everywhere else (`chrome_buttons::plan`, his A858); `name` is its probe name in the place that draws it (`palette` in the bar, `side-search` in the head). A right press
+    /// offers to hide it, as it always did.
+    pub(super) fn search_button(&self, name: &'static str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        probe::named(
+            controls::bar_button(name, assets::SEARCH, self.theme)
+                .tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), self.theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    this.toggle_palette(window, cx);
+                }))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("palette", cx)),
+            move || name.to_string(),
+        )
     }
 
     /// What the bar keeps for the person's own flows, next to the search: the door to the agents' overview, the Board, with the number of what waits for the person said on it in words and in the

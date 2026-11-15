@@ -1324,7 +1324,13 @@ pub(crate) fn pop_wrapper_as(windows: bool, dark: bool, edge: Hsla) -> Div {
 /// layer is a click "anywhere else" (`away`). It floats as a menu does (`pop_wrapper`: the corner and the three layers of step 1 round the library's own frame),
 /// comes in as a menu does (`mount`), and is kept inside the window.
 pub fn popup_layer(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), away: MenuDismiss) -> AnyElement {
-    PopupLayer { id, menu: menu.clone(), at, away }.into_any_element()
+    popup_layer_from(id, menu, at, gpui_kit::Anchor::TopLeft, away)
+}
+
+/// `popup_layer` for a menu whose `corner` stands at `at`: the upper left one hangs the menu from the point as `popup_layer` does, a lower one stands the menu ON the point and lets
+/// it rise (the menu of a button at the foot of the window, where nothing is under it: his A858, the one menu in the foot of the list). The window keeps it inside either way.
+pub fn popup_layer_from(id: &'static str, menu: &Entity<PopupMenu>, at: (f32, f32), corner: gpui_kit::Anchor, away: MenuDismiss) -> AnyElement {
+    PopupLayer { id, menu: menu.clone(), at, corner, away }.into_any_element()
 }
 
 /// What `popup_layer` is made of when it is drawn, which is when the family of the window is known (the shadow of what floats
@@ -1334,6 +1340,7 @@ struct PopupLayer {
     id: &'static str,
     menu: Entity<PopupMenu>,
     at: (f32, f32),
+    corner: gpui_kit::Anchor,
     away: MenuDismiss,
 }
 
@@ -1343,7 +1350,7 @@ impl RenderOnce for PopupLayer {
         let dark = library.mode.is_dark();
         let edge = design::popover_edge(library.popover, library.popover_foreground);
         let (away_left, away_right) = (self.away.clone(), self.away);
-        let (id, at, menu) = (self.id, self.at, self.menu);
+        let (id, at, menu, corner) = (self.id, self.at, self.menu, self.corner);
         div()
             .id(id)
             .absolute()
@@ -1354,7 +1361,7 @@ impl RenderOnce for PopupLayer {
             .on_mouse_down(MouseButton::Left, move |_, window, cx| away_left(window, cx))
             .on_mouse_down(MouseButton::Right, move |_, window, cx| away_right(window, cx))
             .child(
-                anchored().position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
+                anchored().anchor(corner).position(point(px(at.0), px(at.1))).snap_to_window_with_margin(px(SM)).child(mount(
                     // The library draws its own ring and two thin shadows on its menu and cannot be told not to: the wrapper adds the corner and the three layers of step 1.
                     pop_wrapper(dark, edge).child(crate::probe::named(div().child(menu), move || id.to_string())),
                     id,

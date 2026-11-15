@@ -129,13 +129,60 @@ impl Workspace {
         }
     }
 
+    /// The button of the one menu, `...`, with the quiet dot that says the automations have news. `name` is its probe name in the place that draws it: `bar-more` at the right end
+    /// of the bar, `side-more` in the foot of the list while the list stands in the layout (`chrome_buttons::plan`, his A858). A press opens the same menu under the bar's button
+    /// and over the foot's.
+    pub(super) fn more_button(&self, name: &'static str, cx: &mut Context<Self>) -> gpui_kit::Div {
+        let theme = self.theme;
+        let menu_open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "bar-menu");
+        // What the schedules have to say is one quiet dot on the menu's button: the menu has the number.
+        let news = self.run_news();
+        let news_dot = (!news.is_empty()).then(|| widgets::dot(schedules_view::news_fill(theme, news), 6.0).absolute().top(px(3.0)).right(px(3.0)));
+        let in_foot = name == "side-more";
+        div().relative().flex_none().child(probe::named(
+            controls::bar_button(name, assets::MORE, theme)
+                .selected(menu_open)
+                .opens_list(menu_open)
+                .tooltip(widgets::tip("More", None, None, theme))
+                .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                    if in_foot {
+                        this.open_foot_menu(event.position(), window, cx);
+                    } else {
+                        this.open_more_menu(event.position(), window, cx);
+                    }
+                })),
+            move || name.to_string(),
+        ))
+        .children(news_dot)
+    }
+
     /// Opens the menu under the bar's button for it.
     pub(super) fn open_more_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
-        let lines = more_lines(&self.more_facts(cx));
-        let (theme, this) = (self.theme, cx.entity().downgrade());
         // Under the bar, at the button.
         let at = gpui_kit::point(at.x, crate::scale::px(self.bar_menu_top()));
-        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+        let popup = self.more_popup(at, window, cx);
+        self.show_tab_menu("bar-menu", None, at, popup, window, cx);
+    }
+
+    /// Opens the menu from the button in the foot of the list: the foot is the last row of the window, so the menu stands on the button and rises from it (its lower corner `FOOT_MENU_RISE`
+    /// over the window's bottom edge, at the pointer's side of the button; the window keeps it inside), at the left of the pointer where the list is at the right edge.
+    pub(super) fn open_foot_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let height = f32::from(crate::scale::viewport(window).height);
+        // The layer of a menu is given design points (`controls::popup_layer_from`): the pointer's place is in real ones.
+        let at = gpui_kit::point(gpui_kit::px(crate::scale::design(f32::from(at.x))), gpui_kit::px(height - super::sidebar::FOOT_MENU_RISE));
+        let corner = if self.list_at_right() { gpui_kit::Anchor::BottomRight } else { gpui_kit::Anchor::BottomLeft };
+        let popup = self.more_popup(at, window, cx);
+        self.show_tab_menu("bar-menu", None, at, popup, window, cx);
+        if let Some(menu) = self.sidebar.menu.as_mut() {
+            menu.rises = Some(corner);
+        }
+    }
+
+    /// The menu itself, made from the lines of the window now, for whichever button opened it (`at` is what `more_do` is told).
+    fn more_popup(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) -> Entity<PopupMenu> {
+        let lines = more_lines(&self.more_facts(cx));
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(260.0));
             for line in lines.iter().cloned() {
                 let (what, enabled, key) = (line.what, line.enabled, line.key);
@@ -161,8 +208,7 @@ impl Workspace {
                 );
             }
             menu
-        });
-        self.show_tab_menu("bar-menu", None, at, popup, window, cx);
+        })
     }
 
     /// Does what the button of the bar that is not drawn did.

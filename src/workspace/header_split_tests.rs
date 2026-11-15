@@ -82,12 +82,16 @@ fn the_bar_has_no_button_to_split_at_any_width_in_the_strip_or_in_the_list(cx: &
             let all = boxes(cx, handle);
             let drawn: Vec<&String> = all.keys().filter(|name| name.starts_with("bar-split")).collect();
             assert!(drawn.is_empty(), "{layout:?} at {width}: the bar draws {drawn:?}");
-            // The menu is always the bar's own. The search is too, or a line of that menu where the buttons stand over the head of a card that has no room for it: a window of a Mac,
-            // in either style, with the list at the left from 480 points up to 560 (MENDED to the new fact of design34: Classic had a row of its own for the bar there and drew the
-            // search at every width; `glass_head_window_tests` reads the same rule in both looks).
+            // The menu and the search are always drawn: the bar's own, or the list's where the list stands in the layout (MENDED to the new fact of his A858, `research95`, rule 8: the
+            // list's head holds the search and its foot the one menu from 480 points up, and the bar holds neither; before, they were the bar's, or the search was a line of that menu
+            // where the buttons stood over the head of a card that had no room for it, which design34 had mended once; `glass_head_window_tests` reads the same rule in both looks).
             let away = cx.update(|cx| workspace.read(cx).bar_away.borrow().clone());
-            assert!(all.contains_key("bar-more"), "{layout:?} at {width}: the menu is the bar's own");
-            assert!(all.contains_key("palette") || away.contains(&"palette"), "{layout:?} at {width}: the search is the bar's own or a line of its menu: {away:?}");
+            let in_the_list = layout == TabsLayout::Vertical && width >= crate::sidebar::WINDOW_LEAST;
+            let (menu, search) = if in_the_list { ("side-more", "side-search") } else { ("bar-more", "palette") };
+            assert!(all.contains_key(menu), "{layout:?} at {width}: the menu is drawn, at the list's foot or in the bar");
+            assert!(all.contains_key(search), "{layout:?} at {width}: the search is drawn, in the list's head or in the bar");
+            assert!(!away.contains(&"palette"), "{layout:?} at {width}: and the menu has no line for it: {away:?}");
+            assert_eq!(all.contains_key("bar-more"), !in_the_list, "{layout:?} at {width}: the bar's own menu button stands only where the list does not");
         }
     }
 }
