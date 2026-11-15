@@ -68,6 +68,55 @@ pub const R_FULL: f32 = 999.0;
 /// always had (`one_surface::GROUND`).
 pub const GLASS_GUTTER: f32 = SM;
 
+// ---- one rounding ---------------------------------------------------------------------------------------------------------
+//
+// The ladder says which corners there are; these say which one a frame takes where it stands beside or inside another (the owner's A900d of 2026-11-15, from the
+// window's lights: «рамки одного раунда»). Three rules, each a function or a test and none a number written at a call site:
+//   by height, on the ladder only: a frame under `DOT_UNDER` points is a dot; a pill that says a state or a count is a capsule; a PLATE, the frame that holds a group
+//   of round things (the window's lights, two icon buttons, a strip of marks), is a capsule too, of one height, with the one rim and fill of its neighbours (`Surface::plate`);
+//   what holds words or a control is a rectangle by its height (`corner_by_height`); a tile of an agent takes `widgets::tile_corner`;
+//   a frame inside a padded frame is concentric with it (`inner_radius`);
+//   one rim: a neutral edge is the token (`edge`, `edge_on`) in one point, never an alpha laid over the box (`Theme::card_border`) and never two lines where a box stands in a box.
+
+/// How far apart the edges of two frames may stand for the eye to read their corners as a pair: the 8 that a card keeps in its tray. Frames farther apart than this (a field in a
+/// pane, with 16 round it) are read apart and each takes the corner of what it is.
+pub const CONCENTRIC_REACH: f32 = SM;
+
+/// Under this many points on its smaller side a frame is a dot, a bar or a track: `R_FULL`, whatever it holds.
+pub const DOT_UNDER: f32 = 8.0;
+
+/// The corner of a frame that stands inside another one, `pad` points from its edge: the outer corner less the padding, taken down to the rung of the ladder that is not more
+/// than that, and never below `R_SMALL` (under it the shape is a pill). A card of 10 in a tray of 14 with 4 between them, a chip of 6 in a card of 10, a button of 14 in a
+/// capsule of 32 (`capsule_corner`) with 2 between them: the corners run round in each other and the line between them is one width all the way.
+pub fn inner_radius(outer: f32, pad: f32) -> f32 {
+    let room = outer - pad;
+    if room >= R_PANEL {
+        R_PANEL
+    } else if room >= R_CONTROL {
+        R_CONTROL
+    } else {
+        R_SMALL
+    }
+}
+
+/// The corner of a capsule `height` points tall: half of it, which is what `R_FULL` comes to on any height, said as a number so that what stands inside the capsule can work
+/// its own corner out of it (`inner_radius`).
+pub fn capsule_corner(height: f32) -> f32 {
+    height / 2.0
+}
+
+/// The corner that a frame takes by its height alone when it holds words or a control and no role gives it another: a dot under `DOT_UNDER`, `R_SMALL` up to 26 points tall,
+/// `R_CONTROL` from 28 (where the ladder goes up, `rhythm::CONTROL`). A panel, a tray and a sheet are `R_PANEL` by what they are and not by how tall they stand.
+pub fn corner_by_height(height: f32) -> f32 {
+    if height < DOT_UNDER {
+        R_FULL
+    } else if height <= 26.0 {
+        R_SMALL
+    } else {
+        R_CONTROL
+    }
+}
+
 // ---- the rhythm of the frame -------------------------------------------------------------------------------------------
 
 /// How tall everything that is pressed in the window's top bar stands, and the gaps between those things (`build133`, t3; the owner's «не ровно» of 2026-11-04:
@@ -335,6 +384,19 @@ pub trait Surface: Styled + Sized {
     fn picked_pill(self, theme: &Theme) -> Self {
         let look = picked_look(theme);
         self.bg(linear_gradient(180.0, linear_color_stop(look.top, 0.0), linear_color_stop(look.bottom, 1.0))).shadow(vec![look.shadow])
+    }
+
+    /// A PLATE: the frame that holds a group of round things (the window's three buttons, two icon buttons, a strip of marks). It is a capsule `height` points tall on the fill
+    /// of what floats, with the one rim and the shadow of what floats, so that two plates side by side have one height, one shape, one rim and one fill, and what stands
+    /// in them takes its corner from theirs (`capsule_corner`, `inner_radius`). The rim is the one point of a border here and not the ring of `edge`: the plate's own room
+    /// is what its buttons are laid out in, and a ring would give each of them a point back. Its width is the caller's, and so is where it stands.
+    fn plate(self, theme: &Theme, height: f32) -> Self {
+        self.h(px(height))
+            .rounded(px(R_FULL))
+            .bg(Hsla { a: 1.0, ..fill(theme, Tone::Floating) })
+            .border_1()
+            .border_color(edge(theme, Tone::Floating))
+            .shadow(shadow(theme, Tone::Floating))
     }
 }
 
