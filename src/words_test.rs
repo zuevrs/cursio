@@ -17,6 +17,10 @@
 //! a renamed command keep the old word on purpose, see `the_old_word_still_finds_the_new_one` in `palette.rs`); a line of a dump
 //! for the scripts (`describe`: it ends with a newline); text that is not in a `.rs` file (the README, the docs, the pictures); and
 //! anything inside `#[cfg(test)]`.
+//!
+//! The window's words are asked for through `tr!`, `tr_f!`, `tr_n!` and `tr_const!` (`i18n.rs`). A text inside one is read exactly as it was before
+//! it was wrapped, and the module `translations` at the end keeps the rest of the layer whole: the table of a language against the code, the holes
+//! of a call against its arguments, and the English of the window that is not yet asked for through `tr!`, which only falls.
 
 use std::path::{Path, PathBuf};
 
@@ -200,16 +204,23 @@ const NOT_READ: &[&str] = &[
     "unreachable!", "todo!", "unimplemented!", "debug!", "info!", "warn!", "error!", "trace!", "log", "unwrap_or_default", "has",
 ];
 
+/// The macros of the window's language (`i18n.rs`) and which of their arguments, from the first to the last, are a text of the window: `tr!("a")`, `tr_f!("a {x}", x = ..)`
+/// and `tr_const!("a")` have it first, `tr_n!(n, "one", "few", "many")` has the three forms after the count. A text inside one is read as it was before it was wrapped:
+/// the macro is not a name of the chain (a button's label stays a button's label), and the table of a language is kept against these texts (`translations`).
+const TRANSLATING: &[(&str, usize, usize)] = &[("tr!", 0, 0), ("tr_f!", 0, 0), ("tr_const!", 0, 0), ("tr_n!", 1, 3)];
+
 /// A string literal of a source, and what surrounds it.
 #[derive(Debug)]
 pub(crate) struct Literal {
     pub(crate) line: usize,
     pub(crate) text: String,
-    /// The names of the calls it is inside of, the innermost first, up to the nearest block.
+    /// The names of the calls it is inside of, the innermost first, up to the nearest block, but for the macros of `TRANSLATING`.
     pub(crate) chain: Vec<String>,
     /// The code before it on its line, with the blanks cut off at both ends, and the code after it.
     pub(crate) before: String,
     pub(crate) after: String,
+    /// The macro of `TRANSLATING` that holds it as a text of the window, and the place of its argument (from 0); none for any other string.
+    pub(crate) wrapped: Option<(&'static str, usize)>,
 }
 
 enum Token {
@@ -420,15 +431,24 @@ pub(crate) fn literals(source: &str) -> Vec<Literal> {
 
     let mut out = Vec::new();
     let mut stack: Vec<(u8, String)> = Vec::new();
+    // The commas met so far in each open bracket: the place of the argument a text stands in.
+    let mut commas: Vec<usize> = Vec::new();
     for token in Walk::new(source) {
         match token {
             Token::Mark { at, ch } => match ch {
                 b'(' | b'[' | b'{' => {
                     let name = if ch == b'(' { callee(&bytes[..at]) } else { String::new() };
                     stack.push((ch, name));
+                    commas.push(0);
                 }
                 b')' | b']' | b'}' => {
                     stack.pop();
+                    commas.pop();
+                }
+                b',' => {
+                    if let Some(met) = commas.last_mut() {
+                        *met += 1;
+                    }
                 }
                 _ => {}
             },
@@ -446,10 +466,17 @@ pub(crate) fn literals(source: &str) -> Vec<Literal> {
                     .iter()
                     .rev()
                     .take_while(|(ch, _)| *ch != b'{')
-                    .filter(|(ch, name)| *ch == b'(' && !name.is_empty())
+                    .filter(|(ch, name)| *ch == b'(' && !name.is_empty() && !TRANSLATING.iter().any(|(macro_name, _, _)| *macro_name == name.as_str()))
                     .map(|(_, name)| name.clone())
                     .collect();
-                out.push(Literal { line, text, chain, before, after });
+                let wrapped = match (stack.last(), commas.last()) {
+                    (Some((b'(', name)), Some(&place)) => TRANSLATING
+                        .iter()
+                        .find(|(macro_name, first, last)| *macro_name == name.as_str() && (*first..=*last).contains(&place))
+                        .map(|(macro_name, _, _)| (*macro_name, place)),
+                    _ => None,
+                };
+                out.push(Literal { line, text, chain, before, after, wrapped });
             }
         }
     }
@@ -1003,6 +1030,48 @@ mod scanner {
         assert!(words(r#"fn f() { heading("Active Automations and Next Up"); }"#).is_empty());
     }
 
+    /// The window's words are asked for through `tr!` and its kin (`i18n.rs`); wrapping a text must not make the lint blind to it.
+    #[test]
+    fn a_text_inside_tr_is_read_as_it_was_and_a_bad_button_word_inside_it_is_still_found() {
+        assert_eq!(words(r#"fn f() { div().child(tr!("Open the chat")); }"#), ["chat"]);
+        assert_eq!(words(r#"fn f() { div().child(tr_f!("{n} Chats", n = n)); }"#), ["Chats"]);
+        assert_eq!(words(r#"fn f() { div().child(tr_n!(n, "{n} chat", "{n} chats")); }"#), ["chat", "chats"]);
+        assert_eq!(words(r#"fn f() { say(tr_const!("Click to see all the files")); }"#), ["click to"]);
+        // The macro is not a name of the chain: a button's label is still the button's, whatever wraps it.
+        assert_eq!(words(r#"fn f() { widgets::button("x", tr!("Create Branch & Commit"), Kind::Primary, theme); }"#), ["Branch"]);
+        assert_eq!(words(r#"fn f() { this.button(name, tr_f!("Undo All {n}", n = n), way, cx); }"#), ["All"]);
+        assert!(words(r#"fn f() { widgets::button("x", tr!("Create branch and commit"), Kind::Primary, theme); }"#).is_empty());
+        assert!(words(r#"fn f() { heading(tr!("Active Automations and Next Up")); }"#).is_empty());
+        // What is not read stays not read: a line of a log, whatever wraps it.
+        assert!(words(r#"fn f() { println!("{}", tr!("Open the chat")); }"#).is_empty());
+        assert!(words(r#"fn f() { tr!("Open the Thread"); }"#).is_empty());
+    }
+
+    #[test]
+    fn a_text_knows_the_macro_that_holds_it_and_the_place_of_its_argument() {
+        let source = r#"fn f() { a(tr!("one")); b(tr_f!("two {x}", x = "not a text")); c(tr_n!(n, "three", "four", "five", name = "six")); d(tr_const!("seven")); e("eight"); }"#;
+        let found: Vec<(String, Option<(&str, usize)>)> = literals(source).into_iter().map(|lit| (lit.text, lit.wrapped)).collect();
+        assert_eq!(
+            found,
+            [
+                ("one".to_string(), Some(("tr!", 0))),
+                ("two {x}".to_string(), Some(("tr_f!", 0))),
+                ("not a text".to_string(), None),
+                ("three".to_string(), Some(("tr_n!", 1))),
+                ("four".to_string(), Some(("tr_n!", 2))),
+                ("five".to_string(), Some(("tr_n!", 3))),
+                ("six".to_string(), None),
+                ("seven".to_string(), Some(("tr_const!", 0))),
+                ("eight".to_string(), None),
+            ]
+        );
+        // A text that goes through a function on its way (`os_words::system_words` says Mac or PC) is the text of the macro that is inside.
+        let nested = literals(r#"fn f() { a(tr!(system_words(tr_const!("No agent found")))); }"#);
+        assert_eq!(nested.len(), 1);
+        assert_eq!(nested[0].wrapped, Some(("tr_const!", 0)));
+        assert_eq!(nested[0].chain, ["system_words", "a"]);
+    }
+
     #[test]
     fn an_error_that_opens_with_a_code_is_found_and_one_that_says_what_happened_is_not() {
         for (text, code) in [("error: boom", "error"), ("Error: {}", "Error"), ("-32603: Internal error", "-32603"), ("ENOENT: no such file", "ENOENT")] {
@@ -1349,5 +1418,546 @@ fn five() -> String { String::new() }
         assert!(!found[0].2.contains("with_next(") && found[1].2.contains("with_next("));
         assert!(found[0].2.trim_end().ends_with('}') && found[0].2.contains("{open}"), "the whole body, to its own closing brace: {}", found[0].2);
         assert_eq!(found[0].1, 2, "the line of its `fn`");
+    }
+}
+
+/// What keeps the language layer whole (`i18n.rs`), so that a table of another language is never at odds with the code and a screen that has been converted does not slide back:
+/// the rows of `i18n/ru.tsv` against the texts the code asks for, the holes of a `tr_f!` and a `tr_n!` against their arguments, the glossary's words in the words of a row, and the
+/// English of the window that is not yet asked for through `tr!` (it only falls: a new text of a window file is written through `tr!` from the start).
+#[cfg(test)]
+mod translations {
+    use super::*;
+    use crate::i18n::{self, Row};
+    use std::collections::{BTreeMap, BTreeSet};
+    use std::sync::OnceLock;
+
+    /// The words of Russian, as the program reads them.
+    const RU: &str = include_str!("../i18n/ru.tsv");
+
+    /// The window's own names, which the words of a table leave in English until the owner has looked at the glossary.
+    const GLOSSARY: &[&str] = &["Thread", "Terminal", "Worktree", "Project", "Session", "Manager", "Board", "Pane", "Computer", "Task", "Folder"];
+
+    /// The rows of the plan's table (the survey of the window's texts, by area), in the order the plan lists them, and how many English texts of the window each still has outside
+    /// `tr!` (`bare_in`). The numbers only go down, and a test fails both ways, as `accent_rules` does: a text that is added to a window file is written through `tr!`, and
+    /// a text that has been wrapped, or taken out, lowers its row to what is left. A row that is at 0 stays at 0.
+    const BARE_ENGLISH: [(&str, usize); 7] = [
+        ("Workspace", 0),
+        ("Settings", 0),
+        ("Thread", 0),
+        ("Other window files", 0),
+        ("Palette", 0),
+        ("Rail, Manager, Board", 0),
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 0),
+    ];
+    const WORKSPACE: usize = 0;
+    const SETTINGS: usize = 1;
+    const THREAD: usize = 2;
+    const OTHER: usize = 3;
+    const PALETTE: usize = 4;
+    const RAIL: usize = 5;
+    const STATES: usize = 6;
+
+    /// Which row of the plan's table a file of the window is in, by the first of these rules that names it (the order matters: `src/controls.rs` is Controls, and not what its
+    /// stem is the start of). The Board and the Manager are named by a part of the path and are read before all of them (`row_of`). A file that none of them names, the
+    /// cards of the vendors, the settings file, the protocol and the rest, is in the row `OTHER`.
+    const RULES: &[(usize, &[&str])] = &[
+        (STATES, &["src/chat_states"]),
+        (THREAD, &["src/chat_ui", "src/chat_offer", "src/chat_msgs", "src/chat_checkpoint", "src/chat_tools", "src/chat_kept", "src/chat_options", "src/chat_restart", "src/compose", "src/field", "src/ask", "src/elicit", "src/answer_files"]),
+        (SETTINGS, &["src/settings_ui", "src/settings_search", "src/settings_kit", "src/agent_sheet", "src/theme_editor_ui", "src/theme/custom", "src/customize", "src/config_edit"]),
+        (RAIL, &["src/rail"]),
+        (PALETTE, &["src/palette", "src/forced_palette", "src/goto", "src/search"]),
+        (STATES, &["src/welcome", "src/firstrun", "src/controls", "src/widgets", "src/chrome_buttons"]),
+        (STATES, &["src/io_words", "src/os_words", "src/error_line", "src/words_running", "src/schedule_words", "src/reason"]),
+        (STATES, &["src/notify", "src/plugin_toast", "src/toast", "src/notices"]),
+        (STATES, &["src/update_check", "src/update_version", "src/remote_update", "src/version_info"]),
+        (
+            WORKSPACE,
+            &[
+                "src/workspace", "src/sidebar", "src/tabs", "src/shell", "src/files_list", "src/findbar", "src/statusbar", "src/hud", "src/panel", "src/thumb", "src/project", "src/projects",
+                "src/region_ui", "src/view", "src/app", "src/menu", "src/quick_entry", "src/import_ui", "src/proc_list", "src/worktree", "src/helper_worktree", "src/catalogue", "src/files",
+                "src/library", "src/plugin_", "src/plugins_", "src/schedule_",
+            ],
+        ),
+    ];
+
+    fn row_of(path: &str) -> usize {
+        let name = path.rsplit('/').next().unwrap_or(path);
+        if name.contains("board") || path.contains("/board") {
+            return RAIL;
+        }
+        if ["/manager", "/family", "/helper", "/orchestr"].iter().any(|part| path.contains(part)) || path == "src/waiting.rs" {
+            return RAIL;
+        }
+        RULES.iter().find(|(_, prefixes)| prefixes.iter().any(|prefix| path.starts_with(prefix))).map_or(OTHER, |(row, _)| *row)
+    }
+
+    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
+        let Ok(entries) = std::fs::read_dir(dir) else { return };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                rust_files(&path, found);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                found.push(path);
+            }
+        }
+    }
+
+    /// Every source file of the program, as a path from the root of the crate and its text, in the order of their paths.
+    fn sources() -> Vec<(String, String)> {
+        let mut paths = Vec::new();
+        rust_files(&root().join("src"), &mut paths);
+        paths.sort();
+        paths
+            .into_iter()
+            .filter_map(|path| {
+                let rel = path.strip_prefix(root()).ok()?.to_string_lossy().replace('\\', "/");
+                Some((rel, std::fs::read_to_string(&path).ok()?))
+            })
+            .collect()
+    }
+
+    /// The source files that have a call of one of the macros of the layer, and are not tests: all that the checks about the macros need to read.
+    fn files_that_ask() -> &'static [(String, String)] {
+        static FILES: OnceLock<Vec<(String, String)>> = OnceLock::new();
+        FILES.get_or_init(|| {
+            sources().into_iter().filter(|(rel, text)| !is_test_file(rel) && ["tr!(", "tr_f!(", "tr_n!(", "tr_const!("].iter().any(|call| text.contains(call))).collect()
+        })
+    }
+
+    /// The modules of `src/main.rs` that only a build with a window has, and those that only a test has, by the gate on the line before.
+    fn gated_modules() -> (BTreeSet<String>, BTreeSet<String>) {
+        let main = std::fs::read_to_string(root().join("src/main.rs")).expect("src/main.rs");
+        let (mut window, mut tests) = (BTreeSet::new(), BTreeSet::new());
+        let mut gate: Option<String> = None;
+        for line in main.lines() {
+            let line = line.trim();
+            if line.starts_with("#[cfg(") {
+                gate = Some(line.to_string());
+                continue;
+            }
+            let declared = line.strip_prefix("pub(crate) ").or_else(|| line.strip_prefix("pub ")).unwrap_or(line).strip_prefix("mod ").and_then(|rest| rest.strip_suffix(';'));
+            if let Some(name) = declared.filter(|name| name.chars().all(|c| c.is_alphanumeric() || c == '_')) {
+                if let Some(gate) = &gate {
+                    let (gui, test) = (gate.contains("feature = \"gui\""), gate.contains("test"));
+                    if gui && !test {
+                        window.insert(name.to_string());
+                    } else if test && !gui {
+                        tests.insert(name.to_string());
+                    }
+                }
+                gate = None;
+            } else if !line.is_empty() && !line.starts_with("#[") && !line.starts_with("//") {
+                gate = None;
+            }
+        }
+        (window, tests)
+    }
+
+    /// The files whose texts a person reads in the window: the files of `UI` and every module that only the window has, and not a test or a part of a harness.
+    fn window_files() -> Vec<(String, String)> {
+        let (window, tests) = gated_modules();
+        sources()
+            .into_iter()
+            .filter(|(rel, _)| {
+                let parts: Vec<&str> = rel.split('/').collect();
+                let module = parts.get(1).map_or("", |first| first.trim_end_matches(".rs"));
+                let test_like = is_test_file(rel)
+                    || tests.contains(module)
+                    || parts[..parts.len() - 1].iter().any(|part| part.ends_with("_tests") || ["tests", "window_tests", "testkit"].contains(part))
+                    || parts.get(1).is_some_and(|first| first.starts_with("harness") || ["probe.rs", "main.rs"].contains(first));
+                let in_ui = UI.iter().any(|entry| if entry.ends_with('/') { rel.starts_with(entry) } else { rel == entry });
+                !test_like && (in_ui || window.contains(module))
+            })
+            .collect()
+    }
+
+    /// `text` with each span that begins at `open` and ends at the next `close` taken out, a blank in its place, unless a character of `inside_never` stands between.
+    fn blank_spans(text: &str, open: char, close: char, inside_never: &str) -> String {
+        let mut out = String::new();
+        let mut rest = text;
+        while let Some(start) = rest.find(open) {
+            let after = &rest[start + open.len_utf8()..];
+            match after.find(|c: char| c == close || inside_never.contains(c)) {
+                Some(end) if after[end..].starts_with(close) => {
+                    out.push_str(&rest[..start]);
+                    out.push(' ');
+                    rest = &after[end + close.len_utf8()..];
+                }
+                _ => {
+                    out.push_str(&rest[..start + open.len_utf8()]);
+                    rest = after;
+                }
+            }
+        }
+        out.push_str(rest);
+        out
+    }
+
+    /// Whether a text has a word of a language in it once what is code is taken out: its holes, what is between backticks, and the braces that stand for a brace.
+    fn has_words(text: &str) -> bool {
+        let text = text.replace("{{", "").replace("}}", "");
+        blank_spans(&blank_spans(&text, '`', '`', ""), '{', '}', "{}").chars().any(char::is_alphabetic)
+    }
+
+    /// Why a text that looks like prose stays as it is in every language, or none: markup, a command of a shell, a path or an address, a single letter.
+    fn untranslatable(text: &str) -> Option<&'static str> {
+        const SHELLS: &[&str] = &["npm", "npx", "pnpm", "yarn", "brew", "pip", "pip3", "pipx", "uv", "uvx", "curl", "wget", "cargo", "git", "sudo", "cd", "ssh", "bash", "sh", "export", "echo", "irm", "iwr", "winget", "scoop", "gh", "go"];
+        const FILE_ENDINGS: &[&str] = &["json", "toml", "md", "yml", "yaml", "sh", "rs", "lock", "txt", "log"];
+        let t = text.trim();
+        if (t.contains('<') && t.contains('>')) || t.contains("=\"") {
+            return Some("markup");
+        }
+        if t.split_once(char::is_whitespace).is_some_and(|(first, _)| SHELLS.contains(&first)) || t.contains(" | sh") {
+            return Some("command");
+        }
+        let bytes = t.as_bytes();
+        let drive = bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && bytes[1] == b':' && bytes[2] == b'\\';
+        let begins_like_a_path = t.starts_with('~') || t.starts_with('/') || t.starts_with("./") || t.starts_with("../") || drive;
+        let names_a_file = !t.contains(char::is_whitespace) && t.rsplit_once('.').is_some_and(|(stem, ending)| !stem.is_empty() && FILE_ENDINGS.contains(&ending));
+        if (begins_like_a_path || t.contains("://") || names_a_file) && !t.contains(' ') {
+            return Some("path");
+        }
+        if t.chars().filter(|c| c.is_ascii_alphabetic() || ('\u{400}'..='\u{4ff}').contains(c)).count() <= 1 {
+            return Some("glyph");
+        }
+        None
+    }
+
+    /// How many texts of a source a person reads and that are not asked for through one of the macros of the layer: a text that is prose with words in it, that is not a
+    /// command, a path or markup (`untranslatable`), and that stands in no `tr!`, `tr_f!`, `tr_n!` or `tr_const!`. What a test is made of is left out, as the other lints do.
+    fn bare_in(source: &str) -> usize {
+        literals(&without_test_items(source)).iter().filter(|lit| lit.wrapped.is_none() && !not_read(lit) && has_words(&lit.text) && untranslatable(&lit.text).is_none()).count()
+    }
+
+    /// The English left outside `tr!` in each row of the plan, from the files of the window.
+    fn bare_by_row() -> [usize; 7] {
+        let mut now = [0; 7];
+        for (file, source) in window_files() {
+            now[row_of(&file)] += bare_in(&source);
+        }
+        now
+    }
+
+    #[test]
+    fn the_english_that_is_not_yet_asked_for_through_tr_only_falls() {
+        let now = bare_by_row();
+        let mut wrong = Vec::new();
+        for ((area, kept), found) in BARE_ENGLISH.iter().zip(now) {
+            if found > *kept {
+                wrong.push(format!(
+                    "{area}: {found} English texts outside `tr!`, and the table allows {kept}. Say the new ones through `tr!(\"...\")` (`tr_f!` for a text with holes, `tr_n!` for a counted noun): the rules are at the top of src/i18n.rs"
+                ));
+            } else if found < *kept {
+                wrong.push(format!("{area}: {found} English texts outside `tr!`, and the table says {kept}: lower the row to {found} (the table only goes down)"));
+            }
+        }
+        assert!(wrong.is_empty(), "BARE_ENGLISH in src/words_test.rs:\n{}\n(all rows now: {now:?})", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_file_of_the_window_is_in_the_row_of_its_area_and_the_two_that_a_part_of_the_path_names_come_first() {
+        assert_eq!(row_of("src/workspace/card/files_view.rs"), WORKSPACE);
+        assert_eq!(row_of("src/settings_ui/agents_page.rs"), SETTINGS);
+        assert_eq!(row_of("src/chat_ui/render.rs"), THREAD);
+        assert_eq!(row_of("src/chat_states.rs"), STATES);
+        assert_eq!(row_of("src/welcome_ui.rs"), STATES);
+        assert_eq!(row_of("src/welcome/plan.rs"), STATES);
+        assert_eq!(row_of("src/controls.rs"), STATES, "Controls is read before the protocol's `src/control*`");
+        assert_eq!(row_of("src/control.rs"), OTHER);
+        assert_eq!(row_of("src/palette/goto.rs"), PALETTE);
+        assert_eq!(row_of("src/rail_ui.rs"), RAIL);
+        assert_eq!(row_of("src/workspace/board_view.rs"), RAIL, "a Board is a Board wherever it stands");
+        assert_eq!(row_of("src/workspace/manager.rs"), RAIL);
+        assert_eq!(row_of("src/vendors/claude.rs"), OTHER);
+        assert_eq!(row_of("src/tsp_view.rs"), OTHER, "a file that no rule names is in the last row");
+        assert_eq!(row_of("src/notify/dock.rs"), STATES);
+        assert_eq!(row_of("src/something_new.rs"), OTHER);
+    }
+
+    #[test]
+    fn what_is_asked_for_through_tr_is_counted_as_asked_and_a_bare_text_as_bare() {
+        let source = r#"
+fn f(n: usize) {
+    a(tr!("Open the folder"), tr_f!("Open {name}", name = x), tr_n!(n, "{n} file", "{n} files"), tr_const!("Kept"));
+    b("Open the other folder");
+    c("npm install -g thing");
+    d("ok");
+    e("<b>markup</b>");
+    g("{} {}");
+    println!("{}", "Never read");
+    h("Some words\n");
+}
+#[cfg(test)]
+mod tests { fn t() { let _ = "A text in a test."; } }
+"#;
+        assert_eq!(bare_in(source), 1, "only `Open the other folder` is a text of the window that is not asked for through `tr!`");
+        assert_eq!(bare_in(&source.replace("b(\"Open the other folder\")", "b(tr!(\"Open the other folder\"))")), 0);
+    }
+
+    #[test]
+    fn the_window_files_are_the_files_of_the_list_and_the_modules_that_only_a_window_has() {
+        let files: Vec<String> = window_files().into_iter().map(|(rel, _)| rel).collect();
+        assert!(files.len() > 300, "{} files", files.len());
+        for kept in ["src/welcome_ui.rs", "src/welcome/plan.rs", "src/workspace.rs", "src/chat_ui/render.rs", "src/settings_ui.rs", "src/controls.rs"] {
+            assert!(files.iter().any(|file| file == kept), "{kept} is a file of the window");
+        }
+        for left in ["src/main.rs", "src/probe.rs", "src/words_test.rs", "src/i18n.rs", "src/welcome_ui/window_tests.rs", "src/settings_ui/tests/agents_heard.rs"] {
+            assert!(!files.iter().any(|file| file == left), "{left} is not a file of the window");
+        }
+    }
+
+    // ---- the table of a language against the code ---------------------------------------------------------------------------
+
+    /// The texts that the code asks the tables for: those of `tr!`, `tr_f!` and `tr_const!`, and the one-forms of the nouns of `tr_n!`, each with where it stands first.
+    struct Asked {
+        plain: BTreeMap<String, String>,
+        counted: BTreeMap<String, String>,
+    }
+
+    fn asked() -> &'static Asked {
+        static ASKED: OnceLock<Asked> = OnceLock::new();
+        ASKED.get_or_init(|| {
+            let mut asked = Asked { plain: BTreeMap::new(), counted: BTreeMap::new() };
+            for (file, source) in files_that_ask() {
+                for lit in literals(&without_test_items(source)) {
+                    let place = format!("{file}:{}", lit.line);
+                    match lit.wrapped {
+                        Some(("tr_n!", 1)) => {
+                            asked.counted.entry(lit.text).or_insert(place);
+                        }
+                        Some(("tr_n!", _)) | None => {}
+                        Some(_) => {
+                            asked.plain.entry(lit.text).or_insert(place);
+                        }
+                    }
+                }
+            }
+            asked
+        })
+    }
+
+    /// The holes of a format text in the order they are written, as what stands between the braces (`` for `{}`, `0`, `name`, `name:?`); `{{` and `}}` are none.
+    fn holes(text: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        let mut rest = text;
+        while let Some(at) = rest.find(['{', '}']) {
+            let tail = &rest[at..];
+            if tail.starts_with("{{") || tail.starts_with("}}") {
+                rest = &tail[2..];
+            } else if let (true, Some(close)) = (tail.starts_with('{'), tail.find('}')) {
+                out.push(tail[1..close].to_string());
+                rest = &tail[close + 1..];
+            } else {
+                rest = &tail[1..];
+            }
+        }
+        out
+    }
+
+    fn sorted(mut holes: Vec<String>) -> Vec<String> {
+        holes.sort();
+        holes
+    }
+
+    /// Whether a text has `word` as a word of its own, or as its plural.
+    fn has_word(text: &str, word: &str) -> bool {
+        text.match_indices(word).any(|(at, _)| {
+            let before = text[..at].chars().next_back();
+            let after = text[at + word.len()..].trim_start_matches('s').chars().next();
+            !before.is_some_and(char::is_alphanumeric) && !after.is_some_and(char::is_alphanumeric)
+        })
+    }
+
+    #[test]
+    fn every_row_of_the_table_is_two_columns_or_four_with_words_in_each_and_no_text_is_in_it_twice() {
+        let mut wrong = Vec::new();
+        let mut seen = BTreeSet::new();
+        for (line, row) in i18n::rows(RU) {
+            match row {
+                Row::Bad => wrong.push(format!("i18n/ru.tsv:{line}: a text and its words are two columns (a counted noun has four) with a tab between them, and no column is empty")),
+                Row::Words { key, .. } | Row::Counted { key, .. } => {
+                    if !seen.insert(key) {
+                        wrong.push(format!("i18n/ru.tsv:{line}: {key:?} is in the table twice"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert!(!seen.is_empty(), "the table has rows");
+    }
+
+    #[test]
+    fn the_words_of_a_row_have_the_holes_of_its_text() {
+        let mut wrong = Vec::new();
+        for (line, row) in i18n::rows(RU) {
+            match row {
+                Row::Words { key, words } if sorted(holes(key)) != sorted(holes(words)) => {
+                    wrong.push(format!("i18n/ru.tsv:{line}: the text has the holes {:?} and its words {:?}: the same holes, in any order", holes(key), holes(words)));
+                }
+                // A form of a counted noun may leave the count out (`one file`), and may have no hole the text has not.
+                Row::Counted { key, forms } => {
+                    for form in forms.iter().filter(|form| !holes(form).iter().all(|hole| holes(key).contains(hole))) {
+                        wrong.push(format!("i18n/ru.tsv:{line}: the form {form:?} has a hole that the text {key:?} has not"));
+                    }
+                }
+                _ => {}
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn no_row_of_the_table_stands_for_a_text_that_no_code_asks_for() {
+        let asked = asked();
+        let mut stale = Vec::new();
+        for (line, row) in i18n::rows(RU) {
+            match row {
+                Row::Words { key, .. } if !asked.plain.contains_key(&i18n::unescape(key)) => {
+                    stale.push(format!("i18n/ru.tsv:{line}: {key:?} is no text of a `tr!`, `tr_f!` or `tr_const!` in the code: mend the row to the text as it stands, or take it out"));
+                }
+                Row::Counted { key, .. } if !asked.counted.contains_key(&i18n::unescape(key)) => {
+                    stale.push(format!("i18n/ru.tsv:{line}: {key:?} is no first form of a `tr_n!` in the code: mend the row to it, or take it out"));
+                }
+                _ => {}
+            }
+        }
+        assert!(stale.is_empty(), "{}", stale.join("\n"));
+    }
+
+    #[test]
+    fn a_word_of_the_glossary_that_a_text_has_stays_english_in_its_words() {
+        let mut wrong = Vec::new();
+        for (line, row) in i18n::rows(RU) {
+            let (key, said): (&str, Vec<&str>) = match row {
+                Row::Words { key, words } => (key, vec![words]),
+                Row::Counted { key, forms } => (key, forms.to_vec()),
+                Row::Bad => continue,
+            };
+            for word in GLOSSARY.iter().filter(|word| has_word(key, word)) {
+                for words in said.iter().filter(|words| !words.contains(*word)) {
+                    wrong.push(format!("i18n/ru.tsv:{line}: {key:?} has the word {word} of the glossary and {words:?} does not: it stays English until the owner has looked at the glossary"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    // ---- the holes of a call against its arguments --------------------------------------------------------------------------
+
+    /// A call of `tr_f!` or `tr_n!` in a source: where it is, its texts with the place of their argument, and the names that are given as `name = value`.
+    struct Call {
+        line: usize,
+        name: &'static str,
+        texts: Vec<(usize, String)>,
+        named: BTreeSet<String>,
+    }
+
+    /// The name of an argument that is written `name = value`, and none for any other.
+    fn named_argument(argument: &str) -> Option<String> {
+        let argument = argument.trim_start();
+        let name: String = argument.chars().take_while(|c| c.is_alphanumeric() || *c == '_').collect();
+        let rest = argument[name.len()..].trim_start();
+        (!name.is_empty() && !name.starts_with(|c: char| c.is_ascii_digit()) && rest.starts_with('=') && !rest.starts_with("==")).then_some(name)
+    }
+
+    fn calls_of(source: &str) -> Vec<Call> {
+        struct Open {
+            at: usize,
+            name: Option<&'static str>,
+            commas: Vec<usize>,
+            texts: Vec<(usize, String)>,
+        }
+        let bytes = source.as_bytes();
+        let line_of = |at: usize| bytes[..at.min(bytes.len())].iter().filter(|b| **b == b'\n').count() + 1;
+        let mut stack: Vec<Open> = Vec::new();
+        let mut calls = Vec::new();
+        for token in Walk::new(source) {
+            match token {
+                Token::Mark { at, ch: ch @ (b'(' | b'[' | b'{') } => {
+                    let called = if ch == b'(' { callee(&bytes[..at]) } else { String::new() };
+                    let name = ["tr_f!", "tr_n!"].into_iter().find(|name| *name == called);
+                    stack.push(Open { at, name, commas: Vec::new(), texts: Vec::new() });
+                }
+                Token::Mark { at, ch: b')' | b']' | b'}' } => {
+                    if let Some(open) = stack.pop().filter(|open| open.name.is_some()) {
+                        let cuts: Vec<usize> = std::iter::once(open.at).chain(open.commas.iter().copied()).chain(std::iter::once(at)).collect();
+                        let named = cuts.windows(2).filter_map(|cut| named_argument(&source[cut[0] + 1..cut[1]])).collect();
+                        calls.push(Call { line: line_of(open.at), name: open.name.unwrap_or(""), texts: open.texts, named });
+                    }
+                }
+                Token::Mark { at, ch: b',' } => {
+                    if let Some(open) = stack.last_mut() {
+                        open.commas.push(at);
+                    }
+                }
+                Token::Mark { .. } => {}
+                Token::Text { text, .. } => {
+                    if let Some(open) = stack.last_mut().filter(|open| open.name.is_some()) {
+                        let place = open.commas.len();
+                        open.texts.push((place, text));
+                    }
+                }
+            }
+        }
+        calls
+    }
+
+    /// What is wrong with the holes of one call: a hole with a format spec cannot be filled in another language, and a hole that is named is given as `name = value` (a macro
+    /// cannot see the variable that a string names, so `format!("{name}")'s `name` is written out) except the count of a `tr_n!`, which is `{n}`.
+    fn holes_wrong_in(call: &Call) -> Vec<String> {
+        let mut wrong = Vec::new();
+        for (place, text) in &call.texts {
+            let is_text = if call.name == "tr_f!" { *place == 0 } else { (1..=3).contains(place) };
+            if !is_text {
+                continue;
+            }
+            for hole in holes(text) {
+                let (name, spec) = hole.split_once(':').unwrap_or((hole.as_str(), ""));
+                if !spec.is_empty() || hole.contains(':') {
+                    wrong.push(format!("{text:?} has the hole {{{hole}}} with a format spec: make the piece first and give it as a hole"));
+                } else if !name.is_empty() && !name.chars().all(|c| c.is_ascii_digit()) && !call.named.contains(name) && !(call.name == "tr_n!" && name == "n") {
+                    wrong.push(format!("{text:?} has the hole {{{name}}} and no `{name} = {name}` among the arguments"));
+                }
+            }
+        }
+        wrong
+    }
+
+    #[test]
+    fn every_hole_of_a_tr_f_and_a_tr_n_is_given_by_name_and_has_no_format_spec() {
+        let mut wrong = Vec::new();
+        for (file, source) in files_that_ask() {
+            for call in calls_of(&without_test_items(source)) {
+                for fault in holes_wrong_in(&call) {
+                    wrong.push(format!("{file}:{}: {}: {fault}", call.line, call.name));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn a_hole_with_no_argument_or_with_a_spec_is_found_and_a_given_one_is_not() {
+        let faults = |source: &str| calls_of(source).iter().flat_map(holes_wrong_in).collect::<Vec<_>>();
+        assert!(faults(r#"fn f() { tr_f!("Open {name} in {folder}", name = a, folder = b); }"#).is_empty());
+        assert!(faults(r#"fn f() { tr_f!("Open {} and {1} and {{braces}}", a, b); }"#).is_empty(), "a place is checked by `format!`, and braces are not holes");
+        assert!(faults(r#"fn f() { tr_n!(n, "{n} file of {who}", "{n} files of {who}", who = x); }"#).is_empty(), "the count is `n`");
+        assert_eq!(faults(r#"fn f() { tr_f!("Open {name}", other = a); }"#).len(), 1, "the name is not given");
+        assert_eq!(faults(r#"fn f() { tr_f!("Open {name}"); }"#).len(), 1, "an inline name is not seen by a macro");
+        assert_eq!(faults(r#"fn f() { tr_f!("{n:>3} files", n = n); }"#).len(), 1, "a spec");
+        assert_eq!(faults(r#"fn f() { tr_f!("{:?} files", n); }"#).len(), 1, "a spec");
+        assert_eq!(faults(r#"fn f() { tr_n!(n, "{n} file of {who}", "{n} files of {who}"); }"#).len(), 2, "one for each form");
+        assert!(faults(r#"fn f() { tr_f!("{x}", x = f(a, b), y = 1); other(tr_f!("{a}", a = 2)); }"#).is_empty(), "commas inside a value and a call inside a call");
+    }
+
+    #[test]
+    fn the_names_of_a_call_are_those_written_as_name_equals_value() {
+        assert_eq!(named_argument(" name = value").as_deref(), Some("name"));
+        assert_eq!(named_argument("n=1").as_deref(), Some("n"));
+        assert_eq!(named_argument(" a == b"), None);
+        assert_eq!(named_argument(" count"), None);
+        assert_eq!(named_argument(" 3 = x"), None);
+        assert_eq!(named_argument(" f(x) = y"), None);
     }
 }

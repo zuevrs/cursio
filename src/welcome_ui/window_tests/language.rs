@@ -1,0 +1,101 @@
+//! The Welcome in the language of the window (`i18n`, `i18n/ru.tsv`): with English it says the words it always said, with Russian the words that
+//! it draws are Russian, and what is drawn does not depend on the language. The test platform gives no text back, so the words are read from the
+//! description, which says what is drawn (its labels, and the shape of the dump, stay English in both).
+
+use super::*;
+use crate::i18n::{self, Lang};
+
+/// What the description of the Welcome over these agents says while the window speaks `lang` (the language is given back when the test ends).
+fn said_in(cx: &mut TestAppContext, lang: Lang, rows: Vec<Row>) -> String {
+    let _speaking = i18n::forced::speak(lang);
+    let (_guard, _handle, view) = welcome_window(cx, rows, None, WIDE);
+    describe(cx, &view)
+}
+
+/// The labels of a description, in order: what stands before the first colon of each line.
+fn labels(said: &str) -> Vec<String> {
+    said.lines().map(|line| line.split(": ").next().unwrap_or_default().trim().to_string()).collect()
+}
+
+#[gpui_kit::test]
+fn with_english_the_welcome_says_the_words_it_always_said(cx: &mut TestAppContext) {
+    // A test asks for no language: it is English, whatever this Mac says and whatever its settings file has.
+    assert_eq!(i18n::lang(), Lang::En);
+    let (_guard, _handle, view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
+    let said = describe(cx, &view);
+    let (sentence, update) = (format!("  sentence: {}\n", plan::ONE_SENTENCE), format!("  update line: {}\n", plan::UPDATE_LINE));
+    let words: [&str; 5] = [
+        "  footer: [Continue]\n",
+        "  switch: on (Let Cursio watch and teach my agents)\n",
+        "  exactly: closed [What exactly?]\n",
+        &sentence,
+        &update,
+    ];
+    for words in words {
+        assert!(said.contains(words), "{words:?} in {said}");
+    }
+}
+
+#[gpui_kit::test]
+fn with_russian_the_words_that_are_drawn_are_russian_and_the_labels_of_the_description_are_not(cx: &mut TestAppContext) {
+    let rows = || vec![ready(Agent::Claude), away(Agent::Codex)];
+    let said = said_in(cx, Lang::Ru, rows());
+    for words in [
+        "  footer: [Продолжить]\n",
+        "  switch: on (Разрешить Cursio следить за моими агентами и учить их)\n",
+        "  exactly: closed [Что именно?]\n",
+        "  sentence: Cursio следит за вашими агентами, чтобы сообщить, когда кому-то из них нужны вы",
+        "  update line: Раз в день Cursio спрашивает у GitHub, npm и страниц загрузки ваших агентов",
+    ] {
+        assert!(said.contains(words), "{words:?} in {said}");
+    }
+    for old in ["Continue", "What exactly?", "Let Cursio watch", "Cursio watches your agents", "Once a day"] {
+        assert!(!said.contains(old), "{old:?} is still in {said}");
+    }
+    // The description is the same one in English: the same lines, with the same labels, in the same order.
+    let english = said_in(cx, Lang::En, rows());
+    assert_eq!(labels(&said), labels(&english), "{said}\n{english}");
+}
+
+#[gpui_kit::test]
+fn with_russian_the_welcome_draws_the_same_controls_under_the_same_names(cx: &mut TestAppContext) {
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    let (_guard, handle, _view) = welcome_window(cx, vec![ready(Agent::Claude), away(Agent::Codex)], None, WIDE);
+    for name in ["welcome-switch-words", "welcome-update-line", "welcome-exactly", "welcome-next"] {
+        assert!(is_drawn(cx, handle, name), "{name} in {:?}", drawn(cx, handle));
+    }
+    // Continue is in the foot whatever the words in it are: the window does not push it out.
+    let [x, y, w, h] = spots(cx, handle)["welcome-next"];
+    let (width, height) = WIDE;
+    assert!(x >= 0.0 && x + w <= width && y >= 0.0 && y + h <= height, "Continue is in the window: {x} {y} {w} {h}");
+}
+
+#[gpui_kit::test]
+fn the_line_about_no_agent_has_its_russian_words_and_the_english_ones_when_the_language_is_english(cx: &mut TestAppContext) {
+    let none = said_in(cx, Lang::Ru, vec![away(Agent::Codex)]);
+    assert!(none.contains("  line: На этом Mac не найден ни один агент [Show how to install]\n"), "{none}");
+    assert!(said_in(cx, Lang::En, vec![away(Agent::Codex)]).contains("  line: No agent found on this Mac [Show how to install]\n"));
+}
+
+#[test]
+fn a_failure_is_said_in_russian_with_what_the_system_said_as_it_said_it() {
+    let title = Agent::Claude.title();
+    let lines = vec![format!("cursio: {title}: could not write settings.json (os error 13)")];
+    assert_eq!(why_not(Agent::Claude, &lines), format!("{title} could not be set up: could not write settings.json."));
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    assert_eq!(why_not(Agent::Claude, &lines), format!("Не удалось настроить {title}: could not write settings.json."));
+    assert_eq!(why_not(Agent::Claude, &[]), format!("Не удалось настроить {title}: не удалось записать его настройки."));
+}
+
+#[test]
+fn a_count_of_agents_takes_the_russian_form_of_its_count_and_a_short_list_is_named() {
+    let five = [Agent::Claude, Agent::Codex, Agent::Gemini, Agent::Cursor, Agent::Grok];
+    let said = |lang: Lang, agents: &[Agent]| {
+        let _speaking = i18n::forced::speak(lang);
+        plan::told(agents, &[]).expect("a line")
+    };
+    assert_eq!(said(Lang::En, &five), "Cursio is set up for 5 agents. You can undo it in Settings, Agents.");
+    assert_eq!(said(Lang::Ru, &five), "Cursio настроен для: 5 агентов. Отменить можно в Settings, Agents.");
+    assert_eq!(said(Lang::Ru, &five[..4]), "Cursio настроен для: 4 агента. Отменить можно в Settings, Agents.");
+    assert_eq!(said(Lang::Ru, &five[..1]), format!("Cursio настроен для: {}. Отменить можно в Settings, Agents.", Agent::Claude.title()));
+}

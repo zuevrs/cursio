@@ -15,8 +15,10 @@ use crate::firstrun::{self, Row};
 /// What the screen says once, under the switch. It is true of every agent that can be in the plan: an agent that Cursio cannot teach is
 /// still watched, one that tells Cursio by itself is still taught, and what is written is in the agent's own folder (`exceptions` says
 /// the rest of each of those two, in a line of its own).
-pub const ONE_SENTENCE: &str = "Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
-    It changes only their own settings folders, and you can undo it in Settings.";
+pub const ONE_SENTENCE: &str = tr_const!(
+    "Cursio watches your agents to tell you when one needs you, and teaches them to use it. \
+    It changes only their own settings folders, and you can undo it in Settings."
+);
 
 /// The one dim line under the sentence: Cursio looks once a day, at start, for a newer Cursio and for newer agents (`update_check.rs`), and
 /// this is where that is said and where it is turned off. The Welcome has no switch for it: the look is on from the start, and `Settings,
@@ -25,16 +27,16 @@ pub const ONE_SENTENCE: &str = "Cursio watches your agents to tell you when one 
 /// so that in the roomy card it is two lines with a second line of several words, and beside Continue in a short window it is still two
 /// (`update_line.rs` measures both).
 pub const UPDATE_LINE: &str =
-    "Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.";
+    tr_const!("Once a day Cursio asks GitHub, npm and your agents' download pages which versions are newest. Settings, About turns that off.");
 
 /// The words of the one switch.
-pub const SWITCH_WORDS: &str = "Let Cursio watch and teach my agents";
+pub const SWITCH_WORDS: &str = tr_const!("Let Cursio watch and teach my agents");
 
 /// The line under the marks when no program of an agent is on this computer: a PC says PC where a Mac says Mac (`os_words`). Only the window says it
 /// (`os_words` is the window's), so the session server, which has no first screen, has no such line.
 #[cfg(feature = "gui")]
 pub fn none_found() -> &'static str {
-    crate::os_words::system_words("No agent found on this Mac")
+    tr!(crate::os_words::system_words(tr_const!("No agent found on this Mac")))
 }
 
 /// The dot under an agent's mark: green when it is ready, amber when it has to sign in first, grey when it is not installed.
@@ -199,8 +201,8 @@ impl Plan {
         let mut lines = Vec::new();
         match untaught.as_slice() {
             [] => {}
-            [one] => lines.push(format!("{one} is watched and not taught: there is no skills folder to teach in.")),
-            many => lines.push(format!("{} are watched and not taught: there is no skills folder to teach in.", firstrun::and_list(many))),
+            [one] => lines.push(tr_f!("{one} is watched and not taught: there is no skills folder to teach in.", one = one)),
+            many => lines.push(tr_f!("{names} are watched and not taught: there is no skills folder to teach in.", names = firstrun::and_list(many))),
         }
         // A line for each thing that is written for the ones that tell Cursio by themselves: they are given the same, or they are said apart.
         let mut written: Vec<(bool, bool)> = Vec::new();
@@ -221,22 +223,24 @@ impl Plan {
 /// all the same (the skill, the note at the start of a session, or nothing). The drawing of this screen said "nothing is written for it" of
 /// omp, which is true only of an agent with no skill: omp is given its skill.
 fn tells_itself(agents: &[&str], skill: bool, note: bool) -> String {
-    let many = agents.len() > 1;
-    let mut things: Vec<&str> = Vec::new();
-    if skill {
-        things.push(if many { "their skills" } else { "its skill" });
-    }
-    if note {
-        things.push("the note at the start of a session");
-    }
-    let (tell, them) = if many { ("tell Cursio by themselves", "them") } else { ("tells Cursio by itself", "it") };
-    let written = if things.is_empty() {
-        format!("nothing is written for {them}")
+    let names = firstrun::and_list(agents);
+    // A whole sentence for each case, and not pieces put together: a language has its own order and its own endings for them. A note comes with a skill (`Gets::of`), so
+    // `(false, true)` is never given; it is said all the same, for a plan that is made by hand.
+    if agents.len() > 1 {
+        match (skill, note) {
+            (false, false) => tr_f!("{names} tell Cursio by themselves: nothing is written for them.", names = names),
+            (true, false) => tr_f!("{names} tell Cursio by themselves: only their skills are written for them.", names = names),
+            (false, true) => tr_f!("{names} tell Cursio by themselves: only the note at the start of a session is written for them.", names = names),
+            (true, true) => tr_f!("{names} tell Cursio by themselves: only their skills and the note at the start of a session are written for them.", names = names),
+        }
     } else {
-        let are = if many || things.len() > 1 { "are" } else { "is" };
-        format!("only {} {are} written for {them}", firstrun::and_list(&things))
-    };
-    format!("{} {tell}: {written}.", firstrun::and_list(agents))
+        match (skill, note) {
+            (false, false) => tr_f!("{names} tells Cursio by itself: nothing is written for it.", names = names),
+            (true, false) => tr_f!("{names} tells Cursio by itself: only its skill is written for it.", names = names),
+            (false, true) => tr_f!("{names} tells Cursio by itself: only the note at the start of a session is written for it.", names = names),
+            (true, true) => tr_f!("{names} tells Cursio by itself: only its skill and the note at the start of a session are written for it.", names = names),
+        }
+    }
 }
 
 /// Who is ready and who has to sign in, in the order of the marks. An agent that is not installed is neither.
@@ -291,17 +295,21 @@ pub fn node_line(here: &Readiness, windows: bool, node_found: bool) -> Option<St
     if !windows || node_found {
         return None;
     }
-    let names: Vec<&str> = Agent::all()
+    let titles: Vec<&str> = Agent::all()
         .iter()
         .filter(|agent| here.ready.contains(agent) || here.needs_sign_in.contains(agent))
         .filter(|agent| agents_health::adapter_of(agent.spec()).is_some())
         .map(|agent| agent.title())
         .collect();
-    if names.is_empty() {
+    if titles.is_empty() {
         return None;
     }
-    let (thread, needs) = if names.len() == 1 { ("Thread", "needs") } else { ("Threads", "need") };
-    Some(format!("Node.js was not found, and the {thread} of {} {needs} it: get it at {NODE_GET_IT}, then start Cursio again.", firstrun::and_list(&names)))
+    let names = firstrun::and_list(&titles);
+    Some(if titles.len() == 1 {
+        tr_f!("Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
+    } else {
+        tr_f!("Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
+    })
 }
 
 /// What is said once, as a quiet line, when Continue is over: which agents were set up, which could not be, and where each is undone or
@@ -309,17 +317,17 @@ pub fn node_line(here: &Readiness, windows: bool, node_found: bool) -> Option<St
 pub fn told(done: &[Agent], failed: &[Agent]) -> Option<String> {
     let names = |agents: &[Agent]| -> String {
         let titles: Vec<&str> = agents.iter().map(|agent| agent.title()).collect();
-        if titles.len() > 3 { format!("{} agents", titles.len()) } else { firstrun::and_list(&titles) }
+        if titles.len() > 3 { tr_n!(titles.len(), "{n} agent", "{n} agents") } else { firstrun::and_list(&titles) }
     };
     match (done.is_empty(), failed.is_empty()) {
         (true, true) => None,
-        (false, true) => Some(format!("Cursio is set up for {}. You can undo it in Settings, Agents.", names(done))),
-        (false, false) => Some(format!(
-            "Cursio is set up for {}. {} could not be set up: you can try again in Settings, Agents.",
-            names(done),
-            names(failed)
+        (false, true) => Some(tr_f!("Cursio is set up for {done}. You can undo it in Settings, Agents.", done = names(done))),
+        (false, false) => Some(tr_f!(
+            "Cursio is set up for {done}. {failed} could not be set up: you can try again in Settings, Agents.",
+            done = names(done),
+            failed = names(failed)
         )),
-        (true, false) => Some(format!("{} could not be set up: you can try again in Settings, Agents.", names(failed))),
+        (true, false) => Some(tr_f!("{failed} could not be set up: you can try again in Settings, Agents.", failed = names(failed))),
     }
 }
 

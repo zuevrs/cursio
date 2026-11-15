@@ -56,6 +56,9 @@ ruzstd = "0.9.1"
 # The sum of the file of an update is made in the program (`update_check::download`), where it was `shasum`, which a PC has none of. The window's
 # libraries (`rust-embed-utils`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
 sha2 = "0.11"
+# The window's language follows the system's list of languages, asked once at start (`i18n.rs`); only the window asks. The window's libraries
+# (`cosmic-text`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
+sys-locale = { version = "0.3", optional = true }
 
 [features]
 default = ["gui"]
@@ -76,6 +79,7 @@ gui = [
     "dep:objc2-avf-audio",
     "dep:objc2-av-foundation",
     "dep:raw-window-handle",
+    "dep:sys-locale",
 ]
 # For testing: a scripted run can draw a frame straight to a PNG, which works
 # when the window is hidden, the display is asleep or the screen is locked.
