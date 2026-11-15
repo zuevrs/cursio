@@ -87,6 +87,12 @@ impl Said {
         self.at.map(time_of)
     }
 
+    /// Whether the title is the one its agent gives a session that has never had a turn (`VendorAskedStore::is_placeholder`, the card's word):
+    /// there is nothing in such a session to go back to.
+    fn is_placeholder_of(&self, product: Option<Product>) -> bool {
+        placeholder(product, self.titled())
+    }
+
     /// The session as one of `product`, which is what going back to it in the agent's own screen is told by
     /// (`Product::resume`). It has no file here: the agent keeps it.
     pub fn past(&self, product: Product) -> crate::sessions::Past {
@@ -102,6 +108,13 @@ impl Said {
             named: false,
         }
     }
+}
+
+/// Whether `title` is what the card of `product` says its agent calls a session before anything was asked in it. An agent whose card says none
+/// (every one but OpenCode: none was seen in their stored lists), or one that is not known, has no placeholder.
+fn placeholder(product: Option<Product>, title: Option<&str>) -> bool {
+    let (Some(store), Some(title)) = (product.and_then(|product| product.spec().asked_sessions), title) else { return false };
+    store.is_placeholder(title)
 }
 
 fn said_of(listed: Listed) -> Said {
@@ -336,14 +349,19 @@ const MOST_UP: usize = 16;
 /// with a title, which an agent makes of what was asked first. It is for the agents that keep their sessions where only they can
 /// read them, where a list is all there is to go by. The one session is looked up by its id in what is kept for the folder `cwd`
 /// and the folders above it (the project was asked about, and a pane may be in a folder of it): a session that was not listed, or
-/// was listed with no title, is not said to have content, which is what was said before there was a lookup.
+/// was listed with no title, or with the title its agent gives a session that was never written in (`placeholder`), is not said to have content,
+/// which is what was said before there was a lookup.
 pub fn has_content(dir: &Path, agent: &str, cwd: &Path, id: &str) -> bool {
     let real = crate::os_fs::canonical(cwd).ok();
+    let product = Product::named(agent);
     [Some(cwd), real.as_deref()]
         .into_iter()
         .flatten()
         .flat_map(|folder| folder.ancestors().take(MOST_UP))
-        .any(|root| load(dir, None, agent, root).is_some_and(|cache| cache.sessions.iter().any(|said| said.id == id && said.titled().is_some())))
+        .any(|root| {
+            load(dir, None, agent, root)
+                .is_some_and(|cache| cache.sessions.iter().any(|said| said.id == id && said.titled().is_some() && !said.is_placeholder_of(product)))
+        })
 }
 
 /// Whether what is kept for `agent` in `cwd` (or a folder above it) is missing or was answered in an earlier second than
@@ -379,6 +397,9 @@ pub fn sessions_in(
                 continue;
             }
             let said_cwd = Path::new(&said.cwd);
+            if said.is_placeholder_of(Some(product)) {
+                continue;
+            }
             if !crate::sessions::within(roots, said_cwd)
                 && !crate::os_fs::canonical(said_cwd).is_ok_and(|real| crate::sessions::within(roots, &real))
             {
@@ -757,7 +778,12 @@ pub struct Shown {
 pub fn shown(caches: &[Cache], roots: &[PathBuf], known: &HashSet<&str>, most: usize) -> Shown {
     let mut all: Vec<Said> = Vec::new();
     for cache in caches {
+        let product = Product::named(&cache.agent);
         for session in &cache.sessions {
+            // A session that has never had a turn (OpenCode's `New session - <time>`) has nothing to go back to, so it is no row.
+            if session.is_placeholder_of(product) {
+                continue;
+            }
             let cwd = Path::new(&session.cwd);
             let here = roots.iter().any(|root| crate::os_fs::is_within(cwd, root))
                 || crate::projects::infer_copy_root(cwd)
@@ -1037,6 +1063,8 @@ pub fn clear_refusal(pane: u32) {
 
 #[cfg(test)]
 mod epoch_tests;
+#[cfg(test)]
+mod placeholder_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]

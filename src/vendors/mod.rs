@@ -1139,6 +1139,13 @@ pub trait VendorAskedStore: Send + Sync {
 
     /// Whether the session `id` in `cwd` was listed by this vendor with a non-empty title in `dir`.
     fn has_content(&self, dir: &Path, who: &str, cwd: &Path, id: &str) -> bool;
+
+    /// Whether `title` is what this agent calls a session that has never had a turn, until its first prompt names it (OpenCode: `New session - <ISO time>`).
+    /// Such a session is listed by the agent and has nothing to go back to, so the Sessions panel and the search leave it out and a Thread that goes back to
+    /// it is the ordinary empty room. None is known for the other agents, which is what this says.
+    fn is_placeholder(&self, _title: &str) -> bool {
+        false
+    }
 }
 
 impl std::fmt::Debug for &'static dyn VendorAskedStore {
