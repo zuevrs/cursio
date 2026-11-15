@@ -181,7 +181,7 @@ fn the_grep_for_frames_reads_a_tone_and_a_corner_within_four_lines_in_any_form_a
     assert!(frames("").is_empty());
     // How near: the tone is on line 6, and a corner four lines before it or after it is the same box; five is another.
     let corner_on = |line: usize| {
-        let mut lines = vec!["    .flex()"; 11];
+        let mut lines = ["    .flex()"; 11];
         lines[5] = "    .tone(&theme, Tone::Floating)";
         lines[line - 1] = "    .rounded(px(R_CONTROL))";
         lines.join("\n")
