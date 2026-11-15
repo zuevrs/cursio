@@ -2043,11 +2043,17 @@ static TOLD: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 /// A folder of sessions that is there and cannot be listed (it is shut, or it is a file) is a list that is empty for a reason: the reason goes
 /// to the log in the person's words (`io_words`), so that it is not told as having no sessions. A folder that is not there is an agent that was
-/// never used, and says nothing.
+/// never used, and says nothing; a folder that is under a file is not there either, but Windows says only that (`NotFound`, as for a folder that
+/// was never made) where a Unix says `Not a directory`, so the file above it is looked for, and the folder is told as a Unix tells it.
 pub(crate) fn unlisted(what: &str, dir: &Path, error: &std::io::Error) {
-    if error.kind() == std::io::ErrorKind::NotFound {
+    let not_there = error.kind() == std::io::ErrorKind::NotFound;
+    let under_a_file = not_there && crate::io_words::through_a_file(dir);
+    if not_there && !under_a_file {
         return;
     }
+    // Told as a Unix tells it, whichever system said it.
+    let not_a_folder = std::io::Error::from(std::io::ErrorKind::NotADirectory);
+    let error = if under_a_file { &not_a_folder } else { error };
     let words = crate::io_words::cannot("list", format!("the sessions of {what} in {}", dir.display()), error);
     #[cfg(test)]
     UNLISTED.with(|said| said.borrow_mut().push(words.clone()));
