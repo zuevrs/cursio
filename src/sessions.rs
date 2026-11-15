@@ -873,6 +873,10 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
     }
     all.retain(|past| keep(past));
     all.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
+    // One session that lies in two files (a backup or a sync leaves a copy with the same lines, and so the same id) is one row, and it is the newer
+    // file's: the older would be gone back to as a second session, and what it used would be counted twice. A row with no id is told from none.
+    let mut seen = HashSet::new();
+    all.retain(|past| past.id.is_empty() || seen.insert((past.product, past.id.clone())));
     all.truncate(most);
     all
 }
