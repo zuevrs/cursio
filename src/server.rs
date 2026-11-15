@@ -7099,6 +7099,8 @@ pub struct Line {
     reader: BufReader<UnixStream>,
     /// What the server said it reads of the later requests (`Welcome::reads`), for a command that is not to send one to a server that cannot.
     reads: Vec<String>,
+    /// The build that the server said it is (`Welcome::build`).
+    build: Option<String>,
 }
 
 /// Whether `reply` is the answer to `request`, rather than news.
@@ -7177,6 +7179,7 @@ impl Line {
             reader: BufReader::new(stream.try_clone()?),
             stream,
             reads: Vec::new(),
+            build: None,
         };
         line.stream.write_all(&wire::control(&Request::Hello {
             version: wire::VERSION,
@@ -7187,8 +7190,9 @@ impl Line {
         // The welcome, or the refusal of a server of another build.
         loop {
             match wire::read_raw(&mut line.reader)?.into_outgoing()? {
-                wire::Outgoing::Reply(Reply::Welcome { reads, .. }) => {
+                wire::Outgoing::Reply(Reply::Welcome { reads, build, .. }) => {
                     line.reads = reads;
+                    line.build = build;
                     return Ok(line);
                 }
                 wire::Outgoing::Reply(Reply::Error { message, .. }) => {
@@ -7203,6 +7207,12 @@ impl Line {
     /// hangs up on a request that it cannot read, so a command asks first and says so in words when the answer is no.
     pub fn serves(&self, word: &str) -> bool {
         self.reads.iter().any(|said| said == word)
+    }
+
+    /// Whether the server is of the very build that this program is: what a command asks before it types a line that only this build reads (a
+    /// `cursio` of an older build, which the server's panes would run, does not know the flag, and its line would not start anything).
+    pub fn same_build(&self) -> bool {
+        self.build.as_deref() == Some(crate::BUILD)
     }
 
     /// Makes a request and waits for its answer.

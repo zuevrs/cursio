@@ -167,6 +167,9 @@ usage: cursio acp [options] -- AGENT [ARGS…]
   --approve WHAT      what it may do without asking: ask (default), read
                       (looking at things, not changing them), or all
   --prompt TEXT       what to ask it first
+  --prompt-file FILE  the same, read from a file that `cursio agent start` saved for
+                      it (and taken away once read): the way a helper's first
+                      message reaches a Thread that is still starting
   --once              with --prompt: answer once and end; the exit code says
                       whether it went well
   --auth ID           sign in with this method first (the agent lists them
@@ -247,6 +250,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     remember_parsed_choices(None, None);
     remember_parsed_warm(None);
     let mut warm_asked: Option<WarmWord> = None;
+    let mut prompt_file: Option<String> = None;
     let (mut effort_asked, mut mode_asked): (Option<String>, Option<String>) = (None, None);
     let mut dashed = false;
     let mut options = Options {
@@ -298,6 +302,7 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
                     Approve::parse(&word).ok_or_else(|| format!("`{word}` is not one of ask, read, all"))?;
             }
             "--prompt" => options.prompt = Some(value("--prompt")?),
+            "--prompt-file" => prompt_file = Some(value("--prompt-file")?),
             "--auth" => options.auth = Some(value("--auth")?),
             "--name" => {
                 let name = value("--name")?;
@@ -382,6 +387,14 @@ pub fn parse_args(args: &[String], interactive: bool, color: bool, width: usize)
     }
     if options.command.is_empty() {
         return Err("which agent? it follows `--`".to_string());
+    }
+    // The first message may come in a file that a start made for it (`start_prompt`): it is read, and taken away, here, so that every rule below
+    // sees the `--prompt` it comes to.
+    if let Some(file) = prompt_file {
+        if options.prompt.is_some() {
+            return Err("--prompt and --prompt-file both say the first message: give one of them".to_string());
+        }
+        options.prompt = Some(crate::start_prompt::take(&file)?);
     }
     if options.list && (options.prompt.is_some() || options.once || options.resume.is_some() || options.fork.is_some()) {
         return Err("--list only asks which sessions there are: it takes no --prompt, --once, --resume or --fork".to_string());
