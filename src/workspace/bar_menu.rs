@@ -1,10 +1,11 @@
-//! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the computers and the
+//! The bar's one menu: what the bar has no button of its own for. The schedules, the computers and the
 //! settings are here and in the palette (so are the usage and limits: what each agent says of its plan, `build280_subscriptions_place`); the bar keeps what a person does all day (the tabs, the search, the two panels).
+//! The browser is no line of it: it is a tab like the Terminal's (`browser_view/pane.rs`), made from the new tab's page and the palette's `New Browser tab`.
 //! A button that a person hid, or that a narrow bar had no room for, is a line at the top with its key, under its own name
 //! (`bar-board`, `files`), so nothing that is hidden is lost. `Customize View` is no line of this menu (fix417, his A852): the settings hold what it holds, and the View menu and the
 //! palette open the two lists of buttons that they do not.
 //!
-//! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `settings`), so a script that clicked
+//! The lines keep the names their buttons had (`bar-schedules`, `settings`), so a script that clicked
 //! one opens the menu first (`ctl bar-more`) and then clicks it as before.
 
 use super::*;
@@ -12,7 +13,6 @@ use super::*;
 /// What a line of the bar's menu does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MoreDo {
-    Browser,
     Schedules,
     Computers,
     Settings,
@@ -98,7 +98,6 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
         lines.push(made);
     }
     let mut rest = vec![
-        line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
         // Where the Usage foot of the Sessions panel went: what each agent says of its plan, and what the agents used (called `Usage and limits` since fix417, his A852: he did not
         // know what `Subscriptions` was for). The probe name stays.
@@ -187,7 +186,6 @@ impl Workspace {
         self.focus_current(window, cx);
         match what {
             MoreDo::Button(id) => self.press_bar_button(id, window, cx),
-            MoreDo::Browser => self.toggle_browser_window(window, cx),
             MoreDo::Schedules => self.toggle_schedules(window, cx),
             MoreDo::Computers => {
                 let machines = self.machines.clone();
@@ -215,14 +213,15 @@ mod tests {
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
         // Mended to the new fact (fix417, his A852, rule 8): `Customize view...` is no line of this menu any more (the settings hold what it holds; the View menu and the palette
-        // open it), so the menu is the browser, the automations, the usage and limits and the settings, in that order, with no screen pointer. The old lines keep their names, and the
+        // open it), so the menu is the automations, the usage and limits and the settings, in that order, with no screen pointer. The old lines keep their names, and the
         // line of the plan's limits keeps `bar-subscriptions` (build280_subscriptions_place) and says `Usage and limits`.
+        // Mended to the new fact (`build294_browser_is_a_tab`): `Browser` (`bar-browser`) is no line of it either: the browser is a tab of its own, and no card over the panes is left to open.
         let plain = more_lines(&facts());
-        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"]);
+        assert_eq!(keys(&plain), ["bar-schedules", "bar-subscriptions", "settings"]);
         assert!(plain.iter().all(|line| line.key != "point-screen" && !line.label.to_ascii_lowercase().contains("screen")));
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "settings"]);
+        assert_eq!(keys(&with), ["bar-schedules", "bar-subscriptions", "bar-computers", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -262,7 +261,7 @@ mod tests {
     fn every_line_can_be_used() {
         let here = more_lines(&facts());
         let of = |key: &str| here.iter().find(|line| line.key == key).unwrap().clone();
-        for key in ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"] {
+        for key in ["bar-schedules", "bar-subscriptions", "settings"] {
             assert!(of(key).enabled, "{key}");
         }
         assert!(here.iter().all(|line| line.enabled));
@@ -279,9 +278,10 @@ mod tests {
         let away = MoreFacts { away: vec!["bar-board", "files"], computers: true, ..facts() };
         let lines = more_lines(&away);
         assert_eq!(keys(&lines)[..2], ["bar-board", "files"], "the hidden buttons come first, in the order of the table");
-        assert_eq!(lines[2].key, "bar-browser");
+        // Mended to the new fact (`build294_browser_is_a_tab`): the first line under the buttons is the automations', where it was the browser's.
+        assert_eq!(lines[2].key, "bar-schedules");
         let rules: Vec<&str> = lines.iter().filter(|line| line.rule).map(|line| line.key).collect();
-        assert_eq!(rules, ["bar-browser", "settings"], "one hairline under the buttons and one over the settings");
+        assert_eq!(rules, ["bar-schedules", "settings"], "one hairline under the buttons and one over the settings");
         let mut icons: Vec<&str> = lines.iter().map(|line| line.icon).collect();
         let all = icons.len();
         icons.sort_unstable();

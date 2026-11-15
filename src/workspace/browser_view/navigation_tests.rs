@@ -1,4 +1,4 @@
-//! The back and forward buttons of a mouse (b271) in the page of the browser panel: each does what the toolbar's arrow of that name does, and
+//! The back and forward buttons of a mouse (b271) in the page of the Browser: each does what the toolbar's arrow of that name does, and
 //! the other buttons of a mouse do nothing new. A script cannot press a button 4 or 5 of a mouse (the harness has the three), so these
 //! tests are the proof: the handler is called through the window's own input path with the events a mouse makes.
 use super::*;
@@ -21,7 +21,7 @@ fn the_two_buttons_ask_what_the_arrows_ask_and_no_other_button_asks_anything() {
     }
 }
 
-/// A window with the browser card open on a page that is live: the commands that the window sends come out of the receiver.
+/// A window with the browser open in a pane, on a page that is live: the commands that the window sends come out of the receiver.
 #[cfg(unix)]
 fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
@@ -36,15 +36,10 @@ fn open_page(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
     let (guard, handle, _view) = kit::window(cx, |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[7500], "page", window, cx);
-        // The browser is open for the tab that is in front, by the tab's own number: a window that is open for a tab that is not in front is
-        // shut by the frame.
-        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
-        ws.browser.used = true;
-        ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(tab);
-        ws.browser.active_tab = Some(tab);
+        // The pane of the tab in front is the Browser: the page is where the pane is.
+        ws.make_browser(7500, window, cx);
         ws
     });
     (guard, handle, rx, in_stream)

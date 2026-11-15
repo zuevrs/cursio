@@ -1811,7 +1811,7 @@ pub struct Workspace {
     bar_away: std::cell::RefCell<Vec<&'static str>>,
     chip_width: Rc<Cell<f32>>,
     files: FilesPanel,
-    /// The browser panel: the page an agent drives, shown in the panel at the right.
+    /// The browser: the page an agent drives, shown in the panes of the Browser kind (`browser_view::pane`).
     browser: browser_view::Browser,
     /// The sidebar of vertical tabs: how wide it is, what it lists, its menu.
     sidebar: sidebar::SidebarState,
@@ -2590,27 +2590,23 @@ impl Render for Workspace {
             layer.push(div().absolute().top_0().left_0().size_full().tab_group().tab_index(1).child(self.render_files(rect, window, cx)).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
         }
-        // The browser's window has all the room of the panes: they are not drawn under it and go on running, as the panes
-        // behind a zoomed one do, so that nothing of a chat or a terminal shows through the page.
-        // The names of what a float draws are not where they were when it is gone, or is not drawn under the browser's window.
+        // The names of what a float draws are not where they were when it is gone.
         probe::forget_named("float-");
-        if !self.browser.window_open {
-            layer.extend(self.render_panes(&layout.panes, focused, window, cx));
-            for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
-                layer.push(self.render_divider(index, divider, cx).into_any_element());
-            }
-            // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
-            layer.extend(self.render_focus_line(&layout.panes, focused));
-            // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
-            if over {
-                layer.push(self.render_bar(edges, window, cx).into_any_element());
-            }
-            layer.extend(self.render_floats(area, window, cx));
-            // While a pane is carried: where it would land, said by one box over the panes.
-            layer.extend(self.drop_preview(window));
-            // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
-            layer.extend(self.render_park(area, window, cx));
+        layer.extend(self.render_panes(&layout.panes, focused, window, cx));
+        for (index, divider) in layout.dividers.iter().enumerate().filter(|_| !docked) {
+            layer.push(self.render_divider(index, divider, cx).into_any_element());
         }
+        // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
+        layer.extend(self.render_focus_line(&layout.panes, focused));
+        // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
+        if over {
+            layer.push(self.render_bar(edges, window, cx).into_any_element());
+        }
+        layer.extend(self.render_floats(area, window, cx));
+        // While a pane is carried: where it would land, said by one box over the panes.
+        layer.extend(self.drop_preview(window));
+        // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
+        layer.extend(self.render_park(area, window, cx));
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         let leaving = self.sidebar_leaving();
@@ -2640,9 +2636,6 @@ impl Render for Workspace {
         }
         if let Some(beside) = &beside {
             root = root.child(self.render_viewer_edge(beside, cx));
-        }
-        if self.browser.window_open {
-            root = root.child(self.render_browser_window(area, window, cx));
         }
         if self.overview.is_some() {
             root = root.child(self.render_overview((f32::from(viewport.width), f32::from(viewport.height)), window, cx));

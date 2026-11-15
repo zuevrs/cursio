@@ -51,7 +51,7 @@ fn only_a_page_at_a_web_address_may_be_handed_to_the_system() {
     }
 }
 
-/// A window with the browser card open on the page at `url`: the commands that the window sends come out of the receiver.
+/// A window with the browser open in a pane, on the page at `url`: the commands that the window sends come out of the receiver.
 #[cfg(unix)]
 fn open_page(cx: &mut TestAppContext, url: &str) -> (crate::probe::WindowGuard, AnyWindowHandle, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     let (guard, handle, _view, rx, peer) = open_page_viewed(cx, url);
@@ -77,13 +77,10 @@ fn open_page_viewed(
     let (guard, handle, view) = kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[7500], "page", window, cx);
-        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url, title: "Sign in".into(), loading: false };
-        ws.browser.used = true;
-        ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(tab);
-        ws.browser.active_tab = Some(tab);
+        // The pane of the tab in front is the Browser: the page is where the pane is.
+        ws.make_browser(7500, window, cx);
         ws
     });
     (guard, handle, view, rx, in_stream)

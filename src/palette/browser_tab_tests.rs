@@ -32,9 +32,10 @@ fn new_browser_tab_is_a_line_with_no_key_and_no_list_that_is_in_the_palette_once
 }
 
 #[test]
-fn the_line_and_the_line_that_shows_the_card_are_both_found_by_the_browser_and_the_card_is_not_taken_for_the_tab() {
-    // `Show the browser` (the `...` of the bar) stays while the card does, and is another line: a person who types `browser` is offered both.
-    assert!(place(Command::Browser, "browser").is_some() && place(Command::NewBrowserTab, "browser").is_some());
-    assert_ne!(Command::Browser.title(), Command::NewBrowserTab.title());
-    assert!(Command::ALL.contains(&Command::Browser));
+fn the_browser_is_one_line_of_the_palette_and_a_person_who_types_browser_is_offered_the_tab_and_no_card() {
+    // `Show the browser` (the card over the panes that the `...` of the bar opened too) is no line any more: the Browser is the tab that this line makes, and the only line that
+    // has the word in its title.
+    assert!(place(Command::NewBrowserTab, "browser").is_some());
+    let named: Vec<&str> = Command::ALL.iter().map(|command| command.title()).filter(|title| title.to_ascii_lowercase().contains("browser")).collect();
+    assert_eq!(named, ["New Browser tab"], "no other line shows the browser, and none opens a card");
 }

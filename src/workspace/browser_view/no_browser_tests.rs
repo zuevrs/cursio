@@ -1,4 +1,4 @@
-//! The browser's card where there is no browser to show (build259): what it says by how the browser stands, the buttons that go with each (the
+//! The pane of the Browser where there is no browser to show (build259): what it says by how the browser stands, the buttons that go with each (the
 //! ones of the card in Settings, so a person who meets it here has the way out here), nothing to press where the browser cannot run yet, and that
 //! it looks again by itself. The windows are GPUI's test platform; nothing starts a browser and the picker is answered by the test.
 //!
@@ -13,18 +13,15 @@ use crate::workspace::popover_kit as kit;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::PathBuf;
 
-/// A window with the browser card open and no browser to show it with, as `standing` says.
+/// A window with a pane of the Browser and no browser to show in it, as `standing` says.
 #[cfg(unix)]
 fn without_a_browser(cx: &mut TestAppContext, standing: browser::Standing) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[7600], "page", window, cx);
-        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = Conn::NoBrowser(standing);
-        ws.browser.used = true;
-        ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(tab);
-        ws.browser.active_tab = Some(tab);
+        // The pane of the tab in front is the Browser: what it says is said where the pane is.
+        ws.make_browser(7600, window, cx);
         ws
     })
 }

@@ -205,8 +205,8 @@ impl Workspace {
 
     /// The keyboard goes to the next (`delta` 1) or the previous area, with a ring round it.
     pub(super) fn move_to_area(&mut self, delta: isize, window: &mut Window, cx: &mut Context<Self>) {
-        // The overview and the browser's window take all the room: there are no areas to go between while they are up.
-        if self.overview.is_some() || self.browser.window_open {
+        // The overview takes all the room: there are no areas to go between while it is up.
+        if self.overview.is_some() {
             return;
         }
         let shown = self.areas_shown(window, cx);

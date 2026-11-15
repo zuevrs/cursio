@@ -112,10 +112,10 @@ impl Workspace {
     }
 
     /// Whether the heads of the panes at the top stand in the bar's row: the list of the tabs is at the LEFT (the layout has it there: not put away, not hiding, not a window
-    /// under 480 points, and `tabs_side` is `left`) and the browser's window, which has all the room of the panes and a head of its own, is not open. With the list at the
-    /// right the heads stay in their cards and the bar is the row it always was there (the owner's to change by a word: the rule where design22 and `tabs_side` meet).
+    /// under 480 points, and `tabs_side` is `left`). With the list at the right the heads stay in their cards and the bar is the row it always was there (the owner's to change
+    /// by a word: the rule where design22 and `tabs_side` meet). The head of a pane of the Browser is a head like the others, so it stands in the row with them.
     pub(super) fn heads_in_the_bar(&self, window_width: f32) -> bool {
-        self.list_edges(window_width).left > 0.0 && !self.browser.window_open
+        self.list_edges(window_width).left > 0.0
     }
 
     /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row, or where the bar's buttons stand over the heads (`over`, a window of a Mac).

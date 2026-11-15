@@ -622,7 +622,7 @@ impl Workspace {
         if !self.files.open {
             self.preview_describe(&mut out);
         }
-        if self.browser.window_open {
+        if self.browser_shown() {
             self.browser_describe(&mut out);
         }
         if let Some(renaming) = &self.renaming {

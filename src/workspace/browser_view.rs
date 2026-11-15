@@ -1,8 +1,9 @@
-//! The browser panel: the page that an agent drives with `cursio browser`, shown live in the panel at the right (a third view
-//! beside the files and the changes), and driven by the person's own mouse and keyboard too. It is one browser: what the person
+//! The browser: the page that an agent drives with `cursio browser`, shown live in a pane of the Browser kind (`pane.rs`: a tab like the
+//! Terminal's, or a pane beside a Thread), and driven by the person's own mouse and keyboard too. It is one browser: what the person
 //! does goes to the page the agent works on, through the host's view stream (`browser::stream`): the page comes in as pictures
-//! (Chromium's screencast), the mouse and the keys go back as the browser's own input events, scaled from the panel to the page.
-//! There is no web view in the window, and nothing of a page runs in Cursio's process.
+//! (Chromium's screencast), the mouse and the keys go back as the browser's own input events, scaled from the pane to the page.
+//! There is no web view in the window, and nothing of a page runs in Cursio's process. The window has no card of its own for it: a page
+//! that an agent opens, or a link of a Thread, makes a tab or a pane (`browser_look`, `browser_open_from_chat`).
 
 use super::*;
 use crate::browser::stream::{self, Header, Link, Ring, Strike, TabInfo, Typing};
@@ -45,17 +46,15 @@ pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
 const QUALITY: u8 = 82;
-const NAV_HEIGHT: f32 = 34.0;
-const WINDOW_BAR_HEIGHT: f32 = 36.0;
 const TABS_HEIGHT: f32 = 26.0;
 const STATUS_HEIGHT: f32 = 24.0;
 /// How often a pointer that moves over the page, with no button down, is told to it.
 const MOVE_EVERY: Duration = Duration::from_millis(16);
-/// How long the size of the panel rests before the page's window is made that size.
+/// How long the size of the pane rests before the page's window is made that size.
 const RESIZE_AFTER: Duration = Duration::from_millis(250);
-/// How often the panel looks whether an agent has opened a page.
+/// How often the window looks whether an agent has opened a page.
 const LOOK_EVERY: Duration = Duration::from_secs(2);
-/// How long what the browser refused is said in the foot of the panel.
+/// How long what the browser refused is said in the foot of the pane.
 const SAID_FOR: Duration = Duration::from_secs(6);
 /// How many addresses whose card about a passkey was dismissed are remembered.
 const PASSKEY_DISMISSED: usize = 32;
@@ -70,7 +69,7 @@ const LINE_FADES: Duration = Duration::from_secs(30);
 /// What a line of a mouse wheel is worth in the page's pixels.
 const WHEEL_LINE: f32 = 40.0;
 
-/// What "No browser to show" says under its sentence, in view: what to install, or that a browser that is there can be chosen. The card looks again
+/// What "No browser to show" says under its sentence, in view: what to install, or that a browser that is there can be chosen. The pane looks again
 /// by itself (`looks_again`), so there is no button to try again.
 const NO_BROWSER_LINE: &str = "Install Google Chrome, Chromium, Brave or Edge, or choose one that is installed";
 
@@ -105,7 +104,7 @@ fn navigation_cmd(button: MouseButton) -> Option<Cmd> {
 /// has the keyboard: the window's own keys that the page is not given, and the ones that a text field has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PageKey {
-    /// The keyboard goes back to the terminal (`⌘.`, `Ctrl+.`).
+    /// The keyboard goes back to the pane before the Browser's, the Thread or the terminal that it stands beside (`⌘.`, `Ctrl+.`; `browser_hands_back`).
     ToTerminal,
     /// The keyboard goes to the address (`⌘L`, `Ctrl+L`).
     Address,
@@ -179,11 +178,6 @@ pub(super) fn history_of(pc: bool, step: PaneStep) -> Option<History> {
         (false, PaneStep::Previous) | (true, PaneStep::Left) => Some(History::Back),
         _ => None,
     }
-}
-
-/// The keys that give the keyboard back to the terminal, as the button that says so tells them: `⌘.`, and on a PC `Ctrl+.`.
-fn terminal_keys() -> &'static str {
-    crate::keymap::live::chord_or("\u{2318}.", "ctrl-.")
 }
 
 /// How the panel stands with the browser.
@@ -275,7 +269,7 @@ struct AgentSeen {
     taken_over: bool,
 }
 
-/// What the browser panel keeps.
+/// What the browser keeps: one for the window, whatever number of panes show it (`pane.rs`).
 pub(super) struct Browser {
     /// Where the keyboard is while the page has it.
     pub(super) focus: FocusHandle,
@@ -308,11 +302,6 @@ pub(super) struct Browser {
     seen_open: Option<SystemTime>,
     /// Whether the browser has been used or shown in this window (until then its tab in the switch stays out of the way).
     pub(super) used: bool,
-    /// Whether the browser is opened as a full terminal-sized pane card over the workspace pane area.
-    pub(super) window_open: bool,
-    /// Which workspace tabs (`Tab.id`) have the browser card open, and which tab was active on the last sync.
-    pub(super) open_tabs: HashSet<u64>,
-    active_tab: Option<u64>,
     /// Whether the next click on `browser-page` inspects the DOM element under the cursor for the active agent.
     pub(super) inspect_mode: bool,
     /// The bounding box and selector of the DOM element currently under the cursor while `inspect_mode` is active.
@@ -365,9 +354,6 @@ impl Browser {
             pending: None,
             seen_open: None,
             used: false,
-            window_open: false,
-            open_tabs: HashSet::new(),
-            active_tab: None,
             inspect_mode: false,
             inspect_hover: None,
             pick: Pick::Off,
@@ -585,13 +571,6 @@ fn address_meets(conn: &Conn) -> Meets {
     }
 }
 
-/// Whether the browser's pictures are wanted: while its window is open. Otherwise nothing is asked for: the view is let go of,
-/// the browser stops its screencast and spends nothing on a page that nobody looks at, and the view that is opened when it is
-/// wanted again is sent a picture at once (the browser photographs a page that paints nothing within a moment of the view's start).
-pub(super) fn browser_wanted_when(window_open: bool) -> bool {
-    window_open
-}
-
 /// Orders the agent panes across the workspace for `browser_deliver_to_agent`:
 /// first chat agents in the active tab (starting from `focused`), then terminal agents in the active tab
 /// (starting from `focused`), then chat agents in other tabs, then terminal agents in other tabs.
@@ -782,8 +761,10 @@ fn is_info_notice(text: &str) -> bool {
 impl Workspace {
     // ---- keeping the view -------------------------------------------------
 
-    /// Whether the browser is shown now: in the full-pane card (`window_open`), or in a pane of the Browser kind that the tab in front draws (`browser_holder`). On a remote
-    /// computer, the card shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
+    /// Whether the browser's pictures are wanted: while a pane of the Browser kind that the tab in front draws shows them (`browser_holder`). Otherwise nothing is asked for: the
+    /// view is let go of, the browser stops its screencast and spends nothing on a page that nobody looks at, and the view that is opened when it is wanted again is sent a picture
+    /// at once (the browser photographs a page that paints nothing within a moment of the view's start). On a remote computer, the pane shows this Mac's `cursio browser`
+    /// viewing forwarded ports (`http://127.0.0.1:local_port`).
     pub(super) fn browser_wanted(&self) -> bool {
         if let Some(machine) = self.machine.as_deref()
             && matches!(self.browser.conn, Conn::Off)
@@ -792,65 +773,7 @@ impl Workspace {
         {
             return false;
         }
-        browser_wanted_when(self.browser.window_open || self.browser_holder().is_some())
-    }
-
-    /// Toggles the full terminal-sized browser card over the workspace pane area.
-    pub(super) fn toggle_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.browser.window_open {
-            self.close_browser_window(window, cx);
-        } else {
-            self.open_browser_window(window, cx);
-        }
-    }
-
-    /// Opens the browser as a full terminal-sized card over the workspace pane area.
-    pub(super) fn open_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.bring_up_browser_window(true, window, cx);
-    }
-
-    /// Opens the browser's window, and gives the page the keyboard only when `keyboard` says so: a page that an agent opened is
-    /// shown without taking what the person is typing.
-    fn bring_up_browser_window(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.browser.used = true;
-        // A tab that draws a pane of the Browser shows the browser there: the card is not opened over its own pane (the page would be drawn twice, with one keyboard).
-        if let Some(pane) = self.browser_holder() {
-            if keyboard {
-                self.focus_pane(pane, window, cx);
-            }
-            return;
-        }
-        self.browser.window_open = true;
-        if let Some(tab) = self.tabs.get(self.active) {
-            self.browser.open_tabs.insert(tab.id);
-        }
-        self.browser_follow(cx);
-        if keyboard {
-            let focus = self.browser.focus.clone();
-            window.focus(&focus, cx);
-        }
-        cx.notify();
-    }
-
-    /// Closes the full terminal-sized browser card.
-    pub(super) fn close_browser_window(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.browser.window_open {
-            return;
-        }
-        let had_focus = self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx);
-        self.browser.window_open = false;
-        if let Some(tab) = self.tabs.get(self.active) {
-            self.browser.open_tabs.remove(&tab.id);
-        }
-        self.browser.inspect_mode = false;
-        self.browser.inspect_hover = None;
-        self.browser.pick = Pick::Off;
-        self.browser.annotate.end();
-        self.browser_follow(cx);
-        if had_focus {
-            self.focus_current(window, cx);
-        }
-        cx.notify();
+        self.browser_holder().is_some()
     }
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
@@ -1053,15 +976,7 @@ impl Workspace {
                 && let Some(window) = window
             {
                 let pane_id = *pane_id;
-                let was_open = self.browser.window_open;
                 self.reveal(pane_id, window, cx);
-                if was_open {
-                    self.browser.window_open = true;
-                    if let Some(tab) = self.tabs.get(self.active) {
-                        self.browser.open_tabs.insert(tab.id);
-                        self.browser.active_tab = Some(tab.id);
-                    }
-                }
                 let added = chat.update(cx, |chat, cx| match &handed {
                     Handed::Words(text) => {
                         chat.add_text(text, window, cx);
@@ -1094,15 +1009,7 @@ impl Workspace {
                 let pasted = format!("{text}\n");
                 held.terminal.update(cx, |terminal, _| terminal.paste(&pasted));
                 if let Some(window) = window {
-                    let was_open = self.browser.window_open;
                     self.reveal(pane_id, window, cx);
-                    if was_open {
-                        self.browser.window_open = true;
-                        if let Some(tab) = self.tabs.get(self.active) {
-                            self.browser.open_tabs.insert(tab.id);
-                            self.browser.active_tab = Some(tab.id);
-                        }
-                    }
                 }
                 let delivered = format!("{notice} ({agent_name})");
                 browser::viewer::cursio_log(format!(
@@ -1120,22 +1027,9 @@ impl Workspace {
         self.say_here(no_agent, false, cx);
     }
 
-    /// Opens a view of the browser while its card shows it, and lets go of it when it does not: a browser nobody watches is
+    /// Opens a view of the browser while a pane of the Browser kind shows it, and lets go of it when none does: a browser nobody watches is
     /// not sent a picture. Called with every frame; it does something only when something is different.
     pub(super) fn browser_follow(&mut self, cx: &mut Context<Self>) {
-        let current_tab = self.tabs.get(self.active).map(|tab| tab.id);
-        if current_tab != self.browser.active_tab {
-            self.browser.active_tab = current_tab;
-            if let Some(id) = current_tab {
-                self.browser.window_open = self.browser.open_tabs.contains(&id);
-            }
-        } else if let Some(id) = current_tab {
-            if self.browser.window_open {
-                self.browser.open_tabs.insert(id);
-            } else {
-                self.browser.open_tabs.remove(&id);
-            }
-        }
         if self.machine.is_some()
             && !self.browser.used
             && self.panes.values().any(|pane| !pane.terminal.read(cx).ports.is_empty())
@@ -1616,9 +1510,9 @@ impl Workspace {
         }
     }
 
-    // ---- showing the panel by itself ---------------------------------------
+    // ---- making a tab by itself --------------------------------------------
 
-    /// Looks, now and then, whether an agent has opened a page, and shows the browser when it has (`browser_panel = auto`).
+    /// Looks, now and then, whether an agent has opened a page, and makes a tab of the Browser when it has (`browser_panel = auto`).
     /// Called once, when the window is made.
     pub(super) fn browser_watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // A page that was opened before the window was is not news.
@@ -1648,14 +1542,21 @@ impl Workspace {
     }
 
     /// One look: a page opened since the last one (by an agent, or by a program of a pane that runs `$BROWSER`, which is
-    /// `cursio browser open`) brings the browser up, if it is not up. It does not move the keyboard, and it does not take a view
-    /// that the person is on (the files, the changes) away.
+    /// `cursio browser open`) is seen to (`browser_looked`).
     fn browser_look(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        // A card that says there is no browser looks again: one may have been installed, or chosen in the settings, since.
+        // A pane that says there is no browser looks again: one may have been installed, or chosen in the settings, since.
         if self.machine.is_none() && matches!(self.browser.conn, Conn::NoBrowser(_)) && self.browser_wanted() && looks_again(&self.browser.conn, &browser::standing()) {
             self.browser_begin(false, cx);
         }
         let seen = browser::opened_at(browser::DEFAULT_PROFILE);
+        self.browser_looked(seen, window, cx);
+    }
+
+    /// What a look saw: the time of the last page that was opened. A page that is new is shown by the pane of the tab in front, which is asked to begin when it waited for a
+    /// page; where no pane of the Browser is in front, it is shown by the tab of the Browser kind that the window has, which the person is told of, or by one that the window makes
+    /// and puts behind the one in front (`browser_opened_by_a_program`; not with `browser_panel = manual`, which waits to be asked). It does not move the keyboard, and it does not
+    /// take a view that the person is on (the files, the changes) away.
+    fn browser_looked(&mut self, seen: Option<SystemTime>, window: &mut Window, cx: &mut Context<Self>) {
         let fresh = seen.is_some() && seen != self.browser.seen_open;
         self.browser.seen_open = seen;
         if !fresh || self.machine.is_some() {
@@ -1663,14 +1564,14 @@ impl Workspace {
         }
         self.browser.used = true;
         if self.browser_wanted() {
-            // The card is there, and waited for a page.
+            // The pane is there, and waited for a page.
             if matches!(self.browser.conn, Conn::Idle | Conn::Disconnected | Conn::Failed(_)) {
                 self.browser_begin(false, cx);
             }
             return;
         }
-        if self.config.browser_panel == BrowserPanel::Auto && !self.browser.window_open {
-            self.bring_up_browser_window(false, window, cx);
+        if self.config.browser_panel == BrowserPanel::Auto {
+            self.browser_opened_by_a_program(window, cx);
         }
     }
 
@@ -1723,7 +1624,7 @@ impl Workspace {
         let layout = crate::keymap::live::layout();
         if crate::keymap::windows::secondary(&event.keystroke.modifiers) {
             match page_key(crate::keymap::windows::windows_keys(), layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
-                Some(PageKey::ToTerminal) => self.focus_current(window, cx),
+                Some(PageKey::ToTerminal) => self.browser_hands_back(window, cx),
                 Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
                 Some(PageKey::Back) => self.browser_send(Cmd::Back),
                 Some(PageKey::Forward) => self.browser_send(Cmd::Forward),
@@ -1748,9 +1649,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// A localhost preview pill of the chat was clicked: the page opens in the browser's own card over the panes, as the Browser
-    /// button of the bar opens it. The panel at the right is not touched: it keeps the files and the changes.
-    pub(super) fn browser_open_from_chat(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// A localhost preview pill of the Thread in `from` was clicked: the page opens in a pane beside that Thread when its pane has the room for both, and in a tab of the
+    /// Browser kind when it has not (`open_browser_beside`). A tab that has a pane of the Browser already is where it opens. The panel at the right is not touched: it keeps the
+    /// files and the changes.
+    pub(super) fn browser_open_from_chat(&mut self, from: PaneId, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_browser_beside(from, window, cx);
         self.browser_open_url(&url, window, cx);
         self.touch(cx);
     }
@@ -1764,7 +1667,7 @@ impl Workspace {
         }
     }
 
-    /// Navigates the Browser panel to `url`, starting the browser when it is idle or failed.
+    /// Navigates the Browser to `url`, starting the browser when it is idle or failed.
     fn browser_navigate_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = &self.browser.field {
             field.update(cx, |field, cx| field.preset(&url, window, cx));
@@ -1796,13 +1699,11 @@ impl Workspace {
         cx.notify();
     }
 
-    /// 1-click `Open in Browser Panel` action: ensures an SSH local port forward (`-L local_port:127.0.0.1:remote_port`)
+    /// 1-click `Open in the Browser` action: ensures an SSH local port forward (`-L local_port:127.0.0.1:remote_port`)
     /// is active for `remote_port` on a remote workspace and opens `http://127.0.0.1:local_port` inside the Browser.
     pub(super) fn browser_open_remote_port(&mut self, remote_port: u16, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
-        if !self.browser.window_open {
-            self.open_browser_window(window, cx);
-        }
+        self.browser_in_front(window, cx);
         let url = match self.machine.as_deref() {
             Some(name) => match self.config.machine(name) {
                 Some(machine) => crate::forward::local_url_for_remote_port(machine, remote_port, &self.config.forwards),
@@ -1819,9 +1720,7 @@ impl Workspace {
     /// Opens `raw_url` in the built-in Browser, auto-forwarding any remote `localhost:PORT` URL.
     pub(super) fn browser_open_url(&mut self, raw_url: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
-        if !self.browser.window_open {
-            self.open_browser_window(window, cx);
-        }
+        self.browser_in_front(window, cx);
         self.browser_go(raw_url, window, cx);
     }
 
@@ -2073,7 +1972,7 @@ impl Workspace {
             let pc = crate::keymap::windows::windows_keys();
             let layout = crate::keymap::live::layout();
             match page_key(pc, layout.as_deref(), key, &modifiers) {
-                Some(PageKey::ToTerminal) => self.focus_current(window, cx),
+                Some(PageKey::ToTerminal) => self.browser_hands_back(window, cx),
                 Some(PageKey::Address) => self.browser_edit_address(window, cx),
                 Some(PageKey::Reload) => self.browser_send(Cmd::Reload),
                 Some(PageKey::Back) => self.browser_send(Cmd::Back),
@@ -2176,86 +2075,11 @@ impl Workspace {
 
     // ---- drawing --------------------------------------------------------------
 
-    /// Renders the browser as a full terminal-sized pane card over the workspace pane area `area` (`self.browser.window_open`).
-    pub(super) fn render_browser_window(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// What stands under the head of a pane of the Browser: the page with its strip of pages and the line of what the agent does, or the block that says why there is
+    /// none, and the line at the foot.
+    pub(super) fn browser_body(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        self.browser.keys.set(self.browser.focus.is_focused(window));
-        let live = matches!(self.browser.conn, Conn::Live(_));
-        let header = div()
-            .flex_none()
-            .h(px(WINDOW_BAR_HEIGHT))
-            .px(px(12.0))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .child(glyph(assets::GLOBE, controls::ICON, theme.text_dim))
-                    .child(
-                        div()
-                            .text_size(px(12.5))
-                            .font_weight(gpui_kit::FontWeight::MEDIUM)
-                            .text_color(theme.text)
-                            .child("Browser"),
-                    ),
-            )
-            .child(div().flex_1().min_w_0().child(self.browser_address(live, NAV_HEIGHT, true, true, window, cx)))
-            .child(
-                div()
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(probe::named(
-                        controls::icon_button("browser-window-close", assets::CLOSE, theme)
-                            .tooltip(widgets::tip("Close browser window", None, Some("Esc".to_string()), theme))
-                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                                this.close_browser_window(window, cx);
-                            })),
-                        || "browser-window-close".to_string(),
-                    )),
-            );
-        let body = self.browser_body(area.w, false, window, cx);
-        let pane_focus = self
-            .focused_pane()
-            .filter(|_| !self.browser_has_keyboard(window) && !self.browser_address_has_keyboard(window, cx))
-            .map(|pane| pane.focus_handle(cx));
-        let mut card = div()
-            .id("browser-window")
-            .absolute()
-            .left(px(area.x))
-            .top(px(area.y))
-            .w(px(area.w))
-            .h(px(area.h))
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .rounded(px(CARD_RADIUS))
-            // A pane's own tone, and solid: nothing of the panes under it reads through the page.
-            .tone(&theme, Tone::Raised)
-            // What is under the window is not for the pointer: not to be hovered, scrolled or pressed through the page. Except while an edge is
-            // being dragged: the drag listens in the window's root, which an occluding card would hide the pointer from as it crosses.
-            .when(!self.edge_is_dragged(), |this| this.occlude())
-            .text_color(theme.text)
-            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_card_key(event, false, window, cx)));
-        if let Some(focus) = pane_focus {
-            card = card.track_focus(&focus);
-        } else if !live {
-            card = card.track_focus(&self.browser.focus);
-        }
-        probe::named(card.child(header).child(body), || "browser-window".to_string()).into_any_element()
-    }
-
-    /// What stands under the head of the browser, in its card and in its pane (`in_pane`): the page with its strip of pages and the line of what the agent does, or the
-    /// block that says why there is none, and the line at the foot. `width` is the room it has.
-    pub(super) fn browser_body(&self, width: f32, in_pane: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        let theme = self.theme;
-        // The window is a page of its own, not a row of a list: the block takes the room that is left under the head and
+        // The pane is a page of its own, not a row of a list: the block takes the room that is left under the head and
         // above the line of how things stand, and has its words in the middle of it.
         let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
         let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
@@ -2273,7 +2097,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .child(page(self.no_browser_block(standing, cx)))
-                .child(self.browser_status(width, in_pane, window, cx))
+                .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Failed(why) => div()
                 .flex_1()
@@ -2286,7 +2110,7 @@ impl Workspace {
                     StateBlock::failed(Room::Page, "The browser did not open", Why::said(why, mono), again(true, cx), &theme)
                         .named("state-browser-failed"),
                 ))
-                .child(self.browser_status(width, in_pane, window, cx))
+                .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Disconnected => div()
                 .flex_1()
@@ -2299,7 +2123,7 @@ impl Workspace {
                     StateBlock::failed(Room::Page, "The browser stopped", Why::plain(BROWSER_STOPPED), again(true, cx), &theme)
                         .named("state-browser-stopped"),
                 ))
-                .child(self.browser_status(width, in_pane, window, cx))
+                .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Starting => div()
                 .flex_1()
@@ -2307,7 +2131,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
-                .child(self.browser_status(width, in_pane, window, cx))
+                .child(self.browser_status(cx))
                 .into_any_element(),
             Conn::Off | Conn::Idle => {
                 let has_local_port = !self.browser_local_ports(cx).is_empty();
@@ -2326,7 +2150,7 @@ impl Workspace {
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
                     .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
-                    .child(self.browser_status(width, in_pane, window, cx))
+                    .child(self.browser_status(cx))
                     .into_any_element()
             }
             Conn::Live(_) => div()
@@ -2338,15 +2162,14 @@ impl Workspace {
                 .child(self.browser_tabs(cx))
                 .child(self.browser_page(cx))
                 .children(self.browser_agent(driving, cx))
-                .child(self.browser_status(width, in_pane, window, cx))
+                .child(self.browser_status(cx))
                 .into_any_element(),
         }
     }
 
-    /// A key that comes up to the browser's card or to its pane (`in_pane`), from the page or the address that has the keyboard, or from the pane under the card
-    /// that has it: Enter picks the element that is looked at, Esc ends a pick (and a card that has no page gives way: a pane stays), and the keys of the page that
-    /// are the window's go where they go. What a card is typed on while the keyboard is in the pane under it is the pane's own.
-    fn browser_card_key(&mut self, event: &KeyDownEvent, in_pane: bool, window: &mut Window, cx: &mut Context<Self>) {
+    /// A key that comes up to a pane of the Browser, from the page or the address that has the keyboard: Enter picks the element that is looked at, Esc ends a pick
+    /// (a pane that has no page stays: it is closed as any pane is), and the keys of the page that are the window's go where they go.
+    pub(super) fn browser_pane_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let key = event.keystroke.key.as_str();
         if key == "enter" && self.browser.inspect_mode && !self.browser_address_has_keyboard(window, cx) && self.browser_inspect_pick_current(cx) {
             cx.stop_propagation();
@@ -2368,10 +2191,6 @@ impl Workspace {
             } else if self.annotate_escape(cx) {
                 cx.stop_propagation();
                 return;
-            } else if !in_pane && !matches!(self.browser.conn, Conn::Live(_)) {
-                self.close_browser_window(window, cx);
-                cx.stop_propagation();
-                return;
             }
         }
         if crate::keymap::windows::secondary(&event.keystroke.modifiers) && !self.browser_address_has_keyboard(window, cx) && self.browser_has_keyboard(window) {
@@ -2384,22 +2203,12 @@ impl Workspace {
                     return;
                 }
                 Some(PageKey::ToTerminal) => {
-                    self.focus_current(window, cx);
+                    self.browser_hands_back(window, cx);
                     cx.stop_propagation();
                     return;
                 }
                 _ => {}
             }
-        }
-        if !in_pane
-            && !self.browser_has_keyboard(window)
-            && !self.browser_address_has_keyboard(window, cx)
-            && let Some(pane) = self.focused_pane()
-            && !pane.shows_chat()
-        {
-            let view = pane.view.clone();
-            view.update(cx, |view, cx| view.key_down(event, window, cx));
-            cx.stop_propagation();
         }
     }
 
@@ -3182,9 +2991,8 @@ impl Workspace {
         }
     }
 
-    /// The line at the foot: how the page stands (or what the browser refused), and the way back to the terminal (which a pane of the Browser, `in_pane`, has none of:
-    /// the keyboard is in it, and leaves it as it leaves any pane).
-    fn browser_status(&self, width: f32, in_pane: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The line at the foot: how the page stands (or what the browser refused), and the errors of the page.
+    fn browser_status(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let said = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
         let at = &self.browser.at;
@@ -3196,7 +3004,6 @@ impl Workspace {
             (None, false) if title.is_empty() => shown_address(&at.url),
             (None, false) => title.to_string(),
         };
-        let kept = self.browser.focus.is_focused(window);
         let error_count = self.browser.errors.len();
         let error_label = if error_count == 1 {
             "1 error".to_string()
@@ -3253,32 +3060,6 @@ impl Workspace {
                         .child(widgets::dot(theme.danger, 5.0))
                         .child(SharedString::from(error_label)),
                     || "browser-errors".to_string(),
-                ))
-            })
-            .when(!in_pane, |row| {
-                row.child(probe::named(
-                    div()
-                        .id("browser-terminal")
-                        .flex_none()
-                        .h(px(18.0))
-                        .px(px(6.0))
-                        .flex()
-                        .items_center()
-                        .rounded(px(design::R_SMALL))
-                        .cursor_pointer()
-                        .text_color(if kept { theme.text_dim } else { theme.text_faint })
-                        .hover_tone(&theme, Tone::Raised)
-                        .tooltip(widgets::tip("Back to the terminal", None, Some(terminal_keys().to_string()), theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                            this.focus_current(window, cx);
-                            cx.notify();
-                        }))
-                        .child(SharedString::from(if width >= 300.0 {
-                            format!("Return to the terminal  {}", terminal_keys())
-                        } else {
-                            format!("Terminal  {}", terminal_keys())
-                        })),
-                    || "browser-terminal".to_string(),
                 ))
             })
     }
@@ -3354,7 +3135,7 @@ impl Workspace {
 
     // ---- for the scripted runs ---------------------------------------------
 
-    /// What the panel shows, in words, for the harness.
+    /// What the browser shows, in words, for the harness: where it is drawn (the pane that holds the page) when it is.
     pub(super) fn browser_describe(&self, out: &mut String) {
         let browser = &self.browser;
         let remote_ports = self
@@ -3431,8 +3212,8 @@ impl Workspace {
         {
             out.push_str(&format!("browser said: {text}\n"));
         }
-        if browser.window_open {
-            out.push_str("browser window: open\n");
+        if let Some(holder) = self.browser_holder() {
+            out.push_str(&format!("browser pane: {holder}\n"));
         }
         if browser.inspect_mode {
             out.push_str("browser inspect: active\n");
@@ -3588,21 +3369,6 @@ mod tests {
     }
 
     #[test]
-    fn the_browser_window_is_solid_in_every_look_and_its_words_are_read_on_it() {
-        use crate::theme::{contrast, over, schemes};
-        for scheme in schemes::all() {
-            for theme in [Theme::from_scheme(scheme), Theme::from_scheme(scheme).glassy()] {
-                let fill = design::fill(&theme, Tone::Raised);
-                assert_eq!(fill.a, 1.0, "{}: what is under the window shows through it", scheme.name);
-                for (what, ink) in [("words", theme.text), ("quiet words", theme.text_dim)] {
-                    let seen = contrast(over(ink, fill), fill);
-                    assert!(seen >= 4.5, "{}: the {what} of the window are {seen} to 1 on its fill (glass: {})", scheme.name, theme.glass);
-                }
-            }
-        }
-    }
-
-    #[test]
     fn quality_is_82_and_console_errors_are_formatted_for_agent() {
         assert_eq!(QUALITY, 82);
         assert_eq!(stream::FRAME_GAP, Duration::from_millis(33));
@@ -3631,14 +3397,8 @@ mod tests {
     }
 
     #[test]
-    fn the_browsers_pictures_are_asked_for_only_while_something_shows_them() {
-        assert!(!browser_wanted_when(false));
-        assert!(browser_wanted_when(true));
-    }
-
-    #[test]
     fn a_page_asked_for_while_the_browser_is_being_reached_is_kept_and_not_lost() {
-        assert_eq!(address_meets(&Conn::Starting), Meets::Keep, "a link of the chat opens the card and the page together");
+        assert_eq!(address_meets(&Conn::Starting), Meets::Keep, "a link of the chat opens the pane and the page together");
         assert_eq!(address_meets(&Conn::Off), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Idle), Meets::KeepAndStart);
         assert_eq!(address_meets(&Conn::Disconnected), Meets::KeepAndStart);
@@ -3786,173 +3546,21 @@ mod tests {
         #[cfg(unix)]
         use gpui_kit::{AnyWindowHandle, Entity};
 
+        /// A window with the browser open in a pane (the one pane of the tab in front), in the state `conn` and on the page `at`.
         #[cfg(unix)]
         fn browser_window(
             cx: &mut TestAppContext,
             conn: Conn,
             at: At,
         ) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-            kit::window(cx, |_, cx| {
-                let config = Config::default();
-                let scheme = crate::theme::schemes::default_for(Appearance::Dark);
-                let look = look::Look::new(scheme, false);
-                let theme = look.dress(scheme);
-                let session = Session::connect(false).expect("an embedded session");
-                let machines = cx.new(|_| Machines::new("here".into(), Vec::new()));
-                let mut browser = Browser::new(cx);
-                browser.conn = conn;
-                browser.at = at;
-                browser.used = true;
-                browser.window_open = true;
-                browser.open_tabs.insert(1);
-                browser.active_tab = Some(1);
-                Workspace {
-                    theme,
-                    tabs: vec![Tab {
-                        id: 1,
-                        name: None,
-                        pinned: false,
-                        kept_with: None,
-                        root: Node::Leaf(1),
-                        focused: 1,
-                        zoomed: None,
-                    }],
-                    active: 0,
-                    panes: HashMap::new(),
-                    next_tab: 2,
-                    session,
-                    config,
-                    default_font_size: 13.0,
-                    font_size: 13.0,
-                    machine: None,
-                    machines,
-                    far: None,
-                    history: history::Cache::new(history::Place::Nowhere),
-                    in_front: true,
-                    extras: Extras {
-                        machines: Vec::new(),
-                        machine: None,
-                        style: Default::default(),
-                        fullscreen: None,
-                        rail_side: Default::default(),
-                        rail_at: None,
-                        rail_sort: crate::rail::SortMode::from_saved(None),
-                    },
-                    reported_attention: 0,
-                    layout: Layout::default(),
-                    surface: std::cell::Cell::new(crate::workspace::one_surface::Surface::GROUND),
-                    drag: None,
-                    tab_scroll: ScrollHandle::new(),
-                    folded: HashSet::new(),
-                    locked: HashSet::new(),
-                    strip_seen: (0.0, 0, false),
-                    strip_settling: false,
-                    strip_pass: Default::default(),
-                    strip_expanded: false,
-                    arrived: None,
-                    closed: Vec::new(),
-                    closing_pinned: Default::default(),
-                    closing_project: Default::default(),
-                    leaving: Vec::new(),
-                    spare: Rc::default(),
-                    strip_folded: Default::default(),
-                    strip_listed: Default::default(),
-                    full_screen: Default::default(),
-                    bar_away: Default::default(),
-                    chip_width: Rc::default(),
-                    files: FilesPanel::default(),
-                    browser,
-                    sidebar: sidebar::SidebarState::new(None, false),
-                    projects: Projects::default(),
-                    facts: Default::default(),
-                    files_menu: None,
-                    files_menu_focus: None,
-                    pane_menu: None,
-                    pane_menu_focus: None,
-                    menu_return_focus: None,
-                    pick: None,
-                    pick_focus: cx.focus_handle(),
-                    adopting: None,
-                    ask_hints: 0,
-                    peek_focus: cx.focus_handle(),
-                    screen_first: false,
-                    switching: Default::default(),
-                    persist: false,
-                    appearance_chosen: false,
-                    look,
-                    save_task: None,
-                    last_saved: String::new(),
-                    window_state: None,
-                    renaming: None,
-                    flashes: 0,
-                    notes: 0,
-                    not_agents: HashSet::new(),
-                    mark_menu: None,
-                    mark_focus: cx.focus_handle(),
-                    standings: HashMap::new(),
-                    looking_there: None,
-                    asked: Vec::new(),
-                    queue_view: HashMap::new(),
-                    last_find: String::new(),
-                    overview: None,
-                    gallery: false,
-                    palette: None,
-                    palette_events: None,
-                    goto: goto::Goto::new(&[]),
-                    task: None,
-                    candidates: Vec::new(),
-                    found: HashSet::new(),
-                    scanned: true,
-                    _scan: None,
-                    _quiet: None,
-                    _news: None,
-                    elsewhere: elsewhere::Elsewhere::default(),
-                    runs: schedules::Runs::default(),
-                    remote_history: None,
-                    schedules_open: None,
-                    carrying: None,
-                    drop_look: Default::default(),
-                    tab_gap: None,
-                    parked_panes: Vec::new(),
-                    park: Default::default(),
-                    float: Default::default(),
-                    empty_focus: cx.focus_handle(),
-                    keys: Default::default(),
-                    _subscriptions: Vec::new(),
-                    plugins: Vec::new(),
-                    plugin_state: super::plugins::State::default(),
-                    pending_carry_on: HashMap::new(),
-                    tab_pill: super::pill::Pills::default(),
-                    notices: super::notice::Notices::default(),
-                    notices_list: Default::default(),
-                    last_window_title: String::new(),
-                    update: super::update_notice::Notice::default(),
-                    secure_on: false,
-                    limit_waits: Default::default(),
-                    muted: Default::default(),
-                    idle: super::asleep_watch::Idle::default(),
-                    warm: super::warm_watch::Warm::default(),
-                    awake: super::awake::Awake::default(),
-                    chosen: Default::default(),
-                    colours: super::project_colour::Colours::default(),
-                    viewer: None,
-                    nav: Default::default(),
-                    areas: Default::default(),
-                    build: Default::default(),
-                    even: Default::default(),
-                    fades: Default::default(),
-                    focus_edge: Default::default(),
-                    pointer: Default::default(),
-                    foot_menus: Default::default(),
-                    start_kept: Default::default(),
-                    empty_page: None,
-                    pending_pages: HashSet::new(),
-                    open_repo: Default::default(),
-                    auto_clean: Default::default(),
-                    key_run: Default::default(),
-                    isolation: Default::default(),
-                    last_editor: None,
-                }
+            use crate::workspace::door_tests::{quiet_workspace, tab_of};
+            kit::window(cx, |window, cx| {
+                let mut ws = quiet_workspace(window, cx);
+                tab_of(&mut ws, &[7500], "page", window, cx);
+                ws.browser.conn = conn;
+                ws.browser.at = at;
+                ws.make_browser(7500, window, cx);
+                ws
             })
         }
 
@@ -4173,7 +3781,7 @@ mod tests {
             })
             .expect("window open");
 
-            // Deliver with no agent open: copies to clipboard, keeps Browser card open, and shows the clear notice.
+            // Deliver with no agent open: copies to clipboard, keeps the Browser where it is, and shows the clear notice.
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |ws, cx| {
                     ws.browser_deliver_to_agent(
@@ -4182,7 +3790,7 @@ mod tests {
                         Some(window),
                         cx,
                     );
-                    assert!(ws.browser.window_open, "Browser card must stay open");
+                    assert!(ws.browser_shown(), "the Browser must stay shown");
                     let said = ws.browser.said.as_ref().map(|(s, _)| s.as_str()).unwrap_or("");
                     assert_eq!(said, "No agent open \u{2014} copied to clipboard (paste with \u{2318}V)");
                 });

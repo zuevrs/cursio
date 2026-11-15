@@ -115,7 +115,6 @@ impl Workspace {
             }
             None => {
                 let removed = self.tabs.remove(ix);
-                self.browser.open_tabs.remove(&removed.id);
                 self.float.forget_tab(removed.id);
                 if self.tabs.is_empty() {
                     fresh_tab = true;
