@@ -355,7 +355,8 @@ pub fn chat_line_reads_threads(command: &str) -> bool {
 }
 
 /// A command that starts a chat, with any `--resume` or `--fork` among Cursio's own words (before the `--`) taken out so that
-/// running it again starts a fresh session of the same agent.
+/// running it again starts a fresh session of the same agent. A first message that came in a file (`--prompt-file`, `start_prompt`) is taken out
+/// too: the file is gone once it was read, and it was the first message of that Thread and of no other.
 pub fn fresh_chat_command(command: &str) -> Option<String> {
     let command = command.trim();
     acp_command_of(command)?;
@@ -363,7 +364,7 @@ pub fn fresh_chat_command(command: &str) -> Option<String> {
     let mut head = command[..at].to_string();
     let tail = &command[at..];
     // `--warm-take` is no part of what a chat IS: it names an adapter that was held for one start (`workspace/warm_watch.rs`), and a line that is run again is not given it.
-    for flag in [" --resume ", " --fork ", " --warm-take "] {
+    for flag in [" --resume ", " --fork ", " --warm-take ", " --prompt-file "] {
         while let Some(pos) = head.find(flag) {
             let after_flag = &head[pos + flag.len()..];
             let arg_len = if let Some(rest) = after_flag.strip_prefix('"') {
