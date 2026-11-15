@@ -55,6 +55,7 @@ impl ChatView {
         forget_named("chat-footer-");
         forget_named("chat-code-");
         forget_named("chat-block-lines-");
+        forget_named("chat-block-run-");
         forget_named("chat-call-");
         forget_named("chat-rule-");
         forget_named("chat-prose-");

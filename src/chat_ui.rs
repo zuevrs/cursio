@@ -298,6 +298,8 @@ pub use isolation::{Choice as IsolationChoice, Isolation, Making as IsolationMak
 mod keyboard_in;
 // The door from a plan to the work: `Copy plan` and `Implement in a new Thread` under a plan that was decided, and the words of the plan that they carry.
 mod plan_door;
+// The Run button in the head of a block of shell: which blocks have one and the lines that a press types into a new Terminal tab.
+mod run_block;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -970,6 +972,9 @@ pub enum ChatEvent {
     /// with an agent that listed none), and whether the alt key was held (a new tab, as `PickAgent` has it). The window switches the Thread as `PickAgent` does and starts the agent
     /// with the model where the agent's card has a flag for one; where none goes along, the first menu of the new Thread opens by itself (`Workspace::pick_agent_with`).
     PickAgentModel { id: String, model: Option<String>, alt: bool },
+    /// The Run button in the head of a block of shell (`run_block`): the lines of the block as they are typed, each ended by Return. The window opens a new Terminal tab in
+    /// this Thread's folder and types them there (`Workspace::run_block_in_terminal`); nothing is sent to the agent.
+    RunInTerminal(String),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

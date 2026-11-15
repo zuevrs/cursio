@@ -820,6 +820,10 @@ mod isolation;
 mod plan_door;
 #[cfg(all(test, feature = "offscreen"))]
 mod plan_door_tests;
+// The Run button in the head of a block of shell in a Thread: a new Terminal tab in the Thread's folder with the block typed into it (`chat_ui::run_block`).
+mod block_run;
+#[cfg(all(test, feature = "offscreen"))]
+mod block_run_tests;
 // A press of the switch that goes back to the form it came from gives the Thread the rows above its session (`switch_back`).
 #[cfg(all(test, feature = "offscreen"))]
 mod switch_back_rows_tests;

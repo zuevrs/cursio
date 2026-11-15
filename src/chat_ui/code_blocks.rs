@@ -1697,6 +1697,33 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .with_size(Size::Small)
         .value(SharedString::from(code.to_string()))
         .tooltip("Copy the code");
+    // A block of shell that has something to run has the way to run it, before the way to copy it: the window types it into a new Terminal tab (`run_block`). It is as high as a
+    // control is that a pointer finds (`controls::HIT`), and it is named by its block as the lines are, for two blocks of one answer are one row and would share a name by the row.
+    let run = (run_block::is_shell(lang) && run_block::typed_lines(code).is_some()).then(|| {
+        let asked = view.clone();
+        let code = code.to_string();
+        let control = div()
+            .id(("code-run", id))
+            .flex_none()
+            .h(px(crate::controls::HIT))
+            .flex()
+            .items_center()
+            .px(px(S2))
+            .rounded(px(crate::design::R_SMALL))
+            .cursor_pointer()
+            .text_color(dim)
+            .hover(|style| style.bg(theme.pill_hover))
+            .tooltip(widgets::tip("Run in a new Terminal tab", None, None, theme))
+            .child("Run")
+            .on_click(move |_: &ClickEvent, _, cx| {
+                let code = code.clone();
+                asked.update(cx, |this, cx| this.run_block(&code, cx)).ok();
+            });
+        named(control, move || format!("chat-block-run-{id}"))
+    });
+    if run.is_none() {
+        forget_named(&format!("chat-block-run-{id}"));
+    }
     let card = div()
         .w_full()
         .flex()
@@ -1730,6 +1757,7 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
                             named(div().flex_none().whitespace_nowrap().child(SharedString::from(words)), move || format!("chat-block-length-{id}"))
                         })),
                 )
+                .children(run)
                 .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}"))),
         )
         .child(inside.lines)
