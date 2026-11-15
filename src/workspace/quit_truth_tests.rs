@@ -28,6 +28,10 @@ fn runs_in_front(ws: &Workspace, pane: PaneId, program: &str, cx: &mut Context<W
 
 /// The first press of `Opt-Cmd-Q`: whether it quit, and the words that it said in the corner of pane `at`; and the press after the reading pause: whether that quit.
 fn presses(ws: &mut Workspace, at: PaneId, cx: &mut Context<Workspace>) -> (bool, Option<String>, bool) {
+    // What an earlier press said stays in the corner for its reading time: only what this press says is read.
+    if let Some(pane) = ws.panes.get_mut(&at) {
+        pane.note = None;
+    }
     let first = ws.confirm_quit_and_end(cx);
     let words = ws.panes[&at].note.as_ref().map(|note| note.text.clone());
     ws.age_quit_confirm_for_test(Duration::from_secs(1));
@@ -64,7 +68,10 @@ fn idle_threads_and_a_running_command_are_asked_about_and_counted_with_the_agent
         .update_window(handle, |_, window, cx| {
             ws.update(cx, |ws, cx| {
                 // 1: a shell at its prompt. 2: a Thread that is up and idle. 3: a Thread at work. 4: a command that runs in front of its shell. 5: a Thread whose program ended.
-                tab_of(ws, &[1, 2, 3, 4, 5], "work", window, cx);
+                // Each is a tab of its own: five panes in one row are a few points wide, and a Thread cannot be drawn in that (it is only the count of every pane that is asked).
+                for (pane, name) in [(1, "shell"), (2, "idle"), (3, "working"), (4, "command"), (5, "ended")] {
+                    tab_of(ws, &[pane], name, window, cx);
+                }
                 hears(ws, 2, &up("Claude Code", "quit-idle"), cx);
                 let mut working = up("Codex", "quit-working");
                 working.push(Event::Started);

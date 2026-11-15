@@ -234,7 +234,7 @@ pub fn not_brought_back_events(who: &str, cwd: &str, why: &NotBroughtBack) -> Ve
         NotBroughtBack::NotInstalled(binary) => vec![
             hello(None),
             Event::Note { text: format!("{ENDED_WITH}127)"), bad: true },
-            Event::Note { text: format!("cursio: acp: cannot run {binary}: it is not there"), bad: false },
+            Event::Note { text: format!("cursio: acp: cannot run {binary}: {}", crate::io_words::why(&std::io::Error::from_raw_os_error(2))), bad: false },
             Event::Over,
         ],
     }
