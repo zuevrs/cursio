@@ -138,7 +138,7 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
                 let mut turn = 0_u64;
                 while !stop.load(std::sync::atomic::Ordering::Relaxed) {
                     turn += 1;
-                    let body = if turn % 3 == 0 { String::new() } else { format!("{}\n{line}\n", "y".repeat(300_000)) };
+                    let body = if turn.is_multiple_of(3) { String::new() } else { format!("{}\n{line}\n", "y".repeat(300_000)) };
                     let _ = std::fs::write(&path, body);
                 }
             })
