@@ -928,6 +928,9 @@ impl Workspace {
         });
         // The note of a switch of agent goes with the tab that was switched: the session that it goes back to holds only the pointer to the brief.
         let seam = resume.as_ref().and_then(|_| super::carry_on::seam_of_terminal(terminal));
+        // A Thread that nobody spoke in holds the id of a session that most agents have not filed (they write it with the first message): it is kept as such, so that the
+        // tab that comes back begins a new Thread and does not ask the agent for a session that is not there (`reopen_closed_tab`).
+        let silent = resume.as_ref().is_some_and(|(_, _, chat)| *chat) && terminal.chat().is_some_and(|log| !super::carry_on::thread_spoken(log));
         Some(ClosedTab {
             title: self.tab_label(ix, cx).0,
             name: tab.name.clone(),
@@ -941,6 +944,7 @@ impl Workspace {
             chat_command: terminal.chat_command().map(str::to_string),
             seam,
             worn: terminal.worn().map(str::to_string),
+            silent,
         })
     }
 
@@ -1010,7 +1014,8 @@ impl Workspace {
 
     /// Brings back a tab that was closed: the latest, or the one at `at` in the list of them. A new tab opens in the
     /// folder it was in, with its name, its mark, its pin and the project it was kept with; one that had an agent
-    /// with a session goes back to that session the way the sessions card does, and any other is a new shell.
+    /// with a session goes back to that session the way the sessions card does (a Thread that nobody spoke in begins a
+    /// new one: it has no session to go back to), and any other is a new shell.
     pub(super) fn reopen_closed_tab(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
         if self.palette.is_some() {
             self.close_palette(window, cx);
@@ -1032,6 +1037,10 @@ impl Workspace {
             cx.notify();
             return;
         }
+        // A Thread that nobody spoke in has no session to go back to: the id it held belongs to a session that most agents have not filed (they write it with the first
+        // message) and that they answer with `Resource not found`. It comes back as a new Thread of its agent, with no id to be told of and nothing to carry, as a restart
+        // brings it back (`carry_on::WhatToDo::Blank`; `ClosedTab::silent`).
+        let blank = closed.chat && closed.silent;
         let resume = closed
             .agent
             .as_deref()
@@ -1040,9 +1049,10 @@ impl Workspace {
             .and_then(|(product, session)| {
                 // A Thread that went on with another agent and was not spoken to since has no session of the new agent to go back to (it is written at the
                 // first message), but it has its rows and its pointer: it begins a session of its own and keeps them (`carry_on::WhatToDo::Fresh`).
-                let begins_anew = closed.chat
-                    && !super::carry_on::session_exists_on_disk(product, session)
-                    && super::carry_on::pointer_waits_in_kept_rows(session);
+                let begins_anew = blank
+                    || (closed.chat
+                        && !super::carry_on::session_exists_on_disk(product, session)
+                        && super::carry_on::pointer_waits_in_kept_rows(session));
                 let command = if closed.chat {
                     self.chat_command_for(product, closed.chat_command.as_deref(), (!begins_anew).then_some(session))?
                 } else {
@@ -1063,10 +1073,13 @@ impl Workspace {
             pane.mark = closed.mark.as_deref().map(Mark::parse).unwrap_or_default();
         }
         if let Some((_, session)) = &resume {
-            self.pane_resumes(focused, session, cx);
-            // The Thread that is told its session puts the note of its switch above the pointer again (`Terminal::pending_seam`).
-            if let (Some(seam), Some(pane)) = (closed.seam.clone(), self.panes.get(&focused)) {
-                pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+            // A Thread that begins anew is told no session: it has none to go back to, and the one it would be told is the id that was never filed.
+            if !blank {
+                self.pane_resumes(focused, session, cx);
+                // The Thread that is told its session puts the note of its switch above the pointer again (`Terminal::pending_seam`).
+                if let (Some(seam), Some(pane)) = (closed.seam.clone(), self.panes.get(&focused)) {
+                    pane.terminal.update(cx, |terminal, _| terminal.pending_seam = Some(seam));
+                }
             }
             // The name that the pane wore goes on being worn (`restore_held` does the same for a window that is opened again).
             if let (Some(name), Some(pane)) = (closed.worn.clone(), self.panes.get(&focused)) {
@@ -1074,7 +1087,9 @@ impl Workspace {
             }
         }
         self.set_pinned(id, closed.pinned, cx);
-        let said = if resume.is_some() {
+        let said = if resume.is_some() && blank {
+            format!("Reopened {} (as a new Thread: nothing was said in it)", closed.title)
+        } else if resume.is_some() {
             format!("Reopened {} (back in its session)", closed.title)
         } else {
             "Reopened (the program was not restored)".to_string()

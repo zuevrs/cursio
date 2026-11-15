@@ -5801,6 +5801,11 @@ pub struct ClosedTab {
     /// closed. None for a pane that wore none, and for what a build before this one kept.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub worn: Option<String>,
+    /// Whether nobody spoke in the Thread when it was closed (`workspace::carry_on::thread_spoken` said no): the session id it holds belongs to a session that most agents have not
+    /// filed yet (they write it with the first message), so the tab that comes back begins a new Thread of the agent and never asks it to go back to that id, which they answer with
+    /// `Resource not found`. The inverse of `SavedAgent::spoken`, so that the derived `Default` and a record that a build before this one kept both read as a Thread that was spoken to.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub silent: bool,
 }
 
 /// One file of the Changes list that a person marked as viewed (`workspace::card::viewed` keeps and reads them): the folder of the
@@ -8024,6 +8029,7 @@ mod tests {
                 chat_command: None,
                 seam: None,
                 worn: None,
+                silent: false,
             }],
             sidebar_split: Some(0.4),
             sessions_folded: true,
@@ -8567,6 +8573,7 @@ mod tests {
                 chat_command: None,
                 seam: None,
                 worn: None,
+                silent: false,
                 mark: None,
                 pinned: false,
             }],
