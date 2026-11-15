@@ -925,6 +925,9 @@ pub fn is_todo_update(title: &str, kind: &str) -> bool {
 
 /// One more call of a tool of a chat in a tally: an edit by the files it changed and by how much, any other by its kind. The chat's
 /// fold line and what a window says of the whole turn count a call in this one way.
+///
+/// A command that only looks (`cat`, `ls`, `rg`, through the shell or not) is counted as what its row says it is, a file read or a search (`looks_as`), and not as a run: a
+/// turn whose rows say `Read`, `Listed` and `Searched` does not say `ran 7 commands` of them.
 pub fn count_tool(tally: &mut Tally, tool: &Tool) {
     if crate::acp::omp_rpc::is_never_ran_details(&tool.details)
         || crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
@@ -933,6 +936,7 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
         return;
     }
     match Verb::of_kind(&tool.kind) {
+        Verb::Run => tally.note(looks_as(tool).unwrap_or(Verb::Run)),
         Verb::Edit => {
             let paths = edit_paths(tool);
             if paths.is_empty() {
@@ -949,6 +953,19 @@ pub fn count_tool(tally: &mut Tally, tool: &Tool) {
     if went_badly(tool) {
         tally.failed += 1;
     }
+}
+
+/// What a command that only looks counts as, as its row says it (`chat_tools::said`, which takes the same two steps): a read for `cat`, `head` and `sed -n`, a search for a
+/// listing as for `rg`, as the tools of an agent's own that list and that search are counted (`Verb::of_kind`). None for any other call of a command, and for one that did not
+/// go well: its row says the command that ran, with its code, so the count does.
+fn looks_as(tool: &Tool) -> Option<Verb> {
+    if tool.kind != "execute" || went_badly(tool) {
+        return None;
+    }
+    Some(match inspection(&object_of(&tool.kind, &tool.title))?.0 {
+        Looks::Read => Verb::Read,
+        Looks::List | Looks::Search => Verb::Search,
+    })
 }
 
 /// Whether a call of a chat did not go well, as its row says it: the agent said that it failed, or a command ended with a code that was
@@ -1376,6 +1393,8 @@ mod hostile_tests;
 mod command_words_tests;
 #[cfg(test)]
 mod inspect_tests;
+#[cfg(test)]
+mod count_looks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2005,7 +2024,9 @@ mod fold_failures {
             Item::Tool(call("5", "execute", "ls", ToolState::Done, vec![])),
         ];
         let tally = of_items(&items, false).tally;
-        assert_eq!((tally.ran, tally.failed), (3, 2), "two of the three commands of the last turn did not go well");
+        // Mended to the new fact (b1814): the `ls` that went well only looks, so the fold line counts it as the listing its row says it is (with the searches) and not as a
+        // third run; the two commands that did not go well are the runs that failed, as their rows say.
+        assert_eq!((tally.ran, tally.searched, tally.failed), (2, 1, 2), "two of the three commands of the last turn did not go well, and the third only looked");
     }
 
     // Cursor's way (fix7_thread_look): a failure is not drawn red. The line of a run does not count the calls that failed, though the tally does.
