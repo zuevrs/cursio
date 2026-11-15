@@ -154,7 +154,9 @@ fn a_program_that_never_starts_is_told_as_a_thread_that_did_not_open(cx: &mut Te
     });
     let _ = std::fs::remove_dir_all(&root);
     let ended = ended.expect("the Thread says that it ended");
-    assert!(!format!("{ended:?}").is_empty());
+    // Nothing of a conversation was told and the shell gave no code, so there is none to show; and nobody waited for a start that took too long.
+    assert_eq!(ended.code, None, "the shell said no code and the program said nothing");
+    assert_ne!(ended.why, crate::chat_states::Why::TimedOut, "nobody waited for a start that took too long");
 }
 
 /// A window with one tab and one pane, `pane`, that is the agent's own screen: the program is in front and has taken the screen.

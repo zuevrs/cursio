@@ -1569,7 +1569,7 @@ mod tests {
     #[test]
     fn the_foreground_process_of_this_process_can_be_read() {
         let args = process_args(std::process::id() as Pid).unwrap();
-        assert!(!args.is_empty());
+        assert_eq!(args.first(), std::env::args().next().as_ref(), "the first word of the arguments is the name that the program was started with");
     }
 
     /// The terminal of a process is a number that says only whether two programs share one: the test process has the same one (or none, where it runs with no
