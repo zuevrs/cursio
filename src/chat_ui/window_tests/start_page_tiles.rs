@@ -257,6 +257,45 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
     .unwrap();
 }
 
+/// How wide the nine names of a new tab's cells are in the system font at the size the page sets them in (13 points, medium), in points: what CoreText says of one line of each
+/// (`NSFont.systemFont(ofSize: 13, weight: .medium)`, macOS 15.6, rounded UP to a tenth), in the order of the cells. The page draws no font of its own, so these are the Mac's; the text system of
+/// these tests sets every letter 0.6 em wide whatever the letter is (a `Cursor Agent` of 93.6), so a name's real width cannot be measured in them and is told here. `Cursor Agent` is the longest.
+const NAMES_AT_13_MEDIUM: [(&str, f32); 9] = [
+    ("Claude Code", 79.5),
+    ("Codex", 39.5),
+    ("omp", 27.4),
+    ("pi", 11.4),
+    ("OpenCode", 66.0),
+    ("dsh", 22.8),
+    ("Cursor Agent", 82.1),
+    ("Browser", 50.8),
+    ("Terminal", 53.1),
+];
+
+#[gpui_kit::test]
+fn in_a_pane_of_165_points_the_nine_names_stand_whole_in_one_column_and_cursor_agent_keeps_the_cells_own_air_at_its_right(cx: &mut TestAppContext) {
+    // His picture of 2026-11-15 22:02: two panes of 165 points, one column of the nine cells of a new tab (seven agents, the Browser and the Terminal), and `Cursor Agent` touching the edge of its tile.
+    // A pane of 165 is a Thread of 139 (`AROUND` is 26): the column has 107 points of line (16 of air at each side), so a cell gives 29 of its 136 back and the name has what is left inside the
+    // cell's padding of 12 at each side: 83 points.
+    let rows = NAMES_AT_13_MEDIUM[..7].iter().enumerate().map(|(at, (name, _))| agent(name, "", at == 0)).collect();
+    let list = AgentList { rows, current: "Claude Code".into(), terminal: true, browser: true, ..AgentList::default() };
+    let (_guard, handle, view, _) = page_window(cx, list, 1024.0, 1100.0);
+    let boxes = cx.update_window(handle, |_, window, cx| drawn(window, cx, 165.0 - 26.0, 1100.0)).unwrap();
+    assert_eq!(cx.update(|cx| form(&view, cx)), "chips 1 line", "a pane of 165 is one column, with the head on one line and no hint");
+    let cells: Vec<_> = NAMES_AT_13_MEDIUM.iter().map(|(name, _)| at(&boxes, &format!("chat-start-tile-{}", name.to_lowercase().replace(' ', "-")))).collect();
+    assert!(
+        cells.iter().all(|cell| (cell.0 - cells[0].0).abs() <= 0.5 && (cell.2 - 107.0).abs() <= 0.5 && (cell.3 - 72.0).abs() <= 0.5),
+        "nine cells of 107 by 72, every one from the same left edge: {cells:?}"
+    );
+    assert!(cells.windows(2).all(|pair| (pair[1].1 - bottom(pair[0]) - 12.0).abs() <= 0.5), "one under the other, 12 points apart: {cells:?}");
+    // A name starts 12 points inside its cell and its box ends 12 points inside the cell's right edge (107 less 24 is 83): a name that is wider than its box is cut with an ellipsis, and one that
+    // is not leaves what is left of the box and then the padding between its last letter and the cell's edge, which is at least the padding.
+    for ((name, wide), cell) in NAMES_AT_13_MEDIUM.iter().zip(&cells) {
+        let air = (cell.0 + cell.2) - (cell.0 + 12.0 + wide);
+        assert!(air >= 12.0, "{name} is {wide} points wide in a cell of {}: {air} points of air at its right, where the cell's own padding is 12", cell.2);
+    }
+}
+
 #[gpui_kit::test]
 fn a_page_too_low_for_every_form_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, a_long_list(), 1024.0, 760.0);
