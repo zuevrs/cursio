@@ -526,7 +526,9 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
     // Mended again for `build115` t1: a menu is as tall as its plan says and no longer 360 whatever it holds, so the three plain modes of
     // `claude_settings` (a menu of 104 points) have room over their chip in a pane of 520 and the field stays (`new_room_menu` holds that);
     // the mode here has eight values, a menu of about 340, which has none.
-    let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![super::new_room_menu::claude_with_modes(8)]);
+    // Mended for the chip of the access: Claude's chip opens its three levels, a short menu that has room over it in a pane of 520, so this Thread is an agent that has no levels
+    // (Cursor Agent), whose chip opens the eight values of its own list.
+    let (_guard, handle, _terminal, view) = slash_window(cx, vec![Event::Hello { who: "Cursor Agent".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }, super::new_room_menu::claude_with_modes(8)]);
     // A pane of 520: the field is 235 points under the top, and the room over the chip of a mode is 275.
     cx.update_window(handle, |_, window, cx| {
         let before = drawn(window, cx, 900.0, 520.0);
