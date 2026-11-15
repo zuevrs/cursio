@@ -332,8 +332,15 @@ impl Workspace {
         let vertical = self.vertical() && (listed || hides || put_away);
         // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858): in the column of the list while the list is in the layout (its head and its
         // foot draw them, `side_column`), at the right end of this bar everywhere else.
-        let doors = chrome_buttons::plan(chrome_buttons::Facts { column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away), hidden: &bar_hidden });
+        let doors = chrome_buttons::plan(chrome_buttons::Facts {
+            column: chrome_buttons::Column::of(self.vertical(), listed, hides || put_away),
+            hidden: &bar_hidden,
+            update: self.update_mark_count() > 0,
+        });
         let carried = doors.more == chrome_buttons::Home::Foot;
+        // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
+        // keeps no room for it.
+        let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
         let draw_strip = strip_is_drawn(vertical, self.gallery);
         // A list at the right has no Sessions button in its head (the panel opens at the left): it stays in the bar, after the lights (`top_on`).
         let top = crate::sidebar::top_on(self.tabs_side(), vertical, listed, self.front_is_listed(cx));
@@ -810,7 +817,7 @@ impl Workspace {
         let caption = bar_caption_room(edges.right, crate::caption::room(window));
         // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points, and over a head that has no room for the word.
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
-        let mark_room = update_notice::mark_room_of(self.update_mark_count(), mark_dot);
+        let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
         // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the least of the tabs (the list of them and the plus), and the gap that the free space between
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
@@ -1093,8 +1100,8 @@ impl Workspace {
             .children(self.render_plugin_chips(f32::from(crate::scale::viewport(window).width), cx))
             // With the sessions beside the panes, the project is told there, at the head of their panel.
             .when(draws.project, |this| this.child(self.render_project_chip(cx)))
-            // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar.
-            .children(self.render_update_mark(mark_dot, window, cx))
+            // A newer Cursio is out: its mark stands before the buttons, at the right end of the bar (in the foot of the list while the list is in the layout).
+            .children(if mark_in_the_foot { None } else { self.render_update_mark(mark_dot, window, cx) })
             // A key mode is on (`keymap::modes`): its name stands there too, quietly, and a press on it turns the mode off.
             .children(self.render_key_mode_chip(window, cx))
             // The buttons, in two groups with the room of a gap between them and no line: what is done at once (the search, a new task,
