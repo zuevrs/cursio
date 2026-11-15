@@ -11,7 +11,7 @@
 
 use super::*;
 use crate::design;
-use crate::glass_style::Strength;
+use crate::glass_style::{Alphas, Platform, Strength};
 
 /// The colours that a surface of the Glass is read with, each with the least it must read: the words, the quiet and the quieter words, the three
 /// words of a state, the two dots of one, the ring of the keyboard and the line round a control.
@@ -39,6 +39,31 @@ const SLACK: f32 = 0.01;
 const SURFACES: usize = 7 + 2 * 2 * 4;
 const PAIRS_PER_SCHEME: usize = 2 * 2 * SURFACES * 10;
 
+/// Reads every pair of one glass, a colour on a surface of `glass_surfaces`, over the two worst desktops as the hold reads them (`Theme::held_desktop`: a dark look's under the tint that the system lays
+/// over the blur, where the glass has `tint_counted`), and puts a line in `under` for each that reads under its number. `name` is the look and the strength, for the lines. Returns how many pairs it read.
+fn read_the_pairs(glass: &Theme, name: &str, under: &mut Vec<String>) -> usize {
+    let mut pairs = 0;
+    for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+        let surfaces = glass.glass_surfaces(glass.held_desktop(desktop));
+        assert_eq!(surfaces.len(), SURFACES, "{name}: the surfaces that are read");
+        // The end of the family's own, which no colour of words can pass: where the pane is so see-through that even it reads less than the 7
+        // the pane is asked, 7 is asked as far as it can be had (Gruvbox Dark at the clear strength over a white desktop: white reads 6.77) and
+        // never less than the 4.5 of every other word.
+        let end = if glass.appearance == Appearance::Dark { white() } else { black() };
+        for (n, surface) in surfaces.into_iter().enumerate() {
+            for (what, colour, least) in asked(glass, n == 0) {
+                let least = if what == "text" && n == 0 { least.min(contrast(end, surface)).max(4.5) } else { least };
+                let read = contrast(over(colour, surface), surface);
+                if read < least - SLACK {
+                    under.push(format!("{name}: {what} on surface {n} over {desktop_name} reads {read:.2} to 1, under the {least}"));
+                }
+                pairs += 1;
+            }
+        }
+    }
+    pairs
+}
+
 #[test]
 fn words_marks_rings_and_rims_read_on_every_surface_of_the_glass_over_both_desktops_at_both_strengths_in_every_scheme() {
     let mut pairs = 0;
@@ -48,25 +73,9 @@ fn words_marks_rings_and_rims_read_on_every_surface_of_the_glass_over_both_deskt
         schemes_walked += 1;
         let plain = Theme::from_scheme(scheme);
         for strength in [Strength::Calm, Strength::Clear] {
+            // The glass of a Mac that has no tint of the system's over its blur (before macOS 26, and every test and picture): the bare desktops are what is read.
             let glass = plain.glassy_with(strength);
-            for (desktop_name, desktop) in [("white", white()), ("black", black())] {
-                let surfaces = glass.glass_surfaces(desktop);
-                assert_eq!(surfaces.len(), SURFACES, "{}: the surfaces that are read", scheme.name);
-                // The end of the family's own, which no colour of words can pass: where the pane is so see-through that even it reads less than the 7
-                // the pane is asked, 7 is asked as far as it can be had (Gruvbox Dark at the clear strength over a white desktop: white reads 6.77) and
-                // never less than the 4.5 of every other word.
-                let end = if scheme.family == Appearance::Dark { white() } else { black() };
-                for (n, surface) in surfaces.into_iter().enumerate() {
-                    for (what, colour, least) in asked(&glass, n == 0) {
-                        let least = if what == "text" && n == 0 { least.min(contrast(end, surface)).max(4.5) } else { least };
-                        let read = contrast(over(colour, surface), surface);
-                        if read < least - SLACK {
-                            under.push(format!("{} ({strength:?}): {what} on surface {n} over {desktop_name} reads {read:.2} to 1, under the {least}", scheme.name));
-                        }
-                        pairs += 1;
-                    }
-                }
-            }
+            pairs += read_the_pairs(&glass, &format!("{} ({strength:?})", scheme.name), &mut under);
         }
     }
     // No pair of either glass reads under its number. The calm glass is the one that ships; the clear one is drawn into pictures and ships nowhere, and it is held to the very same numbers. It used to be
@@ -76,6 +85,43 @@ fn words_marks_rings_and_rims_read_on_every_surface_of_the_glass_over_both_deskt
     assert!(under.is_empty(), "{} of {pairs} pairs read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
     // A pair is a colour and a surface over one desktop at one strength of one scheme; the report says this number.
     assert_eq!(pairs, schemes_walked * PAIRS_PER_SCHEME, "pairs read: {pairs}");
+}
+
+/// The same hold on the glass that the system tints itself (build298, his A865; `Platform::MacTinted`, the `NSGlassEffectView` of macOS 26): the tint is laid over the blur, so a dark look's words are read on
+/// the desktop UNDER it and the dark pane and sidebar are the clearer pair of that glass. A light look is read on the bare desktops, as it always was. No pair of either strength reads under its number, and
+/// the number of pairs is the old side's.
+#[test]
+fn words_marks_rings_and_rims_read_on_every_surface_of_the_tinted_glass_over_both_desktops_at_both_strengths_in_every_scheme() {
+    let (mut pairs, mut schemes_walked, mut under) = (0, 0, Vec::new());
+    for scheme in schemes::all() {
+        schemes_walked += 1;
+        for strength in [Strength::Calm, Strength::Clear] {
+            let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, strength);
+            pairs += read_the_pairs(&glass, &format!("{} ({strength:?})", scheme.name), &mut under);
+        }
+    }
+    assert!(under.is_empty(), "{} of {pairs} pairs read under their number:\n{}", under.len(), under.iter().take(40).cloned().collect::<Vec<_>>().join("\n"));
+    assert_eq!(pairs, schemes_walked * PAIRS_PER_SCHEME, "pairs read: {pairs}");
+}
+
+/// The one test that says what build298 is for. A dark look on the glass that the system tints is a pane of 62 and a sidebar of 45 (`GLASS_DARK_TINTED`, `SIDE_DARK_TINTED`: 36 per cent of the desktop in the
+/// chrome and 25 in a pane, as Rex's window shows), and every pair of every dark look reads there when the hold counts the tint. The hold that does not count it still fails the pair that fix414 asked for (a sidebar of 62
+/// and a pane of 74): in the lightest looks, Nord and Everforest Dark, even white words read 4.0 to 1 on the sidebar over a white desktop, and no colour of words mends that, only the tint does.
+#[test]
+fn counting_the_tint_lets_the_dark_glass_be_as_clear_as_rexs_and_a_hold_that_ignores_it_still_fails_the_pair_that_fix414_asked_for() {
+    let tinted = Strength::Calm.alphas_on(Platform::MacTinted, true);
+    assert_eq!((tinted.pane, tinted.side), (0.62, 0.45), "the pair of a dark look on the glass that the system tints");
+    let asked_by_fix414 = Alphas { pane: 0.74, side: 0.62, ..Strength::Calm.alphas_on(Platform::Mac, true) };
+    let (mut counted, mut ignored) = (Vec::new(), Vec::new());
+    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
+        let plain = Theme::from_scheme(scheme);
+        read_the_pairs(&plain.glassy_held(tinted, true), scheme.name, &mut counted);
+        read_the_pairs(&plain.glassy_held(asked_by_fix414, false), scheme.name, &mut ignored);
+    }
+    assert!(counted.is_empty(), "with the tint counted, a pane of 62 and a sidebar of 45 leave {} pairs under their number:\n{}", counted.len(), counted.iter().take(20).cloned().collect::<Vec<_>>().join("\n"));
+    for name in ["Nord", "Everforest Dark"] {
+        assert!(ignored.iter().any(|line| line.starts_with(&format!("{name}: ")) && line.contains("on surface 1 ")), "without the tint, a sidebar of 62 still fails {name}:\n{}", ignored.join("\n"));
+    }
 }
 
 #[test]
@@ -125,6 +171,33 @@ fn an_off_switch_on_the_glass_reads_3_to_1_on_the_pane_and_on_a_panel_over_both_
         }
     }
     assert_eq!(pairs, schemes::all().len() * 4, "pairs read: {pairs}");
+}
+
+/// The track of an off switch and the ink of a button of the frame at rest are held on the tinted glass as the words are: over the two worst desktops UNDER the tint that the system lays
+/// (`Theme::held_desktop`), which is what their grounds are on that glass (build298). Every dark look: the track on the pane and on a panel, the ink on each ground of `chrome_grounds`. Without that
+/// reading the ink of the frame's buttons would be asked to read on a sidebar of 45 over a bare white desktop, which no ink can, and the track would be pushed far from the well for a desktop that is never shown.
+#[test]
+fn an_off_switch_and_a_button_of_the_frame_read_on_the_tinted_glass_over_both_desktops_under_its_tint_in_every_dark_look() {
+    let mut pairs = 0;
+    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
+        assert!(glass.tint_counted, "{}: the glass of macOS 26 counts its tint", scheme.name);
+        let track = glass.off_track();
+        for desktop in [white(), black()] {
+            let desktop = glass.held_desktop(desktop);
+            for (under_name, under) in [("the pane", over(glass.card, desktop)), ("a panel", over(glass.glass_fills.panel, desktop))] {
+                let read = contrast(track, under);
+                assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on {under_name} reads {read:.2} to 1", scheme.name);
+                pairs += 1;
+            }
+        }
+        for ground in glass.chrome_grounds() {
+            let read = contrast(over(glass.chrome_rest, ground), ground);
+            assert!(read >= CHROME_REST_LEAST - SLACK, "{}: a button of the frame at rest reads {read:.2} to 1 on {ground:?}", scheme.name);
+            pairs += 1;
+        }
+    }
+    assert!(pairs > 0, "no dark look was read");
 }
 
 #[test]

@@ -105,19 +105,25 @@ fn a_window_of_windows_paints_its_cards_as_they_are_because_it_lays_no_ground_un
     }
 }
 
-/// Run it with `-- --nocapture`: one row for each look at the Calm glass. What the table says a pane keeps, the alpha its card is painted with on the ground, how much of the desktop shows through the
-/// pane, how the words read on the window's ground (the sidebar's fill, `ground`), and how the words, the track of an off switch and the ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over
-/// the bare desktop), each on the worse of the two desktops. The track and the ink at rest are still held to the old reading, so a number under 3 in the new column is what that costs.
+/// Run it with `-- --nocapture`: one row for each look at the Calm glass, on the glass of a Mac before macOS 26 and on the one the system tints itself (build298; the words and the rest are read on the desktops
+/// that each of them has, `Theme::held_desktop`). What the table says a pane keeps, the alpha its card is painted with on the ground, how much of the desktop shows through the pane (`shows`) and how much of it reaches
+/// the eye through the system's tint as well (`desk`: Rex's window shows 24.5 per cent in a pane), how the words read on the window's ground (the sidebar's fill, `ground`), and how the words, the track of an off switch and the
+/// ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over the bare desktop), each on the worse of the two desktops. The track and the
+/// ink at rest are still held to the old reading, so a number under 3 in the new column is what that costs.
 #[test]
 fn the_table_of_the_pane_for_the_report() {
-    use crate::glass_style::Strength;
-    println!("{:<30} {:>5} {:>6} {:>6}   {:>8} {:>8} {:>8}   {:>9} {:>9}   {:>8} {:>8}", "look", "table", "paint", "shows", "text new", "ground", "text old", "track new", "track old", "rest new", "rest old");
-    for scheme in schemes::all() {
-        let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
+    use crate::glass_style::{Platform, Strength};
+    println!(
+        "{:<30} {:<10} {:>5} {:>6} {:>6} {:>6}   {:>8} {:>8} {:>8}   {:>9} {:>9}   {:>8} {:>8}",
+        "look", "glass", "table", "paint", "shows", "desk", "text new", "ground", "text old", "track new", "track old", "rest new", "rest old"
+    );
+    for (platform, scheme) in [Platform::Mac, Platform::MacTinted].into_iter().flat_map(|platform| schemes::all().iter().map(move |scheme| (platform, scheme))) {
+        let glass = Theme::from_scheme(scheme).glassy_on(platform, Strength::Calm);
         let (mut text, mut track, mut rest) = ([f32::MAX; 2], [f32::MAX; 2], [f32::MAX; 2]);
         // The words on the window's ground (the sidebar's fill over the desktop), on the worse of the two desktops (fix414: the one floor that stopped the sidebar of a dark look at 68).
         let mut ground = f32::MAX;
         for desktop in [white(), black()] {
+            let desktop = glass.held_desktop(desktop);
             ground = ground.min(contrast(glass.text, over(glass.window_ground(), desktop)));
             for (at, pane) in [glass.pane_over(desktop), over(glass.card, desktop)].into_iter().enumerate() {
                 text[at] = text[at].min(contrast(glass.text, pane));
@@ -127,12 +133,15 @@ fn the_table_of_the_pane_for_the_report() {
         }
         let paint = glass.card_on_ground().a;
         let hidden = 1.0 - (1.0 - glass.window_ground().a) * (1.0 - paint);
+        let through = if glass.tint_counted && glass.appearance == Appearance::Dark { 1.0 - glass.tint[3] } else { 1.0 };
         println!(
-            "{:<30} {:>5.2} {:>6.3} {:>5.1}%   {:>8.2} {:>8.2} {:>8.2}   {:>9.2} {:>9.2}   {:>8.2} {:>8.2}",
+            "{:<30} {:<10} {:>5.2} {:>6.3} {:>5.1}% {:>5.1}%   {:>8.2} {:>8.2} {:>8.2}   {:>9.2} {:>9.2}   {:>8.2} {:>8.2}",
             scheme.name,
+            format!("{platform:?}"),
             glass.card.a,
             paint,
             (1.0 - hidden) * 100.0,
+            (1.0 - hidden) * through * 100.0,
             text[0],
             ground,
             text[1],

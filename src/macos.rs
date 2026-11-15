@@ -167,6 +167,13 @@ fn glass_tint(tint: [f32; 4]) -> Retained<NSColor> {
     )
 }
 
+/// Whether the window's glass is the system's liquid glass, which lays the tint of the window over its blur itself: the class is in the system from macOS 26, and `CURSIO_GLASS=vibrancy` asks for the older blur,
+/// which has none. The glass of the window and of the rail's panels is made by this one question, and so is the hold of the look (`glass_style::Platform::here`), so the numbers that are held for a tint are held
+/// only where a tint is drawn.
+pub fn liquid_glass() -> bool {
+    AnyClass::get(c"NSGlassEffectView").is_some() && std::env::var("CURSIO_GLASS").as_deref() != Ok("vibrancy")
+}
+
 /// The view as the glass of macOS 26, when it is one. That class is not in the system before 26: the panels then have a blur, and
 /// asking whether a view is of the class by its type would panic in objc2 (inside a callback of AppKit, which aborts the app),
 /// so the system is asked for the class first.
@@ -216,9 +223,7 @@ pub fn prepare_window(window: &Window, appearance: Appearance, tint: [f32; 4]) {
     }
 
     let frame = NSRect::new(NSPoint::new(0.0, 0.0), content.bounds().size);
-    let glass: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
-        && std::env::var("CURSIO_GLASS").as_deref() != Ok("vibrancy")
-    {
+    let glass: Retained<NSView> = if liquid_glass() {
         let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
         glass.setStyle(NSGlassEffectViewStyle::Regular);
         glass.setTintColor(Some(&glass_tint(tint)));
@@ -649,9 +654,7 @@ pub fn prepare_panel(window: &Window, shapes: &[Shape], appearance: Appearance) 
     let mut views = Vec::new();
     for shape in shapes {
         let frame = shape_frame(shape, height);
-        let backdrop: Retained<NSView> = if AnyClass::get(c"NSGlassEffectView").is_some()
-            && std::env::var("CURSIO_GLASS").as_deref() != Ok("vibrancy")
-        {
+        let backdrop: Retained<NSView> = if liquid_glass() {
             let glass = NSGlassEffectView::initWithFrame(main_thread.alloc(), frame);
             glass.setStyle(NSGlassEffectViewStyle::Regular);
             glass.setTintColor(Some(&glass_tint(family_tint(appearance))));
