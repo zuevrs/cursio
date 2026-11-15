@@ -906,6 +906,7 @@ impl Engine {
                     .and_then(Value::as_array)
                     .map(|modes| modes.iter().filter_map(|mode| choose_of(mode, "id", "name")).collect::<Vec<_>>())
                     .unwrap_or_default();
+                let choices = few_choices(choices, text(modes, "currentModeId").unwrap_or_default());
                 let thinking = settings.iter().find(|s| s.category == "thought_level" || s.id == "thought_level");
                 if let (Some(current), false, false) = (
                     text(modes, "currentModeId"),
@@ -939,6 +940,7 @@ impl Engine {
                     .and_then(Value::as_array)
                     .map(|models| models.iter().filter_map(|model| choose_of(model, "modelId", "name")).collect::<Vec<_>>())
                     .unwrap_or_default();
+                let choices = few_choices(choices, text(models, "currentModelId").unwrap_or_default());
                 if let (Some(current), false) = (text(models, "currentModelId"), choices.is_empty()) {
                     settings.push(chat::Setting {
                         id: "model".into(),

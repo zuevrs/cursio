@@ -480,15 +480,39 @@ pub(super) use crate::vendors::cursor::{Kept, Query};
 #[cfg(test)]
 pub(super) use crate::vendors::cursor::queries_of;
 
+/// The most values that one setting offers a window. The window looks at each of them in every frame (the bar at rest asks which of them name a window of
+/// context) and again for each key typed in the model menu, so a list of a hundred thousand models was a frame of minutes, and no person reads so many: what
+/// is wanted is found by the search among these. The value that the session holds is always one of them.
+pub(super) const MOST_CHOICES: usize = 2_000;
+/// The most settings that a session offers a window, for the same reason.
+const MOST_SETTINGS: usize = 100;
+/// The longest name or note that a setting or one of its values has as the window shows it (`graphemes::head`). The value itself, which goes back to the
+/// agent as it is, is never cut.
+const MOST_CHOICE_NAME: usize = 200;
+const MOST_CHOICE_NOTE: usize = 2_000;
+
 /// A value that a setting may have, as the agent says it: by which of its fields.
 fn choose_of(value: &Value, id: &str, name: &str) -> Option<chat::Choose> {
     let own = text(value, id)?;
     Some(chat::Choose {
         value: own.to_string(),
-        name: text(value, name).unwrap_or(own).to_string(),
-        note: text(value, "description").unwrap_or_default().to_string(),
+        name: crate::graphemes::head(text(value, name).unwrap_or(own), MOST_CHOICE_NAME).to_string(),
+        note: crate::graphemes::head(text(value, "description").unwrap_or_default(), MOST_CHOICE_NOTE).to_string(),
         group: String::new(),
     })
+}
+
+/// The values of a setting, no more than `MOST_CHOICES` of them: the first that the agent listed, and the one that the session holds where it was listed
+/// later (it takes the place of the last).
+pub(super) fn few_choices(mut choices: Vec<chat::Choose>, current: &str) -> Vec<chat::Choose> {
+    if choices.len() <= MOST_CHOICES {
+        return choices;
+    }
+    let held = choices.iter().skip(MOST_CHOICES).position(|choice| choice.value == current).map(|at| at + MOST_CHOICES);
+    let held = held.map(|at| choices.swap_remove(at));
+    choices.truncate(MOST_CHOICES - usize::from(held.is_some()));
+    choices.extend(held);
+    choices
 }
 
 /// The options of the configuration of a session that are a choice among values (a select), with the values in
@@ -516,11 +540,11 @@ pub(super) fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
                 ];
                 return Some(chat::Setting {
                     id: id.to_string(),
-                    name: text(option, "name").unwrap_or(id).to_string(),
+                    name: crate::graphemes::head(text(option, "name").unwrap_or(id), MOST_CHOICE_NAME).to_string(),
                     category: text(option, "category").unwrap_or("boolean").to_string(),
                     current,
                     choices,
-                    note: text(option, "description").unwrap_or_default().to_string(),
+                    note: crate::graphemes::head(text(option, "description").unwrap_or_default(), MOST_CHOICE_NOTE).to_string(),
                 });
             }
             if text(option, "type").is_some_and(|kind| kind != "select") {
@@ -530,7 +554,7 @@ pub(super) fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
             let mut take = |list: &Vec<Value>| {
                 for value in list {
                     if let Some(inner) = value.get("options").and_then(Value::as_array) {
-                        let group = text(value, "name").or_else(|| text(value, "group")).unwrap_or_default();
+                        let group = crate::graphemes::head(text(value, "name").or_else(|| text(value, "group")).unwrap_or_default(), MOST_CHOICE_NAME);
                         choices.extend(inner.iter().filter_map(|value| {
                             let mut choice = choose_of(value, "value", "name")?;
                             choice.group = group.to_string();
@@ -542,15 +566,18 @@ pub(super) fn settings_of(options: Option<&Value>) -> Vec<chat::Setting> {
                 }
             };
             take(option.get("options")?.as_array()?);
+            let current = text(option, "currentValue").unwrap_or_default();
+            let choices = few_choices(choices, current);
             (!choices.is_empty()).then(|| chat::Setting {
                 id: id.to_string(),
-                name: text(option, "name").unwrap_or(id).to_string(),
+                name: crate::graphemes::head(text(option, "name").unwrap_or(id), MOST_CHOICE_NAME).to_string(),
                 category: text(option, "category").unwrap_or_default().to_string(),
-                current: text(option, "currentValue").unwrap_or_default().to_string(),
+                current: current.to_string(),
                 choices,
-                note: text(option, "description").unwrap_or_default().to_string(),
+                note: crate::graphemes::head(text(option, "description").unwrap_or_default(), MOST_CHOICE_NOTE).to_string(),
             })
         })
+        .take(MOST_SETTINGS)
         .collect()
 }
 

@@ -1,0 +1,102 @@
+//! The third pass of the audit `night_wire_hostile_agent` (2026-11-15), item 5, the side of the engine: what a window is given of the lists that an agent says.
+//! The window looks at every value of a list in each frame (the bar at rest asks which of them name a window of context) and again for each key typed in the
+//! model menu, so a list of a hundred thousand models was a frame of minutes: the menu of the window test did not open in thirteen minutes. The bound is here,
+//! where the list comes in: the first `MOST_CHOICES` that the agent listed and the one that the session holds, not more than `MOST_SETTINGS` settings, and the
+//! names and notes cut for the window (the value, which goes back to the agent, never).
+
+use super::hostile_third::{need, own_folder, Window};
+use super::*;
+use crate::testkit::matrix::Matrix;
+
+/// `count` models as an agent lists the values of a choice.
+fn models(count: usize) -> Vec<Value> {
+    (0..count).map(|n| json!({"value": format!("vendor/model-{n}"), "name": format!("Model number {n}"), "description": "a model"})).collect()
+}
+
+/// What the window holds after an agent says its session.
+fn told(session: Value) -> Window {
+    let mut talk = Talk::new(Options { cwd: own_folder(), ..chatty() });
+    talk.up_saying(session);
+    let mut window = Window::default();
+    window.take(&mut talk);
+    window
+}
+
+fn setting_of<'a>(window: &'a Window, id: &str) -> Result<&'a chat::Setting, String> {
+    window.log.settings.iter().find(|setting| setting.id == id).ok_or_else(|| format!("the window has no setting {id}"))
+}
+
+#[test]
+fn a_list_of_a_hundred_thousand_values_is_given_to_the_window_as_the_first_that_were_listed_and_the_one_that_is_held() {
+    // The cells hold their own copies of a list that is tens of megabytes as a value (`up_saying` and `hears` copy it, as the cell does), so each may hold forty
+    // times the bytes that the list has on the wire: what is held by the engine and the window is the bound of the first cell's check, which is the length.
+    let mut matrix = Matrix::new("model lists");
+    let most = super::engine::MOST_CHOICES;
+    let options = |current: &str| json!([{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current, "options": models(100_000)}]);
+    // The value that is held is among the first: they are the first that were listed.
+    let early = options("vendor/model-5");
+    matrix.cell_costing("100,000 models in a choice, the one that is held among the first", 10_000_000, 1, 40, || {
+        let window = told(json!({"configOptions": early}));
+        let model = setting_of(&window, "model")?;
+        need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
+        need(model.choices[0].value == "vendor/model-0" && model.choices[most - 1].value == format!("vendor/model-{}", most - 1), || "the values are not the first that were listed, in order".to_string())?;
+        need(model.current == "vendor/model-5", || format!("the setting holds {:?}", model.current))
+    });
+    // The value that is held is last in the list: it is kept, and takes the place of the last of the first.
+    let late = options("vendor/model-99999");
+    matrix.cell_costing("100,000 models in a choice, the one that is held the last", 10_000_000, 1, 40, || {
+        let window = told(json!({"configOptions": late}));
+        let model = setting_of(&window, "model")?;
+        need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
+        need(model.choices.last().map(|choice| choice.value.as_str()) == Some("vendor/model-99999"), || "the value that is held is not in the list".to_string())?;
+        need(model.choices[most - 2].value == format!("vendor/model-{}", most - 2), || "the values before it are not the first that were listed".to_string())
+    });
+    // The older way of saying the models and the modes, which an agent that has no options uses.
+    let older = json!({
+        "modes": {"availableModes": (0..100_000).map(|n| json!({"id": format!("mode-{n}"), "name": format!("Mode {n}")})).collect::<Vec<_>>(), "currentModeId": "mode-99999"},
+        "models": {"availableModels": (0..100_000).map(|n| json!({"modelId": format!("m{n}"), "name": format!("Model {n}")})).collect::<Vec<_>>(), "currentModelId": "m99999"},
+    });
+    matrix.cell_costing("100,000 models and 100,000 modes in the older way", 12_000_000, 1, 40, || {
+        let window = told(older.clone());
+        for (id, last) in [("model", "m99999"), ("mode", "mode-99999")] {
+            let setting = setting_of(&window, id)?;
+            need(setting.choices.len() == most, || format!("{id}: {} values, not {most}", setting.choices.len()))?;
+            need(setting.choices.last().map(|choice| choice.value.as_str()) == Some(last), || format!("{id}: the value that is held is not in the list"))?;
+        }
+        Ok(())
+    });
+    // As many values as the bound is all of them.
+    matrix.cell_costing("the most that are given, all of them", 400_000, 1, 40, || {
+        let window = told(json!({"configOptions": [{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": "vendor/model-7", "options": models(most)}]}));
+        let model = setting_of(&window, "model")?;
+        need(model.choices.len() == most && model.choices[most - 1].value == format!("vendor/model-{}", most - 1), || format!("{} values of {most}", model.choices.len()))
+    });
+    matrix.end();
+}
+
+#[test]
+fn a_hundred_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_window_within_what_it_draws() {
+    let mut matrix = Matrix::new("setting lists");
+    let many = json!((0..100_000)
+        .map(|n| json!({"id": format!("s{n}"), "name": format!("Setting {n}"), "type": "select", "currentValue": "a", "options": [{"value": "a", "name": "A"}]}))
+        .collect::<Vec<_>>());
+    matrix.cell_costing("100,000 settings of one value each", 10_000_000, 1, 40, || {
+        let window = told(json!({"configOptions": many}));
+        let held = window.log.settings.len();
+        need(held > 0 && held <= 100, || format!("{held} settings are given to the window"))
+    });
+    // The words of a setting and of its values are cut for the window, by letters and never in the middle of one; the value itself goes back to the agent whole.
+    let long = "\u{e9}".repeat(1_000_000);
+    let wordy = json!([{"id": "model", "name": long, "description": long, "category": "model", "type": "select", "currentValue": "v",
+        "options": [{"value": "v", "name": long, "description": long}, {"value": long, "name": long}, {"name": "Group", "options": [{"value": "w", "name": long}]}]}]);
+    matrix.cell_costing("a name and a note of a megabyte", 8_000_000, 1, 40, || {
+        let window = told(json!({"configOptions": wordy}));
+        let model = setting_of(&window, "model")?;
+        need(model.name.chars().count() <= 200 && model.note.chars().count() <= 2_000, || format!("the setting's name is {} letters and its note {}", model.name.chars().count(), model.note.chars().count()))?;
+        for choice in &model.choices {
+            need(choice.name.chars().count() <= 200 && choice.note.chars().count() <= 2_000 && choice.group.chars().count() <= 200, || format!("a value has a name of {} letters", choice.name.chars().count()))?;
+        }
+        need(model.choices.iter().any(|choice| choice.value.chars().count() == 1_000_000), || "the value that is a megabyte was cut: it goes back to the agent as it is".to_string())
+    });
+    matrix.end();
+}
