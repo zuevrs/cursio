@@ -436,7 +436,7 @@ fn a_long_chain_is_cut_to_what_the_others_leave_and_not_under_its_least() {
     let usage = used(12);
     let wide = foot("Claude", &footer, Some(&usage), 900.0, 700.0);
     let cut = wide.chain.expect("a chain of 700 points is cut in a bar of 900");
-    assert!(cut >= slots::WHERE_LEAST && cut < 700.0, "{cut}");
+    assert!((slots::WHERE_LEAST..700.0).contains(&cut), "{cut}");
     // The room it is given is exactly what the others leave, so the row never overflows.
     let bar = bar_in(900.0);
     let none = foot("Claude", &footer, Some(&usage), 419.0, 700.0);
