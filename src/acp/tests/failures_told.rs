@@ -671,7 +671,7 @@ fn the_bridge_of_omp_passes_the_status_that_the_provider_answered_with() {
     assert_eq!(error_of(&to_engine).data, None);
 }
 
-// ---- t5 (b745): a notice has its level, and the startup lines are a note
+// ---- t5 (b745): a notice has its level, and the startup lines are taken and told to nobody
 
 /// What pi-acp 0.0.34 says of the startup, in its answer to `session/new` and as ONE plain chunk a moment later (`buildStartupInfo`).
 const STARTUP: &str = "pi v0.0.34\n---\n\n## Context\n- /work/AGENTS.md\n\n## Skills\n- /home/me/.pi/agent/skills/review.md\n";
@@ -690,13 +690,18 @@ fn pi_with_startup(startup: &str) -> Talk {
     talk
 }
 
+/// b745 made these lines one quiet note, so that they were no longer the first thing pi said. That note is gone on purpose, at the owner's word of
+/// 2026-11-15 ("what is this in pi's Thread?"): it was a list of the paths of what pi loaded, in raw Markdown, standing where the first message goes. The
+/// lines are still taken, so that they are never the first answer text and a second copy of the same words is no startup line, and nothing tells them:
+/// a new pi Thread starts with no note.
 #[test]
-fn pis_startup_lines_are_one_quiet_note_and_not_the_first_thing_pi_said() {
+fn pis_startup_lines_are_told_to_nobody_and_are_not_the_first_thing_pi_said() {
     let mut talk = pi_with_startup(STARTUP);
     talk.update(said(STARTUP));
     let told = talk.heard();
-    assert_eq!(notes_told(&told), [(STARTUP.trim().to_string(), false)], "{told:?}");
-    assert_eq!(answer_told(&told), "", "{told:?}");
+    assert!(notes_told(&told).is_empty(), "no note in the Thread: {told:?}");
+    assert_eq!(answer_told(&told), "", "and not the first answer: {told:?}");
+    assert!(!talk.plain().contains("pi v0.0.34"), "and no line on the plain screen either: {:?}", talk.plain());
     // The same words again are no startup lines: they were taken once.
     talk.update(said(STARTUP));
     let told = talk.heard();

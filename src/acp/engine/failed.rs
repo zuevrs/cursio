@@ -16,7 +16,8 @@ pub(super) struct Adapter {
     /// the end of every turn.
     pub(super) tries_over: bool,
     /// The lines that the adapter told of its start in its answer to `session/new` (`VendorAcpQuirks::startup_info`), until the chunk that says
-    /// them again has come: that one chunk is a note, whole, and the same words said later are the agent's. Anything in a turn lets it go.
+    /// them again has come: that one chunk is taken, whole, and told to nobody, and the same words said later are the agent's. Anything in a
+    /// turn lets it go.
     pub(super) startup: Option<String>,
 }
 
@@ -62,18 +63,21 @@ impl Engine {
         Err(Failure { code: INTERNAL_ERROR, message: format!("The answer did not come after {who} tried again"), data: None })
     }
 
-    /// A chunk of the answer that is the adapter's own words about its work is a note of the Thread and no part of the answer: its start, said
-    /// once more as a chunk before the first turn (`startup_info`), and its lines in a turn (`VendorAcpQuirks::adapter_line`), of which the one
-    /// that ends its tries is kept for the end of the turn (`tries_ran_out`). True where the chunk was taken. Only the card of the agent that is
-    /// here is asked: another agent's words that are the same are its answer.
+    /// A chunk of the answer that is the adapter's own words about its work is no part of the answer: its start, said once more as a chunk
+    /// before the first turn (`startup_info`), is taken and told as nothing, and its lines in a turn (`VendorAcpQuirks::adapter_line`) are notes
+    /// of the Thread, of which the one that ends its tries is kept for the end of the turn (`tries_ran_out`). True where the chunk was taken.
+    /// Only the card of the agent that is here is asked: another agent's words that are the same are its answer.
     pub(super) fn adapter_chunk(&mut self, update: &Value, out: &mut Vec<Out>) -> bool {
         let Some(words) = update.get("content").and_then(|content| text(content, "text")) else {
             return false;
         };
         if !matches!(self.phase, Phase::Turn(_)) {
             if self.adapter.startup.as_deref().is_some_and(|kept| kept == words.trim()) {
-                let lines = self.adapter.startup.take().unwrap_or_default();
-                self.adapter_note(lines, false, out);
+                // What the adapter prints at its start (its version and the paths of the skills and extensions it loaded, in raw Markdown) stood where
+                // the first message goes, and a person who opens a Thread asked for none of it: b745 made it one quiet note and the owner's word of
+                // 2026-11-15 took the note out. It is taken ONCE, so that it is never the first answer text and the same words said again later are
+                // the agent's. The record of the wire (`CURSIO_ACP_LOG`) still has the words as the agent said them.
+                self.adapter.startup = None;
                 return true;
             }
             return false;
