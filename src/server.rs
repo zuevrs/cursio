@@ -6088,12 +6088,18 @@ fn start_saving(server: &Arc<Server>) {
             let mut asked: Option<Instant> = None;
             let mut cleared = false;
             let mut looked = Instant::now();
+            let mut log_looked = Instant::now();
             loop {
                 std::thread::sleep(Duration::from_secs(1));
                 // A pane that nobody has looked at for a while lets its old history go; this thread is awake every second anyway.
                 if looked.elapsed() >= light::LOOK_EVERY {
                     looked = Instant::now();
                     server.lighten_idle_panes(looked, light::light_after());
+                }
+                // The daemon's log is its own standard error: no line of it passes through code of ours, so its size is looked at here, as a start looks at it.
+                if log_looked.elapsed() >= daemon_log::LOOK_EVERY {
+                    log_looked = Instant::now();
+                    daemon_log::keep_within(&config::log_path());
                 }
                 // The setting is looked up every ten seconds.
                 if asked.is_none_or(|at| at.elapsed() >= Duration::from_secs(10)) {
@@ -6921,6 +6927,15 @@ mod turn_gate;
 #[cfg(test)]
 #[path = "server_turn_check_tests.rs"]
 mod turn_gate_tests;
+
+/// The daemon's own log while the daemon runs: its size is looked at every few seconds and the log is cut to its end in place (`b1608`).
+#[path = "server_log.rs"]
+mod daemon_log;
+
+/// That the daemon's log stays within its bound for as long as a fault prints into it.
+#[cfg(test)]
+#[path = "server_log_tests.rs"]
+mod daemon_log_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
