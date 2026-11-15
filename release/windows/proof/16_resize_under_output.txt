@@ -1,0 +1,38 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 16: the pane keeps up when the window is resized while output flows. A loop in the pane writes 250 rows, 25 ms apart, and each row's own idea of the console's size (what ConPTY told
+# the shell) goes to a file; while it runs the harness makes the window 900x600, 1300x760, 700x500 and 1180x760 again, a step each. The file must hold the four sizes that the pane had, the
+# last row must be drawn, the loop must end by itself (no hang), and the size at the end must be the one at the start.
+wait 1500
+wait_for dump 20000 project>
+chatstart Write-Host "START $([Console]::WindowWidth)x$([Console]::WindowHeight)"; 1..250 | ForEach-Object { Add-Content "$env:PROOF_LOG\sizes.txt" "$([Console]::WindowWidth)x$([Console]::WindowHeight)"; "row $_ " + ("x" * 40); Start-Sleep -Milliseconds 25 }; Write-Host "END $([Console]::WindowWidth)x$([Console]::WindowHeight)"; $v = if ((Get-Content "$env:PROOF_LOG\sizes.txt" -TotalCount 1) -eq "$([Console]::WindowWidth)x$([Console]::WindowHeight)") { "SAME" } else { "DIFFERENT" }; Set-Content "$env:PROOF_LOG\start_end.txt" $v; Get-Content "$env:PROOF_LOG\sizes.txt" | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" } | Set-Content "$env:PROOF_LOG\sizes_groups.txt"; Write-Host "OK1"
+wait 1000
+window {{OUT}}\win_0.txt
+resize 900 600
+wait 1000
+window {{OUT}}\win_1.txt
+resize 1300 760
+wait 1000
+window {{OUT}}\win_2.txt
+resize 700 500
+wait 1000
+window {{OUT}}\win_3.txt
+resize 1180 760
+wait_for dump 90000 OK1
+dump {{OUT}}\r1_end.txt
+window {{OUT}}\win_4.txt
+render {{OUT}}\1_end.png
+scale {{OUT}}\scale.txt
+quit
+#? has win_0.txt 1180 760
+#? has win_1.txt 900 600
+#? has win_2.txt 1300 760
+#? has win_3.txt 700 500
+#? has win_4.txt 1180 760
+#? count sizes_groups.txt 4 ^\d+x\d+ x\d+\r?$
+#? has start_end.txt SAME
+#? match r1_end.txt ^row 250 x+$
+#? match r1_end.txt ^END \d+x\d+$
+#? exists 1_end@*x.png
