@@ -326,7 +326,7 @@ impl SettingsView {
         }
         rows.push((
             "Open browser panel",
-            "Auto opens it when an agent opens a page".to_string(),
+            "Auto makes a Browser tab when an agent opens a page".to_string(),
             "browser panel auto manual open show agent page web chromium",
             inside,
         ));

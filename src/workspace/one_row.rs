@@ -5,8 +5,8 @@
 //! system window's own corner of 18, so the four outer corners of a card are concentric with it; since design34 this is so in the Classic as in the Glass), and the head of the pane
 //! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
-//! the bar's one menu (the browser, the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
-//! the `...` of that first head. Tabs along the top, a window under 480 points (which has no list to put away) and the browser's window keep the bar's row over the cards; a list
+//! the bar's one menu (the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
+//! the `...` of that first head. Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
 //! that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
 
 use super::bar_menu::{MoreLine, more_lines};
@@ -123,7 +123,7 @@ pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, margin: f32
 
 /// Whether a window of this system may be drawn in one row. A Windows window may not: its bar is its caption (`caption.rs`, `build199_win_one_row_native`), the three buttons stand
 /// at the right end of it, and a window with no bar would have them over the head of the pane at the top right, with nothing to keep that head clear. The list that is put away
-/// leaves the bar there, with the way back for the list first in it, as the browser's window has it.
+/// leaves the bar there, with the way back for the list first in it.
 pub(super) fn one_row_allowed(windows: bool) -> bool {
     !windows
 }

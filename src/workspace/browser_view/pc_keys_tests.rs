@@ -1,6 +1,6 @@
-//! The keys of the browser panel on a PC (k2 of `build205_win_native_keys`): the keys that a Mac holds Command for are Control's on a PC, and Back and Forward are Alt with the
-//! arrows there. These are the decisions (`page_key`, `history_of`), which are data and run on every system; the Mac's side of them is what the window tests of the panel press
-//! (`keys_tests`), and they are not run here. The Russian keyboard is the first one asked: a letter arrives as its Latin key on it, and a sign arrives as what the key types.
+//! The keys of the Browser on a PC (k2 of `build205_win_native_keys`): the keys that a Mac holds Command for are Control's on a PC, and Back and Forward are Alt with the
+//! arrows there. These are the decisions (`page_key`, `history_of`), which are data and run on every system; the window tests that press them in a pane of the Browser are
+//! `keys_tests`. The Russian keyboard is the first one asked: a letter arrives as its Latin key on it, and a sign arrives as what the key types.
 
 use super::*;
 use crate::keymap::chord::Mods;

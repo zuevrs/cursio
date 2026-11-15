@@ -1,7 +1,7 @@
 //! A list that is put away leaves one row (`build149_one_row_chrome`, t2, his A570 «в рексе если табы вертикальные - есть кнопка скрыть и тогда шапки вообще нет»): the
 //! bar is not drawn, the heads of the panes are the one row at the top, the cards begin the gutter below the window's top edge (`fix211b`, design34), and the head of the pane at the top left wears the room of the
-//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. Tabs along the top, a window under 480 points
-//! and the browser's window keep the bar's row over the cards; a list that is shown has no row of the bar over them on a Mac, in either style (design34: its buttons stand over the heads), so
+//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. Tabs along the top and a window under 480 points
+//! keep the bar's row over the cards; a list that is shown has no row of the bar over them on a Mac, in either style (design34: its buttons stand over the heads), so
 //! the cards' top is the same with the list shown and away. The windows are GPUI's test platform, a Mac's.
 //!
 //! The gutter is `design::GLASS_GUTTER` (8): since design34 the Classic lays its cards as the Glass does, and the tests that said "the rim `INSET`" (12, the Classic's own) say the gutter.
@@ -236,7 +236,7 @@ fn the_way_back_brings_the_list_and_the_bar_over_the_heads_and_the_card_stays_th
 }
 
 #[gpui_kit::test]
-fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along_the_top_a_narrow_window_and_the_browsers_window(cx: &mut TestAppContext) {
+fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along_the_top_a_narrow_window_and_a_shown_browser_does_not_bring_it_back(cx: &mut TestAppContext) {
     // A list that is shown: the bar, its buttons over the heads (design34, rule 8: on a Mac it has no row of its own over the cards, in either style, so the card is the gutter below the top).
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
     boxes(cx, handle);
@@ -254,16 +254,20 @@ fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along
     assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "{:?}", names(&seen));
     assert!(seen.contains_key("tab-strip") && !seen.contains_key("side-show"));
     drop(_guard);
-    // The browser's window has the room of the panes and a head of its own: the bar stays while it is open.
+    // Mended to the new fact by `build294_browser_is_a_tab`: the browser has no window over the panes now (it is a tab, or a pane of a tab, with the address in its head), so showing
+    // it brings no bar back: a pane of the Browser is a pane like any, and with the list away its head wears the corner and the row stays one.
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.sidebar.away = true);
     boxes(cx, handle);
     assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "the list is away: one row, the gutter below the window's top edge (`fix211b`; it was the edge)");
-    cx.update(|cx| workspace.update(cx, |ws, cx| {
-        ws.browser.window_open = true;
-        cx.notify();
-    }));
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.browser_being_reached();
+            ws.make_browser(100, window, cx);
+        })
+    })
+    .expect("the window is open");
     let seen = boxes(cx, handle);
-    assert_eq!(laid(cx, &workspace)[0].1.y, BAR_HEIGHT, "the browser's window is open: the bar is back, {:?}", names(&seen));
+    assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER, "the Browser is shown: the pane is where it was and the row is still one, {:?}", names(&seen));
 }
 
 #[gpui_kit::test]
@@ -280,7 +284,8 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     // `...` has the funnel's line (`side-eye`), first among the bar's lines (the table's order), and none while the list stands.
     // Mended again to the new fact by `build280_subscriptions_place`: the Subscriptions line stands after Automations (the Usage foot of the Sessions panel is gone).
     // Mended again to the new fact by fix417 (his A852, rule 8): a new task and Customize view have no line of the bar's menu any more.
-    let ours = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "settings"];
+    // Mended again to the new fact by `build294_browser_is_a_tab`: `Browser` is no line of the bar's menu any more (the browser is a tab, and no card over the panes is left to open).
+    let ours = ["side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {

@@ -1,5 +1,5 @@
 //! The Browser section of the Tools page: how the browser of the agents stands on this computer, in one sentence with the buttons that go
-//! with it (choose a browser, install Chrome, test it, use the one Cursio finds), when the browser panel comes up (`browser_panel`), which
+//! with it (choose a browser, install Chrome, test it, use the one Cursio finds), whether a Browser tab comes up by itself (`browser_panel`), which
 //! Chromium browsers there are for the browser that agents use, and a way to start its profile over.
 //!
 //! The browser of the agents is a Chromium of its own with a profile of its own (`browser.rs`), so what an agent signs in to
@@ -472,7 +472,7 @@ impl SettingsView {
             Item::About("Agents use a profile of their own: your sign-ins are not shared"),
             self.row(
                 "Open browser panel",
-                "Auto opens it when an agent opens a page",
+                "Auto makes a Browser tab when an agent opens a page",
                 "browser panel auto manual open show agent page web chromium",
                 panel,
             ),

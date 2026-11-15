@@ -11,7 +11,7 @@
 //! drawn above its card, from the card's left edge to where the bar's own buttons begin at the right, and the card has no head of its own. The top of the window is ONE row (44 points,
 //! or 38 in the compact look, `design::top_row`) and the Thread begins right under it: 36 points more room (32 in the compact look, which also lowers the bar). The head is the very one
 //! `render_pane` draws everywhere else (one implementation, every probe name kept). A pane that is not in the top row (the lower one of two stacked), a list at the right edge
-//! (`tabs_side`: the bar is the row it always was there), the tabs along the top, a window under 480 points and the browser's window keep the head inside the card as it always was. (The
+//! (`tabs_side`: the bar is the row it always was there), the tabs along the top and a window under 480 points keep the head inside the card as it always was. (The
 //! Mac's Classic used to carry the row down into the card as the card's own top, `render_row_fills`; with the gutter of 8 there is no row to carry.)
 
 use super::*;
@@ -78,9 +78,8 @@ impl Workspace {
         self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.over)
     }
 
-    /// Whether the buttons of the bar will stand over the heads in a window this wide: a window of a Mac, in either style, with the list at the left and no browser window
-    /// (`heads_in_the_bar`), which is the one case where it has no bar row over its cards (`one_surface.rs`). A list that is put away is the window in one row (`one_row.rs`), which
-    /// draws no bar at all.
+    /// Whether the buttons of the bar will stand over the heads in a window this wide: a window of a Mac, in either style, with the list at the left (`heads_in_the_bar`), which is
+    /// the one case where it has no bar row over its cards (`one_surface.rs`). A list that is put away is the window in one row (`one_row.rs`), which draws no bar at all.
     pub(super) fn bar_goes_over_the_heads(&self, window_width: f32) -> bool {
         self.rex_geometry() && self.heads_in_the_bar(window_width)
     }
