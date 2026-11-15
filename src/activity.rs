@@ -27,6 +27,10 @@ pub const SUBAGENT: &str = "subagent";
 /// a search of the web is no page fetched, so `acp::dialect::canonical_kind` gives it a kind of its own. It counts as a search everywhere.
 pub const WEB_SEARCH: &str = "web_search";
 
+/// The kind of the row that says what a slash command replied (`/context`): omp's `command_output` is told as a call of this kind, titled with the command, whose
+/// lines are the reply as it came. No tool ran, so no count of a turn has it (`count_tool`), and the Thread draws it as a card of its own (`chat_ui::rich`).
+pub const SLASH: &str = "slash";
+
 /// The title that a call which updates the agent's to-do list is given when it has none of its own (`acp::dialect`), and the beginning of the
 /// words the agents give such a call (`Update todos`, `Update TODOs: write the parser`): the list is drawn by the plan card, so the call is no row.
 pub const TODO_UPDATE: &str = "Update todos";
@@ -927,11 +931,12 @@ pub fn is_todo_update(title: &str, kind: &str) -> bool {
 /// fold line and what a window says of the whole turn count a call in this one way.
 ///
 /// A command that only looks (`cat`, `ls`, `rg`, through the shell or not) is counted as what its row says it is, a file read or a search (`looks_as`), and not as a run: a
-/// turn whose rows say `Read`, `Listed` and `Searched` does not say `ran 7 commands` of them.
+/// turn whose rows say `Read`, `Listed` and `Searched` does not say `ran 7 commands` of them. A slash command's reply is no tool that ran: it is not counted at all.
 pub fn count_tool(tally: &mut Tally, tool: &Tool) {
     if crate::acp::omp_rpc::is_never_ran_details(&tool.details)
         || crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
         || is_todo_update(&tool.title, &tool.kind)
+        || tool.kind == SLASH
     {
         return;
     }

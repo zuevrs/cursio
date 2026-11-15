@@ -8,7 +8,7 @@ use crate::chat::{Item, Tool, ToolState};
 use std::collections::HashMap;
 
 /// The kind that says a call starts a child agent (see `acp::child`); the model that says what agents do names it too.
-pub use crate::activity::{Looks, SUBAGENT, WEB_SEARCH, web_query};
+pub use crate::activity::{Looks, SLASH, SUBAGENT, WEB_SEARCH, web_query};
 
 // ---- what a command printed ------------------------------------------------------------------------------------------
 

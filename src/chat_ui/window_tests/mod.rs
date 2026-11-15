@@ -470,3 +470,4 @@ mod at_git;
 mod command_looks;
 mod earlier_by_itself;
 mod keys_foot;
+mod binary_and_slash;

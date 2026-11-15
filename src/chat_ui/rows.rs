@@ -141,6 +141,8 @@ pub(super) fn kind_icon(kind: &str) -> &'static str {
         "edit" | "delete" | "move" => assets::PENCIL,
         "search" => assets::SEARCH,
         "fetch" | crate::activity::WEB_SEARCH => assets::GLOBE,
+        // A slash command's reply has the picture of the slash commands of the field's menu.
+        crate::activity::SLASH => assets::COMMAND,
         "think" => assets::THINK,
         _ => assets::WRENCH,
     }

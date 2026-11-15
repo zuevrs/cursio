@@ -1,0 +1,108 @@
+//! What a slash command replied (b1813): omp's `command_output` is a call of the kind `slash`, titled with the command (`/context`), whose lines are the reply as it came, and
+//! no message of the agent: a reader of markdown made a heading of a `#` and a bullet of a `*`, and the columns of a table lost their places. The same call is told on the
+//! two paths that omp has into the window, the ACP bridge (`translate_event_to_acp`) and the terminal session path (`translate_event_to_chat`).
+
+use super::*;
+use crate::acp::Detail;
+use crate::acp::omp_rpc::{RpcEvent, translate_event_to_acp, translate_event_to_chat};
+use crate::activity::SLASH;
+
+const TABLE: &str = "# Context\n* system   4,102\n* tools    11,630\n  total   15,732 of 200,000";
+
+fn reply(command: Option<&str>, text: &str) -> RpcEvent {
+    RpcEvent::CommandOutput { command: command.map(str::to_string), text: text.to_string() }
+}
+
+fn update_of(message: &Message) -> &Value {
+    let Message::Notice { params, .. } = message else { panic!("a notice: {message:?}") };
+    &params["update"]
+}
+
+fn lines_of_table() -> Vec<Detail> {
+    TABLE.lines().map(|line| Detail::Output(line.to_string())).collect()
+}
+
+/// A Thread begun, with what the window was told so far taken away.
+fn thread() -> Talk {
+    let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
+    talk.up();
+    talk.heard();
+    talk
+}
+
+#[test]
+fn on_the_acp_path_the_reply_is_a_finished_call_titled_with_the_command_and_no_message() {
+    let told = translate_event_to_acp("s1", &reply(Some("context"), TABLE), 0);
+    assert_eq!(told.len(), 1, "{told:?}");
+    let update = update_of(&told[0]);
+    assert_eq!(
+        (update["sessionUpdate"].as_str(), update["title"].as_str(), update["kind"].as_str(), update["status"].as_str()),
+        (Some("tool_call"), Some("/context"), Some(SLASH), Some("completed")),
+        "{update}"
+    );
+    assert_eq!(update["content"][0]["content"]["text"], TABLE, "the reply as it came");
+    // The same reply twice is two cards: a call that is told under an id that another has is that call again.
+    let again = translate_event_to_acp("s1", &reply(Some("context"), TABLE), 0);
+    assert_ne!(update["toolCallId"], update_of(&again[0])["toolCallId"]);
+}
+
+#[test]
+fn the_engine_makes_a_row_of_the_call_and_keeps_the_lines_as_they_came() {
+    let mut talk = thread();
+    let told = translate_event_to_acp("s1", &reply(Some("context"), TABLE), 0);
+    talk.update(update_of(&told[0]).clone());
+    let heard = talk.heard();
+    let began = heard.iter().find_map(|event| match event {
+        chat::Event::ToolBegan { id, title, kind, .. } => Some((id.clone(), title.clone(), kind.clone())),
+        _ => None,
+    });
+    let ended = heard.iter().find_map(|event| match event {
+        chat::Event::ToolEnded { id, ok, details, .. } => Some((id.clone(), *ok, details.clone())),
+        _ => None,
+    });
+    let (began, ended) = (began.unwrap_or_else(|| panic!("the call began: {heard:?}")), ended.unwrap_or_else(|| panic!("the call ended: {heard:?}")));
+    assert_eq!((began.1.as_str(), began.2.as_str()), ("/context", SLASH));
+    assert_eq!((ended.0.as_str(), ended.1), (began.0.as_str(), true));
+    assert_eq!(ended.2, lines_of_table(), "the columns of a line keep their places");
+    assert!(!heard.iter().any(|event| matches!(event, chat::Event::Said { .. })), "it is no message of the agent: {heard:?}");
+}
+
+#[test]
+fn on_the_terminal_session_path_the_reply_is_the_same_call_with_the_same_title() {
+    let events = translate_event_to_chat(&reply(Some("context"), TABLE), 0);
+    match events.as_slice() {
+        [chat::Event::ToolBegan { id, title, kind, .. }, chat::Event::ToolEnded { id: ended, title: said, ok, details, stopped }] => {
+            assert_eq!((title.as_str(), kind.as_str(), said.as_str()), ("/context", SLASH, "/context"));
+            assert_eq!((id, *ok, *stopped), (ended, true, false));
+            assert_eq!(*details, lines_of_table());
+        }
+        other => panic!("a call that began and ended: {other:?}"),
+    }
+    let again = translate_event_to_chat(&reply(Some("context"), TABLE), 0);
+    let ids = |events: &[chat::Event]| match events.first() {
+        Some(chat::Event::ToolBegan { id, .. }) => id.clone(),
+        other => panic!("a call began: {other:?}"),
+    };
+    assert_ne!(ids(&events), ids(&again), "two replies are two cards");
+}
+
+#[test]
+fn the_title_is_the_commands_own_name_with_its_slash_and_a_plain_word_where_omp_does_not_say() {
+    let title = |command: Option<&str>| match translate_event_to_chat(&reply(command, "ok"), 0).first() {
+        Some(chat::Event::ToolBegan { title, .. }) => title.clone(),
+        other => panic!("a call began: {other:?}"),
+    };
+    assert_eq!(title(Some("ext-hello")), "/ext-hello");
+    assert_eq!(title(Some("/ext-hello")), "/ext-hello", "a name that has its slash is not given a second");
+    assert_eq!(title(Some("  context  ")), "/context");
+    assert_eq!(title(None), "Command");
+    assert_eq!(title(Some("  ")), "Command");
+}
+
+#[test]
+fn a_reply_of_nothing_is_no_card_on_either_path() {
+    for text in ["", "  \n "] {
+        assert!(translate_event_to_acp("s1", &reply(Some("clear"), text), 0).is_empty(), "{text:?}");
+        assert!(translate_event_to_chat(&reply(Some("clear"), text), 0).is_empty(), "{text:?}");
+    }
+}
