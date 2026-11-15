@@ -43,6 +43,12 @@ fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
     let calm = Calm { _clock: crate::widgets::step_clock_in_test() };
     let (guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
     cx.update(|cx| cx.set_reduce_motion(true));
+    // The lists that the Threads of other tests told are the process's: a test of the tabs starts from agents that no Thread has said anything about, and tells what it needs.
+    for name in ["Codex", "Gemini CLI"] {
+        if let Some(card) = crate::vendors::by_name(name) {
+            crate::small_jobs::forget(card.spec().key);
+        }
+    }
     (guard, handle, terminal, view, calm)
 }
 
