@@ -3505,6 +3505,12 @@ mod mounts_tests;
 /// What an agent says of the tool servers it was given at its start: the window keeps it as a notice and the Thread does not show it (`build240`, item 4).
 pub(crate) mod asides;
 
+/// A Thread as one Markdown document, for the line `Copy Thread as Markdown` of a pane's head menu.
+#[cfg(feature = "gui")]
+pub mod export;
+#[cfg(all(test, feature = "gui"))]
+mod export_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
