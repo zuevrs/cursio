@@ -1,6 +1,6 @@
 //! The pages of a PDF for the file viewer (`build57_viewer_pdf_csv`): which pages are laid out, how big each one is on the screen, which of them
-//! are drawn now and which are let go of, and, on a Mac, the drawing itself by the system's own CoreGraphics (`CGPDFDocument`, which is what Preview
-//! and Quick Look draw with, so no parser of a file that anyone may have written is added to the tree).
+//! are drawn now and which are let go of, and the drawing itself by the system's own library: on a Mac CoreGraphics (`CGPDFDocument`, which is what
+//! Preview and Quick Look draw with) and on Windows `Windows.Data.Pdf` (`winrt`), so that no parser of a file that anyone may have written is added to the tree.
 //!
 //! A PDF is untrusted input and it is only RENDERED here. `CGContextDrawPDFPage` draws the page's own content: no link is followed, no form is
 //! filled, no script runs, no annotation is drawn, and the file is read from bytes that the viewer held (`MOST_BYTES`), never by a path that this
@@ -10,7 +10,8 @@
 //! count that is bounded), `fit` and `Layout` (the size of each page for the width of the viewer and the scale of the screen, and where each
 //! stands in the column), `Layout::wanted` and `Layout::current` (which pages are near the view and which one the foot names), `to_drop`
 //! (the small cache) and `Bitmap::to_bmp` (the pixels as a file that GPUI can decode, because the one crate that could hold raw pixels,
-//! `image`, is in the tree only for the scripted build). The drawing (`Pdf`) is under `cfg(all(feature = "gui", target_os = "macos"))`.
+//! `image`, is in the tree only for the scripted build). The drawing (`Pdf`) is under `cfg(all(feature = "gui", target_os = "macos"))` (`system`) and
+//! `cfg(all(feature = "gui", windows))` (`winrt`, whose calls are declared by hand too, as its own comment says).
 //!
 //! `core-graphics` 0.25 has the bitmap context, the data provider, the colour space and the geometry types, and none of the PDF calls. These are
 //! declared by hand in `system` and each is named with its header (all of them are in the CoreGraphics framework, `CoreGraphics.framework/Headers/`):
@@ -210,24 +211,28 @@ pub fn is_pdf_name(path: &std::path::Path) -> bool {
 /// Why a file that is named as a PDF is not shown as pages.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
-    /// It wants a password (the file is encrypted and the empty password does not open it). Only CoreGraphics says so.
-    #[cfg(any(target_os = "macos", test))]
+    /// It wants a password (the file is encrypted and the empty password does not open it). Only CoreGraphics and `Windows.Data.Pdf` say so.
+    #[cfg(any(target_os = "macos", windows, test))]
     Locked,
     /// It is not a PDF that the system can read, or it has no page.
     Damaged,
 }
 
-/// Whether this build can draw a PDF at all: on a Mac with a window, yes; anywhere else the viewer does not offer pages and a `.pdf` is read as any file.
-pub const CAN_DRAW: bool = cfg!(all(feature = "gui", target_os = "macos"));
+/// Whether this build can draw a PDF at all: on a Mac with a window (CoreGraphics) and on Windows with one (`Windows.Data.Pdf`), yes; anywhere else the viewer
+/// does not offer pages and a `.pdf` is read as any file.
+pub const CAN_DRAW: bool = cfg!(all(feature = "gui", any(target_os = "macos", windows)));
 
 #[cfg(all(feature = "gui", target_os = "macos"))]
 pub use system::Pdf;
-#[cfg(all(feature = "gui", not(target_os = "macos")))]
+#[cfg(all(windows, any(feature = "gui", test)))]
+pub use winrt::Pdf;
+#[cfg(all(feature = "gui", not(any(target_os = "macos", windows))))]
 pub use stand_in::Pdf;
 
-/// What stands where there is a window and no CoreGraphics: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never asks), so that the code
-/// that holds one is the same on every system. A build with no window has no viewer, so it has no `Pdf` at all (a name that nothing uses is a warning there).
-#[cfg(all(feature = "gui", not(target_os = "macos")))]
+/// What stands where there is a window and neither CoreGraphics nor `Windows.Data.Pdf`: a `Pdf` that nothing makes (`CAN_DRAW` is false, so the viewer never
+/// asks), so that the code that holds one is the same on every system. A build with no window has no viewer, so it has no `Pdf` at all (a name that nothing
+/// uses is a warning there).
+#[cfg(all(feature = "gui", not(any(target_os = "macos", windows))))]
 mod stand_in {
     use super::{Bitmap, PageSize, Trouble};
     use std::sync::Arc;
@@ -422,6 +427,366 @@ mod system {
     }
 }
 
+/// The drawing on Windows, by `Windows.Data.Pdf`: the Windows Runtime class that the system gives its apps to draw a PDF with (it is in Windows 10 and 11, so no parser is
+/// added; like CoreGraphics it only renders). The tree has no crate that holds the Windows Runtime (`windows` is in it for GPUI alone), so the calls are written out by hand,
+/// as `windows.rs` does for the monitors: an interface is a pointer to a pointer to a table of functions and a call is the function at its place in the table (`com!`; the
+/// places and identifiers are those of `Windows.Data.Pdf.winmd`, in the order that the `windows` crate's `Windows/Data/Pdf/mod.rs` lists them). The file is held in a stream
+/// over memory, and a page is drawn as a BMP (the one format with no decoder to add) into another stream and read back.
+#[cfg(all(windows, any(feature = "gui", test)))]
+mod winrt {
+    use super::{has_header, Bitmap, PageSize, Trouble, LETTER, MAX_EDGE, MAX_PIXELS, MOST_PAGES};
+    use std::sync::atomic::{AtomicU32, Ordering};
+    use std::sync::{Arc, Mutex};
+    use std::{ffi::c_void, ptr::null_mut, time::{Duration, Instant}};
+
+    type Hr = i32;
+    type Ptr = *mut c_void;
+    #[repr(C)]
+    struct Guid(u32, u16, u16, [u8; 8]);
+
+    // `IPdfDocumentStatics`, `IPdfPageRenderOptions`, `IAsyncInfo`, `IRandomAccessStream`, and the BMP encoder (`GUID_ContainerFormatBmp`): what a page is written as.
+    const STATICS: Guid = Guid(0x433a_0b5f, 0xc007, 0x4788, [0x90, 0xf2, 0x08, 0x14, 0x3d, 0x92, 0x25, 0x99]);
+    const OPTIONS: Guid = Guid(0x3c98_056f, 0xb7cf, 0x4c29, [0x9a, 0x04, 0x52, 0xd9, 0x02, 0x67, 0xf4, 0x25]);
+    const ASYNC_INFO: Guid = Guid(0x36, 0, 0, [0xc0, 0, 0, 0, 0, 0, 0, 0x46]);
+    const STREAM: Guid = Guid(0x905a_0fe1, 0xbc53, 0x11df, [0x8c, 0x49, 0x00, 0x1e, 0x4f, 0xc6, 0x86, 0xda]);
+    const BMP: Guid = Guid(0x69be_8bb4, 0xd66d, 0x47c8, [0x86, 0x5a, 0xed, 0x15, 0x89, 0x43, 0x37, 0x82]);
+    /// What a document that wants a password fails to load with (`HRESULT_FROM_WIN32(ERROR_INVALID_PASSWORD)`; none is given, as on a Mac), and any other failure.
+    const INVALID_PASSWORD: Hr = 0x8007_052B_u32 as i32;
+    const E_FAIL: Hr = 0x8000_4005_u32 as i32;
+
+    #[link(name = "runtimeobject")]
+    unsafe extern "system" {
+        fn RoInitialize(kind: i32) -> Hr;
+        fn RoGetActivationFactory(class: Ptr, iid: *const Guid, factory: *mut Ptr) -> Hr;
+        fn RoActivateInstance(class: Ptr, instance: *mut Ptr) -> Hr;
+        fn WindowsCreateString(source: *const u16, length: u32, string: *mut Ptr) -> Hr;
+        fn WindowsDeleteString(string: Ptr) -> Hr;
+    }
+    #[link(name = "ole32")]
+    unsafe extern "system" {
+        fn CreateStreamOnHGlobal(global: Ptr, delete_on_release: i32, stream: *mut Ptr) -> Hr;
+    }
+    #[link(name = "shcore")]
+    unsafe extern "system" {
+        fn CreateRandomAccessStreamOverStream(stream: Ptr, options: i32, iid: *const Guid, out: *mut Ptr) -> Hr;
+    }
+
+    /// Calls the function at place `$place` of the table of the interface at `$object`, in an `unsafe` block of the caller. The arguments are given as `value => Type`, the
+    /// types that the function is declared with; the result is its HRESULT. A table begins with IUnknown's three functions (`QueryInterface`, `AddRef`, `Release`) and a
+    /// Windows Runtime interface adds IInspectable's three, so the first of its own is at 6.
+    macro_rules! com {
+        ($object:expr, $place:expr $(, $arg:expr => $ty:ty)* $(,)?) => {{
+            let object: Ptr = $object;
+            let call = std::mem::transmute_copy::<usize, unsafe extern "system" fn(Ptr $(, $ty)*) -> Hr>(&*(*(object as *const *const usize)).add($place));
+            call(object $(, $arg)*)
+        }};
+    }
+
+    /// An interface pointer that this owns a reference to, let go of with it. What is held is agile (any thread may use it) and `Pdf` uses it one thread at a time.
+    #[derive(Debug)]
+    struct Com(Ptr);
+
+    unsafe impl Send for Com {}
+
+    impl Drop for Com {
+        fn drop(&mut self) {
+            if !self.0.is_null() {
+                // SAFETY: `Release`, the third function of every table, on a reference that this owns.
+                let _ = unsafe { com!(self.0, 2) };
+            }
+        }
+    }
+
+    impl Com {
+        /// The owner of what a call wrote, when it did not fail and wrote something.
+        fn of(hr: Hr, out: Ptr) -> Option<Com> {
+            (hr >= 0 && !out.is_null()).then_some(Com(out))
+        }
+
+        /// Another interface of the same object (`QueryInterface`, the first function of every table).
+        fn query(&self, iid: &Guid) -> Option<Com> {
+            let mut out = null_mut();
+            // SAFETY: the call takes an identifier and writes a pointer.
+            Com::of(unsafe { com!(self.0, 0, iid => *const Guid, &mut out => *mut Ptr) }, out)
+        }
+    }
+
+    /// The factory of the runtime class `name` for the interface `iid` or, given none, a new object of the class. The thread is made one that the Windows Runtime may be
+    /// used from first (it may be of the other kind already, as a window's is, which does as well, so what the call says is not read).
+    fn class(name: &str, iid: Option<&Guid>) -> Option<Com> {
+        let name: Vec<u16> = name.encode_utf16().collect();
+        let (mut string, mut out) = (null_mut(), null_mut());
+        // SAFETY: `RoInitialize` is given `RO_INIT_MULTITHREADED`; the string is made and let go of here, and the calls write only into `string` and `out`.
+        let hr = unsafe {
+            let _ = RoInitialize(1);
+            if WindowsCreateString(name.as_ptr(), name.len() as u32, &mut string) < 0 {
+                return None;
+            }
+            let hr = match iid {
+                Some(iid) => RoGetActivationFactory(string, iid, &mut out),
+                None => RoActivateInstance(string, &mut out),
+            };
+            WindowsDeleteString(string);
+            hr
+        };
+        Com::of(hr, out)
+    }
+
+    /// A stream of the Windows Runtime over memory of this process, and the COM stream under it that owns the memory (both are to be held): it holds `bytes` or, given
+    /// none, is empty. `Write` and `Seek` (places 4 and 5 of IStream) put the bytes in and go back to the start.
+    fn stream(bytes: &[u8]) -> Option<(Com, Com)> {
+        let (mut memory, mut runtime, mut done) = (null_mut(), null_mut(), 0u32);
+        // SAFETY: the calls write a stream, a count and a position, and the bytes are as many as the count says.
+        unsafe {
+            if CreateStreamOnHGlobal(null_mut(), 1, &mut memory) < 0 {
+                return None;
+            }
+            let memory = Com(memory);
+            let wrote = com!(memory.0, 4, bytes.as_ptr() => *const u8, u32::try_from(bytes.len()).ok()? => u32, &mut done => *mut u32);
+            if wrote < 0 || done as usize != bytes.len() || com!(memory.0, 5, 0i64 => i64, 0u32 => u32, null_mut::<u64>() => *mut u64) < 0 {
+                return None;
+            }
+            let hr = CreateRandomAccessStreamOverStream(memory.0, 0, &STREAM, &mut runtime);
+            Com::of(hr, runtime).map(|runtime| (memory, runtime))
+        }
+    }
+
+    /// What was written into a stream made by `stream(&[])`: `Seek` and `Read` (places 5 and 3 of IStream) go to the end, which is the size, back to the start, and read it.
+    fn read_back(memory: &Com) -> Option<Vec<u8>> {
+        let (mut end, mut done) = (0u64, 0u32);
+        // SAFETY: the calls write a position and a count, and the buffer is as big as the size that the stream said.
+        unsafe {
+            let seek = |origin: u32, at: *mut u64| com!(memory.0, 5, 0i64 => i64, origin => u32, at => *mut u64);
+            if seek(2, &mut end) < 0 || seek(0, null_mut()) < 0 {
+                return None;
+            }
+            let mut file = vec![0u8; usize::try_from(end).ok().filter(|size| *size <= 1 << 30)?];
+            if com!(memory.0, 3, file.as_mut_ptr() => *mut u8, file.len() as u32 => u32, &mut done => *mut u32) < 0 {
+                return None;
+            }
+            file.truncate(done as usize);
+            Some(file)
+        }
+    }
+
+    /// Waits for an operation of the system to end (a look every millisecond, for a minute at most): Ok when it completed, else what it failed with.
+    fn finish(operation: &Com) -> Result<(), Hr> {
+        let info = operation.query(&ASYNC_INFO).ok_or(E_FAIL)?;
+        let (start, mut status, mut code) = (Instant::now(), 0i32, E_FAIL);
+        // SAFETY: `get_Status` (place 7 of IAsyncInfo) writes an `AsyncStatus` (0 started, 1 completed, 2 canceled, 3 failed) and `get_ErrorCode` (place 8) an HRESULT.
+        unsafe {
+            while com!(info.0, 7, &mut status => *mut i32) >= 0 && status == 0 && start.elapsed() < Duration::from_secs(60) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            match status {
+                1 => Ok(()),
+                3 if com!(info.0, 8, &mut code => *mut Hr) >= 0 => Err(code),
+                _ => Err(E_FAIL),
+            }
+        }
+    }
+
+    /// Page `index` (from 0) of a document: `GetPage`, place 6 of IPdfDocument, takes the number of the page and writes the page.
+    fn page(document: &Com, index: usize) -> Option<Com> {
+        let mut out = null_mut();
+        // SAFETY: as it says.
+        Com::of(unsafe { com!(document.0, 6, index as u32 => u32, &mut out => *mut Ptr) }, out)
+    }
+
+    /// The size of a page in points: `Size` (place 10 of IPdfPage) writes the crop box's width and height, turned by the page's rotation, in pixels of a 96th of an inch
+    /// (a point is a 72nd), kept to a hundredth of a point so that a 96th of 200 points as a float is the 200 that the file said.
+    fn size_of_page(page: &Com) -> PageSize {
+        let mut size = [0.0_f32; 2];
+        // SAFETY: as it says.
+        if unsafe { com!(page.0, 10, &mut size => *mut [f32; 2]) } < 0 {
+            return LETTER;
+        }
+        PageSize { width: (size[0] * 75.0).round() / 100.0, height: (size[1] * 75.0).round() / 100.0 }.sane()
+    }
+
+    /// How many pixels the system makes of one that a page is asked for (the bits of an `f32`): 1.25 where the screen is at 125 percent, whatever scale the process has.
+    /// No call says so, so it is learned from the pages that are drawn: the first is drawn twice, the second time with the right number.
+    static SCALE: AtomicU32 = AtomicU32::new(0x3F80_0000);
+
+    /// Page `page` drawn for `px_w` x `px_h` pixels on white paper (the background of `options`, a `PdfPageRenderOptions`): `put_DestinationWidth`, `put_DestinationHeight`
+    /// and `put_BitmapEncoderId` (places 9, 11 and 17 of IPdfPageRenderOptions) take a number, a number and a GUID; `RenderWithOptionsToStreamAsync` (place 7 of IPdfPage) a stream.
+    fn render(options: &Com, page: &Com, px_w: u32, px_h: u32) -> Option<Bitmap> {
+        let (mut scale, mut drawn) = (f32::from_bits(SCALE.load(Ordering::Relaxed)), None);
+        for _ in 0..2 {
+            let ask = |pixels: u32| (pixels as f32 / scale).ceil().max(1.0) as u32;
+            let (ask_w, ask_h) = (ask(px_w), ask(px_h));
+            let (memory, runtime) = stream(&[])?;
+            // SAFETY: as it says.
+            let action = unsafe {
+                if com!(options.0, 9, ask_w => u32) < 0 || com!(options.0, 11, ask_h => u32) < 0 || com!(options.0, 17, BMP => Guid) < 0 {
+                    return None;
+                }
+                let mut action = null_mut();
+                Com::of(com!(page.0, 7, runtime.0 => Ptr, options.0 => Ptr, &mut action => *mut Ptr), action)?
+            };
+            finish(&action).ok()?;
+            let (bitmap, made_w) = from_bmp(&read_back(&memory)?, px_w, px_h)?;
+            let seen = made_w as f32 / ask_w as f32;
+            let sane = (0.25..=8.0).contains(&seen);
+            // A request of a few pixels says the number only as far as it is rounded: it is drawn again with it, but it is not kept.
+            if sane && ask_w >= 100 {
+                SCALE.store(seen.to_bits(), Ordering::Relaxed);
+            }
+            drawn = Some(bitmap);
+            if !sane || (seen - scale).abs() <= 0.01 * scale {
+                break;
+            }
+            scale = seen;
+        }
+        drawn
+    }
+
+    /// The pixels of a BMP as the system writes one for a page (32 bits to a pixel, none compressed, rows from the bottom up or, for a negative height, from the top) as a bitmap
+    /// of the `width` x `height` asked for (its top left corner on white paper, cut where larger and white where smaller), and the width that the BMP had.
+    fn from_bmp(file: &[u8], width: u32, height: u32) -> Option<(Bitmap, u32)> {
+        let word = |at: usize| Some(u32::from_le_bytes(file.get(at..at + 4)?.try_into().ok()?));
+        let (start, made_w, made_h) = (word(10)? as usize, word(18)?, word(22)? as i32);
+        let (rows, row) = (made_h.unsigned_abs() as usize, made_w as usize * 4);
+        if !file.starts_with(b"BM") || file.get(28..34)? != [32, 0, 0, 0, 0, 0] || made_w == 0 || rows == 0 {
+            return None;
+        }
+        let pixels = file.get(start..start.checked_add(row.checked_mul(rows)?)?)?;
+        let (line, keep) = (width as usize * 4, row.min(width as usize * 4));
+        let mut bgrx = vec![0xFF_u8; line * height as usize];
+        for y in 0..rows.min(height as usize) {
+            let from = if made_h > 0 { rows - 1 - y } else { y } * row;
+            bgrx[y * line..][..keep].copy_from_slice(&pixels[from..][..keep]);
+        }
+        Some((Bitmap { width, height, bgrx }, made_w))
+    }
+
+    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the way to draw one of them. `open` and `draw` wait for the system on the
+    /// thread that calls them, which is one of the background and never a window's: the system's streams need the messages of that one, which are not read meanwhile.
+    #[derive(Debug)]
+    pub struct Pdf {
+        /// The system's document, and the two streams that it reads from, which stay as long as it does.
+        held: Mutex<[Com; 3]>,
+        total: usize,
+        sizes: Vec<PageSize>,
+    }
+
+    impl Pdf {
+        /// Opens a PDF held in `bytes`, with no password: `Damaged` for a file that is not one, has no page or cannot be read, `Locked` for one that wants a password.
+        /// `LoadFromStreamAsync` (place 8 of IPdfDocumentStatics) takes a stream and writes the operation that loads the document, `GetResults` (place 8 of IAsyncOperation)
+        /// writes the document of an operation that completed, and `PageCount` (place 7 of IPdfDocument) a number.
+        pub fn open(bytes: Arc<Vec<u8>>) -> Result<Pdf, Trouble> {
+            if !has_header(&bytes) {
+                return Err(Trouble::Damaged);
+            }
+            let statics = class("Windows.Data.Pdf.PdfDocument", Some(&STATICS)).ok_or(Trouble::Damaged)?;
+            let (memory, runtime) = stream(&bytes).ok_or(Trouble::Damaged)?;
+            let (mut operation, mut document, mut total) = (null_mut(), null_mut(), 0u32);
+            // SAFETY: as it says.
+            let document = unsafe {
+                if com!(statics.0, 8, runtime.0 => Ptr, &mut operation => *mut Ptr) < 0 {
+                    return Err(Trouble::Damaged);
+                }
+                let operation = Com(operation);
+                if let Err(hr) = finish(&operation) {
+                    return Err(if hr == INVALID_PASSWORD { Trouble::Locked } else { Trouble::Damaged });
+                }
+                let document = Com::of(com!(operation.0, 8, &mut document => *mut Ptr), document).ok_or(Trouble::Damaged)?;
+                if com!(document.0, 7, &mut total => *mut u32) < 0 || total == 0 {
+                    return Err(Trouble::Damaged);
+                }
+                document
+            };
+            let total = total as usize;
+            let sizes = (0..total.min(MOST_PAGES)).map(|index| page(&document, index).map_or(LETTER, |page| size_of_page(&page))).collect();
+            Ok(Pdf { held: Mutex::new([document, memory, runtime]), total, sizes })
+        }
+
+        /// How many pages the file has (all of them, not only those that are shown).
+        pub fn total(&self) -> usize {
+            self.total
+        }
+
+        /// The sizes of the first `MOST_PAGES` pages.
+        pub fn sizes(&self) -> &[PageSize] {
+            &self.sizes
+        }
+
+        /// Draws page `index` (from 0) on white paper into `px_w` x `px_h` pixels, fitted to them. None for a page that is not there, for a size that is not within
+        /// `MAX_EDGE` and `MAX_PIXELS`, and for a page that the system does not give.
+        pub fn draw(&self, index: usize, px_w: u32, px_h: u32) -> Option<Bitmap> {
+            if index >= self.sizes.len() || px_w == 0 || px_h == 0 || px_w > MAX_EDGE || px_h > MAX_EDGE || u64::from(px_w) * u64::from(px_h) > MAX_PIXELS {
+                return None;
+            }
+            let held = self.held.lock().ok()?;
+            let options = class("Windows.Data.Pdf.PdfPageRenderOptions", None)?.query(&OPTIONS)?;
+            render(&options, &page(&held[0], index)?, px_w, px_h)
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        /// A BMP file of 32 bits that has `pixels` (four bytes each, as written: the first row of a positive height is the bottom one).
+        fn bmp(width: i32, height: i32, pixels: &[u8]) -> Vec<u8> {
+            let mut file = b"BM".to_vec();
+            file.extend_from_slice(&(54 + pixels.len() as u32).to_le_bytes());
+            file.extend_from_slice(&[0; 4]);
+            file.extend_from_slice(&54u32.to_le_bytes());
+            file.extend_from_slice(&40u32.to_le_bytes());
+            file.extend_from_slice(&width.to_le_bytes());
+            file.extend_from_slice(&height.to_le_bytes());
+            // One plane, 32 bits, no compression, and the five numbers that nothing here reads.
+            file.extend_from_slice(&[1, 0, 32, 0, 0, 0, 0, 0]);
+            file.extend_from_slice(&[0; 20]);
+            file.extend_from_slice(pixels);
+            file
+        }
+
+        #[test]
+        fn a_bmp_of_the_system_is_turned_over_into_rows_from_the_top() {
+            // Two pixels across and two down; the first row of the file is the bottom one.
+            let (bottom, top) = ([1, 2, 3, 255, 4, 5, 6, 255], [7, 8, 9, 255, 10, 11, 12, 255]);
+            let (up, made) = from_bmp(&bmp(2, 2, &[bottom, top].concat()), 2, 2).expect("a BMP of 32 bits is read");
+            assert_eq!((up.width, up.height, made), (2, 2, 2));
+            assert_eq!(up.bgrx, [top, bottom].concat(), "the top row comes first");
+            // A negative height is a file whose rows run from the top, and they are kept as they are.
+            assert_eq!(from_bmp(&bmp(2, -2, &[top, bottom].concat()), 2, 2).unwrap().0.bgrx, up.bgrx);
+        }
+
+        #[test]
+        fn a_bmp_that_is_not_what_the_system_writes_is_not_read() {
+            let pixels = [0u8; 16];
+            assert!(from_bmp(&bmp(2, 2, &pixels), 2, 2).is_some());
+            assert!(from_bmp(&bmp(2, 2, &pixels[..12]), 2, 2).is_none(), "a file that ends before its last pixel");
+            assert!(from_bmp(&bmp(0, 2, &pixels), 2, 2).is_none() && from_bmp(&bmp(2, 0, &pixels), 2, 2).is_none());
+            let mut other = bmp(2, 2, &pixels);
+            other[28] = 24;
+            assert!(from_bmp(&other, 2, 2).is_none(), "24 bits are not what a page is drawn in");
+            other[28] = 32;
+            other[30] = 3;
+            assert!(from_bmp(&other, 2, 2).is_none(), "nor is a compressed file");
+            assert!(from_bmp(b"BM", 2, 2).is_none() && from_bmp(&[], 2, 2).is_none());
+            let mut tall = bmp(2, 2, &pixels);
+            tall[22..26].copy_from_slice(&i32::MAX.to_le_bytes());
+            assert!(from_bmp(&tall, 2, 2).is_none(), "a height that the file has no pixels for");
+        }
+
+        #[test]
+        fn a_bitmap_a_pixel_off_is_made_the_size_asked_for_and_paper_stands_where_it_falls_short() {
+            let red = |side: usize| [0, 0, 255, 255].repeat(side * side);
+            let (cut, made) = from_bmp(&bmp(3, 3, &red(3)), 2, 2).unwrap();
+            assert_eq!((made, cut.width, cut.height, cut.bgrx.len()), (3, 2, 2, 16));
+            assert!(cut.bgrx.chunks(4).all(|pixel| pixel == [0, 0, 255, 255]), "what is cut off is the edge, and the rest is as it was");
+            let (more, made) = from_bmp(&bmp(2, 2, &red(2)), 3, 3).unwrap();
+            assert_eq!((made, more.width, more.height, more.bgrx.len()), (2, 3, 3, 36));
+            let pixel = |x: usize, y: usize| more.bgrx[(y * 3 + x) * 4..][..4].to_vec();
+            assert_eq!(pixel(1, 1), [0, 0, 255, 255]);
+            assert_eq!([pixel(2, 0), pixel(0, 2), pixel(2, 2)], [[255; 4]; 3], "paper at the right edge and the foot");
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -598,7 +963,7 @@ pub(crate) mod samples {
     /// `hashlib.md5` and a few lines of RC4, after algorithms 3.2 to 3.4 of the PDF 1.7 specification) for the user password `secret` and the owner
     /// password `owner`, with the identifier of 16 bytes of 0x11 and `/P -4`. The empty password, which is all that the viewer ever tries, does not
     /// open it, so CoreGraphics says the file is locked, as it does for a file that Acrobat wrote. The page's content is not encrypted: nobody reads it.
-    #[cfg(unix)]
+    #[cfg(any(unix, windows))]
     pub fn locked() -> Vec<u8> {
         let owner = "92fe0f4454ad4c9644693f33c07cb54f587dce1e2682fe9ecea6107a1ef630dd";
         let user = "fc2fe2dee9c946193517878449d869e9e797a1e1fc4c6b300460de286c03b489";
@@ -608,7 +973,7 @@ pub(crate) mod samples {
     }
 }
 
-#[cfg(all(test, feature = "gui", target_os = "macos"))]
+#[cfg(all(test, any(all(feature = "gui", target_os = "macos"), windows)))]
 mod system_tests {
     use super::samples::{locked, pdf, red_left};
     use super::*;
@@ -648,7 +1013,9 @@ mod system_tests {
         assert_eq!(at(&small, 75, 25), (255, 255, 255));
         // A bitmap that is a pixel off the page's shape is filled all the same: the paper reaches the last column and the last row.
         let off = pdf.draw(0, 399, 200).unwrap();
-        assert_eq!(at(&off, 398, 199), (255, 255, 255));
+        // Windows draws the last row and column of a page a level off white (254) where the page's edge falls between two pixels: paper all the same.
+        let (corner, white) = (at(&off, 398, 199), if cfg!(windows) { 254 } else { 255 });
+        assert!(corner.0 >= white && corner.1 >= white && corner.2 >= white, "the paper reaches the last column and the last row: {corner:?}");
         let red = at(&off, 198, 199);
         assert!(red.0 > 200, "the red square stands up to the bottom row: {red:?}");
     }
