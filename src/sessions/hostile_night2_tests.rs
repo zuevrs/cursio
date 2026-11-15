@@ -520,3 +520,6 @@ mod leftovers;
 
 #[path = "hostile_markers_tests.rs"]
 mod markers;
+
+#[path = "hostile_under_a_file_tests.rs"]
+mod under_a_file;
