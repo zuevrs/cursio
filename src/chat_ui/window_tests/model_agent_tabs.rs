@@ -38,11 +38,25 @@ fn key_of(name: &str) -> &'static str {
 /// The window of a Thread with Claude Code, with motion on the step clock, as a scripted run that asks for the steps has it (`CURSIO_MOTION=step`: the library's own animations stand at their
 /// end, and `widgets::now()` moves only where a test moves it, here with `settled`). The card of an empty Thread slides to make room for the menu on the wall clock, and a card that slides
 /// under a pointer at rest makes the rows hover at whatever moment the frames happen to come: a hover clears the lit row and takes the keys, so the same test passed on a quiet machine and
-/// failed on a busy one.
-fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, impl Sized) {
+/// failed on a busy one. The clock is taken before the window opens, so that nothing the window makes was stamped by the wall clock.
+fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Calm) {
+    let calm = Calm { _clock: crate::widgets::step_clock_in_test() };
     let (guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
     cx.update(|cx| cx.set_reduce_motion(true));
-    (guard, handle, terminal, view, crate::widgets::step_clock_in_test())
+    (guard, handle, terminal, view, calm)
+}
+
+/// What a test of this file holds besides the window: the step clock, and the process's flag for motion put back where a process starts it when the test ends, well or not. The app's own flag
+/// that `window_of` turns goes with the app, and a `follow_the_system` that runs in the window may copy it into the process's: this gives it back while the window lock is still held,
+/// since the guard of the lock is the last of the bindings of a test to be let go.
+struct Calm {
+    _clock: crate::widgets::TestStepClockGuard,
+}
+
+impl Drop for Calm {
+    fn drop(&mut self) {
+        crate::widgets::forget_the_ask_for_less_in_test();
+    }
 }
 
 fn tell(cx: &mut TestAppContext, view: &Entity<ChatView>, list: fn() -> AgentList) {
