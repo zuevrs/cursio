@@ -90,17 +90,20 @@ impl Shell {
         self.hotkey_problem = None;
         self.inbox_problem = None;
         self.waiting_problem = None;
+        self.quick.problem = None;
         // While the settings record a key, the keys are let go of: what is pressed is a key to be named, and not a command.
         if self.shortcuts_paused {
             return;
         }
         let config = &self.config;
-        let wanted: [(bool, hotkey::Slot, &str, Pressed, &str); 3] = [
+        let wanted: [(bool, hotkey::Slot, &str, Pressed, &str); 4] = [
             (config.hotkey.enabled, hotkey::Slot::Window, &config.hotkey.key, summon::shortcut, "Show Cursio"),
             (config.rail.show != Show::Never && !config.rail.key.trim().is_empty(), hotkey::Slot::Rail, &config.rail.key, summon::inbox_key, "Answer agents"),
             (!config.next_waiting.trim().is_empty(), hotkey::Slot::NextWaiting, &config.next_waiting, summon::next_waiting_key, "Next agent that waits"),
+            // The small bar over every window (`quick.rs`), which the key brings and takes away.
+            (!config.quick_entry.key.trim().is_empty(), hotkey::Slot::QuickEntry, &config.quick_entry.key, summon::quick_entry_key, "Quick Entry"),
         ];
-        let mut problems: [Option<String>; 3] = [None, None, None];
+        let mut problems: [Option<String>; 4] = [None, None, None, None];
         let mut keys = Vec::new();
         for (at, (on, slot, spec, on_key, name)) in wanted.into_iter().enumerate() {
             if !on {
@@ -120,10 +123,11 @@ impl Shell {
                 }
             }
         }
-        let [window, rail, waiting] = problems;
+        let [window, rail, waiting, quick] = problems;
         self.hotkey_problem = window;
         self.inbox_problem = rail;
         self.waiting_problem = waiting;
+        self.quick.problem = quick;
         self.place.keys = keys;
     }
 

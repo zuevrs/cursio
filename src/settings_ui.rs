@@ -3684,11 +3684,12 @@ impl SettingsView {
                 "hotkey global summon window",
                 self.shortcut(Shortcut::Window, cx),
             ),
-            self.row_mac_only(
-                mac_only::MacOnly::QuickEntryKey,
+            // The fourth key is the bar's: Windows brings it too (`shell/place.rs`, `quick.rs`), so its row has its well on a PC as on a Mac.
+            self.row_told(
+                shortcut_name(Shortcut::QuickEntry),
                 self.shortcut_detail(Shortcut::QuickEntry, "A field over every window: words, a file or a picture to an agent"),
                 "hotkey global quick entry bar prompt field send agent",
-                || self.shortcut(Shortcut::QuickEntry, cx),
+                self.shortcut(Shortcut::QuickEntry, cx),
             ),
             self.row_mac_only(
                 mac_only::MacOnly::MenuBarClick,
