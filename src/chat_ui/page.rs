@@ -306,7 +306,8 @@ pub(super) enum Pill {
     /// The end has been out of sight for `SETTLE` (under a page or where none owns it), or a hand moved the list: the pill may be drawn.
     Offered,
     /// The end is out of sight and it is too soon to say that the reader went away from it: not yet, and one more frame is asked for to see whether it stays so,
-    /// in every frame until `SETTLE` has passed.
+    /// in every frame until `SETTLE` has passed. Also the frame in which a hand moved the list while the end it knows is the one of the place before the move: it
+    /// cannot say where the end stands now, and the frame that is asked for can (`Page::pill`, `late`).
     Waits,
 }
 
@@ -369,6 +370,11 @@ pub(super) struct Page {
     /// Where the reader stands for the way back where no page owns the end (`pill`), and where the list stood in the frame before.
     stand: std::cell::Cell<Stand>,
     stood: std::cell::Cell<Option<(usize, f32)>>,
+    /// A hand moved the list in a frame that still read the end of the place that the list had left (`pill`): the frames after it are the first that know where the
+    /// end stands, so the move is theirs to act on. 2 in the frame after the one that showed the move, 1 in the next, none when it was acted on or never was one.
+    late: std::cell::Cell<u8>,
+    /// The page itself put the list somewhere since the frame before (`begin`, `take_settle`): that move is the page's and no hand's.
+    own: std::cell::Cell<bool>,
     /// What the record of the pill keeps of the frames between one flip of `pill_allowed` and the next (`pill_flips`).
     flips: Watch,
     #[cfg(test)]
@@ -461,7 +467,8 @@ impl Page {
     /// stretch, so never for two frames only (fix413, the owner's A817, the third time: when the agent's ask is answered and its dock goes, the box of the list grows
     /// and the end is below the foot in exactly two frames, and the second of them offered the pill for the one frame that was left before the end was drawn again).
     /// Every frame of the wait asks for the next (`Pill::Waits`), and one that has the end in plain view puts the wait out (`Held`). A hand that moved the list has
-    /// the way back at once under a page too, as below, so a reader who turns the wheel up does not wait, and it stays up until the end is in plain view again.
+    /// the way back at once under a page too, as below, so a reader who turns the wheel up does not wait SETTLE, and it stays up until the end is in plain view again.
+    /// A wheel that is turned once is told by a frame that still reads the end of the place before (`late`), so its way back comes with the second frame after that one.
     ///
     /// Where no page owns the end the kit's word stood alone (fix399, the owner's A817, the second time: the blue pill came in for a moment when a row of commands
     /// came and went and the box of the list changed for a few frames, and the end was below the foot in them). The wait is the same `SETTLE` there, counted from the
@@ -472,12 +479,24 @@ impl Page {
     pub(super) fn pill(&self, reads: bool, look: Look, now: Instant) -> Pill {
         // Where the list stands is told in every frame, so that a place that is not the one of the frame before is seen in the frame that it is.
         let moved = self.stood.replace(Some(look.top)).is_some_and(|was| was.0 != look.top.0 || (was.1 - look.top.1).abs() > MOVED);
+        let by_hand = moved && !look.following;
+        // `reads` comes from the rows of the frame before this one (a frame is built before its rows are laid out), so in the frame in which a hand moves the list
+        // it still says that the end is in plain view at the place that the list has just left, and the move would be used up there: the frames after it, which know
+        // where the end stands now, find the list where it stood in the frame before and no hand to blame. That is why a reader who turned the wheel up from the end
+        // under a page waited SETTLE for the way back, or never had it where no frame came (fix424). So the move is kept (`late`) for the two frames that follow:
+        // the first that knows the end is out of sight waits as any frame does, and the second offers the way back, with a frame asked for in each. The page's own
+        // moves (the message put on its line) are not a hand's.
+        let own = self.own.take();
+        let coming = self.late.get();
         if reads {
             self.unseen.set(Unseen::No);
             self.stand.set(Stand::At);
-            return Pill::Held;
+            self.late.set(if by_hand && !own { 2 } else { 0 });
+            // The end that this frame reads is the one of the place before the move, and the frame that is asked for knows where the end stands.
+            return if self.late.get() > 0 { Pill::Waits } else { Pill::Held };
         }
-        let hand = moved && !look.following;
+        self.late.set(coming.saturating_sub(1));
+        let hand = by_hand || (coming == 1 && !look.following);
         if self.owns_the_end() {
             let since = match self.unseen.get() {
                 Unseen::Up => return Pill::Offered,
@@ -570,6 +589,7 @@ impl Page {
     /// The list was put to stand on the item `owner`, which says `text`, `margin` points under the top of the box: the page holds.
     pub(super) fn begin(&mut self, owner: usize, text: &str, margin: f32) {
         self.room_left = false;
+        self.own.set(true);
         self.held = Some(Held {
             owner,
             text: text.to_string(),
@@ -604,7 +624,12 @@ impl Page {
     /// The move is over in this frame: the list is to be put to stand on the item `.0`, `.1` points under the top (`ChatView::reveal_inset`), before it is
     /// laid out. Asked by the frame once, after `room_now`.
     pub(super) fn take_settle(&mut self) -> Option<(usize, f32)> {
-        self.settle.take()
+        let settle = self.settle.take();
+        // The list is put on the message in this frame by the page, and a frame that sees it moved must not take that for a hand (`pill`).
+        if settle.is_some() {
+            self.own.set(true);
+        }
+        settle
     }
 
     /// Whether the page is waiting for the work of the turn to finish folding: a frame is asked for until it has (`ChatView::room_now`), so that

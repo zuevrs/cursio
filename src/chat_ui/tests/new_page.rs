@@ -496,3 +496,29 @@ fn the_room_that_a_page_left_is_the_pages_end_still_and_the_pill_waits_there_too
     page.leaves_room(true);
     assert_eq!(quiet(&page, false, at(316)), Pill::Waits, "and a room that is left again begins the wait again");
 }
+
+// The page that puts the list on its message (`take_settle`) moves the list and no hand did (fix424): the frame that shows it there reads the end of the place before, and
+// the frames after it, with an answer that has no end drawn yet, must not take that move for the reader's, or the way back would come in for every message that gets its page.
+#[test]
+fn the_list_that_the_page_puts_on_its_message_is_no_hand_for_the_way_back() {
+    let started = Instant::now();
+    let at = |ms: u64| started + Duration::from_millis(ms);
+    let mut page = Page::default();
+    page.begin_gliding(5, "the message", S4);
+    let (top, end) = (BOTTOM - S5 - 30.0 - 40.0, BOTTOM - S5 - 30.0);
+    // The list follows the end for the whole of the move, and stands where the frames of the pill saw it until the move is over.
+    let following = Look { in_sight: true, following: true, top: (4, 0.0) };
+    for ms in [0, 16, 48, 100, 150, 199] {
+        page.frame(&gliding(started, ms, top, end, 30.0));
+        assert_eq!(page.pill(true, following, at(ms)), Pill::Held, "{ms} ms: the reader is at the end, and the list follows it");
+    }
+    page.frame(&gliding(started, 200, top, end, 30.0));
+    assert_eq!(page.take_settle(), Some((5, S4)), "the list is to be put on the message, by the page");
+    // In that frame the list stands on the message and does not follow the end: the place is not the one of the frame before, and the end it reads is the old one.
+    let put = Look { in_sight: true, following: false, top: (5, S4) };
+    assert_eq!(page.pill(true, put, at(200)), Pill::Held, "the page moved the list and no hand did: nothing is asked for");
+    // The answer begins and the end of what was said last is not drawn yet, in two frames in a row: not the reader going away, as ever.
+    let away = Look { in_sight: false, ..put };
+    assert_eq!(page.pill(false, away, at(216)), Pill::Waits, "the first frame with no end drawn waits");
+    assert_eq!(page.pill(false, away, at(232)), Pill::Waits, "and so does the second: the move of the page was never a hand's");
+}
