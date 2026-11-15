@@ -638,9 +638,11 @@ impl Workspace {
     /// The line that a new pane is typed with: `input` with Cursio's tools as the settings say for its folder, and, where it starts a Thread whose agent has an adapter
     /// ready in a holder for this folder, the word that takes it (`warm_take`), as a switch to a Thread does. The holder is asked for BEFORE the tools are put on the line:
     /// `warm_take` works out the line the holder was started for from the line as it is given, and `thread_line` adds the tools to that itself, so the two must meet on
-    /// the same line. A holder that is not ready, or was started for other words, is not taken, and any line that starts no Thread is as it was.
+    /// the same line. A holder that is not ready, or was started for other words, is not taken, and any line that starts no Thread is as it was. A line that starts a
+    /// Thread is also noted as the Thread opened last, which is what an adapter is held for beside it (`note_thread_opened`).
     pub(super) fn line_for_new_pane(&mut self, input: String, cwd: Option<&Path>) -> String {
         let tools = self.settings_in(cwd).chat_tools;
+        self.note_thread_opened(&input, cwd, tools);
         crate::agents::with_chat_tools(&self.warm_take(input, cwd), tools)
     }
 

@@ -5,13 +5,20 @@
 //! switch, so ONE adapter of the agent is started and asked `initialize` and nothing else (never a session, a load, a prompt, a read of a session file),
 //! and held; the next Thread of that agent TAKES it (`acp::warm`), and its start skips the spawn and the handshake.
 //!
+//! A person who opens a Thread of an agent is likely to open another of the same agent next, and that one would find none: the holder of a screen is let go of
+//! when a Thread of its agent runs (it has an adapter of its own), and a Thread that took the holder left nothing behind. So the agent whose Thread was opened
+//! LAST in this window (`World::last`) has one adapter held for its next Thread as well, in the folder of the last one, while a Thread of it runs. It is the same
+//! slot as a screen's (at most one for each agent and two in all), it is let go of at the times of any other (`UNUSED_AFTER`, `AWAY_FOR`) and when the agent
+//! or the folder is not the last one's any more, and none is started once the last Thread is older than `UNUSED_AFTER`: a person who has not opened another in
+//! that time is not about to.
+//!
 //! `plan` reads no clock, no window and no process: the caller says what the panes and the held adapters are and the time as a number of its own clock
 //! (`widgets::clock_elapsed()` in the window, so a test moves it with `advance_clock` and never waits). That is what lets every reason to let go have its
 //! own test, as in `asleep.rs`. Where the facts come from, and what is done with the answer, is `warm_watch.rs`.
 //!
 //! The rule is CAUTIOUS in one direction: an idle adapter costs what the agent's own process costs (often hundreds of megabytes, `asleep.rs`), so the
-//! default is not to hold one. At most one for each agent and two in all, none for an agent that answers at once, none for an agent that a Thread of this
-//! window already runs, and none that is not wanted any more a minute after the window left the front.
+//! default is not to hold one. At most one for each agent and two in all, none for an agent that answers at once, none for a screen's sake for an agent that a
+//! Thread of this window already runs (the Thread opened last is the one exception), and none that is not wanted any more a minute after the window left the front.
 
 use crate::sessions::Product;
 use std::path::{Path, PathBuf};
@@ -54,6 +61,16 @@ pub(super) struct Pane {
     pub focused: bool,
 }
 
+/// The Thread that was opened last in this window: the agent and the folder it was started in, and when. A person who opens one is likely to open another of the
+/// same agent in the same folder, which is what an adapter held ahead is for; `UNUSED_AFTER` after it was opened is as long as that is waited for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Last {
+    pub product: Product,
+    pub folder: PathBuf,
+    /// When it was opened, by the caller's clock.
+    pub at: Duration,
+}
+
 /// How far along an adapter that is held is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum State {
@@ -76,6 +93,8 @@ pub(super) struct Held {
     pub stamp: u64,
     /// The process is still there.
     pub alive: bool,
+    /// It was started for the next Thread of the agent whose Thread was opened last (`World::last`), not for a screen: what its reason to go is called.
+    pub for_last: bool,
 }
 
 /// Whether the window is in front.
@@ -100,6 +119,8 @@ pub(super) struct World<'a> {
     pub stamp_now: &'a dyn Fn(Product, &Path) -> u64,
     /// The agents that were left cold on purpose, and until when.
     pub cool_until: &'a [(Product, Duration)],
+    /// The Thread that was opened last, where its folder is known.
+    pub last: Option<&'a Last>,
 }
 
 /// Why an adapter is let go of. Each is one test (`every_reason_to_let_go_has_a_test`), and `ALL` is the list that test walks.
@@ -111,7 +132,8 @@ pub(super) enum Why {
     Unused,
     /// No pane shows the agent's own screen in its folder any more.
     NoScreen,
-    /// A Thread of the agent runs in this window: it has its own adapter, and a second one is not held.
+    /// A Thread of the agent runs in this window: it has its own adapter, and a second one is not held for a screen. (One held for the next Thread of the agent
+    /// used last is another matter: `NotLast`.)
     ThreadRuns,
     /// The window was away from the front for more than `AWAY_FOR`.
     Away,
@@ -121,12 +143,16 @@ pub(super) enum Why {
     Gone,
     /// It did not answer `initialize` in `START_WITHIN`.
     Slow,
+    /// It was held for the next Thread of the agent whose Thread was opened last, and that is another agent's now (or the same agent's in another folder, or the
+    /// Thread is too old to be followed by another), and no screen of its own agent has a use for it.
+    NotLast,
 }
 
 impl Why {
     /// Every reason, for the test that each has its own.
     #[cfg(test)]
-    pub(super) const ALL: [Why; 8] = [Why::Off, Why::Unused, Why::NoScreen, Why::ThreadRuns, Why::Away, Why::Changed, Why::Gone, Why::Slow];
+    pub(super) const ALL: [Why; 9] =
+        [Why::Off, Why::Unused, Why::NoScreen, Why::ThreadRuns, Why::Away, Why::Changed, Why::Gone, Why::Slow, Why::NotLast];
 
     /// Whether the agent is left cold for a while after this: an adapter that could not be held, or ended while it was, is not started again at once.
     pub(super) fn cools(self) -> bool {
@@ -137,10 +163,16 @@ impl Why {
 /// What the window is to do.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) enum Action {
-    /// Start an adapter of this agent for this folder, and ask it `initialize`.
-    Start { product: Product, folder: PathBuf },
+    /// Start an adapter of this agent for this folder, and ask it `initialize`. `for_last`: it is for the next Thread of the agent whose Thread was opened last,
+    /// and the line to start it from is that Thread's; otherwise it is for a quiet screen, and the line is the one that screen remembers.
+    Start { product: Product, folder: PathBuf, for_last: bool },
     /// Let the adapter of this agent go.
     Drop { product: Product, why: Why },
+}
+
+/// Whether the Thread opened last was of this agent in this folder, and not longer ago than an adapter is held for: the next Thread is looked for in that time.
+fn is_last(world: &World, product: Product, folder: &Path) -> bool {
+    world.last.is_some_and(|last| last.product == product && last.folder == folder && world.now.saturating_sub(last.at) <= UNUSED_AFTER)
 }
 
 /// The reason to let go of `held`, if there is one: the first in the order of what is cheapest to know.
@@ -151,11 +183,18 @@ fn reason_to_drop(world: &World, held: &Held) -> Option<Why> {
     if !held.alive {
         return Some(Why::Gone);
     }
-    if world.panes.iter().any(|pane| pane.product == held.product && pane.shows == Shows::Thread) {
-        return Some(Why::ThreadRuns);
-    }
-    if !world.panes.iter().any(|pane| pane.product == held.product && pane.folder == held.folder && matches!(pane.shows, Shows::Screen { .. })) {
-        return Some(Why::NoScreen);
+    // What an adapter was held for says what lets it go: one held for a screen is not wanted where a Thread of the agent runs or no screen of it is left, and one held
+    // for the next Thread of the agent used last is wanted for as long as that agent and folder are the last ones (a Thread of it that runs is what it is held beside).
+    if !is_last(world, held.product, &held.folder) {
+        let thread_runs = world.panes.iter().any(|pane| pane.product == held.product && pane.shows == Shows::Thread);
+        let screen = world.panes.iter().any(|pane| pane.product == held.product && pane.folder == held.folder && matches!(pane.shows, Shows::Screen { .. }));
+        if thread_runs || !screen {
+            return Some(match (held.for_last, thread_runs) {
+                (true, _) => Why::NotLast,
+                (false, true) => Why::ThreadRuns,
+                (false, false) => Why::NoScreen,
+            });
+        }
     }
     if let Front::Away { since } = world.front
         && world.now.saturating_sub(since) > AWAY_FOR
@@ -183,8 +222,9 @@ fn pane_to_hold_for<'a>(panes: &[&'a Pane]) -> Option<&'a Pane> {
     panes.iter().copied().filter(|pane| (QUIET_FOR..=UNUSED_AFTER).contains(&quiet(pane))).max_by_key(|pane| (pane.focused, quiet(pane)))
 }
 
-/// What to do now: the adapters to let go of first, then the ones to start. Nothing is started while the window is not in front, for an agent that a
-/// Thread of this window runs, for one that is cold on purpose, for one whose card gives no time (or one under `SLOW_FROM`), or past the limits.
+/// What to do now: the adapters to let go of first, then the ones to start. Nothing is started while the window is not in front, for one that is cold on purpose,
+/// for one whose card gives no time (or one under `SLOW_FROM`), or past the limits. A quiet screen asks for an adapter only where no Thread of its agent runs; the
+/// Thread opened last asks for one for the next Thread of its agent, though that Thread runs, when no screen has asked for the agent already.
 pub(super) fn plan(world: &World) -> Vec<Action> {
     let mut actions = Vec::new();
     let mut kept: Vec<&Held> = Vec::new();
@@ -197,39 +237,51 @@ pub(super) fn plan(world: &World) -> Vec<Action> {
     if !world.on || world.front != Front::Here {
         return actions;
     }
-    // The agents that have a quiet screen, the slowest to answer first: the longer the wait, the more a held adapter saves.
-    let mut wanted: Vec<(Duration, Product, &Pane)> = Vec::new();
+    let cold = |product: Product| world.cool_until.iter().any(|(cooled, until)| *cooled == product && world.now < *until);
+    // An adapter that is let go of in this turn for not having worked is not started again in it.
+    let failed = |actions: &[Action], product: Product| actions.iter().any(|action| matches!(action, Action::Drop { product: dropped, why } if *dropped == product && why.cools()));
+    // The agents that are asked for, the slowest to answer first: the longer the wait, the more a held adapter saves. Each is the time, the agent, the folder, and
+    // whether it is for the Thread opened last and not for a quiet screen.
+    let mut wanted: Vec<(Duration, Product, PathBuf, bool)> = Vec::new();
     for pane in world.panes {
-        if wanted.iter().any(|(_, product, _)| *product == pane.product) {
+        if wanted.iter().any(|(_, product, _, _)| *product == pane.product) {
             continue;
         }
         let Some(time) = (world.card)(pane.product).filter(|time| *time >= SLOW_FROM) else {
             continue;
         };
-        if world.cool_until.iter().any(|(product, until)| *product == pane.product && world.now < *until) {
+        if cold(pane.product) || failed(&actions, pane.product) {
             continue;
         }
         if world.panes.iter().any(|other| other.product == pane.product && other.shows == Shows::Thread) {
             continue;
         }
-        // An adapter that is let go of in this turn for not having worked is not started again in it.
-        if actions.iter().any(|action| matches!(action, Action::Drop { product, why } if *product == pane.product && why.cools())) {
-            continue;
-        }
         let screens: Vec<&Pane> = world.panes.iter().filter(|other| other.product == pane.product).collect();
         if let Some(chosen) = pane_to_hold_for(&screens) {
-            wanted.push((time, pane.product, chosen));
+            wanted.push((time, pane.product, chosen.folder.clone(), false));
         }
     }
-    wanted.sort_by_key(|(time, _, _)| std::cmp::Reverse(*time));
-    for (_, product, pane) in wanted {
+    // The agent whose Thread was opened last, for the Thread after it. Not in the first moments of that Thread (`QUIET_FOR`: its own adapter is starting then, and the
+    // one held ahead is for the Thread after it), and only while another Thread may follow (`UNUSED_AFTER`), which is also what keeps an adapter that was let go of as
+    // unused from being started again for the same Thread. A screen that has asked for the agent already is the one the adapter is held for.
+    if let Some(last) = world.last
+        && !wanted.iter().any(|(_, product, _, _)| *product == last.product)
+        && (QUIET_FOR..=UNUSED_AFTER).contains(&world.now.saturating_sub(last.at))
+        && let Some(time) = (world.card)(last.product).filter(|time| *time >= SLOW_FROM)
+        && !cold(last.product)
+        && !failed(&actions, last.product)
+    {
+        wanted.push((time, last.product, last.folder.clone(), true));
+    }
+    wanted.sort_by_key(|(time, _, _, _)| std::cmp::Reverse(*time));
+    for (_, product, folder, for_last) in wanted {
         let held_for_it = kept.iter().filter(|held| held.product == product).count();
         // Every one that is not let go of counts, and so does each one that this turn starts.
         let started = actions.iter().filter(|action| matches!(action, Action::Start { .. })).count();
         if held_for_it >= MOST_PER_AGENT || kept.len() + started >= MOST_ALL {
             continue;
         }
-        actions.push(Action::Start { product, folder: pane.folder.clone() });
+        actions.push(Action::Start { product, folder, for_last });
     }
     actions
 }

@@ -409,6 +409,124 @@ fn a_window_that_is_asked_for_holders_holds_none_where_there_is_no_socket_and_ty
     assert_eq!(held(cx, &workspace), (vec![(Product::Claude, true)], Vec::new()), "and none of it was lent");
 }
 
+// ---- the Thread opened last
+
+/// The line that starts a Thread of OpenCode, as a pane's shell is typed it.
+#[cfg(unix)]
+const OPENCODE: &str = r#""$CURSIO_BIN" acp --name "OpenCode" -- opencode acp"#;
+
+/// A new Thread (a tab, a split, a key) of `input` in `folder`, as the window types it: where a holder that stands ready is taken for it, and where it is noted as
+/// the Thread opened last.
+#[cfg(unix)]
+fn new_thread(cx: &mut TestAppContext, workspace: &Entity<Workspace>, input: &str, folder: &str) -> String {
+    let folder = PathBuf::from(folder);
+    workspace.update(cx, |ws, _| ws.line_for_new_pane(input.to_string(), Some(folder.as_path())))
+}
+
+/// The agent and the folder of the Thread opened last, as the window remembers them.
+#[cfg(unix)]
+fn last_thread(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> Option<(Product, PathBuf)> {
+    cx.update(|cx| workspace.read(cx).warm.last_agent())
+}
+
+/// The second Thread that a person opens in a row finds the adapter that was held for it while the first one ran, and a third is held for in its turn: the wait that
+/// the second paid before (the adapter's start and its `initialize`) is not paid.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_second_thread_in_a_row_takes_the_adapter_that_was_held_for_it_while_the_first_one_ran(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    // A shell and a Thread of Claude Code in the same folder, and no screen of an agent: the only reason to hold an adapter is the Thread that was opened.
+    let (_guard, handle, workspace) = screens(cx, &[(91, "zsh", "/w/one"), (92, "claude", "/w/one")]);
+    hear(cx, &workspace, 92, &a_thread(92));
+    let first = new_thread(cx, &workspace, CLAUDE, "/w/one");
+    assert!(!first.contains("--warm-take"), "none stood ready for the first: {first}");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::Claude, PathBuf::from("/w/one"))));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "a Thread that has only just opened is starting its own adapter: none beside it yet");
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "one is held for the next Thread, though this one runs; it has not answered yet");
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0.len(), 1, "one for the agent, however often it is looked at");
+    // It has answered `initialize`, and the second Thread is typed.
+    workspace.update(cx, |ws, _| ws.warm.answered(Product::Claude));
+    let second = new_thread(cx, &workspace, CLAUDE, "/w/one");
+    assert!(second.contains("--warm-take"), "the second Thread takes the holder: {second}");
+    assert_eq!(crate::agents::fresh_chat_command(&second), Some(held_line()), "and it is the very line that the holder was started for: {second}");
+    assert_eq!(held(cx, &workspace), (Vec::new(), vec![Product::Claude]), "the holder is the second Thread's now");
+    // Nothing is held beside the second Thread in its first moments, and one is held for the third after them.
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, Vec::new());
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)], "a new one is held for the Thread after it");
+}
+
+/// Only a line that starts a Thread is the Thread opened last; one that goes back to a session counts, and the adapter held after it is for a new Thread.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn the_thread_opened_last_is_the_last_line_that_starts_a_thread_in_a_known_folder_and_an_agent_that_can_be_told(cx: &mut TestAppContext) {
+    let (_guard, _handle, workspace) = screens(cx, &[(91, "zsh", "/w/one")]);
+    assert_eq!(last_thread(cx, &workspace), None, "none was opened yet");
+    new_thread(cx, &workspace, CLAUDE, "/w/one");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::Claude, PathBuf::from("/w/one"))));
+    // The agent's own screen and a shell command are no Thread: the last stays.
+    new_thread(cx, &workspace, "claude --resume s1", "/w/two");
+    new_thread(cx, &workspace, "ls -l", "/w/two");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::Claude, PathBuf::from("/w/one"))), "a screen and a command are no Thread");
+    // Another agent's Thread, going back to a session, in another folder.
+    let resumes = OPENCODE.replacen(" -- ", " --resume s1 -- ", 1);
+    new_thread(cx, &workspace, &resumes, "/w/two");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::OpenCode, PathBuf::from("/w/two"))));
+    // A Thread of no known folder, and one of an agent that cannot be told, has nothing an adapter could be held for: it is the last, and none is remembered.
+    workspace.update(cx, |ws, _| ws.line_for_new_pane(CLAUDE.to_string(), None));
+    assert_eq!(last_thread(cx, &workspace), None, "no folder");
+    new_thread(cx, &workspace, CLAUDE, "/w/one");
+    new_thread(cx, &workspace, r#""$CURSIO_BIN" acp --name "Mine" -- some-agent-of-his-own --acp"#, "/w/one");
+    assert_eq!(last_thread(cx, &workspace), None, "an agent that is none of the nine");
+    // A window that holds none notes none: the Thread that was the last stays the last.
+    new_thread(cx, &workspace, CLAUDE, "/w/one");
+    workspace.update(cx, |ws, _| ws.ask_for_warm_adapters(false));
+    new_thread(cx, &workspace, OPENCODE, "/w/two");
+    assert_eq!(last_thread(cx, &workspace), Some((Product::Claude, PathBuf::from("/w/one"))), "no `warm yes`: nothing is noted");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_thread_that_goes_back_to_a_session_is_followed_by_an_adapter_for_a_new_one(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "zsh", "/w/one")]);
+    let resumes = CLAUDE.replacen(" -- ", " --resume s1 -- ", 1);
+    let first = new_thread(cx, &workspace, &resumes, "/w/one");
+    assert!(first.contains("--resume s1"), "{first}");
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)]);
+    workspace.update(cx, |ws, _| ws.warm.answered(Product::Claude));
+    let second = new_thread(cx, &workspace, CLAUDE, "/w/one");
+    assert!(second.contains("--warm-take"), "the adapter is for a new Thread, whatever session the last one went back to: {second}");
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_thread_of_another_agent_moves_the_adapter_to_that_agent_and_leaves_the_first_not_cooled(cx: &mut TestAppContext) {
+    let _front = Front::is_here();
+    let (_guard, handle, workspace) = screens(cx, &[(91, "zsh", "/w/one")]);
+    new_thread(cx, &workspace, CLAUDE, "/w/one");
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::Claude, false)]);
+    new_thread(cx, &workspace, OPENCODE, "/w/one");
+    widgets::advance_clock(Duration::from_secs(3));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace).0, [(Product::OpenCode, false)], "the adapter of Claude Code is let go of, and one is held for the agent used last");
+    assert!(!cool(cx, &workspace, Product::Claude), "it did nothing wrong");
+    // The last Thread is old: nothing is held for a person who has not opened another in that time.
+    widgets::advance_clock(Duration::from_secs(181));
+    look(cx, handle, &workspace);
+    assert_eq!(held(cx, &workspace), (Vec::new(), Vec::new()), "three minutes on, and none is started again for the same Thread");
+}
+
 // ---- how a holder that a Thread took ended
 
 /// A program that ends with `code` at once: the holder of a Thread, as the window sees its end.
