@@ -107,11 +107,10 @@ fn on_windows_with_the_list_open_the_head_is_in_the_bars_row_and_the_card_has_no
     }
     // The bar keeps its buttons, at the right of the head and in the same row. Mended to the new fact (his A858, rule 8): the search and the one menu are the list's now (head and
     // foot) while it stands beside the panes, so the bar's button here is Files'.
-    for name in ["files"] {
-        let button = seen.get(name).unwrap_or_else(|| panic!("{name} is the bar's and the bar is drawn"));
-        assert!(button[1] + button[3] <= BAR_HEIGHT, "{name} is in the row: {button:?}");
-        assert!(button[0] >= head[0] + head[2] - 0.5, "{name} stands after the head, not over it: {button:?} {head:?}");
-    }
+    let name = "files";
+    let button = seen.get(name).unwrap_or_else(|| panic!("{name} is the bar's and the bar is drawn"));
+    assert!(button[1] + button[3] <= BAR_HEIGHT, "{name} is in the row: {button:?}");
+    assert!(button[0] >= head[0] + head[2] - 0.5, "{name} stands after the head, not over it: {button:?} {head:?}");
     // The card has no head: what it holds begins at its border.
     assert_eq!(seen["pane-body-100"][1], card.y + PANE_EDGE, "the Thread begins right under the row: {:?}", seen["pane-body-100"]);
 }
