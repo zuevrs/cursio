@@ -2206,12 +2206,10 @@ impl Workspace {
                 Some(PageKey::Address) => {
                     self.browser_edit_address(window, cx);
                     cx.stop_propagation();
-                    return;
                 }
                 Some(PageKey::ToTerminal) => {
                     self.browser_hands_back(window, cx);
                     cx.stop_propagation();
-                    return;
                 }
                 _ => {}
             }
