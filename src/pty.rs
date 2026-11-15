@@ -532,7 +532,7 @@ pub fn wait_for_prompt(master: &File, limit: std::time::Duration) -> ShellWait {
         // value we own; a failure just ends the wait.
         unsafe {
             let mut settings: libc::termios = std::mem::zeroed();
-            (libc::tcgetattr(master.as_raw_fd(), &mut settings) == 0).then(|| settings.c_lflag & libc::ECHO == 0)
+            (libc::tcgetattr(master.as_raw_fd(), &mut settings) == 0).then_some(settings.c_lflag & libc::ECHO == 0)
         }
     })
 }
