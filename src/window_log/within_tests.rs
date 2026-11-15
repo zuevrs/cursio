@@ -35,7 +35,7 @@ fn a_line_longer_than_a_quarter_of_the_bound_is_cut_at_a_whole_letter_and_keeps_
     assert!(told.ends_with('\n'), "the cut line still ends as a line");
     let last = told.lines().last().unwrap();
     let letters = last.strip_prefix("start ").expect("the new line is the last");
-    assert!(!letters.is_empty() && letters.chars().count() % 5 == 0, "no family is cut in the middle: {} chars", letters.chars().count());
+    assert!(!letters.is_empty() && letters.chars().count().is_multiple_of(5), "no family is cut in the middle: {} chars", letters.chars().count());
     // The words of a line that fits are not touched.
     add_within(&path, "after\n", most).unwrap();
     assert!(std::fs::read_to_string(&path).unwrap().ends_with("after\n"));

@@ -88,7 +88,7 @@ fn a_link_that_is_named_as_a_stage_is_not_followed_out_of_the_folder() {
     let root = fresh("stage-sweep-link");
     let outside = fresh("stage-sweep-outside");
     std::fs::write(outside.join("precious"), b"a person's file").unwrap();
-    crate::os_fs::symlink(&outside, &root.join(".stage-link")).unwrap();
+    crate::os_fs::symlink(&outside, root.join(".stage-link")).unwrap();
     assert!(sweep_old_stages(&root, SystemTime::now() + 400 * DAY).is_empty());
     assert!(outside.join("precious").is_file(), "what the link leads to is not touched");
 }
