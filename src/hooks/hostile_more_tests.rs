@@ -56,7 +56,9 @@ fn a_report_that_is_written_on_standard_input_is_read_whatever_bytes_it_has() {
     add("a lone continuation byte in a name", b"{\"hook_event_name\":\"PostToolUse\",\"tool_name\":\"Edit\",\"tool_input\":{\"file_path\":\"/a/\x80.rs\"}}".to_vec(), true);
     add("NUL bytes in the prompt", b"{\"hook_event_name\":\"UserPromptSubmit\",\"prompt\":\"a\0b\"}".to_vec(), false);
     add("NUL bytes only", vec![0; 1 << 20], false);
-    add("UTF-8 BOM before the report", [vec![0xEF, 0xBB, 0xBF], clean.clone()].concat(), false);
+    // The pass that wrote this line pinned the loss of the whole report. Since b1592 a Windows reader takes the mark off (`os_fs::without_mark`) and the
+    // report is JSON there; a Unix keeps every byte and the mark stays a stray one.
+    add("UTF-8 BOM before the report", [vec![0xEF, 0xBB, 0xBF], clean.clone()].concat(), cfg!(windows));
     add("UTF-16 with a BOM", utf16(&clean), false);
     add("CRLF round the report", [clean.clone(), b"\r\n".to_vec()].concat(), true);
     add("the report twice, on two lines", [clean.clone(), b"\n".to_vec(), clean.clone()].concat(), false);
