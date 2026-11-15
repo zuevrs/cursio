@@ -56,6 +56,28 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     }
 }
 
+/// The reason that the card of a Thread whose program is not there gives: `ended_line` for the program of the agent, and, where what is not there is the launcher of an npm
+/// adapter (`npx`: Claude Code, Codex and pi go through one), the sentence of the first screen about Node.js (`plan::node_words`), for it is Node.js that is missing and the
+/// agent may well be installed. `command` is what the pane was started with.
+pub fn not_installed_reason(agent: &str, code: Option<i32>, command: Option<&str>) -> String {
+    let launcher = command.and_then(crate::agents::acp_command_of).and_then(crate::os_exec::program_of);
+    if launcher.is_some_and(is_npx) {
+        let agent = match agent.trim() {
+            "" => tr!("the agent"),
+            named => named,
+        };
+        return crate::welcome::plan::node_words(&[agent]);
+    }
+    ended_line(agent, code, Why::NotInstalled)
+}
+
+/// Whether the program of a command is `npx`, as a person writes it and as Windows has it: `npx`, `npx.cmd`, `C:\Program Files\nodejs\npx.cmd`.
+fn is_npx(program: &str) -> bool {
+    let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
+    let stem = name.rsplit_once('.').filter(|(_, ending)| ["cmd", "exe", "bat"].iter().any(|known| ending.eq_ignore_ascii_case(known))).map_or(name, |(stem, _)| stem);
+    stem.eq_ignore_ascii_case("npx")
+}
+
 /// What the band says when `Resume Thread` was pressed and nothing was typed: the shell of the pane has something else to do.
 pub const NOT_RESUMED_BUSY: &str = "Not resumed: something else is running in this pane.";
 /// The same where the pane cannot be reached for the moment (see `Terminal::send_chat`).

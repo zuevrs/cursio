@@ -304,12 +304,18 @@ pub fn node_line(here: &Readiness, windows: bool, node_found: bool) -> Option<St
     if titles.is_empty() {
         return None;
     }
-    let names = firstrun::and_list(&titles);
-    Some(if titles.len() == 1 {
+    Some(node_words(&titles))
+}
+
+/// The sentence of `node_line` for the agents named in `titles`, which is one sentence for the first screen and for the Thread of an agent whose launcher (`npx`) is not there
+/// (`chat_states::not_installed_reason`): a resumed Thread says what the first screen says, in its words, and not that the agent is not installed.
+pub fn node_words(titles: &[&str]) -> String {
+    let names = firstrun::and_list(titles);
+    if titles.len() == 1 {
         tr_f!("Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
     } else {
         tr_f!("Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.", names = names, url = NODE_GET_IT)
-    })
+    }
 }
 
 /// What is said once, as a quiet line, when Continue is over: which agents were set up, which could not be, and where each is undone or
