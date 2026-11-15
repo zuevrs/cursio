@@ -1,11 +1,11 @@
-//! The stashes and the tags in the foot of the Changes panel, as the window draws them (`card/ship_depth.rs`, `card/ship_tags.rs`): the quiet row with the
-//! count of the stashes, the list under it, the menu of one, the question that Drop asks, the lines of the menu behind the three dots, and the section of
-//! the tags with the question that Delete asks. Nothing here asks git: the window is given the lists it would have read, and a press that would run a
-//! command is not made.
+//! The stashes, the tags and the history of a file in the foot of the Changes panel, as the window draws them (`card/ship_depth.rs`, `card/ship_tags.rs`,
+//! `card/ship_history.rs`): the quiet row with the count of the stashes, the list under it, the menu of one, the question that Drop asks, the lines of the
+//! menu behind the three dots, the section of the tags with the question that Delete asks, and the commits that touched one file. Nothing here asks git:
+//! the window is given the lists it would have read, and a press that would run a command is not made.
 
 use super::*;
 use crate::disk::Change;
-use crate::gitops::{Branch, File, Kind, Status, Tag};
+use crate::gitops::{Branch, Commit, File, FileCommit, Kind, Status, Tag};
 use crate::workspace::card::scene_tests::press;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{arrived, click, spots, window};
@@ -197,4 +197,42 @@ fn delete_asks_once_and_escape_or_keep_it_leaves_the_tag_in_the_list(cx: &mut Te
     click(cx, handle, "ship-tag", "ship-tag-delete-no");
     assert!(!asking(cx, &view), "Keep it put the question away");
     assert!(view.read_with(cx, |ws, _| ws.files.card.ship.depth.tags.list.as_ref().is_some_and(|listed| listed.said.as_ref().is_ok_and(|all| all.len() == 1))), "the tag is in the list");
+}
+
+fn commit(ix: usize, subject: &str, path: &str) -> FileCommit {
+    let oid = format!("{ix:0>2}abcdef0123456789");
+    FileCommit { commit: Commit { short: oid.chars().take(7).collect(), oid, subject: subject.to_string(), author: "Ann".to_string(), time: 1_700_000_000 }, path: path.to_string() }
+}
+
+/// The same window with the history of `src/mod_0.rs` open in the foot, as if git had just said it (`commits` none is a history that is still being asked for).
+fn with_history(commits: Option<Result<Vec<FileCommit>, gitops::Error>>) -> impl FnOnce(&mut Window, &mut Context<Workspace>) -> Workspace {
+    move |window, cx| {
+        let mut ws = with_stashes(Ok(Vec::new()))(window, cx);
+        ws.files.card.ship.depth.history = Some(super::super::ship_history::History { root: PathBuf::from(ROOT), rel: "src/mod_0.rs".to_string(), commits, reading: None });
+        ws
+    }
+}
+
+#[gpui_kit::test]
+fn the_history_of_a_file_lists_its_commits_the_newest_on_top_and_close_puts_it_away(cx: &mut TestAppContext) {
+    let all = vec![commit(0, "Mend the login", "src/mod_0.rs"), commit(1, "Start the module", "src/old.rs")];
+    let (_guard, handle, view) = window(cx, with_history(Some(Ok(all))));
+    arrived(cx, handle, "ship-");
+    let names = spots(cx, handle, "ship-history");
+    assert!(names.contains_key("ship-history-0") && names.contains_key("ship-history-1") && names.contains_key("ship-history-close"), "the commits and Close: {names:?}");
+    assert!(names["ship-history-0"][1] < names["ship-history-1"][1], "they are in the order git gave them, the newest on top: {names:?}");
+    click(cx, handle, "ship-history", "ship-history-close");
+    assert!(spots(cx, handle, "ship-history").is_empty(), "Close put the section away");
+    assert!(view.read_with(cx, |ws, _| ws.files.card.ship.depth.history.is_none()));
+}
+
+#[gpui_kit::test]
+fn a_history_still_being_asked_for_or_empty_or_not_read_lists_no_commit_and_keeps_its_close(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, with_history(None));
+    arrived(cx, handle, "ship-");
+    for commits in [None, Some(Ok(Vec::new())), Some(Err(gitops::Error::NotARepo))] {
+        view.update(cx, |ws, _| ws.files.card.ship.depth.history.as_mut().expect("the history is open").commits = commits);
+        let names = spots(cx, handle, "ship-history");
+        assert!(names.contains_key("ship-history-close") && !names.contains_key("ship-history-0"), "no commit to list, and a way to put the words away: {names:?}");
+    }
 }

@@ -28,7 +28,7 @@ impl Workspace {
             self.say_here("The history is of a project that git keeps, and this folder is not in one".to_string(), true, cx);
             return;
         }
-        let Some(rel) = path.strip_prefix(&root).ok().map(|rel| rel.to_string_lossy().into_owned()).filter(|rel| !rel.is_empty()) else {
+        let Some(rel) = path.strip_prefix(&root).ok().map(|rel| crate::os_paths::with_slashes(&rel.to_string_lossy()).into_owned()).filter(|rel| !rel.is_empty()) else {
             self.say_here("That file is not in the project that the Changes panel shows".to_string(), true, cx);
             return;
         };
@@ -57,7 +57,7 @@ impl Workspace {
     pub(in crate::workspace) fn history_view(&self, shown: &Path, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
         let theme = self.theme;
         let history = self.files.card.ship.depth.history.as_ref().filter(|history| history.root == shown)?;
-        let name = history.rel.rsplit('/').next().unwrap_or(&history.rel).to_string();
+        let name = Path::new(&history.rel).file_name().map_or_else(|| history.rel.clone(), |name| name.to_string_lossy().into_owned());
         let mut column = div().flex_none().flex().flex_col().child(
             div()
                 .flex_none()
