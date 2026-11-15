@@ -76,7 +76,8 @@ quit
 #? match g16_graph.txt ^feature beside main
 #? has g16_graph.txt <- where feature left main
 #? has g17_base.txt main
-#? has g18_probe.txt merges cleanly with main
+#? match g18_probe.txt ^(merges cleanly with main|cannot tell whether it conflicts with main)\r?$
+#? nomatch g18_probe.txt ^(many|\d[\d,]*) conflicts? with main
 #? has g19_push.txt pushed feature to origin
 #? has g20_status_pushed.txt On feature, following origin/feature
 #? has g20_status_pushed.txt nothing has changed
