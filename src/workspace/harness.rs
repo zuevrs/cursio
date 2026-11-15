@@ -458,6 +458,10 @@ impl Workspace {
                         if let Some(float) = self.float.get(tab.id, id) {
                             link.push_str(&format!(" [floating {}{}]", float.corner.word(), if float.minimized { ", minimized" } else { "" }));
                         }
+                        // The Browser kind (`browser_view::pane`): the pane says what it is, the shell under it being nobody's.
+                        if self.is_browser_pane(id) {
+                            link.push_str(&format!(" [browser: {}]", self.browser_name()));
+                        }
                         // What a pane that is being switched shows in the place of what it is (see `switch_cover`).
                         if let Some(report) = self.switching_report(id, cx) {
                             link.push_str(&format!(" [{report}]"));

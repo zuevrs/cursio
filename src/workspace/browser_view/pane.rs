@@ -86,6 +86,11 @@ impl Workspace {
         tab_name(&self.browser.at.title, &self.browser.at.url)
     }
 
+    /// The address of the page that is open, as the browser last said it: empty before there is a page.
+    pub(in crate::workspace) fn browser_page_url(&self) -> &str {
+        &self.browser.at.url
+    }
+
     /// The pane `id` has the keyboard seat of the Browser (`BrowserSeat`): it is the Browser, and nothing else of it is done. Whether it was a pane is the answer.
     fn seat_browser(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let field = self.browser_field(window, cx);
@@ -186,7 +191,7 @@ impl Workspace {
             ),
             move || format!("pane-head-tile-{id}"),
         );
-        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, rect.w >= TOOLS_WIDE, window, cx));
+        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, holds && rect.w >= TOOLS_WIDE, holds, window, cx));
         let controls = div()
             .flex_none()
             .flex()
@@ -271,7 +276,9 @@ impl Workspace {
             // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark.
             .children(corner.and_then(|corner| self.corner_drag(corner)))
             .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
-            .child(mark)
+            // The tile is drawn at rest, and so is all of the head: it has no part that waits for the pointer (`pane_view::with_head`), because the address asks the person for
+            // what to open, as the name and the dot of a Thread that waits stay drawn (`AtRest`).
+            .child(super::super::pane_view::seen(mark))
             .child(address)
             .child(controls);
         let header = probe::named(header.id(("pane-head", id)), move || format!("pane-head-{id}"));

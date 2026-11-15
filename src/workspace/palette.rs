@@ -244,10 +244,22 @@ impl Workspace {
                 continue;
             };
             let terminal = pane.terminal.read(cx);
-            let heading = tab.name.clone().unwrap_or_else(|| if self.is_new_tab(tab) { crate::chat_ui::start_page::NEW_TAB.to_string() } else { terminal.heading() });
+            // The tab of the Browser is called by its page, shows the page's address where a shell shows its folder, and wears the globe: the shell under the pane is nobody's, so
+            // neither its folder nor what its screen last said is told or looked for (`browser_view::pane`).
+            let browser = pane.browser.is_some();
+            let heading = tab.name.clone().unwrap_or_else(|| {
+                if browser {
+                    self.browser_name()
+                } else if self.is_new_tab(tab) {
+                    crate::chat_ui::start_page::NEW_TAB.to_string()
+                } else {
+                    terminal.heading()
+                }
+            });
             // With projects to tell apart, a tab says which it is in, and where in it.
             let tint = tints.get(index).copied().flatten();
             let folder = match (tint, roots[index]) {
+                _ if browser => Some(self.browser_page_url().to_string()).filter(|url| !url.is_empty()),
                 (Some(_), Some(root)) => {
                     let name = projects::name_of(root);
                     let inside = terminal
@@ -280,20 +292,30 @@ impl Workspace {
             let mut entry = Entry::tab(index, &heading, detail.as_deref());
             // A Thread is not a terminal: its row wears the mark of its agent, as a session of that agent does (b720). A page wears none: the agent warm under it is one that nobody
             // chose, and the row of a tab of pages is `New tab` with no mark of its own (b1373).
-            if let Some(log) = terminal.chat().filter(|_| pane.shows_chat() && !pane.page) {
+            if browser {
+                entry = entry.marked(crate::assets::GLOBE);
+            } else if let Some(log) = terminal.chat().filter(|_| pane.shows_chat() && !pane.page) {
                 entry = entry.marked(mark::auto_logo(&log.who).unwrap_or(crate::assets::BOT));
             }
             // A tab is found by what is in it too: the agents, its folder and project, what its screen last said.
             // What it says of what it does now, and the word of how it stands, which a tab that works has no more in the first.
             let mut words: Vec<String> = badges.iter().flat_map(|badge| [badge.said.clone(), badge.look.word().to_string()]).collect();
-            if let Some(cwd) = terminal.cwd.as_deref() {
+            if browser {
+                // The Browser is found by the page that is open, and what ⇧↵ copies is its address.
+                words.push(self.browser_page_url().to_string());
+                if !self.browser_page_url().is_empty() {
+                    entry = entry.copying(self.browser_page_url());
+                }
+            } else if let Some(cwd) = terminal.cwd.as_deref() {
                 words.push(cwd.to_string_lossy().into_owned());
                 entry = entry.copying(&cwd.to_string_lossy());
             }
             if let Some(root) = roots[index] {
                 words.push(projects::name_of(root));
             }
-            words.push(goto::last_lines(&terminal.screen_text(), 2));
+            if !browser {
+                words.push(goto::last_lines(&terminal.screen_text(), 2));
+            }
             entry = entry.knowing(&words.join(" "));
             if wants.is_some() {
                 entry = entry.asking();
