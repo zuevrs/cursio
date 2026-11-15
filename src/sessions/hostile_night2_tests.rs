@@ -523,3 +523,6 @@ mod markers;
 
 #[path = "hostile_under_a_file_tests.rs"]
 mod under_a_file;
+
+#[path = "hostile_twins_tests.rs"]
+mod twins;
