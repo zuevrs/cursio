@@ -72,6 +72,12 @@ fn near(a: f32, b: f32) -> bool {
     (a - b).abs() < 0.5
 }
 
+/// `near` for what the chip of the mark is made of: a probe writes a box in whole points, and the chip of two things is 69.5 across (read as 70), so its width, and the edge that
+/// follows from it, are read to within a point.
+fn near_a_point(a: f32, b: f32) -> bool {
+    (a - b).abs() <= 1.0
+}
+
 /// A press on the control of this name, as the mouse makes it: a double press, for the reason that `tab_list_hide_tests` gives (a plain press in the first row of the list is
 /// also a press on the place that drags the window, which GPUI's test window cannot do); every button here takes either as a click.
 fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
@@ -341,9 +347,9 @@ fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: 
         assert_eq!(plan.update, Some(Home::Foot), "{side:?}");
         assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{side:?} with an update"));
         let (list, funnel, mark, more, plus) = (seen["sidebar"], seen["side-eye"], seen["update-mark"], seen["side-more"], seen["new-tab"]);
-        assert!(near(mark[2], crate::workspace::update_notice::chip_width(2)) && near(mark[3], controls::CONTROL), "{side:?}: the chip of two marks, the bar's height: {mark:?}");
+        assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(2)) && near(mark[3], controls::CONTROL), "{side:?}: the chip of two marks, the bar's height: {mark:?}");
         assert!(seen.contains_key("update-mark-arrow") && !seen.contains_key("update-mark-more"), "{side:?}: two things are two marks and the arrow, no `+N`");
-        assert!(near(mark[0] + mark[2] + crate::design::rhythm::BETWEEN_BUTTONS, more[0]), "{side:?}: the chip stands right before the menu's button: {mark:?} {more:?}");
+        assert!(near_a_point(mark[0] + mark[2] + crate::design::rhythm::BETWEEN_BUTTONS, more[0]), "{side:?}: the chip stands right before the menu's button: {mark:?} {more:?}");
         assert!(funnel[0] + funnel[2] < mark[0], "{side:?}: and after the funnel: {funnel:?} {mark:?}");
         assert!(near(mark[1] + mark[3] / 2.0, plus[1] + plus[3] / 2.0), "{side:?}: on the middle of the foot: {mark:?} {plus:?}");
         assert!(mark[0] >= list[0] && mark[0] + mark[2] <= list[0] + list[2], "{side:?}: inside the column: {mark:?} in {list:?}");
@@ -368,7 +374,7 @@ fn the_mark_in_the_foot_is_the_dot_alone_from_four_things_and_in_the_least_colum
         if dot {
             assert!(near(mark[2], controls::CONTROL), "{what}: the dot is a button of the bar's size: {mark:?}");
         } else {
-            assert!(near(mark[2], crate::workspace::update_notice::chip_width(count)), "{what}: the chip: {mark:?}");
+            assert!(near_a_point(mark[2], crate::workspace::update_notice::chip_width(count)), "{what}: the chip: {mark:?}");
         }
         let foot: Vec<(&str, [f32; 4])> = ["side-eye", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
         for (at, (name, one)) in foot.iter().enumerate() {
