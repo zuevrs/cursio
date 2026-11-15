@@ -38,7 +38,7 @@ fn cells(letter: char) -> f32 {
 }
 
 /// How many lines `words` come to in a box `width` wide at the size of the small print, counted high; none for no words.
-fn lines(words: &str, width: f32) -> f32 {
+pub(in crate::chat_ui) fn lines(words: &str, width: f32) -> f32 {
     if words.is_empty() {
         return 0.0;
     }

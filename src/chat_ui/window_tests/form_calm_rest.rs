@@ -1,6 +1,6 @@
-//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the voice and the send for every agent and at every
-//! width; what the agent is set to only when it is not the usual; the first menu of the model as the one place that has all the rest, in the
-//! order the old bar had it; and each of them reachable by the name that a script knew it by. No agent runs: the Thread is told by hand.
+//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the access chip where the agent has a mode, the voice and the send for every
+//! agent and at every width, and the ring where the agent says its context; the other settings of the agent only when they are not the usual; the first menu of the model
+//! as the one place that has all the rest, in the order the old bar had it; and each of them reachable by the name that a script knew it by. No agent runs: the Thread is told by hand.
 //!
 //! A menu is gone after the update that pressed Escape, so a test that opens one menu after another does each in a step of its own.
 
@@ -8,6 +8,10 @@ use super::*;
 use crate::chat_options::fixtures;
 
 const AT_REST: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
+/// The same for an agent that has a mode: the access chip stands after the model, whatever the mode is.
+const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"];
+/// The same with the context told: the ring stands after the access chip, whatever the figure is.
+const WITH_CONTEXT: [&str; 6] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -33,7 +37,7 @@ fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&
 }
 
 #[gpui_kit::test]
-fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_voice_and_the_send_in_one_row_at_every_width(cx: &mut TestAppContext) {
+fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_has_a_mode_the_voice_and_the_send_in_one_row_at_every_width(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let mut every = the_seven();
     every.push(("Gemini CLI", "Gemini CLI", fixtures::learned(&fixtures::gemini())));
@@ -44,16 +48,17 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_voice_and_the_send_in
             for width in [860.0f32, 520.0, 360.0] {
                 let boxes = drawn_at(window, cx, width);
                 let bar = assert_the_bar(&boxes, &format!("for {case} at {width} points"));
+                let rest: &[&str] = if crate::chat_options::footer(who, items).mode.is_some() { &WITH_MODE } else { &AT_REST };
                 if width >= 520.0 {
-                    assert_eq!(bar, AT_REST, "{case} at {width} points: the plus, the model, the voice and the send, and nothing of what the agent is set to");
+                    assert_eq!(bar, rest, "{case} at {width} points: the plus, the model, the access chip where the agent has a mode, the voice and the send, and nothing else of what the agent is set to");
                     assert!(!boxes.contains_key("chat-more"), "{case} at {width} points: nothing is behind an overflow: {bar:?}");
                 } else {
                     // A pane of 360 points is the room of the old rule, which is not this round's: a model with a long name may leave the plus
                     // and the voice behind the overflow, as it always did, but nothing of what the agent is set to has come into the bar.
-                    assert!(bar.iter().all(|name| AT_REST.contains(&name.as_str()) || name == "chat-more"), "{case} at {width} points: {bar:?}");
+                    assert!(bar.iter().all(|name| rest.contains(&name.as_str()) || name == "chat-more"), "{case} at {width} points: {bar:?}");
                     assert!(bar.iter().any(|name| name == "chat-setting-model") && bar.iter().any(|name| name == "chat-send"), "{case}: the model and the send stay: {bar:?}");
                 }
-                for gone in ["chat-opt-mode", "chat-usage", "chat-plan-left", "chat-omp-settings", "chat-context-ring"] {
+                for gone in ["chat-usage", "chat-plan-left", "chat-omp-settings", "chat-context-ring"] {
                     assert!(!boxes.contains_key(gone), "{case} at {width} points: `{gone}` is not in a bar at rest: {:?}", names_with(&boxes, "chat-"));
                 }
                 assert!(names_with(&boxes, "composer-plugin-").is_empty(), "{case}: no button of a plugin");
@@ -70,7 +75,7 @@ fn the_first_menu_of_the_model_has_the_mode_the_context_the_plan_and_a_plugin_un
     cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
     step(cx, handle, |window, cx| {
         let rest = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&rest, "with everything told"), AT_REST, "a Thread with its context told, its plan told and a plugin has the same four things");
+        assert_eq!(assert_the_bar(&rest, "with everything told"), WITH_CONTEXT, "a Thread with its context told, its plan told and a plugin has the access chip and the ring, and the plan and the plugin are rows of the menu");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         // MENDED for `build43_effort_in_menu`: how much it thinks is no row any more, it is the block of the levels under the last row (checked below);
@@ -95,15 +100,14 @@ fn the_first_menu_of_the_model_has_the_mode_the_context_the_plan_and_a_plugin_un
 }
 
 #[gpui_kit::test]
-fn the_row_of_the_context_says_how_full_it_is_at_any_figure_and_the_ring_comes_into_the_bar_at_three_in_four(cx: &mut TestAppContext) {
+fn the_row_of_the_context_says_how_full_it_is_at_any_figure_and_the_ring_is_in_the_bar_at_every_one(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude"), claude_settings("default")]);
-    for (used, ring) in [(12_000, false), (74_000, false), (75_000, true), (96_000, true)] {
+    for used in [12_000, 74_000, 75_000, 96_000] {
         step(cx, handle, |window, cx| {
             terminal.update(cx, |terminal, cx| terminal.hears(&[usage(used)], cx));
             let boxes = drawn_at(window, cx, 860.0);
             let bar = assert_the_bar(&boxes, &format!("{used} tokens of 100,000"));
-            let wanted: Vec<&str> = if ring { vec!["chat-attach", "chat-setting-model", "chat-usage", "chat-voice", "chat-send"] } else { AT_REST.to_vec() };
-            assert_eq!(bar, wanted, "{used} tokens of 100,000: the ring is in the bar from three in four");
+            assert_eq!(bar, WITH_CONTEXT, "{used} tokens of 100,000: the ring is in the bar at every figure, grey until three in four");
             click_on(window, cx, "chat-setting-model");
             let open = drawn_again(window, cx);
             assert!(open.contains_key("chat-model-row-usage"), "{used}: the first menu has the words at any figure: {:?}", rows_of_the_menu(&open));
@@ -113,23 +117,23 @@ fn the_row_of_the_context_says_how_full_it_is_at_any_figure_and_the_ring_comes_i
 }
 
 #[gpui_kit::test]
-fn a_mode_that_is_not_the_usual_is_a_chip_of_the_bar_as_well_as_a_row_and_goes_when_it_is_the_usual_again(cx: &mut TestAppContext) {
+fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_row_stays_in_the_menu(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude"), claude_settings("plan")]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "in Plan"), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"], "a mode that was chosen is told");
+        assert_eq!(assert_the_bar(&boxes, "in Plan"), WITH_MODE, "a mode that was chosen is told");
         assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "and it keeps both its names");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         assert!(open.contains_key("chat-model-row-mode"), "the first menu has the row of the mode as well: {:?}", rows_of_the_menu(&open));
     });
     step(cx, handle, close_menu);
-    // Chosen back to the usual: the chip goes, and the row stays.
+    // Chosen back to the usual: the chip stays (it says the level now), and the row stays.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[claude_settings("default")], cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "in Default"), AT_REST, "the usual mode is not told");
-        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "in Default"), WITH_MODE, "the usual mode is told like the others");
+        assert!(boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
         assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the row is there for the usual too");
     });
@@ -141,7 +145,7 @@ fn the_plan_that_is_nearly_gone_is_a_chip_of_the_bar_beside_the_model_and_one_th
     let plenty = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "with plenty left"), AT_REST, "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "with plenty left"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
     });
     drop(plenty);
     let _nearly_gone = crate::limits::told_in_test("Claude Code", said_of_the_plan(95, 45));

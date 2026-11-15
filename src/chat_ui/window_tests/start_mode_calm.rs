@@ -1,13 +1,13 @@
-//! The mode that the agent begins in is not told by the bar (build224, A3). Since the adapter 0.101.0 a session of Claude Code begins in `auto` (it began in `default`
-//! before, and still does where the model has no Auto or the person's settings turn it off), so a bar that told `Auto` would shout the agent's own start in every
-//! Thread. The bar tells what a person CHOSE: a mode that is not the one the agent begins in is a chip as it was, the one that is picked back takes the chip away,
+//! The mode that the agent begins in is told by the bar like any other: the access chip is always there for an agent with a mode. Since the adapter 0.101.0 a session of
+//! Claude Code begins in `auto` (it began in `default` before, and still does where the model has no Auto or the person's settings turn it off), a value that the table of
+//! levels has no level for, so the chip says the agent's own word `Auto`; `default` is the level Supervised. A mode picked is the chip's word, the one picked back is too,
 //! and the row of the mode stays in the menu of the model for all of them. What is read is the frame of the adapter itself, `vendors/fixtures/claude.json` (read from
 //! claude-agent-acp 0.102.0 on 2026-11-10), with the mode that is on said in turn. No agent runs: the Thread is told by hand.
 
 use super::*;
 use crate::chat_options::fixtures;
 
-const AT_REST: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
+const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -40,13 +40,13 @@ fn has_chip(boxes: &Boxes) -> bool {
 }
 
 #[gpui_kit::test]
-fn a_session_that_begins_in_auto_or_in_default_has_no_chip_of_its_mode_and_the_menu_keeps_the_row(cx: &mut TestAppContext) {
+fn a_session_that_begins_in_auto_or_in_default_has_the_chip_of_its_mode_all_the_same_and_the_menu_keeps_the_row(cx: &mut TestAppContext) {
     for (case, said) in [("auto, where the model has it", session_in("auto")), ("default, where it has not", session_without_auto())] {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), said]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
-            assert_eq!(assert_the_bar(&boxes, case), AT_REST, "{case}: the plus, the model, the voice and the send, and nothing of the mode");
-            assert!(!has_chip(&boxes), "{case}: the agent's own start is not told: {:?}", names_with(&boxes, "chat-"));
+            assert_eq!(assert_the_bar(&boxes, case), WITH_MODE, "{case}: the plus, the model, the access chip, the voice and the send");
+            assert!(has_chip(&boxes), "{case}: the agent's own start is told like any other mode: {:?}", names_with(&boxes, "chat-"));
             click_on(window, cx, "chat-setting-model");
             let open = drawn_again(window, cx);
             assert!(open.contains_key("chat-model-row-mode"), "{case}: the first menu has the row of the mode for the usual too: {:?}", names_with(&open, "chat-model-row-"));
@@ -55,34 +55,35 @@ fn a_session_that_begins_in_auto_or_in_default_has_no_chip_of_its_mode_and_the_m
 }
 
 #[gpui_kit::test]
-fn a_mode_that_a_person_picks_is_a_chip_and_the_mode_that_the_session_began_in_picked_back_takes_it_away(cx: &mut TestAppContext) {
+fn a_mode_that_a_person_picks_changes_the_chip_and_the_mode_that_the_session_began_in_picked_back_keeps_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), session_in("auto")]);
     step(cx, handle, |window, cx| {
-        assert!(!has_chip(&drawn_at(window, cx, 860.0)), "it begins in auto: no chip");
+        assert!(has_chip(&drawn_at(window, cx, 860.0)), "it begins in auto: the chip says Auto");
     });
     // Each of the other modes is a choice, and is seen as one, in the bar and in the row of the menu.
+    // (The chip is there for all of them; what changes is its word and its picture.)
     for chosen in ["plan", "acceptEdits", "bypassPermissions"] {
         step(cx, handle, |window, cx| {
             terminal.update(cx, |terminal, cx| terminal.hears(&[session_in(chosen)], cx));
             let boxes = drawn_at(window, cx, 860.0);
-            assert_eq!(assert_the_bar(&boxes, chosen), ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"], "{chosen} was chosen, so it is told");
+            assert_eq!(assert_the_bar(&boxes, chosen), WITH_MODE, "{chosen} was chosen, so it is told");
             assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "{chosen}: and it keeps both its names");
         });
     }
-    // Picked back to the one it began in: the chip goes, and the row stays.
+    // Picked back to the one it began in: the chip stays, and the row stays.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[session_in("auto")], cx));
         let boxes = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&boxes, "auto again"), AT_REST, "{:?}", names_with(&boxes, "chat-"));
-        assert!(!has_chip(&boxes), "{:?}", names_with(&boxes, "chat-"));
+        assert_eq!(assert_the_bar(&boxes, "auto again"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
+        assert!(has_chip(&boxes), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
         assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the row is there for the usual too");
     });
     step(cx, handle, close_menu);
-    // `default` is the agent's own word for nothing chosen, as it was before: no chip for it either.
+    // `default` is the agent's own word for nothing chosen, as it was before: the level Supervised, and the chip is there.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[session_in("default")], cx));
-        assert!(!has_chip(&drawn_at(window, cx, 860.0)));
+        assert!(has_chip(&drawn_at(window, cx, 860.0)));
     });
 }
 

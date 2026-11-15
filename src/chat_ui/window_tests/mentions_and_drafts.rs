@@ -987,9 +987,8 @@ fn message_strip_has_one_copy_button_and_no_copy_more_caret(cx: &mut TestAppCont
 }
 
 /// What the row of the footer draws for each of the agents, as the pure model of it (`chat_options::footer`) says it: ONE chip for the
-/// model, with how much it thinks inside it (after its name, and only where the agent has a level to say) and the caret always; no chip for the
-/// mode while it is the one the agent begins in (the bar tells what is not the usual: `build16_form_calm`); a chip of its own for every other
-/// setting that is not at its usual; and no chip for how much it thinks.
+/// model, with how much it thinks inside it (after its name, and only where the agent has a level to say) and the caret always; the access chip for
+/// an agent that has a mode, whatever the mode is; a chip of its own for every other setting that is not at its usual; and no chip for how much it thinks.
 #[gpui_kit::test]
 fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAppContext) {
     // Each entry is `(agent_label, who, settings_after_learn_settings, says_level, has_mode)`: whether the chip of the model has how much it
@@ -1024,14 +1023,13 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
                 cx.notify();
                 view.settings_row(cx).expect("settings_row returns Some for non-empty settings")
             });
-            // Mended for `build16_form_calm`: every agent here is in the mode that it begins in, which is its usual, and the bar tells what the agent
-            // is set to only when it is not the usual: so no agent has a chip of its mode (the mode is the row `chat-model-row-mode` under the second
-            // hairline of the model's menu, `window_tests/form_calm_rest.rs`), and each of the other settings has a chip only while it is not at
-            // its usual value (`OtherControl::chip`).
+            // Every agent here is in the mode that it begins in, and the access chip is in the bar for each that has a mode (the mode is also the row `chat-model-row-mode`
+            // under the second hairline of the model's menu, `window_tests/form_calm_rest.rs`); each of the other settings has a chip only while it is not at its usual
+            // value (`OtherControl::chip`).
             let picks = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Model | Slot::Mode)).count();
             let chips = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Other(_))).count();
             let differing: Vec<&crate::chat_options::OtherControl> = footer.others.iter().filter(|other| other.chip.is_some()).collect();
-            assert_eq!(picks, 1, "{agent}: the model, and not the mode, which is the usual ({has_mode} that the agent has modes)");
+            assert_eq!(picks, 1 + usize::from(has_mode), "{agent}: the model, and the access chip where the agent has modes ({has_mode})");
             assert_eq!(chips, differing.len(), "{agent}: a chip for each of the other settings that is not at its usual, and for no other");
             drop(entries);
 
@@ -1056,8 +1054,8 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
             if let Some(id) = footer.model.as_ref().and_then(|model| model.levels_id.as_ref()) {
                 assert!(!boxes.contains_key(&format!("chat-setting-{id}")), "{agent}: how much it thinks (`{id}`) has no chip of its own: {boxes:?}");
             }
-            // The mode is no chip of the bar while it is the usual (every agent here is), whether the agent has modes or not.
-            assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "{agent}: a mode that is the usual has no chip: {boxes:?}");
+            // The access chip is in the bar whatever the mode is, for an agent that has modes and for no other.
+            assert_eq!(boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-setting-mode"), has_mode, "{agent}: the access chip is there where the agent has a mode: {boxes:?}");
             // On the screen: the model, then the others that are not at their usual, each after the one before.
             let mut order = vec![("model".to_string(), chip)];
             for other in differing {
@@ -1099,10 +1097,10 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
         window.bounds_changed(cx);
         terminal.update(cx, |terminal, cx| terminal.hears(&[hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
 
-        // Nothing was told: no chip and no row, and the model is the one chip (the mode is the usual: no chip of it).
+        // Nothing was told: no chip and no row of the plan, and the bar has the model and the access chip (always there for an agent with a mode).
         let none = drawn(window, cx);
         assert!(!none.contains_key("chat-plan-left"), "an agent that has told nothing has no chip: {none:?}");
-        assert!(none.contains_key("chat-model-picker") && !none.contains_key("chat-opt-mode"), "{none:?}");
+        assert!(none.contains_key("chat-model-picker") && none.contains_key("chat-opt-mode"), "{none:?}");
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
         assert!(!first.contains_key("chat-model-row-left"), "and the first menu has no row of the plan: {:?}", names_with(&first, "chat-model-row-"));
@@ -1132,7 +1130,7 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
         let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
         let (chip, model) = (at("chat-plan-left"), at("chat-model-picker"));
         assert!(model.0 + model.2 <= chip.0 + 1.0, "after the model: {model:?} {chip:?}");
-        assert!(!all.contains_key("chat-opt-mode"), "and the mode, the usual, is no chip beside it: {all:?}");
+        assert!(all.contains_key("chat-opt-mode"), "and the access chip, which is always there, is in the row with it: {all:?}");
         assert!(((chip.1 + chip.3 / 2.0) - (model.1 + model.3 / 2.0)).abs() <= 1.0, "in the row of the model: {chip:?} {model:?}");
         assert!((chip.3 - model.3).abs() <= 1.0, "as high as a chip of the bar: {chip:?} {model:?}");
         assert!((40.0..110.0).contains(&chip.2), "as wide as `5% left` and a chip's padding: {chip:?}");
@@ -1193,8 +1191,7 @@ fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any
     use crate::chat_options::fixtures;
     let mut low = fixtures::learned(&fixtures::claude_code());
     low.iter_mut().find(|setting| setting.id == "effort").expect("Claude Code has an effort").current = "low".into();
-    // Mended for `build16_form_calm`: a mode that is the usual is no chip of the bar, so this Thread begins in Plan, which is one; going back to its
-    // own Default takes that chip away too, and the probe must not know it after it.
+    // This Thread begins in Plan; going back to its own Default changes what the access chip says and not that it is there, and the probe must not know the level that went.
     low.iter_mut().find(|setting| setting.id == "mode").expect("Claude Code has a mode").current = "plan".into();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![Event::Settings { items: low }]);
     cx.update_window(handle, |_, window, cx| {
@@ -1204,14 +1201,14 @@ fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any
         window.render_frame(cx);
         let boxes = boxes_drawn();
         assert!(boxes.contains_key("chat-model-level") && boxes.contains_key("chat-opt-mode"), "Claude Code at Low in Plan has a level and a mode: {boxes:?}");
-        // The agent goes back to its own Default: nothing is said after the name, the mode is the usual and has no chip, and nothing says they are still there.
+        // The agent goes back to its own Default: nothing is said after the name, and the access chip stays (it is always there for an agent with a mode).
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }], cx));
         view.update(cx, |_, cx| cx.notify());
         window.render_frame(cx);
         window.render_frame(cx);
         let boxes = boxes_drawn();
         assert!(!boxes.contains_key("chat-model-level"), "a level that is not said any more is not known: {boxes:?}");
-        assert!(!boxes.contains_key("chat-opt-mode") && !boxes.contains_key("chat-setting-mode"), "a mode that is the usual has no chip, and the one it had is not known: {boxes:?}");
+        assert!(boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-setting-mode"), "the access chip is there for the usual mode too: {boxes:?}");
         assert!(boxes.contains_key("chat-model-name"), "the name stays: {boxes:?}");
         // The next agent is Pi, which has no mode: its chip and its setting are gone, and its level is in the chip of the model.
         terminal.update(cx, |terminal, cx| {

@@ -854,7 +854,7 @@ fn a_drag_along_a_note_selects_its_words_and_brings_no_bar(cx: &mut TestAppConte
 // ---- the footer of Codex 2.2.2, one family of chips (chat_footer_codex)
 
 // Mended for `build16_form_calm` (it was `codex_2_2_2_has_its_model_and_its_mode_in_the_bar_what_is_as_it_is_by_default_behind_the_three_dots_and_fast_mode_in_the_menu_of_the_model`):
-// Codex begins in its own mode (`Auto review`, which wore the quiet marker), so the bar at rest has the model and nothing of what the agent is set to:
+// Codex begins in its own mode (`Auto review`, which wore the quiet marker), so the bar at rest has the model and the access chip, and nothing else of what the agent is set to:
 // the mode and the collaboration mode (the three dots held it) are rows of the model's menu below its second hairline, and Fast mode, when it is on,
 // is the one chip that the bar has for it.
 #[gpui_kit::test]
@@ -865,9 +865,10 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
     let (_guard, handle, terminal, view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 860.0);
-        // The model, and nothing of what the agent is set to: not the mode, not its marker, not the three dots, which had nothing left to hold.
-        assert!(shut.contains_key("chat-setting-model"), "the model is in the bar: {:?}", names_with(&shut, "chat-"));
-        for name in ["chat-setting-mode", "chat-opt-mode-mark", "chat-more", "chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
+        // The model and the access chip (Codex's own start has no level of the table, so the chip says the agent's words), and nothing else of what the agent is set to: not the three
+        // dots, which had nothing left to hold.
+        assert!(shut.contains_key("chat-setting-model") && shut.contains_key("chat-setting-mode"), "the model and the access chip are in the bar: {:?}", names_with(&shut, "chat-"));
+        for name in ["chat-more", "chat-setting-collaboration_mode", "chat-setting-fast-mode", "chat-opt-fast-mode-mark"] {
             assert!(!shut.contains_key(name), "{name} is as it is by default and not in the bar: {:?}", names_with(&shut, "chat-"));
         }
         assert_eq!(shut["chat-setting-model"].3, slots::HEIGHT, "the chip is as high as the bar");

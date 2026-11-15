@@ -50,7 +50,8 @@ fn hello() -> Event {
 fn agent_with(chip: &Chip) -> Vec<Event> {
     let model = setting("model", "Model", "model", "a", &[("a", "A", ""), ("b", "B", "")], "");
     let item = if chip.chip == MODE.chip {
-        setting("mode", "Mode", "mode", "plan", &[("default", "Default", "Asks before it edits"), ("auto", "Auto", LONG), ("plan", "Plan", "Drafts a plan first")], "")
+        // None of these values is a level of the table, so the chip opens the agent's own list of its modes, whose notes wrap in a pane this narrow.
+        setting("mode", "Mode", "mode", "plan", &[("ask", "Ask", "Asks before it edits"), ("auto", "Auto", LONG), ("plan", "Plan", "Drafts a plan first")], "")
     } else if chip.chip == SWITCH.chip {
         setting("web", "Web", "other", "on", &[("on", "On", ""), ("off", "Off", "")], LONG)
     } else {

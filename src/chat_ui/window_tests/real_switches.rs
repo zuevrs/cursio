@@ -92,10 +92,10 @@ fn claudes_ultracode_is_a_row_with_a_switch_and_is_a_chip_of_the_bar_only_while_
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     // Nothing of what the adapter offers is dropped, and the switch is the agent's own boolean with its words.
     assert!(off.iter().any(|setting| setting.id == "ultracode" && setting.current == "false" && setting.name == "Ultracode"), "{off:?}");
-    // At rest the bar has the model and nothing else: the mode is the one Claude begins in, and the switch is off. The three dots have nothing behind them.
+    // At rest the bar has the model and the access chip (Claude has a mode) and nothing else: the switch is off. The three dots have nothing behind them.
     let bar = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &off)).unwrap();
-    assert!(bar.contains_key("chat-setting-model"), "{:?}", names_with(&bar, "chat-"));
-    for name in ["chat-setting-mode", "chat-setting-ultracode", "chat-more"] {
+    assert!(bar.contains_key("chat-setting-model") && bar.contains_key("chat-setting-mode"), "{:?}", names_with(&bar, "chat-"));
+    for name in ["chat-setting-ultracode", "chat-more"] {
         assert!(!bar.contains_key(name), "{name} is not in the bar at rest: {:?}", names_with(&bar, "chat-"));
     }
 
