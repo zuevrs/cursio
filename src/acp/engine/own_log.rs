@@ -220,7 +220,8 @@ fn open_plain(path: &Path) -> Option<std::fs::File> {
         use std::os::unix::fs::OpenOptionsExt;
         std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?
     };
-    #[cfg(not(unix))]
+    // A folder on Windows has no pipe in it (those are in `\\.\pipe\`), so opening the name is the thing itself there.
+    #[cfg(windows)]
     let file = std::fs::File::open(path).ok()?;
     file.metadata().ok()?.is_file().then_some(file)
 }
