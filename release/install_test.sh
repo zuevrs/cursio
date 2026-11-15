@@ -37,10 +37,15 @@ detach_wait() {
         sleep 2
     done
 }
-cleanup() {
-    for m in "$tmp"/mnt-*; do
+# An image that a run of the installer (or this test) left attached keeps its folder alive. It is let go before the folder is emptied or removed, so
+# that one broken run fails the checks of its own group and not those of every group after it.
+let_go_leaks() {
+    for m in "$tdir"/cursio-install.*/image "$tmp"/mnt-*; do
         if [ -d "$m" ]; then hdiutil detach "$m" -force -quiet > /dev/null 2>&1 || true; fi
     done
+}
+cleanup() {
+    let_go_leaks
     rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -69,8 +74,8 @@ EOF
     xattr -w com.apple.quarantine '0081;5f000000;Safari;' "$app" "$app/Contents/MacOS/cursio"
 }
 
-# make_image APP OUT.dmg: the image of an app, made as release/make_dmg.sh makes it (an empty image mounted at a folder of our own and filled with
-# ditto; `hdiutil create -srcfolder` mounts under /Volumes, which a sandboxed run refuses).
+# make_image APP OUT.dmg [NAME]: the image of an app, which holds it under the name Cursio.app or under NAME. Made as release/make_dmg.sh makes it (an
+# empty image mounted at a folder of our own and filled with ditto; `hdiutil create -srcfolder` mounts under /Volumes, which a sandboxed run refuses).
 make_image() {
     rw="$tmp/rw.dmg"
     mnt="$tmp/mnt-build"
@@ -78,7 +83,7 @@ make_image() {
     mkdir -p "$mnt"
     hdiutil create -size 6m -fs HFS+ -volname Cursio -type UDIF -ov "$rw" > /dev/null
     hdiutil attach "$rw" -readwrite -noverify -nobrowse -noautoopen -mountpoint "$mnt" > /dev/null
-    ditto "$1" "$mnt/Cursio.app"
+    ditto "$1" "$mnt/${3:-Cursio.app}"
     ln -s /Applications "$mnt/Applications"
     sync
     detach_wait "$mnt"
@@ -95,10 +100,29 @@ make_release() {
     (cd "$d" && shasum -a 256 "Cursio-$1-arm64.dmg" > "Cursio-$1-arm64.dmg.sha256")
 }
 
-echo "install_test.sh: making the stand-in releases (about 20 seconds)" >&2
+# make_odd_release DIR KIND: a release whose image opens and then turns out wrong: the Cursio.app in it has another identifier (foreign), or the image
+# holds an app of another name and no Cursio.app (noapp).
+make_odd_release() {
+    d="$1/v0.1.0-alpha.6"
+    mkdir -p "$d"
+    make_app "$tmp/src-odd" 0.1.0-alpha.6
+    case $2 in
+        foreign)
+            sed -i '' 's|dev.cursio.terminal|com.example.other|' "$tmp/src-odd/Cursio.app/Contents/Info.plist"
+            make_image "$tmp/src-odd/Cursio.app" "$d/Cursio-0.1.0-alpha.6-arm64.dmg"
+            ;;
+        noapp) make_image "$tmp/src-odd/Cursio.app" "$d/Cursio-0.1.0-alpha.6-arm64.dmg" Other.app ;;
+    esac
+    (cd "$d" && shasum -a 256 "Cursio-0.1.0-alpha.6-arm64.dmg" > "Cursio-0.1.0-alpha.6-arm64.dmg.sha256")
+    printf 'v0.1.0-alpha.6\n' > "$1/latest"
+}
+
+echo "install_test.sh: making the stand-in releases (about 30 seconds)" >&2
 make_release "$v8"
 make_release "$v9"
 printf 'v%s\n' "$v9" > "$rel/latest"
+make_odd_release "$tmp/release-foreign" foreign
+make_odd_release "$tmp/release-noapp" noapp
 
 # ---- the stand-in curl ---------------------------------------------------------------------------------------------------------------
 
@@ -152,11 +176,14 @@ web() {
 # ---- running the installer and reading what it did -----------------------------------------------------------------------------------
 
 # inst [VAR=VALUE ...] COMMAND...: runs the command with a HOME and a TMPDIR of the test's own and none of the installer's hooks but the ones given.
-# Its output is in $out and $err and its status in $rc.
+# Its output is in $out and $err and its status in $rc. The TMPDIR is emptied first, so what is in it afterwards is of this run only.
 inst() {
     rc=0
     : > "$out"
     : > "$err"
+    let_go_leaks
+    rm -rf "$tdir" 2> /dev/null || true
+    mkdir -p "$tdir"
     (cd "$cwd" && env -u CURSIO_INSTALL_BASE -u CURSIO_INSTALL_UNAME -u CURSIO_INSTALL_OSVER HOME="$home" TMPDIR="$tdir" "$@") > "$out" 2> "$err" || rc=$?
 }
 inst_web() { inst PATH="$fake/bin:$PATH" FAKE_DIR="$fake" "$@"; }
@@ -171,7 +198,13 @@ lines() { wc -l < "$1" | tr -d ' '; }
 has_mark() { xattr -p com.apple.quarantine "$1" > /dev/null 2>&1; }
 no_mark() { ! has_mark "$1" && ! xattr -r "$1" 2> /dev/null | grep -qF com.apple.quarantine; }
 not_attached() { ! hdiutil info | grep -qF "$(basename "$tmp")"; }
-runs_as() { [ "$("$1/Cursio.app/Contents/MacOS/cursio")" = "stand-in Cursio $2" ]; }
+# app_is PREFIX VERSION: the app in PREFIX is the stand-in of that version. It is READ and never run: a copy that still carried the quarantine mark
+# (a broken installer, tried on purpose) hung for minutes when it was run, so a run would hang this test instead of failing it.
+app_is() {
+    [ "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$1/Cursio.app/Contents/Info.plist" 2> /dev/null)" = "$2" ] &&
+        [ -x "$1/Cursio.app/Contents/MacOS/cursio" ] &&
+        grep -qF "stand-in Cursio $2" "$1/Cursio.app/Contents/MacOS/cursio"
+}
 last_word_of_line() { sed -n "${2}p" "$1" | awk '{print $NF}'; }
 
 # group NAME ... expect WHAT COMMAND... ... endgroup: a group prints one line, and for each check that failed a line of its own before it.
@@ -209,7 +242,7 @@ expect "ONE line on stdout" same "$(lines "$out")" 1
 expect "the line says what was done and where" has "$out" "Installed Cursio $v9 in $p1/Cursio.app."
 expect "the line says how to open it" has "$out" "open \"$p1/Cursio.app\""
 expect "nothing on stderr" empty "$err"
-expect "the program is there and runs" runs_as "$p1" "$v9"
+expect "the app is there, with its program, of that version" app_is "$p1" "$v9"
 expect "(control) the app in the release carried the mark" has_mark "$tmp/src-$v9/Cursio.app"
 mkdir -p "$tmp/mnt-ctl"
 hdiutil attach "$rel/v$v9/Cursio-$v9-arm64.dmg" -readonly -noverify -nobrowse -noautoopen -mountpoint "$tmp/mnt-ctl" < /dev/null > /dev/null || true
@@ -320,13 +353,13 @@ mkdir -p "$tmp/release-by-name"
 ln -s "$rel/v$v8" "$tmp/release-by-name/v$v8"
 inst CURSIO_INSTALL_BASE="file://$tmp/release-by-name" sh "$install" --version "$v8" --prefix "$p5"
 expect "the version by its number, with no 'latest' page at all: exit 0" same "$rc" 0
-expect "it is that version that was put there" runs_as "$p5" "$v8"
+expect "it is that version that was put there" app_is "$p5" "$v8"
 inst CURSIO_INSTALL_BASE="$base" sh "$install" --version "v$v8" --prefix "$p5"
 expect "the version by its tag (v in front): exit 0" same "$rc" 0
-expect "...and not the newest, which the page names" runs_as "$p5" "$v8"
+expect "...and not the newest, which the page names" app_is "$p5" "$v8"
 inst CURSIO_INSTALL_BASE="$base" sh "$install" --version="$v9" --prefix "$p5"
 expect "--version=VERSION: exit 0" same "$rc" 0
-expect "it is that version" runs_as "$p5" "$v9"
+expect "it is that version" app_is "$p5" "$v9"
 endgroup
 
 # ---- 6 ---------------------------------------------------------------------------------------------------------------------------------
@@ -340,7 +373,7 @@ inst CURSIO_INSTALL_BASE="$base" sh "$install" --prefix "$p6"
 expect "exit 0" same "$rc" 0
 expect "ONE line, which says what was replaced by what" has "$out" "Replaced Cursio $v8 with $v9 in $p6/Cursio.app."
 expect "the line says to quit Cursio if it is open" has "$out" "quit it"
-expect "it is the new program" runs_as "$p6" "$v9"
+expect "it is the new program" app_is "$p6" "$v9"
 expect "a file of the old app is gone (a replace, not a merge)" gone "$p6/Cursio.app/Contents/old-only.txt"
 expect "no hidden copy of either was left in the folder" same "$(ls -A "$p6")" "$(printf 'Cursio.app\nOther.app\nnotes.txt')"
 expect "the other app and the note are as they were" same "$(cat "$p6/notes.txt")$(ls -A "$p6/Other.app" | wc -l | tr -d ' ')" "mine0"
@@ -377,7 +410,7 @@ mkdir -p "$p8/Other.app"
 printf 'mine' > "$p8/notes.txt"
 inst sh "$install" --uninstall --dry-run --prefix "$p8"
 expect "a dry run says it would remove it: exit 0" has "$out" "would remove $p8/Cursio.app"
-expect "...and removes nothing" runs_as "$p8" "$v9"
+expect "...and removes nothing" app_is "$p8" "$v9"
 inst sh "$install" --uninstall --prefix "$p8"
 expect "exit 0" same "$rc" 0
 expect "ONE line, which says what was removed" has "$out" "Removed $p8/Cursio.app."
@@ -423,13 +456,13 @@ expect "--help: exit 0 and the words of the options" same "$rc$(has "$out" -- --
 expect "--help names the three test hooks as such" same "$(has "$out" CURSIO_INSTALL_BASE && has "$out" CURSIO_INSTALL_UNAME && has "$out" CURSIO_INSTALL_OSVER && has "$out" "Test hooks" && echo all)" all
 inst CURSIO_INSTALL_BASE="$base" sh "$install" --prefix "$tmp/with space/Apps"
 expect "a prefix with a space in it: exit 0" same "$rc" 0
-expect "...and the app is in it" runs_as "$tmp/with space/Apps" "$v9"
+expect "...and the app is in it" app_is "$tmp/with space/Apps" "$v9"
 mkdir -p "$tmp/cwd9"
 cwd="$tmp/cwd9"
 inst CURSIO_INSTALL_BASE="$base" sh "$install" --prefix some/where//
 cwd="$tmp"
 expect "a relative prefix is read from where the run starts: exit 0" same "$rc" 0
-expect "...and the app is in it" runs_as "$tmp/cwd9/some/where" "$v9"
+expect "...and the app is in it" app_is "$tmp/cwd9/some/where" "$v9"
 inst CURSIO_INSTALL_BASE="http://example.com/x" sh "$install" --dry-run
 expect "a hook that is not a file:// folder: exit 2" same "$rc" 2
 endgroup
@@ -466,7 +499,7 @@ expect "...after ONE request, and none for the files" same "$(lines "$fake/log")
 web 302 "$tag_page" 302 "https://release-assets.githubusercontent.com/github-production-release-asset/NAME?sig=a&x=1"
 inst_web sh "$install" --prefix "$p10"
 expect "a redirect to GitHub's file host: exit 0" same "$rc" 0
-expect "...and the app is there" runs_as "$p10" "$v9"
+expect "...and the app is there" app_is "$p10" "$v9"
 expect "five requests: the page, then a head and a fetch for each of the two files" same "$(lines "$fake/log")" 5
 expect "every request has -q as its FIRST word (no .curlrc is read)" same "$(grep -c '^-q ' "$fake/log")" 5
 expect "no request follows a redirect by itself (no -L)" same "$(grep -cE -- ' (-L|--location)( |$)' "$fake/log")" 0
@@ -502,6 +535,20 @@ expect "the release workflow makes the image under this name" has "$root/.github
 expect "...and its checksum as NAME.sha256 (a line of 'HEX  NAME')" has "$root/.github/workflows/release.yml" 'shasum -a 256 "$dmg" > "$dmg.sha256"'
 expect "the installer names the same file, in its own words" has "$install" 'Cursio-$version-arm64.dmg'
 expect "...and holds the identifier that bundle.sh writes" has "$root/bundle.sh" '<key>CFBundleIdentifier</key><string>dev.cursio.terminal</string>'
+expect "...and the one that bundle.sh writes is the one the installer looks for" has "$install" 'BUNDLE_ID="dev.cursio.terminal"'
+# The words and the numbers of the update check's download, one by one: a curl option that one of them has and the other lacks is a difference to look at.
+both_say() { grep -qF -- "\"$1\"" "$root/src/update_check/download.rs" && grep -qF -- " $1 " "$install"; }
+for option in --silent --head --fail --proto --proto-redir --max-redirs --connect-timeout --max-time --max-filesize --user-agent; do
+    expect "$option is a word of the update check's curl and of the installer's" both_say "$option"
+done
+pin() { grep -qF -- "$2" "$root/$1" && grep -qF -- "$3" "$install"; }
+expect "the user agent is the update check's" pin src/update_check.rs 'const USER_AGENT: &str = "Cursio";' 'USER_AGENT="Cursio"'
+expect "the largest image is the update check's" pin src/update_check/download.rs 'MOST_BYTES: u64 = 400_000_000;' 'MAX_DMG_BYTES=400000000'
+expect "the largest checksum file is the update check's" pin src/update_check/download.rs 'MOST_SUM_BYTES: u64 = 4096;' 'MAX_SUM_BYTES=4096'
+expect "the time of the image is the update check's" pin src/update_check/download.rs 'FILE_SECONDS: &str = "1800";' 'DMG_SECONDS=1800'
+expect "the time of the checksum file is the update check's" pin src/update_check/download.rs 'QUICK_SECONDS: &str = "20";' 'SUM_SECONDS=20'
+expect "the time of a head is the update check's" pin src/update_check/download.rs '"--head", "--max-time", "10"' 'PAGE_SECONDS=10'
+expect "the hosts a file may come from are the update check's three" pin src/update_check/download.rs '["github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com"]' 'https://github.com/* | https://objects.githubusercontent.com/* | https://release-assets.githubusercontent.com/*'
 endgroup
 
 # ---- 12 --------------------------------------------------------------------------------------------------------------------------------
@@ -527,8 +574,26 @@ expect "without its last line: exit 0 and no output" same "$rc,$(wc -c < "$out" 
 expect "without its last line: nothing is installed" gone "$pc"
 inst CURSIO_INSTALL_BASE="$base" /bin/dash "$install" --prefix "$pc"
 expect "dash runs the whole install: exit 0" same "$rc" 0
-expect "...and the app is there" runs_as "$pc" "$v9"
+expect "...and the app is there" app_is "$pc" "$v9"
 expect "...with the same one line" has "$out" "Installed Cursio $v9 in $pc/Cursio.app."
+endgroup
+
+# ---- 13 --------------------------------------------------------------------------------------------------------------------------------
+group "13 an image that opens and then turns out wrong: refused, and the image is let go"
+p13="$tmp/apps13"
+inst CURSIO_INSTALL_BASE="file://$tmp/release-foreign" sh "$install" --prefix "$p13"
+expect "an app with another identifier: exit 1" same "$rc" 1
+expect "...and the sentence says it is not Cursio's" has "$err" "not Cursio's"
+expect "...nothing on stdout" empty "$out"
+expect "...no prefix and no app were made" gone "$p13"
+expect "...the temporary folder is gone" empty_dir "$tdir"
+expect "...the image is no longer attached" not_attached
+inst CURSIO_INSTALL_BASE="file://$tmp/release-noapp" sh "$install" --prefix "$p13"
+expect "an image with no Cursio.app: exit 1" same "$rc" 1
+expect "...and the sentence says there is none" has "$err" "no Cursio.app"
+expect "...no prefix and no app were made" gone "$p13"
+expect "...the temporary folder is gone" empty_dir "$tdir"
+expect "...the image is no longer attached" not_attached
 endgroup
 
 echo "$((total - bad)) of $total groups went as drawn"
