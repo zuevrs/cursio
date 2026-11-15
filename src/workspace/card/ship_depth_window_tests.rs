@@ -1,10 +1,11 @@
-//! The stashes in the foot of the Changes panel, as the window draws them (`card/ship_depth.rs`): the quiet row with their count, the list under it, the
-//! menu of one, the question that Drop asks, and the line of the menu behind the three dots. Nothing here asks git: the window is given the lists it
-//! would have read, and a press that would run a command is not made.
+//! The stashes and the tags in the foot of the Changes panel, as the window draws them (`card/ship_depth.rs`, `card/ship_tags.rs`): the quiet row with the
+//! count of the stashes, the list under it, the menu of one, the question that Drop asks, the lines of the menu behind the three dots, and the section of
+//! the tags with the question that Delete asks. Nothing here asks git: the window is given the lists it would have read, and a press that would run a
+//! command is not made.
 
 use super::*;
 use crate::disk::Change;
-use crate::gitops::{Branch, File, Kind, Status};
+use crate::gitops::{Branch, File, Kind, Status, Tag};
 use crate::workspace::card::scene_tests::press;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
 use crate::workspace::popover_kit::{click, spots, window};
@@ -112,4 +113,75 @@ fn the_menu_behind_the_three_dots_has_the_line_that_puts_the_changes_aside(cx: &
     assert!(names.contains_key("ship-stash-save"), "the line is in the menu while files have changed: {names:?}");
     // It stands with the other things that are done to the commits, before the one that asks twice.
     assert!(names["ship-stash-save"][1] < names["ship-force"][1], "{names:?}");
+}
+
+fn tag(name: &str, here: bool) -> Tag {
+    let oid = format!("{name:0<40}");
+    Tag { name: name.to_string(), short: oid.chars().take(7).collect(), oid, annotated: false, subject: "A commit".to_string(), time: 1_700_000_000, here }
+}
+
+/// The same window with the tags under the commit's, as if git had just said them (believed for an hour, so nothing is asked while the test runs).
+fn with_tags(said: Result<Vec<Tag>, gitops::Error>) -> impl FnOnce(&mut Window, &mut Context<Workspace>) -> Workspace {
+    move |window, cx| {
+        let mut ws = with_stashes(Ok(Vec::new()))(window, cx);
+        let later = Instant::now() + Duration::from_secs(3600);
+        ws.files.card.ship.depth.tags.list = Some(Listed { root: PathBuf::from(ROOT), key: (Some(HEAD.to_string()), 2), at: later, said });
+        ws
+    }
+}
+
+#[gpui_kit::test]
+fn the_line_tags_of_the_menu_opens_the_section_with_its_field_and_the_tags_and_the_line_again_puts_it_away(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, with_tags(Ok(vec![tag("v2", true), tag("v1", false)])));
+    assert!(spots(cx, handle, "ship-tag").is_empty(), "closed, nothing of the tags is drawn");
+    click(cx, handle, "ship-more", "ship-more");
+    let names = spots(cx, handle, "ship-tags");
+    assert!(names.contains_key("ship-tags"), "the line is in the menu: {names:?}");
+    click(cx, handle, "ship-tags", "ship-tags");
+    let names = spots(cx, handle, "ship-tag");
+    assert!(names.contains_key("ship-tag-input") && names.contains_key("ship-tag-0") && names.contains_key("ship-tag-1"), "the field and the list: {names:?}");
+    assert!(names["ship-tag-0"][1] < names["ship-tag-1"][1], "they are in the order git gave them, the newest on top: {names:?}");
+    assert!(view.read_with(cx, |ws, _| ws.files.card.ship.depth.tags.open));
+    // The line again puts the section away.
+    click(cx, handle, "ship-more", "ship-more");
+    click(cx, handle, "ship-tags", "ship-tags");
+    assert!(spots(cx, handle, "ship-tag").is_empty(), "the section is put away");
+}
+
+#[gpui_kit::test]
+fn a_project_with_no_tag_lists_none_and_neither_does_one_whose_list_could_not_be_read(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, with_tags(Ok(Vec::new())));
+    view.update(cx, |ws, _| ws.files.card.ship.depth.tags.open = true);
+    assert!(!spots(cx, handle, "ship-tag").contains_key("ship-tag-0"), "no tag, no row");
+    view.update(cx, |ws, _| {
+        let listed = ws.files.card.ship.depth.tags.list.as_mut().expect("the list is there");
+        listed.said = Err(gitops::Error::NotARepo);
+    });
+    assert!(!spots(cx, handle, "ship-tag").contains_key("ship-tag-0"), "an error is told in words and lists nothing");
+}
+
+#[gpui_kit::test]
+fn delete_asks_once_and_escape_or_keep_it_leaves_the_tag_in_the_list(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window(cx, with_tags(Ok(vec![tag("v1", true)])));
+    click(cx, handle, "ship-more", "ship-more");
+    click(cx, handle, "ship-tags", "ship-tags");
+    // A press on a tag opens its menu: its name can be copied, and Delete asks.
+    click(cx, handle, "ship-tag", "ship-tag-0");
+    let names = spots(cx, handle, "ship-tag");
+    assert!(names.contains_key("ship-tag-copy") && names.contains_key("ship-tag-delete"), "the menu of the tag: {names:?}");
+    click(cx, handle, "ship-tag", "ship-tag-delete");
+    let names = spots(cx, handle, "ship-tag");
+    assert!(names.contains_key("ship-tag-delete-yes") && names.contains_key("ship-tag-delete-no"), "the question is asked and nothing is done yet: {names:?}");
+    assert!(asking(cx, &view));
+    assert!(view.read_with(cx, |ws, _| ws.files.card.ship.busy.is_none()), "nothing was run by the question");
+    press(cx, handle, "escape");
+    assert!(!asking(cx, &view), "Escape put the question away");
+    assert!(spots(cx, handle, "ship-tag-delete-").is_empty());
+    // Asked again, and this time answered by Keep it.
+    click(cx, handle, "ship-tag", "ship-tag-0");
+    click(cx, handle, "ship-tag", "ship-tag-delete");
+    assert!(asking(cx, &view));
+    click(cx, handle, "ship-tag", "ship-tag-delete-no");
+    assert!(!asking(cx, &view), "Keep it put the question away");
+    assert!(view.read_with(cx, |ws, _| ws.files.card.ship.depth.tags.list.as_ref().is_some_and(|listed| listed.said.as_ref().is_ok_and(|all| all.len() == 1))), "the tag is in the list");
 }

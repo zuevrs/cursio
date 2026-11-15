@@ -1298,7 +1298,7 @@ impl Workspace {
         lines.extend(ship_lines(&push, ship.busy.is_none(), ship.amend, ship.recent_open, pull_request));
         // What reaches beside the commit comes before the one line that asks twice.
         let at_force = lines.iter().position(|line| line.act == ShipDo::Force).unwrap_or(lines.len());
-        lines.splice(at_force..at_force, depth_lines(ship.busy.is_none(), !read.status.files.is_empty()));
+        lines.splice(at_force..at_force, depth_lines(ship.busy.is_none(), !read.status.files.is_empty(), ship.depth.tags.open));
         let menu_has_review = lines.first().is_some_and(|line| matches!(line.act, ShipDo::MarkAllViewed | ShipDo::ClearViewed));
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
@@ -1332,6 +1332,7 @@ impl Workspace {
                                 ShipDo::Recent => this.ship_toggle_recent(cx),
                                 ShipDo::Force => this.ship_force_ask(window, cx),
                                 ShipDo::Stash => this.depth_stash(window, cx),
+                                ShipDo::Tags => this.depth_toggle_tags(window, cx),
                                 ShipDo::MarkAllViewed => this.viewed_mark_all(cx),
                                 ShipDo::ClearViewed => this.viewed_clear(cx),
                             }
@@ -2045,6 +2046,8 @@ enum ShipDo {
     Force,
     /// Puts the changes aside (`ship_depth`).
     Stash,
+    /// Opens the tags, or puts them away (`ship_tags`).
+    Tags,
     /// The review of the list (`card::viewed`).
     MarkAllViewed,
     ClearViewed,
@@ -2138,9 +2141,13 @@ fn review_lines(review: (bool, bool)) -> Vec<ShipLine> {
 
 /// The lines of that menu that reach what lies beside the commit (`ship_depth`): put the changes aside. It can be chosen when one thing is not being
 /// done already and some file has changed (a new one counts: it is taken with the rest).
-fn depth_lines(idle: bool, changed: bool) -> Vec<ShipLine> {
+fn depth_lines(idle: bool, changed: bool, tags_open: bool) -> Vec<ShipLine> {
     let tip = ("Put the changes aside".to_string(), Some("The new files too. They come back from the list of stashes".to_string()));
-    vec![ShipLine { act: ShipDo::Stash, label: "Stash changes".to_string(), name: "ship-stash-save", enabled: idle && changed, ticked: false, meta: None, tip: Some(tip) }]
+    let tags = ("Tags".to_string(), Some("Name this commit, or take a name away".to_string()));
+    vec![
+        ShipLine { act: ShipDo::Stash, label: "Stash changes".to_string(), name: "ship-stash-save", enabled: idle && changed, ticked: false, meta: None, tip: Some(tip) },
+        ShipLine { act: ShipDo::Tags, label: "Tags".to_string(), name: "ship-tags", enabled: true, ticked: tags_open, meta: None, tip: Some(tags) },
+    ]
 }
 
 /// A line of that menu as it is drawn: a place for the tick, the words, and what it adds at the end.

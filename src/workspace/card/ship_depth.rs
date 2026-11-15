@@ -15,12 +15,12 @@ use serde_json::Value;
 
 /// How long a list that was read is believed when neither the commit nor the number of changed files has moved, on this computer and on another (where
 /// each look is a call over ssh).
-const BELIEVED_HERE: Duration = Duration::from_secs(20);
-const BELIEVED_THERE: Duration = Duration::from_secs(60);
+pub(super) const BELIEVED_HERE: Duration = Duration::from_secs(20);
+pub(super) const BELIEVED_THERE: Duration = Duration::from_secs(60);
 /// How many rows of a list the foot shows at once; the rest is said as a count.
-const SHOWN: usize = 8;
+pub(super) const SHOWN: usize = 8;
 /// The height of a row of those lists.
-const ROW: f32 = 26.0;
+pub(super) const ROW: f32 = 26.0;
 
 /// A list that was read for a project, and what the folder was like then.
 pub(in crate::workspace) struct Listed<T> {
@@ -39,17 +39,20 @@ pub(in crate::workspace) struct Depth {
     pub stashes_open: bool,
     /// The stash that "Drop it?" is asked of, by its hash (its place in the list moves when another is made).
     pub dropping: Option<Oid>,
+    /// The tags (`ship_tags`).
+    pub tags: super::ship_tags::Tags,
 }
 
 impl Depth {
     /// Something that can be asked a second time is waiting for the answer.
     pub(in crate::workspace) fn asking(&self) -> bool {
-        self.dropping.is_some()
+        self.dropping.is_some() || self.tags.deleting.is_some()
     }
 
     /// Escape, or a click beside: what was asked is not done.
     pub(in crate::workspace) fn forget_questions(&mut self) {
         self.dropping = None;
+        self.tags.deleting = None;
     }
 
     /// Something was put aside or let go: the lists are asked for again.
@@ -64,7 +67,7 @@ pub(in crate::workspace) fn stashes_words(count: usize) -> String {
 }
 
 /// A title in the quotes of a sentence.
-fn quoted(title: &str) -> String {
+pub(super) fn quoted(title: &str) -> String {
     format!("\u{201c}{title}\u{201d}")
 }
 
@@ -74,7 +77,7 @@ pub(in crate::workspace) fn note_of(what: &Do, value: &Value) -> Option<String> 
         Do::StashSave => field::<Stash>(value, "stash").map(|stash| format!("Put {} aside", quoted(&stash.title()))),
         Do::StashApply(_) => field::<Stash>(value, "stash").map(|stash| format!("Brought {} back; it is still in the list", quoted(&stash.title()))),
         Do::StashDrop(_) => field::<Stash>(value, "dropped").map(|stash| format!("Dropped {}", quoted(&stash.title()))),
-        _ => None,
+        _ => super::ship_tags::note_of(what, value),
     }
 }
 
@@ -94,6 +97,9 @@ pub(in crate::workspace) fn problem_words(what: &Do, error: &gitops::Error) -> O
 pub(in crate::workspace) enum Line {
     Apply(Oid),
     Drop(Oid),
+    /// A press on a tag (`ship_tags`): its name is copied, or it is deleted after the question.
+    CopyTag(String),
+    DeleteTag(String),
 }
 
 /// The lines of the menu of a stash: the words, the name that the scripts know it by, and whether it can be chosen now (one thing is done at a time).
@@ -125,6 +131,7 @@ impl Workspace {
                 let _ = this.update(cx, |this, cx| this.depth_stashes_read(asked, key, said, cx));
             }));
         }
+        self.depth_follow_tags(root, place, cx);
     }
 
     /// The stashes came back (or the project could not say: a Cursio on another computer that is older than this one does not know the word, and the
@@ -146,6 +153,7 @@ impl Workspace {
         let shown = ship.read.as_ref().map(|read| read.root.as_path())?;
         let mut sections = Vec::new();
         sections.extend(self.stashes_view(shown, cx));
+        sections.extend(self.tags_view(shown, cx));
         if let Some(problem) = ship.problem.as_ref().filter(|problem| problem.at == Where::Aside) {
             sections.push(self.ship_problem(problem, cx));
         }
@@ -266,7 +274,7 @@ impl Workspace {
             menu = menu.min_w(px(160.0));
             for (act, label, name, enabled) in lines {
                 let this = this.clone();
-                let danger = matches!(act, Line::Drop(_));
+                let danger = matches!(act, Line::Drop(_) | Line::DeleteTag(_));
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
                         let words = if !enabled { theme.text_faint } else if danger { theme.danger } else { theme.text };
@@ -314,6 +322,13 @@ impl Workspace {
                 window,
                 cx,
             ),
+            Line::CopyTag(name) => {
+                cx.write_to_clipboard(ClipboardItem::new_string(name));
+                if let Some(id) = self.tabs.get(self.active).map(|tab| tab.focused) {
+                    self.say(id, "Copied".to_string(), false, cx);
+                }
+            }
+            Line::DeleteTag(name) => self.depth_ask(|depth| depth.tags.deleting = Some(name), window, cx),
         }
     }
 

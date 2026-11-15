@@ -107,6 +107,12 @@ pub(super) enum Do {
     StashApply(String),
     /// Lets a stash go, named by its hash (`cursio git stash drop --yes`): the second press of the question that Drop asks.
     StashDrop(String),
+    /// The tags, for the section that the menu behind the three dots opens (`cursio git tag list`).
+    Tags,
+    /// Names the commit the folder is on (`cursio git tag new`).
+    TagNew(String),
+    /// Takes a tag away (`cursio git tag delete --yes`): the second press of the question that Delete asks.
+    TagDelete(String),
 }
 
 impl Do {
@@ -268,6 +274,9 @@ impl Do {
             // After the two dashes it is a name and nothing else, whatever it begins with.
             Do::StashApply(oid) => vec!["stash".to_string(), "apply".to_string(), "--".to_string(), oid.clone()],
             Do::StashDrop(oid) => vec!["stash".to_string(), "drop".to_string(), "--yes".to_string(), "--".to_string(), oid.clone()],
+            Do::Tags => said(&["tag", "list"]),
+            Do::TagNew(name) => vec!["tag".to_string(), "new".to_string(), "--".to_string(), name.clone()],
+            Do::TagDelete(name) => vec!["tag".to_string(), "delete".to_string(), "--yes".to_string(), "--".to_string(), name.clone()],
         }
     }
 
@@ -290,6 +299,8 @@ impl Do {
             Do::StashSave => "Putting it aside\u{2026}",
             Do::StashApply(_) => "Bringing it back\u{2026}",
             Do::StashDrop(_) => "Dropping\u{2026}",
+            Do::TagNew(_) => "Tagging\u{2026}",
+            Do::TagDelete(_) => "Deleting the tag\u{2026}",
             _ => "Working\u{2026}",
         }
     }
@@ -1664,7 +1675,7 @@ impl Workspace {
             Do::Commit { .. } => Where::Commit,
             Do::Push { .. } | Do::Force | Do::Pull | Do::Switch { .. } => Where::Push,
             Do::Undo => Where::Recent,
-            Do::StashSave | Do::StashApply(_) | Do::StashDrop(_) => Where::Aside,
+            Do::StashSave | Do::StashApply(_) | Do::StashDrop(_) | Do::TagNew(_) | Do::TagDelete(_) => Where::Aside,
             _ => Where::List,
         };
         match said {
@@ -1733,6 +1744,17 @@ impl Workspace {
                         ship.stale = true;
                         ship.depth.forget_lists();
                         ship.noted(&root, super::card::ship_depth::note_of(&what, &value));
+                    }
+                    // A tag was made or taken away: the list is asked for again, the name leaves the field, and the note says which.
+                    Do::TagNew(_) | Do::TagDelete(_) => {
+                        ship.depth.tags.list = None;
+                        ship.noted(&root, super::card::ship_depth::note_of(&what, &value));
+                        let typed = ship.depth.tags.name.as_ref().map(|(name, _)| name.clone());
+                        if matches!(what, Do::TagNew(_))
+                            && let Some(name) = typed
+                        {
+                            name.update(cx, |name, cx| name.clear(window, cx));
+                        }
                     }
                     Do::Switch { .. } => {
                         ship.stale = true;
@@ -2157,6 +2179,9 @@ impl Workspace {
         }
         if let Some(menu) = &ship.branch_menu {
             menu.query.update(cx, |field, cx| field.set_theme(theme, cx));
+        }
+        if let Some((name, _)) = &ship.depth.tags.name {
+            name.update(cx, |field, cx| field.set_theme(theme, cx));
         }
     }
 
