@@ -297,6 +297,7 @@ mod lines;
 mod logging;
 #[cfg(feature = "gui")]
 mod links;
+mod machine_order;
 #[cfg(feature = "gui")]
 mod machines;
 #[cfg(feature = "gui")]

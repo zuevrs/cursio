@@ -548,6 +548,9 @@ pub enum Pick {
     /// `always` too, so that a press and a command that go back and forth change one key in place, and a person's word is kept when what a window does until it
     /// is said changes.
     ChromeWhenListAway(config::ChromeWhenListAway),
+    /// The order of the Computers by name (`machine_order`): the whole list, in the order a line of Settings, Computers was let go in. It is one key, and no
+    /// line of a `[[machine]]` table moves for it.
+    MachineOrder(Vec<String>),
 }
 
 /// A number as it is written in the file: what was clicked to, and not the
@@ -919,6 +922,7 @@ impl Pick {
             Pick::TabsSide(side) => one("", "tabs_side", Setting::Text(side.word().to_string())),
             Pick::TaskWorktree(how) => one("", "task_worktree", Setting::Text(how.word().to_string())),
             Pick::ChromeWhenListAway(way) => one("", "chrome_when_list_away", Setting::Text(way.word().to_string())),
+            Pick::MachineOrder(names) => one("", "machine_order", Setting::List(names.clone())),
         }
     }
 

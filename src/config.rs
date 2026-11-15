@@ -3406,6 +3406,10 @@ pub struct Config {
     /// the ones that are only a name and a place; the rest is for the file.
     #[serde(rename = "machine")]
     pub machines: Vec<MachineConfig>,
+    /// The order the person left the computers in, by name: Settings, Computers writes it when a line is taken by hand to another place. A name that
+    /// no computer has is passed over, and a computer that it does not name stands after the ones it names, in the order it was written in; the
+    /// `[[machine]]` tables themselves are never moved in the file, and `machines` is read in this order (`machine_order::sorted`, `Config::settled`).
+    pub machine_order: Vec<String>,
     /// Ports of those computers made ports of this one, one `[[forward]]` each (the settings add and take them out).
     #[serde(rename = "forward")]
     pub forwards: Vec<ForwardConfig>,
@@ -3822,6 +3826,7 @@ impl Default for Config {
             tsp_native: true,
             project_roots: Vec::new(),
             machines: Vec::new(),
+            machine_order: Vec::new(),
             forwards: Vec::new(),
             clipboard_osc52: ClipboardOsc52::default(),
             worktree_dir: None,
@@ -4303,6 +4308,9 @@ impl Config {
                 && !machine.host.trim().is_empty()
                 && seen.insert(machine.name.trim().to_string())
         });
+        // The computers stand in the order the person left them in; the ones that order does not name come after, as they were written.
+        crate::machine_order::tidy(&mut config.machine_order);
+        config.machines = crate::machine_order::sorted(std::mem::take(&mut config.machines), &config.machine_order, |machine| machine.name.trim());
         // A forward needs a computer, two ports that are ports, and a port here that no other forward has.
         let mut ports = std::collections::HashSet::new();
         config.forwards.retain_mut(|forward| {
@@ -8908,3 +8916,7 @@ mod chrome_when_list_away_tests;
 // The card of `Ask on the side` as the person put it (`side_card`, build279): one record in the layout, none where it was never taken.
 #[cfg(test)]
 mod side_card_state_tests;
+
+// The order of the Computers (`machine_order`): read forgivingly, written as one key, and the tables of the file never moved.
+#[cfg(test)]
+mod machine_order_tests;

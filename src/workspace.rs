@@ -868,6 +868,9 @@ mod family_starting_tests;
 // The light over the top edge of a Glass window (`Theme::window_rim`, `Workspace::window_rim`, fix414): there in the Glass of a Mac and nowhere else, laid under the cards.
 #[cfg(all(test, feature = "offscreen"))]
 mod window_rim_tests;
+// The Computers in the palette stand in the order that Settings, Computers keeps (`machine_order`).
+#[cfg(all(test, feature = "offscreen"))]
+mod palette_computers_order_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
