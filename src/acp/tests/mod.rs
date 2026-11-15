@@ -20,6 +20,7 @@ mod tool_pictures;
 mod tool_titles;
 mod tools;
 mod picture_alone;
+mod annotations;
 mod send_now_compact;
 mod folder_removed;
 mod steer_files;

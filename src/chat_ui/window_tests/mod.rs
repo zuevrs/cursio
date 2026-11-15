@@ -231,6 +231,7 @@ mod dsh_screen;
 mod ask_card_short;
 mod bare_table_rows;
 mod element_chip;
+mod annotation_chip;
 mod chip_kind_once;
 mod media_row;
 mod paste_chip;

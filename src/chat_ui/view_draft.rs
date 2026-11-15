@@ -330,7 +330,7 @@ impl ChatView {
         // A picture that is among the files already takes no place (the same element again, with the same pixels); a new one takes its place
         // beside the words', and where there are not two the words say where it is.
         let known = path.to_str().is_some_and(|text| self.files.iter().any(|file| file.path == text));
-        if !known && MOST_FILES.saturating_sub(self.files.len()) < 2 {
+        if !known && MOST_FILES.saturating_sub(self.plain_files()) < 2 {
             return None;
         }
         let name = path.file_name()?.to_string_lossy().into_owned();
@@ -619,7 +619,7 @@ impl ChatView {
             self.empty = false;
         }
         for path_str in saved.files {
-            if self.files.len() >= MOST_FILES || self.files.iter().any(|file| file.path == path_str) {
+            if !self.room_for(&path_str) || self.files.iter().any(|file| file.path == path_str) {
                 continue;
             }
             let path = Path::new(&path_str);

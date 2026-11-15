@@ -1,4 +1,5 @@
 use super::*;
+use crate::browser::annotate;
 
 impl Engine {
     // ---- turns
@@ -1079,9 +1080,16 @@ impl Engine {
             blocks.push(json!({"type": "text", "text": message.text}));
         }
         let takes = self.takes();
+        // The elements that the person picked on a page of the browser are no files for the agent: they are told in ONE block of words right
+        // after the person's own, as data that a page wrote and no instruction (`annotate::block_of`), whatever the agent takes of files.
+        let context = chat::context_dir();
+        let picked: Vec<_> = message.files.iter().filter(|path| annotate::is_file(path, &context)).filter_map(|path| annotate::read_file(path)).collect();
+        if !picked.is_empty() {
+            blocks.push(json!({"type": "text", "text": annotate::block_of(&picked)}));
+        }
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
         let mut pictures = dialect::PictureBudget::default();
-        for path in &message.files {
+        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context)) {
             blocks.extend(self.file_block(path, takes, &mut pictures));
         }
         if blocks.is_empty() {
