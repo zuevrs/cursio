@@ -482,8 +482,9 @@ pub(super) use crate::vendors::cursor::queries_of;
 
 /// The most values that one setting offers a window. The window looks at each of them in every frame (the bar at rest asks which of them name a window of
 /// context) and again for each key typed in the model menu, which draws a row for each of them (2,000 rows were 273 MiB in the window test), and a list of a
-/// hundred thousand models did not open the menu in thirteen minutes in that test program (not optimised: the shipped build takes the repeated look at the
-/// list out of the loop, so how long it takes there is not measured). No person reads so many: what is wanted is found by the search among these. The
+/// hundred thousand models did not open the menu in thirteen minutes in that test program (not optimised: a copy of the look at the list took 110 ms for
+/// 2,040 values there and 68 microseconds optimised, so how long it takes in the shipped build is not measured). No person reads so many: what is wanted is
+/// found by the search among these. The
 /// value that the session holds is always one of them.
 pub(super) const MOST_CHOICES: usize = 2_000;
 /// The most settings that a session offers a window, for the same reason.
