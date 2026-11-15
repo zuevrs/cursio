@@ -3643,6 +3643,7 @@ mod tests {
     mod machines;
     mod profile_start;
     mod notify_start;
+    mod serial_runtime;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
