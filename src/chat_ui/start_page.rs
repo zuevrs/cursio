@@ -1457,24 +1457,6 @@ mod tests {
         assert!(misses.is_empty(), "what is not seen or not read on the page (scheme, reading):\n{misses}");
     }
 
-    /// The readings that `a_cell_is_seen_at_rest_...` holds to its least, for Cursio Dark and Cursio Light (`--ignored --nocapture`): what the report quotes.
-    #[test]
-    #[ignore = "prints the numbers of the contrast table; run by hand with --ignored --nocapture"]
-    fn the_readings_of_a_cell_in_the_two_cursio_schemes() {
-        use crate::theme::{contrast, over, schemes};
-        let solid = |colour: gpui_kit::Hsla| gpui_kit::Hsla { a: 1.0, ..colour };
-        for scheme in schemes::all().iter().filter(|scheme| scheme.name.starts_with("Cursio")) {
-            let theme = Theme::from_scheme(scheme);
-            let ground = solid(pane(theme));
-            for (what, tone) in [("rest", Tone::Panel), ("rest on Card", Tone::Card)] {
-                let fill = solid(design::fill(&theme, tone));
-                let rim = solid(design::edge_on(&theme, fill));
-                let ring = contrast(over(theme.focus, fill), fill);
-                eprintln!("{:<14} {what:<13} fill {:.2}  rim {:.2}  ring {:.2}  dim name {:.2}  dot {:.2}", scheme.name, contrast(fill, ground), contrast(rim, ground), ring, contrast(over(dim(theme), fill), fill), contrast(over(theme.done, fill), fill));
-            }
-        }
-    }
-
     #[test]
     fn the_hint_is_one_line_that_a_pane_of_320_points_has_and_a_narrower_one_leaves_out() {
         for (pane, hint) in [(1024.0, true), (420.0, true), (320.0, true), (319.9, false), (140.0, false)] {
