@@ -469,7 +469,7 @@ impl Workspace {
                 cx.notify();
             }
             News::Plugins(list) => self.set_plugins(list, cx),
-            News::PluginToast { plugin, level, title, sub } => self.plugin_toast(&plugin, &level, &title, sub.as_deref(), window, cx),
+            News::PluginToast { plugin, level, title, sub, action } => self.plugin_toast(&plugin, &level, &title, sub.as_deref(), action, window, cx),
             News::PluginProblem(message) => self.plugin_problem(&message, window, cx),
             News::PluginSurface { plugin, panel, news } => self.plugin_surface_news(&plugin, &panel, news, window, cx),
             News::PluginFence { id, doc, error } => self.plugin_fence_answer(id, doc, error, cx),

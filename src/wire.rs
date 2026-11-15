@@ -1300,6 +1300,9 @@ pub enum Reply {
         title: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         sub: Option<String>,
+        /// A button on the message: a label and a command of the plugin. A server from before it never says one, and a window from before it does not read it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        action: Option<crate::plugin_proto::ToastAction>,
     },
     /// The active MCP tools (`[[tools]]`) exported by enabled, `Running` plugins.
     PluginTools {
@@ -2541,6 +2544,14 @@ mod tests {
                 level: "info".into(),
                 title: "Synced".into(),
                 sub: Some("main is up to date".into()),
+                action: None,
+            },
+            Reply::PluginToast {
+                plugin: "git-pulse".into(),
+                level: "warn".into(),
+                title: "Pushed".into(),
+                sub: None,
+                action: Some(crate::plugin_proto::ToastAction { label: "Undo".into(), command: "undo".into() }),
             },
             Reply::PluginSurface {
                 plugin: "git-pulse".into(),

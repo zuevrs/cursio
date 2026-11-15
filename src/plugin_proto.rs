@@ -201,6 +201,29 @@ impl RpcFrame {
 
 // ---- Visual tones & UI items ------------------------------------------------
 
+/// What a toast offers to do (`ui.toast { action: { label, command } }`): a button with a label, and the name of a command of the plugin that made the
+/// toast. A press runs that command once, as a command of the one search is run, and the toast goes. A toast that says none is the message it always was.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ToastAction {
+    pub label: String,
+    pub command: String,
+}
+
+impl ToastAction {
+    /// The most characters that a label or a command name may have: more is not an action but a paragraph.
+    pub const MOST: usize = 80;
+
+    /// The action as a plugin wrote it: an object with a `label` and a `command`, neither empty, neither long, neither with a control character in it.
+    /// Anything else is no action (a plugin that sends a wrong one is told, and the toast is not shown as if it had none).
+    pub fn read(value: &serde_json::Value) -> Option<ToastAction> {
+        let word = |key: &str| {
+            let text = value.get(key)?.as_str()?.trim();
+            (!text.is_empty() && text.chars().count() <= Self::MOST && !text.chars().any(char::is_control)).then(|| text.to_string())
+        };
+        Some(ToastAction { label: word("label")?, command: word("command")? })
+    }
+}
+
 /// Visual tone for plugin rail chips, panel lines, and toasts. A plugin in any language says it in one of these words, and the
 /// plain ones people reach for (`ok`, `warning`, `error`) are read as the tone they mean: a toast that was dropped for its
 /// word would be a plugin that seems not to work.
@@ -1107,6 +1130,7 @@ pub enum HostCall {
         level: Tone,
         title: String,
         sub: Option<String>,
+        action: Option<ToastAction>,
     },
     UiRailSet {
         id: String,
@@ -1305,7 +1329,11 @@ impl HostCall {
                 };
                 let title = str_field("title")?;
                 let sub = opt_str("sub");
-                Ok(HostCall::UiToast { level, title, sub })
+                let action = match params.get("action").filter(|v| !v.is_null()) {
+                    Some(v) => Some(ToastAction::read(v).ok_or_else(|| bad("invalid `action`: it takes a `label` and a `command` of this plugin, both words"))?),
+                    None => None,
+                };
+                Ok(HostCall::UiToast { level, title, sub, action })
             }
             "ui.rail.set" => {
                 let id = str_field("id")?;
@@ -1672,6 +1700,42 @@ mod tests {
         assert_eq!(level_of("loud"), Err(ERR_BAD_PARAMS.to_string()));
         // What the host says back is its own word, never the alias.
         assert_eq!(serde_json::to_string(&Tone::Bad).unwrap(), "\"bad\"");
+    }
+
+    #[test]
+    fn a_toast_may_carry_an_action_with_a_label_and_a_command_and_one_that_has_none_is_as_before() {
+        let read = |params: serde_json::Value| HostCall::from_rpc("ui.toast", &params);
+        let action_of = |params: serde_json::Value| match read(params) {
+            Ok(HostCall::UiToast { action, .. }) => Ok(action),
+            Ok(other) => panic!("{other:?}"),
+            Err((code, _)) => Err(code),
+        };
+        // With an action: the label and the command are kept as they were said, trimmed.
+        assert_eq!(
+            action_of(json!({ "title": "Built", "action": { "label": " Undo ", "command": "undo" } })),
+            Ok(Some(ToastAction { label: "Undo".to_string(), command: "undo".to_string() }))
+        );
+        // With none, or a null: the message it always was.
+        assert_eq!(action_of(json!({ "title": "Built" })), Ok(None));
+        assert_eq!(action_of(json!({ "title": "Built", "action": null })), Ok(None));
+        // A wrong one is refused as a wrong parameter, and the toast is not shown as if it had none.
+        let long = "x".repeat(ToastAction::MOST + 1);
+        for wrong in [
+            json!("undo"),
+            json!({}),
+            json!({ "label": "Undo" }),
+            json!({ "command": "undo" }),
+            json!({ "label": "", "command": "undo" }),
+            json!({ "label": "Undo", "command": "  " }),
+            json!({ "label": 5, "command": "undo" }),
+            json!({ "label": long, "command": "undo" }),
+            json!({ "label": "Un\ndo", "command": "undo" }),
+        ] {
+            assert_eq!(action_of(json!({ "title": "Built", "action": wrong.clone() })), Err(ERR_BAD_PARAMS.to_string()), "{wrong}");
+        }
+        // What the window is told round-trips whole.
+        let action = ToastAction { label: "Undo".to_string(), command: "undo".to_string() };
+        assert_eq!(serde_json::from_value::<ToastAction>(serde_json::to_value(&action).unwrap()).unwrap(), action);
     }
 
     #[test]

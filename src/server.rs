@@ -1898,12 +1898,17 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
     }
 
     fn broadcast_toast(&self, plugin: String, level: String, title: String, sub: Option<String>) {
+        self.broadcast_toast_action(plugin, level, title, sub, None);
+    }
+
+    fn broadcast_toast_action(&self, plugin: String, level: String, title: String, sub: Option<String>, action: Option<crate::plugin_proto::ToastAction>) {
         if let Some(server) = self.server.upgrade() {
             let frame = Arc::new(wire::control(&Reply::PluginToast {
                 plugin,
                 level,
                 title,
                 sub,
+                action,
             }));
             for client in lock(&server.clients).clone() {
                 if client.outside {

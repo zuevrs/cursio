@@ -132,7 +132,7 @@ pub enum News {
     /// The plugins of the server, all of them as they are now (`Reply::Plugins`): none when the server is one that hosts none.
     Plugins(Vec<crate::plugin_proto::PluginSummary>),
     /// A message from a plugin, to be shown by the window (`Reply::PluginToast`).
-    PluginToast { plugin: String, level: String, title: String, sub: Option<String> },
+    PluginToast { plugin: String, level: String, title: String, sub: Option<String>, action: Option<crate::plugin_proto::ToastAction> },
     /// What went wrong with a request about a plugin, as the server worded it (`Reply::Error`): the window says it in plain words.
     PluginProblem(String),
     /// What one of a plugin's panels now holds (`Reply::PluginSurface`), as news of its document: a snapshot with no surface is a
@@ -2609,8 +2609,8 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 *lock(&shared.plugin_list) = plugins.clone();
                 bring_news(shared, News::Plugins(plugins));
             }
-            Outgoing::Reply(Reply::PluginToast { plugin, level, title, sub }) => {
-                bring_news(shared, News::PluginToast { plugin, level, title, sub });
+            Outgoing::Reply(Reply::PluginToast { plugin, level, title, sub, action }) => {
+                bring_news(shared, News::PluginToast { plugin, level, title, sub, action });
             }
             Outgoing::Reply(Reply::PluginSurface { plugin, panel, news }) => {
                 // Kept while nothing listens, as a tab group is (`news` says it again): the server says what every panel holds to a window that joins, at once.
@@ -3764,11 +3764,11 @@ mod tests {
         let session = server.session(Duration::from_secs(2));
         let mut news = session.news();
         server.say(&Reply::Plugins { plugins: vec![a_plugin()] });
-        server.say(&Reply::PluginToast { plugin: "stand".into(), level: "ok".into(), title: "Hello".into(), sub: Some("from stand".into()) });
+        server.say(&Reply::PluginToast { plugin: "stand".into(), level: "ok".into(), title: "Hello".into(), sub: Some("from stand".into()), action: None });
         let told = news_within(&mut news, 2);
         assert!(matches!(&told[0], News::Plugins(list) if list[0].id == "stand"), "{told:?}");
         assert!(
-            matches!(&told[1], News::PluginToast { plugin, level, title, sub }
+            matches!(&told[1], News::PluginToast { plugin, level, title, sub, action: None }
                 if plugin == "stand" && level == "ok" && title == "Hello" && sub.as_deref() == Some("from stand")),
             "{told:?}"
         );
