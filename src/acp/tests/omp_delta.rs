@@ -2,8 +2,8 @@
 //! asks, omp writes every `message_update` with the message so far TWICE, in `message` and in the `partial` of its event, so the bytes of an answer
 //! grow with the square of its length; asked, it writes the message as its role and the event as its increment. The bridge reads an update by the
 //! `type` and the `delta` of its event and by nothing else, so it asks for the increment as soon as omp says it is ready. A stand-in writes both
-//! shapes as omp's source does (no real agent runs), which is also how the cost of each is measured: `a_long_answer_is_measured_in_both_shapes` is
-//! asked for by hand (`--ignored --nocapture`) and says the bytes and the time.
+//! shapes as omp's source does (no real agent runs), which is also how the cost of each is measured: `the_longer_an_answer_the_more_the_increment_saves`
+//! bounds the bytes of both and prints them with the time (`--nocapture`).
 
 use super::*;
 use crate::acp::omp_rpc::{MessageUpdates, OmpRpcBridge, RpcCommand, parse_command};
@@ -136,22 +136,25 @@ fn an_update_that_has_only_the_increment_is_a_small_part_of_one_that_has_the_mes
     assert!(delta.bytes * 20 < full.bytes, "a thousand words: {} bytes in the increment, {} in the whole", delta.bytes, full.bytes);
 }
 
-/// The cost of an answer of 5,000 words in both shapes, which is what the item was to measure. By hand: `cargo test --release --features offscreen
-/// a_long_answer_is_measured -- --ignored --nocapture`. The times are of the test profile (the crate at opt-level 0), which reads a line more slowly
-/// than the program does, and of this machine, so they say how the two shapes compare and not how long a person waits.
+/// How the two shapes grow with the length of an answer. The bytes of the whole message grow with the square of the length and the bytes of the
+/// increment with the length, so the longer the answer, the more the increment saves: measured with this stand-in at 5,000 words (the same words
+/// told either way) the whole shape was 131.5 MB and the increment 0.78 MB, 170 times fewer. The sizes here are those that cost a tenth of a second,
+/// and the table is printed for a run that asks for it (`--nocapture`). Only bytes are bounded: they are the same on every machine, a time is not.
 #[test]
-#[ignore = "a measurement: it prints, and is run by hand"]
-fn a_long_answer_is_measured_in_both_shapes() {
-    for words in [500, 1_000, 2_500, 5_000] {
+fn the_longer_an_answer_the_more_the_increment_saves() {
+    let mut times_fewer = Vec::new();
+    for words in [250, 500, 1_000] {
         let (full, delta) = (cost_of(words, false), cost_of(words, true));
         assert_eq!(full.told, delta.told, "{words} words: the same words either way");
         println!(
-            "{words} words: full {:.1} MB in {:.0} ms, delta {:.2} MB in {:.0} ms ({:.0} times fewer bytes)",
+            "{words} words: full {:.2} MB in {:.0} ms, delta {:.2} MB in {:.0} ms ({:.0} times fewer bytes)",
             full.bytes as f64 / 1e6,
             full.took.as_secs_f64() * 1e3,
             delta.bytes as f64 / 1e6,
             delta.took.as_secs_f64() * 1e3,
             full.bytes as f64 / delta.bytes as f64,
         );
+        times_fewer.push(full.bytes as f64 / delta.bytes as f64);
     }
+    assert!(times_fewer.windows(2).all(|pair| pair[1] > pair[0] * 1.3), "twice the words should save well over a third as much again: {times_fewer:?}");
 }
