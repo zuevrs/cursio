@@ -2406,3 +2406,5 @@ mod project_tests;
 mod scope_words_tests;
 #[cfg(test)]
 mod visible_tests;
+#[cfg(test)]
+mod home_walk_tests;
