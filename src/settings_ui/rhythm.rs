@@ -9,8 +9,13 @@
 //! stands outside it, with room over it that tells one section from the next (`controls::settings_section_header`, `room_over` in `settings_ui.rs`).
 
 use crate::controls;
+use crate::scale::px;
+use crate::theme::Theme;
+use gpui_kit::prelude::FluentBuilder as _;
+use gpui_kit::{Div, ParentElement, SharedString, Styled, div};
 
 /// How far from his a number may be and still be moved to his: 15 per cent of ours.
+#[cfg(test)]
 pub(crate) const BAND: f32 = 0.15;
 
 // ---- the head of a page ------------------------------------------------------------------------------------------------
@@ -47,9 +52,36 @@ pub(crate) const LABEL_LINE: f32 = 16.0;
 /// (his: 40.7; it was 29 here).
 pub(crate) const ROOM_OVER_LABEL: f32 = controls::XL + controls::MD;
 
-/// The room between a label's line and its card. The line's own room under its baseline is 4, so the baseline stands 14 above the card (his: 13.8;
-/// it was 10).
-pub(crate) const LABEL_TO_CARD: f32 = controls::SM + 2.0;
+/// The room between a label's line and its card, one step of the scale. The line's own room under its baseline is 4, so the baseline stands 12 above
+/// the card (his: 13.8, which is 13 per cent more; it was 10). It is also the gap that a block keeps between its own label and its list.
+pub(crate) const LABEL_TO_CARD: f32 = controls::SM;
+
+/// What stands over a group of a page: its name as a small label in the grey of the words under a row, outside the card and `MD` in from its edge (where
+/// the words of a row stand), and under it, when `about` is not empty, one line of what the group is for. Its boxes are known to the scripts as
+/// `settings-header-NAME` and `settings-about-NAME`, as the head of a form's is (`controls::settings_section_header`, which keeps the title of a form
+/// or of a kit, where a label would be too quiet).
+pub(crate) fn group_label(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
+    let (title, about) = (title.into(), about.into());
+    let slug = crate::probe::slug(&title, || "section".to_string());
+    let (name, about_name) = (format!("settings-header-{slug}"), format!("settings-about-{slug}"));
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .flex_col()
+        .gap(px(controls::XS))
+        .px(px(controls::MD))
+        .child(crate::probe::named(
+            div().text_size(px(LABEL_SIZE)).line_height(px(LABEL_LINE)).text_color(theme.text_dim).child(title),
+            move || name,
+        ))
+        .when(!about.is_empty(), |label| {
+            label.child(crate::probe::named(
+                div().text_size(px(12.0)).line_height(px(17.0)).text_color(theme.text_dim).child(about),
+                move || about_name,
+            ))
+        })
+}
 
 // ---- how much of a window the head may take ----------------------------------------------------------------------------
 
@@ -69,6 +101,7 @@ pub(crate) const TOLD_ROW: f32 = 59.0;
 pub(crate) const THREE_ROWS: f32 = 3.0 * TOLD_ROW + 2.0 * controls::XS;
 
 /// The lowest a window may be for the page to keep the lead: below it the three rows win.
+#[cfg(test)]
 pub(crate) const LOWEST: f32 = 560.0;
 
 /// The head with a lead of `lines` lines: the head it has without one, and the lead with the room round it.
@@ -89,6 +122,7 @@ pub(crate) fn lead_fits(card: f32, narrow: bool, head: f32) -> bool {
 // ---- what was measured and left alone ----------------------------------------------------------------------------------
 
 /// One thing of the measure: his number at our type, ours, and why it stands.
+#[cfg(test)]
 pub(crate) struct Measured {
     pub(crate) what: &'static str,
     pub(crate) his: f32,
@@ -98,6 +132,7 @@ pub(crate) struct Measured {
 
 /// What lies outside the band and was NOT moved: each would need a layout of its own (a bigger control, a wider inset), and no row may be laid out
 /// again by this look. His to ask for; the distance says what it would cost.
+#[cfg(test)]
 pub(crate) const KEPT: [Measured; 7] = [
     Measured { what: "page title, size", his: 21.6, ours: 18.0, why: "the head's title row, and the arrows and the close sign are centred on it" },
     Measured { what: "card inset: the card's side to the words", his: 20.3, ours: 1.0 + controls::MD, why: "a lit row has MD of room round its words" },
@@ -109,6 +144,7 @@ pub(crate) const KEPT: [Measured; 7] = [
 ];
 
 /// What lies inside the band and stands as it is: the difference is less than the step between two sizes of the window's own ladder.
+#[cfg(test)]
 pub(crate) const SAME: [Measured; 4] = [
     Measured { what: "card radius", his: 13.6, ours: controls::RADIUS_SHEET, why: "14 is the panel's rung of the ladder of corners" },
     Measured { what: "row title, size", his: 13.0, ours: controls::SETTING_TITLE, why: "the same size" },

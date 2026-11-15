@@ -8,6 +8,9 @@
 use super::*;
 use crate::config::grid::{STATES, State, WAYS, Way};
 
+/// The word over the first card of the page: the two switches of the banners and of the badge and the choice of what the badge counts, which
+/// stand over the grid (`design51`, his A835). It names what the card holds without a word that is a Mac's alone.
+pub(super) const FIRST_CARD: &str = "Banners and badge";
 /// What the grid is called, over it, and in a search.
 pub(super) const GRID_TITLE: &str = "How each state is told";
 /// The line under that, which names the four ways. ONE line where the page is 624 points wide, which leaves 552 for it (build170 p3): it was two,

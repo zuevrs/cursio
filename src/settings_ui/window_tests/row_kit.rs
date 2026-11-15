@@ -66,7 +66,7 @@ fn no_control_wider_than_260_points_stands_at_the_right_of_a_title(cx: &mut Test
     assert!(gone.is_empty(), "these rows are not wider than {CONTROL_MOST} points any more: take them out of WIDE_TODAY: {gone:?}");
 }
 
-/// "One head size on the Computers page": the list's name is a head of the kit like `Add a computer`, on a line of 22.
+/// "One head size on the Computers page": the list's name is a label of the page's rhythm like `Add a computer`, on a line of 16 (`design51`).
 #[gpui_kit::test]
 fn the_computers_page_has_one_size_of_head(cx: &mut TestAppContext) {
     let config = Config { machines: vec![machine("studio", "me@studio")], ..Config::default() };
@@ -76,6 +76,7 @@ fn the_computers_page_has_one_size_of_head(cx: &mut TestAppContext) {
         assert!(boxes.has(name), "{name} is not drawn: the heads of the page are {:?}", boxes.0.keys().filter(|key| key.starts_with("settings-header-")).collect::<Vec<_>>());
     }
     for (name, spot) in boxes.0.iter().filter(|(name, _)| name.starts_with("settings-header-")) {
-        assert!(same(spot.h, controls::SECTION_LINE), "{name} is not on the kit's line of {}: {spot:?}", controls::SECTION_LINE);
+        // MENDED to the new fact (design51, his A835): the name over a group is the small label of the page's rhythm, a line of 16 (it was the kit's 22).
+        assert!(same(spot.h, rhythm::LABEL_LINE), "{name} is not on the label's line of {}: {spot:?}", rhythm::LABEL_LINE);
     }
 }

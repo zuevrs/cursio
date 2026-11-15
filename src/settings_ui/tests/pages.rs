@@ -134,12 +134,15 @@ fn a_group_has_room_over_it_by_what_is_over_it_and_the_room_is_a_step_of_the_sca
     // Nothing over the first thing of a page, a little under a word, a step between two groups.
     assert_eq!(room_over(Laid::Nothing, Laid::Heading), 0.0);
     assert_eq!(room_over(Laid::Nothing, Laid::Card), 0.0);
-    assert_eq!(room_over(Laid::Heading, Laid::Card), controls::XS);
+    // MENDED to the new fact (design51, his A835): the room under a label was `XS` (4) and is `SM` (8), and the room over one was `XL` (24) and is `XL` and
+    // `MD` (36), which is the room that his page has over a label at our type (`rhythm::ROOM_OVER_LABEL`, `rhythm::LABEL_TO_CARD`).
+    assert_eq!(room_over(Laid::Heading, Laid::Card), controls::SM);
     assert_eq!(room_over(Laid::Card, Laid::Card), controls::LG);
     // A word that starts another section has more room over it than a group has, so that it belongs to what is under it.
     assert!(room_over(Laid::Card, Laid::Heading) > room_over(Laid::Card, Laid::Card));
-    // Every room there is, is a step of the 4, 8, 12, 16, 24 scale.
-    let steps = [controls::XS, controls::SM, controls::MD, controls::LG, controls::XL, 0.0];
+    assert_eq!(room_over(Laid::Card, Laid::Heading), rhythm::ROOM_OVER_LABEL);
+    // Every room there is, is a step of the 4, 8, 12, 16, 24 scale, and the one room that is two steps (XL and MD) which the label's measure asks for.
+    let steps = [controls::XS, controls::SM, controls::MD, controls::LG, controls::XL, 0.0, rhythm::ROOM_OVER_LABEL];
     for before in [Laid::Nothing, Laid::Heading, Laid::Card] {
         for next in [Laid::Heading, Laid::Card] {
             assert!(steps.contains(&room_over(before, next)), "{before:?} then {next:?}");

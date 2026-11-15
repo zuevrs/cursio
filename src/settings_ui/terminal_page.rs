@@ -248,6 +248,15 @@ pub(super) const AGENT_ICONS_WORDS: &str =
 /// The looks of the row `Agent icons` as it names them, each with the word of the file that it stands for (the table that the row is drawn from). The old words `brand`, `tile` and `cards` are
 /// read as `colour` by the file (`config.rs`), so a window that has one of them shows `Colour` lit.
 pub(super) const AGENT_ICON_LOOKS: [(&str, config::AgentIcons); 2] = [("Plain", config::AgentIcons::Plain), ("Colour", config::AgentIcons::Colour)];
+/// The word over the first card of the page, whose rows (the theme, its colours and the tabs) have no name of their own the way the groups under them
+/// have (`design51`, his A835: "everything neatly divided and described").
+pub(super) const FIRST_CARD: &str = "Theme and tabs";
+/// What the rows `Color scheme`, `Tabs` and `Interface size` say under their titles: they were the three rows of the page with nothing under them (`design51`).
+/// One sentence each, no full stop, and short enough to stand on ONE line in the words' column of the row (280 points for `Color scheme`, 292 for `Tabs`,
+/// 418 for `Interface size`, where the app opens), so that a row keeps the 59 that a row with a line has; the page's rows and the search's table share them.
+pub(super) const COLOR_SCHEME_ABOUT: &str = "The look of the window and the Terminal";
+pub(super) const TABS_ABOUT: &str = "Along the top, or in a list at the side";
+pub(super) const INTERFACE_SIZE_ABOUT: &str = "Scales the whole window; panes keep their own text size";
 
 impl SettingsView {
     pub(super) fn appearance_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
@@ -375,6 +384,7 @@ impl SettingsView {
         // the scripts of the suite click those two without scrolling in a window 700 high, so nothing may stand above them that was not there.
         let pair = self.theme_pair_items(cx);
         let mut items = vec![
+            Item::Heading(FIRST_CARD),
             self.row_tall(
                 "Theme",
                 page_words::auto_follows(),
@@ -383,20 +393,20 @@ impl SettingsView {
             ),
             self.row(
                 "Color scheme",
-                "",
+                COLOR_SCHEME_ABOUT,
                 "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
                 scheme,
             ),
             self.row_tall(
                 "Tabs",
-                "",
+                TABS_ABOUT,
                 "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is",
                 self.tabs_presets(cx),
             ),
             Item::Heading("Size and text"),
             self.row(
                 "Interface size",
-                "",
+                INTERFACE_SIZE_ABOUT,
                 "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                 ui_scale,
             ),
