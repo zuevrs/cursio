@@ -11,7 +11,7 @@
 
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
 /// to the message, and then the state of the folder (its changes, the server that the session started), and last what the agent left running. The branch is no kind of
-/// it since `design50a_composer_row_where_access_context`: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
+/// it now: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
 /// that has nothing to say has no chip, and the order of the others does not move. What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
 /// a state that calls for nothing, and a Thread with no way back has no `Undo All`; the engine still tells the word (`chat::QuietKey::Undo`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -1,5 +1,5 @@
-//! The line over the field that says the branch of the folder is not the one the Thread was on (`design50a_composer_row_where_access_context`; Synara's
-//! `ComposerBranchMismatchBanner`): somebody switched the folder to another branch while the Thread stood still, and the next message will be written there. It is TOLD and never
+//! The line over the field that says the branch of the folder is not the one the Thread was on (Synara's
+//! `ComposerBranchMismatchBanner` says the same): somebody switched the folder to another branch while the Thread stood still, and the next message will be written there. It is TOLD and never
 //! acted on: no button of it switches a branch, and nothing in the Thread changes by it.
 //!
 //! The Thread's branch is what it remembers (`Record`): the branch the folder was on when the Thread first looked, and again whenever the Thread moved on its own, that is while its

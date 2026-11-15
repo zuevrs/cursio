@@ -1,5 +1,5 @@
 //! The foot of the card as the window draws it and a hand uses it: the chain that says where the Thread works, the access chip with its menu of three levels and the switch of the plan,
-//! the ring of the context, and the line that says the folder is on another branch than the Thread (`design50a_composer_row_where_access_context`). What each is made from is data and is
+//! the ring of the context, and the line that says the folder is on another branch than the Thread. What each is made from is data and is
 //! tested with no window in `tests/composer_row_rule.rs`; these read what the window draws of it and what a press does. No agent runs: the Thread is told by hand.
 
 use super::*;

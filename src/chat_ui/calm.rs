@@ -6,8 +6,8 @@
 //! model above its hairline, and below a second hairline the mode, every other option, how full the context is, how much of the plan is
 //! left, the door to the agent's own settings sheet and the buttons that plugins put here. The bar is only a mirror of what differs, and of
 //! what is in danger: it has an option when it is not at its usual and the words of the plan when it is nearly gone. Three facts are the
-//! exception, since `design50a_composer_row_where_access_context` (the owner's words that where the work is done, how freely the agent acts
-//! and how full the context is should be seen at once): the access chip is there for every agent that has a mode (`access`), the ring of the
+//! exception: where the work is done, how freely the agent acts
+//! and how full the context is should be seen at once: the access chip is there for every agent that has a mode (`access`), the ring of the
 //! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`),
 //! and the chain of where the Thread works stands after the `+` (`branch_chip`, which the bar plans after everything else: `slots`). The rows
 //! of the menu below its second hairline stay for all three, with the names they had.
@@ -20,7 +20,7 @@ use slots::Slot;
 
 /// From how full the context is, in per cent, that the ring says so with the colour of a warning. Under it a person has nothing to do about the
 /// context and the ring is a quiet grey circle that reads as "plenty"; from it the compaction is worth a thought. The ring is in the bar at every
-/// figure where the agent says how big its window is (it was only from here until `design50a_composer_row_where_access_context`), and it draws
+/// figure where the agent says how big its window is (it used to be there only from here), and it draws
 /// no number: the tip says how much of how much, and the context's own row in the menu of the model says it too.
 pub(super) const RING_FROM: u64 = 75;
 /// From how full the context is, in per cent, that the ring is red: the agent has to sum it up now, or let go of some of it.

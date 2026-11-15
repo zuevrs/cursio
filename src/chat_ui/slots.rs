@@ -81,7 +81,7 @@ pub(super) enum Slot {
     /// room that the `+` and the controls at the right leave it, so it is the one control that has no width of its own, is never planned and never
     /// goes behind the overflow. A stacked bar has none.
     Text,
-    /// Where the Thread works, `folder > branch`: the least of the bar's controls (`design50a_composer_row_where_access_context`). It stands after the `+`, in the room that
+    /// Where the Thread works, `folder > branch`: the least of the bar's controls. It stands after the `+`, in the room that
     /// every other control leaves and no more, cut from the right (the branch first) and not drawn under `WHERE_LEAST`; it is never behind the overflow and never makes
     /// the overflow needed, as the chip of what is left of the plan. (At the end of the list: the order of the bar is `bar_order`.)
     Where,

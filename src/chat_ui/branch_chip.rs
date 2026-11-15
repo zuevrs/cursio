@@ -1,5 +1,5 @@
-//! The chip in the foot of the card that says where the Thread works, `folder > branch`, and opens the Branch view (`design50a_composer_row_where_access_context`, the owner's words
-//! «у них удобно сразу показано где работаем»). It is the chip that stood over the field since r78 (`#13 · 2 checks running`, `Create pull request`) made one step wider and moved down
+//! The chip in the foot of the card that says where the Thread works, `folder > branch`, and opens the Branch view (the composers that show at once where they work have such a chip).
+//! It is the chip that stood over the field since r78 (`#13 · 2 checks running`, `Create pull request`) made one step wider and moved down
 //! to the bar: not a second chip. What the pull request is doing is its dot and the second line of its tip (the Branch view that a press opens has all of it).
 //!
 //! What it says is the window's to know (it reads git and GitHub for the folder of the pane), so the window hands the Thread two sources to ask, as it does for the door of the head
