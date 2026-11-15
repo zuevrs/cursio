@@ -17,7 +17,7 @@ fn message(text: &str) -> Event {
 }
 
 /// A message that has just been sent to an agent that has said nothing.
-fn at_send() -> Vec<Event> {
+pub(super) fn at_send() -> Vec<Event> {
     vec![message("fix the build"), Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
@@ -58,7 +58,7 @@ fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Term
 }
 
 /// Time goes by on the window's motion clock, which the line reads.
-fn pass(ms: u64) {
+pub(super) fn pass(ms: u64) {
     crate::widgets::advance_clock(Duration::from_millis(ms));
 }
 
