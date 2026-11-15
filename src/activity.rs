@@ -17,6 +17,7 @@ use std::time::Duration;
 
 // The shell and the folder that are put before a command, and the commands that only look (a cat, an ls, an rg): `command_words` and the rows.
 mod inspect;
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use inspect::{Looks, inspection};
 
 /// The kind that says a call starts a child agent (see `acp::child`).
