@@ -39,6 +39,13 @@ usage: cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
   branches restore [BATCH]    bring back what one `branches delete --yes` deleted, at the tips it had (the newest batch if none
                               is named); a branch whose name is in use again stays as it is
   undo-commit                 take the last commit off the branch, what it changed staged again (not a merge, not the first)
+  stash [list]                the stashes, the newest first: changes put aside, each named by its commit (STASH below is that hash,
+                              seven digits or more, or its number in this list; the number moves when another is made)
+  stash save [-m TEXT] [--tracked]
+                              put what has changed aside, the new files too unless --tracked is said, and leave the folder as the
+                              last commit has it; nothing changed is refused, and so is a file in conflict (settle it first)
+  stash apply STASH           bring its changes back to the folder; the stash stays in the list
+  stash drop STASH --yes      let it go (not done without --yes; the hash it says is the way back for as long as git keeps the commit)
   halfway --old BRANCH --new BRANCH
                               whether a switch from the first to the second was stopped halfway (by a hook of yours that refused
                               the move of HEAD, which git 2.50 and newer ask it for after the files were written): the folder
@@ -596,6 +603,47 @@ fn execute(args: &[String]) -> Result<Said, Told> {
             let mut said = changed(root, format!("took {} off the branch: what it changed is staged again\n", short(&undone.oid)))?;
             said.json["undone"] = serde_json::to_value(&undone).unwrap_or(Value::Null);
             Ok(said)
+        }
+        "stash" => {
+            let sub = if line.words.first().is_some_and(|word| !word.starts_with('-')) { line.words.remove(0) } else { "list".to_string() };
+            match sub.as_str() {
+                "list" => {
+                    if !line.rest()?.is_empty() {
+                        return Err(Told::Usage("stash list: takes no words".to_string()));
+                    }
+                    let all = stashes(root)?;
+                    let text: String = all.iter().map(|stash| format!("{} {} {}\n", stash.index, stash.short, one_line(&stash.title()))).collect();
+                    Ok(said(text, "stashes", all))
+                }
+                "save" => {
+                    let mut parts = line.values("-m")?;
+                    parts.extend(line.values("--message")?);
+                    let tracked = line.flag("--tracked");
+                    if !line.rest()?.is_empty() {
+                        return Err(Told::Usage("stash save: the words that name it go after -m".to_string()));
+                    }
+                    let words = (!parts.is_empty()).then(|| parts.join(" "));
+                    let made = stash::save(root, words.as_deref(), !tracked)?;
+                    // The files are where they were put aside from: the project as it stands now is told with it.
+                    let mut said = changed(root, format!("put it aside as {}\n", stash::told(&made)))?;
+                    said.json["stash"] = serde_json::to_value(&made).unwrap_or(Value::Null);
+                    Ok(said)
+                }
+                "apply" => {
+                    let [which]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("stash apply: name one stash".to_string()))?;
+                    let back = stash::apply(root, &which)?;
+                    let mut said = changed(root, format!("brought back {} (it is still in the list)\n", stash::told(&back)))?;
+                    said.json["stash"] = serde_json::to_value(&back).unwrap_or(Value::Null);
+                    Ok(said)
+                }
+                "drop" => {
+                    let yes = line.flag("--yes");
+                    let [which]: [String; 1] = line.rest()?.try_into().map_err(|_| Told::Usage("stash drop: name one stash".to_string()))?;
+                    let gone = stash::drop(root, &which, yes)?;
+                    Ok(said(format!("dropped {}; `git stash apply {}` brings it back until git collects it\n", stash::told(&gone), gone.oid), "dropped", gone))
+                }
+                _ => Err(Told::Usage(format!("stash: not something to do: {} (list, save, apply or drop)", one_line(&sub)))),
+            }
         }
         "check-log" => {
             let name = line.value("--name")?.ok_or_else(|| Told::Usage("check-log: say which check, with --name".to_string()))?;

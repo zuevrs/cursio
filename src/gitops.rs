@@ -142,6 +142,11 @@ mod mention;
 mod mention_tests;
 #[cfg(feature = "gui")]
 pub use mention::{Beyond, MOST_BRANCH_COMMITS, branch_beyond, commit_text};
+/// The stashes of a project: changes put aside, put back and thrown away (`cursio git stash`; the quiet row of the Changes panel).
+pub mod stash;
+#[cfg(test)]
+mod stash_tests;
+pub use stash::{Stash, stashes};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
@@ -240,6 +245,17 @@ pub enum Error {
     Cancelled,
     /// An address that cannot be given to git as an address to clone from: empty, a dash in front, a line break in it (b873).
     BadAddress { address: String },
+    // What the stashes and the tags refuse (see `stash` and `tags`).
+    /// Something was to be put aside and nothing in the folder has changed (a new file counts, unless it was left out).
+    NothingToStash,
+    /// A stash that is not in the list: it was dropped, or the list has changed since it was looked at.
+    NoSuchStash { name: String },
+    /// A name that cannot be a tag.
+    BadTag { name: String },
+    /// A tag of that name is there already: it is not moved and nothing is written over it.
+    TagExists { name: String },
+    /// A tag that is not there.
+    NoSuchTag { name: String },
 }
 
 impl Error {
@@ -338,6 +354,11 @@ impl std::fmt::Display for Error {
             Error::Exists { path } => write!(f, "{} is there already: give a folder that is not, and nothing is written over it", one_line(path)),
             Error::Cancelled => write!(f, "it was stopped"),
             Error::BadAddress { address } => write!(f, "not an address to clone from: {}", one_line(address)),
+            Error::NothingToStash => write!(f, "nothing has changed, so there is nothing to stash"),
+            Error::NoSuchStash { name } => write!(f, "there is no stash {}: it was dropped, or the list has changed", one_line(name)),
+            Error::BadTag { name } => write!(f, "not a tag name: {}", one_line(name)),
+            Error::TagExists { name } => write!(f, "there is a tag {} already", one_line(name)),
+            Error::NoSuchTag { name } => write!(f, "there is no tag {}", one_line(name)),
         }
     }
 }
