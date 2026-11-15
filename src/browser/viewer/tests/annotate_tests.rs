@@ -42,6 +42,10 @@ fn page_with_a_button(gone: Arc<std::sync::atomic::AtomicBool>, calls: Calls) ->
                 "children": [{"nodeType": 3, "nodeName": "#text", "localName": "", "nodeValue": "Buy now"}], "childNodeCount": 1}})),
             Some("Accessibility.getPartialAXTree") => ok(json!({"nodes": [{"backendDOMNodeId": 7, "role": {"value": "button"}, "name": {"value": "Buy now"}}]})),
             Some("DOM.resolveNode") => ok(json!({"object": {"objectId": "obj-1"}})),
+            // The one read of a picked element answers an object; the radius alone, which the hover asks, answers a number.
+            Some("Runtime.callFunctionOn") if !asked["params"]["functionDeclaration"].as_str().is_some_and(|function| function.contains("chain")) => {
+                ok(json!({"result": {"value": 8.0}}))
+            }
             Some("Runtime.callFunctionOn") => ok(json!({"result": {"value": {
                 "chain": [["main", "", ""], ["body", "", ""], ["html", "", ""]], "selector": "#buy", "radius": 8.0, "editable": false,
                 "styles": [["display", "block"], ["background-color", "rgb(0, 100, 255)"]]}}})),

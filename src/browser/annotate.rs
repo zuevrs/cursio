@@ -186,11 +186,13 @@ impl Annotation {
     }
 
     /// The words that a chip says it is by: `Annotation 2`.
+    #[cfg(any(feature = "gui", test))]
     pub fn label(&self) -> String {
         label_of_number(self.n)
     }
 
     /// What the file under a chip holds. The chip's number is in it, so that the agent reads the number that the person sees.
+    #[cfg(any(feature = "gui", test))]
     pub fn file_text(&self) -> String {
         serde_json::to_string(&self.bounded()).unwrap_or_default()
     }
@@ -207,11 +209,13 @@ impl Annotation {
 }
 
 /// `Annotation 2`: how a chip is called.
+#[cfg(any(feature = "gui", test))]
 pub fn label_of_number(n: u32) -> String {
     format!("Annotation {n}")
 }
 
 /// The number that a chip's label says, when it is one of `label_of_number`.
+#[cfg(any(feature = "gui", test))]
 pub fn number_of_label(label: &str) -> Option<u32> {
     label.strip_prefix("Annotation ")?.trim().parse().ok().filter(|n| *n > 0)
 }
@@ -234,11 +238,13 @@ pub fn read_file(path: &str) -> Option<Annotation> {
 }
 
 /// Whether one more element may go along with a message that already holds `held`.
+#[cfg(any(feature = "gui", test))]
 pub fn room(held: usize) -> bool {
     held < MOST_PICKS
 }
 
 /// What is said when it may not.
+#[cfg(any(feature = "gui", test))]
 pub fn full_words() -> String {
     format!("{MOST_PICKS} elements are the most that go along with a message")
 }
@@ -335,6 +341,7 @@ fn entities(text: &str) -> String {
     text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
 
+#[cfg(any(feature = "gui", test))]
 fn unentity(text: &str) -> String {
     text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
 }
@@ -1014,10 +1021,13 @@ fn defuse(text: &str) -> String {
 }
 
 /// How many lines of the excerpt the chip shows when it is rested on, and how wide each is.
+#[cfg(any(feature = "gui", test))]
 const TIP_LINES: usize = 8;
+#[cfg(any(feature = "gui", test))]
 const TIP_WIDTH: usize = 100;
 
 /// What a chip says when it is rested on: the element and its size, then the first lines of its HTML.
+#[cfg(any(feature = "gui", test))]
 pub fn tip_of(annotation: &Annotation) -> String {
     let annotation = annotation.bounded();
     let element = if annotation.element.is_empty() { "element".to_string() } else { annotation.element.clone() };
