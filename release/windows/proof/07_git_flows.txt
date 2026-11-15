@@ -1,0 +1,94 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+# Proof 7: the verbs of `cursio git` that CHANGE a repository, the ones that the Changes panel and the Thread's sheets call, each run as a person's shell would run it, in the
+# scratch project of the scene (a repository with a first commit, one changed file and one new file). Git does not know who the person is, so the proof says who it is in the scratch
+# home first (`git config --global`, the world's own file), as the red box of the Changes panel tells a person to. A bare repository in the world's folder is the remote, so that
+# push, clone and pull run against a real one with no network: another clone of it makes a commit that this project then pulls.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\g01_author_before.txt git --root {{PROJECT}} author
+chatstart git config --global user.name "Proof Scene"; git config --global user.email "proof@example.invalid"; Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\g02_author_after.txt git --root {{PROJECT}} author
+cli {{OUT}}\g03_status_start.txt git --root {{PROJECT}} status
+cli {{OUT}}\g04_stage.txt git --root {{PROJECT}} stage src/main.rs src/new.rs
+cli {{OUT}}\g05_status_staged.txt git --root {{PROJECT}} status
+cli {{OUT}}\g06_diff_staged.txt git --root {{PROJECT}} diff --staged
+cli {{OUT}}\g07_unstage.txt git --root {{PROJECT}} unstage src/new.rs
+cli {{OUT}}\g08_status_unstaged.txt git --root {{PROJECT}} status
+cli {{OUT}}\g09_commit.txt git --root {{PROJECT}} commit -m "Change main"
+cli {{OUT}}\g10_log.txt git --root {{PROJECT}} log -n 3
+cli {{OUT}}\g11_message.txt git --root {{PROJECT}} message
+cli {{OUT}}\g12_switch.txt git --root {{PROJECT}} switch --create feature
+cli {{OUT}}\g13_stage_new.txt git --root {{PROJECT}} stage src/new.rs
+cli {{OUT}}\g14_commit_new.txt git --root {{PROJECT}} commit -m "Add new"
+cli {{OUT}}\g15_branches.txt git --root {{PROJECT}} branches
+cli {{OUT}}\g16_graph.txt git --root {{PROJECT}} graph
+cli {{OUT}}\g17_base.txt git --root {{PROJECT}} base
+cli {{OUT}}\g18_probe.txt git --root {{PROJECT}} probe
+chatstart git init --bare --initial-branch=main {{WORLD}}\remote.git; git -C {{PROJECT}} remote add origin {{WORLD}}\remote.git; git -C {{PROJECT}} push origin main; Write-Host "OK$(0+2)"
+wait_for dump 60000 OK2
+cli {{OUT}}\g19_push.txt git --root {{PROJECT}} push --set-upstream
+cli {{OUT}}\g20_status_pushed.txt git --root {{PROJECT}} status
+cli {{OUT}}\g21_clone.txt git clone {{WORLD}}\remote.git {{WORLD}}\clone1
+chatstart git -C {{WORLD}}\clone1 switch feature; git -C {{WORLD}}\clone1 -c user.name=Other -c user.email=other@example.invalid commit --allow-empty -m "From the other clone"; git -C {{WORLD}}\clone1 push origin feature; Write-Host "OK$(0+3)"
+wait_for dump 60000 OK3
+cli {{OUT}}\g22_pull.txt git --root {{PROJECT}} pull
+cli {{OUT}}\g23_log_after_pull.txt git --root {{PROJECT}} log -n 3
+chatstart Add-Content -Path {{PROJECT}}\src\lib.rs -Value "// changed by the proof"; Write-Host "OK$(0+4)"
+wait_for dump 30000 OK4
+cli {{OUT}}\g24_status_changed.txt git --root {{PROJECT}} status
+cli {{OUT}}\g25_discard_refused.txt git --root {{PROJECT}} discard src/lib.rs
+cli {{OUT}}\g26_discard.txt git --root {{PROJECT}} discard --yes src/lib.rs
+cli {{OUT}}\g27_status_clean.txt git --root {{PROJECT}} status
+chatstart Add-Content -Path {{PROJECT}}\src\lib.rs -Value "// to be committed and taken back"; Write-Host "OK$(0+5)"
+wait_for dump 30000 OK5
+cli {{OUT}}\g28_stage_lib.txt git --root {{PROJECT}} stage src/lib.rs
+cli {{OUT}}\g29_commit_lib.txt git --root {{PROJECT}} commit -m "Lib change"
+cli {{OUT}}\g30_undo_commit.txt git --root {{PROJECT}} undo-commit
+cli {{OUT}}\g31_status_after_undo.txt git --root {{PROJECT}} status
+cli {{OUT}}\g32_log_end.txt git --root {{PROJECT}} log -n 3
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has g01_author_before.txt exit 1
+#? has g01_author_before.txt git does not know who you are
+#? has g02_author_after.txt exit 0
+#? has g02_author_after.txt Proof Scene <proof@example.invalid>
+#? match g03_status_start.txt ^\s+M src/main\.rs
+#? match g03_status_start.txt ^\s+\? src/new\.rs
+#? has g04_stage.txt staged 2 paths
+#? match g05_status_staged.txt ^\s+A src/new\.rs
+#? has g06_diff_staged.txt +pub fn new() {}
+#? has g07_unstage.txt unstaged 1 path
+#? count g08_status_unstaged.txt 1 ^staged:
+#? count g08_status_unstaged.txt 1 ^not staged:
+#? match g08_status_unstaged.txt ^\s+\? src/new\.rs
+#? match g09_commit.txt ^committed [0-9a-f]{7}
+#? match g10_log.txt ^[0-9a-f]{7} Change main \(Proof Scene\)
+#? match g10_log.txt ^[0-9a-f]{7} first \(Scene\)
+#? has g11_message.txt Change main
+#? has g12_switch.txt made feature and went to it
+#? match g14_commit_new.txt ^committed [0-9a-f]{7}
+#? match g15_branches.txt ^\* feature
+#? match g15_branches.txt ^\s+main$
+#? match g16_graph.txt ^feature beside main
+#? has g16_graph.txt <- where feature left main
+#? has g17_base.txt main
+#? has g18_probe.txt merges cleanly with main
+#? has g19_push.txt pushed feature to origin
+#? has g20_status_pushed.txt On feature, following origin/feature
+#? has g20_status_pushed.txt nothing has changed
+#? match g21_clone.txt ^cloned remote into .*clone1 \(on main\)
+#? has g22_pull.txt pulled, as a fast-forward
+#? match g23_log_after_pull.txt ^[0-9a-f]{7} From the other clone \(Other\)
+#? match g24_status_changed.txt ^\s+M src/lib\.rs
+#? has g25_discard_refused.txt exit 1
+#? has g25_discard_refused.txt was not confirmed
+#? has g26_discard.txt discarded 1 path
+#? has g27_status_clean.txt nothing has changed
+#? match g29_commit_lib.txt ^committed [0-9a-f]{7}
+#? has g30_undo_commit.txt what it changed is staged again
+#? match g31_status_after_undo.txt ^\s+M src/lib\.rs
+#? same g23_log_after_pull.txt g32_log_end.txt
