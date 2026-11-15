@@ -29,15 +29,23 @@ struct Place {
     sum: &'static str,
 }
 
+/// The six places. `watch` and `session` are not in the build with no window, so in that build the two strings that stand in them are held by the
+/// build that has them, and these four are what it checks.
 fn places() -> Vec<Place> {
-    vec![
+    let always = [
         Place { file: "project/command_words.rs", values: crate::project::command_words::LANGUAGE_SERVERS.to_vec(), sum: "6a88c707346a46e0c620434c51d5379da69dbcc09c817dcdfb00b9aa71ed926f" },
-        Place { file: "watch.rs", values: crate::watch::NEVER.to_vec(), sum: "14261eccb648e76baaca0a9cdab09724da8a1319711cfbc3a44ffa4e7415dfc7" },
         Place { file: "gitops.rs", values: vec![crate::gitops::STDIN_FEED], sum: "b41ee75443a3ff6addfc921dfb34ccfa1cac2fc43ed71bc9f3386677dd80b8dc" },
         Place { file: "checkpoint.rs", values: vec![crate::checkpoint::INPUT_FEED], sum: "11f79bee1db5b40f66e76f9b070730729d8702875ddda2828705b8d41a375b39" },
         Place { file: "chat.rs", values: vec![crate::chat::OVER_IS_JSON], sum: "6164d10d87ab2082a1831146f258683a9ef9d8a944652efd695abfa14a2f53fd" },
+    ];
+    #[cfg(feature = "gui")]
+    let window = [
+        Place { file: "watch.rs", values: crate::watch::NEVER.to_vec(), sum: "14261eccb648e76baaca0a9cdab09724da8a1319711cfbc3a44ffa4e7415dfc7" },
         Place { file: "session.rs", values: vec![crate::session::HELD_IS_THERE], sum: "3b072db2cee69bc3a66d86fcd9a2e174f4974a31e307d4be32d9b1b69263cd9a" },
-    ]
+    ];
+    #[cfg(not(feature = "gui"))]
+    let window: [Place; 0] = [];
+    always.into_iter().chain(window).collect()
 }
 
 /// The SHA-256 of `text`, in lower case, as `shasum -a 256` writes it.
