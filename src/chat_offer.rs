@@ -116,6 +116,9 @@ pub const HINTS: [Hint; 3] = [
 /// sight of the seven rows, unless a row says they are there.
 pub const THREAD_HINT: Hint = Hint { word: "thread:", about: "An earlier Thread of this project: type its name" };
 
+/// The word of `@` that names a commit or a branch of the clone and lists those. Like `THREAD_HINT` it is not among `HINTS`: `mentions` offers it only where the folder is a clone.
+pub const GIT_HINT: Hint = Hint { word: "git:", about: "A commit or a branch of this clone: type what it said, or its name" };
+
 /// An earlier Thread of the project, as the `@` list says it: what `chat_ui::thread_refs` reads of it is not here, only what a row shows
 /// and what is needed to find it again when it is chosen.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -129,6 +132,29 @@ pub struct Earlier {
     pub ago: String,
     /// Only its name is known: its agent keeps it where Cursio cannot read it.
     pub said_only: bool,
+}
+
+/// What a row of `@git:` is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GitKind {
+    Commit,
+    Branch,
+}
+
+/// A commit or a branch of the clone, as the `@git:` list says it: what a row shows and what is needed to read it again when it is chosen.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct GitRef {
+    pub kind: GitKind,
+    /// What git is given to read it: a commit's whole hash, a branch's name.
+    pub rev: String,
+    /// What the field and the chip say: a commit's short hash, a branch's name.
+    pub name: String,
+    /// What the commit said first, or what the newest commit of the branch said: one line, and it may be empty.
+    pub subject: String,
+    /// Who made a commit and how long ago (`Ada · 1h ago`), and how long ago the newest commit of a branch was made.
+    pub about: String,
+    /// The branch that the clone is on.
+    pub current: bool,
 }
 
 /// One thing that is offered.
@@ -159,6 +185,8 @@ pub enum Offer {
     /// An earlier Thread of the project (`@`, under the files): it goes along with the message as a chip and a block, and no word of it is
     /// put in the field.
     Thread(Earlier),
+    /// A commit or a branch of the clone (`@git:`): its name is put in the field and what it says goes along with the message as a chip and a block.
+    Git(GitRef),
 }
 
 /// A path as a mention: `@name` ends at a space, so a path that has one is put in quotes after the `@`.
@@ -185,6 +213,7 @@ impl Offer {
             Offer::Window(sheet) => format!("/{} ", sheet.name()),
             // The chip stands for it: nothing of it stays in the words.
             Offer::Thread(_) => String::new(),
+            Offer::Git(git) => format!("@git:{} ", git.name),
         }
     }
 
@@ -205,6 +234,9 @@ impl Offer {
             Offer::TerminalOnly(away) => format!("/{}", away.name),
             Offer::Window(sheet) => format!("/{}", sheet.name()),
             Offer::Thread(earlier) => earlier.name.clone(),
+            // A commit is what it said; one that said nothing is its hash, so that its row is not blank.
+            Offer::Git(git) if git.kind == GitKind::Commit && !git.subject.is_empty() => git.subject.clone(),
+            Offer::Git(git) => git.name.clone(),
         }
     }
 
@@ -232,6 +264,10 @@ impl Offer {
             Offer::TerminalOnly(_) => "Not available in a Thread".to_string(),
             Offer::Window(sheet) => sheet.about().to_string(),
             Offer::Thread(earlier) => format!("{} \u{b7} {}", earlier.product.name(), earlier.ago),
+            Offer::Git(git) => {
+                let lead = if git.kind == GitKind::Commit { git.name.as_str() } else { "Branch" };
+                if git.about.is_empty() { lead.to_string() } else { format!("{lead} \u{b7} {}", git.about) }
+            }
         }
     }
 
@@ -242,6 +278,7 @@ impl Offer {
             Offer::Builtin(own) => own.now.as_deref(),
             Offer::Pick(pick) => pick.current.then_some("Current"),
             Offer::TerminalOnly(away) => away.terminal.then_some(away.door),
+            Offer::Git(git) => git.current.then_some("Current"),
             _ => None,
         }
     }
@@ -253,12 +290,13 @@ impl Offer {
             Offer::Command(_) | Offer::Skill(_) => Some(Section::Agent),
             Offer::TerminalOnly(_) => Some(Section::Terminal),
             Offer::Thread(_) => Some(Section::Threads),
+            Offer::Git(git) => Some(if git.kind == GitKind::Commit { Section::Commits } else { Section::Branches }),
             _ => None,
         }
     }
 }
 
-/// The three parts of the `/` menu, in the order they are listed, and the part of the `@` list that comes after its files.
+/// The three parts of the `/` menu, in the order they are listed, and the parts of the `@` list that come after its files: the earlier Threads, and what `@git:` lists after its diffs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Section {
     /// What the window does for the thread itself.
@@ -269,6 +307,10 @@ pub enum Section {
     Terminal,
     /// The earlier Threads of the project, under the files of an `@`.
     Threads,
+    /// The commits of the clone, after what `@git:` names besides them.
+    Commits,
+    /// The branches of the clone, after its commits.
+    Branches,
 }
 
 impl Section {
@@ -278,6 +320,8 @@ impl Section {
             Section::Agent => "Agent",
             Section::Terminal => "In terminal",
             Section::Threads => "Threads",
+            Section::Commits => "Commits",
+            Section::Branches => "Branches",
         }
     }
 
@@ -1134,6 +1178,8 @@ pub struct Sources<'a> {
     pub git: bool,
     /// There is a terminal near that can be named.
     pub terminal: bool,
+    /// The commits and the branches of the clone, as they were read: none until they are, and none where the folder is no clone.
+    pub history: &'a [GitRef],
 }
 
 /// What follows `word` in `typed`, when `typed` begins with it (in any case).
@@ -1154,6 +1200,9 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
     if let Some(rest) = after(typed, "url:") {
         return if looks_like_url(rest) { vec![Offer::Url(rest.to_string())] } else { Vec::new() };
     }
+    if let Some(rest) = after(typed, "git:") {
+        return if sources.git { git_rows(sources.history, rest, most) } else { Vec::new() };
+    }
     let lowered = typed.to_lowercase();
     let wants = |word: &str| lowered.is_empty() || word.starts_with(&lowered);
     let mut out: Vec<Offer> = Vec::new();
@@ -1173,11 +1222,61 @@ pub fn mentions(sources: &Sources, typed: &str, most: usize) -> Vec<Offer> {
             out.push(Offer::Hint(hint));
         }
     }
+    if sources.git && wants(GIT_HINT.word) {
+        out.push(Offer::Hint(GIT_HINT));
+    }
     out.extend(files(sources.files, typed, most.saturating_sub(out.len())));
     if !typed.trim().is_empty() {
         out.extend(folders(sources.folders, typed, MOST_FOLDERS));
     }
     out.truncate(most);
+    out
+}
+
+/// Whether what was typed after the `@` is the word that lists the commits and the branches (`git:`) with or without what follows it.
+pub fn git_asked(typed: &str) -> bool {
+    after(typed, "git:").is_some()
+}
+
+/// How many of the rows of a bare `@git:` are the branches: a quarter of what the two diffs left, rounded to the nearest, and one at least where there is a branch, so that a long
+/// history does not push them out of the list and a short list still has one.
+fn branch_room(left: usize, branches: usize) -> usize {
+    ((left + 2) / 4).max(1).min(branches)
+}
+
+/// The rows of `@git:` and of what follows it. Nothing after it: the two diffs (their words are words of this one too), the newest commits, and the branches, the one that the clone is
+/// on first. Something after it: the diffs whose words begin with it, and the commits and the branches that go with it, the best first: a commit goes with the beginning of its
+/// hash and with what it said, a branch with its name and with what its newest commit said. Where the history is not read yet there are the diffs alone.
+fn git_rows(history: &[GitRef], typed: &str, most: usize) -> Vec<Offer> {
+    let typed = crate::fold::lower(typed.trim());
+    let mut out: Vec<Offer> = [Context::Diff, Context::BranchDiff].into_iter().filter(|context| context.word().starts_with(&typed)).map(Offer::Context).collect();
+    out.truncate(most);
+    let left = most.saturating_sub(out.len());
+    if left == 0 {
+        return out;
+    }
+    if typed.is_empty() {
+        let commits: Vec<&GitRef> = history.iter().filter(|git| git.kind == GitKind::Commit).collect();
+        let branches: Vec<&GitRef> = history.iter().filter(|git| git.kind == GitKind::Branch).collect();
+        let commits_taken = commits.len().min(left - branch_room(left, branches.len()).min(left));
+        let branches_taken = branches.len().min(left - commits_taken);
+        out.extend(commits.into_iter().take(commits_taken).map(|git| Offer::Git(git.clone())));
+        out.extend(branches.into_iter().take(branches_taken).map(|git| Offer::Git(git.clone())));
+        return out;
+    }
+    let mut found: Vec<(u8, usize)> = Vec::new();
+    for (at, git) in history.iter().enumerate() {
+        let rank = match git.kind {
+            GitKind::Commit if crate::fold::lower(&git.rev).starts_with(&typed) => Some(1),
+            GitKind::Commit => rank_of(&typed, &git.subject, &git.about),
+            GitKind::Branch => rank_of(&typed, &git.name, &git.subject),
+        };
+        if let Some(rank) = rank {
+            found.push((rank, at));
+        }
+    }
+    found.sort();
+    out.extend(found.into_iter().take(left).map(|(_, at)| Offer::Git(history[at].clone())));
     out
 }
 
@@ -1256,6 +1355,8 @@ mod omp_window_tests;
 mod omp_door_tests;
 #[cfg(test)]
 mod thread_tests;
+#[cfg(test)]
+mod git_mention_tests;
 #[cfg(test)]
 mod git_words_tests;
 #[cfg(test)]
@@ -1470,14 +1571,14 @@ mod tests {
     #[test]
     fn a_bare_at_offers_the_ways_to_name_something_before_the_nearest_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
         assert_eq!(
             titles(&mentions(&sources, "", 8)),
-            ["@diff", "@diff:branch", "@terminal", "@folder:", "@symbol:", "@url:", "Cargo.toml", "chat.rs"],
-            "git and a terminal near, then the words that wait, then the files"
+            ["@diff", "@diff:branch", "@terminal", "@folder:", "@symbol:", "@url:", "@git:", "Cargo.toml"],
+            "git and a terminal near, then the words that wait (`@git:` among them, where the folder is a clone), then the files"
         );
         // Nothing to name changes and no terminal near: those are not offered.
-        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false };
+        let bare = Sources { files: &files, folders: &folders, symbols: &symbols, git: false, terminal: false, history: &[] };
         assert_eq!(titles(&mentions(&bare, "", 4)), ["@folder:", "@symbol:", "@url:", "Cargo.toml"]);
         // Before the files are read there are only the ways.
         assert_eq!(titles(&mentions(&Sources::default(), "", 8)), ["@folder:", "@symbol:", "@url:"]);
@@ -1486,7 +1587,7 @@ mod tests {
     #[test]
     fn what_is_typed_brings_the_word_that_begins_with_it_before_the_files() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
         assert_eq!(titles(&mentions(&sources, "te", 8))[0], "@terminal");
         assert_eq!(titles(&mentions(&sources, "DIF", 8)), ["@diff", "@diff:branch"]);
         assert_eq!(titles(&mentions(&sources, "diff:", 8)), ["@diff:branch"]);
@@ -1501,7 +1602,7 @@ mod tests {
     #[test]
     fn a_word_that_waits_for_its_end_offers_what_it_is_for() {
         let (files, folders, symbols) = project();
-        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true };
+        let sources = Sources { files: &files, folders: &folders, symbols: &symbols, git: true, terminal: true, history: &[] };
         // The shortest of the names that begin with it first, the one that is just it before them, and a file that has it in its path last.
         assert_eq!(titles(&mentions(&sources, "symbol:offer", 8)), ["Offer", "offers_list", "offer_accept"]);
         assert_eq!(titles(&mentions(&sources, "SYM:offer_accept", 8)), ["offer_accept"]);

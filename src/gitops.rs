@@ -135,6 +135,13 @@ mod show;
 mod show_tests;
 #[cfg(feature = "gui")]
 pub use show::{Held, MOST_SHOWN, Revision, file_at, revisions_of};
+// A commit and a branch as the text that an agent is given (`@git:` in the field of a Thread).
+#[cfg(feature = "gui")]
+mod mention;
+#[cfg(all(test, feature = "gui"))]
+mod mention_tests;
+#[cfg(feature = "gui")]
+pub use mention::{Beyond, MOST_BRANCH_COMMITS, branch_beyond, commit_text};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
