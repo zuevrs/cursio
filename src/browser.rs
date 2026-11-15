@@ -43,6 +43,7 @@ use crate::config;
 #[cfg(windows)]
 use crate::os_socket::Stream as UnixStream;
 
+pub mod annotate;
 mod standing;
 pub mod stream;
 pub mod viewer;
@@ -1150,6 +1151,14 @@ pub enum Cmd {
     /// The files that the person chose in the system's picker for the chooser that `Header::FileChooser` offered, none when they cancelled.
     /// Only the window that was offered the chooser answers it, and once; a command of the agent is refused (`run_unchecked`).
     SetFiles { node: i64, paths: Vec<String> },
+    /// The person pointed at `(x, y)` CSS pixels of the picture with the Annotate button: the element there is read as an `annotate::Annotation`
+    /// and answered as `Header::Annotated`. Only the window of the person asks; a command of the agent is refused (`run_unchecked`).
+    AnnotateAt { x: f64, y: f64 },
+    /// The pointer is at `(x, y)` while the window picks an element: the outline of the element there is answered as `Header::AnnotateHover`.
+    AnnotateHover { x: f64, y: f64 },
+    /// The boxes of elements that were picked (by the numbers that `Header::Annotated` gave them), asked for again after the page moved and
+    /// answered as `Header::AnnotateBoxes`.
+    AnnotateBoxes { nodes: Vec<i64> },
 }
 
 /// How long a forgotten control lease lasts without any input from the person before control goes back to the agent.
@@ -1279,6 +1288,8 @@ impl Cmd {
                 | Cmd::InspectAt { .. }
                 | Cmd::InspectHover { .. }
                 | Cmd::SetFiles { .. }
+                | Cmd::AnnotateAt { .. }
+                | Cmd::AnnotateHover { .. }
         )
     }
 }
@@ -1767,6 +1778,9 @@ impl Host {
                 | Cmd::TakeOver
                 | Cmd::HandBack
                 | Cmd::SetFiles { .. }
+                | Cmd::AnnotateAt { .. }
+                | Cmd::AnnotateHover { .. }
+                | Cmd::AnnotateBoxes { .. }
         ) {
             let _ = self.tab();
             self.follow_new_tabs();
@@ -1799,6 +1813,9 @@ impl Host {
             Cmd::TakeOver => Ok("taken over".to_string()),
             Cmd::HandBack => Ok("handed back".to_string()),
             Cmd::SetFiles { .. } => Err("files are given to a page by the window of the person who chose them, and never by a command".to_string()),
+            Cmd::AnnotateAt { .. } | Cmd::AnnotateHover { .. } | Cmd::AnnotateBoxes { .. } => {
+                Err("an element is picked by the person, in the window of the browser, and never by a command".to_string())
+            }
             input @ (Cmd::InputMouse { .. }
             | Cmd::InputWheel { .. }
             | Cmd::InputKey { .. }
