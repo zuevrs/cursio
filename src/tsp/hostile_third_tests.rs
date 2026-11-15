@@ -145,6 +145,17 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
         let text = surface.nodes["t"].props["text"].as_str().unwrap_or_default();
         need(text.len() == 6_000_000 && text.contains('b'), || format!("the text is {} letters", text.len()))
     });
+    // The same in ONE frame: a hundred splices said together, which the pane's lock is held for as one piece of work.
+    matrix.cell("a frame of 100 splices of a text of 6,000,000 letters", 6_000_000, || {
+        let mut tsp = with_text(6_000_000);
+        let ops: Vec<Value> = (0..100).map(|at| json!(["splice", "t", 5_999_990 + (at % 5), 1, "b"])).collect();
+        let took = cpu_of(|| {
+            let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3, "ops": ops }));
+            assert!(errors_told(&fed.reply).is_empty(), "{:?}", errors_told(&fed.reply));
+        });
+        eprintln!("MEASURE tsp splice | a frame of 100 splices of a text of 6,000,000 letters | {} ms of CPU", took.as_millis());
+        need(took < slack_for(Duration::from_secs(1)), || format!("a frame of 100 splices took {took:?} of CPU"))
+    });
     // The same with letters of two bytes: the offsets are in 16-bit units and a letter of two bytes is one.
     matrix.cell("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, || {
         let mut tsp = Tsp::new(SIZE, true);
@@ -185,14 +196,20 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
 
 // ---- the children of a node
 
-/// A column of `count` rows under `main`, in frames of 5,000 (`add` at the end of the list).
+/// How many operations of the kind that these cells say make a frame that is one string of the parser (a string is 262,144 bytes at most, and an `add` of
+/// a row is about 55): a frame of more is refused whole, which an earlier version of these cells did not see, and a cell that built nothing measured nothing.
+const FRAME_OF: usize = 2_000;
+
+/// A column of `count` rows under `main`, in frames of `FRAME_OF` (`add` at the end of the list), and as many rows as there should be.
 fn with_rows(count: usize) -> Tsp {
     let mut tsp = Tsp::new(SIZE, true);
     open_regions(&mut tsp);
-    for from in (0..count).step_by(5_000) {
-        let ops: Vec<Value> = (from..(from + 5_000).min(count)).map(|n| json!(["add", format!("r{n}"), "main", null, { "id": format!("r{n}"), "k": "text" }])).collect();
-        feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2 + from, "ops": ops }));
+    for from in (0..count).step_by(FRAME_OF) {
+        let ops: Vec<Value> = (from..(from + FRAME_OF).min(count)).map(|n| json!(["add", format!("r{n}"), "main", null, { "id": format!("r{n}"), "k": "text" }])).collect();
+        let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2 + from, "ops": ops }));
+        assert!(errors_told(&fed.reply).is_empty(), "the rows from {from} were refused: {:?}", errors_told(&fed.reply));
     }
+    assert_eq!(tsp.doc.surface_mut("s:1").unwrap().nodes["main"].children.len(), count, "the column has the rows that it was given");
     tsp
 }
 
@@ -203,9 +220,9 @@ fn the_rows_of_a_list_are_taken_out_and_put_in_where_a_program_works_in_the_time
     matrix.cell("20,000 rows taken out one at a time from the head", 20_000, || {
         let mut tsp = with_rows(20_000);
         let took = cpu_of(|| {
-            for from in (0..20_000).step_by(5_000) {
-                let ops: Vec<Value> = (from..from + 5_000).map(|n| json!(["del", format!("r{n}")])).collect();
-                feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 100 + from, "ops": ops }));
+            for from in (0..20_000).step_by(FRAME_OF) {
+                let ops: Vec<Value> = (from..from + FRAME_OF).map(|n| json!(["del", format!("r{n}")])).collect();
+                feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 100_000 + from, "ops": ops }));
             }
         });
         eprintln!("MEASURE tsp children | 20,000 rows taken out one at a time from the head | {} ms of CPU", took.as_millis());
@@ -217,16 +234,19 @@ fn the_rows_of_a_list_are_taken_out_and_put_in_where_a_program_works_in_the_time
     matrix.cell("30,000 rows put in before the last one", 30_000, || {
         let mut tsp = with_rows(1);
         let took = cpu_of(|| {
-            for from in (1..30_001).step_by(5_000) {
-                let ops: Vec<Value> = (from..from + 5_000).map(|n| json!(["add", format!("r{n}"), "main", "r0", { "id": format!("r{n}"), "k": "text" }])).collect();
-                feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 100 + from, "ops": ops }));
+            for from in (1..30_001).step_by(FRAME_OF) {
+                let ops: Vec<Value> = (from..from + FRAME_OF).map(|n| json!(["add", format!("r{n}"), "main", "r0", { "id": format!("r{n}"), "k": "text" }])).collect();
+                let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 100 + from, "ops": ops }));
+                assert!(errors_told(&fed.reply).is_empty(), "the rows from {from} were refused: {:?}", errors_told(&fed.reply));
             }
         });
         eprintln!("MEASURE tsp children | 30,000 rows put in before the last one | {} ms of CPU", took.as_millis());
         need(took < slack_for(Duration::from_millis(1500)), || format!("30,000 insertions before the last row took {took:?} of CPU"))?;
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let children = &surface.nodes["main"].children;
-        need(children.len() == 30_001 && children.last().map(String::as_str) == Some("r0") && children[0] == "r1", || "the rows are not in the order that they were put in".to_string())
+        need(children.len() == 30_001, || format!("{} rows of 30,001", children.len()))?;
+        need(children.last().map(String::as_str) == Some("r0"), || format!("the last row is {:?}, and it should be the row that the others were put in before", children.last()))?;
+        need(children[0] == "r1" && children[29_999] == "r30000", || format!("the rows are not in the order that they were put in: {:?} first, {:?} before the last", children[0], children[29_999]))
     });
     // The order that the operations give is what the list is: a move before a row, a row that is put in again, a row that is gone and one that never was.
     matrix.cell("the order after moves, a row put in again and a row that is gone", 64, || {
@@ -241,10 +261,12 @@ fn the_rows_of_a_list_are_taken_out_and_put_in_where_a_program_works_in_the_time
     matrix.cell("a node with 100,000 nodes under it is moved 1,000 times", 40_000_000, || {
         let mut tsp = with_rows(0);
         feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 2, "ops": [["add", "a", "main", null, { "id": "a", "k": "col" }], ["add", "b", "main", null, { "id": "b", "k": "col" }], ["add", "x", "a", null, { "id": "x", "k": "col" }]] }));
-        for from in (0..100_000).step_by(5_000) {
-            let ops: Vec<Value> = (from..from + 5_000).map(|n| json!(["add", format!("n{n}"), "x", null, { "id": format!("n{n}"), "k": "text" }])).collect();
-            feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 10 + from, "ops": ops }));
+        for from in (0..100_000).step_by(FRAME_OF) {
+            let ops: Vec<Value> = (from..from + FRAME_OF).map(|n| json!(["add", format!("n{n}"), "x", null, { "id": format!("n{n}"), "k": "text" }])).collect();
+            let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 10 + from, "ops": ops }));
+            assert!(errors_told(&fed.reply).is_empty(), "the nodes from {from} were refused: {:?}", errors_told(&fed.reply));
         }
+        assert_eq!(tsp.doc.surface_mut("s:1").unwrap().nodes.len(), 100_000 + 7, "the nodes are all in");
         let took = cpu_of(|| {
             let ops: Vec<Value> = (0..1_000).map(|at| json!(["move", "x", if at % 2 == 0 { "b" } else { "a" }, null])).collect();
             let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 500_000, "ops": ops }));
