@@ -13,8 +13,9 @@ type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 const LONG: &str = "Sonnet 5.5 Max";
 const SHORT: &str = "Opus";
 
-/// The Thread of a Claude Code that has answered once, with `model` as the name of the chip that its model has, and `more` settings of the agent besides: the
-/// ring of the context is not drawn (42 per cent full, and it stands from 75), and `working` says that a turn is under way, which turns the send into the stop.
+/// The Thread of a Claude Code that has answered once, with `model` as the name of the chip that its model has, and `more` settings of the agent besides: it tells
+/// nothing of its context, so the ring (which stands at every fill where an agent says its window, and takes a ring's room from the row) is not drawn, and `working`
+/// says that a turn is under way, which turns the send into the stop.
 fn a_thread_with(model: &str, more: Vec<chat::Setting>, working: bool) -> Vec<Event> {
     let mut items = vec![setting("model", "Model", "model", "sonnet", model)];
     items.extend(more);
@@ -22,7 +23,6 @@ fn a_thread_with(model: &str, more: Vec<chat::Setting>, working: bool) -> Vec<Ev
         Event::User { text: "hello".into(), queued: false, files: Vec::new() },
         Event::Said { text: "Done.".into(), fresh: true },
         Event::Settings { items },
-        Event::Usage { used: 42_000, size: 100_000, cost: None },
     ];
     told.push(if working {
         Event::Working { doing: Some("Editing".into()), secs: 2 }
