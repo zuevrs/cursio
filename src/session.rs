@@ -178,6 +178,9 @@ pub enum News {
     Banner { pane: Option<u32>, title: Option<String>, text: String },
     /// A helper's way of waking its Manager changed, from this window or another (`Reply::Info::wake_mode`): what shows it is drawn again.
     WakeMode(u32),
+    /// A plugin that checks turns holds the end of the turn in a pane, or lets go of it (`Reply::TurnHold`): the Thread says it under its last row. The
+    /// server tells a window that joins what stands, so it is not kept for a window that is not listening.
+    TurnHold { pane: u32, hold: Option<crate::wire::TurnHold> },
 }
 
 /// Whether an error from the server is about a plugin: the host starts its errors with a small word that says why, and the rest
@@ -2628,6 +2631,7 @@ fn listen_until_broken(shared: &Shared, reader: &mut BufReader<UnixStream>) {
                 bring_news(shared, News::PluginOpened { plugin, opener, path, doc, error })
             }
             Outgoing::Reply(Reply::PluginCompose { plugin, pane, text }) => bring_news(shared, News::PluginCompose { plugin, pane, text }),
+            Outgoing::Reply(Reply::TurnHold { pane, hold }) => bring_news(shared, News::TurnHold { pane, hold }),
             Outgoing::Reply(Reply::Elsewhere(list)) => {
                 *lock(&shared.elsewhere) = list.clone();
                 bring_news(shared, News::Elsewhere(list));

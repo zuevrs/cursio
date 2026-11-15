@@ -746,6 +746,10 @@ pub enum Request {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         from_pane: bool,
     },
+    /// The person says `Done anyway` to the hold that a plugin that checks turns put on the end of the turn in `pane` (`Reply::TurnHold`): the Done that
+    /// was kept is said now, once, and the turn counts done. It is the one way a hold is let go, besides the agent beginning a new turn: no plugin has a call
+    /// that says it. Answered with `Ok`; `Error` for a pane that is not there and for one whose turn is not held.
+    TurnRelease { pane: u32 },
 }
 
 /// A request from the command line or a tool to start several programs at once as one tab.
@@ -1425,6 +1429,28 @@ pub enum Reply {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         level: Option<String>,
     },
+    /// A plugin that checks turns holds the end of the turn in `pane` (`hold`), or the hold is gone (none): told to every window, which says it under the
+    /// last row of the Thread, and told again to a window that joins. The pane itself says it as it says any wait: `Needs you`, with `Held by <plugin>: <reason>`.
+    TurnHold {
+        pane: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        hold: Option<TurnHold>,
+    },
+}
+
+/// A hold that a plugin put on the end of a turn (`Reply::TurnHold`), as a window is told it.
+#[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Eq, Default)]
+pub struct TurnHold {
+    /// The name that the person knows the plugin by.
+    #[serde(default)]
+    pub plugin: String,
+    /// Why, as one line of at most 200 chars; empty where the plugin gave none.
+    #[serde(default)]
+    pub reason: String,
+    /// The plugin asked `Done?`: the Thread has two buttons, `Done anyway` and `Tell the agent`. False is a hold that has no button but the person's own
+    /// words to the agent.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ask: bool,
 }
 
 fn frame(kind: u8, parts: &[&[u8]]) -> Vec<u8> {
@@ -2504,6 +2530,7 @@ mod tests {
             came_from: None,
             capabilities: vec!["panes.read".into()],
             cannot_turn_on: Some("needs a newer Cursio".into()),
+            checks_turns: true,
         };
         let replies = [
             Reply::Plugins {
@@ -2603,3 +2630,7 @@ mod gate_tests;
 /// The build that a welcome names (`Reply::Welcome::build`): read back as said, and none from a server before the word.
 #[cfg(test)]
 mod welcome_build_tests;
+
+/// The hold that a plugin that checks turns puts on the end of a turn, and the person's `Done anyway` (b1508).
+#[cfg(test)]
+mod turn_hold_tests;

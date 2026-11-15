@@ -409,6 +409,8 @@ struct PaneInner {
     /// A Done that the agent said while a helper of its own was at work: kept until the last helper ends, and gone when the agent says
     /// anything for itself after it (`apply_told`, `release_held`; `server_held`).
     done_held: Option<Said>,
+    /// The end of a turn that a plugin that checks turns is looking at, or holds (`apply_told`, `forget_turn_check`; `server_turn_check`).
+    turn_check: turn_gate::Phase,
     /// The helpers of this pane, a Manager, that are over, as the windows were last told them (`Reply::Info::closed`, `server_lineage`).
     closed: Vec<wire::Closed>,
     /// When the line that starts an agent was typed into the shell of this pane (`start_with_caps`), and `None` for a pane that was started
@@ -1989,6 +1991,12 @@ impl crate::plugin_host::HostBackend for ServerPluginBackend {
             }
         }
     }
+
+    fn turn_checked(&self, token: u64, outcome: crate::turn_check::Outcome) {
+        if let Some(server) = self.server.upgrade() {
+            server.turn_check_done(token, outcome);
+        }
+    }
 }
 
 impl Server {
@@ -2515,6 +2523,7 @@ impl Server {
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                turn_check: Default::default(),
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,
@@ -2906,6 +2915,7 @@ impl Server {
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                turn_check: Default::default(),
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,
@@ -3207,6 +3217,8 @@ impl Server {
         // The agent speaks for itself (a helper's step is not that): a Done that was kept for a helper is no longer what it says.
         if said.subagent.as_ref().is_none_or(|note| note.done) {
             inner.done_held = None;
+            // And a Done that a plugin that checks turns was looking at, or held, is not what it says either (`server_turn_check`).
+            self.forget_turn_check(pane, inner);
         }
         // A notice that only repeats that a permission is asked leaves the pane's words, and the typed ask that the tracker holds, as they are.
         let repeats_ask = said.only_repeats_the_ask(inner.status.as_ref());
@@ -5140,6 +5152,15 @@ impl Server {
                 self.set_status(client, pane, Said { state, message, task, activity, agent, subagent, session, act });
             }
             Request::Ran { pane, level } => self.set_ran(client, pane, level),
+            // The person said `Done anyway` to the hold that a plugin put on the end of a turn: the Done that was kept is said now (`server_turn_check`).
+            Request::TurnRelease { pane } => match self.turn_release(pane) {
+                Ok(()) => {
+                    client.reply(&Reply::Ok);
+                }
+                Err(message) => {
+                    client.reply(&Reply::Error { pane: Some(pane), message });
+                }
+            },
             Request::RunSchedule { name } => match crate::scheduler::run_now(&name) {
                 Ok(text) => {
                     client.reply(&Reply::Text { pane: 0, text });
@@ -5652,6 +5673,10 @@ impl Server {
             for opened in self.tabs_opened() {
                 client.reply(&opened);
             }
+            // And the holds that plugins that check turns have put on the end of a turn, which the Thread says under its last row.
+            for hold in self.turn_holds() {
+                client.reply(&hold);
+            }
         }
 
         while client.alive.load(Ordering::Acquire) {
@@ -6160,6 +6185,8 @@ fn watch_panes(watching: std::sync::Weak<Server>) {
             }
             // A helper that has gone quiet is told of to its parent: a pane with no parent costs one lock of its parent's name and no more.
             server.watch_quiet(pane, quiet_after);
+            // A Done that was kept for the plugins that check turns, and that the host never answered, is said as it was.
+            server.watch_turn_check(pane);
             // A Manager that has come back, in a pane of this run, hears once of each helper that the last server lost while it was at work
             // (`server_ends`): there was no agent to tell until now.
             if pane.is_manager() {
@@ -6886,6 +6913,15 @@ mod wait_kind;
 #[path = "server_wait_kind_tests.rs"]
 mod wait_kind_tests;
 
+/// The end of a turn that a plugin that checks turns may hold: kept for two seconds while the host asks, then Done as it was or `Needs you` with the plugin's
+/// reason, and let go by the person's own `Done anyway` (b1508).
+#[path = "server_turn_check.rs"]
+mod turn_gate;
+
+#[cfg(test)]
+#[path = "server_turn_check_tests.rs"]
+mod turn_gate_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;
@@ -7079,7 +7115,8 @@ fn answers(request: &Request, reply: &Reply) -> bool {
                     | Request::Park { .. }
                     | Request::Float { .. }
                     | Request::Adopt { .. }
-                    | Request::ReadRuns { .. },
+                    | Request::ReadRuns { .. }
+                    | Request::TurnRelease { .. },
                 Reply::Ok,
             )
             | (Request::Adopt { .. }, Reply::Refused { .. })
@@ -8805,6 +8842,7 @@ sleep 6
                 light: light::Light::new(),
                 quiet: quiet::Quiet::default(),
                 done_held: None,
+                turn_check: Default::default(),
                 closed: Vec::new(),
                 start_typed_at: None,
                 shell_in_front_at: None,

@@ -39,7 +39,8 @@ impl Server {
             inner.done_held = Some(said);
             return;
         }
-        self.apply_said(pane, inner, said);
+        // The end of a turn is kept for the plugins that check turns, where there are some (`server_turn_check`); every other word is said as it was.
+        self.say_or_check(pane, inner, said);
     }
 
     /// A helper ended (`apply_helper`): the Stop that was kept for it is said now, when no helper of the agent's own is left at work.
@@ -48,7 +49,7 @@ impl Server {
             return;
         }
         if let Some(said) = inner.done_held.take() {
-            self.apply_said(pane, inner, said);
+            self.say_or_check(pane, inner, said);
         }
     }
 }

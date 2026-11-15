@@ -234,7 +234,10 @@ impl ChatView {
         if laid.frames && !widgets::step_mode() && !self.still {
             window.request_animation_frame();
         }
-        let room = self.room_for_rows(room.max(laid.room), window);
+        // A plugin that checks turns holds the end of this turn (`turn_hold`): its words hang under the last row as the live line does, in the room that the line
+        // would keep, and never while the line stands (the agent works: the hold is for the turn that ended).
+        let hold = self.turn_hold(cx).filter(|_| laid.line.is_none());
+        let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, turn_hold::room)), window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
@@ -263,6 +266,7 @@ impl ChatView {
                 // accent: press — the jump-to-latest button pressed fill
                 .active(mix(theme.accent, gpui_kit::black(), 0.14));
             let live_rows = live.clone();
+            let hold_rows = hold.clone();
             // The last item that has a row (a message that waits and a question that waits have none: `list_slots::parked`, `waits`): the end of its last row is
             // where the conversation ends for the eye, and the line and the room under the end of the list belong to that row (as the box of the glide does, `glide::tail`).
             let drawn_item = last_drawn(&self.slots);
@@ -293,13 +297,15 @@ impl ChatView {
                         &view,
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
-                    return (glide::tail(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx), ends);
+                    let hung = turn_hold::under(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view);
+                    return (glide::tail(hung, entry, at, &view, cx), ends);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
-                        (glide::tail(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), entry, at, &view, cx), ends)
+                        let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view);
+                        (glide::tail(hung, entry, at, &view, cx), ends)
                     }
                     None => (div().into_any_element(), false),
                 }

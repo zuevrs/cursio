@@ -55,7 +55,10 @@ impl Workspace {
             let panes = workspace.clone();
             // Whether the work of this Thread can run in a worktree of its own, and which is chosen: the chip in the row over the field of the empty Thread.
             let isolation = workspace.clone();
+            // Which hold a plugin that checks turns has on the end of this Thread's turn (`chat_ui::turn_hold`): the row under its last row says it.
+            let held = workspace.clone();
             chat.update(cx, |chat, cx| {
+                chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
                 chat.set_family_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
                     family.upgrade().map(|workspace| workspace.read(cx).chat_family(id, cx)).unwrap_or_default()
@@ -202,6 +205,8 @@ impl Workspace {
                 ChatEvent::SideCard => this.touch(cx),
                 // `Implement in a new Thread` under a plan that was decided: a new Thread of this agent in this folder with the plan in its field, unsent.
                 ChatEvent::ImplementPlan(draft) => this.implement_plan_in_new_thread(id, draft.clone(), window, cx),
+                // `Done anyway` under the hold that a plugin that checks turns put on the end of the turn: the server says the Done it kept.
+                ChatEvent::TurnRelease => this.turn_release_pressed(id),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

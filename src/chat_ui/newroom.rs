@@ -220,6 +220,8 @@ pub(super) struct Placing {
     zoom: Option<DoorSource>,
     /// What the chip that says where the work will run says (`isolation`); none until the window has said: there is no chip.
     pub(super) isolation: Option<super::isolation::Source>,
+    /// Which hold a plugin that checks turns has on the end of this Thread's turn (`turn_hold`); none until the window has said: there is none.
+    pub(super) hold: Option<super::turn_hold::Source>,
     /// The window was asked once to look at the folder for that chip (`isolation_ask`): a Thread that is not in its room never asks, and one asks once.
     pub(super) isolation_asked: Cell<bool>,
     /// The window was told once that this Thread draws the line of the first Task (`note_was_drawn`): it counts the line as said then, and not when it decides that it is to be said.
