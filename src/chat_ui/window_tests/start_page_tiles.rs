@@ -1,6 +1,7 @@
-//! The new tab's page (`start_page`, `design32_new_tab_start_page`, `design35_start_page_compact`) in a window: one centred column a little above the middle (title, the two chips,
-//! the tiles, the hint), the tiles as chips of 112 by 36 in as many to a row as the width holds, the head and the hint the height leaves room for (the head on one line and no hint
-//! in a low or a narrow pane), that nothing of the page is cut and a pane too low for even that scrolls the column under a title that stays, that it
+//! The new tab's page (`start_page`, `design32_new_tab_start_page`, `design56_new_tab_modern`) in a window: one column a little above the middle (title, its quiet line, the two
+//! chips, the cells, the hint) with the gaps of the spacing scale between its parts, the cells as ONE grid of 136 by 72 in as many to a row as the width holds with the chips at its left
+//! edge, the head and the hint the height leaves room for (the head on one line and no hint in a low or a narrow pane), that nothing of the page is cut and a pane too low for even
+//! that scrolls the column under a title that stays, how a cell says how its agent stands (the dot, the word, the key), that no ring is drawn on a cell that nobody chose, that it
 //! takes the place of everything the Thread draws and is the first screen's only, and what a press, the arrows, Return, a digit and a letter ask of the Thread's owner. The
 //! window of these tests is the Thread alone, so its width is the Thread's and the pane is `narrow::AROUND` wider. The agents are a list told by hand; the window's own
 //! list is `workspace::start_page_tests`.
@@ -114,28 +115,37 @@ fn page_window(cx: &mut TestAppContext, list: AgentList, width: f32, height: f32
 }
 
 #[gpui_kit::test]
-fn the_page_is_one_centred_column_a_little_above_the_middle(cx: &mut TestAppContext) {
+fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_and_its_chips_at_the_left_of_the_grid(cx: &mut TestAppContext) {
     let (_guard, _handle, view, boxes) = page_window(cx, the_list(), 1024.0, 760.0);
-    let (page, title, chips_folder, chips_where, hint) = (at(&boxes, "chat-start-page"), at(&boxes, "chat-start-title"), at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-where"), at(&boxes, "chat-start-hint"));
+    let (page, title, quiet) = (at(&boxes, "chat-start-page"), at(&boxes, "chat-start-title"), at(&boxes, "chat-start-quiet"));
+    let (chips_folder, chips_where, hint) = (at(&boxes, "chat-new-folder"), at(&boxes, "chat-new-where"), at(&boxes, "chat-start-hint"));
     assert_eq!((page.0, page.1, page.2, page.3), (0.0, 0.0, 1024.0, 760.0), "the page fills the pane");
-    let tiles = TILES.map(|name| at(&boxes, name));
-    // The order of the column, top to bottom: the title, the row of chips, the tiles, the hint.
-    assert!(bottom(title) <= chips_folder.1 && chips_folder.1 == chips_where.1, "the title, then the chips in one row: {title:?} {chips_folder:?} {chips_where:?}");
-    assert!(bottom(chips_folder) <= tiles[0].1 && bottom(tiles[0]) <= hint.1, "then the tiles, then the hint: {chips_folder:?} {tiles:?} {hint:?}");
-    // One column, centred: each of its parts is across the middle of the pane, and the tiles are ONE row of chips of 112 by 36 with 8 points between them.
-    for (name, one) in [("title", title), ("hint", hint)] {
+    let cells = TILES.map(|name| at(&boxes, name));
+    // The order of the column, top to bottom: the title, its quiet line, the row of chips, the cells, the hint, and the gaps between them are rungs of the scale: 8, 24, 16 and 24.
+    assert!(chips_folder.1 == chips_where.1 && bottom(cells[0]) <= hint.1, "the chips in one row, the cells over the hint: {chips_folder:?} {chips_where:?} {cells:?} {hint:?}");
+    for (what, got, want) in [
+        ("under the title", quiet.1 - bottom(title), 8.0),
+        ("from the quiet line to the chips", chips_folder.1 - bottom(quiet), 24.0),
+        ("from the chips to the cells", cells[0].1 - bottom(chips_folder), 16.0),
+        ("from the cells to the hint", hint.1 - bottom(cells[0]), 24.0),
+    ] {
+        assert!((got - want).abs() <= 0.5, "the gap {what} is {want}, not {got}");
+    }
+    // The type's boxes: a title of 28 over a line of 16, chips of 28, and one line of the hint as high as its key caps (18).
+    assert!((title.3 - 28.0).abs() <= 0.5 && (quiet.3 - 16.0).abs() <= 0.5 && (hint.3 - 18.0).abs() <= 0.5, "the lines of the head and of the hint: {title:?} {quiet:?} {hint:?}");
+    assert!((chips_folder.3 - 28.0).abs() <= 0.5 && (chips_where.3 - 28.0).abs() <= 0.5, "chips are 28 high: {chips_folder:?} {chips_where:?}");
+    // One column, centred: the title, its line and the hint are across the middle of the pane, and the cells are ONE grid: four of 136 by 72 with 12 points between them.
+    for (name, one) in [("title", title), ("quiet line", quiet), ("hint", hint)] {
         assert!((middle(one) - 512.0).abs() <= 1.5, "{name} is across the middle: {one:?}");
     }
-    let row = (tiles[0].0, tiles[3].0 + tiles[3].2);
-    assert!(((row.0 + row.1) / 2.0 - 512.0).abs() <= 1.5, "the row of tiles is across the middle: {tiles:?}");
-    // The agents are chips of 112 by 36, and the Terminal's is as high and 124 wide: this row has the room for its key beside its name.
-    assert!(
-        tiles[..3].iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5) && (tiles[3].2 - 124.0).abs() <= 0.5 && tiles.iter().all(|tile| (tile.3 - 36.0).abs() <= 0.5),
-        "each tile is a chip of 112 by 36, the Terminal's 124 wide: {tiles:?}"
-    );
-    assert!(tiles.windows(2).all(|pair| (pair[1].0 - (pair[0].0 + pair[0].2) - 8.0).abs() <= 0.5 && (pair[1].1 - pair[0].1).abs() <= 0.5), "one row, in order, 8 points apart: {tiles:?}");
-    let chips_row = (chips_folder.0.min(chips_where.0), (chips_folder.0 + chips_folder.2).max(chips_where.0 + chips_where.2));
-    assert!(((chips_row.0 + chips_row.1) / 2.0 - 512.0).abs() <= 2.5, "the two chips are across the middle: {chips_folder:?} {chips_where:?}");
+    let row = (cells[0].0, cells[3].0 + cells[3].2);
+    assert!(((row.0 + row.1) / 2.0 - 512.0).abs() <= 1.5, "the grid is across the middle: {cells:?}");
+    assert!(cells.iter().all(|cell| (cell.2 - 136.0).abs() <= 0.5 && (cell.3 - 72.0).abs() <= 0.5), "each cell is 136 by 72, the Terminal's too: {cells:?}");
+    assert!(cells.windows(2).all(|pair| (pair[1].0 - (pair[0].0 + pair[0].2) - 12.0).abs() <= 0.5 && (pair[1].1 - pair[0].1).abs() <= 0.5), "one row, in order, 12 points apart: {cells:?}");
+    assert!((row.1 - row.0 - 580.0).abs() <= 0.5, "four cells and three gaps are 580 wide: {cells:?}");
+    // The chips stand at the grid's left edge, 8 points apart, and are not centred on their own.
+    assert!((chips_folder.0 - cells[0].0).abs() <= 0.5, "the first chip starts where the grid does: {chips_folder:?} {cells:?}");
+    assert!((chips_where.0 - (chips_folder.0 + chips_folder.2) - 8.0).abs() <= 0.5, "8 points between the two chips: {chips_folder:?} {chips_where:?}");
     // A little above the middle of the pane: its middle is over the pane's, by a few points and not by many.
     let column_middle = (title.1 + bottom(hint)) / 2.0;
     assert!(column_middle < 380.0 && 380.0 - column_middle <= 40.0, "the column's middle {column_middle} is a little over the pane's 380");
@@ -148,16 +158,21 @@ fn the_page_is_one_centred_column_a_little_above_the_middle(cx: &mut TestAppCont
 }
 
 #[gpui_kit::test]
-fn seven_tiles_stand_four_and_three_and_each_row_is_centred(cx: &mut TestAppContext) {
+fn seven_cells_stand_four_and_three_on_one_grid_and_the_last_row_starts_under_the_first_column(cx: &mut TestAppContext) {
     let (_guard, _handle, view, boxes) = page_window(cx, a_long_list(), 1024.0, 760.0);
     let ids = ["claude-code", "codex", "opencode", "gemini-cli", "cursor-agent", "omp", "terminal"];
     let tiles: Vec<_> = ids.iter().map(|id| at(&boxes, &format!("chat-start-tile-{id}"))).collect();
     let (first, second) = tiles.split_at(4);
     assert!(first.iter().all(|tile| (tile.1 - first[0].1).abs() <= 0.5), "the first four stand in one row: {first:?}");
     assert!(second.iter().all(|tile| (tile.1 - second[0].1).abs() <= 0.5), "and the last three in the next: {second:?}");
-    assert!((second[0].1 - (first[0].1 + 36.0 + 8.0)).abs() <= 0.5, "8 points under the first: {first:?} {second:?}");
+    assert!((second[0].1 - (first[0].1 + 72.0 + 12.0)).abs() <= 0.5, "12 points under the first: {first:?} {second:?}");
+    // ONE grid of equal columns: the three of the last row stand under the first three of the first, and the one that is missing leaves its place empty. The first page centred each row on
+    // its own, so a row of three was 6 points to the left of the row over it and the grid was ragged.
+    for (under, over) in second.iter().zip(first) {
+        assert!((under.0 - over.0).abs() <= 0.5 && (under.2 - over.2).abs() <= 0.5, "a cell of the last row is under the one over it: {under:?} {over:?}");
+    }
     let centre = |row: &[(f32, f32, f32, f32)]| (row[0].0 + row[row.len() - 1].0 + row[row.len() - 1].2) / 2.0;
-    assert!((centre(first) - 512.0).abs() <= 1.5 && (centre(second) - 512.0).abs() <= 1.5, "both rows are centred on the middle of the pane: {first:?} {second:?}");
+    assert!((centre(first) - 512.0).abs() <= 1.5, "the grid itself is centred on the middle of the pane: {first:?}");
     assert!(cx.update(|cx| report(&view, cx)).unwrap().starts_with("chips 4 hint | claude-code lit ring | codex | opencode | gemini-cli"));
 }
 
@@ -194,19 +209,22 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, the_list(), 1024.0, 760.0);
     cx.update_window(handle, |_, window, cx| {
         let rows = |boxes: &Boxes| TILES.iter().filter_map(|name| boxes.get(*name).copied()).collect::<Vec<_>>();
-        // The Thread is `AROUND` (26) narrower than its pane. Four chips are ONE row where the line of the column holds them (a Thread of 534, a pane of 560, holds four: 472 of its
-        // 502), two and two where it holds three (a Thread of 384, a pane of 410) or two (274, a pane of 300), and one under the other in a Thread of 160. The head of two lines is
-        // from a pane of 420 (a Thread of 394), the hint in full from 560, in short from 410 and in words from 300, and a pane of 299 has none.
+        // The Thread is `AROUND` (26) narrower than its pane, and the column has 16 points of air at each side. Four cells are ONE row where the line of the column holds them (a Thread
+        // of 612, a pane of 638, holds four: 580 of its 580), two and two where it holds two or three (a Thread of 611 down to 316: three would be 432 of a line of 579, and the grid is
+        // as even as it can be: 2 and 2 and not 3 and 1), and one under the other under that (a Thread of 315: two need 284). The head of two lines is from a pane of 420 (a Thread
+        // of 394), the hint from a pane of 320 (a Thread of 294: its line is about 230 wide) and a pane of 319 has none.
         for (width, want) in [
             (1024.0f32, "chips 4 hint"),
-            (534.0, "chips 4 hint"),
-            (533.0, "chips 4 hint"),
+            (612.0, "chips 4 hint"),
+            (611.0, "chips 2 hint"),
+            (464.0, "chips 2 hint"),
             (394.0, "chips 2 hint"),
             (393.0, "chips 2 line hint"),
-            (384.0, "chips 2 line hint"),
-            (383.0, "chips 2 line hint"),
-            (274.0, "chips 2 line hint"),
-            (273.0, "chips 2 line"),
+            (316.0, "chips 2 line hint"),
+            (315.0, "chips 1 line hint"),
+            (294.0, "chips 1 line hint"),
+            (293.0, "chips 1 line"),
+            (274.0, "chips 1 line"),
             (160.0, "chips 1 line"),
         ] {
             let boxes = drawn(window, cx, width, 760.0);
@@ -214,11 +232,12 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
             let tiles = rows(&boxes);
             assert_eq!(tiles.len(), 4, "{width}: every tile is drawn in every form: {:?}", start_names(&boxes));
             assert!(tiles.iter().all(|tile| tile.0 >= -0.5 && tile.0 + tile.2 <= width + 0.5), "{width}: every tile is inside the pane: {tiles:?}");
-            // The Terminal's chip is 124 wide where its row has the room for its key beside its name, which a Thread of 273 and of 274 has not.
-            let terminal_w = if width == 274.0 || width == 273.0 { 112.0 } else { 124.0 };
+            // A cell is 136 by 72 at every width, the Terminal's too (its key is in its corner, not beside its name); it gives its width only where the line is narrower than a cell (a
+            // Thread of 160 has 128), and its height never.
+            let cell_w = 136.0f32.min(width - 32.0);
             assert!(
-                tiles.iter().all(|tile| (tile.3 - 36.0).abs() <= 0.5) && tiles[..3].iter().all(|tile| (tile.2 - 112.0).abs() <= 0.5) && (tiles[3].2 - terminal_w).abs() <= 0.5,
-                "{width}: a chip is 112 by 36 at every width, the Terminal's {terminal_w} wide: {tiles:?}"
+                tiles.iter().all(|tile| (tile.3 - 72.0).abs() <= 0.5 && (tile.2 - cell_w).abs() <= 0.5),
+                "{width}: a cell is {cell_w} by 72 at every width, the Terminal's too: {tiles:?}"
             );
             let per_row: usize = want.split(' ').nth(1).unwrap().parse().unwrap();
             let first_row = tiles.iter().filter(|tile| (tile.1 - tiles[0].1).abs() <= 0.5).count();
@@ -227,6 +246,12 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
             let (title, folder) = (at(&boxes, "chat-start-title"), at(&boxes, "chat-new-folder"));
             let one_line = ((title.1 + title.3 / 2.0) - (folder.1 + folder.3 / 2.0)).abs() <= 1.5;
             assert_eq!(one_line, want.contains(" line"), "{width}: the title and the chips are on one line where the form says so: {title:?} {folder:?}");
+            if !one_line {
+                assert!((folder.0 - tiles[0].0).abs() <= 0.5, "{width}: the chips start where the grid does: {folder:?} {tiles:?}");
+            }
+            // The grid is as wide as its first row says it is, and centred: the cells of every other row stand under the cells of the first.
+            let first_row_cells: Vec<_> = tiles.iter().filter(|tile| (tile.1 - tiles[0].1).abs() <= 0.5).collect();
+            assert!(tiles.iter().all(|tile| first_row_cells.iter().any(|over| (over.0 - tile.0).abs() <= 0.5)), "{width}: every cell stands under a cell of the first row: {tiles:?}");
         }
     })
     .unwrap();
@@ -235,7 +260,7 @@ fn the_page_is_cut_for_each_width_of_the_pane(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_page_too_low_for_every_form_scrolls_the_column_under_a_title_that_stays(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, a_long_list(), 1024.0, 760.0);
-    // Seven tiles are two rows of chips: the head of two lines and the hint stand whole in a page of 236 points, the head on one line with the two rows in 132
+    // Seven tiles are two rows of cells: the head of two lines and the hint stand whole in a page of 334 points, the head on one line with the two rows in 216
     // (`start_page::form_of`): at 100 none does, the lowest form is kept, and the column scrolls.
     let low = cx.update_window(handle, |_, window, cx| drawn(window, cx, 1024.0, 100.0)).unwrap();
     let (title, first, last) = (at(&low, "chat-start-title"), at(&low, "chat-start-tile-claude-code"), at(&low, "chat-start-tile-terminal"));
@@ -268,29 +293,41 @@ fn a_page_too_low_for_every_form_scrolls_the_column_under_a_title_that_stays(cx:
 }
 
 #[gpui_kit::test]
-fn a_pane_too_low_for_the_roomy_form_has_the_head_on_one_line_and_nothing_of_the_page_is_cut(cx: &mut TestAppContext) {
+fn a_pane_too_low_for_the_roomy_form_has_the_head_on_one_line_and_nothing_of_the_page_is_cut_where_it_can_stand_whole(cx: &mut TestAppContext) {
     let (_guard, handle, view, _) = page_window(cx, eight_tiles(), 1024.0, 760.0);
     cx.update_window(handle, |_, window, cx| {
-        // The lower pane of a split (about 800 by 290: the owner's picture of 2026-11-11), a narrow pane that has room for its hint (440 by 390), a pane with room for all of it,
-        // and the low ones: 800 by 190, 800 by 140 and 440 by 200 have the head on one line and no hint, and what they draw stands in the page.
-        for (width, tall, want) in [
-            (800.0f32, 290.0f32, "chips 4 hint"),
-            (440.0, 390.0, "chips 3 hint"),
-            (800.0, 700.0, "chips 4 hint"),
-            (800.0, 190.0, "chips 4 line"),
-            (800.0, 140.0, "chips 4 line"),
-            (440.0, 200.0, "chips 3 line"),
+        // Eight cells are two rows of four in a wide pane: 318 points with the hint and the head of two lines (334 with the least of air over it), 276 without the hint, 200 with the head on one
+        // line. A page that is as high as a form says holds it whole: 800 by 340 (the hint), 800 by 300 (no hint), the lower pane of a split (about 800 by 290: the owner's picture of
+        // 2026-11-11, the head on one line) and a narrow pane of 440 by 390 (four rows of two). A lower one keeps the head on one line and no hint, and its column scrolls under the
+        // title (`a_page_too_low_for_every_form_scrolls_the_column_under_a_title_that_stays`): 800 by 190, 800 by 140 and 440 by 200 hold 216 points of cells at the least.
+        for (width, tall, want, whole) in [
+            (800.0f32, 340.0f32, "chips 4 hint", true),
+            (800.0, 300.0, "chips 4", true),
+            (800.0, 290.0, "chips 4 line", true),
+            (500.0, 460.0, "chips 3 hint", true),
+            (440.0, 460.0, "chips 2", true),
+            (440.0, 390.0, "chips 2 line", true),
+            (800.0, 700.0, "chips 4 hint", true),
+            (800.0, 190.0, "chips 4 line", false),
+            (800.0, 140.0, "chips 4 line", false),
+            (440.0, 200.0, "chips 2 line", false),
         ] {
             let boxes = drawn(window, cx, width, tall);
             let page = at(&boxes, "chat-start-page");
+            let title = at(&boxes, "chat-start-title");
             let lowest = EIGHT.iter().map(|id| bottom(at(&boxes, &format!("chat-start-tile-{id}")))).fold(0.0f32, f32::max);
             let hint_end = boxes.get("chat-start-hint").map_or(0.0, |hint| bottom(*hint));
             assert_eq!(form(&view, cx), want, "eight tiles in a page of {width} by {tall}");
-            assert!(
-                lowest <= bottom(page) + 0.5 && hint_end <= bottom(page) + 0.5,
-                "{width} by {tall}: the lowest tile ends at {lowest} and the hint at {hint_end} in a page that ends at {}",
-                bottom(page)
-            );
+            assert!(title.1 >= 0.0 && bottom(title) <= bottom(page), "{width} by {tall}: the title is in the page: {title:?}");
+            if whole {
+                assert!(
+                    lowest <= bottom(page) + 0.5 && hint_end <= bottom(page) + 0.5,
+                    "{width} by {tall}: the lowest tile ends at {lowest} and the hint at {hint_end} in a page that ends at {}",
+                    bottom(page)
+                );
+            } else {
+                assert!(lowest > bottom(page), "{width} by {tall}: no form stands whole, so the column is taller than the page and scrolls: {lowest} in a page that ends at {}", bottom(page));
+            }
         }
     })
     .unwrap();
@@ -476,45 +513,107 @@ fn every_tile_is_a_stop_of_the_tab_key_and_is_named_for_a_script(cx: &mut TestAp
 }
 
 #[gpui_kit::test]
-fn the_hint_names_the_keys_in_the_wide_forms_and_says_it_in_words_in_the_narrow_ones(cx: &mut TestAppContext) {
+fn the_hint_is_one_line_of_key_caps_and_words_where_the_pane_holds_it_and_is_left_out_where_it_would_be_cut(cx: &mut TestAppContext) {
     let (_guard, handle, _view, _) = page_window(cx, the_list(), 1024.0, 760.0);
     cx.update_window(handle, |_, window, cx| {
         let wide = drawn(window, cx, 1024.0, 760.0);
-        assert!(wide.contains_key("chat-start-hint"));
-        let narrow = drawn(window, cx, 300.0, 760.0);
-        assert!(narrow.contains_key("chat-start-hint") && at(&narrow, "chat-start-hint").2 <= 300.0 + 0.5, "{:?}", at(&narrow, "chat-start-hint"));
-        // A pane of 299 points (a Thread of 273) has no hint at all: a line that would be cut in half is left out.
-        assert!(!drawn(window, cx, 273.0, 760.0).contains_key("chat-start-hint"));
+        let hint = at(&wide, "chat-start-hint");
+        assert!((hint.3 - 18.0).abs() <= 0.5, "one line, as high as a key cap: {hint:?}");
+        // The line is about 230 points and a pane of 320 (a Thread of 294) has 262 of line under the air of its column: it stands whole, inside the page.
+        let narrow = drawn(window, cx, 294.0, 760.0);
+        let hint = at(&narrow, "chat-start-hint");
+        assert!(hint.0 >= -0.5 && hint.0 + hint.2 <= 294.0 + 0.5 && (hint.3 - 18.0).abs() <= 0.5, "{hint:?}");
+        // A pane of 319 points (a Thread of 293) has no hint at all: a line that would be cut in half is left out.
+        assert!(!drawn(window, cx, 293.0, 760.0).contains_key("chat-start-hint"));
     })
     .unwrap();
 }
 
 #[gpui_kit::test]
-fn the_terminals_key_stands_beside_its_name_on_one_line_where_its_row_has_the_room_and_is_left_to_its_tip_where_it_has_not(cx: &mut TestAppContext) {
-    let (_guard, handle, _view, _) = page_window(cx, eight_tiles(), 1024.0, 760.0);
+fn the_terminals_key_stands_at_the_corner_of_its_cell_at_every_width_and_the_browser_and_the_shell_have_no_dot(cx: &mut TestAppContext) {
+    let (_guard, handle, _view, _) = page_window(cx, AgentList { browser: true, ..the_list() }, 1024.0, 760.0);
     cx.update_window(handle, |_, window, cx| {
-        // The Thread is `AROUND` (26) narrower than its pane, and the line of the column is the Thread less its air (32). It holds four chips of a row with the Terminal's wider one from 484
-        // (a Thread of 516), two of 112 and 124 from 244 (a Thread of 276: the Terminal is the second of a full row), and a chip of its own from 124 (156). Under that the chip is as wide
-        // as the others, says its name and nothing more, and the key is in its tip.
-        for (width, wide) in [(1024.0f32, true), (534.0, true), (516.0, true), (515.0, false), (384.0, true), (276.0, true), (275.0, false), (274.0, false), (200.0, true), (156.0, true), (155.0, false)] {
+        for width in [1024.0f32, 612.0, 394.0, 316.0, 200.0, 160.0] {
             let boxes = drawn(window, cx, width, 760.0);
-            let shell = at(&boxes, "chat-start-tile-terminal");
-            let want = if wide { 124.0 } else { 112.0 };
-            assert!((shell.2 - want).abs() <= 0.5 && (shell.3 - 36.0).abs() <= 0.5, "a Thread of {width}: the chip of the Terminal is {want} by 36: {shell:?}");
-            assert_eq!(boxes.contains_key("chat-start-key"), wide, "a Thread of {width}: the key is in the chip only where the chip has the room: {:?}", start_names(&boxes));
-            if wide {
-                let key = at(&boxes, "chat-start-key");
-                assert!(key.3 <= 14.0, "{width}: the key is one line of a quiet word and not two: {key:?}");
-                assert!((key.1 + key.3 / 2.0 - (shell.1 + shell.3 / 2.0)).abs() <= 1.5, "{width}: it is on the line of the name, which is across the middle of the chip: {key:?} {shell:?}");
-                assert!(key.0 >= shell.0 + 35.0 && key.0 + key.2 <= shell.0 + shell.2 - 1.5, "{width}: it is at the right of the mark and inside the chip: {key:?} {shell:?}");
+            let (shell, key) = (at(&boxes, "chat-start-tile-terminal"), at(&boxes, "chat-start-key"));
+            // The Terminal's cell is as big as the others and its key is one quiet line at the top right, 12 points from the right edge and on the line of the mark (12 from the top, 28 high).
+            let cell_w = 136.0f32.min(width - 32.0);
+            assert!((shell.2 - cell_w).abs() <= 0.5 && (shell.3 - 72.0).abs() <= 0.5, "{width}: the Terminal's cell is {cell_w} by 72: {shell:?}");
+            assert!(key.3 <= 14.5, "{width}: the key is one line of a quiet word and not two: {key:?}");
+            assert!((shell.0 + shell.2 - 12.0 - (key.0 + key.2)).abs() <= 0.5, "{width}: it ends 12 points inside the cell's right edge: {key:?} {shell:?}");
+            assert!((key.1 + key.3 / 2.0 - (shell.1 + 12.0 + 14.0)).abs() <= 1.5, "{width}: it is on the line of the mark: {key:?} {shell:?}");
+            assert!(key.0 >= shell.0 + 12.0 + 28.0 - 0.5, "{width}: it is at the right of the mark: {key:?} {shell:?}");
+            // A dot says that an AGENT is ready: the Terminal has its key where the dot would be and the Browser nothing, and neither says a word.
+            for gone in ["chat-start-dot-terminal", "chat-start-word-terminal", "chat-start-dot-browser", "chat-start-word-browser"] {
+                assert!(!boxes.contains_key(gone), "{width}: {gone} is not drawn: {:?}", start_names(&boxes));
             }
-            // Every chip stands inside the page, and the row that the Terminal ends is across its middle, the wider chip or not.
-            let tiles: Vec<_> = EIGHT.iter().map(|id| at(&boxes, &format!("chat-start-tile-{id}"))).collect();
-            assert!(tiles.iter().all(|tile| tile.0 >= -0.5 && tile.0 + tile.2 <= width + 0.5), "{width}: every chip is inside the page: {tiles:?}");
-            let row: Vec<_> = tiles.iter().filter(|tile| (tile.1 - shell.1).abs() <= 0.5).collect();
-            let (first, last) = (row[0], row[row.len() - 1]);
-            assert!(((first.0 + last.0 + last.2) / 2.0 - width / 2.0).abs() <= 1.5, "{width}: the row of the Terminal is across the middle of the page: {row:?}");
         }
     })
     .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_ready_agent_has_the_green_dot_and_one_that_waits_for_a_sign_in_says_so_in_its_corner_and_has_no_dot(cx: &mut TestAppContext) {
+    // The page asks the window for its list at every frame, and the window's answer is a cell that this test changes (a page keeps the source it was made with, so the source is told first).
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    let told = Rc::new(RefCell::new(Some(the_list())));
+    let boxes = cx
+        .update_window(handle, |_, window, cx| {
+            let window_says = told.clone();
+            view.update(cx, |view, _| view.set_start_source(Rc::new(move |_: &gpui_kit::App| window_says.borrow().clone())));
+            assert!(page_on(&view, window, cx), "the Thread is the page");
+            drawn(window, cx, 1024.0, 760.0)
+        })
+        .unwrap();
+    // Claude Code and Codex are ready: the dot is 6 by 6 at the top right of the cell, 12 points from its edge and on the line of the mark, and they say no word.
+    for id in ["claude-code", "codex"] {
+        let (cell, dot) = (at(&boxes, &format!("chat-start-tile-{id}")), at(&boxes, &format!("chat-start-dot-{id}")));
+        assert!((dot.2 - 6.0).abs() <= 0.5 && (dot.3 - 6.0).abs() <= 0.5, "{id}: the dot is 6 by 6: {dot:?}");
+        assert!((cell.0 + cell.2 - 12.0 - (dot.0 + dot.2)).abs() <= 0.5, "{id}: it ends 12 points inside the cell's right edge: {dot:?} {cell:?}");
+        assert!((dot.1 + dot.3 / 2.0 - (cell.1 + 12.0 + 14.0)).abs() <= 1.5, "{id}: it is on the line of the mark: {dot:?} {cell:?}");
+        assert!(!boxes.contains_key(&format!("chat-start-word-{id}")), "{id}: a ready agent says no word: {:?}", start_names(&boxes));
+    }
+    // OpenCode waits for a sign-in: the word stands where the dot would, and there is no dot, so that a dot always means ready.
+    let (cell, word) = (at(&boxes, "chat-start-tile-opencode"), at(&boxes, "chat-start-word-opencode"));
+    assert!(!boxes.contains_key("chat-start-dot-opencode"), "an agent that waits for a sign-in has no green dot: {:?}", start_names(&boxes));
+    assert!((cell.0 + cell.2 - 12.0 - (word.0 + word.2)).abs() <= 0.5, "the word ends 12 points inside the cell's right edge: {word:?} {cell:?}");
+    assert!(word.3 <= 14.5 && (word.1 + word.3 / 2.0 - (cell.1 + 12.0 + 14.0)).abs() <= 1.5, "one quiet line, on the line of the mark: {word:?} {cell:?}");
+    // The list changes under the page (the sign-in is done): the dot is there and the word is gone, in the next frame.
+    cx.update_window(handle, |_, window, cx| {
+        *told.borrow_mut() = Some(AgentList { rows: vec![agent("Claude Code", "", true), agent("Codex", "", false), agent("OpenCode", "", false)], ..the_list() });
+        let after = drawn(window, cx, 1024.0, 760.0);
+        assert!(after.contains_key("chat-start-dot-opencode") && !after.contains_key("chat-start-word-opencode"), "signed in: the dot and no word: {:?}", start_names(&after));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn no_ring_is_drawn_on_a_cell_that_nobody_chose_and_the_ring_follows_the_keys_and_goes_with_the_keyboard(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _) = page_window(cx, the_list(), 900.0, 700.0);
+    let drawn_ring = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| view.read(cx).page_ring(window, cx)).unwrap();
+    // The page has opened with the keyboard on it and no key pressed: the lit cell is lit and Return would start it (the report says `ring` of it), but nothing is ringed: a ring on a
+    // cell that nobody chose was 5.4 : 1 against the pane and the loudest thing on the page.
+    page_has_the_keyboard(cx, handle, &view);
+    assert_eq!(cx.update(|cx| report(&view, cx)).as_deref(), Some("chips 4 hint | claude-code lit ring | codex | opencode dim | terminal"), "Return starts the lit cell");
+    assert_eq!(drawn_ring(cx), None, "and no ring is drawn on it");
+    // An arrow chooses: the ring is on the cell the key moved it to, and follows the keys.
+    cx.simulate_keystrokes(handle, "right");
+    assert_eq!(drawn_ring(cx).as_deref(), Some("codex"), "the ring is on the cell that the arrow chose");
+    cx.simulate_keystrokes(handle, "left left");
+    assert_eq!(drawn_ring(cx).as_deref(), Some("terminal"), "and the keys go round: left from the first is the last");
+    // The keyboard goes elsewhere (the Thread is not the pane that has it): the cell is still the one Return would start, once the keyboard is back, and no ring is drawn meanwhile.
+    cx.update_window(handle, |_, window, cx| {
+        let nowhere = cx.focus_handle();
+        window.focus(&nowhere, cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+    assert_eq!(drawn_ring(cx), None, "a page that has no keyboard has no ring");
+    // The keyboard is back on the page: the ring is where the keys left it.
+    page_has_the_keyboard(cx, handle, &view);
+    assert_eq!(drawn_ring(cx).as_deref(), Some("terminal"), "the keys left it on the Terminal");
+    // A press on a cell is a choice and takes the page's ring away with the page's choice; a page that is told its choice again has none until a key is pressed.
+    cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-start-tile-codex")).unwrap();
+    cx.run_until_parked();
+    assert_eq!(drawn_ring(cx), None, "a press is the pointer's and rings nothing");
 }

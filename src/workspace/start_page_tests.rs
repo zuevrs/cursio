@@ -150,13 +150,20 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
         "Alpha, Beta, Browser, Terminal, in one line: {alpha:?} {beta:?} {web:?} {shell:?}"
     );
     assert!(alpha[1] == beta[1] && beta[1] == web[1] && web[1] == shell[1], "{alpha:?} {beta:?} {web:?} {shell:?}");
-    // The agents and the Browser are chips of 112 by 36; the Terminal's is as high and 124 wide, its key standing beside its name on the same line where the row has the room (this one has).
+    // Every cell is 136 by 72 with 12 points between them (`design56_new_tab_modern`): the Terminal's as the others', its key standing at its top right on the line of its mark.
     assert!(
-        [alpha, beta, web].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5) && [alpha, beta, web, shell].iter().all(|tile| (tile[3] - 36.0).abs() <= 0.5) && (shell[2] - 124.0).abs() <= 0.5,
-        "chips of 112 by 36, the Terminal's 124 wide: {alpha:?} {web:?} {shell:?}"
+        [alpha, beta, web, shell].iter().all(|tile| (tile[2] - 136.0).abs() <= 0.5 && (tile[3] - 72.0).abs() <= 0.5),
+        "cells of 136 by 72, the Terminal's too: {alpha:?} {beta:?} {web:?} {shell:?}"
+    );
+    assert!(
+        (beta[0] - (alpha[0] + alpha[2]) - 12.0).abs() <= 0.5 && (web[0] - (beta[0] + beta[2]) - 12.0).abs() <= 0.5 && (shell[0] - (web[0] + web[2]) - 12.0).abs() <= 0.5,
+        "12 points between the cells: {alpha:?} {beta:?} {web:?} {shell:?}"
     );
     let key = at("chat-start-key");
-    assert!(key[3] <= 14.0 && (key[1] + key[3] / 2.0 - (shell[1] + shell[3] / 2.0)).abs() <= 1.5 && key[0] >= shell[0] + 35.0 && key[0] + key[2] <= shell[0] + shell[2], "the key is one line, across the middle of the Terminal's chip: {key:?} {shell:?}");
+    assert!(
+        key[3] <= 14.5 && (key[0] + key[2] - (shell[0] + shell[2] - 12.0)).abs() <= 0.5 && (key[1] + key[3] / 2.0 - (shell[1] + 12.0 + 14.0)).abs() <= 1.5,
+        "the key is one line at the top right of the Terminal's cell, on the line of its mark: {key:?} {shell:?}"
+    );
     assert!(title[1] < alpha[1] && alpha[1] + alpha[3] < hint[1], "the title, the tiles, the hint: {title:?} {alpha:?} {hint:?}");
     let middle = |boxed: [f32; 4]| boxed[0] + boxed[2] / 2.0;
     assert!(((alpha[0] + shell[0] + shell[2]) / 2.0 - middle(page_box)).abs() < 2.0, "one centred column: the row of tiles is in the middle of the page");
@@ -165,6 +172,7 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let chips = spots(cx, handle, "chat-new-");
     assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"), "the folder and the Computer: {:?}", chips.keys().collect::<Vec<_>>());
     assert!(chips["chat-new-folder"][1] < alpha[1], "the chips stand over the tiles");
+    assert!((chips["chat-new-folder"][0] - alpha[0]).abs() <= 0.5, "and at the left edge of the grid, the first column of cells");
     // Nothing of a Thread: no field, no starters, no creature, no keys of a conversation.
     for prefix in ["chat-field", "chat-input", "chat-send", "chat-mascot", "chat-state-", "chat-new-agent"] {
         assert!(spots(cx, handle, prefix).is_empty(), "{prefix}: a page has none of it");
@@ -980,13 +988,16 @@ fn each_page_of_a_split_is_cut_for_its_own_pane_and_not_for_the_window(cx: &mut 
     // The page's height is its own pane's, never the window's, and the pages are of different heights: the first one over the second one over the third.
     assert!(measured.iter().all(|(_, tall)| *tall < 700.0), "no page is as tall as the window: {measured:?}");
     assert!(measured[0].1 > measured[1].1 + 20.0 && measured[1].1 >= measured[2].1 - 1.0, "each page is lower than the one over it: {measured:?}");
-    // What each page does with its height is the rule of the head and the hint (a page of 240 points or more has the head of two lines and the hint where they stand whole, a lower
-    // one has the title and the two chips on one line and no hint), and a page that is too low for even that keeps its title and scrolls: the boxes decide, one page at a time.
-    let (roomy, low): (Vec<_>, Vec<_>) = measured.iter().zip(&said).partition(|((_, tall), _)| *tall >= 240.0);
-    assert!(!roomy.is_empty() && !low.is_empty(), "the test has a page of each kind: {measured:?}");
-    // Mended to the new fact (build294): four tiles stand in a row of the page (the Browser's is the fourth), where three did.
-    assert!(roomy.iter().all(|(_, said)| said.starts_with("chips 4 hint | ")), "a page with room has the head of two lines and the hint: {said:?}");
-    assert!(low.iter().all(|(_, said)| said.starts_with("chips 4 line | ")), "a lower page has the head on one line and no hint: {said:?}");
+    // What each page does with its height is the rule of the head and the hint (`form_of`): a page of 240 points or more has the head of two lines where it stands whole, and the hint
+    // too from 250 (one row of cells with the head and the hint is 234 points and the least of air 16 over it), a lower one has the title and the two chips on one line and no hint,
+    // and a page that is too low for even that keeps its title and scrolls: the boxes decide, one page at a time.
+    assert!(measured.iter().any(|(_, tall)| *tall >= 250.0) && measured.iter().any(|(_, tall)| *tall < 240.0), "the test has a page of each kind: {measured:?}");
+    // Mended to the new fact (build294): four tiles stand in a row of the page (the Browser's is the fourth), where three did; and (design56) the cells are 72 high, so the hint
+    // needs 250 points of page where it needed 240.
+    for ((_, tall), said) in measured.iter().zip(&said) {
+        let want = if *tall >= 250.0 { "chips 4 hint | " } else if *tall >= 240.0 { "chips 4 | " } else { "chips 4 line | " };
+        assert!(said.starts_with(want), "a page of {tall} points says `{want}`, not `{said}`");
+    }
 }
 
 // ---- every road that makes a split ------------------------------------------------------------------------------------------------------
