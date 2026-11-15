@@ -6953,6 +6953,11 @@ mod daemon_log_tests;
 #[path = "server_plugin_closed_tests.rs"]
 mod plugin_closed_tests;
 
+/// What a Thread Manager is told of a quiet helper whose Thread has not come up: how far its start got.
+#[cfg(test)]
+#[path = "server_quiet_thread_tests.rs"]
+mod quiet_thread_tests;
+
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
     use std::os::unix::process::CommandExt as _;

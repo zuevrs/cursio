@@ -19,6 +19,7 @@
 //! (`quiet`), once for each whole minute.
 
 use super::*;
+use crate::switch_timeline::Stage;
 use std::sync::OnceLock;
 
 /// How long a helper must have shown nothing before it is quiet. Fifteen minutes: a build, a test run or a model that thinks for a long
@@ -80,12 +81,35 @@ pub(super) fn note_words(who: &str, silence_secs: u64, step: Option<&str>) -> St
     format!("{who} has shown nothing for {}{said}", silence_words(silence_secs))
 }
 
+/// Whether a Thread that was last heard in `stage` has come up: its agent said it is ready, or went on from that.
+pub(super) fn came_up(stage: Stage) -> bool {
+    stage >= Stage::Ready
+}
+
+/// What a helper that has shown nothing, and whose Thread has not come up, is told to its Manager as: the stage its start reached last and how long ago,
+/// so that a start that is slow can be told from one that never began. The words are the note's (`not_up_note`) and the report's (`not_up_clause`).
+fn not_up_reason(stage: Stage, ago_secs: u64) -> String {
+    format!("its Thread has not come up: it got as far as {} ({} ago)", stage.label(), silence_words(ago_secs))
+}
+
+/// The sentence the Manager's Thread keeps as a note for a helper that has shown nothing and whose Thread has not come up.
+pub(super) fn not_up_note(who: &str, silence_secs: u64, stage: Stage, ago_secs: u64) -> String {
+    format!("{who} has shown nothing for {}; {}", silence_words(silence_secs), not_up_reason(stage, ago_secs))
+}
+
+/// The same as the report that a Manager is told, which names the pane as every report does (`format_child_clause`).
+pub(super) fn not_up_clause(pane: u32, who: &str, silence_secs: u64, stage: Stage, ago_secs: u64) -> String {
+    format!("pane {pane} ({who}) has shown nothing for {}; {} (read it: cursio read {pane})", silence_words(silence_secs), not_up_reason(stage, ago_secs))
+}
+
 /// What the server needs of a helper that has just gone quiet, to tell its parent.
 struct Spell {
     parent: u32,
     who: String,
     step: Option<String>,
     silence: Duration,
+    /// What was heard of the Thread in the pane (`PaneInner::thread_heard`), for a pane that is a Thread that has not ended; none for any other.
+    thread: Option<Option<(Stage, Instant)>>,
 }
 
 impl Server {
@@ -116,30 +140,43 @@ impl Server {
                     .unwrap_or_else(|| inner.process.clone()),
                 step: last_step(inner.status.as_ref().and_then(|status| status.activity.as_deref())),
                 silence,
+                thread: (pane.chat.is_some() && !inner.chat_over).then_some(inner.thread_heard),
             })
         };
         if let Some(spell) = spell {
-            self.tell_parent_quiet(pane.id, spell, Instant::now());
+            // The notes of the Thread's start are read once the lock is let go (`explain` does the same). A helper that has said what it was doing has
+            // come up, whatever the notes say; one whose last stage is not known is not said to have failed to.
+            let not_up = spell
+                .thread
+                .filter(|_| spell.step.is_none())
+                .and_then(|heard| stage::of(pane.id, heard, crate::switch_timeline::unix_ms()))
+                .filter(|(stage, _)| !came_up(*stage))
+                .map(|(stage, ago)| (stage, ago as u64));
+            self.tell_parent_quiet(pane.id, spell, not_up, Instant::now());
         }
     }
 
     /// Tells the parent of a quiet helper, through the door that the reports of a helper that finished use.
-    fn tell_parent_quiet(&self, child: u32, spell: Spell, now: Instant) {
+    fn tell_parent_quiet(&self, child: u32, spell: Spell, not_up: Option<(Stage, u64)>, now: Instant) {
         // A helper that its Manager asked never to be woken by is not told of even a quarter of an hour of silence (`wire::WakeMode::Off`).
         if self.pane(child).is_some_and(|pane| !pane.wake_mode().wakes(AgentState::Working)) {
             return;
         }
         let who = if spell.who.trim().is_empty() { "agent".to_string() } else { spell.who.trim().to_string() };
-        let note = note_words(&who, spell.silence.as_secs(), spell.step.as_deref());
+        let silence = spell.silence.as_secs();
+        let note = match not_up {
+            Some((stage, ago)) => not_up_note(&who, silence, stage, ago),
+            None => note_words(&who, silence, spell.step.as_deref()),
+        };
         let report = ChildReport {
             child_pane: child,
+            said: not_up.map(|(stage, ago)| not_up_clause(child, &who, silence, stage, ago)),
             child_name: who,
             state: AgentState::Working,
             duration: spell.silence,
             detail: spell.step.clone().unwrap_or_default(),
             at: now,
             folder: None,
-            said: None,
             wait: None,
         };
         self.tell_parent(spell.parent, report, note, now);
