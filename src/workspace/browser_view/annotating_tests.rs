@@ -54,13 +54,11 @@ fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
         tab_of(&mut ws, &[base, base + 1], "page", window, cx);
-        let tab = ws.tabs[ws.active].id;
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
         ws.browser.used = true;
-        ws.browser.window_open = true;
-        ws.browser.open_tabs.insert(tab);
-        ws.browser.active_tab = Some(tab);
+        // Mended to the NEW fact (build294, the Browser is a kind of tab): there is no card to open on a tab (`window_open`, `open_tabs` and
+        // `active_tab` are gone). What the picker needs is a live connection and a page that is ready, which `conn` and `at` above say.
         aim(&mut ws);
         ws
     });
