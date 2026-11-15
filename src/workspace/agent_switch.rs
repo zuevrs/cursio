@@ -649,8 +649,10 @@ impl Workspace {
     }
 
     /// `pick_agent` for a row of the first menu's tab of another agent (`chat_ui::agent_tabs`): `model` is the value the row gave, which goes along only where the
-    /// agent's card names a flag that starts it with a model and the window saw the agent list that value (`agent_tabs::carries`); the agent is started at its own
-    /// default otherwise, and the model menu of the new Thread opens at once so that the person chooses there. A hand-off to a new tab (`alt`) carries no model.
+    /// agent's card names a flag that starts it with a model and the window saw the agent list that value (`agent_tabs::carries`); otherwise the agent is started at
+    /// its own default and the person chooses a model from the chip of the new Thread (the menu does not open by itself: it would take the keyboard from the field).
+    /// A hand-off to a new tab (`alt`, where the pane has a session to carry) starts from that session and carries no model; where `alt` cannot be done the
+    /// switch is in place and the model goes along as it does for a press with no key.
     pub(super) fn pick_agent_with(&mut self, pane: PaneId, agent: &str, model: Option<&str>, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The last line of the list is no agent: the Agents page of Settings, where the whole catalogue is (nothing is installed or run, and the Thread is as it was).
         if agent == agent_list::ADD_AGENT {
@@ -692,7 +694,10 @@ impl Workspace {
             self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
             return;
         }
-        let carried = if alt { None } else { model.filter(|model| model_goes_along(&entry, model)) };
+        // The alt key asks for a new tab, as the hand-off door always did: where that cannot be done (an agent that has no session of its own read here)
+        // the work goes on in this pane, and then the model of the row goes along as it does for a press with no key.
+        let hand_off = if alt && said { Product::named(&entry.name).filter(|_| self.source_of_pane(pane, cx).is_some()) } else { None };
+        let carried = if hand_off.is_some() { None } else { model.filter(|model| model_goes_along(&entry, model)) };
         let line = match carried {
             Some(model) => entry.start_line_with_model(model),
             None => entry.start_line(),
@@ -702,9 +707,7 @@ impl Workspace {
             self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
             return;
         }
-        // The alt key asks for a new tab, as the hand-off door always did: where that cannot be done (an agent that has no session of its own read here)
-        // the work goes on in this pane.
-        if alt && let Some(to) = Product::named(&entry.name) && self.source_of_pane(pane, cx).is_some() {
+        if let Some(to) = hand_off {
             self.hand_off_pane(pane, to, window, cx);
             return;
         }
