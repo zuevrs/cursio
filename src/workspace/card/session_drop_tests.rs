@@ -91,7 +91,8 @@ fn a_row_let_go_over_a_pane_goes_back_to_its_session_in_that_pane_and_opens_no_t
     assert_eq!((tabs, active), (1, 0), "no tab was opened for the session");
     assert_ne!(pane, 1, "the pane that the row was let go over was replaced");
     assert!(cx.update(|cx| !view.read(cx).panes.contains_key(&1)), "the old pane is gone");
-    assert_eq!(started_with(cx, &view, pane), format!("{}\r", sessions::Product::Claude.resume(ID).unwrap()), "the agent's own words for going back to it");
+    // A press on a row of an agent that has a chat form goes back to the Thread since `fix419`, and a drop takes the route of a press.
+    assert_eq!(started_with(cx, &view, pane), format!("{}\r", sessions::Product::Claude.resume_as_chat(ID).unwrap()), "the Thread's own words for going back to it");
     assert_eq!(cx.update(|cx| view.read(cx).files.card.resumed.clone()), vec![(ID.to_string(), pane)], "the pane holds the session");
     assert!(cx.update(|cx| !view.read(cx).files.card.carrying_session), "nothing is carried any more");
     assert!(spots(cx, handle, "session-drop-").is_empty(), "and no pane takes a drop");
