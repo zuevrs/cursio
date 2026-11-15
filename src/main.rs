@@ -572,7 +572,7 @@ usage: cursio                 open the window
                               it allows)
        cursio git [--root DIR | --pane PANE] [--json] [--machine NAME] VERB ...
                               VERB is status|branch-status|diff|stage|unstage|stage-hunk|unstage-hunk|revert-hunk|discard|
-                              commit|push|pull|branches|switch|log|undo-commit|pr|issue|base|checks|check-log|ci-report|
+                              commit|push|pull|branches|switch|log|undo-commit|stash|pr|issue|base|checks|check-log|ci-report|
                               pr-comments|author|message|graph|probe|halfway|clone
                               what a person does with git before the work leaves
                               the machine, and the pull request of the branch
