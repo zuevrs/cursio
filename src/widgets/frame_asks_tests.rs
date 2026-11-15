@@ -355,6 +355,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "only while the drawer's glide is on its way and motion is wanted, never with a stepped clock; a drawer that stands up or down asks nothing, and with `tabs_hide = never` none of it runs",
     },
+    // A NEW row (`build289_vertical_list_glide`): the fill of the tab in front of the vertical list is one plate that glides to the row picked, on the rail's spring.
+    Row {
+        file: "src/workspace/sidebar.rs",
+        calls: 1,
+        what: "the plate under the tab in front of the vertical list glides to the row of the tab picked (the rail's spring, at rest in about a quarter of a second)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Plate::wants_frame` is false when the plate has come to its row, with a stepped clock and where motion is not wanted; a list whose plate stands asks nothing",
+    },
     Row {
         file: "src/workspace/split_motion.rs",
         calls: 1,
