@@ -250,7 +250,9 @@ impl Workspace {
         let was = self.carrying.take().is_some();
         let looked = self.drop_look.put_down(widgets::now());
         self.park.pocket = None;
-        was || looked
+        // A row of an earlier session that was carried over the panes (`session_drop`) is put down with the rest.
+        let row = std::mem::take(&mut self.files.card.carrying_session);
+        was || looked || row
     }
 
     /// The pointer is at `position` (the window's own points) with a pane carried: which zone of which pane it is over now, which the box
