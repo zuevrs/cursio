@@ -122,12 +122,12 @@ pub(crate) fn line_of(unix: i64, words: &str) -> String {
     format!("{}  {}\n", stamp(unix), tidy(words, WORDS_MOST))
 }
 
-/// The newer half of the file stays: from the first line that starts in the last `MOST / 2` bytes. The file is not read whole (it may be
+/// The newer half of the file stays: from the first line that starts in the last `most / 2` bytes. The file is not read whole (it may be
 /// whatever a person pointed the link at), and it is replaced whole by `atomic_file::write`.
-fn keep_newer_half(path: &Path) -> std::io::Result<()> {
+fn keep_newer_half(path: &Path, most: usize) -> std::io::Result<()> {
     let mut file = std::fs::File::open(path)?;
     let len = file.metadata()?.len();
-    let keep = (MOST / 2) as u64;
+    let keep = (most / 2) as u64;
     let skip = len.saturating_sub(keep);
     file.seek(SeekFrom::Start(skip))?;
     let mut bytes = Vec::new();
@@ -140,13 +140,29 @@ fn keep_newer_half(path: &Path) -> std::io::Result<()> {
 /// Adds a whole line to the file at `path`: the older half goes first where the line would take it past `MOST`. The file is made for the person
 /// alone where it is not there, and a link is followed.
 pub(crate) fn add(path: &Path, line: &str) -> std::io::Result<()> {
+    add_within(path, line, MOST)
+}
+
+/// `add` for a file that may hold `most` bytes. The two debug logs that a person switches on with a variable (`CURSIO_SCROLL_LOG`, `CURSIO_LOG`) are
+/// written by the same rule, at the pace of the pointer, and each had no end while its variable stayed set (`b1609`). The size is looked at at the
+/// moment of each write, as for the window's own log, and a line that is longer than a quarter of the bound is cut at a whole letter, its line end
+/// kept, so that the older half going always leaves room for it and the file is within `most` after every line.
+pub(crate) fn add_within(path: &Path, line: &str, most: usize) -> std::io::Result<()> {
     // On Windows the log is in a folder of its own (config::logs_dir) that the first line makes; elsewhere the folder is the data folder, as it was.
     if cfg!(windows) && let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder)?;
     }
+    let room = most / 4;
+    let cut;
+    let line = if line.len() > room {
+        cut = format!("{}\n", crate::graphemes::head_bytes(line.trim_end_matches('\n'), room.saturating_sub(1)));
+        cut.as_str()
+    } else {
+        line
+    };
     let have = std::fs::metadata(path).map_or(0, |meta| meta.len());
-    if have.saturating_add(line.len() as u64) > MOST as u64 {
-        keep_newer_half(path)?;
+    if have.saturating_add(line.len() as u64) > most as u64 {
+        keep_newer_half(path, most)?;
     }
     let mut file = atomic_file::append_private(path)?;
     file.write_all(line.as_bytes())
@@ -491,3 +507,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod within_tests;
