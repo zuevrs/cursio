@@ -291,6 +291,9 @@ impl SettingsView {
                 if !plugin.capabilities.is_empty() {
                     out.push_str(&format!("  plugins asking declares: {} ({})\n", plugin.capabilities.join(", "), crate::plugin_host::needs::NOT_ENFORCED));
                 }
+                if plugin.checks_turns {
+                    out.push_str(&format!("  plugins asking checks: {}\n", crate::turn_check::CHECKS_TURNS_LINE));
+                }
             }
         }
         if let Some(removing) = &self.plugins.removing {
@@ -459,7 +462,7 @@ impl SettingsView {
                     ))),
             )
             // How turning it on builds it, where it came from and what it declares: dim lines, each only where its data is (`o5`, L5 of fix103).
-            .when(plugin.build_words.is_some() || plugin.came_from.is_some() || !plugin.capabilities.is_empty(), |card| {
+            .when(plugin.build_words.is_some() || plugin.came_from.is_some() || !plugin.capabilities.is_empty() || plugin.checks_turns, |card| {
                 let line = |id: &'static str, label: &str, words: &str| {
                     named(div().child(SharedString::from(format!("{label}: {words}"))), move || id.to_string())
                 };
@@ -484,7 +487,9 @@ impl SettingsView {
                                     .child(div().text_color(theme.text_faint).child(SharedString::from(crate::plugin_host::needs::NOT_ENFORCED))),
                                 || "plugin-confirm-declares".to_string(),
                             ))
-                        }),
+                        })
+                        // A plugin that checks the end of a turn says what that lets it do and what it never does (b1508): it may hold Done with a reason, and allows nothing.
+                        .when(plugin.checks_turns, |lines| lines.child(named(div().child(crate::turn_check::CHECKS_TURNS_LINE), || "plugin-confirm-checks".to_string()))),
                 )
             })
             .child(
