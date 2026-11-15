@@ -27,16 +27,16 @@ impl Kind {
     /// The heading of the group its rows come under.
     pub fn heading(self) -> &'static str {
         match self {
-            Kind::Agent => "Agents",
-            Kind::Command => "Commands",
-            Kind::Computer => "Computers",
-            Kind::Setup => "Setup",
-            Kind::Tab => "Tabs",
-            Kind::Project => "Projects",
-            Kind::Session => "Sessions",
-            Kind::File => "Files",
-            Kind::History => "History",
-            Kind::Words => "In Threads",
+            Kind::Agent => tr!("Agents"),
+            Kind::Command => tr!("Commands"),
+            Kind::Computer => tr!("Computers"),
+            Kind::Setup => tr!("Setup"),
+            Kind::Tab => tr!("Tabs"),
+            Kind::Project => tr!("Projects"),
+            Kind::Session => tr!("Sessions"),
+            Kind::File => tr!("Files"),
+            Kind::History => tr!("History"),
+            Kind::Words => tr!("In Threads"),
         }
     }
 
@@ -53,22 +53,6 @@ impl Kind {
             Kind::File => "file",
             Kind::History => "history",
             Kind::Words => "words",
-        }
-    }
-
-    fn noun(self, count: usize) -> &'static str {
-        let one = count == 1;
-        match self {
-            Kind::Agent => if one { "agent" } else { "agents" },
-            Kind::Command => if one { "command" } else { "commands" },
-            Kind::Computer => if one { "computer" } else { "computers" },
-            Kind::Setup => if one { "setup item" } else { "setup items" },
-            Kind::Tab => if one { "tab" } else { "tabs" },
-            Kind::Project => if one { "project" } else { "projects" },
-            Kind::Session => if one { "session" } else { "sessions" },
-            Kind::File => if one { "file" } else { "files" },
-            Kind::History => if one { "history line" } else { "history lines" },
-            Kind::Words => if one { "Thread" } else { "Threads" },
         }
     }
 
@@ -117,8 +101,22 @@ pub fn most_rows(kind: Kind, how: How) -> usize {
 }
 
 /// What the row that stands for the rest of a group says: `5 more files`.
+///
+/// One whole sentence for each kind, as a counted noun: a language that bends the noun by the count (Russian has three forms) cannot be given
+/// `5 more` and a noun to put after it.
 pub fn more_title(kind: Kind, count: usize) -> String {
-    format!("{count} more {}", kind.noun(count))
+    match kind {
+        Kind::Agent => tr_n!(count, "{n} more agent", "{n} more agents"),
+        Kind::Command => tr_n!(count, "{n} more command", "{n} more commands"),
+        Kind::Computer => tr_n!(count, "{n} more computer", "{n} more computers"),
+        Kind::Setup => tr_n!(count, "{n} more setup item", "{n} more setup items"),
+        Kind::Tab => tr_n!(count, "{n} more tab", "{n} more tabs"),
+        Kind::Project => tr_n!(count, "{n} more project", "{n} more projects"),
+        Kind::Session => tr_n!(count, "{n} more session", "{n} more sessions"),
+        Kind::File => tr_n!(count, "{n} more file", "{n} more files"),
+        Kind::History => tr_n!(count, "{n} more history line", "{n} more history lines"),
+        Kind::Words => tr_n!(count, "{n} more Thread", "{n} more Threads"),
+    }
 }
 
 /// The groups of a typed query in the order they are shown: the one that has the best match first; of two that are as good, the
@@ -185,14 +183,14 @@ impl Narrow {
     pub fn name(self) -> &'static str {
         match self {
             Narrow::All => "",
-            Narrow::Commands => "Commands",
-            Narrow::Agents => "Agents and sessions",
-            Narrow::Tabs => "Tabs",
-            Narrow::Files => "Files",
-            Narrow::History => "History",
-            Narrow::Words => "Words in Threads",
-            Narrow::Settings => "Settings",
-            Narrow::Help => "Prefixes",
+            Narrow::Commands => tr!("Commands"),
+            Narrow::Agents => tr!("Agents and sessions"),
+            Narrow::Tabs => tr!("Tabs"),
+            Narrow::Files => tr!("Files"),
+            Narrow::History => tr!("History"),
+            Narrow::Words => tr!("Words in Threads"),
+            Narrow::Settings => tr!("Settings"),
+            Narrow::Help => tr!("Prefixes"),
         }
     }
 
@@ -214,13 +212,13 @@ impl Narrow {
     /// What the help says it is for.
     pub fn about(self) -> &'static str {
         match self {
-            Narrow::Commands => "everything that can be done: commands, setup, other computers",
-            Narrow::Agents => "agents to start, and sessions to go back to",
-            Narrow::Tabs => "the tabs, and the projects they are in",
-            Narrow::Files => "the files of the project of this pane",
-            Narrow::History => "the commands you ran in the shell",
-            Narrow::Words => "the words that you and your agents said in Threads",
-            Narrow::Settings => "the switches of the settings, to turn on or off",
+            Narrow::Commands => tr!("everything that can be done: commands, setup, other computers"),
+            Narrow::Agents => tr!("agents to start, and sessions to go back to"),
+            Narrow::Tabs => tr!("the tabs, and the projects they are in"),
+            Narrow::Files => tr!("the files of the project of this pane"),
+            Narrow::History => tr!("the commands you ran in the shell"),
+            Narrow::Words => tr!("the words that you and your agents said in Threads"),
+            Narrow::Settings => tr!("the switches of the settings, to turn on or off"),
             Narrow::All | Narrow::Help => "",
         }
     }
@@ -475,6 +473,19 @@ pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize)
     rank_reaching(query, cands, most, Reach::Any)
 }
 
+/// `rank_reaching` for rows that have a second title: each candidate comes with the title the code wrote for it in English, which is what a row
+/// that the window shows in another language is also found by (`palette::search_words::english_title`). The query is held up to both, as a
+/// title is, and the better of the two is the title's score; a row that has no second title, or whose shown title is the English one, gives
+/// `""` and is ranked as it was. With the window in English nothing is given and the order is the old one to the point.
+pub fn rank_keyed<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)>, most: usize, reach: Reach) -> Ranked {
+    rank_with(query, cands, most, reach, Lead::Counts)
+}
+
+/// A candidate with no second title.
+fn unkeyed(cand: Cand<'_>) -> (Cand<'_>, &'static str) {
+    (cand, "")
+}
+
 /// `rank` for the rows of a table that has an order of its own: the switches of the settings page (`set sound`). A title that has the word
 /// is ranked by its words, and what comes BEFORE the word costs nothing (b596): `Enable working sound`, `Enable needs you sound`,
 /// `Enable error sound` and `Enable done sound` are as good for `sound`, so they stand as the page has them; by the length of the whole title
@@ -482,7 +493,7 @@ pub fn rank<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize)
 /// costs, so `Sound` stands above `Sound check`. The lists of the palette that are not a table keep the length (`rank`): a shorter title is
 /// the likelier meaning there, and which of two commands is first in the table of commands says nothing.
 pub fn rank_table<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize) -> Ranked {
-    rank_with(query, cands, most, Reach::Any, Lead::Free)
+    rank_with(query, cands.map(unkeyed), most, Reach::Any, Lead::Free)
 }
 
 /// Whether the length of what comes before the word that was typed is a cost to a title that has it (`rank_table`).
@@ -525,10 +536,18 @@ struct Look {
 }
 
 impl Look {
-    fn of(wanted: &Wanted, query: &str, cand: &Cand) -> Look {
-        let title = title_match(wanted, cand.title);
+    fn of(wanted: &Wanted, query: &str, cand: &Cand, key: &str) -> Look {
+        let shown = title_match(wanted, cand.title);
+        // The title in English, held up to the query as the shown one is, and the better of the two stands for the title: a person who types
+        // English on a window that speaks another language finds the row by the name the code gave it.
+        let said = if key.is_empty() || key == cand.title { None } else { title_match(wanted, key) };
+        let (title, text) = match (shown, said) {
+            (Some(shown), Some(said)) if said.0 > shown.0 => (Some(said), key),
+            (None, Some(said)) => (Some(said), key),
+            (shown, _) => (shown, cand.title),
+        };
         let run = match title {
-            Some((_, true)) if wanted.is_a_word() => Some(wanted.run_in(cand.title)),
+            Some((_, true)) if wanted.is_a_word() => Some(wanted.run_in(text)),
             _ => None,
         };
         Look {
@@ -565,16 +584,16 @@ impl Look {
 /// score gave it. Where no row has the word (`gst` is `Git Status` and nothing's word) nothing is moved, and a query of one or two letters
 /// is never taken for a word: `nt` is `New tab`.
 pub fn rank_reaching<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach) -> Ranked {
-    rank_with(query, cands, most, reach, Lead::Counts)
+    rank_with(query, cands.map(unkeyed), most, reach, Lead::Counts)
 }
 
 /// The one ranking, with how far a match may reach and whether the lead-in of a title that has the word is a cost.
-fn rank_with<'a>(query: &str, cands: impl Iterator<Item = Cand<'a>>, most: usize, reach: Reach, lead: Lead) -> Ranked {
+fn rank_with<'a, 'k>(query: &str, cands: impl Iterator<Item = (Cand<'a>, &'k str)>, most: usize, reach: Reach, lead: Lead) -> Ranked {
     let wanted = Wanted::new(query);
     if wanted.is_empty() {
         return top(cands.enumerate().map(|(at, _)| Match { at, score: 0, in_title: false }).collect(), most);
     }
-    let looks: Vec<Look> = cands.map(|cand| Look::of(&wanted, query, &cand)).collect();
+    let looks: Vec<Look> = cands.map(|(cand, key)| Look::of(&wanted, query, &cand, key)).collect();
     let mut lowered: Vec<Option<i32>> = vec![None; looks.len()];
     if looks.iter().any(Look::has_word) {
         let mut spread: Vec<usize> = (0..looks.len()).filter(|&at| looks[at].run == Some(Run::Spread)).collect();

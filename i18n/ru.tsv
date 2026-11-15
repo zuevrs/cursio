@@ -49,3 +49,12 @@ yes	да
 no	нет
 itself	сам
 Watching tells Cursio when an agent waits. Skill and note teach the agent what Cursio can do. A settings file that is changed is kept as it was, beside it.	Наблюдение сообщает Cursio, когда агент ждёт. Навык и заметка учат агента тому, что умеет Cursio. Изменённый файл настроек сохраняется рядом в прежнем виде.
+
+# The palette and the one search: rows that prove the layer there (a title, the words a row is found by, a name in a sentence, two counted nouns).
+# A row is found by its English title and its English words as well as by these (src/palette/search_words.rs), so a row here never repeats them.
+# The rest of the palette is asked for in the same way and gets its Russian with the Russian pass.
+Bigger text	Увеличить текст
+zoom in font larger increase	увеличить масштаб шрифт крупнее больше
+Connect to {name}	Подключиться к {name}
+{n} result	{n} результат	{n} результата	{n} результатов
+{n} more file	ещё {n} файл	ещё {n} файла	ещё {n} файлов

@@ -1448,7 +1448,7 @@ mod translations {
         ("Settings", 1919),
         ("Thread", 1285),
         ("Other window files", 920),
-        ("Palette", 362),
+        ("Palette", 24),
         ("Rail, Manager, Board", 360),
         ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 282),
     ];

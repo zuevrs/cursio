@@ -27,6 +27,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub mod goto;
 mod command_key;
 mod foot;
+// The words a row is found by in the language of the window and in English (`found_by`), and its English title for the ranker (`build302`).
+mod search_words;
+use search_words::{english_title, found_by};
+
+// The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
+#[cfg(test)]
+mod language_tests;
 
 #[cfg(test)]
 #[path = "palette/titles_tests.rs"]
@@ -718,226 +725,236 @@ impl Command {
         Command::OpenSubscriptions,
     ];
 
+    /// The command's name as the code writes it, in English: the KEY of the command, never what a window says. What a pick is kept by
+    /// (`Choice::key`: `cmd:New tab`, so that a language that is changed does not lose what was picked lately), what the table of a language
+    /// is asked for (`label`) and the second text that a search holds up to the query (`goto::rank_keyed`, so that English words find a
+    /// command that a Russian window shows in Russian). A window that shows the name asks `label`.
     pub fn title(self) -> &'static str {
         match self {
-            Command::NewTab => "New tab",
-            Command::SplitRight => "Split right",
-            Command::SplitDown => "Split down",
-            Command::ClosePane => "Close pane",
-            Command::CloseTab => "Close tab",
-            Command::RenameTab => "Rename tab",
-            Command::GroupTabs => "Group tabs by project",
-            Command::FoldProject => "Fold this project's tabs into one",
-            Command::UnfoldProjects => "Unfold the projects' tabs",
-            Command::PinTab => "Pin tab",
-            Command::UnpinTab => "Unpin tab",
-            Command::KeepWithProject => "Keep tab with project",
-            Command::LetGoOfProject => "Let tab go of project",
-            Command::CloseOtherTabs => "Close other tabs",
-            Command::CloseTabsToTheRight => "Close tabs to the right",
-            Command::ReopenClosedTab => "Reopen closed tab",
-            Command::ReopenClosedTabs => "Reopen closed tab...",
-            Command::CloseProjectTabs => "Close all tabs of this project",
-            Command::MarkAgent => "Mark this agent",
-            Command::NextTab => "Next tab",
-            Command::PreviousTab => "Previous tab",
-            Command::GoToTab => "Go to a tab",
-            Command::AskAgent => "Ask agent",
-            Command::NextPane => "Next pane",
-            Command::PreviousPane => "Previous pane",
-            Command::NextAttention => "Next pane that needs you",
-            Command::AnswerAgents => "Answer agents",
-            Command::PointAtScreen => "Point at the screen",
-            Command::EqualizePanes => "Equalize panes",
-            Command::ToggleAppearance => "Switch light or dark",
-            Command::ChangeTheme => "Change theme...",
-            Command::ToggleGlass => "Enable translucent window",
-            Command::Bigger => "Bigger text",
-            Command::Smaller => "Smaller text",
-            Command::ActualSize => "Actual text size",
-            Command::ClearScreen => "Clear screen",
-            Command::Find => "Find",
-            Command::FindNext => "Find next",
-            Command::FindPrevious => "Find previous",
-            Command::History => "Command history",
-            Command::Files => "Show or hide files",
-            Command::Sessions => "Show the sessions of the project",
-            Command::ArchivedSessions => "Archived sessions",
-            Command::Changes => "Show what changed",
-            Command::FindFile => "Find a file",
-            Command::Projects => "Go to a project",
-            Command::OpenSettings => "Open settings",
-            Command::OpenWelcome => "Set up agents",
-            Command::AddComputer => "Add another computer",
-            Command::ToolsForAgents => "Tools for agents",
-            Command::Quit => crate::os_words::title_of("quit", "Quit Cursio"),
-            Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", "Quit and end all panes"),
-            Command::ShowAllTabs => "Show the board",
-            Command::VerticalTabs => "Switch to vertical tabs",
-            Command::HorizontalTabs => "Switch to horizontal tabs",
-            Command::GoToSession => "Go to a session",
-            Command::NewTask => "New task...",
-            Command::ArchiveTask => "Archive task",
-            Command::Commit => "Commit...",
-            Command::Push => "Push",
-            Command::CreatePullRequest => "Create pull request...",
-            Command::StageAll => "Stage all",
-            Command::NextWaiting => "Go to the next agent that waits for you",
-            Command::RailOverFullScreen => "Show the rail over full-screen apps",
-            Command::ZoomInterfaceIn => "Zoom in the interface",
-            Command::ZoomInterfaceOut => "Zoom out the interface",
-            Command::ZoomInterfaceReset => "Reset the interface zoom",
-            Command::ToggleDensity => "Use compact rows",
-            Command::PreviousPrompt => "Go to the previous prompt",
-            Command::NextPrompt => "Go to the next prompt",
-            Command::ThreadPreviousPrompt => "Go to your previous message",
-            Command::ThreadNextPrompt => "Go to your next message",
-            Command::SelectLastOutput => "Select the output of the last command",
-            Command::CopyLastOutput => "Copy the output of the last command",
-            Command::SelectBlockOutput => "Select the output of the command under the pointer",
-            Command::FoldLongOutput => "Fold or unfold long output",
-            Command::TreeLens => "Show output as tree",
-            Command::ListingLens => "Show output as table",
-            Command::ReportProblem => "Report a problem...",
-            Command::ForwardPort => "Forward a port...",
-            Command::UpdateThere => "Update Cursio there",
-            Command::SendFile => "Send a file there...",
-            Command::FetchFile => "Fetch a file from there...",
-            Command::InsertPrompt => "Insert prompt...",
-            Command::InsertRecentPath => "Insert recent path...",
-            Command::SaveSelectionAsPrompt => "Save selection as prompt...",
-            Command::RunSchedule => "Run an automation...",
-            Command::ShowScheduleRuns => "Show automation runs",
-            Command::ZoomPane => "Zoom pane",
-            Command::UnzoomPane => "Unzoom pane",
-            Command::BreakPaneOut => "Break pane out to a tab",
-            Command::UndoLastTurn => "Undo the last turn",
-            Command::HandOff => "Hand off this session...",
-            Command::NewChat => "New Thread",
-            Command::NewChatWith => "New Thread with...",
-            Command::NewManager => "New Manager",
-            Command::ContinueAllStopped => "Continue all stopped Threads",
-            Command::AddChatAgent => "Add a Thread agent...",
-            Command::TeachAgents => "Teach my agents about Cursio",
-            Command::TogglePromptBar => "Enable prompt bar",
-            Command::DesignGallery => "Design gallery",
-            Command::CopySessionId => "Copy session ID",
-            Command::QuickEntry => "Quick entry",
-            Command::MakeManager => "Make this agent a manager",
-            Command::UnmakeManager => "Unmark this manager",
-            Command::BriefManager => "Brief this manager",
-            Command::OpenPlugins => "Settings: open plugins page",
-            Command::OpenCustomize => "Customize agents...",
-            Command::CustomizeSkills => "Customize: skills",
-            Command::CustomizeServers => "Customize: MCP",
-            Command::CustomizeRules => "Customize: rules",
-            Command::CustomizeHooks => "Customize: hooks", // words-allow: the name of the kind, as the agents' own documents say it (the pill is `Hooks`)
-            Command::ResumeLastSessionAgents => "Resume agents of the last session",
-            Command::OpenInCursor => "Open in Cursor",
-            Command::OpenInZed => "Open in Zed",
-            Command::OpenInVsCode => "Open in VS Code",
-            Command::OpenInEditor => "Open in editor",
-            Command::AskCommit => "Ask the agent to commit",
-            Command::AskCommitPush => "Ask the agent to commit and push",
-            Command::AskPullRequest => "Ask the agent to open the pull request",
-            Command::AskReview => "Ask the agent to review",
-            Command::AskFixComments => "Ask the agent to fix the comments",
-            Command::AskConflicts => "Ask the agent to resolve conflicts",
-            Command::HandOffIssue => "Hand an issue or pull request to an agent...",
-            Command::HandOffIssueHere => "Hand an issue or pull request to the agent in this pane...",
-            Command::OpenFolder => "Open folder...",
-            Command::OpenRepository => "Open repository...", // words-allow: The owner's own words for the command (b873, R24): what is pasted is a repository's address, and it is a Project once it is here
-            Command::OpenScrollbackInEditor => "Open scrollback in editor",
-            Command::OpenGuide => "Open the guide",
-            Command::ParkPane => "Park pane",
-            Command::ParkedPanes => "Parked panes",
-            Command::MoveTabLeft => "Move tab left",
-            Command::MoveTabRight => "Move tab right",
-            Command::ToggleSecureKeyboardEntry => "Enable secure keyboard entry",
-            Command::ReleaseNotes => "Release notes",
-            Command::LockProjectTabs => "Lock project tabs",
-            Command::UnlockProjectTabs => "Unlock project tabs",
-            Command::NewTerminal => "New Terminal",
-            Command::NewBrowserTab => "New Browser tab",
-            Command::PopOutPane => "Pop out pane",
-            Command::ReturnPaneToSplit => "Return pane to split",
-            Command::RestartShell => "Restart shell",
-            Command::InstallCommandLine => "Install the cursio command",
-            Command::AskOnTheSide => "Ask on the side",
-            Command::NextUnviewed => "Next unviewed file",
-            Command::MarkAllViewed => "Mark all viewed",
-            Command::ClearViewed => "Clear viewed",
-            Command::ContinueFromSummary => "Continue from a summary",
-            Command::CleanUpBranches => "Clean up branches",
-            Command::SessionNote => "Session note",
-            Command::ShowMoreLines => "Show more lines",
-            Command::FoldAllProjects => "Fold all projects",
-            Command::MoveTabUp => "Move tab up",
-            Command::MoveTabDown => "Move tab down",
-            Command::CopyPaneNumber => "Copy pane number",
-            Command::OpenFileAtRevision => "Open file at revision...",
-            Command::GoBack => "Back",
-            Command::GoForward => "Forward",
-            Command::NextArea => "Move focus to the next area",
-            Command::PreviousArea => "Move focus to the previous area",
-            Command::ClearBuildOutput => "Clear build output of this Worktree",
-            Command::ChangeKeybinding => "Change keybinding...",
-            Command::CopyVersionInfo => "Copy version info",
-            Command::TogglePaneStyle => "Use compact pane heads",
-            Command::ChangeOptionKeyBehavior => "Change option key behavior",
-            Command::ChangeCursorBlinkInterval => "Change cursor blink interval",
-            Command::ToggleExtendedPalette => "Enable extended palette",
-            Command::ToggleActivityIdle => "Enable idle processes in activity",
-            Command::ToggleEachProcess => "Enable each process in tabs",
-            Command::ChangeInterfaceStyle => "Change interface style...",
-            Command::HideTabListUntilNeeded => "Hide the tab list until it is needed",
-            Command::AlwaysShowTabList => "Always show the tab list",
-            Command::CustomizeView => "Customize view",
-            Command::OpenBoard => "Open the board",
-            Command::Notices => "Notices",
-            Command::HideTabList => "Hide the tab list",
-            Command::ShowTabList => "Show the tab list",
-            Command::SplitBestFit => "Split pane best fit",
-            Command::CopySettingsPath => "Copy settings path",
-            Command::CheckForUpdates => "Check for updates",
-            Command::ToggleListModel => "Show model under Threads",
-            Command::ToggleFileIcons => "Use colour file icons",
-            Command::ToggleActivity => "Show only what the agents do in the tab list",
-            Command::MinimizeFloatingPane => "Minimize floating pane",
-            Command::MinimizeAllFloatingPanes => "Minimize all floating panes",
-            Command::TabsSide => "Put the tab list on the right",
-            Command::About => "About Cursio",
-            Command::Minimize => "Minimize",
-            Command::ZoomWindow => "Zoom window",
-            Command::NextComputer => "Next computer",
-            Command::PreviousComputer => "Previous computer",
-            Command::OpenConfigFile => "Open config file",
-            Command::ToggleFullScreen => "Enter full screen",
-            Command::ChromeOnHover => "Show the top buttons only on hover while the tab list is away",
-            Command::JoinSession => "Join a session...",
-            Command::OpenSubscriptions => "Usage and limits",
+            Command::NewTab => tr_const!("New tab"),
+            Command::SplitRight => tr_const!("Split right"),
+            Command::SplitDown => tr_const!("Split down"),
+            Command::ClosePane => tr_const!("Close pane"),
+            Command::CloseTab => tr_const!("Close tab"),
+            Command::RenameTab => tr_const!("Rename tab"),
+            Command::GroupTabs => tr_const!("Group tabs by project"),
+            Command::FoldProject => tr_const!("Fold this project's tabs into one"),
+            Command::UnfoldProjects => tr_const!("Unfold the projects' tabs"),
+            Command::PinTab => tr_const!("Pin tab"),
+            Command::UnpinTab => tr_const!("Unpin tab"),
+            Command::KeepWithProject => tr_const!("Keep tab with project"),
+            Command::LetGoOfProject => tr_const!("Let tab go of project"),
+            Command::CloseOtherTabs => tr_const!("Close other tabs"),
+            Command::CloseTabsToTheRight => tr_const!("Close tabs to the right"),
+            Command::ReopenClosedTab => tr_const!("Reopen closed tab"),
+            Command::ReopenClosedTabs => tr_const!("Reopen closed tab..."),
+            Command::CloseProjectTabs => tr_const!("Close all tabs of this project"),
+            Command::MarkAgent => tr_const!("Mark this agent"),
+            Command::NextTab => tr_const!("Next tab"),
+            Command::PreviousTab => tr_const!("Previous tab"),
+            Command::GoToTab => tr_const!("Go to a tab"),
+            Command::AskAgent => tr_const!("Ask agent"),
+            Command::NextPane => tr_const!("Next pane"),
+            Command::PreviousPane => tr_const!("Previous pane"),
+            Command::NextAttention => tr_const!("Next pane that needs you"),
+            Command::AnswerAgents => tr_const!("Answer agents"),
+            Command::PointAtScreen => tr_const!("Point at the screen"),
+            Command::EqualizePanes => tr_const!("Equalize panes"),
+            Command::ToggleAppearance => tr_const!("Switch light or dark"),
+            Command::ChangeTheme => tr_const!("Change theme..."),
+            Command::ToggleGlass => tr_const!("Enable translucent window"),
+            Command::Bigger => tr_const!("Bigger text"),
+            Command::Smaller => tr_const!("Smaller text"),
+            Command::ActualSize => tr_const!("Actual text size"),
+            Command::ClearScreen => tr_const!("Clear screen"),
+            Command::Find => tr_const!("Find"),
+            Command::FindNext => tr_const!("Find next"),
+            Command::FindPrevious => tr_const!("Find previous"),
+            Command::History => tr_const!("Command history"),
+            Command::Files => tr_const!("Show or hide files"),
+            Command::Sessions => tr_const!("Show the sessions of the project"),
+            Command::ArchivedSessions => tr_const!("Archived sessions"),
+            Command::Changes => tr_const!("Show what changed"),
+            Command::FindFile => tr_const!("Find a file"),
+            Command::Projects => tr_const!("Go to a project"),
+            Command::OpenSettings => tr_const!("Open settings"),
+            Command::OpenWelcome => tr_const!("Set up agents"),
+            Command::AddComputer => tr_const!("Add another computer"),
+            Command::ToolsForAgents => tr_const!("Tools for agents"),
+            Command::Quit => crate::os_words::title_of("quit", tr_const!("Quit Cursio")),
+            Command::QuitAndEnd => crate::os_words::title_of("quit-and-end-sessions", tr_const!("Quit and end all panes")),
+            Command::ShowAllTabs => tr_const!("Show the board"),
+            Command::VerticalTabs => tr_const!("Switch to vertical tabs"),
+            Command::HorizontalTabs => tr_const!("Switch to horizontal tabs"),
+            Command::GoToSession => tr_const!("Go to a session"),
+            Command::NewTask => tr_const!("New task..."),
+            Command::ArchiveTask => tr_const!("Archive task"),
+            Command::Commit => tr_const!("Commit..."),
+            Command::Push => tr_const!("Push"),
+            Command::CreatePullRequest => tr_const!("Create pull request..."),
+            Command::StageAll => tr_const!("Stage all"),
+            Command::NextWaiting => tr_const!("Go to the next agent that waits for you"),
+            Command::RailOverFullScreen => tr_const!("Show the rail over full-screen apps"),
+            Command::ZoomInterfaceIn => tr_const!("Zoom in the interface"),
+            Command::ZoomInterfaceOut => tr_const!("Zoom out the interface"),
+            Command::ZoomInterfaceReset => tr_const!("Reset the interface zoom"),
+            Command::ToggleDensity => tr_const!("Use compact rows"),
+            Command::PreviousPrompt => tr_const!("Go to the previous prompt"),
+            Command::NextPrompt => tr_const!("Go to the next prompt"),
+            Command::ThreadPreviousPrompt => tr_const!("Go to your previous message"),
+            Command::ThreadNextPrompt => tr_const!("Go to your next message"),
+            Command::SelectLastOutput => tr_const!("Select the output of the last command"),
+            Command::CopyLastOutput => tr_const!("Copy the output of the last command"),
+            Command::SelectBlockOutput => tr_const!("Select the output of the command under the pointer"),
+            Command::FoldLongOutput => tr_const!("Fold or unfold long output"),
+            Command::TreeLens => tr_const!("Show output as tree"),
+            Command::ListingLens => tr_const!("Show output as table"),
+            Command::ReportProblem => tr_const!("Report a problem..."),
+            Command::ForwardPort => tr_const!("Forward a port..."),
+            Command::UpdateThere => tr_const!("Update Cursio there"),
+            Command::SendFile => tr_const!("Send a file there..."),
+            Command::FetchFile => tr_const!("Fetch a file from there..."),
+            Command::InsertPrompt => tr_const!("Insert prompt..."),
+            Command::InsertRecentPath => tr_const!("Insert recent path..."),
+            Command::SaveSelectionAsPrompt => tr_const!("Save selection as prompt..."),
+            Command::RunSchedule => tr_const!("Run an automation..."),
+            Command::ShowScheduleRuns => tr_const!("Show automation runs"),
+            Command::ZoomPane => tr_const!("Zoom pane"),
+            Command::UnzoomPane => tr_const!("Unzoom pane"),
+            Command::BreakPaneOut => tr_const!("Break pane out to a tab"),
+            Command::UndoLastTurn => tr_const!("Undo the last turn"),
+            Command::HandOff => tr_const!("Hand off this session..."),
+            Command::NewChat => tr_const!("New Thread"),
+            Command::NewChatWith => tr_const!("New Thread with..."),
+            Command::NewManager => tr_const!("New Manager"),
+            Command::ContinueAllStopped => tr_const!("Continue all stopped Threads"),
+            Command::AddChatAgent => tr_const!("Add a Thread agent..."),
+            Command::TeachAgents => tr_const!("Teach my agents about Cursio"),
+            Command::TogglePromptBar => tr_const!("Enable prompt bar"),
+            Command::DesignGallery => tr_const!("Design gallery"),
+            Command::CopySessionId => tr_const!("Copy session ID"),
+            Command::QuickEntry => tr_const!("Quick entry"),
+            Command::MakeManager => tr_const!("Make this agent a manager"),
+            Command::UnmakeManager => tr_const!("Unmark this manager"),
+            Command::BriefManager => tr_const!("Brief this manager"),
+            Command::OpenPlugins => tr_const!("Settings: open plugins page"),
+            Command::OpenCustomize => tr_const!("Customize agents..."),
+            Command::CustomizeSkills => tr_const!("Customize: skills"),
+            Command::CustomizeServers => tr_const!("Customize: MCP"),
+            Command::CustomizeRules => tr_const!("Customize: rules"),
+            Command::CustomizeHooks => tr_const!("Customize: hooks"), // words-allow: the name of the kind, as the agents' own documents say it (the pill is `Hooks`)
+            Command::ResumeLastSessionAgents => tr_const!("Resume agents of the last session"),
+            Command::OpenInCursor => tr_const!("Open in Cursor"),
+            Command::OpenInZed => tr_const!("Open in Zed"),
+            Command::OpenInVsCode => tr_const!("Open in VS Code"),
+            Command::OpenInEditor => tr_const!("Open in editor"),
+            Command::AskCommit => tr_const!("Ask the agent to commit"),
+            Command::AskCommitPush => tr_const!("Ask the agent to commit and push"),
+            Command::AskPullRequest => tr_const!("Ask the agent to open the pull request"),
+            Command::AskReview => tr_const!("Ask the agent to review"),
+            Command::AskFixComments => tr_const!("Ask the agent to fix the comments"),
+            Command::AskConflicts => tr_const!("Ask the agent to resolve conflicts"),
+            Command::HandOffIssue => tr_const!("Hand an issue or pull request to an agent..."),
+            Command::HandOffIssueHere => tr_const!("Hand an issue or pull request to the agent in this pane..."),
+            Command::OpenFolder => tr_const!("Open folder..."),
+            Command::OpenRepository => tr_const!("Open repository..."), // words-allow: The owner's own words for the command (b873, R24): what is pasted is a repository's address, and it is a Project once it is here
+            Command::OpenScrollbackInEditor => tr_const!("Open scrollback in editor"),
+            Command::OpenGuide => tr_const!("Open the guide"),
+            Command::ParkPane => tr_const!("Park pane"),
+            Command::ParkedPanes => tr_const!("Parked panes"),
+            Command::MoveTabLeft => tr_const!("Move tab left"),
+            Command::MoveTabRight => tr_const!("Move tab right"),
+            Command::ToggleSecureKeyboardEntry => tr_const!("Enable secure keyboard entry"),
+            Command::ReleaseNotes => tr_const!("Release notes"),
+            Command::LockProjectTabs => tr_const!("Lock project tabs"),
+            Command::UnlockProjectTabs => tr_const!("Unlock project tabs"),
+            Command::NewTerminal => tr_const!("New Terminal"),
+            Command::NewBrowserTab => tr_const!("New Browser tab"),
+            Command::PopOutPane => tr_const!("Pop out pane"),
+            Command::ReturnPaneToSplit => tr_const!("Return pane to split"),
+            Command::RestartShell => tr_const!("Restart shell"),
+            Command::InstallCommandLine => tr_const!("Install the cursio command"),
+            Command::AskOnTheSide => tr_const!("Ask on the side"),
+            Command::NextUnviewed => tr_const!("Next unviewed file"),
+            Command::MarkAllViewed => tr_const!("Mark all viewed"),
+            Command::ClearViewed => tr_const!("Clear viewed"),
+            Command::ContinueFromSummary => tr_const!("Continue from a summary"),
+            Command::CleanUpBranches => tr_const!("Clean up branches"),
+            Command::SessionNote => tr_const!("Session note"),
+            Command::ShowMoreLines => tr_const!("Show more lines"),
+            Command::FoldAllProjects => tr_const!("Fold all projects"),
+            Command::MoveTabUp => tr_const!("Move tab up"),
+            Command::MoveTabDown => tr_const!("Move tab down"),
+            Command::CopyPaneNumber => tr_const!("Copy pane number"),
+            Command::OpenFileAtRevision => tr_const!("Open file at revision..."),
+            Command::GoBack => tr_const!("Back"),
+            Command::GoForward => tr_const!("Forward"),
+            Command::NextArea => tr_const!("Move focus to the next area"),
+            Command::PreviousArea => tr_const!("Move focus to the previous area"),
+            Command::ClearBuildOutput => tr_const!("Clear build output of this Worktree"),
+            Command::ChangeKeybinding => tr_const!("Change keybinding..."),
+            Command::CopyVersionInfo => tr_const!("Copy version info"),
+            Command::TogglePaneStyle => tr_const!("Use compact pane heads"),
+            Command::ChangeOptionKeyBehavior => tr_const!("Change option key behavior"),
+            Command::ChangeCursorBlinkInterval => tr_const!("Change cursor blink interval"),
+            Command::ToggleExtendedPalette => tr_const!("Enable extended palette"),
+            Command::ToggleActivityIdle => tr_const!("Enable idle processes in activity"),
+            Command::ToggleEachProcess => tr_const!("Enable each process in tabs"),
+            Command::ChangeInterfaceStyle => tr_const!("Change interface style..."),
+            Command::HideTabListUntilNeeded => tr_const!("Hide the tab list until it is needed"),
+            Command::AlwaysShowTabList => tr_const!("Always show the tab list"),
+            Command::CustomizeView => tr_const!("Customize view"),
+            Command::OpenBoard => tr_const!("Open the board"),
+            Command::Notices => tr_const!("Notices"),
+            Command::HideTabList => tr_const!("Hide the tab list"),
+            Command::ShowTabList => tr_const!("Show the tab list"),
+            Command::SplitBestFit => tr_const!("Split pane best fit"),
+            Command::CopySettingsPath => tr_const!("Copy settings path"),
+            Command::CheckForUpdates => tr_const!("Check for updates"),
+            Command::ToggleListModel => tr_const!("Show model under Threads"),
+            Command::ToggleFileIcons => tr_const!("Use colour file icons"),
+            Command::ToggleActivity => tr_const!("Show only what the agents do in the tab list"),
+            Command::MinimizeFloatingPane => tr_const!("Minimize floating pane"),
+            Command::MinimizeAllFloatingPanes => tr_const!("Minimize all floating panes"),
+            Command::TabsSide => tr_const!("Put the tab list on the right"),
+            Command::About => tr_const!("About Cursio"),
+            Command::Minimize => tr_const!("Minimize"),
+            Command::ZoomWindow => tr_const!("Zoom window"),
+            Command::NextComputer => tr_const!("Next computer"),
+            Command::PreviousComputer => tr_const!("Previous computer"),
+            Command::OpenConfigFile => tr_const!("Open config file"),
+            Command::ToggleFullScreen => tr_const!("Enter full screen"),
+            Command::ChromeOnHover => tr_const!("Show the top buttons only on hover while the tab list is away"),
+            Command::JoinSession => tr_const!("Join a session..."),
+            Command::OpenSubscriptions => tr_const!("Usage and limits"),
         }
     }
 
-    /// What a command that turns a setting on or off is called while the setting is ON. `title` is what it says while the setting is off,
-    /// and a title says the state the command goes TO (`Enable translucent window`, then `Disable translucent window`), so that a person
-    /// reading the list needs no check mark to know what a press does (build104, t2). None for a command that has no two states.
+    /// What the window calls the command: its `title` in the language of the window (the English one where the language has no words for it).
+    pub fn label(self) -> &'static str {
+        tr!(self.title())
+    }
+
+    /// What a command that turns a setting on or off is called while the setting is ON, in the language of the window. `title` is what it
+    /// says while the setting is off, and a title says the state the command goes TO (`Enable translucent window`, then `Disable translucent
+    /// window`), so that a person reading the list needs no check mark to know what a press does (build104, t2). None for a command that has
+    /// no two states. It is what a row shows, not a key: the key of the row stays the `title`.
     pub fn title_while_on(self) -> Option<&'static str> {
         Some(match self {
-            Command::ToggleGlass => "Disable translucent window",
-            Command::ToggleDensity => "Use comfortable rows",
-            Command::TogglePaneStyle => "Use comfortable pane heads",
-            Command::ToggleExtendedPalette => "Disable extended palette",
-            Command::ToggleActivityIdle => "Disable idle processes in activity",
-            Command::ToggleEachProcess => "Disable each process in tabs",
-            Command::ToggleListModel => "Hide model under Threads",
-            Command::ToggleFileIcons => "Use calm file icons",
-            Command::ToggleActivity => "Show every tab in the tab list",
-            Command::TabsSide => "Put the tab list on the left",
-            Command::ChromeOnHover => "Always show the top buttons while the tab list is away",
-            Command::TogglePromptBar => "Disable prompt bar",
-            Command::ToggleSecureKeyboardEntry => "Disable secure keyboard entry",
-            Command::ToggleFullScreen => "Exit full screen",
+            Command::ToggleGlass => tr!("Disable translucent window"),
+            Command::ToggleDensity => tr!("Use comfortable rows"),
+            Command::TogglePaneStyle => tr!("Use comfortable pane heads"),
+            Command::ToggleExtendedPalette => tr!("Disable extended palette"),
+            Command::ToggleActivityIdle => tr!("Disable idle processes in activity"),
+            Command::ToggleEachProcess => tr!("Disable each process in tabs"),
+            Command::ToggleListModel => tr!("Hide model under Threads"),
+            Command::ToggleFileIcons => tr!("Use calm file icons"),
+            Command::ToggleActivity => tr!("Show every tab in the tab list"),
+            Command::TabsSide => tr!("Put the tab list on the left"),
+            Command::ChromeOnHover => tr!("Always show the top buttons while the tab list is away"),
+            Command::TogglePromptBar => tr!("Disable prompt bar"),
+            Command::ToggleSecureKeyboardEntry => tr!("Disable secure keyboard entry"),
+            Command::ToggleFullScreen => tr!("Exit full screen"),
             _ => return None,
         })
     }
@@ -945,10 +962,10 @@ impl Command {
     /// A second line under the title, for what the title does not say. Only what has a price says it.
     pub fn detail(self) -> Option<&'static str> {
         match self {
-            Command::RailOverFullScreen => Some("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back"),
-            Command::ArchiveTask => Some("Removes the task's Worktree"),
-            Command::ClearBuildOutput => Some("Takes target and .next out of the task's Worktree"),
-            Command::CleanUpBranches => Some("Lists merged branches and those whose upstream is gone, to delete the ticked ones"),
+            Command::RailOverFullScreen => Some(tr!("Takes away Cursio's Dock icon at once: it lives in the menu bar. Again to bring it back")),
+            Command::ArchiveTask => Some(tr!("Removes the task's Worktree")),
+            Command::ClearBuildOutput => Some(tr!("Takes target and .next out of the task's Worktree")),
+            Command::CleanUpBranches => Some(tr!("Lists merged branches and those whose upstream is gone, to delete the ticked ones")),
             _ => None,
         }
     }
@@ -1240,224 +1257,224 @@ impl Command {
     /// Other words someone might look for it by.
     pub fn keywords(self) -> &'static str {
         match self {
-            Command::NewTab => "open thread terminal shell window agent",
-            Command::SplitRight => "pane vertical divide side",
-            Command::SplitDown => "pane horizontal divide below",
-            Command::ClosePane => "kill remove end",
-            Command::CloseTab => "kill remove end",
-            Command::RenameTab => "name title label call tab",
-            Command::GroupTabs => "tabs projects together order sort arrange organise organize colour color workspace group side by side",
-            Command::FoldProject => "collapse hide tabs project group one chip fold shrink fewer less clutter many",
-            Command::UnfoldProjects => "expand show tabs project group fold collapse open all back",
-            Command::PinTab => "pin tab start first left small compact favourite favorite browser stick keep fixed",
-            Command::UnpinTab => "unpin tab release unstick start first left small compact browser",
-            Command::KeepWithProject => "pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves",
-            Command::LetGoOfProject => "unpin release unlock detach free tab project group let go loose",
-            Command::CloseOtherTabs => "close tabs others rest all but except kill remove end",
-            Command::CloseTabsToTheRight => "close tabs after right below following kill remove end",
-            Command::ReopenClosedTab => "undo closed tab restore bring back last recent resume session accident",
-            Command::ReopenClosedTabs => "undo closed tabs list restore bring back recent history resume session",
-            Command::CloseProjectTabs => "close tabs project group all kill remove end folder fold done finish",
-            Command::MarkAgent => "colour color icon picture look tag label mark tell apart identity avatar emoji",
-            Command::NextTab => "switch forward",
-            Command::PreviousTab => "switch back",
-            Command::GoToTab => "list tabs switch find open jump inbox needs you asks waiting projects quickly",
-            Command::AskAgent => "selected selection text paste send explain error output question ask agent claude codex line prompt highlight",
-            Command::NextPane => "focus switch forward",
-            Command::PreviousPane => "focus switch back",
-            Command::NextAttention => "jump agent waiting asking done failed attention inbox needs",
-            Command::AnswerAgents => "inbox rail card agents permission question reply waiting needs answer keys",
-            Command::PointAtScreen => "screenshot picture image region frame area show agent look this capture select draw point",
-            Command::EqualizePanes => "balance resize same size layout",
+            Command::NewTab => tr_const!("open thread terminal shell window agent"),
+            Command::SplitRight => tr_const!("pane vertical divide side"),
+            Command::SplitDown => tr_const!("pane horizontal divide below"),
+            Command::ClosePane => tr_const!("kill remove end"),
+            Command::CloseTab => tr_const!("kill remove end"),
+            Command::RenameTab => tr_const!("name title label call tab"),
+            Command::GroupTabs => tr_const!("tabs projects together order sort arrange organise organize colour color workspace group side by side"),
+            Command::FoldProject => tr_const!("collapse hide tabs project group one chip fold shrink fewer less clutter many"),
+            Command::UnfoldProjects => tr_const!("expand show tabs project group fold collapse open all back"),
+            Command::PinTab => tr_const!("pin tab start first left small compact favourite favorite browser stick keep fixed"),
+            Command::UnpinTab => tr_const!("unpin tab release unstick start first left small compact browser"),
+            Command::KeepWithProject => tr_const!("pin keep stay tab project group fixed lock anchor attach sticky cd away drift moves"),
+            Command::LetGoOfProject => tr_const!("unpin release unlock detach free tab project group let go loose"),
+            Command::CloseOtherTabs => tr_const!("close tabs others rest all but except kill remove end"),
+            Command::CloseTabsToTheRight => tr_const!("close tabs after right below following kill remove end"),
+            Command::ReopenClosedTab => tr_const!("undo closed tab restore bring back last recent resume session accident"),
+            Command::ReopenClosedTabs => tr_const!("undo closed tabs list restore bring back recent history resume session"),
+            Command::CloseProjectTabs => tr_const!("close tabs project group all kill remove end folder fold done finish"),
+            Command::MarkAgent => tr_const!("colour color icon picture look tag label mark tell apart identity avatar emoji"),
+            Command::NextTab => tr_const!("switch forward"),
+            Command::PreviousTab => tr_const!("switch back"),
+            Command::GoToTab => tr_const!("list tabs switch find open jump inbox needs you asks waiting projects quickly"),
+            Command::AskAgent => tr_const!("selected selection text paste send explain error output question ask agent claude codex line prompt highlight"),
+            Command::NextPane => tr_const!("focus switch forward"),
+            Command::PreviousPane => tr_const!("focus switch back"),
+            Command::NextAttention => tr_const!("jump agent waiting asking done failed attention inbox needs"),
+            Command::AnswerAgents => tr_const!("inbox rail card agents permission question reply waiting needs answer keys"),
+            Command::PointAtScreen => tr_const!("screenshot picture image region frame area show agent look this capture select draw point"),
+            Command::EqualizePanes => tr_const!("balance resize same size layout"),
             // `lightordark` is the old title's three words as one: a query of several words is one run of letters to `loose`, and the row now wears
             // the look it goes to (`Switch to light`) while a person may still type the pair.
-            Command::ToggleAppearance => "lightordark switch theme dark mode light mode appearance",
-            Command::ChangeTheme => "theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus",
-            Command::ToggleGlass => "toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background",
-            Command::Bigger => "zoom in font larger increase",
-            Command::Smaller => "zoom out font decrease",
-            Command::ActualSize => "zoom reset font default",
-            Command::ClearScreen => "clean reset history",
-            Command::Find => "search text in this pane scrollback history look for",
-            Command::FindNext => "search older match",
-            Command::FindPrevious => "search newer match",
-            Command::History => "commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp",
-            Command::Files => "tree folder folders project explorer panel right browse directory navigator mention file agent git",
-            Command::Sessions => "agents running earlier past previous resume continue go back session history project panel left",
-            Command::ArchivedSessions => "archive archived sessions put away hidden old earlier past restore unarchive bring back closed tabs list panel left",
-            Command::Changes => "changes changed diff git modified files review since commit patch lines hunk send agent panel right",
-            Command::FindFile => "search open quick go to file name mention at agent prompt path fuzzy project",
-            Command::Projects => "project folder repo repository git switch change recent open workspace directory go to branch",
-            Command::OpenSettings => "config preferences configuration toml agents font",
-            Command::OpenWelcome => "set up agents welcome first run setup hooks install sign in login onboarding intro",
-            Command::AddComputer => "computer machine remote ssh server host connect mac mini linux another other new",
+            Command::ToggleAppearance => tr_const!("lightordark switch theme dark mode light mode appearance"),
+            Command::ChangeTheme => tr_const!("theme colour color scheme dark light palette solarized gruvbox nord dracula tokyo catppuccin one rose pine everforest kanagawa ayu monokai github slate dawn day lotus"),
+            Command::ToggleGlass => tr_const!("toggle enable disable turn on off translucent transparent glass blur frosted see through desktop vibrancy window background"),
+            Command::Bigger => tr_const!("zoom in font larger increase"),
+            Command::Smaller => tr_const!("zoom out font decrease"),
+            Command::ActualSize => tr_const!("zoom reset font default"),
+            Command::ClearScreen => tr_const!("clean reset history"),
+            Command::Find => tr_const!("search text in this pane scrollback history look for"),
+            Command::FindNext => tr_const!("search older match"),
+            Command::FindPrevious => tr_const!("search newer match"),
+            Command::History => tr_const!("commands ran before earlier past recent shell zsh bash fish again repeat last terminal line warp"),
+            Command::Files => tr_const!("tree folder folders project explorer panel right browse directory navigator mention file agent git"),
+            Command::Sessions => tr_const!("agents running earlier past previous resume continue go back session history project panel left"),
+            Command::ArchivedSessions => tr_const!("archive archived sessions put away hidden old earlier past restore unarchive bring back closed tabs list panel left"),
+            Command::Changes => tr_const!("changes changed diff git modified files review since commit patch lines hunk send agent panel right"),
+            Command::FindFile => tr_const!("search open quick go to file name mention at agent prompt path fuzzy project"),
+            Command::Projects => tr_const!("project folder repo repository git switch change recent open workspace directory go to branch"),
+            Command::OpenSettings => tr_const!("config preferences configuration toml agents font"),
+            Command::OpenWelcome => tr_const!("set up agents welcome first run setup hooks install sign in login onboarding intro"),
+            Command::AddComputer => tr_const!("computer machine remote ssh server host connect mac mini linux another other new"),
             Command::ToolsForAgents => {
-                "mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode"
+                tr_const!("mcp give agents use panes browser screen computer use mouse keyboard screenshot picture look read only install claude codex cursor omp pi opencode")
             }
-            Command::Quit => "exit close window detach keep running",
-            Command::QuitAndEnd => "exit kill sessions panes stop everything shutdown quitandendallsessions",
+            Command::Quit => tr_const!("exit close window detach keep running"),
+            Command::QuitAndEnd => tr_const!("exit kill sessions panes stop everything shutdown quitandendallsessions"),
             Command::ShowAllTabs => {
-                "overview board lanes cards all tabs see every agent screens needs you working review done find"
+                tr_const!("overview board lanes cards all tabs see every agent screens needs you working review done find")
             }
-            Command::VerticalTabs => "sidebar side list left column tabs layout agents status vertical rex",
-            Command::HorizontalTabs => "strip top bar row tabs layout horizontal sidebar back default",
-            Command::GoToSession => "chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search",
+            Command::VerticalTabs => tr_const!("sidebar side list left column tabs layout agents status vertical rex"),
+            Command::HorizontalTabs => tr_const!("strip top bar row tabs layout horizontal sidebar back default"),
+            Command::GoToSession => tr_const!("chat thread conversation earlier past previous yesterday resume continue go back agent claude codex find open jump history search"),
             Command::NewTask => {
-                "worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate"
+                tr_const!("worktree copy task branch new git agent parallel own folder checkout feature isolated work start session separate")
             }
-            Command::ArchiveTask => "worktree copy task branch archive remove delete finish done clean up close git merged folder end",
-            Command::Commit => "git commit message amend staged changes save checkpoint write ship",
-            Command::Push => "git push publish upload remote origin branch upstream ship send",
-            Command::CreatePullRequest => "git pr pull request github gh review merge draft open ship publish",
-            Command::StageAll => "git stage add all files changes index next commit everything",
+            Command::ArchiveTask => tr_const!("worktree copy task branch archive remove delete finish done clean up close git merged folder end"),
+            Command::Commit => tr_const!("git commit message amend staged changes save checkpoint write ship"),
+            Command::Push => tr_const!("git push publish upload remote origin branch upstream ship send"),
+            Command::CreatePullRequest => tr_const!("git pr pull request github gh review merge draft open ship publish"),
+            Command::StageAll => tr_const!("git stage add all files changes index next commit everything"),
             Command::NextWaiting => {
-                "jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer"
+                tr_const!("jump next agent waiting waits asking asks question permission finished done failed error longest oldest first inbox cycle needs you every computer")
             }
             Command::RailOverFullScreen => {
-                "rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above"
+                tr_const!("rail agents pill over full screen fullscreen apps spaces every space desktop dock icon menu bar only accessory show float above")
             }
-            Command::ZoomInterfaceIn => "ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes",
-            Command::ZoomInterfaceOut => "ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes",
-            Command::ZoomInterfaceReset => "ui scale size default hundred percent actual interface chrome zoom reset",
-            Command::ToggleDensity => "toggle togglecompact density compact comfortable tight rows spacing lists dense roomy lower smaller",
-            Command::PreviousPrompt => "jump scroll back command block shell mark earlier above up iterm",
-            Command::NextPrompt => "jump scroll forward command block shell mark later below down iterm",
-            Command::ThreadPreviousPrompt => "thread chat message question prompt earlier above up back scroll jump walk previous yours your own sent",
-            Command::ThreadNextPrompt => "thread chat message question prompt later below down forward end latest scroll jump walk next yours your own sent",
-            Command::SelectLastOutput => "command block result printed text shell mark highlight iterm",
-            Command::CopyLastOutput => "command block result printed text shell mark clipboard iterm",
-            Command::SelectBlockOutput => "command block result printed text shell mark highlight mouse hover click",
-            Command::FoldLongOutput => "collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark",
-            Command::TreeLens => "tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark",
-            Command::ListingLens => "table lens listing files name size date git status ls eza lsd long command block result printed shell mark",
-            Command::ReportProblem => "report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash",
-            Command::ForwardPort => "port forward tunnel ssh localhost dev server web remote computer machine open browser preview",
-            Command::UpdateThere => "update upgrade install put copy cursio remote computer machine build version different roll back",
-            Command::SendFile => "upload send copy transfer file remote computer machine scp drop put push",
-            Command::FetchFile => "download fetch get copy transfer file remote computer machine scp pull",
-            Command::InsertPrompt => "library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse",
-            Command::InsertRecentPath => "recent path folder directory lately quote",
-            Command::SaveSelectionAsPrompt => "library prompt snippet template save keep selected selection copy remember name store reuse",
-            Command::RunSchedule => "automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand",
-            Command::ShowScheduleRuns => "automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results",
-            Command::ZoomPane => "zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand",
-            Command::UnzoomPane => "unzoom restore minimize minimise shrink back pane split layout zoomed",
-            Command::BreakPaneOut => "break move pane out tab own separate detach new tab split off",
-            Command::UndoLastTurn => "undo turn checkpoint back restore revert rollback agent thread chat files changes last put",
-            Command::HandOff => "hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode",
-            Command::NewChat => "thread chat newchat new agent conversation acp default start talk",
-            Command::NewChatWith => "thread chat newchat newchatwith new agent conversation acp choose pick start talk catalogue ready",
-            Command::AddChatAgent => "thread chat addachatagent agent acp add own custom catalogue program command register new",
+            Command::ZoomInterfaceIn => tr_const!("ui scale size bigger larger magnify increase interface chrome zoom bars rows not the text of the panes"),
+            Command::ZoomInterfaceOut => tr_const!("ui scale size smaller shrink decrease interface chrome zoom bars rows not the text of the panes"),
+            Command::ZoomInterfaceReset => tr_const!("ui scale size default hundred percent actual interface chrome zoom reset"),
+            Command::ToggleDensity => tr_const!("toggle togglecompact density compact comfortable tight rows spacing lists dense roomy lower smaller"),
+            Command::PreviousPrompt => tr_const!("jump scroll back command block shell mark earlier above up iterm"),
+            Command::NextPrompt => tr_const!("jump scroll forward command block shell mark later below down iterm"),
+            Command::ThreadPreviousPrompt => tr_const!("thread chat message question prompt earlier above up back scroll jump walk previous yours your own sent"),
+            Command::ThreadNextPrompt => tr_const!("thread chat message question prompt later below down forward end latest scroll jump walk next yours your own sent"),
+            Command::SelectLastOutput => tr_const!("command block result printed text shell mark highlight iterm"),
+            Command::CopyLastOutput => tr_const!("command block result printed text shell mark clipboard iterm"),
+            Command::SelectBlockOutput => tr_const!("command block result printed text shell mark highlight mouse hover click"),
+            Command::FoldLongOutput => tr_const!("collapse expand hide show fold unfold long output command block result printed lines flood scroll screens more shell mark"),
+            Command::TreeLens => tr_const!("tree lens branch open close collapse expand dependency dependencies cargo npm pnpm bun why command block result printed shell mark"),
+            Command::ListingLens => tr_const!("table lens listing files name size date git status ls eza lsd long command block result printed shell mark"),
+            Command::ReportProblem => tr_const!("report problem bug issue feedback support help diagnostics doctor logs zip file send broken crash"),
+            Command::ForwardPort => tr_const!("port forward tunnel ssh localhost dev server web remote computer machine open browser preview"),
+            Command::UpdateThere => tr_const!("update upgrade install put copy cursio remote computer machine build version different roll back"),
+            Command::SendFile => tr_const!("upload send copy transfer file remote computer machine scp drop put push"),
+            Command::FetchFile => tr_const!("download fetch get copy transfer file remote computer machine scp pull"),
+            Command::InsertPrompt => tr_const!("library prompt snippet template saved text paste type composer thread chat terminal variable fill reuse"),
+            Command::InsertRecentPath => tr_const!("recent path folder directory lately quote"),
+            Command::SaveSelectionAsPrompt => tr_const!("library prompt snippet template save keep selected selection copy remember name store reuse"),
+            Command::RunSchedule => tr_const!("automation automations schedule schedules scheduled runaschedule job timer cron every daily now start trigger run by hand"),
+            Command::ShowScheduleRuns => tr_const!("automation automations schedule schedules scheduled showscheduleruns runs inbox history done failed needs you rail card unread results"),
+            Command::ZoomPane => tr_const!("zoom maximize maximise enlarge fullscreen full screen focus pane fill tab expand"),
+            Command::UnzoomPane => tr_const!("unzoom restore minimize minimise shrink back pane split layout zoomed"),
+            Command::BreakPaneOut => tr_const!("break move pane out tab own separate detach new tab split off"),
+            Command::UndoLastTurn => tr_const!("undo turn checkpoint back restore revert rollback agent thread chat files changes last put"),
+            Command::HandOff => tr_const!("hand off handoff fork continue carry on another agent switch transfer move session thread chat conversation brief claude codex omp pi cursor opencode"),
+            Command::NewChat => tr_const!("thread chat newchat new agent conversation acp default start talk"),
+            Command::NewChatWith => tr_const!("thread chat newchat newchatwith new agent conversation acp choose pick start talk catalogue ready"),
+            Command::AddChatAgent => tr_const!("thread chat addachatagent agent acp add own custom catalogue program command register new"),
             Command::TeachAgents => {
-                "teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to"
+                tr_const!("teach skill skills cursio library install agents start subagents orchestration depth levels children limit cap family spawn how to")
             }
-            Command::TogglePromptBar => "toggle enable disable turn on off prompt bar input editor bottom shell agent mode mention file history warp",
-            Command::DesignGallery => "design gallery calm tones sheet parts states look",
-            Command::CopySessionId => "copy session id identifier clipboard resume thread chat conversation",
-            Command::QuickEntry => "quick entry bar ask agent reply answer send message new thread chat floating over every window spotlight field type",
-            Command::MakeManager => "manager lead orchestrator boss mark agent family children panes started feed team coordinate badge",
-            Command::UnmakeManager => "manager lead unmark remove ordinary agent family children panes started feed badge",
-            Command::BriefManager => "manager lead brief tell teach skill presets team teams how to start agents family type words",
-            Command::NewManager => "new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate",
-            Command::ContinueAllStopped => "continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting",
-            Command::OpenPlugins => "plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page",
-            Command::OpenCustomize => "customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode",
-            Command::CustomizeSkills => "customize skills skill agents teach folder library give take claude codex cursor omp opencode",
-            Command::CustomizeServers => "customize mcp servers server tools agents model context protocol library give take",
-            Command::CustomizeRules => "customize rules rule agents claude.md agents.md instructions memory cursor rules folder",
-            Command::CustomizeHooks => "customize hooks hook agents events status lifecycle pretooluse notify setup",
-            Command::ResumeLastSessionAgents => "resume restore restart session agents carry on continue last reboot crash",
-            Command::OpenInCursor => "editor ide project folder file code edit cursor",
-            Command::OpenInZed => "editor ide project folder file code edit zed",
-            Command::OpenInVsCode => "editor ide project folder file code edit vscode visual studio",
-            Command::OpenInEditor => "editor ide project folder file code edit chosen open in my",
-            Command::AskCommit => "git changes agent line words write message save staged commit quick ask",
-            Command::AskCommitPush => "git changes agent line words write message upload staged commit push remote quick ask",
-            Command::AskPullRequest => "git agent line words pr github open create make update branch title description quick ask",
-            Command::AskReview => "git changes agent line words branch base diff read look over check quick ask",
-            Command::AskFixComments => "git agent line words github pr review reviewer comments address answer quick ask",
-            Command::AskConflicts => "git agent line words merge rebase conflict conflicts behind base up to date quick ask",
-            Command::HandOffIssue => "github issue pr pull request number url link give send agent task new work on gh ticket",
-            Command::HandOffIssueHere => "github issue pr pull request number url link give send agent line pane here gh ticket words",
-            Command::OpenFolder => "folder directory project add choose browse pick dialog finder new tab plain notes dir",
-            Command::OpenRepository => "repository repo clone git github gitlab url address link download fetch get checkout open new project owner",
-            Command::OpenScrollbackInEditor => "scrollback history output log terminal pane screen text file read search editor save export open",
-            Command::OpenGuide => "guide help docs documentation manual readme how to learn tutorial open",
-            Command::ParkPane => "put away hide stash shelve pile card keep running background tuck minimise minimize",
-            Command::ParkedPanes => "parked pile cards hand fan deal back bring unpark restore stash shelf",
-            Command::MoveTabLeft => "move tab left earlier before reorder shift order strip",
-            Command::MoveTabRight => "move tab right later after reorder shift order strip",
-            Command::ToggleSecureKeyboardEntry => "toggle enable disable turn on off secure keyboard entry input event tap password privacy keylogger protect typing keys lock",
-            Command::ReleaseNotes => "release notes what is new whats new changelog changes version updated github page tag",
-            Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
-            Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
-            Command::NewTerminal => "terminal shell window plain zsh bash fish prompt command line no agent",
-            Command::NewBrowserTab => "new browser tab web page website url address chrome chromium globe open site internet agent drives driving click type see like terminal",
-            Command::PopOutPane => "pop out float floating picture in picture pip corner window over detach undock hover small",
-            Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
-            Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",
-            Command::InstallCommandLine => "command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type",
-            Command::AskOnTheSide => "side question aside btw beside thread fork read only context quick ask without adding another",
-            Command::NextUnviewed => "review viewed next unread unseen file changes walk go open diff read",
-            Command::MarkAllViewed => "review viewed mark all read seen tick done changes files diff",
-            Command::ClearViewed => "review viewed clear reset unmark unread untick forget changes files diff",
-            Command::ContinueFromSummary => "carry on new session start over again fresh summary earlier thread agent go on resume restart context",
+            Command::TogglePromptBar => tr_const!("toggle enable disable turn on off prompt bar input editor bottom shell agent mode mention file history warp"),
+            Command::DesignGallery => tr_const!("design gallery calm tones sheet parts states look"),
+            Command::CopySessionId => tr_const!("copy session id identifier clipboard resume thread chat conversation"),
+            Command::QuickEntry => tr_const!("quick entry bar ask agent reply answer send message new thread chat floating over every window spotlight field type"),
+            Command::MakeManager => tr_const!("manager lead orchestrator boss mark agent family children panes started feed team coordinate badge"),
+            Command::UnmakeManager => tr_const!("manager lead unmark remove ordinary agent family children panes started feed badge"),
+            Command::BriefManager => tr_const!("manager lead brief tell teach skill presets team teams how to start agents family type words"),
+            Command::NewManager => tr_const!("new manager lead leader orchestrator orchestrate orchestration team teams helpers agents start thread brief family coordinate"),
+            Command::ContinueAllStopped => tr_const!("continue all stopped threads thread limit limits reset rate usage quota resume go on again every each agents banner waiting"),
+            Command::OpenPlugins => tr_const!("plugins plugin extensions add-ons commands chips tabs turn on off enable disable reload logs write one settings page"),
+            Command::OpenCustomize => tr_const!("customize agents skills mcp servers rules commands hooks subagents plugins one place configure setup sheet claude codex cursor omp opencode"),
+            Command::CustomizeSkills => tr_const!("customize skills skill agents teach folder library give take claude codex cursor omp opencode"),
+            Command::CustomizeServers => tr_const!("customize mcp servers server tools agents model context protocol library give take"),
+            Command::CustomizeRules => tr_const!("customize rules rule agents claude.md agents.md instructions memory cursor rules folder"),
+            Command::CustomizeHooks => tr_const!("customize hooks hook agents events status lifecycle pretooluse notify setup"),
+            Command::ResumeLastSessionAgents => tr_const!("resume restore restart session agents carry on continue last reboot crash"),
+            Command::OpenInCursor => tr_const!("editor ide project folder file code edit cursor"),
+            Command::OpenInZed => tr_const!("editor ide project folder file code edit zed"),
+            Command::OpenInVsCode => tr_const!("editor ide project folder file code edit vscode visual studio"),
+            Command::OpenInEditor => tr_const!("editor ide project folder file code edit chosen open in my"),
+            Command::AskCommit => tr_const!("git changes agent line words write message save staged commit quick ask"),
+            Command::AskCommitPush => tr_const!("git changes agent line words write message upload staged commit push remote quick ask"),
+            Command::AskPullRequest => tr_const!("git agent line words pr github open create make update branch title description quick ask"),
+            Command::AskReview => tr_const!("git changes agent line words branch base diff read look over check quick ask"),
+            Command::AskFixComments => tr_const!("git agent line words github pr review reviewer comments address answer quick ask"),
+            Command::AskConflicts => tr_const!("git agent line words merge rebase conflict conflicts behind base up to date quick ask"),
+            Command::HandOffIssue => tr_const!("github issue pr pull request number url link give send agent task new work on gh ticket"),
+            Command::HandOffIssueHere => tr_const!("github issue pr pull request number url link give send agent line pane here gh ticket words"),
+            Command::OpenFolder => tr_const!("folder directory project add choose browse pick dialog finder new tab plain notes dir"),
+            Command::OpenRepository => tr_const!("repository repo clone git github gitlab url address link download fetch get checkout open new project owner"),
+            Command::OpenScrollbackInEditor => tr_const!("scrollback history output log terminal pane screen text file read search editor save export open"),
+            Command::OpenGuide => tr_const!("guide help docs documentation manual readme how to learn tutorial open"),
+            Command::ParkPane => tr_const!("put away hide stash shelve pile card keep running background tuck minimise minimize"),
+            Command::ParkedPanes => tr_const!("parked pile cards hand fan deal back bring unpark restore stash shelf"),
+            Command::MoveTabLeft => tr_const!("move tab left earlier before reorder shift order strip"),
+            Command::MoveTabRight => tr_const!("move tab right later after reorder shift order strip"),
+            Command::ToggleSecureKeyboardEntry => tr_const!("toggle enable disable turn on off secure keyboard entry input event tap password privacy keylogger protect typing keys lock"),
+            Command::ReleaseNotes => tr_const!("release notes what is new whats new changelog changes version updated github page tag"),
+            Command::LockProjectTabs => tr_const!("lock project tabs protect keep safe close ask confirm pin fixed anchor padlock"),
+            Command::UnlockProjectTabs => tr_const!("unlock project tabs unprotect release free close padlock"),
+            Command::NewTerminal => tr_const!("terminal shell window plain zsh bash fish prompt command line no agent"),
+            Command::NewBrowserTab => tr_const!("new browser tab web page website url address chrome chromium globe open site internet agent drives driving click type see like terminal"),
+            Command::PopOutPane => tr_const!("pop out float floating picture in picture pip corner window over detach undock hover small"),
+            Command::ReturnPaneToSplit => tr_const!("return pane split dock back float floating picture in picture pip corner put back close up"),
+            Command::RestartShell => tr_const!("restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal"),
+            Command::InstallCommandLine => tr_const!("command line cli cursio command path link symlink shell terminal install uninstall repair usr local bin homebrew type"),
+            Command::AskOnTheSide => tr_const!("side question aside btw beside thread fork read only context quick ask without adding another"),
+            Command::NextUnviewed => tr_const!("review viewed next unread unseen file changes walk go open diff read"),
+            Command::MarkAllViewed => tr_const!("review viewed mark all read seen tick done changes files diff"),
+            Command::ClearViewed => tr_const!("review viewed clear reset unmark unread untick forget changes files diff"),
+            Command::ContinueFromSummary => tr_const!("carry on new session start over again fresh summary earlier thread agent go on resume restart context"),
             Command::CleanUpBranches => {
-                "git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash"
+                tr_const!("git branch branches delete remove prune tidy merged gone upstream stale old local worktree remote deleted pull request squash")
             }
-            Command::SessionNote => "session note comment remark label annotate memo describe thread sessions panel write add edit",
-            Command::ShowMoreLines => "show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z",
-            Command::FoldAllProjects => "collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest",
-            Command::MoveTabUp => "move tab up higher earlier above reorder shift order list sidebar vertical",
-            Command::MoveTabDown => "move tab down lower later below reorder shift order list sidebar vertical",
-            Command::CopyPaneNumber => "copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier",
-            Command::OpenFileAtRevision => "file revision commit version history git show view older previous earlier head base branch read only preview as it was at",
-            Command::GoBack => "back previous place history return undo navigate tab file earlier last visited came from browser arrow",
-            Command::GoForward => "forward next place history redo navigate tab file later again after went back browser arrow",
-            Command::NextArea => "next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch",
-            Command::PreviousArea => "previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back",
-            Command::ClearBuildOutput => "clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo",
-            Command::ChangeKeybinding => "keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard",
-            Command::CopyVersionInfo => "copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio",
-            Command::TogglePaneStyle => "toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller",
-            Command::ChangeOptionKeyBehavior => "option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal",
-            Command::ChangeCursorBlinkInterval => "cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal",
-            Command::ToggleExtendedPalette => "toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme",
-            Command::ToggleActivityIdle => "toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch",
-            Command::ToggleEachProcess => "toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch",
-            Command::ChangeInterfaceStyle => "interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance",
+            Command::SessionNote => tr_const!("session note comment remark label annotate memo describe thread sessions panel write add edit"),
+            Command::ShowMoreLines => tr_const!("show more lines context around diff change hunk piece unfold expand open surrounding unchanged peek z"),
+            Command::FoldAllProjects => tr_const!("collapse hide every all tabs projects group chip fold shrink fewer less clutter many other rest"),
+            Command::MoveTabUp => tr_const!("move tab up higher earlier above reorder shift order list sidebar vertical"),
+            Command::MoveTabDown => tr_const!("move tab down lower later below reorder shift order list sidebar vertical"),
+            Command::CopyPaneNumber => tr_const!("copy pane number id which cursio ps whoami read send keys target address agent helper clipboard identifier"),
+            Command::OpenFileAtRevision => tr_const!("file revision commit version history git show view older previous earlier head base branch read only preview as it was at"),
+            Command::GoBack => tr_const!("back previous place history return undo navigate tab file earlier last visited came from browser arrow"),
+            Command::GoForward => tr_const!("forward next place history redo navigate tab file later again after went back browser arrow"),
+            Command::NextArea => tr_const!("next area focus move keyboard region panel rail tabs list sessions panes files changes f6 cycle jump switch"),
+            Command::PreviousArea => tr_const!("previous area focus move keyboard region panel rail tabs list sessions panes files changes f6 shift cycle jump back"),
+            Command::ClearBuildOutput => tr_const!("clear build output worktree task target next cache clean free space disk size delete remove artifacts cargo"),
+            Command::ChangeKeybinding => tr_const!("keybinding keybindings shortcut shortcuts keys key record rebind remap change set bind chord command keyboard"),
+            Command::CopyVersionInfo => tr_const!("copy version info build about which commit macos system arm64 chip issue bug report paste clipboard cursio"),
+            Command::TogglePaneStyle => tr_const!("toggle pane style compact comfortable head header title bar tight spacing dense roomy panes padding lower smaller"),
+            Command::ChangeOptionKeyBehavior => tr_const!("option key alt meta escape special characters accents left right side auto layout keyboard dead keys sends types terminal"),
+            Command::ChangeCursorBlinkInterval => tr_const!("cursor blink interval speed milliseconds ms slow fast custom rate delay time between blinks caret terminal"),
+            Command::ToggleExtendedPalette => tr_const!("toggle extended palette 256 colours colors cube greys grays ansi xterm generate palette-generate terminal look theme"),
+            Command::ToggleActivityIdle => tr_const!("toggle idle processes activity eye only what the agents do vertical tabs list program running ended finished quiet seen shell switch"),
+            Command::ToggleEachProcess => tr_const!("toggle each process tabs activity eye vertical list panes busy line under the name agent program running one row for each pane switch"),
+            Command::ChangeInterfaceStyle => tr_const!("interface style look glass classic translucent transparent solid frosted blur see through desktop vibrancy window panels sidebar controls appearance"),
             Command::HideTabListUntilNeeded => {
-                "hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed"
+                tr_const!("hide show tab tabs list sidebar side column vertical auto autohide auto-hide edge drawer hover reveal slide away space room panes wide left pointer mouse until needed")
             }
             Command::AlwaysShowTabList => {
-                "always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never"
+                tr_const!("always show hide tab tabs list sidebar side column vertical auto edge drawer pin pinned keep open stay visible permanent left never")
             }
             Command::CustomizeView => {
-                "customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex"
+                tr_const!("customize customise view buttons bar head pane tab hide show toolbar icons clutter calm quiet colour color scheme interface style tab style pane style reset rex")
             }
-            Command::OpenBoard => "open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar",
-            Command::Notices => "notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell",
-            Command::HideTabList => "hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole",
-            Command::ShowTabList => "show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole",
-            Command::SplitBestFit => "split pane divide shape wide tall fit best auto automatic right down",
-            Command::CopySettingsPath => "copy settings path config file toml where is the config folder location clipboard paste edit open find cursio",
-            Command::CheckForUpdates => "check for updates update updates newer new version look now latest release github download available upgrade cursio",
-            Command::ToggleListModel => "toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch",
-            Command::ToggleFileIcons => "toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance",
-            Command::ToggleActivity => "toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side",
-            Command::MinimizeFloatingPane => "minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small",
-            Command::MinimizeAllFloatingPanes => "minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen",
-            Command::TabsSide => "put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where",
-            Command::About => "about cursio version build licence license credits info which version what version app",
-            Command::Minimize => "minimize minimise window taskbar away shrink",
-            Command::ZoomWindow => "zoom window maximize maximise restore fullscreen full screen bigger size",
-            Command::NextComputer => "next computer machine remote switch other host ssh",
-            Command::PreviousComputer => "previous computer machine remote switch other host ssh back",
-            Command::OpenConfigFile => "open config file settings toml edit text editor configuration",
-            Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
-            Command::ChromeOnHover => "top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet",
-            Command::JoinSession => "join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same",
-            Command::OpenSubscriptions => "usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page",
+            Command::OpenBoard => tr_const!("open board kanban overview managers helpers tasks waiting cards columns who needs me hidden button bar"),
+            Command::Notices => tr_const!("notices notifications messages log history told said mcp servers did not start update finished command problems what happened missed bell"),
+            Command::HideTabList => tr_const!("hide tab tabs list sidebar side column vertical away put away close collapse button panel left space room panes wide whole"),
+            Command::ShowTabList => tr_const!("show tab tabs list sidebar side column vertical away bring back open expand reveal button panel left whole"),
+            Command::SplitBestFit => tr_const!("split pane divide shape wide tall fit best auto automatic right down"),
+            Command::CopySettingsPath => tr_const!("copy settings path config file toml where is the config folder location clipboard paste edit open find cursio"),
+            Command::CheckForUpdates => tr_const!("check for updates update updates newer new version look now latest release github download available upgrade cursio"),
+            Command::ToggleListModel => tr_const!("toggle show hide model under threads thread rows list rows vertical tabs list sessions panel second line agent name claude codex sonnet opus switch"),
+            Command::ToggleFileIcons => tr_const!("toggle use colour color calm file icons files tree changes list tint type language extension glyph quiet grey gray settings appearance"),
+            Command::ToggleActivity => tr_const!("toggle activity eye only what the agents do every tab all tabs vertical tabs list filter agents working busy running show hide sidebar side"),
+            Command::MinimizeFloatingPane => tr_const!("minimize floating pane float picture in picture pip put away hide shrink chip strip dock taskbar tuck out of the way small"),
+            Command::MinimizeAllFloatingPanes => tr_const!("minimize all floating panes floats picture in picture pip put away hide every chips strip dock taskbar tuck out of the way clear the screen"),
+            Command::TabsSide => tr_const!("put move tab tabs list sidebar side column vertical right left other side of the window mirror flip swap switch edge position place where"),
+            Command::About => tr_const!("about cursio version build licence license credits info which version what version app"),
+            Command::Minimize => tr_const!("minimize minimise window taskbar away shrink"),
+            Command::ZoomWindow => tr_const!("zoom window maximize maximise restore fullscreen full screen bigger size"),
+            Command::NextComputer => tr_const!("next computer machine remote switch other host ssh"),
+            Command::PreviousComputer => tr_const!("previous computer machine remote switch other host ssh back"),
+            Command::OpenConfigFile => tr_const!("open config file settings toml edit text editor configuration"),
+            Command::ToggleFullScreen => tr_const!("full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation"),
+            Command::ChromeOnHover => tr_const!("top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet"),
+            Command::JoinSession => tr_const!("join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same"),
+            Command::OpenSubscriptions => tr_const!("usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page"),
         }
     }
 }
@@ -1476,27 +1493,34 @@ pub enum Setup {
 impl Setup {
     pub const ALL: [Setup; 3] = [Setup::Doctor, Setup::InstallHooks, Setup::RemoveHooks];
 
+    /// The row's name as the code writes it, in English: the key that `label` asks the table of a language for, and the second text that a search
+    /// holds up to the query (as `Command::title`).
     pub fn title(self) -> &'static str {
         match self {
-            Setup::InstallHooks => "Set up agent status",
-            Setup::RemoveHooks => "Remove agent status",
-            Setup::Doctor => "Check setup",
+            Setup::InstallHooks => tr_const!("Set up agent status"),
+            Setup::RemoveHooks => tr_const!("Remove agent status"),
+            Setup::Doctor => tr_const!("Check setup"),
         }
+    }
+
+    /// What the window calls the row: its `title` in the language of the window.
+    pub fn label(self) -> &'static str {
+        tr!(self.title())
     }
 
     pub fn detail(self) -> &'static str {
         match self {
-            Setup::InstallHooks => "so the rail knows what Claude Code and Codex are doing",
-            Setup::RemoveHooks => "takes Cursio's lines out of their settings again",
-            Setup::Doctor => "what is set up for Cursio, and what is not",
+            Setup::InstallHooks => tr!("so the rail knows what Claude Code and Codex are doing"),
+            Setup::RemoveHooks => tr!("takes Cursio's lines out of their settings again"),
+            Setup::Doctor => tr!("what is set up for Cursio, and what is not"),
         }
     }
 
     fn keywords(self) -> &'static str {
         match self {
-            Setup::InstallHooks => "setup hooks claude codex status rail install enable onboarding",
-            Setup::RemoveHooks => "setup hooks claude codex status rail uninstall disable remove",
-            Setup::Doctor => "setup doctor check onboarding help what is missing status machines",
+            Setup::InstallHooks => tr_const!("setup hooks claude codex status rail install enable onboarding"),
+            Setup::RemoveHooks => tr_const!("setup hooks claude codex status rail uninstall disable remove"),
+            Setup::Doctor => tr_const!("setup doctor check onboarding help what is missing status machines"),
         }
     }
 
@@ -1661,10 +1685,10 @@ pub fn ssh_rows(hosts: &[crate::machines::SshHost], used: &[(String, String)]) -
     };
     rows(Found::Config, 12)
         .map(|host| {
-            let detail = host.detail().map_or("in your ssh config".to_string(), |detail| format!("{detail}, in your ssh config"));
+            let detail = host.detail().map_or_else(|| tr!("in your ssh config").to_string(), |detail| tr_f!("{detail}, in your ssh config", detail = detail));
             Entry::ssh_host(&host.name, &detail)
         })
-        .chain(rows(Found::KnownHosts, 6).map(|host| Entry::ssh_host(&host.name, "ssh has been there")))
+        .chain(rows(Found::KnownHosts, 6).map(|host| Entry::ssh_host(&host.name, tr!("ssh has been there"))))
         .collect()
 }
 
@@ -1703,9 +1727,9 @@ impl Entry {
     pub fn command(command: Command) -> Entry {
         Entry {
             choice: Choice::Command(command),
-            title: command.title().to_string(),
+            title: command.label().to_string(),
             detail: command.detail().map(str::to_string),
-            keywords: command.keywords().to_string(),
+            keywords: found_by(command.keywords()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1719,7 +1743,7 @@ impl Entry {
             choice: Choice::Agent(agent.clone()),
             title: agent.name.clone(),
             detail: Some(agent.shown()),
-            keywords: format!("agent ai coding {}", agent.command),
+            keywords: format!("{} {}", found_by(tr_const!("agent ai coding")), agent.command),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1732,14 +1756,14 @@ impl Entry {
     /// connect to). `name` is what the machine is found by and `shown` what the row calls it: they differ for this Mac, which the window calls
     /// what the list of tabs does (`Chip::shown`), and its own name stays a word that finds the row.
     pub fn machine(name: &str, shown: &str, host: Option<&str>, open: bool) -> Entry {
-        let mut keywords = "machine computer remote ssh server host".to_string();
+        let mut keywords = found_by(tr_const!("machine computer remote ssh server host"));
         if name != shown {
             keywords.push(' ');
             keywords.push_str(name);
         }
         Entry {
             choice: Choice::Machine(name.to_string()),
-            title: format!("{} {shown}", if open { "Switch to" } else { "Connect to" }),
+            title: if open { tr_f!("Switch to {shown}", shown = shown) } else { tr_f!("Connect to {shown}", shown = shown) },
             detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
             keywords,
             urgent: false,
@@ -1755,9 +1779,9 @@ impl Entry {
     pub fn ssh_host(name: &str, detail: &str) -> Entry {
         Entry {
             choice: Choice::SshHost(name.to_string()),
-            title: format!("Connect to {name}"),
+            title: tr_f!("Connect to {name}", name = name),
             detail: Some(detail.to_string()),
-            keywords: "machine computer remote ssh server host".to_string(),
+            keywords: found_by(tr_const!("machine computer remote ssh server host")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1770,16 +1794,17 @@ impl Entry {
     pub fn switch(agent: &str, chat: bool) -> Entry {
         Entry {
             choice: Choice::Switch { chat },
-            title: format!("Switch {agent} to {}", if chat { "Thread" } else { "Terminal" }),
+            // Two whole sentences, not one with a word put in: a language that bends the word for what it goes to has the room to.
+            title: if chat { tr_f!("Switch {agent} to Thread", agent = agent) } else { tr_f!("Switch {agent} to Terminal", agent = agent) },
             detail: Some(
                 if chat {
-                    "a Thread that Cursio draws; it goes on from the session"
+                    tr!("a Thread that Cursio draws; it goes on from the session")
                 } else {
-                    "as in any terminal; it goes on from the session"
+                    tr!("as in any terminal; it goes on from the session")
                 }
                 .to_string(),
             ),
-            keywords: "switch view thread chat terminal tui screen conversation form agent resume".to_string(),
+            keywords: found_by(tr_const!("switch view thread chat terminal tui screen conversation form agent resume")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1792,9 +1817,9 @@ impl Entry {
     pub fn teach(program: &str) -> Entry {
         Entry {
             choice: Choice::Teach(program.to_string()),
-            title: format!("Track {program} as an agent"),
-            detail: Some("show it in the rail, and tell you when it waits for you".to_string()),
-            keywords: "agent track follow teach add rail unknown program treat".to_string(),
+            title: tr_f!("Track {program} as an agent", program = program),
+            detail: Some(tr!("show it in the rail, and tell you when it waits for you").to_string()),
+            keywords: found_by(tr_const!("agent track follow teach add rail unknown program treat")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1807,9 +1832,9 @@ impl Entry {
     pub fn go_to_parent(name: &str, pane: u32) -> Entry {
         Entry {
             choice: Choice::Family { to: pane, started: false },
-            title: "Go to parent agent".to_string(),
+            title: tr!("Go to parent agent").to_string(),
             detail: Some(name.to_string()),
-            keywords: "go to parent agent started by began family branch up".to_string(),
+            keywords: found_by(tr_const!("go to parent agent started by began family branch up")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1823,9 +1848,9 @@ impl Entry {
         let named = names.join(", ");
         Entry {
             choice: Choice::Family { to: pane, started: true },
-            title: "Go to agents it started".to_string(),
+            title: tr!("Go to agents it started").to_string(),
             detail: Some(named.clone()),
-            keywords: "go to agents started children child subagents family branch down".to_string(),
+            keywords: found_by(tr_const!("go to agents started children child subagents family branch down")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1841,8 +1866,8 @@ impl Entry {
         Entry {
             choice: Choice::PluginCommand { plugin: plugin.to_string(), command: spec.id.clone() },
             title: spec.title.clone(),
-            detail: Some(format!("Plugin \u{b7} {name}")),
-            keywords: format!("plugin {plugin} {name} {} {about}", spec.keywords.join(" ")),
+            detail: Some(tr_f!("Plugin \u{b7} {name}", name = name)),
+            keywords: format!("{} {plugin} {name} {} {about}", found_by(tr_const!("plugin")), spec.keywords.join(" ")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1856,9 +1881,9 @@ impl Entry {
     pub fn plugin_panel(plugin: &str, name: &str, spec: &crate::plugin_proto::PluginPanelSpec) -> Entry {
         Entry {
             choice: Choice::PluginPanel { plugin: plugin.to_string(), panel: spec.id.clone() },
-            title: format!("Open {} panel", spec.title),
-            detail: Some(format!("Plugin \u{b7} {name}")),
-            keywords: format!("plugin {plugin} {name} {} panel tab open show", spec.title),
+            title: tr_f!("Open {} panel", spec.title),
+            detail: Some(tr_f!("Plugin \u{b7} {name}", name = name)),
+            keywords: format!("{} {plugin} {name} {} {}", found_by(tr_const!("plugin")), spec.title, found_by(tr_const!("panel tab open show"))),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1871,7 +1896,7 @@ impl Entry {
     /// in the words that find the row, in the place of `omp`.
     pub fn thread_settings_of(who: &str) -> Entry {
         let mut entry = Self::thread_settings();
-        entry.detail = Some(format!("{who}'s settings, in this Thread"));
+        entry.detail = Some(tr_f!("{who}'s settings, in this Thread", who = who));
         // The words that a search matches are omp's, with the agent's name put in the place of `omp`.
         entry.keywords = entry.keywords.replace("omp", &who.to_lowercase());
         entry
@@ -1882,9 +1907,9 @@ impl Entry {
     pub fn thread_settings() -> Entry {
         Entry {
             choice: Choice::ThreadSettings,
-            title: "Thread settings".to_string(),
-            detail: Some("omp's settings, in this Thread".to_string()),
-            keywords: "thread settings omp config preferences options configure /settings".to_string(),
+            title: tr!("Thread settings").to_string(),
+            detail: Some(tr!("omp's settings, in this Thread").to_string()),
+            keywords: found_by(tr_const!("thread settings omp config preferences options configure /settings")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1896,9 +1921,9 @@ impl Entry {
     pub fn setup(setup: Setup) -> Entry {
         Entry {
             choice: Choice::Setup(setup),
-            title: setup.title().to_string(),
+            title: setup.label().to_string(),
             detail: Some(setup.detail().to_string()),
-            keywords: setup.keywords().to_string(),
+            keywords: found_by(setup.keywords()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1915,8 +1940,8 @@ impl Entry {
             choice: Choice::Setting { id: id.to_string(), to },
             title: title.to_string(),
             detail: Some(match blocked {
-                Some(why) => format!("{why}, so a press changes nothing"),
-                None => format!("{page} settings"),
+                Some(why) => tr_f!("{why}, so a press changes nothing", why = why),
+                None => tr_f!("{page} settings", page = page),
             }),
             keywords: words.to_string(),
             urgent: false,
@@ -1934,7 +1959,7 @@ impl Entry {
             choice: Choice::Scheme(scheme.id),
             title: scheme.name.to_string(),
             detail: None,
-            keywords: format!("theme colour color scheme {} {}", scheme.family.name(), scheme.id),
+            keywords: format!("{} {} {}", found_by(tr_const!("theme colour color scheme")), scheme.family.name(), scheme.id),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1951,12 +1976,12 @@ impl Entry {
             title: style.name().to_string(),
             detail: Some(
                 match style {
-                    InterfaceStyle::Glass => "The desktop shows faintly through the window",
-                    InterfaceStyle::Classic => "Solid panels and controls, as Cursio always looked",
+                    InterfaceStyle::Glass => tr!("The desktop shows faintly through the window"),
+                    InterfaceStyle::Classic => tr!("Solid panels and controls, as Cursio always looked"),
                 }
                 .to_string(),
             ),
-            keywords: format!("interface style look {} translucent transparent solid frosted blur", style.word()),
+            keywords: format!("{} {}", found_by(tr_const!("interface style look translucent transparent solid frosted blur")), style.word()),
             urgent: false,
             tint: None,
             show: if worn { Show::On } else { Show::Nothing },
@@ -1975,7 +2000,7 @@ impl Entry {
             choice: Choice::Prompt(name.to_string()),
             title: name.to_string(),
             detail: (!detail.is_empty()).then_some(detail),
-            keywords: format!("library prompt snippet template {description}"),
+            keywords: format!("{} {description}", found_by(tr_const!("library prompt snippet template"))),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2004,26 +2029,27 @@ impl Entry {
     pub fn project(root: &Path, branch: Option<&str>, kind: crate::projects::Kind, home: Option<&Path>, open: bool) -> Entry {
         use crate::projects::Kind;
         let mut detail = crate::projects::shown(root, home);
+        // The facts of the row follow one another with a dot between them, and each is a word or a few that stand on their own.
+        let mut then = |fact: &str| {
+            detail.push_str(" \u{b7} ");
+            detail.push_str(fact);
+        };
         match (branch, kind) {
-            (Some(branch), _) => {
-                detail.push_str(" \u{b7} ");
-                detail.push_str(branch);
-            }
-            (None, Kind::Folder) => detail.push_str(" \u{b7} Folder"),
+            (Some(branch), _) => then(branch),
+            (None, Kind::Folder) => then(tr!("Folder")),
             (None, Kind::Git) => {}
         }
         if open {
-            detail.push_str(" \u{b7} open in a tab");
+            then(tr!("open in a tab"));
         }
         Entry {
             choice: Choice::Project(root.to_path_buf()),
             title: crate::projects::name_of(root),
             detail: Some(detail),
-            keywords: match kind {
-                Kind::Git => "project folder repo repository git switch go to open recent",
-                Kind::Folder => "project folder switch go to open recent directory plain",
-            }
-            .to_string(),
+            keywords: found_by(match kind {
+                Kind::Git => tr_const!("project folder repo repository git switch go to open recent"),
+                Kind::Folder => tr_const!("project folder switch go to open recent directory plain"),
+            }),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2038,8 +2064,9 @@ impl Entry {
             choice: Choice::Session(past.clone()),
             title: title.to_string(),
             detail: Some(format!("{} \u{b7} {project} \u{b7} {ago}", past.product.name())),
-            // words-allow: Search words of a session's row with its names filled in: the old words (chat, conversation) are there so that a person who types them finds the row; they are never shown
-            keywords: format!("session resume thread chat conversation {} {project} {}", past.product.key(), past.cwd.display()),
+            // The old words (chat, conversation) stay in the list so that a person who types them finds the row; they are never shown. The list is a
+            // plain run of search words now (the names are put after it), which the words lint does not read as text, so it needs no mark.
+            keywords: format!("{} {} {project} {}", found_by(tr_const!("session resume thread chat conversation")), past.product.key(), past.cwd.display()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2056,7 +2083,7 @@ impl Entry {
         let ago = crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(hit.at));
         let cut = crate::graphemes::head(hit.title.trim(), WORDS_TITLE);
         let thread = if cut.len() < hit.title.trim().len() { format!("{cut}\u{2026}") } else { cut.to_string() };
-        let said = if hit.who == crate::session_index::Who::You { "You \u{b7} " } else { "" };
+        let said = if hit.who == crate::session_index::Who::You { format!("{} \u{b7} ", tr!("You")) } else { String::new() };
         Entry {
             choice: Choice::Words(Box::new(hit.clone())),
             title: hit.sentence.clone(),
@@ -2118,7 +2145,7 @@ impl Entry {
         Entry {
             choice: Choice::More { narrow, count },
             title: goto::more_title(kind, count),
-            detail: narrow.prefix().map(|prefix| format!("{prefix} for {} only", narrow.name().to_lowercase())),
+            detail: narrow.prefix().map(|prefix| tr_f!("{prefix} for {} only", narrow.name().to_lowercase(), prefix = prefix)),
             keywords: String::new(),
             urgent: false,
             tint: None,
@@ -2186,7 +2213,7 @@ impl Entry {
             choice: Choice::Closed(index),
             title: title.to_string(),
             detail: Some(detail.to_string()),
-            keywords: "reopen closed tab restore undo".to_string(),
+            keywords: found_by(tr_const!("reopen closed tab restore undo")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2200,9 +2227,9 @@ impl Entry {
     pub fn rebind(command: Command) -> Entry {
         Entry {
             choice: Choice::Rebind(command),
-            title: command.title().to_string(),
+            title: command.label().to_string(),
             detail: None,
-            keywords: command.keywords().to_string(),
+            keywords: found_by(command.keywords()),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2216,9 +2243,9 @@ impl Entry {
     pub fn key_mode(name: &str, keys: usize, ending: &str) -> Entry {
         Entry {
             choice: Choice::KeyMode(name.to_string()),
-            title: format!("Key mode: {name}"),
-            detail: Some(format!("{keys} {}. {ending}", if keys == 1 { "key" } else { "keys" })),
-            keywords: format!("key mode keys {name} vim tmux overlay temporary turn on"),
+            title: tr_f!("Key mode: {name}", name = name),
+            detail: Some(format!("{}. {ending}", tr_n!(keys, "{n} key", "{n} keys"))),
+            keywords: format!("{} {name}", found_by(tr_const!("key mode keys vim tmux overlay temporary turn on"))),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2235,7 +2262,7 @@ impl Entry {
             choice: Choice::Join(Box::new(running.clone())),
             title: title.to_string(),
             detail: Some(detail.to_string()),
-            keywords: format!("join attach second screen running session {} {}", running.product.key(), running.folder.display()),
+            keywords: format!("{} {} {}", found_by(tr_const!("join attach second screen running session")), running.product.key(), running.folder.display()),
             urgent: waiting,
             tint: None,
             show: Show::Nothing,
@@ -2248,8 +2275,8 @@ impl Entry {
         Entry {
             choice: Choice::Schedule(name.to_string()),
             title: name.to_string(),
-            detail: Some(if off { format!("{when} (off)") } else { when.to_string() }),
-            keywords: "run automation schedule now start job".to_string(),
+            detail: Some(if off { tr_f!("{when} (off)", when = when) } else { when.to_string() }),
+            keywords: found_by(tr_const!("run automation schedule now start job")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2272,7 +2299,7 @@ impl Entry {
             choice: Choice::RecentPath(path.to_path_buf()),
             title,
             detail: Some(holder.to_string()),
-            keywords: format!("{whole} recent path folder directory file lately"),
+            keywords: format!("{whole} {}", found_by(tr_const!("recent path folder directory file lately"))),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2287,7 +2314,7 @@ impl Entry {
             choice: Choice::Revision { path: path.to_path_buf(), rev: revision.rev.clone() },
             title: revision.name.clone(),
             detail: Some(revision.detail.clone()),
-            keywords: "revision commit version history older previous earlier view file show git".to_string(),
+            keywords: found_by(tr_const!("revision commit version history older previous earlier view file show git")),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2301,7 +2328,7 @@ impl Entry {
             choice: Choice::Tab(index),
             title: heading.to_string(),
             detail: folder.map(str::to_string),
-            keywords: format!("go to switch tab {}", index + 1),
+            keywords: format!("{} {}", found_by(tr_const!("go to switch tab")), index + 1),
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -2477,7 +2504,7 @@ impl Palette {
     pub fn new(go: Go, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let Go { entries, sources, recent, query, mono } = go;
         let mut palette =
-            Self::build(entries, "Go to a tab, session, file or command", None, None, theme, window, cx);
+            Self::build(entries, tr!("Go to a tab, session, file or command"), None, None, theme, window, cx);
         palette.one = Some(One { sources, recent });
         palette.list.update(cx, |list, _| list.delegate_mut().mono = Some(mono));
         if !query.is_empty() {
@@ -2490,25 +2517,25 @@ impl Palette {
     /// A palette of the projects that were worked in lately, the latest
     /// first. `nothing` is what is said when there are none.
     pub fn projects(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Go to a project", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Go to a project"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the prompts of the library, by name. `nothing` is what is said when there are none, and why.
     pub fn prompts(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, "Insert a prompt", None, Some(nothing), theme, window, cx);
+        let mut palette = Self::build(entries, tr!("Insert a prompt"), None, Some(nothing), theme, window, cx);
         palette.prompts = true;
         palette
     }
 
     /// A palette of the commands whose keys can be changed, to pick the one to record a key for. `nothing` is what is said when there are none.
     pub fn rebinding(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Change the key of...", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Change the key of..."), None, Some(nothing), theme, window, cx)
     }
 
     /// A line that is asked for, in the place of a list: what is said (`ask.hint`) is where the rows would be, Enter answers
     /// (`PaletteEvent::Answer`) and Esc leaves it.
     pub fn asking(ask: Ask, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(Vec::new(), "Type it, then Enter", None, Some(ask.hint), theme, window, cx);
+        let mut palette = Self::build(Vec::new(), tr!("Type it, then Enter"), None, Some(ask.hint), theme, window, cx);
         palette.ask = Some((ask.what, ask.state));
         if !ask.preset.is_empty() {
             palette.field.update(cx, |field, cx| field.preset(&ask.preset, window, cx));
@@ -2519,42 +2546,42 @@ impl Palette {
 
     /// A palette of the tabs, and nothing else: a way to go to one by its name.
     pub fn tabs(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, "Go to a tab", None, None, theme, window, cx);
+        let mut palette = Self::build(entries, tr!("Go to a tab"), None, None, theme, window, cx);
         palette.tabs = true;
         palette
     }
 
     /// A palette of the tabs that were closed lately, the latest first, to bring one back.
     pub fn closed(entries: Vec<Entry>, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Reopen a closed tab", None, None, theme, window, cx)
+        Self::build(entries, tr!("Reopen a closed tab"), None, None, theme, window, cx)
     }
 
     /// A palette of the schedules of the config, to run one now. `nothing` is what is said when there are none.
     pub fn schedules(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Run an automation", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Run an automation"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the sessions that run right now, to open the agent's own screen on one in a new pane (`Join a session...`). `nothing` is what is said when there are
     /// none, and why.
     pub fn joins(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Join a session that runs", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Join a session that runs"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the revisions that a file can be shown at (`HEAD`, the branch the project grows from, the last commits that touched it), to pick one.
     /// `nothing` is what is said when there are none.
     pub fn revisions(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Show the file at", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Show the file at"), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the agents that can be chatted with, the ones that are ready first, to start a chat with one.
     pub fn chat_agents(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "New Thread with...", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("New Thread with..."), None, Some(nothing), theme, window, cx)
     }
 
     /// A palette of the folders and files that the last commands were about, newest first, to pick one to type into the pane. `nothing` is what is said when
     /// there are none, and why.
     pub fn recent_paths(entries: Vec<Entry>, nothing: String, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        Self::build(entries, "Insert a recent path", None, Some(nothing), theme, window, cx)
+        Self::build(entries, tr!("Insert a recent path"), None, Some(nothing), theme, window, cx)
     }
 
     /// The rows of these agents say something more when the pointer rests on them: how much of its plan an agent has left.
@@ -2573,7 +2600,7 @@ impl Palette {
     /// A palette of the schemes of colour, on the one that is in use. Moving to a row says so in
     /// `PaletteEvent::Preview`, so that the window can wear the scheme before it is chosen.
     pub fn themes(entries: Vec<Entry>, current: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, "Select Theme...", None, None, theme, window, cx);
+        let mut palette = Self::build(entries, tr!("Select Theme..."), None, None, theme, window, cx);
         palette.themes = Some(current);
         if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Scheme(current)) {
             palette.selected = at;
@@ -2584,7 +2611,7 @@ impl Palette {
     /// A palette of the two interface styles, on the one that is worn: a page of two names, the one in use ticked. Picking one is
     /// `PaletteEvent::Run` with `Choice::Style`; nothing is tried on while the keys move, as the schemes are (a style is a bigger step).
     pub fn styles(entries: Vec<Entry>, worn: crate::config::InterfaceStyle, theme: Theme, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut palette = Self::build(entries, "Select Interface Style...", None, None, theme, window, cx);
+        let mut palette = Self::build(entries, tr!("Select Interface Style..."), None, None, theme, window, cx);
         palette.styles = true;
         if let Some(at) = palette.rows.iter().position(|row| row.entry.choice == Choice::Style(worn)) {
             palette.selected = at;
@@ -2603,7 +2630,7 @@ impl Palette {
         cx: &mut Context<Self>,
     ) -> Self {
         let entries = commands.iter().map(|command| Entry::history(command)).collect();
-        Self::build(entries, "Search the commands you ran", Some(Past { nothing, mono }), None, theme, window, cx)
+        Self::build(entries, tr!("Search the commands you ran"), Some(Past { nothing, mono }), None, theme, window, cx)
     }
 
     fn build(
@@ -3135,6 +3162,17 @@ fn cand(entry: &Entry) -> goto::Cand<'_> {
     goto::Cand { title: &entry.title, detail: entry.detail.as_deref().unwrap_or(""), keywords: &entry.keywords }
 }
 
+/// `cand` and the title that the code wrote for the row in English, which is also what a query is held up to where the window speaks another
+/// language (`search_words::english_title`; none with English).
+fn keyed(entry: &Entry) -> (goto::Cand<'_>, &'static str) {
+    (cand(entry), english_title(entry))
+}
+
+/// What the foot says of how many rows the list has: a counted noun, so that a language that bends it by the count has its forms.
+fn result_count(rows: usize) -> String {
+    tr_n!(rows, "{n} result", "{n} results")
+}
+
 /// Which characters of a title are what was typed, for the letters that are drawn in the accent.
 fn title_marks(query: &str, title: &str) -> Vec<usize> {
     if query.trim().is_empty() {
@@ -3251,7 +3289,7 @@ fn search(entries: &[Entry], one: &One, narrow: Narrow, rest: &str) -> Vec<Row> 
 fn at_hand(entries: &[Entry], one: &One) -> Vec<Row> {
     let recent: Vec<Entry> = one.recent.iter().filter_map(|key| recalled(entries, key)).take(RECENT_SHOWN).collect();
     let shown: Vec<String> = recent.iter().filter_map(|entry| entry.choice.key()).collect();
-    let mut rows: Vec<Row> = recent.into_iter().map(|entry| Row::grouped(entry, "Recent")).collect();
+    let mut rows: Vec<Row> = recent.into_iter().map(|entry| Row::grouped(entry, tr!("Recent"))).collect();
     for kind in goto::EMPTY_ORDER {
         // What stands in the recent ones is not shown twice.
         let own: Vec<&Entry> = entries
@@ -3283,7 +3321,7 @@ fn across(entries: &[Entry], one: &One, query: &str) -> Vec<Row> {
         // The tabs that are open are listed for what the words mean of them, not for letters strewn through their names (`build96`, t8); a list
         // narrowed to tabs (`#`), which a person asked for, still finds one that way.
         let reach = if kind == Kind::Tab { goto::Reach::Meant } else { goto::Reach::Any };
-        let ranked = goto::rank_reaching(query, at.iter().map(|&place| cand(&entries[place])), most, reach);
+        let ranked = goto::rank_keyed(query, at.iter().map(|&place| keyed(&entries[place])), most, reach);
         if let Some(first) = ranked.best.first() {
             let rows = ranked.best.iter().map(|found| row_for(&entries[at[found.at]], found, query, kind.heading())).collect();
             groups.push((kind, first.score, rows, ranked.total - ranked.best.len()));
@@ -3407,7 +3445,7 @@ fn within(entries: &[Entry], one: &One, narrow: Narrow, query: &str) -> Vec<Row>
         }
         _ => {
             let at = entries_where(entries, |kind| narrow.wants(kind));
-            goto::rank(query, at.iter().map(|&place| cand(&entries[place])), most)
+            goto::rank_keyed(query, at.iter().map(|&place| keyed(&entries[place])), most, goto::Reach::Any)
                 .best
                 .iter()
                 .map(|found| row_for(&entries[at[found.at]], found, query, ""))
@@ -3465,7 +3503,7 @@ fn probe_name(choice: &Choice, counts: &mut HashMap<&'static str, usize>) -> Str
 /// which the letters are only scattered: those are found, but never above a
 /// better kind of match (see `goto::rank`).
 fn rank(entries: &[Entry], query: &str) -> Vec<Hit> {
-    goto::rank(query, entries.iter().map(cand), usize::MAX)
+    goto::rank_keyed(query, entries.iter().map(keyed), usize::MAX, goto::Reach::Any)
         .best
         .iter()
         .map(|found| Hit {
@@ -3831,25 +3869,26 @@ impl Forms {
     /// What the second line of the row says before the command.
     fn words(self) -> &'static str {
         match self {
-            Forms::Both { .. } => "Thread & Terminal",
-            Forms::Only(Form::Chat) => "Thread only",
-            Forms::Only(Form::Terminal) => "Terminal only",
+            Forms::Both { .. } => tr!("Thread & Terminal"),
+            Forms::Only(Form::Chat) => tr!("Thread only"),
+            Forms::Only(Form::Terminal) => tr!("Terminal only"),
         }
     }
 
-    /// What `↵` does with the row: it starts the agent in a new tab, and one that is only a chat in a new chat.
+    /// What `↵` does with the row: it starts the agent in a new tab, and one that is only a chat in a new chat. Like every word of the foot it is the
+    /// English text, a key: the foot says it in the language of the window (`foot_hint`) and names its probe by it.
     fn enter(self) -> &'static str {
         match self {
-            Forms::Only(Form::Chat) => "new Thread",
-            _ => "new tab",
+            Forms::Only(Form::Chat) => tr_const!("new Thread"),
+            _ => tr_const!("new tab"),
         }
     }
 
     /// What the keys do with the row that is chosen: `↵` and `⌘↵` start the form it is, and `⌥↵` the other when it has one.
     fn keys(self) -> Vec<(&'static str, &'static str)> {
-        let mut keys = vec![("\u{21b5}", self.enter()), (command_key::split(), "split")];
+        let mut keys = vec![("\u{21b5}", self.enter()), (command_key::split(), tr_const!("split"))];
         if let Forms::Both { first } = self {
-            keys.push((command_key::other_form(), if first.other() == Form::Chat { "as Thread" } else { "in terminal" }));
+            keys.push((command_key::other_form(), if first.other() == Form::Chat { tr_const!("as Thread") } else { tr_const!("in terminal") }));
         }
         keys
     }
@@ -4042,7 +4081,7 @@ impl ListDelegate for Rows {
                                 .rounded(px(design::R_SMALL))
                                 .bg(cap_fill)
                                 .text_size(px(11.0))
-                                .child("Yours"),
+                                .child(tr!("Yours")),
                             move || format!("theme-yours-{id}"),
                         ))
                     })
@@ -4065,7 +4104,7 @@ impl ListDelegate for Rows {
                                 .cursor_pointer()
                                 .hover_tone(&theme, Tone::Floating)
                                 .pressed_tone(&theme, Tone::Floating)
-                                .tooltip(crate::widgets::tip_of("Delete this look".to_string(), None, theme))
+                                .tooltip(crate::widgets::tip_of(tr!("Delete this look").to_string(), None, theme))
                                 // The colour is the svg's own: an svg takes no colour from its parent, and one with none draws nothing (the bin was not seen in r146's picture).
                                 .child(svg().path(assets::TRASH).size(px(controls::ICON)).flex_none().text_color(if chosen { theme.text_dim } else { theme.text_faint }))
                                 // The press is the bin's and not the row's: the row would keep the look.
@@ -4213,36 +4252,37 @@ impl Palette {
             }
         }
         let Some(one) = &self.one else {
-            return ("Nothing matches".to_string(), None);
+            return (tr!("Nothing matches").to_string(), None);
         };
         nothing_in_one(one, self.narrow, words_of(self.narrow, &self.query(cx)))
     }
 
     /// What the keys do with the row that is chosen, for the line at the foot: each key with what it does, `↵` first. The row has no
-    /// keys of its own to show: this is the one place they are said, for the row that is chosen and for no other.
+    /// keys of its own to show: this is the one place they are said, for the row that is chosen and for no other. What a key does is
+    /// the English text, a key of the table of a language: `foot_hint` says it in the language of the window.
     fn footer_keys(&self) -> Vec<(&'static str, &'static str)> {
         const ENTER: &str = "\u{21b5}";
         let with_command = command_key::split();
         let Some(row) = self.rows.get(self.selected) else {
-            return vec![(ENTER, "run")];
+            return vec![(ENTER, tr_const!("run"))];
         };
         let mut keys = match &row.entry.choice {
-            Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, "go to")],
-            Choice::Closed(_) => vec![(ENTER, "reopen")],
-            Choice::Revision { .. } => vec![(ENTER, "show the file")],
-            Choice::Session(_) => vec![(ENTER, "resume"), (with_command, "split")],
-            Choice::Words(_) => vec![(ENTER, "open the Thread"), (with_command, "split")],
-            Choice::File(_) => vec![(ENTER, "mention")],
-            Choice::History(_) => vec![(ENTER, "on the line"), (with_command, "run")],
+            Choice::Tab(_) | Choice::Family { .. } => vec![(ENTER, tr_const!("go to"))],
+            Choice::Closed(_) => vec![(ENTER, tr_const!("reopen"))],
+            Choice::Revision { .. } => vec![(ENTER, tr_const!("show the file"))],
+            Choice::Session(_) => vec![(ENTER, tr_const!("resume")), (with_command, tr_const!("split"))],
+            Choice::Words(_) => vec![(ENTER, tr_const!("open the Thread")), (with_command, tr_const!("split"))],
+            Choice::File(_) => vec![(ENTER, tr_const!("mention"))],
+            Choice::History(_) => vec![(ENTER, tr_const!("on the line")), (with_command, tr_const!("run"))],
             Choice::Agent(agent) => Forms::of(agent).keys(),
-            Choice::Project(_) => vec![(ENTER, "go there"), (with_command, "new tab")],
-            Choice::More { .. } => vec![(ENTER, "show all")],
-            Choice::Prefix(_) => vec![(ENTER, "use it")],
-            Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, "insert")],
-            _ => vec![(ENTER, "run")],
+            Choice::Project(_) => vec![(ENTER, tr_const!("go there")), (with_command, tr_const!("new tab"))],
+            Choice::More { .. } => vec![(ENTER, tr_const!("show all"))],
+            Choice::Prefix(_) => vec![(ENTER, tr_const!("use it"))],
+            Choice::Prompt(_) | Choice::RecentPath(_) => vec![(ENTER, tr_const!("insert"))],
+            _ => vec![(ENTER, tr_const!("run"))],
         };
         if row.entry.copy.is_some() {
-            keys.push((command_key::copy(), "copy"));
+            keys.push((command_key::copy(), tr_const!("copy")));
         }
         keys
     }
@@ -4256,20 +4296,21 @@ fn nothing_in_one(one: &One, narrow: Narrow, rest: &str) -> (String, Option<Stri
         Narrow::History if one.sources.history.is_empty() => (one.sources.no_history.clone(), None),
         Narrow::Words if one.sources.words.is_none() => (one.sources.no_words.clone(), None),
         Narrow::Words if !typed => (
-            format!("{} Threads are looked through", one.sources.words.as_ref().map_or(0, |index| index.threads())),
-            Some("Type words that you or an agent said in one".to_string()),
+            // English says `1 Threads` for one and the line is kept as it was written; the one-form is the key of a row of a language that has its own.
+            tr_n!(one.sources.words.as_ref().map_or(0, |index| index.threads()), "{n} Threads are looked through", "{n} Threads are looked through"),
+            Some(tr!("Type words that you or an agent said in one").to_string()),
         ),
         Narrow::Words if crate::session_index::Words::parse(rest).is_none() => {
-            ("Words of three letters or more are looked for".to_string(), None)
+            (tr!("Words of three letters or more are looked for").to_string(), None)
         }
-        Narrow::Words => ("No Thread says these words".to_string(), None),
+        Narrow::Words => (tr!("No Thread says these words").to_string(), None),
         Narrow::Files if !typed => (
-            format!("{} files in this project", one.sources.files.len()),
-            Some("Type part of a name or of its folder".to_string()),
+            tr_n!(one.sources.files.len(), "{n} files in this project", "{n} files in this project"),
+            Some(tr!("Type part of a name or of its folder").to_string()),
         ),
         // The prefixes are the chips under the field (`render`), not a sentence under these words.
-        Narrow::All => ("Nothing matches".to_string(), None),
-        narrow => (format!("Nothing in {} matches", narrow.name().to_lowercase()), None),
+        Narrow::All => (tr!("Nothing matches").to_string(), None),
+        narrow => (tr_f!("Nothing in {} matches", narrow.name().to_lowercase()), None),
     }
 }
 
@@ -4316,9 +4357,9 @@ impl Render for Palette {
         let typed = !self.query(cx).is_empty();
         // What the field says it is for besides what is typed: the scheme picker, or what a prefix narrowed the search to.
         let chip = if themes {
-            Some("Theme")
+            Some(tr!("Theme"))
         } else if self.styles {
-            Some("Style")
+            Some(tr!("Style"))
         } else if self.narrow != Narrow::All {
             Some(self.narrow.name())
         } else {
@@ -4333,10 +4374,10 @@ impl Render for Palette {
                 hints.push(foot::Hint { keys: crate::design::keys_line::CHOOSE.keys, what: crate::design::keys_line::CHOOSE.word, worth: 2 });
                 // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
                 let row_keys = if themes {
-                    let mut keep = vec![("\u{21b5}", "keep")];
+                    let mut keep = vec![("\u{21b5}", tr_const!("keep"))];
                     // The look that is lit is one of the folder of looks and nothing is typed: ⌘⌫ would delete it.
                     if !typed && self.deletable_look().is_some() {
-                        keep.push((command_key::delete(), "delete"));
+                        keep.push((command_key::delete(), tr_const!("delete")));
                     }
                     keep
                 } else {
@@ -4344,13 +4385,10 @@ impl Render for Palette {
                 };
                 hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));
             }
-            hints.push(foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: if themes { "put it back" } else { crate::design::keys_line::CLOSE.word }, worth: 0 });
+            hints.push(foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: if themes { tr_const!("put it back") } else { crate::design::keys_line::CLOSE.word }, worth: 0 });
             hints
         };
-        let foot_count: Option<String> = (!empty).then(|| match self.rows.len() {
-            1 => "1 result".to_string(),
-            count => format!("{count} results"),
-        });
+        let foot_count: Option<String> = (!empty).then(|| result_count(self.rows.len()));
         let foot_kept = foot::kept(window, &foot_hints, foot_count.as_deref(), width.min(0.94 * f32::from(viewport.width)) - 2.0 * controls::LG);
         // Under the field, while nothing is typed in it and when what is typed matches nothing: what the prefixes are, to take one up with a
         // click. (`?` lists them.)
@@ -4505,8 +4543,8 @@ impl Render for Palette {
 /// The word on the quiet chip of a prefix under the field, a short one: the chip of the field says it whole once the prefix is typed.
 fn prefix_word(narrow: Narrow) -> &'static str {
     match narrow {
-        Narrow::Agents => "Agents",
-        Narrow::Help => "Help",
+        Narrow::Agents => tr!("Agents"),
+        Narrow::Help => tr!("Help"),
         other => other.name(),
     }
 }
@@ -4514,20 +4552,22 @@ fn prefix_word(narrow: Narrow) -> &'static str {
 /// What the tooltip of that chip says it is for.
 fn prefix_about(narrow: Narrow) -> &'static str {
     match narrow {
-        Narrow::Help => "What the prefixes are",
+        Narrow::Help => tr!("What the prefixes are"),
         other => other.about(),
     }
 }
 
 /// A key and what it does, at the foot of the palette, where keys are caps because a key is the thing being told. A script finds it as
-/// `palette-foot-WHAT` (`palette-foot-close`).
+/// `palette-foot-WHAT` (`palette-foot-close`): `what` is the English text, which names the probe in every language, and the words that are drawn
+/// (and measured by `foot`) are what the window says it as.
 fn foot_hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElement {
+    let said = tr!(what);
     // The act of moving the pick is `choose` in the table of the keys' words (`design::keys_line`), and its control keeps the name it had when the word was
-    // `select`: a script names it.
-    let named = if what == crate::design::keys_line::CHOOSE.word { "select" } else { what };
+    // `select`: a script names it. From here `what` is the English key that names the probe, in every language.
+    let what = if what == crate::design::keys_line::CHOOSE.word { "select" } else { what };
     probe::named(
-        div().flex().items_center().gap(px(controls::SM)).child(controls::key_cap(keys, &theme)).child(what),
-        move || format!("palette-foot-{}", probe::slug(named, || "key".to_string())),
+        div().flex().items_center().gap(px(controls::SM)).child(controls::key_cap(keys, &theme)).child(said),
+        move || format!("palette-foot-{}", probe::slug(what, || "key".to_string())),
     )
 }
 

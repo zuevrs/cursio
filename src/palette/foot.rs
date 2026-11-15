@@ -17,7 +17,8 @@ pub(super) type Worth = u8;
 /// just fits is not cut by it.
 const MARGIN: f32 = 2.0;
 
-/// One hint of the foot: the keys, what they do, and how soon it goes.
+/// One hint of the foot: the keys, what they do, and how soon it goes. `what` is the English text of what they do, a key of the table of a language:
+/// the foot says it in the language of the window, so it is measured as it is drawn (`hint_width`), and a script's name for the hint stays English.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) struct Hint {
     pub keys: &'static str,
@@ -78,7 +79,7 @@ fn measure(window: &Window, text: &str, size: f32, weight: FontWeight) -> f32 {
 /// the words.
 fn hint_width(window: &Window, hint: &Hint) -> f32 {
     let cap = (measure(window, hint.keys, 11.0, FontWeight::MEDIUM) + 2.0 * controls::XS).max(controls::CAP);
-    cap + controls::SM + measure(window, hint.what, 11.0, FontWeight::NORMAL)
+    cap + controls::SM + measure(window, tr!(hint.what), 11.0, FontWeight::NORMAL)
 }
 
 /// What the foot keeps in a card `room` design points wide inside the foot's padding.
