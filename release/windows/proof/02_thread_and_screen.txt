@@ -1,0 +1,49 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{PATH}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 2: a Thread and the agent's own screen, and back with session/load. A Thread of "Claude Code" (the stand-in agent behind claude-agent-acp.cmd, which files its session as
+# Claude Code does) has one turn. The switch in the head of the pane puts the agent in its own screen: a pane that runs `claude --resume standin-1`, where `claude` is a
+# program found on the PATH by its name (the stand-in screen of claude_screen.rs, a program that takes the whole screen and says what it was started with). The switch there goes
+# back to a Thread, which asks the agent to go back to that session (session/load) and shows what was said in it before; what is said next goes into the same session.
+wait 1500
+wait_for dump 20000 project>
+chatstart "$CURSIO_BIN" acp --name "Claude Code" -- claude-agent-acp
+wait_for chat 40000 ready: yes
+type remember the word blueberry
+key enter
+wait_for chat 40000 footer fine: done
+chat {{OUT}}\chat_1_thread.txt
+controls {{OUT}}\controls_1_thread.txt fresh
+describe {{OUT}}\describe_1_thread.txt
+render {{OUT}}\1_thread.png
+ctl pane-term-2
+wait_for dump 40000 arguments: --resume standin-1
+wait 1000
+describe {{OUT}}\describe_2_screen.txt
+dump {{OUT}}\screen_dump.txt
+controls {{OUT}}\controls_2_screen.txt fresh
+render {{OUT}}\2_screen.png
+ctl pane-chat-3
+wait_for chat 40000 ready: yes
+wait 1500
+chat {{OUT}}\chat_3_back.txt
+controls {{OUT}}\controls_3_back.txt fresh
+describe {{OUT}}\describe_3_back.txt
+render {{OUT}}\3_thread_back.png
+type show README.md
+key enter
+wait_for chat 40000 README.md length=
+chat {{OUT}}\chat_4_continued.txt
+render {{OUT}}\4_thread_continued.png
+scale {{OUT}}\scale.txt
+quit
+#? match screen_log.txt ^\d+ claude.exe --resume standin-1
+#? has screen_dump.txt Claude Code (the stand-in's own screen)
+#? has screen_dump.txt arguments: --resume standin-1
+#? match acp_log.txt ^\d+ session/load standin-1 turns=1
+#? has chat_3_back.txt user: remember the word blueberry
+#? has chat_3_back.txt said: You said: remember the word blueberry
+#? match acp_log.txt ^\d+ prompt standin-1 mode=default said=\[show README.md\]
+#? count acp_log.txt 2 ^\d+ initialize
+#? count acp_log.txt 1 ^\d+ session/new 
