@@ -265,6 +265,10 @@ pub(super) fn event_of(line: String, long: bool) -> Ev {
     }
     match parse(&line) {
         Some(message) => Ev::Agent(message),
+        // A line of more parts than a message is read to is talk, which says how it began and why it is no more: it is not read (`wire::MOST_PARTS`).
+        None if !super::wire::parts_within(&line, super::wire::MOST_PARTS) => {
+            Ev::Noise(format!("{} (a message of more than {} parts, it is not read)", cut(&line, 160), super::wire::MOST_PARTS))
+        }
         None => Ev::Noise(line),
     }
 }
