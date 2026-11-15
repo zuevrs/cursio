@@ -394,7 +394,7 @@ impl ChatView {
             .rounded(px(CARD))
             .bg(field_ground(theme))
             .border_1()
-            .border_color(theme.card_border)
+            .border_color(theme.outline_of(field_ground(theme)))
             // Enter and the arrows go through the matches and Escape shuts the bar, as they do in the find of a terminal; the field leaves
             // them to whoever holds it (see `app::field_keys`), and none of them gets on to the chat's own keys while the bar has the keyboard.
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {

@@ -1738,7 +1738,7 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .rounded(px(CARD))
         .bg(inside.ground)
         .border_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(inside.ground))
         .overflow_hidden()
         .child(
             div()
@@ -1821,7 +1821,7 @@ fn call_view(words: &str, id: usize, theme: Theme, mono: &SharedString, view: &W
         .rounded(px(CARD))
         .bg(ground)
         .border_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(ground))
         .overflow_hidden()
         .child(named(head, move || format!("chat-call-head-{id}")))
         .when_some(inside, |this, inside| {
@@ -1907,7 +1907,7 @@ fn fold_view(
         .flex_col()
         .rounded(px(CARD))
         .border_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(pane(theme)))
         .overflow_hidden()
         .child(named(head, move || format!("chat-details-head-{id}")))
         .when_some(inside, |this, inside| this.child(named(inside, move || format!("chat-details-body-{id}"))));
