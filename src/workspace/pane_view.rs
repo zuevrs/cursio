@@ -1010,7 +1010,7 @@ impl Workspace {
         }
         // The Thread as a document, beside the number of its session: only where the pane shows a Thread that has had something said in it.
         if self.has_thread_document(id, cx) {
-            rows.push(("Copy Thread as Markdown".to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
+            rows.push(("Copy Thread as markdown".to_string(), "copy-thread-markdown".to_string(), HeaderMenuDo::CopyThreadMarkdown, true));
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
