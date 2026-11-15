@@ -689,14 +689,20 @@ impl Workspace {
         entries.extend(self.setting_rows());
         let machines = self.machines.read(cx);
         let this_mac = self.this_mac_label();
+        // This Mac, when it is not the one in front, comes first; the other computers, the ones that are open and the ones that are not, stand in the order
+        // the person left them in Settings, Computers (`machine_order`), and the ones that order does not name after those, as they stood.
+        let mut computers: Vec<Entry> = Vec::new();
         for (ix, chip) in machines.chips.iter().enumerate() {
             if ix != machines.active {
-                entries.push(Entry::machine(&chip.name, &chip.shown(&this_mac), chip.host.as_deref(), true));
+                let entry = Entry::machine(&chip.name, &chip.shown(&this_mac), chip.host.as_deref(), true);
+                if chip.is_remote() { computers.push(entry) } else { entries.push(entry) }
             }
         }
-        for known in machines.unopened() {
-            entries.push(Entry::machine(&known.name, &known.name, Some(&known.host), false));
-        }
+        computers.extend(machines.unopened().map(|known| Entry::machine(&known.name, &known.name, Some(&known.host), false)));
+        entries.extend(crate::machine_order::sorted(computers, &self.config.machine_order, |entry| match &entry.choice {
+            Choice::Machine(name) => name.as_str(),
+            _ => "",
+        }));
         // The computers that ssh knows by a name, and Cursio has not been to; the ones that only its known_hosts
         // remembers are fewer, and say so.
         let used: Vec<(String, String)> = machines

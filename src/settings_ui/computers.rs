@@ -332,6 +332,8 @@ pub(super) struct Extras {
     pub(super) name_open: bool,
     /// The row menu open for a reached computer, and the window position it was opened at.
     menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
+    /// The computer whose line is lit while another is carried over the list: the one that the carried line would take the place of.
+    pub(super) over: Option<String>,
     _changes: Vec<Subscription>,
 }
 
@@ -383,6 +385,7 @@ impl Extras {
             details_open: HashSet::new(),
             name_open: false,
             menu: None,
+            over: None,
             _changes: changes,
         }
     }
@@ -428,6 +431,9 @@ impl Extras {
         self.meter_fars.remove(name);
         self.unfolded.remove(name);
         self.details_open.remove(name);
+        if self.over.as_deref() == Some(name) {
+            self.over = None;
+        }
         if self.menu.as_ref().is_some_and(|(open, _)| open == name) {
             self.menu = None;
         }
@@ -2245,6 +2251,8 @@ impl SettingsView {
                     move || format!("try-machine-{ix}"),
                 )))
             });
+        // The line is the thing that is taken by hand to put the computers in another order (`computer_order.rs`); this Mac's line is not.
+        let line = self.reorderable(&name, ix, line, cx);
         let unfolded = open.then(|| self.computer_unfolded(ix, &name, told.as_ref(), strip_tries, cx));
         let strip = told.map(|told| self.computer_strip(ix, &name, told, asking, cx));
         let open_block = self.computers.open.as_ref().is_some_and(|(open, _)| open == &name);

@@ -103,6 +103,8 @@ mod schedule_agents;
 mod scheme_editor_row;
 // The settings that only a Mac can keep, and the one line that stands in place of their control on Windows (build177, t6).
 mod mac_only;
+// The lines of Settings, Computers taken by hand and let go on another, which puts the computers in the order a person likes (`machine_order`).
+mod computer_order;
 #[cfg(test)]
 mod pc_words_tests;
 #[cfg(all(test, feature = "offscreen"))]
