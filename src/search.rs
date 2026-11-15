@@ -111,7 +111,7 @@ pub fn count_text(query: &str, current: Option<usize>, total: usize, truncated: 
         return String::new();
     }
     match current {
-        None => "No results".to_string(),
+        None => tr!("No results").to_string(),
         Some(index) => format!(
             "{}/{}{}",
             index + 1,
