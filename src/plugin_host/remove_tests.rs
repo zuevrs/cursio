@@ -138,7 +138,8 @@ fn what_was_taken_is_said_in_a_line_that_names_each_place_once() {
 
 // ---- a supervisor on a thread of its own ------------------------------------------------------------------
 
-/// Whether the process is there.
+/// Whether the process is there. Only the tests that run a shell script ask it (they are for a Unix), so a build for a PC has no use for it.
+#[cfg(unix)]
 fn alive(pid: u32) -> bool {
     crate::os_process::exists(pid as crate::os_process::Pid)
 }
