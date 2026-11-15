@@ -471,6 +471,43 @@ impl SurfaceNode {
     }
 }
 
+/// Where a cut of a text is, as bytes of it, when both ends of it are on the edge of a letter. The offsets of the protocol are in 16-bit units, and a letter of
+/// four bytes is two of them, so an end that falls between its halves is none: the cut is then made on the units (`None`). Only as much of the text is looked
+/// at as lies before the end of the cut, and a text that is all of one-byte letters is not walked at all.
+fn bytes_of_cut(held: &str, at: usize, del: usize) -> Option<(usize, usize)> {
+    if held.is_ascii() {
+        let from = at.min(held.len());
+        return Some((from, from.saturating_add(del).min(held.len())));
+    }
+    let want_to = at.saturating_add(del);
+    let (mut from, mut to) = (None, None);
+    let (mut units, mut byte) = (0_usize, 0_usize);
+    let bytes = held.as_bytes();
+    // The text is whole letters, so the first byte of each says how many bytes it has and how many 16-bit units: one, but two for a letter of four bytes.
+    while byte < bytes.len() {
+        if from.is_none() && units >= at {
+            from = Some((byte, units == at));
+        }
+        if to.is_none() && units >= want_to {
+            to = Some((byte, units == want_to));
+        }
+        if from.is_some() && to.is_some() {
+            break;
+        }
+        let (width, wide) = match bytes[byte] {
+            0..=0x7f => (1, 1),
+            0xc0..=0xdf => (2, 1),
+            0xe0..=0xef => (3, 1),
+            _ => (4, 2),
+        };
+        byte += width;
+        units += wide;
+    }
+    let end = (held.len(), true);
+    let (from, to) = (from.unwrap_or(end), to.unwrap_or(end));
+    (from.1 && to.1).then_some((from.0, to.0))
+}
+
 /// One surface the program opened: the tree of nodes it has described, by id.
 pub(crate) struct Surface {
     pub(crate) id: String,
@@ -561,16 +598,18 @@ impl Surface {
                 let del = op.get(3).and_then(Value::as_u64).ok_or("splice without a length")? as usize;
                 let text = op.get(4).and_then(Value::as_str).ok_or("splice without text")?;
                 let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
-                let held: Vec<u16> = node.props.get("text").and_then(Value::as_str).unwrap_or("").encode_utf16().collect();
-                if held.len().saturating_add(text.len()) > MAX_TEXT {
+                let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
+                let size = if how == "append" { held.len().saturating_add(text.len()) } else { text.len() };
+                if size > MAX_TEXT {
                     return Err(format!("a text of more than {MAX_TEXT} bytes"));
                 }
-                let from = at.min(held.len());
-                let to = from.saturating_add(del).min(held.len());
-                let mut next = held[..from].to_vec();
-                next.extend(text.encode_utf16());
-                next.extend_from_slice(&held[to..]);
-                node.props.insert("text".into(), Value::String(String::from_utf16_lossy(&next)));
+                // An append is made where the text is: a program that streams a long answer a word at a time is not made to copy all of it for each word.
+                match node.props.get_mut("text") {
+                    Some(Value::String(kept)) if how == "append" => kept.push_str(text),
+                    _ => {
+                        node.props.insert("text".into(), Value::String(text.to_string()));
+                    }
+                }
                 self.touch(id);
                 Ok(())
             }
