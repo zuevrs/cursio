@@ -251,8 +251,8 @@ def preview(f, art_small=None):
     spec = layout()
     s = 2
     bw, bh, bg_rgba = pngio.read(os.path.join(HERE, "background@2x.png"))
-    pad, title = 56 * s, 28 * s
-    visible = (spec["window"]["height"] + spec["window"].get("title_bar", 22) - 28) * s
+    pad, title = 56 * s, spec["window"].get("title_bar", 28) * s
+    visible = spec["window"]["height"] * s
     ww, wh = bw, title + visible
     cv = Canvas(ww + 2 * pad, wh + 2 * pad, (0.0, 0.0, 0.0))
     # The desktop: a soft grey that the dark window stands out from.

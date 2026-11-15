@@ -5,7 +5,8 @@
 #   release/make_dmg.sh target/Cursio.app        writes Cursio-<version>-<arch>.dmg and its .sha256 in the current folder
 #   release/make_dmg.sh target/Cursio.app dist/x.dmg
 #
-# It needs only what macOS has: hdiutil, ditto, shasum, lipo and PlistBuddy (SetFile for the volume's icon, codesign for SIGN_IDENTITY).
+# It needs only what macOS has: hdiutil, ditto, shasum, lipo and PlistBuddy (SetFile for the volume's icon, codesign for SIGN_IDENTITY, and
+# python3 and tiffutil for the window's look: with no working python3 the image is made plain, and the script says so).
 #
 # How it is made, and why. An empty writable image is made and mounted at a folder of our own (not under /Volumes), filled with
 # `ditto` (which keeps the signature, the links, the executable bits and the extended attributes), unmounted and compressed.
@@ -19,6 +20,10 @@
 #                 For the 59 MiB app of 2026-10-24: ULMO 17 MiB in 5 s, UDBZ 21 MiB in 5 s, UDZO 23 MiB in 5 s, ULFO 23 MiB in 7 s.
 #   DMG_FS        HFS+ (default) or APFS
 #   DMG_EXTRA     a file to put beside the app (release/Read me first.txt, for a build that is not notarized)
+#   DMG_LOOK      0 makes the plain image: Finder's own window, no picture behind the icons (default: the look of release/dmg, which
+#                 needs a python3 that runs: the window's size, the picture and the places of the icons are written into the image's
+#                 .DS_Store, which Finder reads when the window opens)
+#   DMG_PYTHON    the python3 that writes the look (default: python3 of the PATH)
 #   SIGN_IDENTITY a codesign identity: the image is signed (with a secure timestamp) once it is made. Notarization is the caller's.
 set -eu
 
@@ -86,6 +91,34 @@ if [ -n "${DMG_EXTRA:-}" ]; then
     [ -f "$DMG_EXTRA" ] || die "DMG_EXTRA $DMG_EXTRA is not a file"
     cp "$DMG_EXTRA" "$stage/"
 fi
+# The window's look: the picture behind the icons (a PNG pair, and one TIFF of both so that a Retina screen gets the sharp one) goes in
+# a hidden folder, and release/dmg/write_look.py writes the window's size and the places of the icons into the image's .DS_Store once the
+# files are on the volume (Finder finds the picture again by the numbers the volume gave it, which only a mounted volume knows). Nothing
+# here may stop the image: with DMG_LOOK=0, with no python3 that runs, or when the look cannot be written, the plain image is made and one
+# line says so.
+here=$(cd "$(dirname "$0")" && pwd)
+look=""
+py=""
+# Importing the modules of release/dmg must not leave bytecode folders in the checkout.
+export PYTHONDONTWRITEBYTECODE=1
+if [ "${DMG_LOOK:-1}" = "0" ]; then
+    say "DMG_LOOK=0: making the plain image (no picture behind the icons, no window layout)"
+else
+    py="${DMG_PYTHON:-$(command -v python3 || true)}"
+    if [ -z "$py" ] || ! "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' >/dev/null 2>&1; then
+        say "no python3 that runs was found: making the plain image (no picture behind the icons, no window layout)"
+    elif [ ! -f "$here/dmg/background.png" ] || [ ! -f "$here/dmg/background@2x.png" ] || [ ! -f "$here/dmg/write_look.py" ]; then
+        say "release/dmg has no picture or no writer: making the plain image (no picture behind the icons, no window layout)"
+    else
+        look=1
+        mkdir "$stage/.background"
+        cp "$here/dmg/background.png" "$here/dmg/background@2x.png" "$stage/.background/"
+        if command -v tiffutil >/dev/null 2>&1; then
+            tiffutil -cathidpicheck "$here/dmg/background.png" "$here/dmg/background@2x.png" -out "$stage/.background/background.tiff" >/dev/null 2>&1 \
+                || rm -f "$stage/.background/background.tiff"
+        fi
+    fi
+fi
 # The volume shows the app's icon in Finder: the hidden file, and the "custom icon" bit of the volume's folder, which only SetFile (of
 # Xcode's tools) sets. Without SetFile the file would only be weight, so it is not put in.
 icon="$app/Contents/Resources/AppIcon.icns"
@@ -110,6 +143,16 @@ mounted="$work/mnt"
 [ -d "$mounted" ] || die "the image could not be mounted"
 ditto "$stage" "$mounted"
 if [ -n "$volume_icon" ]; then SetFile -a C "$mounted" || say "the volume's icon could not be set; the image is made without it"; fi
+if [ -n "$look" ]; then
+    # Written and read back on the mounted volume: the look is in the image only when it checks out.
+    if "$py" "$here/dmg/write_look.py" write "$mounted" --volume "$vol" --app "$(basename "$app")" >/dev/null \
+        && "$py" "$here/dmg/write_look.py" verify "$mounted" --volume "$vol" --app "$(basename "$app")" >/dev/null; then
+        say "the window's look is in the image (picture, window size, places of the icons)"
+    else
+        rm -rf "$mounted/.background" "$mounted/.DS_Store"
+        say "the window's look could not be written: making the plain image (no picture behind the icons, no window layout)"
+    fi
+fi
 sync
 unmount
 # shellcheck disable=SC2046
