@@ -25,6 +25,14 @@ pub(super) const NO_MODELS: &str = "No model to choose";
 /// How many rows of the lit tab's list the menu shows before the list scrolls: the rows under the field, which are as many as a hand can reach without the list
 /// taking more than half of a pane that is not tall.
 pub(super) const LIST_ROWS: usize = 7;
+/// The fewest rows the list under the field is tall in, whatever the agent lists.
+pub(super) const LEAST_ROWS: usize = 3;
+/// How tall a tab is: a mark of a compact size with room for the pointer. `model_menu::tabs_view` draws the row with it and `newroom::menus::first_tabbed` counts it.
+pub(super) const TAB_BOX: f32 = 32.0;
+/// How tall a row of the list is with the gap that follows it (a row is `MENU_ROW`, and the gap of the list is 2).
+pub(super) const ROW_PITCH: f32 = crate::controls::MENU_ROW + 2.0;
+/// What the field's well takes of the head: its own height and the air over it and under it.
+pub(super) const WELL: f32 = model_search::FIELD + 2.0 * super::S1;
 
 /// An agent of the row of tabs.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -244,6 +252,23 @@ pub(super) fn rows_for(control: &ModelControl, tabbed: bool, model_door: bool) -
 /// saw no list). A model that the card cannot start with, or that no list gave, is never put on the line: the new agent starts at its own default.
 pub(crate) fn carries(takes_a_model: bool, seen: Option<bool>) -> bool {
     takes_a_model && seen == Some(true)
+}
+
+/// How many lines the Thread's own agent's tab lists with nothing typed: what the list of the row `Model` listed (Fast mode, the names of the groups, the models).
+pub(super) fn own_lines(control: &ModelControl) -> usize {
+    model_search::plan(control, "").iter().filter(|line| matches!(line, Line::Group(_) | Line::Model(_) | Line::Rule | Line::Fast(_))).count()
+}
+
+/// How many rows tall the list under the field is, for every tab: as many as the Thread's own agent lists, at least `LEAST_ROWS` and at most `LIST_ROWS`. Every tab's list is
+/// this tall (a tab with fewer rows leaves room, one with more scrolls), so that the menu keeps its height while the tabs are walked: it opens upward from its chip, and a
+/// menu that grew and shrank would move its top edge under the pointer.
+pub(super) fn list_rows(control: &ModelControl) -> usize {
+    own_lines(control).clamp(LEAST_ROWS, LIST_ROWS)
+}
+
+/// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's well and the list (a row and its gap each, less the gap after the last).
+pub(super) fn head_height(rows: usize) -> f32 {
+    TAB_BOX + 1.0 + WELL + rows as f32 * ROW_PITCH - 2.0
 }
 
 #[cfg(test)]

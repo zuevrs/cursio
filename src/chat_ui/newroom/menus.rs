@@ -132,8 +132,20 @@ pub(in crate::chat_ui) fn left(said: &crate::limits::Said) -> f32 {
 /// hairlines that stand where `render` puts them, and the block of the levels where the agent's levels go from less to more. `agent_row` is whether
 /// the menu has the row of the agent at its head (the window can switch the agent of this Thread).
 pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row: bool) -> f32 {
+    first_plan(control, extras, agent_row, None)
+}
+
+/// The same for a menu that has the row of tabs at its head (`agent_tabs`, where two agents are ready; the row `Agent` is there then): the head is one child, as tall as its row
+/// of tabs, hairline, field and list (`agent_tabs::head_height`, the list as tall as it can be), with a hairline under it, and the row `Model` is the head's list and is not
+/// counted. `model_door` is omp, whose row `Model` stays as the door to its own window.
+pub(in crate::chat_ui) fn first_tabbed(control: &ModelControl, extras: usize, model_door: bool) -> f32 {
+    first_plan(control, extras, true, Some(model_door))
+}
+
+/// `first` and `first_tabbed`: `tabs` is none for a menu with no row of tabs, and says whether the agent has the door to its models' window for one that has.
+fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabs: Option<bool>) -> f32 {
     let block = effort_card::takes_a_card(control);
-    let mut parts = model_menu::rows(control);
+    let mut parts = agent_tabs::rows_for(control, tabs.is_some(), tabs == Some(true));
     if block {
         parts.retain(|row| row.part != model_menu::Part::Effort);
     }
@@ -155,12 +167,16 @@ pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row
     let ran = control.ran.as_deref();
     let ran_height = ran.map_or(0.0, |ran| 2.0 * S1 + lines(ran, FORCED_WIDTH) * MENU_SMALL_LINE);
     let rows = shown + extras;
-    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced);
-    let children = rows + rules + usize::from(block) + usize::from(forced.is_some()) + usize::from(ran.is_some());
+    // The head of a menu with a row of tabs, and the hairline under it (`ModelMenu::render`: it stands where there is any row or the block under it).
+    let head = tabs.map_or(0.0, |_| agent_tabs::head_height(agent_tabs::list_rows(control)));
+    let rule_head = tabs.is_some() && (rows > 0 || block);
+    let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced) + usize::from(rule_head);
+    let children = rows + rules + usize::from(block) + usize::from(forced.is_some()) + usize::from(ran.is_some()) + usize::from(tabs.is_some());
     FIRST_AROUND
         + rows as f32 * MENU_ROW
         + rules as f32 * RULE
         + if block { EFFORT_BLOCK + if words { EFFORT_NOTE } else { 0.0 } } else { 0.0 }
+        + head
         + forced_height
         + ran_height
         + BETWEEN * children.saturating_sub(1) as f32
