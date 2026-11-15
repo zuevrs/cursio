@@ -24,6 +24,10 @@ const OF_THE_FRAME: &[&str] = &[
     "bar-more",
     "session-new",
     "side-eye",
+    // Mended to the new fact (his A858, `research95`, rule 8): while the list stands in the layout its head holds the search and its foot the one menu, the same buttons of the frame
+    // as the bar's `palette` and `bar-more` (a window with the tabs at the side draws these two and not the bar's).
+    "side-search",
+    "side-more",
     // The one list (build130_tab_list_one_list): the head's first button puts the list away and the bar's first button brings it back; both are of the frame.
     "side-hide",
     "side-show",

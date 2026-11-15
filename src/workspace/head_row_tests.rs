@@ -105,8 +105,9 @@ fn on_windows_with_the_list_open_the_head_is_in_the_bars_row_and_the_card_has_no
         assert!(part[1] >= 0.0 && part[1] + part[3] <= BAR_HEIGHT, "{name} stands in the bar's row: {part:?}");
         assert!(part[0] >= card.x && part[0] + part[2] <= card.right(), "{name} is over its card: {part:?}");
     }
-    // The bar keeps its buttons, at the right of the head and in the same row.
-    for name in ["palette", "bar-more"] {
+    // The bar keeps its buttons, at the right of the head and in the same row. Mended to the new fact (his A858, rule 8): the search and the one menu are the list's now (head and
+    // foot) while it stands beside the panes, so the bar's button here is Files'.
+    for name in ["files"] {
         let button = seen.get(name).unwrap_or_else(|| panic!("{name} is the bar's and the bar is drawn"));
         assert!(button[1] + button[3] <= BAR_HEIGHT, "{name} is in the row: {button:?}");
         assert!(button[0] >= head[0] + head[2] - 0.5, "{name} stands after the head, not over it: {button:?} {head:?}");
@@ -155,6 +156,7 @@ fn on_windows_two_panes_side_by_side_have_two_heads_in_the_row_and_the_last_stop
         assert!(head[0] + head[2] <= card.right() + 0.5, "pane {id}: no wider than its card");
     }
     let last = seen["pane-head-101"];
+    // (With the list beside the panes the bar's buttons are Files' alone; `palette` and `bar-more` stand in the list now and are read here only where a bar still draws them.)
     let first_button = ["palette", "files", "bar-more"].iter().filter_map(|name| seen.get(*name)).map(|button| button[0]).fold(f32::MAX, f32::min);
     assert!(last[0] + last[2] <= first_button, "the last head ends before the bar's first button: {last:?} against {first_button}");
 }

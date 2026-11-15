@@ -252,6 +252,81 @@ pub fn visible(room: f32, slots: &[Slot<'_>], hidden: &Hidden, order: &[&[&str]]
     split
 }
 
+// ---- where the doors stand (his A858, the study `research95`: the list is ONE column) -------------------------------------------------------------
+
+/// What a frame has of the list of tabs, as far as the places of the chrome's doors go (`plan`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Column {
+    /// The list stands in the layout, at the left or at the right, in a window wide enough for it: its head and its foot hold the doors that moved there.
+    Shown,
+    /// The tabs are in a list that is not in the layout now: put away (a window in one row, or the pill that comes with the pointer) or hiding in its drawer. The bar holds
+    /// every door, as it did.
+    Away,
+    /// The tabs are along the top, by the setting or because the window is under 480 points. There is no column, and the bar holds every door, as it did.
+    Strip,
+}
+
+impl Column {
+    /// The column of a frame. `vertical` is the setting (`tabs = vertical`), `listed` that the list takes room in the layout of this frame (a window under 480 points has
+    /// none, whatever the setting says), `away` that the list is put away or hides itself.
+    pub fn of(vertical: bool, listed: bool, away: bool) -> Column {
+        match (vertical, listed, away) {
+            (true, true, _) => Column::Shown,
+            (true, false, true) => Column::Away,
+            _ => Column::Strip,
+        }
+    }
+}
+
+/// Where one door of the chrome stands in a frame.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Home {
+    /// The first row of the list, at the end that is away from the button that puts the list away.
+    Head,
+    /// The last row of the list, the foot.
+    Foot,
+    /// The right end of the bar.
+    Bar,
+    /// Nowhere on the screen: a line of the one `...` menu stands for it (the person hid it).
+    Menu,
+}
+
+/// What `plan` is asked about one frame.
+#[derive(Clone, Copy, Debug)]
+pub struct Facts<'a> {
+    pub column: Column,
+    /// What the person hid of the bar's buttons (the calm set where they never chose).
+    pub hidden: &'a Hidden,
+}
+
+/// Where the doors that have two homes stand in one frame. The bar and the list both ask this one plan and decide nothing of their own, so a door is never drawn twice or in
+/// neither: while the list stands in the layout its head holds the search and its foot the one menu, and a window that has no column in the layout has them at the right end of
+/// the bar, where they always were.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Plan {
+    pub search: Home,
+    pub more: Home,
+}
+
+/// Where each door stands. A button that the person hid is theirs: a hidden search is a line of the one menu in every window. The one menu is never hidden (it holds the lines
+/// for what is).
+pub fn plan(facts: Facts<'_>) -> Plan {
+    let column = facts.column == Column::Shown;
+    Plan {
+        search: if facts.hidden.has("palette") { Home::Menu } else if column { Home::Head } else { Home::Bar },
+        more: if column { Home::Foot } else { Home::Bar },
+    }
+}
+
+impl Plan {
+    /// The probe names of what stands at `home`, in the order it is drawn. In the bar they are the names of the bar's buttons, in the head and the foot those of the list's.
+    #[cfg(test)]
+    pub fn at(&self, home: Home) -> Vec<&'static str> {
+        let all = [(self.search, "palette", "side-search"), (self.more, "bar-more", "side-more")];
+        all.into_iter().filter(|(at, ..)| *at == home).map(|(_, in_bar, in_column)| if home == Home::Bar { in_bar } else { in_column }).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -428,5 +503,68 @@ mod tests {
         let split = visible(0.0, &slots, &Hidden::default(), BAR_ORDER);
         assert_eq!(split.shown, words(&["palette"]));
         assert_eq!(split.overflow, words(&["files"]));
+    }
+
+    // ---- the plan (his A858, the study `research95_chrome_one_place`, end state A) ----
+
+    /// The column that a frame has: the list in the layout is the only one that holds doors; a list that is put away or hides is away; the tabs along the top, by the setting
+    /// or because a window under 480 points has no room for the list, are the strip.
+    #[test]
+    fn the_column_is_shown_only_where_the_list_stands_in_the_layout() {
+        assert_eq!(Column::of(true, true, false), Column::Shown, "the list in the layout");
+        assert_eq!(Column::of(true, false, true), Column::Away, "put away, or hiding in its drawer");
+        assert_eq!(Column::of(true, false, false), Column::Strip, "the setting says vertical and a window under 480 points has no room for it");
+        assert_eq!(Column::of(false, false, false), Column::Strip, "the tabs along the top");
+        assert_eq!(Column::of(false, true, true), Column::Strip, "the setting says horizontal: no column, whatever else is said");
+        assert_eq!(Column::of(true, true, true), Column::Shown, "a frame in which the list comes back is a frame with the column");
+    }
+
+    /// R4: while the column is shown its head holds the search and its foot the one menu and the bar has neither; everywhere else the bar holds both, as it did.
+    #[test]
+    fn the_search_and_the_menu_stand_in_the_column_while_it_is_shown_and_in_the_bar_everywhere_else() {
+        let none = Hidden::default();
+        for (column, search, more) in [
+            (Column::Shown, Home::Head, Home::Foot),
+            (Column::Away, Home::Bar, Home::Bar),
+            (Column::Strip, Home::Bar, Home::Bar),
+        ] {
+            let seen = plan(Facts { column, hidden: &none });
+            assert_eq!((seen.search, seen.more), (search, more), "{column:?}");
+        }
+        let shown = plan(Facts { column: Column::Shown, hidden: &none });
+        assert_eq!((shown.at(Home::Head), shown.at(Home::Foot), shown.at(Home::Bar)), (vec!["side-search"], vec!["side-more"], Vec::<&str>::new()));
+        let strip = plan(Facts { column: Column::Strip, hidden: &none });
+        assert_eq!((strip.at(Home::Head), strip.at(Home::Foot), strip.at(Home::Bar)), (Vec::<&str>::new(), Vec::<&str>::new(), vec!["palette", "bar-more"]));
+    }
+
+    /// A button that the person hid is theirs in every window: a hidden search has no home but a line of the one menu, and the one menu cannot be hidden.
+    #[test]
+    fn a_search_the_person_hid_is_a_line_of_the_menu_in_every_window() {
+        let hidden = Hidden::saved(&words(&["palette", "bar-more"]));
+        for column in [Column::Shown, Column::Away, Column::Strip] {
+            let seen = plan(Facts { column, hidden: &hidden });
+            assert_eq!(seen.search, Home::Menu, "{column:?}");
+            assert_ne!(seen.more, Home::Menu, "{column:?}: the menu holds the lines and is never one");
+            assert!(seen.at(Home::Head).is_empty() && !seen.at(Home::Bar).contains(&"palette"), "{column:?}: nothing draws it");
+        }
+    }
+
+    /// Every door has ONE home in every frame: what the plan names at the head, the foot and the bar is each name once, and every name is a probe name that the window knows (the
+    /// bar's are ids of the table, the column's are the two new ones).
+    #[test]
+    fn every_door_has_one_home_and_each_name_is_a_probe_name() {
+        for hidden in [Hidden::default(), Hidden::calm(Place::Bar), Hidden::saved(&words(&["palette"]))] {
+            for column in [Column::Shown, Column::Away, Column::Strip] {
+                let seen = plan(Facts { column, hidden: &hidden });
+                let mut names: Vec<&str> = [Home::Head, Home::Foot, Home::Bar].into_iter().flat_map(|home| seen.at(home)).collect();
+                let count = names.len();
+                names.sort_unstable();
+                names.dedup();
+                assert_eq!(names.len(), count, "{column:?}: a name is drawn at two homes: {names:?}");
+                for name in &names {
+                    assert!(*name == "side-search" || *name == "side-more" || button(name).is_some_and(|button| button.place == Place::Bar), "{name} is no probe name of ours");
+                }
+            }
+        }
     }
 }

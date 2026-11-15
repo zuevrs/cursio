@@ -69,7 +69,7 @@ pub(super) fn taken_by_the_group(x: f32, right: f32, group_left: f32, floor: f32
 /// What the bar's buttons need at the right end of the row, in points, for what `draws` keeps of them and `update` for the mark of a newer Cursio: the same slots that
 /// `bar::bar_draws` judges them by, which is what the last frame had in hand until the frame that draws them has measured them.
 pub(super) fn group_room(draws: &bar::BarDraws, update: f32) -> f32 {
-    bar::keeps_room(draws.files, draws.board, draws.project) + update
+    bar::keeps_room(draws.carried, draws.files, draws.board, draws.project) + update
 }
 
 impl Workspace {

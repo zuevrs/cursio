@@ -845,6 +845,9 @@ mod strip_shadow_room_tests;
 // given to every Thread in one cell (`files.side_card`), and written with the rest of the layout.
 #[cfg(all(test, feature = "offscreen"))]
 mod side_card_tests;
+// The list is ONE column (his A858, `research95`): its head holds the search and its foot the one menu while it stands in the layout, and the bar has neither then.
+#[cfg(all(test, feature = "offscreen"))]
+mod chrome_column_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -87,7 +87,9 @@ fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
     let none = boxes_in(cx, handle, &workspace, None);
     assert!(!none.contains_key("projects-chip"), "{layout:?}: a pane in no project has no chip: {:?}", none.keys().collect::<Vec<_>>());
     assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{layout:?}: and the describe does not name a chip that is not drawn");
-    assert!(none.contains_key("palette"), "{layout:?}: the rest of the bar is drawn: {:?}", none.keys().collect::<Vec<_>>());
+    // The search is the list's head's while the list stands beside the panes (MENDED to the new fact of his A858, rule 8: it was the bar's in both layouts).
+    let search = if layout == TabsLayout::Vertical { "side-search" } else { "palette" };
+    assert!(none.contains_key(search), "{layout:?}: the rest of the bar is drawn, and the search where it stands: {:?}", none.keys().collect::<Vec<_>>());
     assert!(menu_has_a_line_for(cx, &workspace, "projects-chip"), "{layout:?}: the way to the projects stays, as a line of the one menu");
     let named = boxes_in(cx, handle, &workspace, Some("/work/alpha"));
     assert!(named.contains_key("projects-chip"), "{layout:?}: a pane in a project has the chip: {:?}", named.keys().collect::<Vec<_>>());
