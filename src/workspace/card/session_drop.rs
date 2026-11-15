@@ -1,5 +1,6 @@
 //! A row of an earlier session, carried onto a pane: let go over it, the session goes back there, in the place of the pane, as a press on the row goes
-//! back to it in a tab of its own (`session_go`, the same route: the agent's own screen where it has one here, else a Thread). A pane that has
+//! back to it in a tab of its own (`session_default_go`, the same route: the Thread where the agent has a chat form for the session, since `fix419`,
+//! else the agent's own screen where it has one here). A pane that has
 //! something running in it is not ended for a drop (`Terminal::resume_refusal`, the rule that `Resume thread` has): the box over it says `In use` and
 //! the drop says in the pane why it did nothing. A session that a pane already holds is brought to the front, as for a press.
 
@@ -117,6 +118,7 @@ impl Workspace {
         self.files.card.session_over = None;
         match self.session_default_go(&carried.seen) {
             Go::Past(past) => self.resume_session_at(ResumeAt::Pane(id), &past, false, window, cx),
+            Go::Chat(past) => self.resume_session_at(ResumeAt::Pane(id), &past, true, window, cx),
             Go::Asked(said) => self.resume_asked_at(ResumeAt::Pane(id), &said, window, cx),
         }
         cx.notify();
