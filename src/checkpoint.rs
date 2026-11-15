@@ -1769,8 +1769,10 @@ enum Convert {
     /// (`working-tree-encoding`). What goes back is what `git cat-file --filters` makes of the blob, which is what a checkout writes.
     Own,
     /// `core.autocrlf` alone, with no attribute of the path to say more. It writes CR LF where the blob has LF, whatever the file was before, and a blob has LF whichever the file had
-    /// (it is what git keeps of both): a file that had LF only (an agent's, a script's, one that a Mac wrote) came back longer than it was, 46 bytes as 49 (b1903). It is written as the
-    /// file that stands there now is written (`has_crlf_now`): git's way where that one has CR LF, and as the blob is where it has not.
+    /// (it is what git keeps of both): a file that had LF only (an agent's, a script's, one that a Mac wrote) came back longer than it was, 46 bytes as 49 (b1903). It is written with the
+    /// line ends that the file had when the checkpoint was made where the index can say them (`crlf_at_start`: the size that the file had when git last looked at it, against the length
+    /// of its blob), so that a file the agent rewrote with LF, or took away, comes back as it was; and where it cannot, as the file that stands there now is written (`has_crlf_now`):
+    /// git's way where that one has CR LF, and as the blob is where it has not.
     Autocrlf,
 }
 
@@ -1824,6 +1826,78 @@ fn has_crlf_now(top: &Path, rel: &Path) -> bool {
     }
     let mut head = Vec::new();
     std::fs::File::open(&path).and_then(|file| file.take(64 * 1024).read_to_end(&mut head)).is_ok() && head.windows(2).any(|pair| pair == b"\r\n")
+}
+
+/// What the index says of the files it lists: the blob of each, and the size that the file had when git last looked at it (`ls-files --debug`). The index is the one place where git keeps
+/// the size of the file that a blob came from, and a file with CR LF is longer than its blob, which has LF, by a byte for each line.
+fn index_sizes(git: &Git) -> Result<HashMap<String, (String, u64)>> {
+    let out = git.ask(&["ls-files", "--stage", "--debug", "-z", "--full-name"])?;
+    let mut found = HashMap::new();
+    let mut at = 0;
+    while at < out.len() {
+        // `<mode> <blob> <stage>\t<path>` ends with a NUL, and `--debug` follows it with five lines, of which the last has the size.
+        let Some(end) = out[at..].iter().position(|byte| *byte == 0).map(|end| at + end) else { break };
+        let head = String::from_utf8_lossy(&out[at..end]).into_owned();
+        at = end + 1;
+        let mut size = None;
+        for _ in 0..5 {
+            let stop = out[at..].iter().position(|byte| *byte == b'\n').map_or(out.len(), |stop| at + stop);
+            if let Some(rest) = String::from_utf8_lossy(&out[at..stop]).trim_start().strip_prefix("size:") {
+                size = rest.split_whitespace().next().and_then(|size| size.parse::<u64>().ok());
+            }
+            at = (stop + 1).min(out.len());
+        }
+        let Some((fields, path)) = head.split_once('\t') else { continue };
+        let mut fields = fields.split(' ');
+        if let (Some(_mode), Some(blob), Some("0"), Some(size)) = (fields.next(), fields.next(), fields.next(), size) {
+            found.insert(path.to_string(), (blob.to_string(), size));
+        }
+    }
+    Ok(found)
+}
+
+/// How long each of these objects is, in bytes: an object that is not a blob is not in the answer.
+fn blob_sizes(git: &Git, ids: &[String]) -> Result<HashMap<String, u64>> {
+    let mut wanted: Vec<&String> = ids.iter().collect();
+    wanted.sort();
+    wanted.dedup();
+    if wanted.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let lines = wanted.iter().map(|id| format!("{id}\n")).collect::<String>().into_bytes();
+    let said = git.ask_with(&["cat-file", "--batch-check"], Some(lines))?;
+    let mut found = HashMap::new();
+    for (id, line) in wanted.iter().zip(String::from_utf8_lossy(&said).lines()) {
+        let mut field = line.split(' ');
+        if let (_, Some("blob"), Some(size)) = (field.next(), field.next(), field.next().and_then(|size| size.parse::<u64>().ok())) {
+            found.insert((*id).clone(), size);
+        }
+    }
+    Ok(found)
+}
+
+/// For each of these paths, whether the file had CR LF when the checkpoint was made, where the index can say: the file is longer in the index than its blob (a byte for each line) when it had,
+/// and as long when it had LF only. `content` has the blobs that the paths go back to. A path that the index does not list (a file that was not tracked, a path that was taken out of it) or
+/// lists with a size that says nothing is not in the answer, and `has_crlf_now` is all there is for it. An entry that is not the blob the file goes back to is a file that was edited since it was
+/// added (the person's edits are in the work tree and not in the index, and keep the line ends of the file): it is read as well, by the length of its own blob.
+fn crlf_at_start(git: &Git, wanted: &[&str], content: &HashMap<String, Vec<u8>>) -> HashMap<String, bool> {
+    if wanted.is_empty() {
+        return HashMap::new();
+    }
+    let Ok(index) = index_sizes(git) else { return HashMap::new() };
+    let others: Vec<String> = wanted.iter().filter_map(|path| index.get(*path)).map(|(blob, _)| blob).filter(|blob| !content.contains_key(blob.as_str())).cloned().collect();
+    let lengths = blob_sizes(git, &others).unwrap_or_default();
+    let mut found = HashMap::new();
+    for path in wanted {
+        let Some((blob, size)) = index.get(*path) else { continue };
+        let length = content.get(blob.as_str()).map(|bytes| bytes.len() as u64).or_else(|| lengths.get(blob).copied());
+        match length {
+            Some(length) if *size > length => found.insert((*path).to_string(), true),
+            Some(length) if *size == length => found.insert((*path).to_string(), false),
+            _ => None,
+        };
+    }
+    found
 }
 
 /// The content that git writes to the work tree for a path whose blob is `id`.
@@ -1982,6 +2056,14 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
     });
     let ids: Vec<String> = doing.iter().filter_map(|(_, _, act)| if let Act::Put(entry) = act { Some(entry.id.clone()) } else { None }).collect();
     let content = blobs(&git, &ids)?;
+    // The line ends that a file had at the start, for the files that only `core.autocrlf` decides the line ends of (what the index knows of them; a file that stands now with the
+    // other line ends than it had, or does not stand, is the reason to ask).
+    let plain: Vec<&str> = doing
+        .iter()
+        .filter(|(path, _, act)| matches!(act, Act::Put(entry) if entry.mode != 0o120000) && conversion.get(path) == Some(&Convert::Autocrlf))
+        .map(|(path, _, _)| path.as_str())
+        .collect();
+    let crlf_then = crlf_at_start(&git, &plain, &content);
     for (path, rel, act) in doing {
         let done = match way_is_plain(&repo.top, &rel, matches!(act, Act::Put(_))) {
             Ok(true) => match &act {
@@ -1989,7 +2071,13 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
                 // written empty for want of its content.)
                 Act::Put(entry) => match content.get(&entry.id) {
                     // A link is its target and is never converted; the rest, when git converts it, is as git writes it.
-                    Some(bytes) if entry.mode != 0o120000 && conversion.get(&path) == Some(&Convert::Autocrlf) && !has_crlf_now(&repo.top, &rel) => put(&repo.top, &rel, entry.mode, bytes),
+                    Some(bytes)
+                        if entry.mode != 0o120000
+                            && conversion.get(&path) == Some(&Convert::Autocrlf)
+                            && !crlf_then.get(&path).copied().unwrap_or_else(|| has_crlf_now(&repo.top, &rel)) =>
+                    {
+                        put(&repo.top, &rel, entry.mode, bytes)
+                    }
                     Some(_) if entry.mode != 0o120000 && matches!(conversion.get(&path), Some(Convert::Own | Convert::Autocrlf)) => match converted(&git, &path, &entry.id) {
                         Ok(bytes) => put(&repo.top, &rel, entry.mode, &bytes),
                         Err(error) => Err(std::io::Error::other(format!("git could not convert it: {error}"))),
@@ -2875,3 +2963,5 @@ mod line_ends_back_tests;
 mod gate_starts_tests;
 #[cfg(test)]
 mod warm_tests;
+#[cfg(test)]
+mod line_ends_kept_tests;
