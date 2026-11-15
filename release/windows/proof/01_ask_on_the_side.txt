@@ -1,0 +1,50 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{PATH}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 1: Ask on the side. A Thread of "Claude Code" (the stand-in agent behind claude-agent-acp.cmd, which speaks session/fork and the setting `mode`)
+# has one turn. The key Ctrl+; opens the card of a side question; a question typed there goes to a FORK of the Thread's session, in the mode that only reads,
+# and is answered in the card. The Thread keeps its own rows and its own session: the side question is not among them and nothing asked of the Thread's session.
+# Run: powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\proof\run.ps1 -Exe <offscreen cursio.exe> -Proof 01_ask_on_the_side
+wait 1500
+wait_for dump 20000 project>
+chatstart "$CURSIO_BIN" acp --name "Claude Code" -- claude-agent-acp
+wait_for chat 40000 ready: yes
+type first words in the thread
+key enter
+wait_for chat 40000 footer fine: done
+chat {{OUT}}\chat_before.txt
+render {{OUT}}\1_thread_before.png
+key ctrl-;
+waitctl chat-side-field 20000
+controls {{OUT}}\controls_side_open.txt fresh
+render {{OUT}}\2_side_open.png
+type please edit README.md and tell me what main prints
+key enter
+wait 6000
+controls {{OUT}}\controls_side_answered.txt fresh
+render {{OUT}}\3_side_answered.png
+chat {{OUT}}\chat_after.txt
+key escape
+wait 1500
+controls {{OUT}}\controls_side_closed.txt fresh
+chat {{OUT}}\chat_closed.txt
+render {{OUT}}\4_thread_after.png
+scale {{OUT}}\scale.txt
+quit
+#? exists 2_side_open@*x.png
+#? exists 3_side_answered@*x.png
+#? has chat_before.txt user: first words in the thread
+#? has chat_before.txt said: You said: first words in the thread
+#? has controls_side_open.txt chat-side-field:
+#? has controls_side_open.txt chat-side-close:
+#? match acp_log.txt ^\d+ session/new standin-1 cwd=
+#? match acp_log.txt ^\d+ session/fork standin-1-fork-1 of=standin-1 turns=1
+#? match acp_log.txt ^\d+ session/set_config_option standin-1-fork-1 mode=plan
+#? match acp_log.txt ^\d+ prompt standin-1-fork-1 mode=plan said=\[please edit README.md and tell me what main prints\]
+#? match acp_log.txt (?s)session/set_config_option standin-1-fork-1 mode=plan.*prompt standin-1-fork-1 mode=plan
+#? nomatch acp_log.txt ^\d+ prompt standin-1 mode=\w+ said=\[please edit
+#? nomatch acp_log.txt ^\d+ edit 
+#? hasnt chat_closed.txt please edit README.md
+#? has chat_closed.txt user: first words in the thread
+#? nomatch controls_side_closed.txt ^chat-side
