@@ -1346,7 +1346,7 @@ impl Engine {
     fn changed_told(&mut self, id: &str, before: &str, value: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
         match result {
             Ok(result) => {
-                if result.get("configOptions").is_some() {
+                if names_options(&result) {
                     self.learn_settings(&result, out);
                 }
                 let name = self
@@ -1412,11 +1412,18 @@ impl Engine {
         };
         // A newer change of the setting that waits for its answer is what says what the setting is.
         let newer = self.changes.values().any(|other| other.id == change.id && !other.taken_back);
-        if !newer && result.get("configOptions").is_none() {
+        if !newer && !names_options(&result) {
             self.set_current(&change.id, &change.value, out);
         }
         self.changed(&change.id, &change.before, &change.value, Ok(result), out);
     }
+}
+
+/// Whether an agent's answer to a change names the options of its configuration: a list that has an option the window can use. An answer that has the
+/// word as `null`, as a text or an object, as an empty list or as a list of nothing that is an option says nothing of them, and the window keeps the
+/// settings that it has (the agent that does not take a change is told by its refusal, not by a list that has taken every chip away).
+fn names_options(result: &Value) -> bool {
+    !settings_of(result.get("configOptions")).is_empty()
 }
 
 /// omp's own line for a session it does not have, as the engine keeps it (`Ev::Log`: inert, redacted, cut): `Error: Session "ID" not found. Run ...`.
