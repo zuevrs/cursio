@@ -475,3 +475,4 @@ mod dsh_rows_window;
 mod new_room_low;
 mod thought_words_under_labels;
 mod at_menu_eight;
+mod live_line_stream;
