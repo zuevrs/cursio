@@ -7,8 +7,8 @@
 
 use super::*;
 use crate::chat_ui::ComposerAction;
-use crate::design::Tone;
-use crate::plugin_proto::{PluginStatus, PluginSummary, Tone as PluginTone};
+use crate::design::{Surface as _, Tone};
+use crate::plugin_proto::{PluginStatus, PluginSummary, ToastAction, Tone as PluginTone};
 use crate::settings_ui::plugins_page::PluginDo;
 use std::collections::VecDeque;
 
@@ -584,8 +584,13 @@ pub(crate) struct Toast {
     pub level: Level,
     pub title: String,
     pub sub: Option<String>,
+    /// A button on the message that runs a command of the plugin (`ui.toast`'s `action`).
+    pub action: Option<ToastAction>,
     pub until: Instant,
 }
+
+/// The most characters of an action's label that its button shows: the rest is cut.
+const ACTION_SHOWN: usize = 24;
 
 /// The messages that are up, and what lets them in: at most three stand at once (the oldest goes when a fourth comes), each stays
 /// four seconds (six for an error), and a plugin that says more than three in ten seconds is not let say the rest.
@@ -599,7 +604,8 @@ pub(crate) struct Toasts {
 impl Toasts {
     /// A message comes at `now`. It is put up, and its place is given; or it is let go of, with `None`, because the plugin has said
     /// as many as it may lately.
-    pub fn offer(&mut self, plugin: &str, name: &str, level: Level, title: &str, sub: Option<&str>, now: Instant) -> Option<u64> {
+    #[allow(clippy::too_many_arguments)]
+    pub fn offer(&mut self, plugin: &str, name: &str, level: Level, title: &str, sub: Option<&str>, action: Option<ToastAction>, now: Instant) -> Option<u64> {
         let times = self.lately.entry(plugin.to_string()).or_default();
         times.retain(|at| now.saturating_duration_since(*at) < RATE_SPAN);
         if times.len() >= TOASTS_PER_PLUGIN {
@@ -615,7 +621,9 @@ impl Toasts {
             level,
             title: cut(title, 90),
             sub: sub.map(|sub| cut(sub, 140)).filter(|sub| !sub.is_empty()),
-            until: now + level.stays(),
+            // A message that has a button stays twice as long: a button that is gone before it can be reached is no button.
+            until: now + if action.is_some() { level.stays() * 2 } else { level.stays() },
+            action: action.map(|action| ToastAction { label: cut(&action.label, ACTION_SHOWN), command: action.command }),
         });
         while self.shown.len() > TOASTS_STACKED {
             self.shown.remove(0);
@@ -679,6 +687,12 @@ const ASKED_FOR: Duration = Duration::from_secs(6);
 const DRAFT_MOST: usize = 64 * 1024;
 
 impl State {
+    /// What was asked of plugins a moment ago, as (plugin, command): for the tests, which have no server to answer.
+    #[cfg(test)]
+    pub(crate) fn asked_lately(&self) -> Vec<(String, String)> {
+        self.asked.iter().map(|(plugin, command, _)| (plugin.clone(), command.clone())).collect()
+    }
+
     fn remember(&mut self, plugin: &str, command: &str, now: Instant) {
         self.asked.retain(|(_, _, at)| now.saturating_duration_since(*at) < ASKED_FOR);
         self.asked.push_back((plugin.to_string(), command.to_string(), now));
@@ -941,16 +955,32 @@ impl Workspace {
     }
 
     /// A message from a plugin: put up as a pill, and said by the system when the window is away.
-    pub(super) fn plugin_toast(&mut self, plugin: &str, level: &str, title: &str, sub: Option<&str>, window: &mut Window, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn plugin_toast(&mut self, plugin: &str, level: &str, title: &str, sub: Option<&str>, action: Option<ToastAction>, window: &mut Window, cx: &mut Context<Self>) {
         let name = self.plugins.iter().find(|known| known.id == plugin).map_or(plugin.to_string(), |known| shown_name(known).to_string());
-        self.plugin_say((plugin, &name), Level::of(level), title, sub, Some(window), cx);
+        self.plugin_say_with((plugin, &name), Level::of(level), title, sub, action, Some(window), cx);
     }
 
     /// A message in the window's name for a plugin: `whose` is the plugin's id and the name it is shown by.
     fn plugin_say(&mut self, whose: (&str, &str), level: Level, title: &str, sub: Option<&str>, window: Option<&mut Window>, cx: &mut Context<Self>) {
+        self.plugin_say_with(whose, level, title, sub, None, window, cx);
+    }
+
+    /// The same for a message that may have a button on it: the command of the plugin that a press runs.
+    #[allow(clippy::too_many_arguments)]
+    fn plugin_say_with(
+        &mut self,
+        whose: (&str, &str),
+        level: Level,
+        title: &str,
+        sub: Option<&str>,
+        action: Option<ToastAction>,
+        window: Option<&mut Window>,
+        cx: &mut Context<Self>,
+    ) {
         let (plugin, name) = whose;
         let now = Instant::now();
-        let Some(id) = self.plugin_state.toasts.offer(plugin, name, level, title, sub, now) else {
+        let Some(id) = self.plugin_state.toasts.offer(plugin, name, level, title, sub, action, now) else {
             eprintln!("cursio: plugin {plugin} said more than {TOASTS_PER_PLUGIN} messages in {} s: the rest are dropped", RATE_SPAN.as_secs());
             if self.machine.is_none() {
                 crate::plugin_host::append_plugin_log(
@@ -1089,6 +1119,17 @@ impl Workspace {
         self.plugin_say((&plugin, &name), Level::Error, &words, None, Some(window), cx);
     }
 
+    /// The button of a message is pressed: the plugin is asked for the command it named, once, for the pane in front, and the message goes. The message goes
+    /// first, so that a second press of the same button finds nothing to run.
+    fn plugin_toast_action(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(toast) = self.plugin_state.toasts.shown().iter().find(|toast| toast.id == id).cloned() else { return };
+        self.plugin_state.toasts.dismiss(id);
+        if let Some(action) = toast.action {
+            self.run_plugin_command(&toast.plugin, &action.command);
+        }
+        cx.notify();
+    }
+
     /// A message is clicked: it goes.
     fn dismiss_plugin_toast(&mut self, id: u64, cx: &mut Context<Self>) {
         if self.plugin_state.toasts.dismiss(id) {
@@ -1144,6 +1185,30 @@ impl Workspace {
                             div().min_w_0().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(sub))
                         })),
                 )
+                // The button: a quiet word of the ladder's own, which runs the command once. It stops the click, so that the pill does not also take it.
+                .children(toast.action.as_ref().map(|action| {
+                    probe::named(
+                        div()
+                            .id(("plugin-toast-action", id))
+                            .flex_none()
+                            .h(px(24.0))
+                            .px(px(crate::design::SM))
+                            .flex()
+                            .items_center()
+                            .rounded(px(crate::design::R_SMALL))
+                            .cursor_pointer()
+                            .text_size(px(12.0))
+                            .font_weight(gpui_kit::FontWeight::MEDIUM)
+                            .text_color(theme.text)
+                            .hover_tone(&theme, Tone::Raised)
+                            .child(SharedString::from(action.label.clone()))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.plugin_toast_action(id, cx);
+                            })),
+                        move || format!("plugin-toast-action-{at}"),
+                    )
+                }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.dismiss_plugin_toast(id, cx);
@@ -1219,6 +1284,9 @@ mod ink_tests;
 #[cfg(test)]
 #[path = "plugins/hostile_tests.rs"]
 mod hostile_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "plugins/toast_action_tests.rs"]
+mod toast_action_tests;
 
 #[cfg(test)]
 mod tests {
@@ -1370,31 +1438,31 @@ mod tests {
         let mut toasts = Toasts::default();
         let t0 = Instant::now();
         for ix in 0..3 {
-            assert!(toasts.offer("a", "A", Level::Info, &format!("m{ix}"), None, t0 + Duration::from_millis(ix * 100)).is_some());
+            assert!(toasts.offer("a", "A", Level::Info, &format!("m{ix}"), None, None, t0 + Duration::from_millis(ix * 100)).is_some());
         }
         // The fourth in ten seconds is dropped, and the three stand.
-        assert_eq!(toasts.offer("a", "A", Level::Info, "m3", None, t0 + Duration::from_secs(5)), None);
+        assert_eq!(toasts.offer("a", "A", Level::Info, "m3", None, None, t0 + Duration::from_secs(5)), None);
         assert_eq!(toasts.shown().iter().map(|toast| toast.title.as_str()).collect::<Vec<_>>(), ["m0", "m1", "m2"]);
         // Another plugin has its own count, and a fourth message on the stack takes the oldest away.
-        assert!(toasts.offer("b", "B", Level::Ok, "from b", None, t0 + Duration::from_secs(5)).is_some());
+        assert!(toasts.offer("b", "B", Level::Ok, "from b", None, None, t0 + Duration::from_secs(5)).is_some());
         assert_eq!(toasts.shown().iter().map(|toast| toast.title.as_str()).collect::<Vec<_>>(), ["m1", "m2", "from b"]);
         // Ten seconds on, the plugin may speak again.
-        assert!(toasts.offer("a", "A", Level::Info, "later", None, t0 + Duration::from_secs(11)).is_some());
+        assert!(toasts.offer("a", "A", Level::Info, "later", None, None, t0 + Duration::from_secs(11)).is_some());
     }
 
     #[test]
     fn a_message_stays_four_seconds_and_an_error_six_and_a_click_takes_it_away() {
         let mut toasts = Toasts::default();
         let t0 = Instant::now();
-        let info = toasts.offer("a", "A", Level::Info, "fine", None, t0).unwrap();
-        toasts.offer("b", "B", Level::Error, "bad", Some("why"), t0).unwrap();
+        let info = toasts.offer("a", "A", Level::Info, "fine", None, None, t0).unwrap();
+        toasts.offer("b", "B", Level::Error, "bad", Some("why"), None, t0).unwrap();
         assert_eq!(toasts.next_due(), Some(t0 + Duration::from_secs(4)));
         assert!(!toasts.expire(t0 + Duration::from_secs(3)));
         assert!(toasts.expire(t0 + Duration::from_secs(5)));
         assert_eq!(toasts.shown().len(), 1);
         assert_eq!(toasts.shown()[0].sub.as_deref(), Some("why"));
         assert!(toasts.expire(t0 + Duration::from_secs(7)) && toasts.shown().is_empty());
-        let again = toasts.offer("a", "A", Level::Warn, "again", None, t0 + Duration::from_secs(20)).unwrap();
+        let again = toasts.offer("a", "A", Level::Warn, "again", None, None, t0 + Duration::from_secs(20)).unwrap();
         assert!(again > info);
         assert!(toasts.dismiss(again) && !toasts.dismiss(again));
         assert_eq!([Level::of("ok"), Level::of("warn"), Level::of("error"), Level::of("info"), Level::of("whatever")], [Level::Ok, Level::Warn, Level::Error, Level::Info, Level::Info]);

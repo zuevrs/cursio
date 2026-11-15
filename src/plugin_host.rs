@@ -84,7 +84,8 @@
 //!   - `settings.get` -> `{ settings: BTreeMap<String, Value> }` (values from `[plugin.<id>]` for keys declared in `plugin.toml`)
 //! - Notifications:
 //!   - `log { level, message }`
-//!   - `ui.toast { level, title, sub? }`
+//!   - `ui.toast { level, title, sub?, action? }`: `action` is `{ label, command }`, a button on the message that runs that command of this plugin once and
+//!     takes the message away; a message with no action is drawn as it always was
 //!   - `ui.rail.set { id, label, tone?, command? }` and `ui.rail.clear { id }`
 //!   - `ui.panel.set { panel, doc }` (`id` and `content` are read as `panel` and `doc`): the document of one of the
 //!     plugin's panels (declared in `[[panels]]` or in `init`), as the SDK's `Doc` writes it: `{ id, mode, listen, ops }`, or a
@@ -1152,6 +1153,7 @@ pub enum EngineEffect {
         level: String,
         title: String,
         sub: Option<String>,
+        action: Option<crate::plugin_proto::ToastAction>,
     },
     /// Deliver the result of a `PluginRunCommand` request.
     CommandDone {
@@ -1415,6 +1417,7 @@ impl PluginSlot {
                         level: Tone::Bad.word().to_string(),
                         title: format!("{name}: a panel was not shown"),
                         sub: Some(why.clone()),
+                        action: None,
                     });
                 }
                 Err((code.to_string(), why))
@@ -2609,12 +2612,13 @@ impl Engine {
                 });
                 Some(respond_ok(req_id, json!({ "ok": true })))
             }
-            HostCall::UiToast { level, title, sub } => {
+            HostCall::UiToast { level, title, sub, action } => {
                 effects.push(EngineEffect::BroadcastToast {
                     plugin: id.to_string(),
                     level: level.word().to_string(),
                     title: title.clone(),
                     sub: sub.clone(),
+                    action: action.clone(),
                 });
                 Some(respond_ok(req_id, json!({ "ok": true })))
             }
@@ -3249,6 +3253,10 @@ pub trait HostBackend: Send + Sync + 'static {
     fn broadcast_plugins(&self, plugins: Vec<PluginSummary>);
     /// Broadcasts `Reply::PluginToast` to connected windows.
     fn broadcast_toast(&self, plugin: String, level: String, title: String, sub: Option<String>);
+    /// The same with the action that the message offers. A backend that has no way to say one tells the message as it was, without it.
+    fn broadcast_toast_action(&self, plugin: String, level: String, title: String, sub: Option<String>, _action: Option<crate::plugin_proto::ToastAction>) {
+        self.broadcast_toast(plugin, level, title, sub);
+    }
     /// Reads the current enabled plugin IDs (`[plugins] enabled`) and `[plugin.<id>]` tables from `config.toml`.
     fn load_config(&self) -> (HashSet<String>, BTreeMap<String, PluginUserConfig>);
     /// Persists `[plugins] enabled` in `config.toml` via `config_edit`.
@@ -4589,8 +4597,9 @@ fn apply_effects(
                 level,
                 title,
                 sub,
+                action,
             } => {
-                setup.backend.broadcast_toast(plugin, level, title, sub);
+                setup.backend.broadcast_toast_action(plugin, level, title, sub, action);
             }
             EngineEffect::CommandDone { req_token, result } => {
                 if let Some(reply) = pending_cmd_replies.commands.remove(&req_token) {
