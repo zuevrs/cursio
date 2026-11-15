@@ -600,8 +600,10 @@ usage: cursio                 open the window
                               in what an agent already has; --dry-run says which files it
                               would write and writes none (cursio library --help)
        cursio sessions [--all] [--product NAME] [--json] [--machine NAME]
+       cursio sessions --find WORDS [--product NAME] [--json] [--machine NAME]
                               the sessions that agents had before, a project's or all
-                              of Codex's, newest first (cursio sessions --help)
+                              of Codex's, newest first; --find lists the Threads of every
+                              folder in which the words were said (cursio sessions --help)
        cursio account [list|add|use|status|rotate|auto-rotate] [AGENT] [PROFILE] [--json]
                               named account profiles and quota status for coding
                               agents (cursio account --help)
