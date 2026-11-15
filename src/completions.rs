@@ -171,7 +171,7 @@ pub const VERBS: &[Verb] = &[
         "sessions",
         "the sessions that agents had before, a project's or all of Codex's",
         &[],
-        &["--all", "--product", "--json", "--machine", "--help"],
+        &["--all", "--product", "--json", "--machine", "--find", "--help"],
         More::Nothing,
     ),
     verb(

@@ -59,6 +59,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - `Review with…` stands in the strip under the last answer of a turn that changed a file or said code, and in the message's menu. It lists the agents that are ready, your Thread's own agent last and marked `same agent`; the one you pick reads the turn in a side Thread that only reads, and an agent with no way to only read is a row that cannot be chosen. The answer comes back as one card under the turn, `Reviewed by Codex`, with `Open`, `Send to Claude Code` (it puts the findings in the field and sends nothing) and `Dismiss`; a turn has one review at a time (`Review under way`), the agent that reviewed it shows `reviewed` until you dismiss its card, and the cards come back when the session is opened again.
 - `Ask on the side` answers the moment a question goes: its card has the Thread's own field with a round send button, the field empties and says `Waiting for the answer…` (`Next question waits…` for a second one typed meanwhile), the arrow becomes a stop square, the mark in the head breathes and one dim line under the question says what the side does, with its time. The answer streams into its own row under its thought with its copy button after it, and the card stays inside its pane at any width from 300 to 1200 points and ends above the Thread's own send button, as the sheet over a pane under 480 points does. A question with no answer for a minute says `No answer yet` with a `Stop` and goes on waiting, and a side that failed is one quiet card with its reason, the agent's own words behind `Details`, and `Try again`, which asks for another side with the last question held.
 - In an answer the block under a heading stands 4 points under it and a list 8 points under the paragraph that brings it in, where both stood a full block gap, and a heading is set on a line of whole points, so that no box of the Thread is half a point high. The words of the field begin 12 points in from the column's edge at every width, where the words of every row begin, and the `+` stands among the chips at the right of the text.
+- A Cloudflare block page (a 403 that says `cloudflare`, `cf-ray`, `attention required` or `just a moment`) is now sent again like the service's other failures, and is no longer taken for a sign-in problem.
 
 ### Terminal
 
@@ -103,6 +104,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 - A Stop over a turn of dsh that ran a command as a background job, or that waits for a job an earlier turn began, says `Stopped, may still be running`, and a moment after it Cursio ends the shells that the turn started and says so under it (`Stopped. The command it started was ended.`); before, the Thread said only `Stopped` while the job ran on.
 - A checklist that a subagent of Claude Code keeps no longer takes the place of the Thread's own list of steps in the plan card, and the removal of that checklist no longer empties it.
 - `Send now` puts a message into the running turn of an OpenCode 2 that says it takes one (OpenCode 1.19 still stops the turn and sends it), and the tip of OpenCode's row in the list of agents no longer says `stops to send`. This was written from OpenCode's own source and has not run against a real OpenCode 2. OpenCode's settings sheet has no `Sharing` row any more, since OpenCode took session sharing out in 1.19.1.
+- A Claude limit that names a clock and a zone (`resets 6:20pm (Asia/Calcutta)`) now gives the real reset time to the rotation of accounts, and a profile that is kept as exhausted with no time is let back into the rotation after six hours.
 
 ### Computers
 
@@ -135,6 +137,7 @@ Cursio is in alpha, so a version can change how something works. These notes lis
 ### The command line
 
 - `--notify end|stuck|off` on `cursio agent start` says when a helper wakes its Manager, the line `Tell the Manager` on a helper's row says the same in the window, and `cursio whoami` says what is set.
+- `cursio sessions --find WORDS` lists the Threads, in every folder, in which you or an agent said all of the words (of three letters or more) in one message, each with the line that says them: the ones that the search of the window gives, with `--json`, and in a build with no window too.
 
 ## 0.1.0-alpha.3 - 2026-11-07
 
