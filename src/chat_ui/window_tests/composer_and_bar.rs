@@ -327,7 +327,7 @@ pub(super) fn bar_names(boxes: &Boxes) -> Vec<&String> {
     boxes
         .keys()
         .filter(|name| {
-            matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more" | "chat-omp-settings")
+            matches!(name.as_str(), "chat-attach" | "chat-where" | "chat-voice" | "chat-send" | "chat-stop" | "chat-usage" | "chat-more" | "chat-omp-settings")
                 || name.starts_with("chat-setting-")
         })
         .collect()

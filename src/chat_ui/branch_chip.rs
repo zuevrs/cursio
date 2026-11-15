@@ -175,7 +175,7 @@ pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
 }
 
 impl ChatView {
-    /// The window tells how to ask where the folder of this Thread stands now. Without it the chain has the folder alone.
+    /// The window tells how to ask where the folder of this Thread stands now. A Thread that was never told has no chain, as the chip over the field never stood with no source to ask.
     pub fn set_where_source(&mut self, source: WhereSource) {
         self.pills.branch.place = Some(source);
     }
@@ -219,6 +219,7 @@ impl ChatView {
         if !self.thread_width().is_none_or(stands) {
             return None;
         }
+        self.pills.branch.place.as_ref()?;
         let path = self.where_path(cx);
         let now = self.where_now(cx);
         let pull_request = self.branch_chip_now(cx);
