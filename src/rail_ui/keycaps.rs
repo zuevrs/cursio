@@ -64,7 +64,12 @@ pub(super) fn answer_key(answers: Answers, ix: usize) -> Option<String> {
     }
 }
 
-/// A cap on a thing filled with `ground`: the key in the faint ink on a step lit towards the text, so that it is seen on a field, on a button and on a row alike.
+/// The ground of a cap that stands on `ground`: a step of the text's ink over it, so that the cap is seen on a field, on a button and on a row alike.
+pub(super) fn cap_ground(ground: Hsla, theme: &Theme) -> Hsla {
+    crate::theme::mix(ground, theme.text, CAP_SHARE)
+}
+
+/// A cap on a thing filled with `ground`: the key in the faint ink on `cap_ground`.
 pub(super) fn cap(key: &str, ground: Hsla, theme: &Theme) -> gpui_kit::Div {
-    crate::controls::key_cap_over(key.to_string(), theme.text_faint, crate::theme::mix(ground, theme.text, CAP_SHARE))
+    crate::controls::key_cap_over(key.to_string(), theme.text_faint, cap_ground(ground, theme))
 }
