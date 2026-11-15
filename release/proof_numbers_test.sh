@@ -291,6 +291,8 @@ expect "a refusal asked the system for nothing" "$([ -e "$FAKE/calls.log" ] && e
 newcase
 win 5
 mem 5 stand
+# The folders of other runs (a run that was killed leaves its own) are not this run's to answer for: only what appears during it counts.
+folders_before=$(ls -d /tmp/pn.* 2>/dev/null | sort)
 runit "$tmp/apps/Stand.app" --runs 5 --idle 0 --probe "$tmp/fake_probe" --out "$tmp/out.md" --raw "$tmp/raw.txt"
 expect "five starts by open: it went through" "$rc" 0
 has "the median of 100 .. 500 ms is 300, the worst 500, the best 100" "$said" "| 5 of 5 | 300 ms | 500 ms | 100 ms |"
@@ -315,7 +317,7 @@ expect "every start is ended, and once more at the end" "$(( $(calls_of stop) >=
 expect "the report was written to --out" "$(grep -c '^## Proof numbers: Stand.app' "$tmp/out.md")" 1
 expect "the raw numbers are one line for each start, and the size" "$(grep -c '^start run=' "$tmp/raw.txt") $(grep -c '^size ' "$tmp/raw.txt")" "5 1"
 has "a raw line has the bytes" "$(sed -n 2p "$tmp/raw.txt")" "footprint_bytes=$((40 * 1048576 + 10 * 1048576))"
-expect "the temporary folders are gone" "$(ls -d /tmp/pn.* 2>/dev/null | wc -l | tr -d ' ')" 0
+expect "the temporary folders of this run are gone" "$(comm -13 <(printf '%s\n' "$folders_before") <(ls -d /tmp/pn.* 2>/dev/null | sort) | wc -l | tr -d ' ')" 0
 
 # 3b. started directly: no open, a clean environment.
 newcase
