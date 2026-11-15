@@ -159,8 +159,8 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
         need(took < slack_for(Duration::from_secs(1)), || format!("a frame of 100 splices took {took:?} of CPU"))
     });
     // The same with letters of two bytes: the offsets are in 16-bit units and a letter of two bytes is one. The text is walked up to the place of the edit (the
-    // first byte of each letter says how long it is) and is never copied: that walk is what is left, about 17 ms for each edit of six megabytes in this program,
-    // where this crate is not optimised, against 100 ms and more that the copies cost; six seconds for the two hundred is the bound, a third of what they cost.
+    // first byte of each letter says how long it is) and is never copied: that walk is what is left, 17 to 24 ms for each edit of six megabytes in this program,
+    // where this crate is not optimised, against 90 to 100 ms that the copies cost; nine seconds for the two hundred is the bound, about half of what they cost.
     matrix.cell_costing("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, 1, 9, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
@@ -172,7 +172,7 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
             }
         });
         eprintln!("MEASURE tsp splice | 200 splices of a text of 3,000,000 letters of two bytes | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(6)), || format!("200 splices took {took:?} of CPU"))?;
+        need(took < slack_for(Duration::from_secs(9)), || format!("200 splices took {took:?} of CPU"))?;
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let text = surface.nodes["t"].props["text"].as_str().unwrap_or_default();
         need(text.chars().count() == 3_000_000 && text.contains('b'), || format!("the text is {} letters", text.chars().count()))
