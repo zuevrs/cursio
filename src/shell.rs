@@ -3774,8 +3774,10 @@ impl Shell {
                 return;
             }
             RailEvent::Peek(key) => {
-                // When a card is already open and no answer is being held, moving along the circles shows each in turn.
-                if self.rail_card.is_some() && self.rail_card.as_ref() != Some(key) && self.rail_pending.is_none() {
+                // When a card is already open and no answer is being held, moving along the circles shows each in turn: where the pointer is looked for the card goes to a circle the
+                // pointer has rested on (`Host::peek_now`), so a hand on its way along the column opens none of the cards it passes over.
+                let may = self.rail_card.is_some() && self.rail_card.as_ref() != Some(key) && self.rail_pending.is_none();
+                if self.rail.peek_now(key, may, cx) {
                     self.rail_card = Some(key.clone());
                 } else {
                     return;
