@@ -149,6 +149,7 @@ mod silent_start;
 mod undo_scopes;
 mod undo_turns;
 mod edits_card_undo;
+mod edits_head_narrow;
 mod suggested_files;
 mod perf_thread;
 mod mascot;
