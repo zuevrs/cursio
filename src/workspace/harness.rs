@@ -557,9 +557,9 @@ impl Workspace {
                 ));
             }
         }
-        // What the chip in the bar says of the project the pane in front is in. A pane in no project has no chip (build130_tab_list_one_list),
-        // so the line says `none` and not a word the bar does not draw.
-        out.push_str(&match self.bar_project() {
+        // What the chip in the bar says of the project the pane in front is in. A pane in no project has no chip (build130_tab_list_one_list), and no pane has one while the list of
+        // tabs stands in the layout (its headings are the projects: build297_sessions_in_the_list), so the line says `none` and not a word the bar does not draw.
+        out.push_str(&match self.bar_project().filter(|_| !self.files.card.in_list.get()) {
             Some(found) => format!(
                 "bar: projects chip: {}{}\n",
                 projects::name_of(&found.root),
