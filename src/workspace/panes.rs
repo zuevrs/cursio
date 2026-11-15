@@ -1151,8 +1151,11 @@ impl Workspace {
             && let Some(pane) = self.panes.get_mut(&tab.focused) {
                 pane.attention = false;
             }
-        // A float that is put away is not drawn: the keyboard is not noticed in it.
-        let focused = self.float.panes(tab).into_iter().filter(|id| !self.float.is_minimized(tab.id, *id)).find(|id| {
+        // A float that is put away is not drawn: the keyboard is not noticed in it. Two panes of the Browser share its one seat (`BrowserSeat`), so the pane that had the
+        // keyboard is asked first: it keeps it while the seat is held, and the pane that is chosen for the page is not taken for the first one that has the seat.
+        let mut asked: Vec<PaneId> = self.float.panes(tab).into_iter().filter(|id| !self.float.is_minimized(tab.id, *id)).collect();
+        asked.sort_by_key(|id| *id != tab.focused);
+        let focused = asked.into_iter().find(|id| {
             self.panes
                 .get(id)
                 .is_some_and(|pane| pane.holds_keyboard(window, cx))

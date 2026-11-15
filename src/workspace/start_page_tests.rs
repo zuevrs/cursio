@@ -54,7 +54,7 @@ fn panes(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> usize {
     cx.update(|cx| ws.read(cx).panes.len())
 }
 
-/// What the page of the Thread in `pane` says of itself (`chips 3 hint | alpha lit ring | beta | terminal`), as a script reads it; none where the pane is no page.
+/// What the page of the Thread in `pane` says of itself (`chips 4 hint | alpha lit ring | beta | browser | terminal`), as a script reads it; none where the pane is no page.
 fn page_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Option<String> {
     cx.update(|cx| ws.read(cx).panes.get(&pane)?.chat.as_ref().and_then(|chat| chat.read(cx).page_describe(cx)))
 }
@@ -137,17 +137,23 @@ fn a_new_tab_is_a_page_of_tiles_and_not_a_thread_with_tiles_drawn_in_it(cx: &mut
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     assert_eq!((tabs(cx, &ws), is_page(cx, &ws, page)), (2, true), "the plus makes a tab, and the tab is the page");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Terminal last");
+    // Mended to the new fact (build294, his A856 `the browser as a tab like the terminal`): the Browser is a tile like the Terminal, the other thing that is no agent, and stands between
+    // the agents and it. Four tiles stand in one row now, where three did, so the page says `chips 4` and has `browser` before `terminal`.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"), "the agents that are here in the order of the list, the one a new tab takes lit and ringed, the Browser and the Terminal last");
     let drawn = spots(cx, handle, "chat-start-");
     let at = |name: &str| drawn.get(name).copied().unwrap_or_else(|| panic!("{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>()));
     let (page_box, title, hint) = (at("chat-start-page"), at("chat-start-title"), at("chat-start-hint"));
-    let (alpha, beta, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-terminal"));
-    assert!(alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= shell[0] + 0.5, "Alpha, Beta, Terminal, in one line: {alpha:?} {beta:?} {shell:?}");
-    assert!(alpha[1] == beta[1] && beta[1] == shell[1], "{alpha:?} {beta:?} {shell:?}");
-    // The agents are chips of 112 by 36; the Terminal's is as high and 124 wide, its key standing beside its name on the same line where the row has the room (this one has).
+    let (alpha, beta, web, shell) = (at("chat-start-tile-alpha"), at("chat-start-tile-beta"), at("chat-start-tile-browser"), at("chat-start-tile-terminal"));
+    // Mended with it: the Browser's chip stands in the one line, between Beta's and the Terminal's.
     assert!(
-        [alpha, beta].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5) && [alpha, beta, shell].iter().all(|tile| (tile[3] - 36.0).abs() <= 0.5) && (shell[2] - 124.0).abs() <= 0.5,
-        "chips of 112 by 36, the Terminal's 124 wide: {alpha:?} {shell:?}"
+        alpha[0] + alpha[2] <= beta[0] + 0.5 && beta[0] + beta[2] <= web[0] + 0.5 && web[0] + web[2] <= shell[0] + 0.5,
+        "Alpha, Beta, Browser, Terminal, in one line: {alpha:?} {beta:?} {web:?} {shell:?}"
+    );
+    assert!(alpha[1] == beta[1] && beta[1] == web[1] && web[1] == shell[1], "{alpha:?} {beta:?} {web:?} {shell:?}");
+    // The agents and the Browser are chips of 112 by 36; the Terminal's is as high and 124 wide, its key standing beside its name on the same line where the row has the room (this one has).
+    assert!(
+        [alpha, beta, web].iter().all(|tile| (tile[2] - 112.0).abs() <= 0.5) && [alpha, beta, web, shell].iter().all(|tile| (tile[3] - 36.0).abs() <= 0.5) && (shell[2] - 124.0).abs() <= 0.5,
+        "chips of 112 by 36, the Terminal's 124 wide: {alpha:?} {web:?} {shell:?}"
     );
     let key = at("chat-start-key");
     assert!(key[3] <= 14.0 && (key[1] + key[3] / 2.0 - (shell[1] + shell[3] / 2.0)).abs() <= 1.5 && key[0] >= shell[0] + 35.0 && key[0] + key[2] <= shell[0] + shell[2], "the key is one line, across the middle of the Terminal's chip: {key:?} {shell:?}");
@@ -521,13 +527,15 @@ fn the_arrows_and_return_choose_with_the_keyboard_the_moment_a_tab_opens(cx: &mu
     let (_guard, handle, ws) = opened(cx, &home);
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
+    // Mended to the new fact (build294): the page has the Browser's tile between Beta's and the Terminal's, four tiles in a row (`chips 4`).
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
     cx.simulate_keystrokes(handle, "right");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | terminal"), "an arrow moves the ring");
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta ring | browser | terminal"), "an arrow moves the ring");
     assert_eq!(front(cx, &ws), page, "and chooses nothing");
     cx.update(|cx| assert_eq!(ws.read(cx).projects.agents.latest(), Some("alpha"), "moving the ring starts and notes nothing: Alpha is what the tab opened with"));
     cx.simulate_keystrokes(handle, "escape");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta ring | terminal"), "Escape is nobody's on the page: it stays");
+    // Mended with it (build294): the same page, with the Browser's tile in it.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta ring | browser | terminal"), "Escape is nobody's on the page: it stays");
     cx.simulate_keystrokes(handle, "enter");
     cx.run_until_parked();
     let now = front(cx, &ws);
@@ -548,14 +556,14 @@ fn a_digit_starts_that_tile_and_a_digit_with_no_tile_starts_nothing(cx: &mut Tes
     cx.run_until_parked();
     let now = front(cx, &ws);
     assert!(line_of(cx, &ws, now).contains("--name \"Beta\""), "the second tile is Beta");
-    // The third is the Terminal, on a page of its own.
+    // Mended to the new fact (build294): the third tile is the Browser's now (its digit is tried in `browser_view::pane_tests`), so the Terminal, on a page of its own, is the fourth.
     let again = new_tab(cx, handle, &ws);
     frames(cx, handle);
-    cx.simulate_keystrokes(handle, "3");
+    cx.simulate_keystrokes(handle, "4");
     cx.run_until_parked();
     let shell = front(cx, &ws);
     assert_ne!(shell, again);
-    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none(), "the third tile is a Terminal"));
+    cx.update(|cx| assert!(ws.read(cx).panes[&shell].terminal.read(cx).chat().is_none() && !ws.read(cx).is_browser_pane(shell), "the fourth tile is a Terminal"));
 }
 
 #[gpui_kit::test]
@@ -603,7 +611,8 @@ fn a_ring_on_the_terminal_lets_go_for_a_letter_which_goes_to_the_lit_agent(cx: &
     let page = new_tab(cx, handle, &ws);
     frames(cx, handle);
     cx.simulate_keystrokes(handle, "left");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit | beta | terminal ring"), "left from the first goes round to the last");
+    // Mended to the new fact (build294): the Browser's tile is in the page, between Beta's and the Terminal's, four tiles in a row.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit | beta | browser | terminal ring"), "left from the first goes round to the last");
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.type_text("ls", window, cx))).unwrap();
     cx.run_until_parked();
     assert_eq!(front(cx, &ws), page, "a shell is no agent that a word goes to");
@@ -694,14 +703,16 @@ fn the_window_with_no_tab_shows_the_page_where_an_agent_is_here(cx: &mut TestApp
     let (_guard, handle, ws) = emptied(cx);
     assert!(cx.update(|cx| ws.read(cx).is_empty_window()));
     let drawn = spots(cx, handle, "chat-start-");
-    for name in ["chat-start-page", "chat-start-title", "chat-start-tile-alpha", "chat-start-tile-beta", "chat-start-tile-terminal"] {
+    // Mended to the new fact (build294): the page of a window with no tab has the Browser's tile as every page has.
+    for name in ["chat-start-page", "chat-start-title", "chat-start-tile-alpha", "chat-start-tile-beta", "chat-start-tile-browser", "chat-start-tile-terminal"] {
         assert!(drawn.contains_key(name), "{name} is drawn: {:?}", drawn.keys().collect::<Vec<_>>());
     }
     assert!(!spots(cx, handle, "empty-window").is_empty() && spots(cx, handle, "empty-new-tab").is_empty(), "the page is the window's whole word: the card's buttons are gone");
     let chips = spots(cx, handle, "chat-new-");
     assert!(chips.contains_key("chat-new-folder") && chips.contains_key("chat-new-where"));
     let described = cx.update(|cx| ws.read(cx).empty_page.as_ref().and_then(|held| held.page.read(cx).describe(cx)));
-    assert_eq!(described.as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
+    // Mended with it (build294): four tiles in a row, `browser` before `terminal`.
+    assert_eq!(described.as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
 }
 
 #[gpui_kit::test]
@@ -811,7 +822,8 @@ fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in
     let page = split(cx, handle, &ws, Command::SplitRight);
     assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "one tab with two panes: the Thread, and the page beside it");
     assert!(page != BASE && is_page(cx, &ws, page) && !is_page(cx, &ws, BASE), "the new pane is the page and the Thread is not");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"), "the Thread's own agent is lit and has the ring; the Terminal is one tile away");
+    // Mended to the new fact (build294): the Browser is a tile between Beta's and the Terminal's, so the Terminal is two tiles away and four stand in a row.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"), "the Thread's own agent is lit and has the ring; the Terminal is the last tile");
     assert_eq!(page_of(cx, &ws, BASE), None, "the Thread that was split is a Thread still");
     assert!(line_of(cx, &ws, page).contains("--name \"Alpha\""), "a second Thread of the same agent is up under the page");
     cx.update(|cx| {
@@ -892,7 +904,8 @@ fn a_thread_that_has_said_something_gets_the_page_beside_it_all_the_same(cx: &mu
     says_something(cx, &ws, BASE, &home);
     let page = split(cx, handle, &ws, Command::SplitRight);
     assert!(is_page(cx, &ws, page), "what was said in the Thread is no reason for the new pane to be a shell");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
+    // Mended to the new fact (build294): the page has the Browser's tile, four tiles in a row.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
     assert_eq!(page_of(cx, &ws, BASE), None);
 }
 
@@ -971,8 +984,9 @@ fn each_page_of_a_split_is_cut_for_its_own_pane_and_not_for_the_window(cx: &mut 
     // one has the title and the two chips on one line and no hint), and a page that is too low for even that keeps its title and scrolls: the boxes decide, one page at a time.
     let (roomy, low): (Vec<_>, Vec<_>) = measured.iter().zip(&said).partition(|((_, tall), _)| *tall >= 240.0);
     assert!(!roomy.is_empty() && !low.is_empty(), "the test has a page of each kind: {measured:?}");
-    assert!(roomy.iter().all(|(_, said)| said.starts_with("chips 3 hint | ")), "a page with room has the head of two lines and the hint: {said:?}");
-    assert!(low.iter().all(|(_, said)| said.starts_with("chips 3 line | ")), "a lower page has the head on one line and no hint: {said:?}");
+    // Mended to the new fact (build294): four tiles stand in a row of the page (the Browser's is the fourth), where three did.
+    assert!(roomy.iter().all(|(_, said)| said.starts_with("chips 4 hint | ")), "a page with room has the head of two lines and the hint: {said:?}");
+    assert!(low.iter().all(|(_, said)| said.starts_with("chips 4 line | ")), "a lower page has the head on one line and no hint: {said:?}");
 }
 
 // ---- every road that makes a split ------------------------------------------------------------------------------------------------------
@@ -1032,7 +1046,8 @@ fn a_split_of_a_terminal_is_the_page_with_the_terminal_lit_over_a_shell_and_no_a
     let page = split(cx, handle, &ws, Command::SplitRight);
     assert_eq!((tabs(cx, &ws), panes(cx, &ws)), (1, 2), "one more pane");
     assert!(page != BASE && is_page(cx, &ws, page), "the new pane is the page, as it is beside a Thread");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha | beta | terminal lit ring"), "the Terminal is lit and has the ring: the kind of the pane that was split");
+    // Mended to the new fact (build294): the Browser's tile stands before the Terminal's, four tiles in a row.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha | beta | browser | terminal lit ring"), "the Terminal is lit and has the ring: the kind of the pane that was split");
     assert_eq!(line_of(cx, &ws, page), "", "a shell is under the page: no agent's line was typed into it, nothing is warm");
     assert!(rail_panes(cx, &ws).is_empty(), "and the rail has no agent to list");
     assert_eq!(cx.update(|cx| ws.read(cx).projects.agents.latest().map(str::to_string)), None, "no agent was noted as the one used last");
@@ -1245,7 +1260,8 @@ fn a_layout_saved_with_a_page_comes_back_as_the_page_over_its_thread_and_never_a
     .unwrap();
     cx.run_until_parked();
     assert!(is_page(cx, &ws, page), "the page is the page again");
-    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 3 hint | alpha lit ring | beta | terminal"));
+    // Mended to the new fact (build294): the page has the Browser's tile, four tiles in a row.
+    assert_eq!(page_of(cx, &ws, page).as_deref(), Some("chips 4 hint | alpha lit ring | beta | browser | terminal"));
     assert!(cx.update(|cx| ws.read(cx).pending_pages.is_empty()), "and nothing waits any more");
 }
 
