@@ -156,11 +156,13 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     let object = worded;
     // A command that only looks is said as what it looks at, as the read, the listing or the search of a tool of the agent's own is; one that
     // did not go well is said as the command that ran.
-    if tool.kind == "execute" && state != ToolState::Failed && !crate::activity::went_badly(tool) {
-        if let Some((looks, object)) = crate::activity::inspection(object) {
-            let raw = Some(written.to_string()).filter(|written| !written.is_empty());
-            return Said { verb: looking_verb(looks, state).to_string(), object, looks: Some(looks), raw };
-        }
+    if tool.kind == "execute"
+        && state != ToolState::Failed
+        && !crate::activity::went_badly(tool)
+        && let Some((looks, object)) = crate::activity::inspection(object)
+    {
+        let raw = Some(written.to_string()).filter(|written| !written.is_empty());
+        return Said { verb: looking_verb(looks, state).to_string(), object, looks: Some(looks), raw };
     }
     // What a search was for is its pattern and its places, not the flags and the quotes of the command line that Claude Code words it as, and the
     // query of a search of the web is in quotes once.
