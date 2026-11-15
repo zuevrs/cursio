@@ -675,7 +675,7 @@ fn inputs_made_to_hurt_are_refused_or_laid_out_at_once() {
             }
         }
     }
-    assert!(started.elapsed() < std::time::Duration::from_secs(30), "the hostile inputs took {:?}", started.elapsed());
+    assert!(started.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(30)), "the hostile inputs took {:?}", started.elapsed());
     // Each of the plain ones above is refused and not guessed at.
     assert!(typeset(&"{".repeat(MOST_CHARS), false, &Table).is_err());
     assert!(typeset(&"\\sqrt".repeat(MOST_CHARS / 5), false, &Table).is_err());

@@ -382,7 +382,8 @@ fn a_change_waits_for_the_turn_of_the_folder_that_another_cursio_has_and_writes_
     });
     // A change that does not wait for the turn is done in a moment (two flushes of the disk), and it is looked for here until the end of a time that is
     // far more than that; a change that waits writes nothing in all of it (the wait of a writer for a turn is five seconds: `install::HOLD_WAIT`).
-    let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+    // Stretched by the slack of the machine but never up to the five seconds of `HOLD_WAIT` (not visible from here): a writer that did not wait is told from one that did by that gap.
+    let until = std::time::Instant::now() + crate::testkit::slack_below(std::time::Duration::from_secs(3), std::time::Duration::from_secs(5));
     while std::time::Instant::now() < until && !changing.is_finished() && bench.text() == RICH {
         std::thread::sleep(std::time::Duration::from_millis(20));
     }

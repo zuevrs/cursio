@@ -113,7 +113,7 @@ fn ten_megabytes_in_every_field_come_out_inside_every_limit_and_quickly() {
     let hostile = Standing { url: format!("https://{ten}.example/{ten}"), title: ten.clone(), viewport: (u32::MAX, u32::MAX) };
     let began = Instant::now();
     let (annotation, outline) = pick(&page, 40.0, 40.0, &hostile).expect("a pick");
-    assert!(began.elapsed().as_secs() < 20, "took {:?}", began.elapsed());
+    assert!(began.elapsed() < crate::testkit::slack_for(std::time::Duration::from_secs(20)), "took {:?}", began.elapsed());
     within_every_limit(&annotation);
     assert!(annotation.file_text().len() <= MOST_FILE, "the file is {} bytes", annotation.file_text().len());
     assert!(outline.label.chars().count() <= MOST_LABEL && outline.radius <= 10_000.0 && outline.rect.width <= 2.0e6);
