@@ -1,0 +1,39 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{PATH}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 3: the `gh` flows of a pull request, through a stand-in `gh.cmd` that is the only `gh` on the app's PATH. `cursio git pr ...` and `cursio git checks` are the
+# commands that the window's own sheets and loops call (gitops::gh): each is run as a second Cursio process by the harness's `cli` step, which finds `gh` by its bare
+# name and the endings of PATHEXT, as it would find the real one, and gives it the words it would give the real one (the title in one word with `=`, the body on its
+# standard input). The stand-in keeps the pull request in a file: none; made; checks that still run; checks that passed; a merge that is refused, a merge that goes through.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\gh_0_none.txt git --root {{PROJECT}} pr view
+cli {{OUT}}\gh_1_create.txt git --root {{PROJECT}} pr create --title "Add the stand-in change" --body "First line of the body"
+cli {{OUT}}\gh_2_merge_while_running.txt git --root {{PROJECT}} pr merge 7 --yes
+cli {{OUT}}\gh_3_checks.txt git --root {{PROJECT}} checks
+cli {{OUT}}\gh_4_merge_not_confirmed.txt git --root {{PROJECT}} pr merge 7
+cli {{OUT}}\gh_5_merge.txt git --root {{PROJECT}} pr merge 7 --yes
+cli {{OUT}}\gh_6_json.txt git --root {{PROJECT}} --json pr view
+cli {{OUT}}\gh_7_item.txt git --root {{PROJECT}} pr view 12
+scale {{OUT}}\scale.txt
+quit
+#? has gh_0_none.txt exit 0
+#? has gh_0_none.txt this branch has no pull request
+#? has gh_1_create.txt exit 0
+#? has gh_1_create.txt https://github.com/stand-in/sample/pull/7
+#? has gh_calls.txt pr create --title=Add the stand-in change --body-file=-
+#? has gh_calls.txt body of that call: [First line of the body
+#? match gh_2_merge_while_running.txt ^exit [1-9]
+#? match gh_2_merge_while_running.txt (?i)still running
+#? has gh_3_checks.txt exit 0
+#? match gh_3_checks.txt (?i)build
+#? match gh_3_checks.txt (?i)lint
+#? match gh_4_merge_not_confirmed.txt ^exit [1-9]
+#? has gh_5_merge.txt exit 0
+#? match gh_5_merge.txt merged #7
+#? count gh_calls.txt 1 ^pr merge 7 --squash
+#? has gh_6_json.txt "state":"merged"
+#? has gh_6_json.txt "number":7
+#? has gh_7_item.txt A change that somebody wrote (#12)
+#? has gh_calls.txt pr view 12 --json number,title,body,url,labels,state
