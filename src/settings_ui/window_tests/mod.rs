@@ -134,6 +134,14 @@ fn stand_in_computer() {
 /// the page under its head, which is 56 high, is 624.
 pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Config) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
     let guard = lock_window();
+    let (handle, view) = settings_window_held(cx, page, config);
+    (guard, handle, view)
+}
+
+/// `settings_window` for a test that holds the lock of the windows already (`lock_window`) and opens one window after another under it, each one taken away before the next: a walk of two
+/// hundred rows that took the lock again for each of them stood behind every other window test of the process at each row, and its 600 s of wall time (`testkit::wall`) were gone in a run of the
+/// whole crate (b1930). The lock is the caller's: this takes none, and a caller that has none makes windows that another test draws over.
+pub(super) fn settings_window_held(cx: &mut TestAppContext, page: Page, config: &Config) -> (AnyWindowHandle, Entity<SettingsView>) {
     // Mended to the new fact (build242, item 3): slot 0 of `Page::ALL` is General and was Appearance, so a window opens on General here and `go(page)`
     // below takes it to the page that the test asked for. A test that wants the page that is open at the start asks for General.
     set_last_page_idx(0);
@@ -174,7 +182,7 @@ pub(super) fn settings_window(cx: &mut TestAppContext, page: Page, config: &Conf
     // so `probe::all`'s whole-point rounding never catches a mid-rise fraction between touching rows.
     drawn(cx, handle);
     crate::widgets::advance_clock(std::time::Duration::from_millis(500));
-    (guard, handle, view)
+    (handle, view)
 }
 
 /// A frame is drawn twice (a scrolled body knows its length one frame late), and the controls it drew are read.

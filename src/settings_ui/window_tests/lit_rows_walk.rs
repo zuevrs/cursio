@@ -51,7 +51,16 @@ fn fate_of(boxes: &Drawn) -> Fate {
 
 /// A window of this size on the page that the walk starts from, with the project chosen when the walk is of `This project`.
 pub(super) fn start(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool) -> (WindowGuard, AnyWindowHandle, Entity<SettingsView>) {
-    let (guard, handle, view) = settings_window(cx, Page::Appearance, config);
+    let guard = lock_window();
+    let (handle, view) = open(cx, config, size, project);
+    (guard, handle, view)
+}
+
+/// `start` for a walk that holds the lock of the windows already and goes to one row after another under it, a fresh window for each. A walk that took the lock again at each row stood behind
+/// every other window test of the process each time, and in a run of the whole crate its 600 s of wall time (`testkit::wall`) were gone before it was done, though a stripe of it takes
+/// seconds alone (b1930): the lock is taken once for a walk, and a walk is only as long as its own work.
+fn open(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool) -> (AnyWindowHandle, Entity<SettingsView>) {
+    let (handle, view) = settings_window_held(cx, Page::Appearance, config);
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(size.0), px(size.1)));
         window.bounds_changed(cx);
@@ -63,12 +72,12 @@ pub(super) fn start(cx: &mut TestAppContext, config: &Config, size: (f32, f32), 
         });
     })
     .expect("the window is open");
-    (guard, handle, view)
+    (handle, view)
 }
 
-/// Every title that the search lists, once, as it lists them (the first page that says a title keeps it): the page, the title and the group.
+/// Every title that the search lists, once, as it lists them (the first page that says a title keeps it): the page, the title and the group. The lock of the windows is the caller's.
 fn every_row(cx: &mut TestAppContext, config: &Config, project: bool) -> Vec<(Page, &'static str, Option<&'static str>)> {
-    let (_guard, handle, view) = start(cx, config, WIDE, project);
+    let (handle, view) = open(cx, config, WIDE, project);
     let mut rows: Vec<(Page, &'static str, Option<&'static str>)> = Vec::new();
     cx.update(|cx| {
         for page in Page::ALL {
@@ -83,9 +92,9 @@ fn every_row(cx: &mut TestAppContext, config: &Config, project: bool) -> Vec<(Pa
     rows
 }
 
-/// What was typed, and the hit of `page` and `title` pressed, in a fresh window: the page settled and drawn.
+/// What was typed, and the hit of `page` and `title` pressed, in a fresh window: the page settled and drawn. The lock of the windows is the caller's.
 fn type_and_press(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool, typed: &str, (page, title): (Page, &'static str)) -> Fate {
-    let (_guard, handle, view) = start(cx, config, size, project);
+    let (handle, view) = open(cx, config, size, project);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| {
             view.search.update(cx, |field, cx| field.clear(window, cx));
@@ -118,8 +127,9 @@ pub(super) enum Which<'a> {
     Stripe(usize, usize),
 }
 
-/// The rows that `which` names, each typed by its title and gone to in a window of this size.
+/// The rows that `which` names, each typed by its title and gone to in a window of this size. The lock of the windows is taken once, for the whole walk (`open`).
 pub(super) fn walk(cx: &mut TestAppContext, config: &Config, size: (f32, f32), project: bool, which: Which) -> Walk {
+    let _guard = lock_window();
     let mut walk = Walk::default();
     for (at, (page, title, _)) in every_row(cx, config, project).into_iter().enumerate() {
         let wanted = match which {
@@ -145,8 +155,9 @@ fn all_seen(walk: &Walk, what: &str) {
     assert!(walk.failed.is_empty(), "{what}: {} of {} rows are not in sight:\n{}", walk.failed.len(), walk.rows, walk.failed.join("\n"));
 }
 
-/// How many stripes the walk of every row is cut into.
-const STRIPES: usize = 3;
+/// How many stripes the walk of every row is cut into: a stripe holds the lock of the windows for as long as it walks (`walk`), so the shorter it is the sooner the other window tests of
+/// a run of the whole crate have the lock again (b1930: a third of the rows took about a minute on a Windows laptop, a sixth about half of that).
+const STRIPES: usize = 6;
 
 fn stripe(cx: &mut TestAppContext, size: (f32, f32), k: usize, what: &str) {
     all_seen(&walk(cx, &Config::default(), size, false, Which::Stripe(k, STRIPES)), &format!("{what}, stripe {} of {STRIPES}", k + 1));
@@ -168,6 +179,21 @@ fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_9
 }
 
 #[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_fourth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 3, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_fifth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 4, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_a_window_of_900_by_700_sixth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, WIDE, 5, "every page at 900 x 700");
+}
+
+#[gpui_kit::test]
 fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_first_stripe(cx: &mut TestAppContext) {
     stripe(cx, NARROW, 0, "every page at 520 x 560");
 }
@@ -183,8 +209,24 @@ fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_fo
 }
 
 #[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_fourth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 3, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_fifth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 4, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
+fn every_row_the_search_can_find_is_in_sight_when_it_is_gone_to_in_the_narrow_form_of_520_by_560_sixth_stripe(cx: &mut TestAppContext) {
+    stripe(cx, NARROW, 5, "every page at 520 x 560");
+}
+
+#[gpui_kit::test]
 fn the_search_lists_a_row_for_every_stripe_to_walk_and_a_hundred_and_fifty_or_more_of_them(cx: &mut TestAppContext) {
-    // The stripes are every third row of this list: 199 rows at the time of the test. A list that shrinks to a few would walk nothing.
+    // The stripes are every sixth row of this list: 199 rows at the time of the test. A list that shrinks to a few would walk nothing.
+    let _guard = lock_window();
     let rows = every_row(cx, &Config::default(), false);
     assert!(rows.len() > 150, "the search lists every page's rows: {}", rows.len());
     assert!(rows.len() >= STRIPES * 3, "{}", rows.len());
@@ -215,9 +257,11 @@ fn the_rows_of_the_pages_that_a_project_can_differ_on_are_in_sight_where_this_pr
 fn a_word_that_finds_what_is_behind_a_computers_row_goes_to_the_list_of_computers_with_the_first_one_open_and_in_sight(cx: &mut TestAppContext) {
     let mut failed = Vec::new();
     let mut tried = 0;
+    // One hold of the lock for all the words, a fresh window for each (`open`).
+    let _guard = lock_window();
     for size in [WIDE, NARROW] {
         for word in page_words::BEHIND_A_COMPUTER_ROW.split(' ').filter(|word| word.chars().count() >= 3) {
-            let (_guard, handle, view) = start(cx, &rich(), size, false);
+            let (handle, view) = open(cx, &rich(), size, false);
             cx.update_window(handle, |_, window, cx| {
                 view.update(cx, |view, cx| {
                     view.search.update(cx, |field, cx| field.clear(window, cx));
