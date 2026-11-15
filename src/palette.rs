@@ -326,6 +326,9 @@ pub enum Command {
     UnlockProjectTabs,
     /// A tab with a plain shell, whatever `new_tab` says New tab opens (`workspace/agent_switch.rs`).
     NewTerminal,
+    /// A tab that is the browser, as the Terminal is a tab that is a shell (`workspace/browser_view/pane.rs`): the page that agents drive, with its address in the head. Where the
+    /// window has one already, this goes to it: the window has one browser.
+    NewBrowserTab,
     /// The pane with the keyboard pops out of its split as a float over the others, in a corner of its tab (`workspace/float`: Tern 0.9.5's
     /// picture in picture). Listed for a pane that is tiled and has company.
     PopOutPane,
@@ -659,6 +662,7 @@ impl Command {
         Command::LockProjectTabs,
         Command::UnlockProjectTabs,
         Command::NewTerminal,
+        Command::NewBrowserTab,
         Command::PopOutPane,
         Command::ReturnPaneToSplit,
         Command::RestartShell,
@@ -858,6 +862,7 @@ impl Command {
             Command::LockProjectTabs => "Lock project tabs",
             Command::UnlockProjectTabs => "Unlock project tabs",
             Command::NewTerminal => "New Terminal",
+            Command::NewBrowserTab => "New Browser tab",
             Command::PopOutPane => "Pop out pane",
             Command::ReturnPaneToSplit => "Return pane to split",
             Command::RestartShell => "Restart shell",
@@ -1084,6 +1089,7 @@ impl Command {
             | Command::InsertPrompt
             | Command::SaveSelectionAsPrompt
             | Command::Browser
+            | Command::NewBrowserTab
             | Command::RunSchedule
             | Command::ShowScheduleRuns
             | Command::BreakPaneOut
@@ -1392,6 +1398,7 @@ impl Command {
             Command::LockProjectTabs => "lock project tabs protect keep safe close ask confirm pin fixed anchor padlock",
             Command::UnlockProjectTabs => "unlock project tabs unprotect release free close padlock",
             Command::NewTerminal => "terminal shell window plain zsh bash fish prompt command line no agent",
+            Command::NewBrowserTab => "new browser tab web page website url address chrome chromium globe open site internet agent drives driving click type see like terminal",
             Command::PopOutPane => "pop out float floating picture in picture pip corner window over detach undock hover small",
             Command::ReturnPaneToSplit => "return pane split dock back float floating picture in picture pip corner put back close up",
             Command::RestartShell => "restart shell reset reload fresh new login zsh bash fish stuck frozen hung kill environment env terminal",

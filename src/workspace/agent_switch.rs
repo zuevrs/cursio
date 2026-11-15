@@ -295,7 +295,7 @@ pub(super) fn agent_rows(
         rows.insert(0, AgentRow { id: String::new(), name: who.to_string(), word: String::new(), command: String::new(), note: String::new(), lacks: agent_list::lacks_line(who), in_use: true, open: 0 });
     }
     let current = rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
-    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false }
+    AgentList { rows, current, carries: false, level: HandoffMode::Full, terminal: false, shell_lit: false, browser: false }
 }
 
 impl Workspace {
@@ -503,7 +503,7 @@ impl Workspace {
     /// The tiles of the new tab's page for the Thread in a pane (`chat_ui::start_page`, `design32_new_tab_start_page`): the agents that are here, as `agent_list_for` has them,
     /// but in an order that STAYS when one is chosen (the default where it can be started, then the ones that are ready, those that wait for a sign-in and those that are
     /// only found; what is equally good keeps the order of the catalogue), so that a tile is never under the pointer one moment and gone from it the next. The Thread's own
-    /// agent is the one marked, and `Terminal` is the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
+    /// agent is the one marked, and `Browser` and then `Terminal`, the two that are no agent's, are the last. None where the Thread is not to be switched from here (`is_switchable_thread`), where it is a Manager's (its
     /// choice is only ever answered with a line) and where something was said in it: the page is the tab's first screen, and the head's list is the way after it.
     pub(super) fn start_list_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<AgentList> {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
@@ -559,6 +559,8 @@ impl Workspace {
         list.current = list.rows.iter().find(|row| row.in_use).map(|row| row.name.clone()).unwrap_or_default();
         list.terminal = true;
         list.shell_lit = matches!(lit, Lit::Shell);
+        // The Browser is the other tile that is no agent's, and stands before the Terminal.
+        list.browser = true;
         list
     }
 
@@ -672,6 +674,10 @@ impl Workspace {
             self.pick_terminal(pane, &who, working, said, cwd, window, cx);
             return;
         }
+        if agent == agent_list::BROWSER {
+            self.pick_browser(pane, &who, working, said, cwd, window, cx);
+            return;
+        }
         let merged = catalogue::merged(&self.config);
         let Some(entry) = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == EntryKind::Acp).cloned() else { return };
         if same_agent(&entry, &who) {
@@ -734,19 +740,36 @@ impl Workspace {
     /// date, and what it has said is not thrown away for a shell.
     #[allow(clippy::too_many_arguments)]
     fn pick_terminal(&mut self, pane: PaneId, who: &str, working: bool, said: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_shell_kind(pane, who, working, said, cwd, window, cx);
+    }
+
+    /// The tile `Browser` was chosen for the Thread in `pane`: the pane becomes the Browser (`browser_view::pane`), in the same place, with the rules of the Terminal's tile (a
+    /// Manager stays what it is, an agent at work is not cut, a Thread that has said something is left as it is). The plain shell that the pane is made of is hidden under what
+    /// the browser draws, and the keyboard is in the page.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_browser(&mut self, pane: PaneId, who: &str, working: bool, said: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(new) = self.pick_shell_kind(pane, who, working, said, cwd, window, cx) {
+            self.make_browser(new, window, cx);
+        }
+    }
+
+    /// What the tiles that are no agent's have in common: the Thread in `pane` is replaced by a plain shell in the same pane and the same folder (`replace_with_shell`), unless the
+    /// Thread is a Manager's, is at work or has said something. The pane that took its place is the answer.
+    #[allow(clippy::too_many_arguments)]
+    fn pick_shell_kind(&mut self, pane: PaneId, who: &str, working: bool, said: bool, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
         if self.session.is_manager(pane) {
             self.say_why(pane, MANAGER_LINE.to_string(), true, cx);
-            return;
+            return None;
         }
         if working {
             let at_work = if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() };
             self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
-            return;
+            return None;
         }
         if said || !self.folder_is_there(cwd.as_deref(), cx) {
-            return;
+            return None;
         }
-        self.replace_with_shell(pane, cwd, window, cx);
+        self.replace_with_shell(pane, cwd, window, cx)
     }
 
     /// A plain shell in the place of the pane: the same tab, the same room, the same neighbours and mark, the keyboard where it was, and the old one

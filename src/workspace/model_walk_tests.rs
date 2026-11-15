@@ -147,7 +147,7 @@ const GIT: &str = "starts git or gh, which a walk of thousands of steps does not
 const OPENS: &str = "starts another program of the machine (an editor, a file opener, the guide) or writes outside the test's home";
 const NEEDS_A_SERVER: &str = "asks the server to start a fresh shell in the pane, which a session that is closed cannot do (the model's side of a restart is the Restarted event of the walk)";
 const STARTS_AGENTS: &str = "starts the agents that the last session had, which are real programs (a walk never starts one)";
-const A_WEB_VIEW: &str = "opens the browser card, whose page is a real web view with a process of its own";
+const A_WEB_VIEW: &str = "opens the browser, in its card or as a tab, whose page is a real web view with a process of its own";
 const ONLY_DRAWN: &str = "draws the sheet of the design's parts over the window: nothing of the model moves, and a frame of it costs more than a hundred steps";
 const A_DIALOG: &str = "asks the system for a folder with a dialog of its own (what is chosen is the OpenFolder event of the walk)";
 const A_MENU: &str = "opens the menu of Customize View over the window, as the right press on the bar does: a menu is no part of the model";
@@ -260,7 +260,7 @@ fn part_of(command: Command) -> Part {
         | ReportProblem | SaveSelectionAsPrompt | CheckForUpdates => Part::Out(OPENS),
         RestartShell => Part::Out(NEEDS_A_SERVER),
         ResumeLastSessionAgents => Part::Out(STARTS_AGENTS),
-        Browser => Part::Out(A_WEB_VIEW),
+        Browser | NewBrowserTab => Part::Out(A_WEB_VIEW),
         DesignGallery => Part::Out(ONLY_DRAWN),
         CustomizeView => Part::Out(A_MENU),
         // The rows that stand in for the Mac's menu bar on Windows (`build177`, t4).

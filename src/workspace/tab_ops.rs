@@ -549,6 +549,10 @@ impl Workspace {
             .panes
             .get(&self.naming_pane(tab))
             .map(|pane| {
+                // A Browser's tab is called by its page, and has no folder: the shell under it is nobody's business (`browser_view::pane`).
+                if pane.browser.is_some() {
+                    return (self.browser_name(), None);
+                }
                 let terminal = pane.terminal.read(cx);
                 // A pane that is switched keeps the name it had until the other form has drawn (`switch_cover`). A tab whose panes are all pages that nothing was chosen on is a
                 // `New tab`: their Threads are warm under them, and an agent's name is the tab's only when a tile is chosen.
@@ -913,6 +917,10 @@ impl Workspace {
     fn closed_record(&self, ix: usize, cx: &gpui_kit::App) -> Option<ClosedTab> {
         let tab = self.tabs.get(ix)?;
         let pane = self.panes.get(&tab.focused)?;
+        // The Browser has no program or session to go back to: a record of its tab would bring back a plain shell. Closing it loses nothing (`browser_view::pane`).
+        if pane.browser.is_some() {
+            return None;
+        }
         let terminal = pane.terminal.read(cx);
         // Only an agent that said which session it is in, and with an id that can be typed, is gone back to.
         let resume = self.switch_of(tab.focused, cx).and_then(|switch| {

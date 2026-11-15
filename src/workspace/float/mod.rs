@@ -263,6 +263,10 @@ impl Workspace {
         let Some(tab) = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)) else {
             return Hand::Cannot("Deal the pane into a tab first");
         };
+        // The browser is drawn in the tiles of its tab (`browser_view::pane`), one page for one keyboard; a float is a card that is over the tiles and goes away.
+        if self.is_browser_pane(id) {
+            return Hand::Cannot("The Browser stays in its tab");
+        }
         if self.float.get(tab.id, id).is_some() {
             return Hand::Return;
         }

@@ -382,6 +382,12 @@ impl Workspace {
                         said: crate::chat_ui::start_page::NEW_TAB.to_string(),
                     });
                 }
+                // A pane of the Browser kind (`browser_view::pane`) is the globe on the quiet grey of a shell. The shell under it is nobody's, so nothing of how it stands is
+                // told, and the pane asks for no one: the address in its head is what does.
+                if pane.browser.is_some() {
+                    let globe = mark::browser_tile();
+                    return Some(Badge { pane: *id, face: globe.face, tint: globe.tint, look: rail::Look::Idle, unseen: false, limit: false, said: browser_view::BROWSER_NAME.to_string() });
+                }
                 match agents.iter().find(|agent| agent.key == (self.machine.clone(), *id)) {
                     Some(agent) => {
                         // What the queue of asks says of the pane has the last word on whether the tab needs the user.

@@ -408,8 +408,23 @@ impl Workspace {
 
     fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
-        let menu = pane_menu_lines(kind, self.pane_facts(id, kind, cx));
+        let menu = if self.is_browser_pane(id) { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
         self.open_menu_lines(id, at, menu, window, cx);
+    }
+
+    /// The menu of a pane that is the Browser (the head's `...`, a right press on its head): what is done to a pane (split it, zoom it, move it to another tab or break it out
+    /// to a tab of its own) and close it. The lines of a screen's text and of the shell that stands under it are not here: the pane shows a page, and there is no text of its own
+    /// to copy and no shell to find in, clear or restart.
+    pub(super) fn browser_menu_lines(&self, id: PaneId, cx: &gpui_kit::App) -> PaneMenuLines {
+        let moves = self.move_lines(id, cx);
+        let move_to = (!moves.tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
+        let alone = self.tab_of_pane(id).and_then(|ix| self.tabs.get(ix)).is_some_and(|tab| self.float.panes(tab).len() == 1);
+        let groups = vec![
+            split_lines().into_iter().chain(moves.zoom).chain(move_to).collect::<Vec<_>>(),
+            moves.break_out.into_iter().collect(),
+            vec![close_line(alone)],
+        ];
+        PaneMenuLines { groups: groups.into_iter().filter(|group| !group.is_empty()).collect() }
     }
 
     /// The menu of the chip of a float that is put away (`float/strip.rs`, a right press on it): bring the pane back, put it back in the split, or close

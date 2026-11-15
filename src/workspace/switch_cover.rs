@@ -349,6 +349,8 @@ impl Workspace {
         match self.panes.get(&id) {
             // A page of the new tab is `New tab` in its head as it is in the tab's name (`start_page`).
             Some(pane) if pane.page => crate::chat_ui::start_page::NEW_TAB.to_string(),
+            // The Browser is called by its page (`browser_view::pane`).
+            Some(pane) if pane.browser.is_some() => self.browser_name(),
             Some(pane) => pane.held().map_or_else(|| pane.terminal.read(cx).heading(), |held| held.name.clone()),
             None => String::new(),
         }

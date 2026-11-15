@@ -1,0 +1,359 @@
+//! The Browser as a kind of tab, as the Terminal is one (`build294_browser_is_a_tab`; the owner's "the browser can be made a tab like the terminal").
+//!
+//! WHAT IT IS. A pane of the Browser kind is a pane like every other of its tab: it stands in the split beside a Thread, takes the keyboard, is zoomed, carried to another
+//! tab and closed as the others are, and its tab is a row of the lists with the globe for its mark and the page's title for its name. What it shows is the window's one
+//! browser (`Browser`, above): the page that an agent drives with `cursio browser`, with its strip of pages and the line of what the agent does. Its head is the address
+//! (back, forward, reload and the address itself), so the head is always drawn whole: at rest it is not folded away, because the address is what asks for the person, as the
+//! name and the waiting dot of a Thread do (fix401).
+//!
+//! WHAT IT IS MADE OF. The pane model has one kind of pane, a program that a session server runs, so a Browser pane keeps a plain shell under it that nobody sees, as the new
+//! tab's page keeps a Thread under it (`Pane::page`). The shell is what the pane's number, its tab, its closing and its place in the split are made of; what is drawn in the
+//! pane's place is this module's, and what the keyboard is given is the browser's page or its address (`Pane::focus_handle`, `Pane::holds_keyboard`).
+//!
+//! ONE BROWSER, SEVERAL PLACES. The window has one browser: one page that is looked at, however many panes of the kind there are. A tab that holds more than one (a pane that
+//! was carried into the tab of another) draws the page in the one that has the keyboard, or the first, and says in the others where it is (`browser_holder`). The card that
+//! the `...` of the bar opens (`render_browser_window`) is the same browser in another place: while a tab has a pane of the Browser, the card is not opened over it.
+
+use super::*;
+
+/// Where the keyboard is when a pane is the Browser: the page, and the field that the address is typed in. Both belong to the window's one browser and are the same in
+/// every pane of the kind.
+pub(in crate::workspace) struct BrowserSeat {
+    /// The page: keys that are not the window's go to the web page from here (`Browser::focus`).
+    pub(in crate::workspace) page: FocusHandle,
+    /// The address field, while it is typed in (`Browser::field`).
+    pub(in crate::workspace) address: FocusHandle,
+}
+
+/// What the tab of a Browser pane is called, in the lists and in the tab's own place: the page's title; where it is when it has none; and `Browser` before any page.
+pub(in crate::workspace) fn tab_name(title: &str, url: &str) -> String {
+    let title = title.trim();
+    if !title.is_empty() {
+        return title.to_string();
+    }
+    let address = shown_address(url);
+    if address.is_empty() { NAME.to_string() } else { address }
+}
+
+/// What the Browser is called where there is no page: the word of the tile, the palette's line and the row's name before a page has a title.
+pub(in crate::workspace) const NAME: &str = "Browser";
+
+/// How wide a pane of the Browser must be for its head to hold the buttons that read the page for an agent (Inspect, Area) and the one that opens it outside: below this the
+/// address keeps the room.
+const TOOLS_WIDE: f32 = 520.0;
+
+/// How wide a pane of the Browser must be for its head to hold the buttons that split it: below this the menu of the head has them.
+const SPLITS_WIDE: f32 = 380.0;
+
+impl Workspace {
+    /// Whether the pane `id` is the Browser.
+    pub(in crate::workspace) fn is_browser_pane(&self, id: PaneId) -> bool {
+        self.panes.get(&id).is_some_and(|pane| pane.browser.is_some())
+    }
+
+    /// The pane of the Browser kind that the window has: the one in the tab in front when it has one, else the first of them. None when there is none, which is when the
+    /// browser is shown in its card or not at all.
+    pub(in crate::workspace) fn browser_pane(&self) -> Option<PaneId> {
+        let here = self.tabs.get(self.active).and_then(|tab| self.float.panes(tab).into_iter().find(|id| self.is_browser_pane(*id)));
+        here.or_else(|| self.panes.iter().filter(|(_, pane)| pane.browser.is_some()).map(|(id, _)| *id).min())
+    }
+
+    /// The panes of the Browser kind that the tab in front draws now: its tiles, or the one that is zoomed (a float is never one, `float_hand`).
+    fn browser_panes_shown(&self) -> Vec<PaneId> {
+        let Some(tab) = self.tabs.get(self.active) else { return Vec::new() };
+        let leaves = match layout::keep_zoom(tab.zoomed, &tab.root) {
+            Some(zoomed) => vec![zoomed],
+            None => tab.root.leaves(),
+        };
+        leaves.into_iter().filter(|id| self.is_browser_pane(*id)).collect()
+    }
+
+    /// The pane that draws the page of the browser now: the one of the tab in front that has the keyboard, else the first of them in the order of the split. The page is drawn
+    /// once, and so is its keyboard handle; a pane that is not it says where the page is. None where the tab in front has no pane of the Browser.
+    pub(in crate::workspace) fn browser_holder(&self) -> Option<PaneId> {
+        let shown = self.browser_panes_shown();
+        let focused = self.tabs.get(self.active).map(|tab| tab.focused)?;
+        shown.iter().copied().find(|id| *id == focused).or_else(|| shown.first().copied())
+    }
+
+    /// Whether the browser is drawn now: in the card that the bar's `...` opens, or in a pane of the Browser kind that the tab in front draws.
+    pub(in crate::workspace) fn browser_shown(&self) -> bool {
+        self.browser.window_open || self.browser_holder().is_some()
+    }
+
+    /// What the tab and the head of the Browser say it is: the page's title (`tab_name`).
+    pub(in crate::workspace) fn browser_name(&self) -> String {
+        tab_name(&self.browser.at.title, &self.browser.at.url)
+    }
+
+    /// The pane `id` has the keyboard seat of the Browser (`BrowserSeat`): it is the Browser, and nothing else of it is done. Whether it was a pane is the answer.
+    fn seat_browser(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let field = self.browser_field(window, cx);
+        let address = field.read(cx).focus.clone();
+        let page = self.browser.focus.clone();
+        let Some(pane) = self.panes.get_mut(&id) else { return false };
+        pane.browser = Some(BrowserSeat { page, address });
+        pane.page = false;
+        true
+    }
+
+    /// The pane `id` is the Browser from now on: it keeps its place, its number and its tab, and the shell that it had is hidden under what the browser draws. The card of the
+    /// bar gives way where it was open over the tab (the browser is shown in one place at a time), the browser is looked for (`browser_follow`) and the keyboard is in the
+    /// page, as a Terminal's is in its screen.
+    pub(in crate::workspace) fn make_browser(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.seat_browser(id, window, cx) {
+            return;
+        }
+        self.browser.used = true;
+        if self.browser.window_open {
+            self.close_browser_window(window, cx);
+        }
+        self.browser_follow(cx);
+        self.focus_current(window, cx);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// The numbers of the panes that are the Browser, for the layout (`State::browsers`).
+    pub(in crate::workspace) fn browsers_saved(&self) -> Vec<u32> {
+        let mut saved: Vec<u32> = self.tabs.iter().flat_map(|tab| self.float.panes(tab)).filter(|id| self.is_browser_pane(*id)).collect();
+        saved.sort_unstable();
+        saved.dedup();
+        saved
+    }
+
+    /// The panes that a restored layout names as the Browser are the Browser again, as the panes that they are now. `mapped` are the saved numbers of the tab's panes and the
+    /// panes that they came back as, and `saved` the numbers of the layout. Nothing else is done: the window is not up yet, and what it follows is followed with its frames.
+    pub(in crate::workspace) fn browsers_restored(&mut self, mapped: &[(u32, PaneId)], saved: &[u32], window: &mut Window, cx: &mut Context<Self>) {
+        for (old, made) in mapped {
+            if saved.contains(old) {
+                self.seat_browser(*made, window, cx);
+            }
+        }
+    }
+
+    /// A tab of the Browser kind, in the folder `cwd` (the folder of the shell that is under it): the tile `Browser` of the new tab's page with ⌥ and of the window that has no
+    /// tab. The pane that was made is the answer.
+    pub(in crate::workspace) fn open_browser_tab(&mut self, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        self.open_tab_with_program(cwd, None, None, window, cx);
+        let pane = self.tabs.get(self.active)?.focused;
+        self.make_browser(pane, window, cx);
+        Some(pane)
+    }
+
+    /// `New Browser tab` (the palette): a tab of the Browser kind. The window has one browser, so where a pane of it stands already this goes to that pane, as the line
+    /// `Browser` of the `...` does to its card, and a second tab is not made for the same page.
+    pub(in crate::workspace) fn new_browser_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.browser_pane() {
+            self.reveal(id, window, cx);
+            return;
+        }
+        let cwd = self.current_directory(cx);
+        self.open_browser_tab(cwd, window, cx);
+    }
+
+    /// The card of a pane that is the Browser, `rect` big at `rect`'s corner (a card at the corner of a box on its way is `rect` at the box's own corner): the head with the
+    /// address in it, then what the browser shows (`browser_body`), in the card that every pane has (its edge, its corner, its lift, its drop zones). `holds` is whether it is
+    /// the pane that draws the page (`browser_holder`); a pane that is not says where the page is.
+    pub(in crate::workspace) fn render_browser_pane(&self, id: PaneId, rect: Rect, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let style = design::pane_head();
+        let in_row = self.head_in_row(id, rect);
+        let under_group = self.head_under_the_group(id, rect);
+        let corner = self.corner_of_pane(id);
+        let holds = self.browser_holder() == Some(id);
+        let live = holds && matches!(self.browser.conn, Conn::Live(_));
+        if holds {
+            self.browser.keys.set(self.browser.focus.is_focused(window));
+        }
+        let globe = mark::browser_tile();
+        let name = self.browser_name();
+        let height = in_row.map_or(style.height, |row| row.row);
+        // What the pane is picked up by, as the name of any pane is: carried to another tab, or against another pane.
+        let mark = probe::named(
+            probe::named(
+                div()
+                    .id(("pane-drag", id))
+                    .flex_none()
+                    .cursor_grab()
+                    .tooltip(widgets::tip_of(name.clone(), None, theme))
+                    .child(mark::tile(tabs::DISC, globe.tint, globe.face, None, theme, ("pane-head-mark", id)))
+                    .on_drag(DraggedPane { id, label: SharedString::from(name.clone()) }, {
+                        let this = cx.entity().downgrade();
+                        move |carried, _, _, cx| park::ghost::take_up(&this, carried, theme, cx)
+                    }),
+                move || format!("pane-drag-{id}"),
+            ),
+            move || format!("pane-head-tile-{id}"),
+        );
+        let address = div().flex_1().min_w_0().child(self.browser_address(live, height, rect.w >= TOOLS_WIDE, window, cx));
+        let controls = div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .when(rect.w >= SPLITS_WIDE, |this| {
+                this.child(probe::named(
+                    controls::icon_button(("pane-split-right", id), assets::SPLIT_RIGHT, theme)
+                        .chrome()
+                        .tooltip(widgets::tip("Split right", None, crate::keymap::live::tip_keys("split-right", "\u{2318}D"), theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.split(Axis::Columns, window, cx);
+                        })),
+                    move || format!("pane-split-right-{id}"),
+                ))
+                .child(probe::named(
+                    controls::icon_button(("pane-split-down", id), assets::SPLIT_DOWN, theme)
+                        .chrome()
+                        .tooltip(widgets::tip("Split down", None, crate::keymap::live::tip_keys("split-down", "\u{21e7}\u{2318}D"), theme))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.focus_pane(id, window, cx);
+                            this.split(Axis::Rows, window, cx);
+                        })),
+                    move || format!("pane-split-down-{id}"),
+                ))
+            })
+            .child(probe::named(
+                controls::icon_button(("pane-move", id), assets::MORE, theme)
+                    .chrome()
+                    .opens_list(false)
+                    .tooltip(widgets::tip("More", None, None, theme))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_head_menu(id, event.position(), window, cx);
+                    })),
+                move || format!("pane-move-{id}"),
+            ))
+            // The close button is drawn at every width, as every pane's is.
+            .child(probe::named(
+                controls::icon_button(("pane-close", id), assets::CLOSE, theme)
+                    .chrome()
+                    .tip("Close pane", crate::keymap::live::keys_or("close-pane", "\u{2318}W"))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.request_close_pane(id, event.click_count() > 1, window, cx);
+                    })),
+                move || format!("pane-close-{id}"),
+            ));
+        let header = div()
+            .h(px(height))
+            // In the bar's row the head is as wide as its card less what the bar's buttons lie over, and the same in its card, inside the card's line on each side.
+            .when_some(in_row, |head, row| head.w(px((rect.w - row.taken).max(0.0))))
+            .when(under_group > 0.0, |head| head.w(px((rect.w - 2.0 * super::super::one_row::PANE_EDGE - under_group).max(0.0))))
+            .flex_none()
+            .relative()
+            .overflow_hidden()
+            .pl(px(corner.map_or(style.left, |corner| corner.pad) + if in_row.is_some() { super::super::one_row::PANE_EDGE } else { 0.0 }))
+            .pr(px(style.right))
+            .flex()
+            .items_center()
+            .gap(px(style.gap))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                    // A press in the address while it is typed in is the text's (the caret goes there): the keyboard stays in it.
+                    if !this.browser_address_has_keyboard(window, cx) {
+                        this.focus_pane(id, window, cx);
+                    }
+                }),
+            )
+            // The head opens the whole menu of the pane, as its `...` does.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.open_head_menu(id, event.position, window, cx);
+                }),
+            )
+            // The corner of a window in one row: the room of the window's buttons takes the window by, then the way back for the list and Sessions, before the pane's own mark.
+            .children(corner.and_then(|corner| self.corner_drag(corner)))
+            .children(corner.map(|_| self.corner_buttons(cx)).into_iter().flatten())
+            .child(mark)
+            .child(address)
+            .child(controls);
+        let header = probe::named(header.id(("pane-head", id)), move || format!("pane-head-{id}"));
+        let body = if holds {
+            self.browser_body(rect.w, true, window, cx)
+        } else {
+            // The page is drawn in the pane of this tab that has the keyboard: a press here is the way to it.
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &MouseDownEvent, window, cx| {
+                        this.focus_pane(id, window, cx);
+                    }),
+                )
+                .child(
+                    state_block(Phase::Empty, Room::Page, "The browser is in the other Browser pane", &theme)
+                        .icon(assets::GLOBE)
+                        .hint("Press here to bring it to this one")
+                        .named("state-browser-elsewhere"),
+                )
+                .into_any_element()
+        };
+        let fade = self.fades.of(id, widgets::now());
+        let clear = 1.0 - fade.surface;
+        let header = header.opacity(clear);
+        // The head is the card's first child, or, in the bar's row, a box over the card (`head_row.rs`).
+        let (inside, above) = if in_row.is_some() { (None, Some(header)) } else { (Some(header), None) };
+        let card = div()
+            .flex()
+            .flex_col()
+            .border_1()
+            .rounded(px(CARD_RADIUS))
+            .overflow_hidden()
+            .bg(theme.card_on_ground().opacity(clear))
+            .border_color(self.card_edge(focused).opacity(clear))
+            .shadow(super::super::pane_fade::lift(&theme, fade.surface))
+            .text_color(theme.text)
+            // A key that is not the page's (Escape ends a pick, the window's own keys) comes up to the pane from the page or the address that has the keyboard.
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_card_key(event, true, window, cx)))
+            .children(inside)
+            .child(body)
+            // While a pane is carried: where it would go if it were dropped against an edge of this one.
+            .children(self.drop_zones(id, rect, cx));
+        match in_row {
+            None => card.id(("pane", id)).absolute().left(px(rect.x)).top(px(rect.y)).w(px(rect.w)).h(px(rect.h)).into_any_element(),
+            // The head stands over the card, in the bar's row: the box that holds both is the row taller and begins at the window's top edge.
+            Some(row) => div()
+                .id(("pane", id))
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y - row.row))
+                .w(px(rect.w))
+                .h(px(rect.h + row.row))
+                .flex()
+                .flex_col()
+                .children(above)
+                .child(card.flex_1().min_h_0())
+                .into_any_element(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_browser_tab_is_called_by_its_page_and_by_its_address_before_the_page_has_a_title() {
+        assert_eq!(tab_name("Example Domain", "https://example.com/"), "Example Domain");
+        assert_eq!(tab_name("  Example Domain  ", "https://example.com/"), "Example Domain", "the title is trimmed");
+        assert_eq!(tab_name("", "https://example.com/docs/"), "example.com/docs", "a page with no title is where it is, as a chip of the strip says it");
+        assert_eq!(tab_name("   ", "http://localhost:3000"), "localhost:3000");
+    }
+
+    #[test]
+    fn a_browser_that_has_no_page_is_called_browser() {
+        assert_eq!(tab_name("", ""), NAME);
+        assert_eq!(tab_name("", "about:blank"), NAME, "a blank page is no page");
+        assert_eq!(NAME, "Browser", "the word that the tile, the palette's line and the row share");
+    }
+}

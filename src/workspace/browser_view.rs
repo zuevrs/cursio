@@ -19,6 +19,7 @@ use std::time::SystemTime;
 
 mod annotating;
 mod area;
+mod pane;
 #[cfg(test)]
 mod pc_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -38,6 +39,7 @@ mod no_browser_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod annotating_tests;
 use area::Pick;
+pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
 const QUALITY: u8 = 82;
@@ -778,8 +780,8 @@ fn is_info_notice(text: &str) -> bool {
 impl Workspace {
     // ---- keeping the view -------------------------------------------------
 
-    /// Whether the full-pane browser card is where the browser is shown now. On a remote computer, the
-    /// card shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
+    /// Whether the browser is shown now: in the full-pane card (`window_open`), or in a pane of the Browser kind that the tab in front draws (`browser_holder`). On a remote
+    /// computer, the card shows this Mac's `cursio browser` viewing forwarded ports (`http://127.0.0.1:local_port`).
     pub(super) fn browser_wanted(&self) -> bool {
         if let Some(machine) = self.machine.as_deref()
             && matches!(self.browser.conn, Conn::Off)
@@ -788,7 +790,7 @@ impl Workspace {
         {
             return false;
         }
-        browser_wanted_when(self.browser.window_open)
+        browser_wanted_when(self.browser.window_open || self.browser_holder().is_some())
     }
 
     /// Toggles the full terminal-sized browser card over the workspace pane area.
@@ -809,6 +811,13 @@ impl Workspace {
     /// shown without taking what the person is typing.
     fn bring_up_browser_window(&mut self, keyboard: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.browser.used = true;
+        // A tab that draws a pane of the Browser shows the browser there: the card is not opened over its own pane (the page would be drawn twice, with one keyboard).
+        if let Some(pane) = self.browser_holder() {
+            if keyboard {
+                self.focus_pane(pane, window, cx);
+            }
+            return;
+        }
         self.browser.window_open = true;
         if let Some(tab) = self.tabs.get(self.active) {
             self.browser.open_tabs.insert(tab.id);
@@ -2168,19 +2177,8 @@ impl Workspace {
     /// Renders the browser as a full terminal-sized pane card over the workspace pane area `area` (`self.browser.window_open`).
     pub(super) fn render_browser_window(&self, area: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
-        // The window is a page of its own, not a row of a list: the block takes the room that is left under the head and
-        // above the line of how things stand, and has its words in the middle of it.
-        let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
-        let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
-        // A failure of the browser always has the line that says why under its sentence, and the button that asks again.
-        let again = |start: bool, cx: &mut Context<Self>| {
-            Way::retry("browser-try-again", cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_begin(start, cx)))
-        };
-        let mono = SharedString::from(self.config.font.family.clone());
         self.browser.keys.set(self.browser.focus.is_focused(window));
         let live = matches!(self.browser.conn, Conn::Live(_));
-        let driving = self.browser.agent.busy
-            || self.browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
         let header = div()
             .flex_none()
             .h(px(WINDOW_BAR_HEIGHT))
@@ -2203,7 +2201,7 @@ impl Workspace {
                             .child("Browser"),
                     ),
             )
-            .child(div().flex_1().min_w_0().child(self.browser_address(live, window, cx)))
+            .child(div().flex_1().min_w_0().child(self.browser_address(live, NAV_HEIGHT, true, window, cx)))
             .child(
                 div()
                     .flex_none()
@@ -2219,81 +2217,7 @@ impl Workspace {
                         || "browser-window-close".to_string(),
                     )),
             );
-        let body = match &self.browser.conn {
-            Conn::NoBrowser(standing) => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(page(self.no_browser_block(standing, cx)))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
-            Conn::Failed(why) => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .children(self.browser_remote_ports_bar(cx))
-                .children(self.browser_local_ports_bar(cx))
-                .child(page(
-                    StateBlock::failed(Room::Page, "The browser did not open", Why::said(why, mono), again(true, cx), &theme)
-                        .named("state-browser-failed"),
-                ))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
-            Conn::Disconnected => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .children(self.browser_remote_ports_bar(cx))
-                .children(self.browser_local_ports_bar(cx))
-                .child(page(
-                    StateBlock::failed(Room::Page, "The browser stopped", Why::plain(BROWSER_STOPPED), again(true, cx), &theme)
-                        .named("state-browser-stopped"),
-                ))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
-            Conn::Starting => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
-            Conn::Off | Conn::Idle => {
-                let has_local_port = !self.browser_local_ports(cx).is_empty();
-                let how = if self.machine.is_some() {
-                    "Type an address above, or localhost:PORT to forward it"
-                } else if has_local_port {
-                    "Type an address or click a port above"
-                } else {
-                    "Type an address above, or let an agent open one"
-                };
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .children(self.browser_remote_ports_bar(cx))
-                    .children(self.browser_local_ports_bar(cx))
-                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
-                    .child(self.browser_status(area.w, window, cx))
-                    .into_any_element()
-            }
-            Conn::Live(_) => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
-                .children(self.browser_remote_ports_bar(cx))
-                .child(self.browser_tabs(cx))
-                .child(self.browser_page(cx))
-                .children(self.browser_agent(driving, cx))
-                .child(self.browser_status(area.w, window, cx))
-                .into_any_element(),
-        };
+        let body = self.browser_body(area.w, false, window, cx);
         let pane_focus = self
             .focused_pane()
             .filter(|_| !self.browser_has_keyboard(window) && !self.browser_address_has_keyboard(window, cx))
@@ -2316,74 +2240,165 @@ impl Workspace {
             .when(!self.edge_is_dragged(), |this| this.occlude())
             .text_color(theme.text)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                let key = event.keystroke.key.as_str();
-                if key == "enter"
-                    && this.browser.inspect_mode
-                    && !this.browser_address_has_keyboard(window, cx)
-                    && this.browser_inspect_pick_current(cx)
-                {
-                    cx.stop_propagation();
-                    return;
-                }
-                if key == "escape" && !this.browser_address_has_keyboard(window, cx) {
-                    if this.browser.inspect_mode {
-                        this.browser.inspect_mode = false;
-                        this.browser.inspect_hover = None;
-                        this.browser.said = None;
-                        browser::viewer::cursio_log("inspect_key: escape -> cancel");
-                        cx.stop_propagation();
-                        cx.notify();
-                        return;
-                    } else if this.browser.pick.is_on() {
-                        this.browser_area_cancel(cx);
-                        cx.stop_propagation();
-                        return;
-                    } else if this.annotate_escape(cx) {
-                        cx.stop_propagation();
-                        return;
-                    } else if !matches!(this.browser.conn, Conn::Live(_)) {
-                        this.close_browser_window(window, cx);
-                        cx.stop_propagation();
-                        return;
-                    }
-                }
-                if crate::keymap::windows::secondary(&event.keystroke.modifiers)
-                    && !this.browser_address_has_keyboard(window, cx)
-                    && this.browser_has_keyboard(window)
-                {
-                    let layout = crate::keymap::live::layout();
-                    let pc = crate::keymap::windows::windows_keys();
-                    match page_key(pc, layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
-                        Some(PageKey::Address) => {
-                            this.browser_edit_address(window, cx);
-                            cx.stop_propagation();
-                            return;
-                        }
-                        Some(PageKey::ToTerminal) => {
-                            this.focus_current(window, cx);
-                            cx.stop_propagation();
-                            return;
-                        }
-                        _ => {}
-                    }
-                }
-                if !this.browser_has_keyboard(window)
-                    && !this.browser_address_has_keyboard(window, cx)
-                    && let Some(pane) = this.focused_pane()
-                    && !pane.shows_chat()
-                {
-                    let view = pane.view.clone();
-                    view.update(cx, |view, cx| view.key_down(event, window, cx));
-                    cx.stop_propagation();
-                }
-            }));
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_card_key(event, false, window, cx)));
         if let Some(focus) = pane_focus {
             card = card.track_focus(&focus);
         } else if !live {
             card = card.track_focus(&self.browser.focus);
         }
         probe::named(card.child(header).child(body), || "browser-window".to_string()).into_any_element()
+    }
+
+    /// What stands under the head of the browser, in its card and in its pane (`in_pane`): the page with its strip of pages and the line of what the agent does, or the
+    /// block that says why there is none, and the line at the foot. `width` is the room it has.
+    pub(super) fn browser_body(&self, width: f32, in_pane: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        // The window is a page of its own, not a row of a list: the block takes the room that is left under the head and
+        // above the line of how things stand, and has its words in the middle of it.
+        let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
+        let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
+        // A failure of the browser always has the line that says why under its sentence, and the button that asks again.
+        let again = |start: bool, cx: &mut Context<Self>| {
+            Way::retry("browser-try-again", cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_begin(start, cx)))
+        };
+        let mono = SharedString::from(self.config.font.family.clone());
+        let driving = self.browser.agent.busy
+            || self.browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
+        match &self.browser.conn {
+            Conn::NoBrowser(standing) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(page(self.no_browser_block(standing, cx)))
+                .child(self.browser_status(width, in_pane, window, cx))
+                .into_any_element(),
+            Conn::Failed(why) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .children(self.browser_local_ports_bar(cx))
+                .child(page(
+                    StateBlock::failed(Room::Page, "The browser did not open", Why::said(why, mono), again(true, cx), &theme)
+                        .named("state-browser-failed"),
+                ))
+                .child(self.browser_status(width, in_pane, window, cx))
+                .into_any_element(),
+            Conn::Disconnected => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .children(self.browser_local_ports_bar(cx))
+                .child(page(
+                    StateBlock::failed(Room::Page, "The browser stopped", Why::plain(BROWSER_STOPPED), again(true, cx), &theme)
+                        .named("state-browser-stopped"),
+                ))
+                .child(self.browser_status(width, in_pane, window, cx))
+                .into_any_element(),
+            Conn::Starting => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
+                .child(self.browser_status(width, in_pane, window, cx))
+                .into_any_element(),
+            Conn::Off | Conn::Idle => {
+                let has_local_port = !self.browser_local_ports(cx).is_empty();
+                let how = if self.machine.is_some() {
+                    "Type an address above, or localhost:PORT to forward it"
+                } else if has_local_port {
+                    "Type an address or click a port above"
+                } else {
+                    "Type an address above, or let an agent open one"
+                };
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_col()
+                    .children(self.browser_remote_ports_bar(cx))
+                    .children(self.browser_local_ports_bar(cx))
+                    .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
+                    .child(self.browser_status(width, in_pane, window, cx))
+                    .into_any_element()
+            }
+            Conn::Live(_) => div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.browser_remote_ports_bar(cx))
+                .child(self.browser_tabs(cx))
+                .child(self.browser_page(cx))
+                .children(self.browser_agent(driving, cx))
+                .child(self.browser_status(width, in_pane, window, cx))
+                .into_any_element(),
+        }
+    }
+
+    /// A key that comes up to the browser's card or to its pane (`in_pane`), from the page or the address that has the keyboard, or from the pane under the card
+    /// that has it: Enter picks the element that is looked at, Esc ends a pick (and a card that has no page gives way: a pane stays), and the keys of the page that
+    /// are the window's go where they go. What a card is typed on while the keyboard is in the pane under it is the pane's own.
+    fn browser_card_key(&mut self, event: &KeyDownEvent, in_pane: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let key = event.keystroke.key.as_str();
+        if key == "enter" && self.browser.inspect_mode && !self.browser_address_has_keyboard(window, cx) && self.browser_inspect_pick_current(cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if key == "escape" && !self.browser_address_has_keyboard(window, cx) {
+            if self.browser.inspect_mode {
+                self.browser.inspect_mode = false;
+                self.browser.inspect_hover = None;
+                self.browser.said = None;
+                browser::viewer::cursio_log("inspect_key: escape -> cancel");
+                cx.stop_propagation();
+                cx.notify();
+                return;
+            } else if self.browser.pick.is_on() {
+                self.browser_area_cancel(cx);
+                cx.stop_propagation();
+                return;
+            } else if self.annotate_escape(cx) {
+                cx.stop_propagation();
+                return;
+            } else if !in_pane && !matches!(self.browser.conn, Conn::Live(_)) {
+                self.close_browser_window(window, cx);
+                cx.stop_propagation();
+                return;
+            }
+        }
+        if crate::keymap::windows::secondary(&event.keystroke.modifiers) && !self.browser_address_has_keyboard(window, cx) && self.browser_has_keyboard(window) {
+            let layout = crate::keymap::live::layout();
+            let pc = crate::keymap::windows::windows_keys();
+            match page_key(pc, layout.as_deref(), event.keystroke.key.as_str(), &event.keystroke.modifiers) {
+                Some(PageKey::Address) => {
+                    self.browser_edit_address(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                Some(PageKey::ToTerminal) => {
+                    self.focus_current(window, cx);
+                    cx.stop_propagation();
+                    return;
+                }
+                _ => {}
+            }
+        }
+        if !in_pane
+            && !self.browser_has_keyboard(window)
+            && !self.browser_address_has_keyboard(window, cx)
+            && let Some(pane) = self.focused_pane()
+            && !pane.shows_chat()
+        {
+            let view = pane.view.clone();
+            view.update(cx, |view, cx| view.key_down(event, window, cx));
+            cx.stop_propagation();
+        }
     }
 
     /// 1-click `Open in Browser Panel` strip for remote dev server ports and configured forwards.
@@ -2484,8 +2499,9 @@ impl Workspace {
         )
     }
 
-    /// The bar: back, forward, reload (or stop), and the address.
-    fn browser_address(&self, live: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The bar: back, forward, reload (or stop), and the address, then (`tools`) the buttons that read the page for an agent and the one that opens it outside. It is `height`
+    /// high: the card's 34, or the head's where the bar is the head of a pane.
+    fn browser_address(&self, live: bool, height: f32, tools: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let loading = live && self.browser.at.loading;
         let editing = self.browser.field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
@@ -2507,7 +2523,7 @@ impl Workspace {
         };
         div()
             .flex_none()
-            .h(px(NAV_HEIGHT))
+            .h(px(height))
             .px(px(8.0))
             .flex()
             .items_center()
@@ -2564,39 +2580,41 @@ impl Workspace {
                     }),
                 || "browser-url".to_string(),
             ))
-            .child(div().w(px(4.0)))
-            .child(self.browser_annotate_button(cx))
-            .child(self.browser_mode_button(
-                "browser-inspect",
-                assets::SCAN,
-                inspect_state(
-                    &self.browser.conn,
-                    &self.browser.at,
-                    self.browser.pending.as_deref(),
-                    self.browser.inspect_mode,
-                ),
-                INSPECT_HELP,
-                |this, window, cx| this.toggle_browser_inspect(window, cx),
-                cx,
-            ))
-            .child(self.browser_mode_button(
-                "browser-area-shot",
-                assets::MAXIMIZE,
-                if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
-                AREA_HELP,
-                |this, window, cx| this.toggle_browser_area(window, cx),
-                cx,
-            ))
-            // The way out when a page asks for what this browser has not (a passkey, a security key, a saved password): the block cannot see that a page
-            // asked and was refused (`t3` of `build97_p3_threads_browser_computers`), so the way to the person's own browser is on every page that has an address.
-            .children(external_page(&self.browser.at.url).map(|_| {
-                probe::named(
-                    controls::icon_button("browser-open-outside", assets::OPEN, theme)
-                        .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
-                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
-                    || "browser-open-outside".to_string(),
-                )
-            }))
+            .when(tools, |bar| {
+                bar.child(div().w(px(4.0)))
+                    .child(self.browser_annotate_button(cx))
+                    .child(self.browser_mode_button(
+                        "browser-inspect",
+                        assets::SCAN,
+                        inspect_state(
+                            &self.browser.conn,
+                            &self.browser.at,
+                            self.browser.pending.as_deref(),
+                            self.browser.inspect_mode,
+                        ),
+                        INSPECT_HELP,
+                        |this, window, cx| this.toggle_browser_inspect(window, cx),
+                        cx,
+                    ))
+                    .child(self.browser_mode_button(
+                        "browser-area-shot",
+                        assets::MAXIMIZE,
+                        if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
+                        AREA_HELP,
+                        |this, window, cx| this.toggle_browser_area(window, cx),
+                        cx,
+                    ))
+                    // The way out when a page asks for what this browser has not (a passkey, a security key, a saved password): the block cannot see that a page
+                    // asked and was refused (`t3` of `build97_p3_threads_browser_computers`), so the way to the person's own browser is on every page that has an address.
+                    .children(external_page(&self.browser.at.url).map(|_| {
+                        probe::named(
+                            controls::icon_button("browser-open-outside", assets::OPEN, theme)
+                                .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
+                                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.browser_open_page_outside(cx))),
+                            || "browser-open-outside".to_string(),
+                        )
+                    }))
+            })
     }
 
     /// The card over the foot of the page that says what this block cannot do and offers the person's own browser: the page asked for a passkey or a
@@ -3161,8 +3179,9 @@ impl Workspace {
         }
     }
 
-    /// The line at the foot: how the page stands (or what the browser refused), and the way back to the terminal.
-    fn browser_status(&self, width: f32, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The line at the foot: how the page stands (or what the browser refused), and the way back to the terminal (which a pane of the Browser, `in_pane`, has none of:
+    /// the keyboard is in it, and leaves it as it leaves any pane).
+    fn browser_status(&self, width: f32, in_pane: bool, window: &Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
         let said = self.browser.said.as_ref().filter(|(_, at)| at.elapsed() < SAID_FOR).map(|(text, _)| text.clone());
         let at = &self.browser.at;
@@ -3233,30 +3252,32 @@ impl Workspace {
                     || "browser-errors".to_string(),
                 ))
             })
-            .child(probe::named(
-                div()
-                    .id("browser-terminal")
-                    .flex_none()
-                    .h(px(18.0))
-                    .px(px(6.0))
-                    .flex()
-                    .items_center()
-                    .rounded(px(design::R_SMALL))
-                    .cursor_pointer()
-                    .text_color(if kept { theme.text_dim } else { theme.text_faint })
-                    .hover_tone(&theme, Tone::Raised)
-                    .tooltip(widgets::tip("Back to the terminal", None, Some(terminal_keys().to_string()), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
-                        this.focus_current(window, cx);
-                        cx.notify();
-                    }))
-                    .child(SharedString::from(if width >= 300.0 {
-                        format!("Return to the terminal  {}", terminal_keys())
-                    } else {
-                        format!("Terminal  {}", terminal_keys())
-                    })),
-                || "browser-terminal".to_string(),
-            ))
+            .when(!in_pane, |row| {
+                row.child(probe::named(
+                    div()
+                        .id("browser-terminal")
+                        .flex_none()
+                        .h(px(18.0))
+                        .px(px(6.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(design::R_SMALL))
+                        .cursor_pointer()
+                        .text_color(if kept { theme.text_dim } else { theme.text_faint })
+                        .hover_tone(&theme, Tone::Raised)
+                        .tooltip(widgets::tip("Back to the terminal", None, Some(terminal_keys().to_string()), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.focus_current(window, cx);
+                            cx.notify();
+                        }))
+                        .child(SharedString::from(if width >= 300.0 {
+                            format!("Return to the terminal  {}", terminal_keys())
+                        } else {
+                            format!("Terminal  {}", terminal_keys())
+                        })),
+                    || "browser-terminal".to_string(),
+                ))
+            })
     }
 
     // ---- no browser ------------------------------------------------------------
