@@ -77,7 +77,7 @@ impl Helpers {
                 helpers.at_work(pane);
             }
             // A prompt that is typed to a Thread is a paste; the Return after it is not another turn.
-            while let Ok(bytes) = typed.recv_timeout(Duration::from_secs(12)) {
+            while let Ok(bytes) = typed.recv_timeout(crate::testkit::slack_for(Duration::from_secs(12))) {
                 if bytes.starts_with(b"\x1b[200~") {
                     helpers.at_work(pane);
                 }
