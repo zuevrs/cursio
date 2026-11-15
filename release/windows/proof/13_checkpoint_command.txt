@@ -1,0 +1,89 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+#@ env PROOF_REC=function Rec($n) { git -C {{PROJECT}} ls-files -co --exclude-standard | Where-Object { Test-Path (Join-Path {{PROJECT}} $_) } | ForEach-Object { $f = Get-Item (Join-Path {{PROJECT}} $_); '{0} {1} {2}' -f (Get-FileHash $f.FullName -Algorithm SHA1).Hash, $f.Length, $_ } | Set-Content "$env:PROOF_LOG\$n.txt" }
+# Proof 13: `cursio checkpoint`, the command that the Thread's Undo All and the Checkpoints page stand on, run by a person's hand in the scratch project, with no agent. A checkpoint is
+# saved (`first`), the files are changed (one edited, one added, one taken away), a second is saved, and `diff`, `undo --dry-run` and `undo` of the pair go back to the first state. The undo
+# is undone (by the pair that it names), a file that was changed after the second checkpoint is left (exit 3) and then forced, the last undo is taken back by the same words, `prune` is
+# tried with a dry run and without, and a folder that is not in git gets a checkpoint of its own (kept in Cursio's shadow store, not in the folder). What the files were at each point is
+# written as a list of hash, size and name beside the texts (`files_N_*.txt`: the shell of each `chatstart` is a new one, so the helper that writes them comes in the app's environment).
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\k01_list_none.txt checkpoint list --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_0_first; Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\k02_save_first.txt checkpoint save --label first --root {{PROJECT}}
+chatstart Add-Content {{PROJECT}}\src\lib.rs "// edited after the first checkpoint"; Set-Content {{PROJECT}}\src\made.rs "fn made() {}"; Remove-Item {{PROJECT}}\README.md; Invoke-Expression $env:PROOF_REC; Rec files_1_changed; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+cli {{OUT}}\k03_save_second.txt checkpoint save --label second --root {{PROJECT}}
+cli {{OUT}}\k04_list.txt checkpoint list --root {{PROJECT}}
+cli {{OUT}}\k05_diff.txt checkpoint diff first second --root {{PROJECT}}
+cli {{OUT}}\k06_diff_patch.txt checkpoint diff first second --patch --root {{PROJECT}}
+cli {{OUT}}\k07_undo_dry.txt checkpoint undo first second --dry-run --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_2_after_dry_run; Write-Host "OK$(0+3)"
+wait_for dump 30000 OK3
+cli {{OUT}}\k08_undo.txt checkpoint undo first second --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_3_after_undo; Write-Host "OK$(0+4)"
+wait_for dump 30000 OK4
+cli {{OUT}}\k09_list_after_undo.txt checkpoint list --root {{PROJECT}}
+cli {{OUT}}\k10_undo_the_undo.txt checkpoint undo 0-before-undo 0-after-undo --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_4_undo_undone; Add-Content {{PROJECT}}\src\lib.rs "// changed by somebody after the second checkpoint"; Rec files_5_changed_later; Write-Host "OK$(0+5)"
+wait_for dump 30000 OK5
+cli {{OUT}}\k11_undo_conflict.txt checkpoint undo first second --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_6_after_conflict; Write-Host "OK$(0+6)"
+wait_for dump 30000 OK6
+cli {{OUT}}\k12_undo_forced.txt checkpoint undo first second --force src/lib.rs --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_7_forced; Write-Host "OK$(0+7)"
+wait_for dump 30000 OK7
+cli {{OUT}}\k13_undo_last_undo.txt checkpoint undo 0-before-undo 0-after-undo --root {{PROJECT}}
+chatstart Invoke-Expression $env:PROOF_REC; Rec files_8_last_undo_undone; Write-Host "OK$(0+8)"
+wait_for dump 30000 OK8
+cli {{OUT}}\k14_prune_dry.txt checkpoint prune --keep 1 --days 0 --dry-run --root {{PROJECT}}
+cli {{OUT}}\k15_prune.txt checkpoint prune --keep 1 --days 0 --root {{PROJECT}}
+cli {{OUT}}\k16_list_after_prune.txt checkpoint list --root {{PROJECT}}
+chatstart New-Item -ItemType Directory {{WORLD}}\plain | Out-Null; Set-Content {{WORLD}}\plain\a.txt one; Write-Host "OK$(0+9)"
+wait_for dump 30000 OK9
+cli {{OUT}}\k17_plain_save.txt checkpoint save --label a --root {{WORLD}}\plain
+chatstart Set-Content {{WORLD}}\plain\a.txt two; Set-Content {{WORLD}}\plain\b.txt new; Test-Path {{WORLD}}\plain\.git | Out-File "$env:PROOF_LOG\plain_has_git.txt"; Write-Host "OK$(0+10)"
+wait_for dump 30000 OK10
+cli {{OUT}}\k18_plain_diff.txt checkpoint diff a now --root {{WORLD}}\plain
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has k01_list_none.txt no checkpoints
+#? has k02_save_first.txt manual/1 first
+#? has k03_save_second.txt manual/2 second
+#? has k04_list.txt second
+#? has k05_diff.txt first to second of manual: 3 files
+#? has k05_diff.txt D README.md
+#? has k05_diff.txt M src/lib.rs
+#? has k05_diff.txt A src/made.rs
+#? has k06_diff_patch.txt +// edited after the first checkpoint
+#? has k07_undo_dry.txt would be restored  README.md
+#? has k07_undo_dry.txt would be deleted   src/made.rs
+#? same files_1_changed.txt files_2_after_dry_run.txt
+#? has k08_undo.txt exit 0
+#? has k08_undo.txt restored  README.md
+#? has k08_undo.txt deleted   src/made.rs
+#? has k08_undo.txt to take it back: cursio checkpoint undo 0-before-undo 0-after-undo --scope manual
+#? hasnt files_3_after_undo.txt src/made.rs
+#? has files_3_after_undo.txt README.md
+#? has k09_list_after_undo.txt 0-before-undo
+#? has k09_list_after_undo.txt 0-after-undo
+#? has k10_undo_the_undo.txt deleted   README.md
+#? has k10_undo_the_undo.txt restored  src/made.rs
+#? hasnt files_4_undo_undone.txt README.md
+#? has files_4_undo_undone.txt src/made.rs
+#? has k11_undo_conflict.txt exit 3
+#? has k11_undo_conflict.txt left      src/lib.rs: changed since the turn ended
+#? has k12_undo_forced.txt exit 0
+#? has k12_undo_forced.txt restored  src/lib.rs
+#? has k13_undo_last_undo.txt restored  src/lib.rs
+#? same files_6_after_conflict.txt files_8_last_undo_undone.txt
+#? has k14_prune_dry.txt would remove 2 checkpoints
+#? has k15_prune.txt removed 2 checkpoints
+#? has k17_plain_save.txt manual/1 a
+#? has k18_plain_diff.txt M a.txt
+#? has k18_plain_diff.txt A b.txt
+#? has plain_has_git.txt False
