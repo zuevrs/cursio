@@ -752,21 +752,12 @@ impl ChatView {
             )
             .into_any_element());
         }
-        let list = list_frame(&theme, lift)
-            .children(rows)
-            .child(
-                div()
-                    .px(px(S3))
-                    .pt(px(S1))
-                    .pb(px(1.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .text_size(px(META))
-                    .text_color(dim(theme))
-                    .child(div().flex_1().min_w_0().truncate().child("\u{2191}\u{2193} to choose  \u{b7}  Enter or Tab to take it  \u{b7}  Esc to leave it"))
-                    .children(manage),
-            );
+        let list = list_frame(&theme, lift).children(rows).child(named(
+            crate::design::keys_line::foot(&theme, Tone::Floating, |line| {
+                line.child(div().flex_1().min_w_0().truncate().child(SharedString::from(crate::design::keys_line::words(crate::design::keys_line::OFFERS)))).children(manage)
+            }),
+            || "chat-offers-keys".to_string(),
+        ));
         // It comes up from a little below, as the card it docks over does (`design::motion::TRAY_IN`): the box stands on its foot, so it is lowered by taking from its margin.
         Some(super::motion::tray_in(super::motion::tray_moves(), list, "chat-offers-in", move |list, below| list.mb(px(S2 + lift - below))))
     }

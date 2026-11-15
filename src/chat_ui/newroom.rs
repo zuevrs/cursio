@@ -52,12 +52,12 @@ pub(super) enum Stand {
 const SMALL_LINE: f32 = 18.0;
 
 /// How tall the list of offers (`ChatView::offers_list`) is, in design points, for the rows it shows and the heads over parts of them:
-/// the panel's padding round it, a row each, a head each and the line at the foot, with one point between all of them. Said here, from the
+/// the panel's padding round it, a row each, a head each and the one line of keys at the foot, with one point between all of them. Said here, from the
 /// rows, because the field has to know before the frame is drawn whether the list will reach over the head: a list that is measured
 /// is a frame late, and the head would show it covered for that frame.
 pub(super) fn list_height(rows: usize, heads: usize) -> f32 {
-    let line = S1 + 1.0 + SMALL_LINE;
-    2.0 * S1 + rows as f32 * OFFER_ROW + (heads + 1) as f32 * line + (rows + heads) as f32
+    let head = S1 + 1.0 + SMALL_LINE;
+    2.0 * S1 + rows as f32 * OFFER_ROW + heads as f32 * head + crate::design::keys_line::HEIGHT + (rows + heads) as f32
 }
 
 /// The most that a menu of the footer is tall: the `max_h` that the menus of the model, the mode and the other settings are all given

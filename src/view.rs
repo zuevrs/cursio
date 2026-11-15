@@ -1526,6 +1526,7 @@ impl TerminalView {
     /// where there is no room below. What is shown of each word is its last
     /// step, with the letters that are typed of it marked.
     fn offer_view(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        use crate::design::keys_line;
         use gpui_kit::{FontWeight, relative};
         let choices = self.offer.as_ref()?;
         let theme = self.theme;
@@ -1550,10 +1551,9 @@ impl TerminalView {
         let (view_w, view_h) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
 
         const ROW: f32 = 24.0;
-        const FOOT: f32 = 22.0;
         const PAD: f32 = 4.0;
         let rows = shown.len().min(complete::ROWS);
-        let height = rows as f32 * ROW + FOOT + PAD * 2.0;
+        let height = rows as f32 * ROW + keys_line::HEIGHT + PAD * 2.0;
         // As wide as what is in view needs: the words in a column of their
         // own, and what each is for after it.
         let seen = || shown.iter().skip(choices.first()).take(rows);
@@ -1661,18 +1661,9 @@ impl TerminalView {
                     }
                 }))
                 .children(list)
-                .child(
-                    div()
-                        .h(px(FOOT))
-                        .px(px(8.0))
-                        .flex()
-                        .items_center()
-                        .justify_between()
-                        .text_size(px(10.5))
-                        .text_color(theme.text_faint)
-                        .child(SharedString::from("\u{2191}\u{2193} choose   \u{23ce} take   esc close"))
-                        .child(SharedString::from(format!("{}/{}", picked + 1, total))),
-                )
+                .child(keys_line::foot(&theme, Tone::Floating, |line| {
+                    line.justify_between().child(SharedString::from(keys_line::words(keys_line::COMPLETIONS))).child(SharedString::from(format!("{}/{}", picked + 1, total)))
+                }))
                 .into_any_element(),
         )
     }

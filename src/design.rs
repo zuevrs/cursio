@@ -893,6 +893,9 @@ pub mod card;
 /// from where it is (`Glide`). `motion` above holds the curves and times of the moves that are not springs yet.
 pub mod springs;
 
+/// The line of keys at the foot of a list that is chosen from: the one table of what an act is called, and the line that says it.
+pub mod keys_line;
+
 #[cfg(test)]
 mod tests {
     use super::*;
