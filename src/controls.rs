@@ -701,8 +701,9 @@ pub fn settings_card(theme: &Theme) -> Div {
     settings_group().py(px(XS)).rounded(px(RADIUS_SHEET)).tone(theme, Tone::Card).edge(theme, Tone::Card)
 }
 
-/// What stands over a group: its name, and in a quiet line under it what the group is for (none when `about` is empty). The
-/// name's own box is known to the scripts as `settings-header-NAME`.
+/// What stands over a group of a form or of a kit: its name as a title, and in a quiet line under it what the group is for (none when `about` is empty).
+/// The name's own box is known to the scripts as `settings-header-NAME`. The groups of the pages of the settings stand under a small grey label
+/// instead (`settings_ui::rhythm::group_label`, which keeps these probe names), where a title would read as a second title of the page (`design51`).
 pub fn settings_section_header(title: impl Into<SharedString>, about: impl Into<SharedString>, theme: &Theme) -> Div {
     let (title, about) = (title.into(), about.into());
     let name = format!("settings-header-{}", crate::probe::slug(&title, || "section".to_string()));

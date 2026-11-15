@@ -916,6 +916,10 @@ impl SettingsView {
 
 // ---- the key modes and the programs of the file (k4 of `build184`) ---------------------------------------------------------------------------
 
+/// The word over the first card of the page: the keys that work while another app is in front (`design51`, his A835). Where the system has none of
+/// them (Windows) the rows keep their names and say so, and the word still says what they are.
+pub(super) const FIRST_CARD: &str = "From any app";
+
 /// The two lists under the commands, read-only: the key modes and the programs that keys run, as the file writes them (`[[key_mode]]`, `[[key_run]]`). A
 /// person changes them in the file; the page says what each is in words, so that a key that does something is never found by pressing it.
 const KEY_MODES_TITLE: &str = "Key modes";

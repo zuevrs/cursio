@@ -87,7 +87,8 @@ fn what_moved_to_his_is_near_his_and_what_was_kept_is_beyond_the_band_and_what_s
     assert!(near(LEAD_LINE, 23.6), "the lead's pitch: {LEAD_LINE}");
     assert!(near(LABEL_SIZE, 10.9), "the label's size: {LABEL_SIZE}");
     assert!(near(ROOM_OVER_LABEL + 4.0, 40.7), "the room over a label: {ROOM_OVER_LABEL}");
-    assert!(near(LABEL_TO_CARD + 4.0, 13.8), "the room under a label: {LABEL_TO_CARD}");
+    // The room under a label is the step of the 4-point scale that is nearest to his 13.8 (8 and the 4 under the baseline: 12), within the band a number may move by.
+    assert!((LABEL_TO_CARD + 4.0 - 13.8).abs() <= BAND * 13.8, "the room under a label: {LABEL_TO_CARD}");
     // Kept, beyond the band: moving one would lay a row out again.
     for one in KEPT {
         let far = (one.his - one.ours).abs() / one.ours;

@@ -615,14 +615,14 @@ enum Laid {
     Card,
 }
 
-/// The room over a thing on a page, from what is over it: none at the top, a little under a heading, and a step of the scale
-/// between one card and the next (a wide one before a heading, which starts another section). The cards have a line of their own
-/// (`controls::settings_card`), but it is room that tells a section from the one that follows.
+/// The room over a thing on a page, from what is over it: none at the top, a step of the scale under a label (`rhythm::LABEL_TO_CARD`), and a
+/// step of the scale between one card and the next (a wider one before a label, which starts another section: `rhythm::ROOM_OVER_LABEL`). The
+/// cards have a line of their own (`controls::settings_card`), but it is room that tells a section from the one that follows.
 fn room_over(before: Laid, next: Laid) -> f32 {
     match (before, next) {
         (Laid::Nothing, _) => 0.0,
-        (Laid::Heading, _) => controls::XS,
-        (Laid::Card, Laid::Heading) => controls::XL,
+        (Laid::Heading, _) => rhythm::LABEL_TO_CARD,
+        (Laid::Card, Laid::Heading) => rhythm::ROOM_OVER_LABEL,
         (Laid::Card, _) => controls::LG,
     }
 }
@@ -3025,7 +3025,7 @@ impl SettingsView {
                         _ => "",
                     };
                     laid.push(
-                        controls::settings_section_header(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element(),
+                        rhythm::group_label(title, about, &theme).mt(px(room_over(last, Laid::Heading))).into_any_element(),
                     );
                     last = Laid::Heading;
                 }
@@ -3238,7 +3238,7 @@ impl SettingsView {
 
     /// What a block says of itself, over its form: the word over it, and what it is for.
     fn block_title(&self, title: &'static str, about: &'static str) -> Div {
-        controls::settings_section_header(title, about, &self.theme)
+        rhythm::group_label(title, about, &self.theme)
     }
 
     /// What was added, as a list: one group and a card, the rows one under the other with the room a row has of its own. The
@@ -3675,6 +3675,7 @@ impl SettingsView {
     fn shortcut_items(&self, cx: &mut Context<Self>) -> Vec<Item> {
         let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
+            Item::Heading(keyboard_page::FIRST_CARD),
             self.row_mac_only(
                 mac_only::MacOnly::SummonKey,
                 self.shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
@@ -3813,6 +3814,7 @@ impl SettingsView {
         let counts_now = self.config.dock_counts_row();
         let dim = |words: &'static str| (!words.is_empty()).then(|| (SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
+            Item::Heading(notify_grid::FIRST_CARD),
             self.differing(
                 &view,
                 Key::NotifyEnabled,
@@ -3949,14 +3951,14 @@ impl SettingsView {
                 ("Theme", page_words::auto_follows().to_string(), "dark light colours appearance auto system mode follows when Cursio opens", None),
                 (
                     "Color scheme",
-                    String::new(),
+                    terminal_page::COLOR_SCHEME_ABOUT.to_string(),
                     "theme colour color scheme palette solarized gruvbox nord dracula tokyo catppuccin one dark rose pine everforest kanagawa ayu monokai github slate dawn day lotus swatches enter keeps it previews each as you move",
                     None,
                 ),
-                ("Tabs", String::new(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
+                ("Tabs", terminal_page::TABS_ABOUT.to_string(), "vertical horizontal sidebar side top strip list agents layout where every tab says how its agent is", None),
                 (
                     "Interface size",
-                    String::new(),
+                    terminal_page::INTERFACE_SIZE_ABOUT.to_string(),
                     "ui scale zoom interface size bigger smaller chrome magnify percent display retina text of the panes has its own size",
                     None,
                 ),

@@ -25,8 +25,9 @@ fn the_pictures_of_a_look_are_cards_of_one_size_side_by_side_inside_the_page(cx:
     assert!(theme[0].w > theme[0].h);
 }
 
-/// A group of rows is a card that stands in the page's margin of 24, a section's name stands where a row's words do, 24 under the card
-/// before it and 4 over the card it names, and two cards with no name between them are 16 apart.
+/// A group of rows is a card that stands in the page's margin of 24, a section's name stands where a row's words do, 36 under the card
+/// before it and 8 over the card it names (it was 24 and 4 before `design51`, his A835: the label is small and grey and has the room his page gives it),
+/// and two cards with no name between them are 16 apart.
 #[gpui_kit::test]
 fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its_room(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
@@ -37,9 +38,9 @@ fn every_group_of_rows_is_a_card_in_the_margin_of_the_page_and_a_section_has_its
     assert!(same(first.x, body.x + 24.0) && same(first.right(), body.right() - 24.0), "{first:?} is not in the margin of {body:?}");
     assert!(same(second.x, first.x) && same(second.w, first.w), "the cards are one column: {first:?} {second:?}");
     assert!(same(header.x, first.x + 12.0), "the name of a section is where the words of a row are: {header:?} over {first:?}");
-    assert!(same(header.y, first.bottom() + 24.0), "24 between a card and the next section's name: {first:?} {header:?}");
-    assert!(same(header.h, 22.0), "the name has a line of 22: {header:?}");
-    assert!(same(second.y, header.bottom() + 4.0), "the card is close under its name: {header:?} {second:?}");
+    assert!(same(header.y, first.bottom() + rhythm::ROOM_OVER_LABEL), "36 between a card and the next section's name: {first:?} {header:?}");
+    assert!(same(header.h, rhythm::LABEL_LINE), "the name has a line of 16: {header:?}");
+    assert!(same(second.y, header.bottom() + rhythm::LABEL_TO_CARD), "the card is close under its name, 8: {header:?} {second:?}");
     // Every page that has rows has them in a card, and cards with no name between them are one step of the scale apart.
     let mut bare_pairs = 0;
     for page in [Page::Appearance, Page::Notifications, Page::Shortcuts, Page::Dictation, Page::Terminal, Page::Agents, Page::Rail, Page::Tools] {

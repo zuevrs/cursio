@@ -107,7 +107,8 @@ fn a_search_finds_each_of_the_four_on_general_by_what_a_person_types_for_it(cx: 
 }
 
 /// What a script that goes to `page-general` and presses one of the four finds: each is in the first screen of the window the scripts run in (700 high, where
-/// the page is 543), as they were on the first screen of Appearance, so that no script needs to scroll for them.
+/// the page was 543 before the lead and is as high as the lead leaves it now), as they were on the first screen of Appearance, so that no script needs to
+/// scroll for them. MENDED to the new fact (design51, his A835): the four are asked to be inside the page that is SHOWN, whatever its height.
 #[gpui_kit::test]
 fn the_four_controls_are_in_the_first_screen_of_general_in_a_window_700_high(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Terminal, &Config::default());
@@ -117,7 +118,7 @@ fn the_four_controls_are_in_the_first_screen_of_general_in_a_window_700_high(cx:
     let body = boxes.at("settings-body");
     for name in THEIR_CONTROLS {
         let seen = boxes.at(name).bottom() - body.y;
-        assert!(seen <= 543.0, "{name} ends {seen} down the page; a page of 543 shows no more");
+        assert!(seen <= body.h, "{name} ends {seen} down the page; a page of {} shows no more", body.h);
         assert!(boxes.at(name).y >= body.y, "{name} is not above the page");
     }
 }
