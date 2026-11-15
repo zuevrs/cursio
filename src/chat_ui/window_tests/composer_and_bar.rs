@@ -1243,9 +1243,12 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
     // taller at all: what does not fit is behind the overflow, and the card has the one row of controls that it was given, asserted above).
     for appearance in ["Dark", "Light"] {
         let at = |width: u32| field_heights[&(appearance.to_string(), width)];
+        // Where the text and the controls fit side by side the card is the one row (860 points has the room for it here), and a narrow pane has the stacked card, which is that row and
+        // a row of controls under it: no taller than that, and as high as the wide pane's where the wide pane has the stacked card too.
+        let wide_is_the_row = (at(860) - field::ONE_ROW).abs() <= 0.5;
         for width in [360, 520] {
-            assert!(at(width) <= at(860) + slots::HEIGHT + slots::GAP + 0.5, "{appearance}: the card at {width}px is {} high, and {} at 860", at(width), at(860));
-            assert!((at(width) - at(860)).abs() <= 0.5, "{appearance}: the card is as high at {width}px as at 860: {} and {}", at(width), at(860));
+            assert!(at(width) <= at(860) + slots::HEIGHT + field::GAP + 0.5, "{appearance}: the card at {width}px is {} high, and {} at 860", at(width), at(860));
+            assert!(wide_is_the_row || (at(width) - at(860)).abs() <= 0.5, "{appearance}: the card is as high at {width}px as at 860: {} and {}", at(width), at(860));
         }
     }
 }

@@ -426,7 +426,7 @@ impl AgentTabs {
                     let most = most - if star_tab { ROW_MARK + S2 - 2.0 } else { 0.0 };
                     let row = side_row(&self.view, &id, &pick.value, &pick.title, pick.tip.as_deref(), pick.thinks, lead, second, self.live.clone(), place - 1, stars.as_ref(), most)(window, cx);
                     // In the star tab the agent's own mark stands before the name, so that a starred model says whose it is.
-                    let row = if star_tab {
+                    if star_tab {
                         let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&pick.who.name), agent_list::face_of(&pick.who.name), None, *theme);
                         div()
                             .w_full()
@@ -439,8 +439,7 @@ impl AgentTabs {
                             .into_any_element()
                     } else {
                         row.into_any_element()
-                    };
-                    row
+                    }
                 }
                 Entry::Continue(who) => {
                     place += 1;

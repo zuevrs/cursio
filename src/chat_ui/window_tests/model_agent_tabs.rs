@@ -277,7 +277,7 @@ fn a_press_under_another_tab_asks_the_window_to_switch_and_carries_the_model_whe
     press(cx, handle, "right");
     let boxes = seen(cx, handle);
     let rows = rows_of(&boxes, "codex");
-    let mini = rows.iter().find(|name| name.contains("mini")).unwrap_or_else(|| panic!("the mini row is drawn: {boxes:?}")).clone();
+    let mini = rows.iter().find(|name| name.contains("mini")).unwrap_or_else(|| panic!("the row of the small model is drawn: {boxes:?}")).clone();
     click(cx, handle, &mini);
     cx.run_until_parked();
     assert_eq!(*asked.borrow(), ["agent codex model gpt-6.1-mini alt=false"], "the Thread goes on with Codex, with the model of the row");

@@ -70,21 +70,27 @@ fn a_press_on_the_empty_ground_between_the_trays_puts_the_board_away_and_a_press
 
 #[gpui_kit::test]
 fn a_panel_that_a_key_or_a_button_opens_puts_the_board_away_first(cx: &mut TestAppContext) {
+    // One window at a time: the guard of a window holds the lock of the whole process, so a second `window_of_two` while the first one is still
+    // held waits for ever (the test as it came in with fix418 never ended). Each case drops its window before the next one opens.
     let opened = window_of_two(cx);
     assert!(!after(cx, &opened, |ws, window, cx| ws.toggle_sessions(window, cx)), "Sessions from the bar's button");
     handle_has(cx, &opened, |ws| ws.files.sessions.open, "and the panel is open");
+    drop(opened);
 
     let opened = window_of_two(cx);
     assert!(!after(cx, &opened, |ws, window, cx| ws.run_command(Command::Sessions, window, cx)), "focus-sessions, the key and the palette line");
     handle_has(cx, &opened, |ws| ws.files.sessions.open, "and the panel is open");
+    drop(opened);
 
     let opened = window_of_two(cx);
     assert!(!after(cx, &opened, |ws, window, cx| ws.toggle_files(window, cx)), "Files and changes from the bar's button");
     handle_has(cx, &opened, |ws| ws.files.open, "and the panel is open");
+    drop(opened);
 
     let opened = window_of_two(cx);
     assert!(!after(cx, &opened, |ws, window, cx| ws.run_command(Command::Changes, window, cx)), "focus-changes");
     handle_has(cx, &opened, |ws| ws.files.open, "and the panel is open");
+    drop(opened);
 
     let opened = window_of_two(cx);
     assert!(!after(cx, &opened, |ws, window, cx| ws.open_new_tab(window, cx)), "New tab");

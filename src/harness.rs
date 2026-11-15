@@ -1503,9 +1503,15 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                 }
                 "railpick" => {
                     let n = rest.trim().parse::<usize>().unwrap_or(1).max(1);
+                    // The column of tiles is where the plate says it is: with a card open the window is the card's too, and the column is not at its corner.
+                    let (left, top) = shell
+                        .read_with(cx, |shell, _| shell.rail_column())
+                        .ok()
+                        .flatten()
+                        .unwrap_or((crate::rail::PAD, crate::rail::PAD));
                     let at = point(
-                        px((crate::rail::PAD + crate::rail::PILL_WIDTH / 2.0) as f32),
-                        px((crate::rail::PAD
+                        px((left + crate::rail::PILL_WIDTH / 2.0) as f32),
+                        px((top
                             + crate::rail::PILL_PAD
                             + (n - 1) as f64 * (crate::rail::DOT + crate::rail::DOT_GAP)
                             + crate::rail::DOT / 2.0) as f32),

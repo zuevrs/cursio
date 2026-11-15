@@ -142,7 +142,8 @@ fn the_automations_page_has_at_most_one_sentence_under_its_title(cx: &mut TestAp
     assert!(words.h <= 22.0, "the sentence is one line: {} points high", words.h);
     assert!(button.x >= words.right() - 1.0 || button.y >= words.bottom(), "the button is at the right of the sentence (or under it, in a narrow window)");
     let first = page.at("schedule-tpl-triage");
-    assert!(first.y >= words.bottom() && first.y - words.bottom() <= 64.0, "the names follow the sentence, with the word over them between: {words:?} {first:?}");
+    // Mended to the NEW fact (design51, his A835): the name over the list has 10 more points of room over it (36, where it was 26), so the bound is the old 64 with those 10 added and no looser.
+    assert!(first.y >= words.bottom() && first.y - words.bottom() <= 64.0 + 10.0, "the names follow the sentence, with the word over them between: {words:?} {first:?}");
     let told = said(cx, &view);
     assert_eq!(told.matches("nothing: No automations yet").count(), 1, "{told}");
     assert!(told.contains("templates: Morning triage, Nightly test sweep, Repo health check, Weekly changelog"), "{told}");

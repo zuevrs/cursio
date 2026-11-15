@@ -127,7 +127,7 @@ fn both_switches_are_off_in_the_panel_under_the_checks_and_a_press_turns_one_on_
 fn the_popover_has_the_same_two_switches_in_its_card_which_is_as_tall_as_the_plan_says_and_a_press_does_not_shut_it(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("loop-popover"), project("loop-popover", false));
     says(&gh, 2, "OPEN");
-    let (scene, _) = open_view(cx, (460.0, 700.0), &repo, 2, PrState::Open);
+    let (scene, _) = open_view(cx, (480.0, 700.0), &repo, 2, PrState::Open);
     show(cx, &scene, "branch-", "branch-view");
     let names = show(cx, &scene, "branch-", "branch-card");
     assert!(cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some()), "this is the popover");

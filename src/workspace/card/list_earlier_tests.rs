@@ -181,7 +181,10 @@ fn a_press_on_a_session_goes_back_to_it_in_a_new_tab(cx: &mut TestAppContext) {
         (ws.tabs.len(), ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string())
     });
     assert_eq!(now, tabs + 1, "a tab was opened for the session");
-    assert!(typed.contains(&sessions::Product::Claude.resume(&list[1].id).unwrap()), "it goes back to the second session: {typed}");
+    // Mended to the new fact of fix419: a click on a session row opens the Thread (the screen is the menu's other line), so what the pane is given is the Thread's line, with the tools
+    // that the settings give any Thread the window starts (`--tools panes`, `agents::with_chat_tools`) as the window puts them in.
+    let thread = crate::agents::with_chat_tools(&sessions::Product::Claude.resume_as_chat(&list[1].id).unwrap(), crate::config::ChatTools::Panes);
+    assert!(typed.contains(&thread), "it goes back to the second session, as a Thread: {typed}");
 }
 
 #[gpui_kit::test]
@@ -318,7 +321,9 @@ fn the_keys_walk_from_the_last_tab_into_the_group_and_return_opens_it_and_goes_b
         (ws.tabs.len(), ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string())
     });
     assert_eq!(now, tabs + 1, "a tab was opened");
-    assert!(typed.contains(&sessions::Product::Claude.resume(&list[2].id).unwrap()), "for the third session: {typed}");
+    // Mended to the new fact of fix419: Return on a session row opens the Thread, as a click does (with the tools of a Thread that the window starts, as the click's test says).
+    let thread = crate::agents::with_chat_tools(&sessions::Product::Claude.resume_as_chat(&list[2].id).unwrap(), crate::config::ChatTools::Panes);
+    assert!(typed.contains(&thread), "for the third session, as a Thread: {typed}");
     assert_eq!(picked(cx, &view), None, "and the pick is let go");
 }
 

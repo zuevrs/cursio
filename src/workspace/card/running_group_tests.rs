@@ -311,8 +311,11 @@ fn a_press_on_a_row_goes_back_to_the_session_as_a_press_on_an_earlier_row_does(c
             (ws.tabs.len(), ws.panes[&pane].terminal.read(cx).initial_command().unwrap_or_default().to_string())
         });
         assert_eq!(tabs, before + 1, "a tab was opened for the session at {width}");
-        let wanted = format!("{}\r", Product::Claude.resume(&id).expect("Claude Code has a way back"));
-        assert_eq!(typed, wanted, "the press goes back in the agent's own screen, as the row of an earlier session does");
+        // Mended to the new fact of fix419: a press on a session row opens the Thread, the row of an earlier session and this one alike, with the tools that the settings give a Thread
+        // that the window starts (`--tools panes`, `agents::with_chat_tools`).
+        let thread = Product::Claude.resume_as_chat(&id).expect("Claude Code has a way back as a Thread");
+        let wanted = format!("{}\r", crate::agents::with_chat_tools(&thread, crate::config::ChatTools::Panes));
+        assert_eq!(typed, wanted, "the press goes back as a Thread, as the row of an earlier session does");
         // Nothing was stopped or asked of the agent that runs the session, and the tab that was opened holds it now: the group no longer lists it.
         settle(cx, handle);
         assert!(drawn(cx, handle, "sessions-running-").is_empty(), "the pane that went back holds the session, so it is no row of the group");

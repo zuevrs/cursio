@@ -1277,6 +1277,8 @@ struct HostState {
 
 /// What is told when the menu opens or shuts: whether it is open now.
 type OpenChange = Rc<dyn Fn(&bool, &mut Window, &mut App)>;
+/// What the button of the first menu keeps of whether its menu had a row of agent tabs, and when it learned it (`ChatView::menu_tabbed` reads it).
+type TabbedMemo = Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>;
 
 /// A button that opens the first menu over itself, as the library's `dropdown_menu` does for a `PopupMenu`: the menu is made when it opens
 /// and again every time, so that it says what the agent says now, and it is let go of when it shuts.
@@ -1289,7 +1291,7 @@ pub(super) struct ModelMenuButton {
     extras: Rc<Vec<Extra>>,
     agents: Option<AgentsSource>,
     /// Where the button tells whether the menu has its row of tabs (`ChatView::menu_tabbed` reads it for the plan of the menu's height).
-    tabbed: Option<Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>>,
+    tabbed: Option<TabbedMemo>,
     /// Whether the menu is to open by itself (`agent_tabs::Wish`), and whether the person has begun to write in the field, which a menu that opens by itself must not interrupt.
     wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
     live: LiveTheme,
@@ -1322,7 +1324,7 @@ impl ModelMenuButton {
     }
 
     /// Where to tell whether the menu has its row of tabs: the button asks the list of agents when it is drawn (once a second at most), which the Thread's own draw cannot do.
-    pub(super) fn tabbed_in(mut self, memo: Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>) -> Self {
+    pub(super) fn tabbed_in(mut self, memo: TabbedMemo) -> Self {
         self.tabbed = Some(memo);
         self
     }

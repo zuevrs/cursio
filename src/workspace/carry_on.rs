@@ -988,13 +988,14 @@ impl Workspace {
                         cx,
                     ) {
                         // A Thread that was in a turn when the restart cut it offers to go on, as it does where the carry-on is at the start (`restore`).
-                        if matches!(action, WhatToDo::Chat { .. }) && saved.in_turn {
-                            if let Some(pane) = self.panes.get(&new_id) {
-                                pane.terminal.update(cx, |terminal, _| {
-                                    terminal.continue_offer = true;
-                                    terminal.restart_cut = true;
-                                });
-                            }
+                        if matches!(action, WhatToDo::Chat { .. })
+                            && saved.in_turn
+                            && let Some(pane) = self.panes.get(&new_id)
+                        {
+                            pane.terminal.update(cx, |terminal, _| {
+                                terminal.continue_offer = true;
+                                terminal.restart_cut = true;
+                            });
                         }
                         new_pending.insert(new_id, saved);
                     }

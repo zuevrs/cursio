@@ -67,7 +67,7 @@ fn a_word_of_a_lead_finds_its_page_by_the_sentence_and_a_page_that_has_a_row_for
         for word in lead.split(|c: char| !c.is_alphanumeric()).filter(|word| word.chars().count() >= 4) {
             let found = page_leads::found_by_lead(word, |_| false);
             assert!(
-                found.iter().any(|hit| hit.page == page && hit.title == page.title() && hit.detail.to_string() == lead),
+                found.iter().any(|hit| hit.page == page && hit.title == page.title() && hit.detail == lead),
                 "{word:?} is a word of the lead of {} and does not find it: {:?}",
                 page.title(),
                 found.iter().map(|hit| hit.page.name()).collect::<Vec<_>>()
