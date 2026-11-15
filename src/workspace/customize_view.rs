@@ -184,8 +184,10 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
     match level {
         Level::Top => {
             let opens = |level: Level, note: Option<String>| Line { opens: true, note, ..Line::new(level.key(), level.words(), Do::Open(level)) };
+            // Only the buttons that the list beneath offers are counted: a door that moved into the list of tabs has no row to turn it back on (`chrome_buttons::offered`).
+            let vertical = facts.tabs == TabsLayout::Vertical;
             let hidden_count = |place: Place, hidden: &Hidden| {
-                let count = chrome_buttons::buttons(place).filter(|button| hidden.has(button.id)).count();
+                let count = chrome_buttons::offered(place, vertical).filter(|button| hidden.has(button.id)).count();
                 (count > 0).then(|| format!("{count} hidden"))
             };
             vec![
@@ -238,8 +240,11 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
         Level::TabButtons | Level::PaneButtons => {
             let place = if level == Level::TabButtons { Place::Bar } else { Place::Pane };
             let hidden = if place == Place::Bar { &facts.bar } else { &facts.pane };
+            // The vertical layout has no row for the Sessions and the Projects: the list of tabs holds both doors, there is no button to hide
+            // (`build297_sessions_in_the_list`, his A857). What a person hid of them stays in the file, and hides what it hid when the tabs go along the top.
+            let vertical = facts.tabs == TabsLayout::Vertical;
             let mut lines = vec![back(), Line::said("customize-title", level.words())];
-            for button in chrome_buttons::buttons(place).filter(|button| button.hideable) {
+            for button in chrome_buttons::offered(place, vertical) {
                 lines.push(
                     Line::new(format!("customize-button-{}", button.id), button.words, Do::Toggle(place, button.id.to_string()))
                         .ticked(!hidden.has(button.id))
@@ -254,7 +259,7 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             }
             // A list with nothing hidden is a choice too (`pane_buttons_hidden = []` is what a person who turned everything on has in the file, and the
             // calm set is what a file with no key means): the line says it beside Reset, in the faint words that the first list uses for `2 hidden`.
-            let nothing_hidden = chrome_buttons::buttons(place).filter(|button| button.hideable).all(|button| !hidden.has(button.id))
+            let nothing_hidden = chrome_buttons::offered(place, vertical).all(|button| !hidden.has(button.id))
                 && (place == Place::Bar || facts.plugins.iter().all(|(id, _)| !hidden.has(id)));
             lines.push(Line {
                 rule: true,
@@ -526,6 +531,11 @@ mod tests {
         lines.iter().map(|line| line.key.as_str()).collect()
     }
 
+    /// The facts of a window whose tabs are in the list.
+    fn vertical() -> Facts {
+        Facts { tabs: TabsLayout::Vertical, ..facts() }
+    }
+
     fn ticked(lines: &[Line]) -> Vec<&str> {
         lines.iter().filter(|line| line.tick == Some(true)).map(|line| line.key.as_str()).collect()
     }
@@ -776,5 +786,52 @@ mod tests {
             ..facts()
         };
         assert_eq!(note(Level::PaneButtons, &plugin), None, "a hidden plugin button is a hidden button");
+    }
+
+    /// R10 (`build297_sessions_in_the_list`, his A857, the study `research95`): the Tab buttons list of the vertical layout has no row for the Sessions and the Projects, which moved
+    /// into the list of tabs (their buttons are drawn only where the bar holds them: the strip, a list put away). The new tab, the search, the Board and the files stay, with
+    /// their ticks as they were; the horizontal layout keeps all six rows (the test above), and the pane's list is the same in both.
+    #[test]
+    fn the_vertical_layouts_tab_buttons_have_no_row_for_what_moved_into_the_list() {
+        let list = lines(Level::TabButtons, &vertical());
+        let toggles: Vec<&str> = list.iter().filter(|line| matches!(line.what, Do::Toggle(..))).map(|line| line.key.as_str()).collect();
+        assert_eq!(toggles, ["customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files"]);
+        assert_eq!(ticked(&list), ["customize-button-new-tab", "customize-button-palette", "customize-button-files"], "the calm bar hides the board, as it did");
+        for moved in ["sessions", "projects-chip"] {
+            assert!(!keys(&list).contains(&format!("customize-button-{moved}").as_str()), "{moved} has no row where the list holds the door");
+        }
+        let pane = |facts: &Facts| lines(Level::PaneButtons, facts).into_iter().map(|line| (line.key, line.tick)).collect::<Vec<_>>();
+        assert_eq!(pane(&vertical()), pane(&facts()), "the head of a pane has every one of its rows in both layouts: nothing of it moved");
+        // The way back and the caption, the Reset line and the foot are the list's own and stay.
+        assert_eq!((list[0].key.as_str(), list[1].key.as_str()), ("customize-back", "customize-title"));
+        assert_eq!(list[list.len() - 2].key, "customize-reset-bar");
+        assert!(!list.last().unwrap().enabled, "the foot is words");
+    }
+
+    /// What the first list says is hidden is what the list beneath it offers: a hidden Sessions or Projects of the saved file is no row in the vertical layout and is not
+    /// counted there, and is counted again where the tabs go along the top.
+    #[test]
+    fn the_first_list_counts_only_the_buttons_that_its_list_offers() {
+        let saved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string(), "bar-board".to_string()]);
+        let note = |layout| lines(Level::Top, &Facts { tabs: layout, bar: saved.clone(), ..facts() })[5].note.clone();
+        assert_eq!(note(TabsLayout::Horizontal).as_deref(), Some("3 hidden"));
+        assert_eq!(note(TabsLayout::Vertical).as_deref(), Some("1 hidden"), "only the Board has a row to turn it back on");
+        let moved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string()]);
+        assert_eq!(lines(Level::Top, &Facts { tabs: TabsLayout::Vertical, bar: moved.clone(), ..facts() })[5].note, None, "nothing that is offered is hidden");
+    }
+
+    /// A vertical window whose file hides only what moved is `Everything shown` for the list it has, and a person who goes back to the strip finds those two unticked.
+    #[test]
+    fn a_vertical_list_with_only_what_moved_hidden_says_everything_shown_and_the_strip_still_has_them_unticked() {
+        let moved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string()]);
+        let note = |layout| {
+            let list = lines(Level::TabButtons, &Facts { tabs: layout, bar: moved.clone(), ..facts() });
+            list.into_iter().find(|line| line.key == "customize-reset-bar").expect("Reset").note
+        };
+        assert_eq!(note(TabsLayout::Vertical).as_deref(), Some("Everything shown"));
+        assert_eq!(note(TabsLayout::Horizontal), None, "the two are hidden in the strip, which has their rows");
+        let strip = lines(Level::TabButtons, &Facts { bar: moved, ..facts() });
+        let unticked: Vec<&str> = strip.iter().filter(|line| line.tick == Some(false)).map(|line| line.key.as_str()).collect();
+        assert_eq!(unticked, ["customize-button-sessions", "customize-button-projects-chip"]);
     }
 }

@@ -95,6 +95,16 @@ pub fn buttons(place: Place) -> impl Iterator<Item = &'static Button> {
     BUTTONS.iter().filter(move |button| button.place == place)
 }
 
+/// The doors whose home is the list's own rows while the list stands in the layout (`Home::Rows` in `plan`): the Sessions are its group `Earlier` and a project is its
+/// heading, so the vertical layout draws no button for either (`build297_sessions_in_the_list`, his A857). Keys, commands and the palette's lines stay.
+pub const MOVED_INTO_THE_LIST: &[&str] = &["sessions", "projects-chip"];
+
+/// The buttons of one place that a person may choose to hide in a window whose tabs are in the list (`vertical`) or along the top: the rows of Customize View. The vertical
+/// layout has no row for a door that moved into the list, for there is no button there to hide; the pane's head is the same in both layouts.
+pub fn offered(place: Place, vertical: bool) -> impl Iterator<Item = &'static Button> {
+    buttons(place).filter(move |button| button.hideable && !(vertical && MOVED_INTO_THE_LIST.contains(&button.id)))
+}
+
 /// Whether a button of this id may be hidden: the ones the table says, and any plugin's button of a head. An id that is none of them is
 /// not a button of ours (a word a person typed, a button of a later Cursio): it is kept in the file and does nothing.
 pub fn can_hide(id: &str) -> bool {
@@ -706,5 +716,25 @@ mod tests {
             assert_eq!((seen.search, seen.more), (search, more), "{column:?}");
             assert!(seen.update.is_some() && seen.board.is_some(), "{column:?}");
         }
+    }
+
+    /// R10 says again what R5 decided: the doors that the vertical layout's list of Customize View leaves out are exactly the ones the plan gives to the list's own rows, and
+    /// nothing else leaves it (the pane's head is the same in both layouts).
+    #[test]
+    fn the_doors_with_no_row_in_the_vertical_list_are_the_ones_the_plan_gives_to_the_lists_rows() {
+        let none = Hidden::default();
+        let shown = plan(Facts { column: Column::Shown, hidden: &none, update: false, waits: false });
+        let homes = [("sessions", shown.sessions), ("projects-chip", shown.projects)];
+        for (id, home) in homes {
+            assert_eq!(home, Home::Rows, "{id}");
+            assert!(MOVED_INTO_THE_LIST.contains(&id), "{id} is named as moved");
+        }
+        assert_eq!(MOVED_INTO_THE_LIST.len(), homes.len(), "the list of what moved names the doors the plan names, and no other");
+        let rows = |vertical| offered(Place::Bar, vertical).map(|button| button.id).collect::<Vec<_>>();
+        assert_eq!(rows(false), ["sessions", "new-tab", "projects-chip", "palette", "bar-board", "files"], "the strip offers every button a person may hide");
+        assert_eq!(rows(true), ["new-tab", "palette", "bar-board", "files"], "the list offers those it has");
+        assert!(MOVED_INTO_THE_LIST.iter().all(|id| button(id).is_some_and(|button| button.hideable && button.place == Place::Bar)), "each is a bar button a person could hide");
+        assert_eq!(offered(Place::Pane, true).count(), offered(Place::Pane, false).count(), "the head of a pane has all its rows in both");
+        assert_eq!(offered(Place::Pane, false).count(), buttons(Place::Pane).filter(|button| button.hideable).count());
     }
 }
