@@ -21,7 +21,8 @@ controls {{OUT}}\controls_side_open.txt fresh
 render {{OUT}}\2_side_open.png
 type please edit README.md and tell me what main prints
 key enter
-wait 6000
+waitctl chat-side-answer 90000
+wait 1000
 controls {{OUT}}\controls_side_answered.txt fresh
 render {{OUT}}\3_side_answered.png
 chat {{OUT}}\chat_after.txt
@@ -38,6 +39,7 @@ quit
 #? has chat_before.txt said: You said: first words in the thread
 #? has controls_side_open.txt chat-side-field:
 #? has controls_side_open.txt chat-side-close:
+#? has controls_side_answered.txt chat-side-answer:
 #? match acp_log.txt ^\d+ session/new standin-1 cwd=
 #? match acp_log.txt ^\d+ session/fork standin-1-fork-1 of=standin-1 turns=1
 #? match acp_log.txt ^\d+ session/set_config_option standin-1-fork-1 mode=plan
