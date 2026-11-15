@@ -50,7 +50,7 @@ jobs:
     if: vars.CI_RUNS_ON == '' || github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '["ubuntu-24.04"]') }}
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           # The run's token stays out of .git/config: cargo runs the build scripts of every crate, and none of them needs it.
           persist-credentials: false
@@ -119,7 +119,7 @@ jobs:
         # Git for Windows' bash: the hosted image has it, and the small PC gets it from release/windows/setup_pc.ps1.
         shell: bash
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
       # GitHub's machines have no compiler of ours. The small PC has its own, put there by setup_pc.ps1, and keeps it.
