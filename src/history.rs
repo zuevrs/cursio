@@ -7,7 +7,8 @@
 //! to write each command as it is run, which is why Cursio starts zsh that way
 //! (see `pty`); bash and fish do what they are set to do.
 
-use std::collections::{HashMap, HashSet};
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -284,7 +285,7 @@ pub fn load(kind: Kind, path: &Path) -> std::io::Result<Vec<String>> {
 pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Counts)> {
     let mut file = open_regular(path)?;
     let length = file.metadata()?.len();
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(length.min(TAIL) as usize);
     if length > TAIL {
         file.seek(SeekFrom::Start(length - TAIL))?;
         file.take(TAIL).read_to_end(&mut bytes)?;
@@ -295,7 +296,7 @@ pub fn load_counted(kind: Kind, path: &Path) -> std::io::Result<(Vec<String>, Co
     } else {
         file.read_to_end(&mut bytes)?;
     }
-    Ok(counted(parse(kind, &bytes)))
+    Ok(counted_of(kind, &bytes))
 }
 
 /// The file of a shell's history, when it is a file. A pipe that nobody writes to is not waited for (opening one blocks for ever, and the
@@ -318,31 +319,90 @@ fn open_regular(path: &Path) -> std::io::Result<std::fs::File> {
     Ok(file)
 }
 
-/// The commands newest first, each once, and how many times each was in all of `commands`.
-fn counted(commands: Vec<String>) -> (Vec<String>, Counts) {
-    let mut all: Counts = HashMap::new();
-    for command in &commands {
-        match all.get_mut(command.as_str()) {
-            Some(times) => *times += 1,
-            None => {
-                all.insert(command.clone(), 1);
-            }
+/// The commands of what was read of a shell's file, the latest first, each once (`KEEP` of them at the most), and how many times each was run in
+/// all that was read. The lines are taken from the end, one at a time, and what is held is the commands that are kept and a number for each: 4 MiB
+/// can be two million lines of one letter, and a list of a string for each of them was 110 MB at once (b1591).
+fn counted_of(kind: Kind, bytes: &[u8]) -> (Vec<String>, Counts) {
+    let text = text_of(kind, bytes);
+    let mut kept: Vec<String> = Vec::new();
+    let mut counts = Counts::new();
+    for command in newest_first(kind, &text) {
+        if let Some(times) = counts.get_mut(&*command) {
+            *times = times.saturating_add(1);
+        } else if kept.len() < KEEP {
+            let command = command.into_owned();
+            counts.insert(command.clone(), 1);
+            kept.push(command);
         }
     }
-    let kept = latest_first(commands);
-    let counts = kept.iter().map(|command| (command.clone(), all.get(command.as_str()).copied().unwrap_or(1))).collect();
     (kept, counts)
+}
+
+/// What a shell's file says, as text: zsh's own bytes put back, and a byte that is no letter the replacement letter.
+fn text_of(kind: Kind, bytes: &[u8]) -> Cow<'_, str> {
+    match kind {
+        Kind::Zsh => Cow::Owned(match String::from_utf8(unmetafy(bytes)) {
+            Ok(text) => text,
+            Err(bad) => String::from_utf8_lossy(bad.as_bytes()).into_owned(),
+        }),
+        Kind::Bash | Kind::Fish => String::from_utf8_lossy(bytes),
+    }
+}
+
+/// The commands of `text`, the latest first, as they are told to be (no blanks round one, none that is nothing to look for): what `parse` says,
+/// from the end, and with no list of them made. A command of more than one line is left out with all its lines (zsh): a line is no command where
+/// the line before it goes on, or where it goes on itself.
+fn newest_first(kind: Kind, text: &str) -> Box<dyn Iterator<Item = Cow<'_, str>> + '_> {
+    let lines = text.lines().rev();
+    let commands: Box<dyn Iterator<Item = Cow<'_, str>> + '_> = match kind {
+        Kind::Zsh => {
+            let mut lines = lines.peekable();
+            Box::new(std::iter::from_fn(move || {
+                loop {
+                    let line = lines.next()?;
+                    // `: 1700000000:0;command`, when the history has times.
+                    let command = extended(line).unwrap_or(line);
+                    // A blank line is no command, and it is let go of here, with no string made of it: 4 MiB of newlines is four million of them.
+                    if continues(command) || lines.peek().is_some_and(|before| continues(before)) || command.trim().is_empty() {
+                        continue;
+                    }
+                    return Some(Cow::Borrowed(command));
+                }
+            }))
+        }
+        Kind::Bash => Box::new(
+            lines
+                // `#1700000000`, which a bash set to keep times writes before each command.
+                .filter(|line| {
+                    let stamp = line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit());
+                    !(stamp || line.trim().is_empty())
+                })
+                .map(Cow::Borrowed),
+        ),
+        Kind::Fish => Box::new(lines.filter_map(|line| line.strip_prefix("- cmd: ")).filter_map(unescape_fish).map(Cow::Owned)),
+    };
+    Box::new(commands.map(trimmed).filter(|command| worth_looking_for(command)))
+}
+
+/// A command with no blanks round it, and no new string where there was none to cut.
+fn trimmed(command: Cow<'_, str>) -> Cow<'_, str> {
+    match command {
+        Cow::Borrowed(command) => Cow::Borrowed(command.trim()),
+        Cow::Owned(command) if command.trim().len() == command.len() => Cow::Owned(command),
+        Cow::Owned(command) => Cow::Owned(command.trim().to_string()),
+    }
 }
 
 /// The commands of a file as the shell wrote it, the oldest first, and as
 /// often as they were run. A command of more than one line is left out: put
-/// on a command line it could not be told from being run.
+/// on a command line it could not be told from being run. Tests only: what is
+/// read of a file goes through `counted_of`, which holds no list of them all.
+#[cfg(test)]
 pub fn parse(kind: Kind, bytes: &[u8]) -> Vec<String> {
-    match kind {
-        Kind::Zsh => parse_zsh(bytes),
-        Kind::Bash => parse_bash(bytes),
-        Kind::Fish => parse_fish(bytes),
-    }
+    let text = text_of(kind, bytes);
+    let mut commands: Vec<String> = newest_first(kind, &text).map(Cow::into_owned).collect();
+    commands.reverse();
+    commands
 }
 
 /// zsh writes the bytes that mean something to it (those from 0x83 to 0xa2,
@@ -364,33 +424,6 @@ fn unmetafy(bytes: &[u8]) -> Vec<u8> {
     out
 }
 
-fn parse_zsh(bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(&unmetafy(bytes)).into_owned();
-    let mut commands = Vec::new();
-    let mut lines = text.lines();
-    while let Some(line) = lines.next() {
-        // `: 1700000000:0;command`, when the history has times.
-        let command = extended(line).unwrap_or(line);
-        // A line that ends in a backslash goes on in the next one: a command of
-        // more than one line, which is left out, with all its lines.
-        if continues(command) {
-            for next in lines.by_ref() {
-                if !continues(next) {
-                    break;
-                }
-            }
-            continue;
-        }
-        // A blank line is no command, and a file of nothing but newlines (20 MiB of them, 4 MiB of the tail) would be four million
-        // strings before `clean` threw them away.
-        if command.trim().is_empty() {
-            continue;
-        }
-        commands.push(command.to_string());
-    }
-    clean(commands)
-}
-
 /// Whether a line ends in a backslash that is not itself escaped.
 fn continues(line: &str) -> bool {
     (line.len() - line.trim_end_matches('\\').len()) % 2 == 1
@@ -403,31 +436,6 @@ fn extended(line: &str) -> Option<&str> {
     let (time, seconds) = stamp.split_once(':')?;
     let digits = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     (digits(time) && digits(seconds)).then_some(command)
-}
-
-fn parse_bash(bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(bytes);
-    clean(
-        text.lines()
-            // `#1700000000`, which a bash set to keep times writes before each
-            // command.
-            .filter(|line| {
-                let stamp = line.len() >= 10 && line.starts_with('#') && line[1..].bytes().all(|byte| byte.is_ascii_digit());
-                !(stamp || line.trim().is_empty())
-            })
-            .map(str::to_string)
-            .collect(),
-    )
-}
-
-fn parse_fish(bytes: &[u8]) -> Vec<String> {
-    let text = String::from_utf8_lossy(bytes);
-    clean(
-        text.lines()
-            .filter_map(|line| line.strip_prefix("- cmd: "))
-            .filter_map(unescape_fish)
-            .collect(),
-    )
 }
 
 /// fish writes a backslash as two and a line break as `\n`. A command with a
@@ -453,21 +461,16 @@ fn unescape_fish(text: &str) -> Option<String> {
     Some(out)
 }
 
-/// Takes out what is nothing to look for: an empty line, a paste of a page,
-/// and the commands that only leave.
-fn clean(commands: Vec<String>) -> Vec<String> {
-    commands.into_iter().map(|command| command.trim().to_string()).filter(|command| worth_looking_for(command)).collect()
-}
-
 /// Whether a command (with no blanks round it) is one to look for: not empty, not a paste of a page, not one that only
 /// leaves. The commands that Cursio keeps of its own (`typeahead::Log`) are held to the same.
 pub fn worth_looking_for(command: &str) -> bool {
     !command.is_empty() && command.chars().count() <= LONGEST && !matches!(command, "exit" | "logout" | "clear")
 }
 
-/// The commands newest first, each only as it was last run.
+/// The commands newest first, each only as it was last run. Tests only: `counted_of` does it while it reads.
+#[cfg(test)]
 pub fn latest_first(commands: Vec<String>) -> Vec<String> {
-    let mut seen = HashSet::new();
+    let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for command in commands.into_iter().rev() {
         if seen.insert(command.clone()) {
@@ -693,7 +696,7 @@ pub fn of_machine_counted(machine: &crate::config::MachineConfig) -> Result<(Str
             {
                 bytes = &bytes[at + 1..];
             }
-            counted(parse(kind, bytes))
+            counted_of(kind, bytes)
         }
         None => (Vec::new(), Counts::new()),
     };
@@ -708,6 +711,8 @@ mod hostile_more_tests;
 mod windows_names_tests;
 #[cfg(test)]
 mod hostile_night2_tests;
+#[cfg(test)]
+mod hostile_leftovers_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
