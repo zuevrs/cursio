@@ -457,3 +457,4 @@ mod plan_door;
 mod restart_cut;
 mod turn_hold;
 mod composer_row_window;
+mod model_agent_tabs;
