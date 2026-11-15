@@ -29,7 +29,7 @@ mod command_key;
 mod foot;
 // The words a row is found by in the language of the window and in English (`found_by`), and its English title for the ranker (`build302`).
 mod search_words;
-use search_words::{english_title, found_by};
+use search_words::{english_title, found_by, found_by_title};
 
 // The palette in the language of the window: the English key of a row, the second match, and the words that stay English (`build302`).
 #[cfg(test)]
@@ -1761,11 +1761,13 @@ impl Entry {
             keywords.push(' ');
             keywords.push_str(name);
         }
+        let title = if open { tr_f!("Switch to {shown}", shown = shown) } else { tr_f!("Connect to {shown}", shown = shown) };
+        let sentence = if open { tr_const!("Switch to {shown}") } else { tr_const!("Connect to {shown}") };
         Entry {
             choice: Choice::Machine(name.to_string()),
-            title: if open { tr_f!("Switch to {shown}", shown = shown) } else { tr_f!("Connect to {shown}", shown = shown) },
+            keywords: found_by_title(keywords, &title, sentence, &[("shown", &shown)]),
+            title,
             detail: Some(host.unwrap_or(crate::this_computer::in_a_sentence()).to_string()),
-            keywords,
             urgent: false,
             tint: None,
             show: Show::Nothing,
@@ -1777,11 +1779,12 @@ impl Entry {
     /// A computer that ssh knows by a name and Cursio has not been to: picking it adds it to the list and connects. The
     /// detail says where ssh found the name.
     pub fn ssh_host(name: &str, detail: &str) -> Entry {
+        let title = tr_f!("Connect to {name}", name = name);
         Entry {
             choice: Choice::SshHost(name.to_string()),
-            title: tr_f!("Connect to {name}", name = name),
+            keywords: found_by_title(found_by(tr_const!("machine computer remote ssh server host")), &title, tr_const!("Connect to {name}"), &[("name", &name)]),
+            title,
             detail: Some(detail.to_string()),
-            keywords: found_by(tr_const!("machine computer remote ssh server host")),
             urgent: false,
             tint: None,
             show: Show::Nothing,

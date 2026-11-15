@@ -144,6 +144,28 @@ fn a_name_in_a_sentence_of_a_row_is_put_in_by_the_sentence_of_the_table_and_the_
     assert_eq!(probe(&russian), probe(&english));
 }
 
+#[test]
+fn a_computer_row_has_its_english_sentence_among_its_words_on_a_russian_window_and_in_english_nothing_is_added() {
+    const WORDS: &str = "machine computer remote ssh server host";
+    assert_eq!(Entry::ssh_host("mini", "~/.ssh/config").keywords, WORDS, "the title is the English sentence and is searched itself");
+    assert_eq!(Entry::machine("old", "old", None, true).keywords, WORDS);
+    assert_eq!(Entry::machine("old", "Old Mac", None, false).keywords, format!("{WORDS} old"));
+
+    let _speaking = i18n::forced::speak(Lang::Ru);
+    let known = Entry::ssh_host("mini", "~/.ssh/config");
+    assert_eq!(known.title, "Подключиться к mini");
+    assert_eq!(known.keywords, format!("{WORDS} Connect to mini"), "the English sentence with the name put in, after the words");
+    // A title that the table has no words for is the English sentence already: it is not said twice.
+    let open = Entry::machine("old", "old", None, true);
+    assert_eq!((open.title.as_str(), open.keywords.as_str()), ("Switch to old", WORDS));
+
+    let rows = [known, open];
+    let hits = |query: &str| rank(&rows, query).iter().map(|hit| hit.entry).collect::<Vec<_>>();
+    assert_eq!(hits("connect"), [0], "the English verb finds the row that is shown in Russian");
+    assert_eq!(hits("подключ"), [0], "and so does the Russian one");
+    assert_eq!(hits("switch"), [1]);
+}
+
 /// What scripts, the config, the recents and the shell know the rows of the commands and of the setup by, one line for each.
 fn by_name() -> Vec<String> {
     let mut counts = HashMap::new();
