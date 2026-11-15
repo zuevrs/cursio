@@ -92,6 +92,20 @@ pub fn motion_due(told: Option<(u64, bool)>, opened: u64, reduce: bool) -> Optio
     (opened > 0 && told != Some((opened, reduce))).then_some(reduce)
 }
 
+/// Whether the window is dark: omp's own `theme` event (`{ ev: "theme", dark }`). The hello says it too, and says `true` for every window, since
+/// it is answered in the server, which has no window and no look of its own; so this is the word that a light window gives, and the one that a
+/// person who turns the look over gives while a surface is open. It is about the window and not about a surface, so it carries none.
+pub fn theme(dark: bool) -> Vec<u8> {
+    wire('e', &json!({ "ev": "theme", "dark": dark }))
+}
+
+/// What a window is to say of its look now, if anything: it has said `told` (how many surfaces had been opened, and whether it was dark) and now
+/// `opened` have been (`Doc::opened`) and it is `dark` or not. The rule of `motion_due`: for each surface that is new, since a program that began
+/// again has not heard, and again when the look changed. Nothing is said while no surface is open.
+pub fn theme_due(told: Option<(u64, bool)>, opened: u64, dark: bool) -> Option<bool> {
+    (opened > 0 && told != Some((opened, dark))).then_some(dark)
+}
+
 /// What `node` says that a click on it does (`actions.click`), when it says.
 fn click(node: &SurfaceNode) -> Option<&str> {
     node.props.get("actions")?.get("click")?.as_str().filter(|act| !act.is_empty())

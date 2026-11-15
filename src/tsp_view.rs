@@ -167,6 +167,8 @@ pub struct TspView {
     menu: Option<OpenMenu>,
     /// What the program was last told of motion: how many surfaces had been opened (`Doc::opened`) and whether the window reduces it.
     motion: Option<(u64, bool)>,
+    /// What the program was last told of the window's look: how many surfaces had been opened and whether the window was dark.
+    looked: Option<(u64, bool)>,
     _watch: Subscription,
 }
 
@@ -1685,6 +1687,7 @@ impl TspView {
             synced: None,
             menu: None,
             motion: None,
+            looked: None,
             _watch: watch,
         }
     }
@@ -1856,6 +1859,22 @@ impl TspView {
             && self.tell(tsp::events::motion(reduce), cx)
         {
             self.motion = Some((opened, reduce));
+        }
+    }
+
+    /// Tells a program that applies the protocol's own events whether the window is dark (`events::theme_due`): for each surface that is new, and
+    /// again when the person changes the look. The hello says `dark` for every window, for it is answered in the server, which has no window, so
+    /// omp drew itself dark in a light window and kept its colours when the look was turned over.
+    fn tell_theme(&mut self, cx: &mut Context<Self>) {
+        if self.hears(cx) != Hears::Protocol {
+            return;
+        }
+        let opened = self.doc(cx).opened();
+        let dark = self.theme.appearance == crate::theme::Appearance::Dark;
+        if let Some(dark) = tsp::events::theme_due(self.looked, opened, dark)
+            && self.tell(tsp::events::theme(dark), cx)
+        {
+            self.looked = Some((opened, dark));
         }
     }
 
@@ -2342,6 +2361,7 @@ impl Render for TspView {
             return div().into_any_element();
         };
         self.tell_motion(cx);
+        self.tell_theme(cx);
         // What needs a state of its own, read from the document when it is not what it was: the rows of the list and the fields.
         if self.synced != Some(rev) {
             let (now, wanted) = {
