@@ -329,6 +329,8 @@ pub enum Kind {
     Yes,
     List,
     Pick(&'static [&'static str]),
+    /// A list of records, each an object of the text fields it names (`helpers`): the first is the one that every record must have.
+    Records(&'static [&'static str]),
 }
 
 #[derive(Clone, Debug)]
@@ -363,6 +365,17 @@ pub fn pick(name: &'static str, about: &'static str, options: &'static [&'static
     Arg { name, about, kind: Kind::Pick(options), need: false }
 }
 
+/// A list of records of the text `fields` (the first of them is needed in every record: the schema says so, and the tool that takes the list
+/// says it again in its own words, since an agent is loose about what the schema requires).
+pub fn records(name: &'static str, about: &'static str, fields: &'static [&'static str]) -> Arg {
+    Arg { name, about, kind: Kind::Records(fields), need: false }
+}
+
+/// What one record of the list `name` is called in a sentence about it: the list's name without its plural (`helpers` is made of `helper`s).
+fn item_word(name: &str) -> &str {
+    name.strip_suffix('s').unwrap_or(name)
+}
+
 impl Arg {
     pub fn must(mut self) -> Arg {
         self.need = true;
@@ -377,6 +390,10 @@ impl Arg {
             Kind::Yes => json!({ "type": "boolean" }),
             Kind::List => json!({ "type": "array", "items": { "type": "string" } }),
             Kind::Pick(options) => json!({ "type": "string", "enum": options }),
+            Kind::Records(fields) => {
+                let properties: Map<String, Value> = fields.iter().map(|field| (field.to_string(), json!({ "type": "string" }))).collect();
+                json!({ "type": "array", "items": { "type": "object", "properties": properties, "required": fields.iter().take(1).collect::<Vec<_>>() } })
+            }
         };
         schema["description"] = json!(self.about);
         schema
@@ -442,6 +459,38 @@ impl Arg {
                     Some(word) => Ok(json!(word)),
                     None => Err(format!("{name} should be one of: {}", options.join(", "))),
                 }
+            }
+            Kind::Records(fields) => {
+                let Value::Array(items) = given else {
+                    return Err(format!("{name} should be a list of objects with {}", fields.join(", ")));
+                };
+                let mut taken = Vec::with_capacity(items.len());
+                for (at, item) in items.iter().enumerate() {
+                    let Value::Object(record) = item else {
+                        return Err(format!("{} {} should be an object with {}", item_word(name), at + 1, fields.join(", ")));
+                    };
+                    // A field that is not one of the record's is an error that names the ones it has, as a tool that is `strict` does: a misspelt
+                    // field that was let be would be a start that quietly does something else.
+                    if let Some(unknown) = record.keys().find(|key| !fields.contains(&key.as_str())) {
+                        let unknown: String = unknown.chars().take(40).collect();
+                        return Err(format!("{} {} has {unknown:?}, which it does not take (it takes: {})", item_word(name), at + 1, fields.join(", ")));
+                    }
+                    let mut out = Map::new();
+                    for field in fields {
+                        match record.get(*field) {
+                            None | Some(Value::Null) => {}
+                            Some(Value::String(text)) => {
+                                out.insert(field.to_string(), json!(text));
+                            }
+                            Some(Value::Number(number)) => {
+                                out.insert(field.to_string(), json!(number.to_string()));
+                            }
+                            Some(_) => return Err(format!("{} {}: {field} should be text", item_word(name), at + 1)),
+                        }
+                    }
+                    taken.push(Value::Object(out));
+                }
+                Ok(Value::Array(taken))
             }
         }
     }
@@ -526,6 +575,18 @@ impl Params {
             .and_then(Value::as_array)
             .map(|items| items.iter().filter_map(Value::as_str).collect())
             .unwrap_or_default()
+    }
+
+    /// The records of a list of them (`Kind::Records`), each as the parameters of its own, with the fields it has. None when the list was not
+    /// given, and an empty one when it was given with nothing in it.
+    pub fn records(&self, name: &str) -> Option<Vec<Params>> {
+        let items = self.0.get(name)?.as_array()?;
+        Some(items.iter().filter_map(Value::as_object).map(|record| Params(record.clone())).collect())
+    }
+
+    /// Whether the name was given at all, with whatever it says.
+    fn has(&self, name: &str) -> bool {
+        self.0.contains_key(name)
     }
 
     /// The pane, which is a number or a name.
@@ -644,6 +705,16 @@ pub enum Effect {
 
 type Plan = Box<dyn Fn(&Params) -> Result<Call, String> + Send + Sync>;
 
+/// One of the commands of a call that makes several (`Tool::fan`): the words that name it in its row of the answer, and the command.
+pub struct Part {
+    pub label: String,
+    pub call: Call,
+}
+
+/// What a tool does with a call that asks for several things at once: none when the call asks for one (the tool's `plan` makes its command), else
+/// all of the commands, or why the call is not right. Nothing is run until every command is made, so a list with one wrong entry starts none.
+type Fan = Box<dyn Fn(&Params) -> Option<Result<Vec<Part>, String>> + Send + Sync>;
+
 pub struct Tool {
     pub name: &'static str,
     pub title: &'static str,
@@ -656,6 +727,8 @@ pub struct Tool {
     pub strict: bool,
     pub args: Vec<Arg>,
     pub plan: Plan,
+    /// The way a call that names several is made into their commands, which the server runs at the same time (`Server::call_each`).
+    pub fan: Option<Fan>,
 }
 
 impl Tool {
@@ -668,11 +741,18 @@ impl Tool {
         args: Vec<Arg>,
         plan: impl Fn(&Params) -> Result<Call, String> + Send + Sync + 'static,
     ) -> Tool {
-        Tool { name, title, about, group, effect, web: false, strict: false, args, plan: Box::new(plan) }
+        Tool { name, title, about, group, effect, web: false, strict: false, args, plan: Box::new(plan), fan: None }
     }
 
     pub fn on_the_web(mut self) -> Tool {
         self.web = true;
+        self
+    }
+
+    /// A tool whose call may name several things to do at once (`agent_start` and its `helpers`): `fan` makes their commands, or says that the
+    /// call names one, and then `plan` makes it as it always did.
+    fn fanning(mut self, fan: impl Fn(&Params) -> Option<Result<Vec<Part>, String>> + Send + Sync + 'static) -> Tool {
+        self.fan = Some(Box::new(fan));
         self
     }
 
@@ -789,6 +869,106 @@ fn seconds(params: &Params, usual: u64, most: f64) -> u64 {
 fn picture_path() -> PathBuf {
     static MADE: AtomicU32 = AtomicU32::new(0);
     std::env::temp_dir().join(format!("cursio-mcp-{}-{}.png", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)))
+}
+
+/// What a helper of the list `helpers` of `agent_start` says of itself, the first of them needed: the words of the tool's own arguments of the same names.
+const HELPER_FIELDS: &[&str] = &["command", "name", "prompt", "cwd", "model"];
+
+/// What `helpers` says in the list of tools. It costs every agent that holds the list, so it is a few words (`tests/start_helpers.rs` holds its bytes): the fields are
+/// those of the arguments above it, which say what each is.
+const HELPERS_ABOUT: &str = "Start several helpers at the same time, one row each (command, name, prompt, cwd, model of each). Instead of those fields, not with them. No `wait`: then one `pane_wait` for all of them.";
+
+/// How many helpers one call of `agent_start` starts. Each is a program of its own (a Worktree and a Thread to make), so the call is not a way to make a hundred. The
+/// cap on helpers that the person set is the server's, and it is asked for each of them all the same: a helper that it refuses has its row (`refused:`).
+const HELPERS_AT_ONCE: usize = 12;
+
+/// The command that starts ONE helper, from the words of `agent_start` (or of one helper of its list, with what the list says for all of them).
+fn start_call(params: &Params) -> Result<Call, String> {
+    if params.has("helpers") {
+        return Err("`helpers` starts several: its commands are made one for each helper".into());
+    }
+    let (command, profile) = (params.some("command"), params.some("profile"));
+    if command.is_some() && profile.is_some() {
+        return Err("`command` and `profile` both say what to start: give one".into());
+    }
+    if command.is_none() && profile.is_none() {
+        return Err("command is needed: what starts the agent (or a `profile` of agent_list)".into());
+    }
+    let prompt = params.some("prompt");
+    let model = params.some("model");
+    let wait = params.yes("wait") && prompt.is_some();
+    let waits = seconds(params, WAITS, 3600.0);
+    let limit = if prompt.is_some() || model.is_some() || profile.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
+    Ok(Argv::of(&["agent", "start"])
+        .machine(params)
+        .flag("--wait", wait)
+        .flag("--same-folder", params.yes("same_folder"))
+        .option("--name", params.some("name"))
+        .option("--cwd", params.some("cwd"))
+        .option("--idem", params.some("idem"))
+        .option("--model", model)
+        .option("--profile", profile)
+        .option("--prompt", prompt)
+        .option("--notify", params.some("notify"))
+        .option("--timeout", wait.then(|| waits.to_string()))
+        .flag("--", command.is_some())
+        .word_if(command)
+        .done(limit)
+        .answering(&[0, 1, 2, 3, 4, 124]))
+}
+
+/// The commands of a call of `agent_start` that gives `helpers`: one start for each helper, made as `start_call` makes the start of one. None for a call that
+/// does not give the list. The list is looked at whole before anything is started, so a list with one wrong helper starts none; what the call says for all of them (the
+/// computer, the folder rule, when a helper wakes the Manager) goes to each, and its key of idempotence is told apart for each by the helper's place in the list, so that
+/// the same call said again finds each helper it started and starts none a second time.
+fn start_helpers(params: &Params) -> Option<Result<Vec<Part>, String>> {
+    let helpers = params.records("helpers")?;
+    Some(helper_parts(params, &helpers))
+}
+
+fn helper_parts(params: &Params, helpers: &[Params]) -> Result<Vec<Part>, String> {
+    if helpers.is_empty() {
+        return Err("helpers is empty: list the helpers to start, or leave `helpers` out and give `command`".into());
+    }
+    if helpers.len() > HELPERS_AT_ONCE {
+        return Err(format!("helpers takes at most {HELPERS_AT_ONCE} at a time ({} given): start the rest in a second call", helpers.len()));
+    }
+    // What each helper is, is said in its own record: said beside the list it would be said for all of them, or for none of them.
+    if let Some(single) = HELPER_FIELDS.iter().find(|field| params.some(field).is_some()) {
+        return Err(format!("`helpers` says what each helper is: give `{single}` in each helper, not beside the list"));
+    }
+    if params.some("profile").is_some() {
+        return Err("a helper of `helpers` starts by its `command`: a `profile` is for one helper on its own".into());
+    }
+    if params.yes("wait") {
+        return Err("`wait` holds the next call back: with `helpers` leave it out, and make ONE `pane_wait` for all of them".into());
+    }
+    helpers
+        .iter()
+        .enumerate()
+        .map(|(at, helper)| {
+            let Some(command) = helper.some("command") else {
+                return Err(format!("helper {} has no command: what starts the agent, as it is typed in a terminal", at + 1));
+            };
+            let mut one = Params(helper.0.clone());
+            for shared in ["machine", "notify"] {
+                if let Some(value) = params.some(shared) {
+                    one.0.insert(shared.to_string(), json!(value));
+                }
+            }
+            if params.yes("same_folder") {
+                one.0.insert("same_folder".to_string(), json!(true));
+            }
+            if let Some(key) = params.some("idem") {
+                one.0.insert("idem".to_string(), json!(format!("{key}-{}", at + 1)));
+            }
+            let call = start_call(&one).map_err(|why| format!("helper {}: {why}", at + 1))?;
+            // A row names its helper by the name it was given, else by its program.
+            let called = helper.some("name").or_else(|| command.split_whitespace().next()).unwrap_or(command);
+            let label = called.split_whitespace().collect::<Vec<_>>().join(" ");
+            Ok(Part { label: crate::graphemes::head(&label, 24).to_string(), call })
+        })
+        .collect()
 }
 
 pub fn pane_tools() -> Vec<Tool> {
@@ -1073,39 +1253,12 @@ pub fn pane_tools() -> Vec<Tool> {
                 yes("same_folder", "Keep a helper that may write in this Folder and not in a Worktree of its own (left out: it gets a Worktree; one that only reads shares the Folder)."),
                 text("notify", "When this helper wakes you: `end` (every end; the default), `stuck` (only when it asks or fails) or `off` (never). The person still sees every end."),
                 machine(),
+                records("helpers", HELPERS_ABOUT, HELPER_FIELDS),
                 text("model", "The model to run on: selected via session/set_config_option after session/new for a Thread helper (refused with the agent's offered list if not offered), or passed via the agent's CLI flag for a Terminal helper where its vendor card has one. Ask the person before choosing a stronger model than the one you run on, or a paid one when a free one will do."),
             ],
-            |params| {
-                let (command, profile) = (params.some("command"), params.some("profile"));
-                if command.is_some() && profile.is_some() {
-                    return Err("`command` and `profile` both say what to start: give one".into());
-                }
-                if command.is_none() && profile.is_none() {
-                    return Err("command is needed: what starts the agent (or a `profile` of agent_list)".into());
-                }
-                let prompt = params.some("prompt");
-                let model = params.some("model");
-                let wait = params.yes("wait") && prompt.is_some();
-                let waits = seconds(params, WAITS, 3600.0);
-                let limit = if prompt.is_some() || model.is_some() || profile.is_some() { COMING_UP + 15 } else { 30 } + if wait { waits + 15 } else { 0 };
-                Ok(Argv::of(&["agent", "start"])
-                    .machine(params)
-                    .flag("--wait", wait)
-                    .flag("--same-folder", params.yes("same_folder"))
-                    .option("--name", params.some("name"))
-                    .option("--cwd", params.some("cwd"))
-                    .option("--idem", params.some("idem"))
-                    .option("--model", model)
-                    .option("--profile", profile)
-                    .option("--prompt", prompt)
-                    .option("--notify", params.some("notify"))
-                    .option("--timeout", wait.then(|| waits.to_string()))
-                    .flag("--", command.is_some())
-                    .word_if(command)
-                    .done(limit)
-                    .answering(&[0, 1, 2, 3, 4, 124]))
-            },
-        ),
+            start_call,
+        )
+        .fanning(start_helpers),
         Tool::new(
             "agent_prompt",
             "Give an agent work",
@@ -3322,6 +3475,15 @@ impl Server {
         {
             checked.fill("project", json!(own.to_string()));
         }
+        // A call that names several things to do (`helpers` of `agent_start`) is several commands, run at the same time, with a row of the answer for each.
+        if let Some(fan) = &tool.fan
+            && let Some(made) = fan(&checked)
+        {
+            return Ok(match made {
+                Ok(parts) => self.call_each(tool, &parts, cancel).map(with_ignored),
+                Err(message) => Some(with_ignored(said(&format!("{name}: {message}"), true))),
+            });
+        }
         let call = match (tool.plan)(&checked) {
             Ok(call) => call,
             Err(message) => return Ok(Some(with_ignored(said(&format!("{name}: {message}"), true)))),
@@ -3351,6 +3513,82 @@ impl Server {
         }
         Ok(answer.map(with_ignored))
     }
+
+    /// Runs the commands of a call that named several things, all at the same time (each waits for a program, so each has a thread of its own), and says what became of
+    /// each in a row of the answer, in the order of the call: the words its command printed, which for a start that made a pane is the pane's number, or the server's
+    /// words when it refused. The call is an error only when none of them was done. A door's hold ends each command where it ends a single one, and a command that it
+    /// stopped is said to be going on and is never to be run again (`hold::words`). None when the request was taken back.
+    fn call_each(&self, tool: &Tool, parts: &[Part], cancel: &Cancel) -> Option<Value> {
+        let calls: Vec<Call> = parts
+            .iter()
+            .map(|part| match self.hold.filter(|hold| part.call.limit > *hold) {
+                Some(hold) => Call { limit: hold, ..part.call.clone() },
+                None => part.call.clone(),
+            })
+            .collect();
+        let runner = &self.runner;
+        let outcomes: Vec<Outcome> = std::thread::scope(|scope| {
+            let running: Vec<_> = calls.iter().map(|call| scope.spawn(move || runner.run(call, cancel))).collect();
+            running
+                .into_iter()
+                .map(|run| run.join().unwrap_or_else(|_| Outcome { code: 1, out: String::new(), err: String::new(), end: End::Unstarted("its thread ended".to_string()) }))
+                .collect()
+        });
+        if cancel.load(Ordering::SeqCst) {
+            return None;
+        }
+        let mut rows = Vec::with_capacity(parts.len());
+        let (mut done, mut stopped_at) = (0, None);
+        for (at, ((part, call), outcome)) in parts.iter().zip(&calls).zip(outcomes).enumerate() {
+            let at_hold = self.hold.filter(|hold| part.call.limit > *hold && outcome.end == End::TimedOut);
+            let (words, failed) = match at_hold {
+                Some(hold) => {
+                    stopped_at = Some(hold);
+                    (format!("{}still going after {}", row_pane(&outcome.out).map_or(String::new(), |pane| format!("{pane}, ")), hold::after(hold)), false)
+                }
+                None => match answer_of(call, outcome) {
+                    Some(answer) => {
+                        let text = answer["content"][0]["text"].as_str().unwrap_or_default().to_string();
+                        (row_words(&text), answer["isError"].as_bool().unwrap_or(false))
+                    }
+                    None => ("taken back".to_string(), true),
+                },
+            };
+            if !failed {
+                done += 1;
+            }
+            rows.push(format!("{}. {}: {words}", at + 1, part.label));
+        }
+        let all = parts.len();
+        let count = |count: usize| if count == 1 { "1 helper".to_string() } else { format!("{count} helpers") };
+        let head = match done {
+            0 => format!("None of the {} started:", count(all)),
+            done if done == all => format!("Started {}:", count(all)),
+            done => format!("Started {done} of {}; the others did not start:", count(all)),
+        };
+        let mut text = format!("{head}\n{}", rows.join("\n"));
+        if let Some(hold) = stopped_at {
+            text.push('\n');
+            text.push_str(&hold::words(tool.name, hold::Ending::Started, hold));
+        }
+        Some(said(&text, done == 0))
+    }
+}
+
+/// The pane that a start printed, when what it printed begins with the pane's number and nothing else on its line.
+fn row_pane(printed: &str) -> Option<String> {
+    let first = printed.trim().lines().next()?.trim();
+    (!first.is_empty() && first.chars().all(|letter| letter.is_ascii_digit())).then(|| format!("pane {first}"))
+}
+
+/// What a row of a call that made several says of a command: the pane's number as `pane 12` where that is what its first line is, and every other line of what it
+/// printed after it, put under the row.
+fn row_words(text: &str) -> String {
+    let text = text.trim();
+    let (first, rest) = text.split_once('\n').unwrap_or((text, ""));
+    let head = row_pane(first).unwrap_or_else(|| first.trim().to_string());
+    let rest: Vec<&str> = rest.lines().map(str::trim_end).filter(|line| !line.is_empty()).collect();
+    if rest.is_empty() { head } else { format!("{head}\n   {}", rest.join("\n   ")) }
 }
 
 // ---- talking ---------------------------------------------------------------------------------
@@ -3644,6 +3882,7 @@ mod tests {
     mod profile_start;
     mod notify_start;
     mod serial_runtime;
+    mod start_helpers;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()

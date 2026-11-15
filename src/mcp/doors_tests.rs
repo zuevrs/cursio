@@ -78,6 +78,7 @@ fn benign(arg: &Arg) -> Value {
         Kind::Yes => json!(false),
         Kind::List => json!(["ok"]),
         Kind::Pick(options) => json!(options[0]),
+        Kind::Records(fields) => json!([{ fields[0]: "ok" }]),
     }
 }
 

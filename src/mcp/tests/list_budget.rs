@@ -21,15 +21,19 @@ use crate::mcp::cost::{Served, served_by};
 /// MOVED from 56,000 to 56,500 in r191, on purpose: fix209 (`prompt` is the first turn of `agent_start`, and several helpers are waited for by ONE `pane_wait`) and
 /// build150 (`agent_start` takes a `profile`) each stayed inside the old line alone, and together they are 56,191 bytes in 58 tools. The 500 buys those words, which
 /// say how an agent that runs the calls of one message one after another (omp) is to hand work to helpers; it is no room for a tool.
-const ALL: usize = 56_500;
+/// MOVED from 56,500 to 57,000, on purpose: `helpers` of `agent_start` (one call that starts several Threads at the same time, 424 bytes of its schema and words)
+/// made the list 56,656 bytes in 58 tools; the line stands 344 above it, as it stood above the list before.
+const ALL: usize = 57_000;
 /// What the list of `--tools panes` may hold (20,227 when it was measured, 20,293 after b855 and b860; 19 tools).
-const PANES: usize = 24_000;
+/// MOVED from 24,000 to 24,500, on purpose, for the same 424 bytes of `helpers`: the list was 23,749 bytes and is 24,173 in 21 tools.
+const PANES: usize = 24_500;
 /// What the list of `--tools read` may hold (14,423 when it was measured, 15,065 after b855 and b860; 18 tools).
 const READ: usize = 17_000;
 
 /// What the list of the tools that a NEW Thread starts with may hold, in the bytes of the JSON of its tools (42,105 when it was measured, with no plugin; 44 tools). The 395 above
 /// buy a few words in a text, not a tool.
-const NEW_THREAD: usize = 42_500;
+/// MOVED from 42,500 to 42,900, on purpose, for the 424 bytes of `helpers` of `agent_start`: the list is 42,529 bytes in 44 tools, and the 371 above it buy a few words, not a tool.
+const NEW_THREAD: usize = 42_900;
 /// What `initialize` may hand a client of a NEW Thread as its `instructions`, in bytes (4,345 when it was measured). The 155 above buy a sentence, not a paragraph.
 const INSTRUCTIONS: usize = 4_500;
 
@@ -66,12 +70,12 @@ fn within(level: &str, most: usize) {
 }
 
 #[test]
-fn the_list_of_every_tool_is_not_more_than_56500_bytes() {
+fn the_list_of_every_tool_is_not_more_than_57000_bytes() {
     within("all", ALL);
 }
 
 #[test]
-fn the_list_of_the_pane_tools_is_not_more_than_24000_bytes() {
+fn the_list_of_the_pane_tools_is_not_more_than_24500_bytes() {
     within("panes", PANES);
 }
 
@@ -81,7 +85,7 @@ fn the_list_of_the_tools_that_only_read_is_not_more_than_17000_bytes() {
 }
 
 #[test]
-fn the_list_that_a_new_thread_starts_with_is_not_more_than_42500_bytes() {
+fn the_list_that_a_new_thread_starts_with_is_not_more_than_42900_bytes() {
     within_list("`cursio mcp`, as a new Thread starts it,", served_by(&new_thread()), NEW_THREAD);
 }
 
