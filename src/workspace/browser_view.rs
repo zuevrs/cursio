@@ -17,6 +17,7 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::time::SystemTime;
 
+mod annotating;
 mod area;
 #[cfg(test)]
 mod pc_keys_tests;
@@ -34,6 +35,8 @@ mod outside_tests;
 mod chooser_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod no_browser_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod annotating_tests;
 use area::Pick;
 
 /// How good the pictures are (JPEG quality): a page is read at this, and a frame is a few tens of kilobytes.
@@ -313,6 +316,8 @@ pub(super) struct Browser {
     /// The Area button: whether the next drag over `browser-page` picks a part of the picture for the active agent, and the
     /// rectangle while it is dragged.
     pick: Pick,
+    /// The Annotate button: whether the viewer is a picker of elements, the outline under the pointer, and the numbered outlines of what was picked.
+    annotate: annotating::Annotating,
     /// The cursor shape reported by the page under the pointer (`"default"`, `"pointer"`, `"text"`, ...).
     cursor: String,
     /// The page's recent JS runtime exceptions and console errors (bounded to the last 20).
@@ -362,6 +367,7 @@ impl Browser {
             inspect_mode: false,
             inspect_hover: None,
             pick: Pick::Off,
+            annotate: annotating::Annotating::default(),
             cursor: "default".to_string(),
             errors: Vec::new(),
             deliver_tx: None,
@@ -828,6 +834,7 @@ impl Workspace {
         self.browser.inspect_mode = false;
         self.browser.inspect_hover = None;
         self.browser.pick = Pick::Off;
+        self.browser.annotate.end();
         self.browser_follow(cx);
         if had_focus {
             self.focus_current(window, cx);
@@ -866,6 +873,7 @@ impl Workspace {
         ));
         if self.browser.inspect_mode {
             self.browser.pick = Pick::Off;
+            self.browser.annotate.end();
             let focus = self.browser.focus.clone();
             window.focus(&focus, cx);
             let (lx, ly) = self.browser.last_point;
@@ -898,6 +906,7 @@ impl Workspace {
         }
         self.browser.inspect_mode = false;
         self.browser.inspect_hover = None;
+        self.browser.annotate.end();
         self.browser.pick = Pick::Armed;
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
@@ -1197,6 +1206,7 @@ impl Workspace {
         browser.inspect_mode = false;
         browser.inspect_hover = None;
         browser.pick = Pick::Off;
+        browser.annotate.forget();
         browser.cursor = "default".to_string();
         browser.errors.clear();
         browser.held = 0;
@@ -1342,16 +1352,20 @@ impl Workspace {
         match event {
             Event::Frame { picture, tab, url, title, loading } => {
                 let seq = picture.seq;
+                let was = self.browser.annotate.watch(&self.browser.at);
                 if let Some(old) = self.browser.picture.replace(picture) {
                     cx.drop_image(old.image, None);
                 }
                 self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
+                self.annotate_followed(was, cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
                 Header::State { tab, url, title, loading } => {
+                    let was = self.browser.annotate.watch(&self.browser.at);
                     self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
+                    self.annotate_followed(was, cx);
                 }
                 Header::Agent { busy, lines, ring, taken_over } => self.browser_agent_said(busy, lines, ring, taken_over, cx),
                 Header::Said { ok, text } => {
@@ -1394,6 +1408,10 @@ impl Workspace {
                         self.browser.inspect_hover = rect;
                     }
                 }
+                Header::Annotated { annotation, outline } => self.annotate_picked(*annotation, outline, cx),
+                Header::AnnotateMiss { text } => self.annotate_missed(text, cx),
+                Header::AnnotateHover { outline } => self.annotate_hovered(outline, cx),
+                Header::AnnotateBoxes { rects } => self.annotate_boxes_known(rects, cx),
                 Header::Errors { mut errors } => {
                     if errors.len() > browser::viewer::MAX_ERRORS {
                         let drop_count = errors.len() - browser::viewer::MAX_ERRORS;
@@ -1429,6 +1447,7 @@ impl Workspace {
                 self.browser.inspect_mode = false;
                 self.browser.inspect_hover = None;
                 self.browser.pick = Pick::Off;
+                self.browser.annotate.forget();
                 self.browser.cursor = "default".to_string();
                 self.browser.errors.clear();
                 self.browser.held = 0;
@@ -1856,6 +1875,11 @@ impl Workspace {
             }
             return;
         }
+        // The Annotate button is on: the point is asked of the browser, and nothing of the press is the page's.
+        if self.browser.annotate.is_on() {
+            self.annotate_press(event, cx);
+            return;
+        }
         if self.browser.inspect_mode {
             let Some((x, y)) = self.browser_point(event.position, true) else { return };
             self.browser.inspect_mode = false;
@@ -1920,6 +1944,11 @@ impl Workspace {
             self.browser.moved_at = Some(Instant::now());
             browser::viewer::cursio_log(format!("inspect_hover: ({x:.1}, {y:.1})"));
             self.browser_send(Cmd::InspectHover { x, y });
+            return;
+        }
+        // The picker of elements: the page is not moved over, only asked which element is under the pointer.
+        if self.browser.annotate.is_on() {
+            self.annotate_moved(x, y);
             return;
         }
         if self.browser.moved_at.is_some_and(|at| at.elapsed() < MOVE_EVERY) {
@@ -1988,6 +2017,9 @@ impl Workspace {
             return;
         }
         self.browser_send(Cmd::InputWheel { x, y, dx: f64::from(dx), dy: f64::from(dy), modifiers: browser_modifiers(&event.modifiers) });
+        if self.browser.annotate.is_on() {
+            self.annotate_wheeled(cx);
+        }
         cx.stop_propagation();
     }
 
@@ -2015,6 +2047,16 @@ impl Workspace {
         }
         if self.browser.pick.is_on() && key == "escape" {
             self.browser_area_cancel(cx);
+            cx.stop_propagation();
+            return;
+        }
+        if key == "escape" && self.annotate_escape(cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // While the picker is on the page is given no key of the person's: it is a picker. The window's own keys (the ones with the secondary
+        // modifier) are what they always are.
+        if self.browser.annotate.is_on() && !crate::keymap::windows::secondary(&modifiers) {
             cx.stop_propagation();
             return;
         }
@@ -2299,6 +2341,9 @@ impl Workspace {
                         this.browser_area_cancel(cx);
                         cx.stop_propagation();
                         return;
+                    } else if this.annotate_escape(cx) {
+                        cx.stop_propagation();
+                        return;
                     } else if !matches!(this.browser.conn, Conn::Live(_)) {
                         this.close_browser_window(window, cx);
                         cx.stop_propagation();
@@ -2522,6 +2567,7 @@ impl Workspace {
                 || "browser-url".to_string(),
             ))
             .child(div().w(px(4.0)))
+            .child(self.browser_annotate_button(cx))
             .child(self.browser_mode_button(
                 "browser-inspect",
                 assets::SCAN,
@@ -2848,6 +2894,7 @@ impl Workspace {
                 .when(self.browser.inspect_mode || self.browser.pick.is_on() || cursor == "pointer", |page| page.cursor_pointer())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "text", |page| page.cursor_text())
                 .when(!self.browser.inspect_mode && !self.browser.pick.is_on() && cursor == "grab", |page| page.cursor_grab())
+                .when(self.browser.annotate.is_on(), |page| page.cursor_crosshair())
                 .track_focus(&self.browser.focus)
                 .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.browser_key(event, window, cx)))
                 .on_mouse_down(MouseButton::Left, cx.listener(|this, event: &MouseDownEvent, window, cx| this.browser_mouse_down(event, window, cx)))
@@ -2930,6 +2977,7 @@ impl Workspace {
                         &theme,
                     ))
                 })
+                .when(self.browser.annotate.is_on(), |page| page.child(self.browser_annotate_hint()))
                 .when(self.browser.pick.is_on(), |page| {
                     page.child(browser_banner(
                         "browser-area-banner",
@@ -2957,6 +3005,7 @@ impl Workspace {
                     )
                 }))
                 .children(inspect_overlay)
+                .children(self.browser_annotate_overlay(cx))
                 .children(ring),
             || "browser-page".to_string(),
         )
@@ -3372,6 +3421,7 @@ impl Workspace {
                 ));
             }
         }
+        annotating::describe(browser, out);
         if !browser.errors.is_empty() {
             out.push_str(&format!("browser errors: {}\n", browser.errors.len()));
         }
