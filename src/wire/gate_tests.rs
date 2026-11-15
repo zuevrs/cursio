@@ -26,7 +26,8 @@ fn gate_of(request: &Request) -> &'static str {
 }
 
 /// A request of each kind that came after the first release, with the gate it must wait at. The words are spelled out and not taken from the constants: a server that is
-/// out already says them, so changing one breaks it. `Ran` waits at none on purpose: only `cursio hook` sends it, and a hook does not mind being refused.
+/// out already says them, so changing one breaks it. `Ran` waits at none on purpose: only `cursio hook` sends it, and a hook does not mind being refused. So does
+/// `TurnRelease` (b1508): a window sends it only for a hold that the server told it (`Reply::TurnHold`), so a server that cannot read it never has one to release.
 fn later() -> Vec<(Request, &'static str)> {
     let mut later: Vec<_> = tests::plugin_requests().into_iter().map(|request| (request, "plugins")).collect();
     later.extend([
@@ -39,6 +40,7 @@ fn later() -> Vec<(Request, &'static str)> {
         (Request::Notify { text: "t".into(), title: None, pane: None }, "notify"),
         (Request::WakeMode { pane: 1, mode: WakeMode::default() }, "wake_mode"),
         (Request::Ran { pane: 1, level: None }, "none"),
+        (Request::TurnRelease { pane: 1 }, "none"),
     ]);
     later
 }
@@ -88,5 +90,5 @@ fn each_request_waits_at_its_listed_gate_and_the_welcome_says_each_word_and_no_o
     said.sort_unstable();
     assert_eq!(said, words, "`wire::reads()` is what a server says in its welcome: one word for each request that asks for one, and no other");
     let none: Vec<String> = later().iter().filter(|(_, gate)| *gate == "none").map(|(request, _)| kind_of(request)).collect();
-    assert_eq!(none, ["Ran"], "only `Ran` waits at no gate");
+    assert_eq!(none, ["Ran", "TurnRelease"], "only `Ran` and `TurnRelease` wait at no gate, each for a reason that is written over `later()`");
 }

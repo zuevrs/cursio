@@ -1080,6 +1080,10 @@ fn now_words(now: &Now, size: Size) -> String {
         (Now::At { act, same }, Size::Line) => going_words(act, *same, Some(LINE), false),
         (Now::At { act, same }, Size::Card) => going_words(act, *same, Some(CARD_HEAD), false),
         (Now::Asks(_), Size::Chip) => "Needs you".to_string(),
+        // A hold that a plugin that checks turns put on the end of a turn says itself (`Held by Tests: the suite is red`): the chip says `Needs you` already, and
+        // the words before it would take a quarter of the line (b1508).
+        (Now::Asks(question), Size::Line) if crate::turn_check::is_hold_line(question) => cut_chars(question.trim(), LINE),
+        (Now::Asks(question), Size::Card) if crate::turn_check::is_hold_line(question) => cut_chars(question.trim(), CARD_HEAD),
         (Now::Asks(question), Size::Line) => asked("Needs you", question, LINE),
         (Now::Asks(question), Size::Card) => asked("Needs you", question, CARD_HEAD),
         (Now::Approval(_), Size::Chip) => "Needs approval".to_string(),
@@ -1194,7 +1198,9 @@ impl View<'_> {
                 (None, Size::Chip) => word.to_string(),
                 (None, size) => {
                     let most = if size == Size::Line { LINE } else { CARD_HEAD };
-                    asked(word, self.message.unwrap_or(""), most)
+                    let said = self.message.unwrap_or("");
+                    // A Thread says what it does from its own items and has no question for a hold: the hold is what the server said (b1508).
+                    if crate::turn_check::is_hold_line(said) { cut_chars(said.trim(), most) } else { asked(word, said, most) }
                 }
             },
             Some(AgentState::Done) => {
@@ -1516,6 +1522,31 @@ mod tests {
         // The answer came: the call that was asked for goes on, and nothing is asked.
         tracker.hear(working(), None, false, None);
         assert_eq!(said(&tracker, working(), None, 0).1, "Running git push");
+    }
+
+    #[test]
+    fn a_hold_that_a_plugin_put_on_a_turn_is_said_in_its_own_words_and_the_chip_stays_needs_you() {
+        let mut tracker = Tracker::default();
+        let held = "Held by Tests: the suite is red";
+        tracker.hear(Some(AgentState::Waiting), Some(held), false, Some(Note::Asks(held.into())));
+        let words = said(&tracker, Some(AgentState::Waiting), Some(held), 400);
+        assert_eq!(words.0, "Needs you", "the word of the state is the one of every wait: no new state, no new colour");
+        // A Thread has no question of its own to say: what the server said is the message, and the rail says that as it is.
+        let thread = View { state: Some(AgentState::Waiting), doing: Some(&Doing::default()), message: Some(held), quiet: Duration::ZERO };
+        assert_eq!((thread.chip().as_str(), thread.line().as_str(), thread.sentence().as_str()), ("Needs you", held, held));
+        assert_eq!(words.1, held, "the line says the hold, with no `Needs you: ` before it that would spend a quarter of its forty characters");
+        assert_eq!(words.2, held, "the card says it once, on one line, where it fits");
+        // A hold that is longer than the line is cut at the end of its reason, and is whole on the second line of the card.
+        let long = "Held by Linter: 14 files have lines that are longer than the limit of the project and the turn left them so";
+        tracker.hear(Some(AgentState::Waiting), Some(long), false, Some(Note::Asks(long.into())));
+        let words = said(&tracker, Some(AgentState::Waiting), Some(long), 400);
+        assert!(words.1.starts_with("Held by Linter: 14 files") && words.1.ends_with('\u{2026}') && words.1.chars().count() <= LINE, "{}", words.1);
+        let doing = tracker.doing();
+        let card = View { state: Some(AgentState::Waiting), doing: Some(&doing), message: None, quiet: Duration::ZERO }.card();
+        assert_eq!((card.head.as_str(), card.more.as_deref()), ("Needs you", Some(long)));
+        // A question that only looks a little like one is asked as every question is.
+        tracker.hear(Some(AgentState::Waiting), None, false, Some(Note::Asks("Who held it?".into())));
+        assert_eq!(said(&tracker, Some(AgentState::Waiting), None, 0).1, "Needs you: Who held it?");
     }
 
     #[test]

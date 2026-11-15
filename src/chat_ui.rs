@@ -216,6 +216,8 @@ mod limits_strip;
 // The one quiet line after the last row of a Thread at work, which says what the agent does now (`design18_thread_alive`).
 mod live_line;
 pub(crate) use live_line::line_stands;
+// The row under the last row of a Thread whose turn a plugin that checks turns holds: why, and for an ask `Done anyway` and `Tell the agent` (b1508).
+mod turn_hold;
 // How the answer that is being written comes into view: by whole words, at a pace that follows the stream and never leaps (`design20_thread_reveal`).
 mod reveal;
 mod ask_files;
@@ -950,6 +952,9 @@ pub enum ChatEvent {
     /// `Implement in a new Thread` under a plan that was decided (`plan_door`): the words that the field of a new Thread of this agent, in this folder, starts
     /// with. The window opens that Thread (`Workspace::implement_plan_in_new_thread`) and sends nothing.
     ImplementPlan(String),
+    /// `Done anyway` in the row under the last row of a Thread whose turn a plugin that checks turns holds (`turn_hold`): the window asks the server to let the
+    /// turn count done (`Request::TurnRelease`), the one way a hold is let go.
+    TurnRelease,
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

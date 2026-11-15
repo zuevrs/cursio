@@ -667,6 +667,9 @@ pub(crate) struct State {
     /// The screens that plugins draw, as the window holds them (see `plugin_panels`).
     pub panels: super::plugin_panels::Panels,
     pub progress: Option<PluginProgressState>,
+    /// The holds that plugins that check turns put on the end of a turn, by pane, as the server last said them (`Reply::TurnHold`): the Thread of the pane
+    /// says one under its last row (`chat_ui::turn_hold`).
+    pub holds: std::collections::BTreeMap<u32, crate::wire::TurnHold>,
 }
 
 /// How long an ask is remembered: the server answers within five seconds.
@@ -1027,6 +1030,33 @@ impl Workspace {
         }
         chat.update(cx, |chat, cx| chat.add_text(text, window, cx));
         cx.notify();
+    }
+
+    /// A plugin that checks turns holds the end of the turn in `pane`, or lets go of it (`Reply::TurnHold`): the Thread of the pane says it under its last
+    /// row (`turn_hold_of`), so it is drawn again. A pane that is not in this window keeps the word no longer than the server does.
+    pub(super) fn turn_hold_told(&mut self, pane: PaneId, hold: Option<crate::wire::TurnHold>, cx: &mut Context<Self>) {
+        match hold {
+            Some(hold) => {
+                self.plugin_state.holds.insert(pane, hold);
+            }
+            None => {
+                self.plugin_state.holds.remove(&pane);
+            }
+        }
+        if let Some(chat) = self.panes.get(&pane).and_then(|pane| pane.chat.clone()) {
+            chat.update(cx, |_, cx| cx.notify());
+        }
+        cx.notify();
+    }
+
+    /// The hold that stands on the end of the turn in `pane` now, for the Thread to say.
+    pub(super) fn turn_hold_of(&self, pane: PaneId) -> Option<crate::wire::TurnHold> {
+        self.plugin_state.holds.get(&pane).cloned()
+    }
+
+    /// `Done anyway` under a hold: the server is asked to say the Done that it kept. The hold goes from the Thread when the server says it is gone, not before.
+    pub(super) fn turn_release_pressed(&mut self, pane: PaneId) {
+        self.session.request(&crate::wire::Request::TurnRelease { pane });
     }
 
     /// An error that came for a plugin's command, as plain words in a message of the window's own.
