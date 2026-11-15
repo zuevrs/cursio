@@ -583,11 +583,11 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         let bar = assert_the_bar(&boxes, "at 860px");
         assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"], "all of it, in the order of the bar");
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow, so there is none: {bar:?}");
-        // The ring is a button with the ring in it, as high as the bar, and is in the card. Mended for `build16_form_calm`: it is in the bar from
-        // 75 per cent full, where `cursor::usage_ring` says the percentage beside it, so it is as wide as the ring and `80%` and not round.
+        // The ring is a button with the ring in it, as high as the bar, and is in the card. Mended for the ring that is always there: it is in the bar at every
+        // fill and says no number (`cursor::usage_ring`; the figure is in its tip), so it is round, as wide as the bar is high.
         let (ring, field) = (boxes["chat-usage"], boxes["chat-field"]);
         assert!((ring.3 - slots::HEIGHT).abs() <= 0.5, "the ring is as high as the bar: {ring:?}");
-        assert!(ring.2 > slots::HEIGHT && ring.2 <= 72.0, "and as wide as the ring and its words: {ring:?}");
+        assert!((ring.2 - slots::HEIGHT).abs() <= 0.5, "and round, as wide as the ring alone: {ring:?}");
         assert!(ring.1 >= field.1 && ring.1 + ring.3 <= field.1 + field.3, "the ring is in the card, not in the strip under it: {ring:?} {field:?}");
         // A press on it opens the menu of the context, with the one thing to do about it, and the controls that fit do not stand in a list.
         click_on(window, cx, "chat-usage");
@@ -645,9 +645,10 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         .detach()
     });
     let before = cx.update(|cx| terminal.read(cx).chat().unwrap().items.len());
-    // A chat that has no plugin's button has the bar at rest: the plus, the model, the voice and the send (the mode is the usual, the context
-    // is 42 per cent full).
-    let at_rest = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
+    // A chat that has no plugin's button has the bar at rest: the plus, the model, the chip of the access (it stands whatever the mode is) and the ring
+    // (it stands from the first per cent), the voice and the send. Mended for the chip and the ring that are always there: the mode that is the usual and the context that is 42 per cent
+    // full used to be left out of the bar.
+    let at_rest = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"];
     cx.update_window(handle, |_, window, cx| {
         let plain = drawn_at(window, cx, 860.0);
         assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
@@ -679,10 +680,11 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         assert!(chat.recall.said.is_empty(), "nothing was sent");
         assert_eq!(terminal.read(cx).chat().unwrap().items.len(), before, "and the conversation is as it was");
     });
-    // In a pane of 360 points the bar still has no overflow for it, and the row is in the same menu.
+    // In a pane of 360 points the bar has no button of a plugin either, and the row is in the same menu. (Mended for the chip and the ring that are always there: the bar has them now,
+    // so the overflow of 360 points may stand for the mic or the ring; a plugin's button was never one of the controls that it holds.)
     cx.update_window(handle, |_, window, cx| {
         let shut = drawn_at(window, cx, 360.0);
-        assert!(!shut.contains_key("composer-plugin-demo-review") && !shut.contains_key("chat-more"), "nothing to put behind an overflow in 360 points: {:?}", bar_names(&shut));
+        assert!(names_with(&shut, "composer-plugin-").is_empty(), "no button of a plugin is among the controls in 360 points: {:?}", bar_names(&shut));
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         assert!(open.contains_key("chat-model-row-plugin-demo-review"), "the menu of the model has it: {:?}", names_with(&open, "chat-"));
@@ -874,7 +876,10 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
                 // of the row (the overflow and the send are after it), its name has given way, and its level (a box of its own, as wide as
                 // it needs) has not.
                 let fills_the_row = name == "chat-setting-model" && bar == ["chat-setting-model", "chat-more", "chat-send"];
-                assert!(chip.2 + 1.0 >= needed || fills_the_row, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
+                // The chip of the access is its picture alone where that keeps one more control in the bar (`slots::compact_helps`): it is made so, with no words on
+                // it, and is not squeezed. Where it says its words it is as wide as they need.
+                let picture_alone = name == "chat-setting-mode" && !boxes.contains_key("chat-access-words");
+                assert!(chip.2 + 1.0 >= needed || fills_the_row || picture_alone, "{name} is squeezed at {width}px: {} wide where its words need {needed}", chip.2);
                 assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name} sticks out of the card at {width}px: {chip:?} {field:?}");
             }
             // The rows of work are boxes of their own: the bar at the left edge of the one that runs or failed is no box that a script knows,
