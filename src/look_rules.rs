@@ -41,6 +41,8 @@ mod baseline_tests;
 mod motion_tests;
 #[path = "look_rules/frame_tests.rs"]
 mod frame_tests;
+#[path = "look_rules/one_rounding_tests.rs"]
+mod one_rounding_tests;
 
 const ICON_ALLOW_CAP: usize = 5;
 const STOP_ALLOW_CAP: usize = 5;
