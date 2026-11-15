@@ -19,8 +19,9 @@
 //! a choice (a click brings the window, its menu has two items: `tray.rs`), so a row for either would stand for nothing, and be found by a search for
 //! `menu bar` or `secure keyboard`.
 //!
-//! Mended to the new fact (`build300_win_long_tail_window_place`, items 1 to 3): four rows that were here are not a Mac's alone any more, so they are not in the list
-//! and the pages draw their controls on Windows as on a Mac. `Show Cursio`, `Answer agents` and `Next agent that waits` are keys that Windows holds for the
+//! Mended to the new fact (`build300_win_long_tail_window_place`, items 1 to 3 and 5): five rows that were here are not a Mac's alone any more, so they are not in the list
+//! and the pages draw their controls on Windows as on a Mac. `Show Cursio`, `Answer agents`, `Next agent that waits` and `Quick Entry` (the key of the small bar over every
+//! window, `shell/quick.rs`) are keys that Windows holds for the
 //! program from any app (`hotkey/pc.rs` and `hotkey/win32.rs`; a key that another program holds is told in words on the page of the keys, `shell/place.rs`);
 //! the row of the icon (`Menu bar icon` on a Mac, `Tray icon` on a PC) is the icon of the program in the notification area (`tray.rs`); and `Open Cursio at login`
 //! is a value of the person's own `Run` key (`login_item/run.rs`), written only from the switch of that row.
@@ -38,8 +39,6 @@ pub(super) const NOT_ON_WINDOWS: &str = "Not available on Windows";
 /// A setting whose control does nothing where the system is Windows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum MacOnly {
-    /// `Quick Entry`: the key that opens the bar over every app.
-    QuickEntryKey,
     /// `Click on the menu bar icon`: what a click on the icon of the Mac's menu bar does; the icon of Windows has one click (it brings the window). Its row is not drawn
     /// on Windows at all (`ABSENT`).
     MenuBarClick,
@@ -58,8 +57,7 @@ pub(super) enum MacOnly {
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 6] = [
-        MacOnly::QuickEntryKey,
+    pub(super) const ALL: [MacOnly; 5] = [
         MacOnly::MenuBarClick,
         MacOnly::RegionKey,
         MacOnly::Dictation,
@@ -70,7 +68,6 @@ impl MacOnly {
     /// The title of its row, as the page says it and as the search is matched against it.
     pub(super) const fn title(self) -> &'static str {
         match self {
-            MacOnly::QuickEntryKey => "Quick Entry",
             MacOnly::MenuBarClick => "Click on the menu bar icon",
             MacOnly::RegionKey => "Point at the screen",
             MacOnly::Dictation => "Dictation",
@@ -82,7 +79,6 @@ impl MacOnly {
     /// The word that names its line to a script that looks at the window.
     pub(super) const fn word(self) -> &'static str {
         match self {
-            MacOnly::QuickEntryKey => "quick-entry",
             MacOnly::MenuBarClick => "menu-bar-click",
             MacOnly::RegionKey => "region-key",
             MacOnly::Dictation => "dictation",
@@ -203,8 +199,9 @@ mod tests {
         // cards on Windows too. So the list was eight and not eleven; it is ten with the last two, the rows of the Terminal page that keep other programs from reading
         // the keys (`build218_win_thread_comes_up`, t7), which a Windows page does not draw at all (`ABSENT`) but whose titles the page and the list say once.
         // Mended to the NEW fact (build300, items 1 to 3): `Show Cursio`, `Answer agents`, `Next agent that waits` and `Menu bar icon` are not on this list now. A PC holds
-        // the three keys for the program from any app and has the icon of the program in the notification area, so those rows have their controls there; it is six.
-        assert_eq!(titles, ["Quick Entry", "Click on the menu bar icon", "Point at the screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
+        // the three keys for the program from any app and has the icon of the program in the notification area, so those rows have their controls there; it is six. And
+        // (item 5) `Quick Entry` is not on it either: a PC holds the key of the small bar too, so it is five.
+        assert_eq!(titles, ["Click on the menu bar icon", "Point at the screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }

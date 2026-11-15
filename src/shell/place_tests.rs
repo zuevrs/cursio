@@ -59,6 +59,7 @@ fn stand_in_key(slot: hotkey::Slot, key: Hotkey, _on_key: fn(bool)) -> Result<He
         hotkey::Slot::Window => "the key of the window",
         hotkey::Slot::Rail => "the key of the agents",
         hotkey::Slot::NextWaiting => "the key of the next agent that waits",
+        hotkey::Slot::QuickEntry => "the key of the bar",
         _ => "a key",
     })))
 }
@@ -177,7 +178,7 @@ fn a_key_that_is_turned_off_or_not_a_key_asks_nothing_of_the_system_and_the_sett
     let o = opened(cx, config);
     put_in_place(cx, &o);
     let asked = logged().iter().filter(|line| line.starts_with("key of ")).count();
-    assert_eq!(asked, 2, "the window's key and the agents' key are the two that the config has: {:?}", logged());
+    assert_eq!(asked, 3, "the window's key, the agents' key and the small bar's key are the three that the config has: {:?}", logged());
 
     change(cx, &o, |config| config.hotkey.enabled = false);
     assert!(logged().iter().any(|line| line == "let go of the key of the window"), "a key that is turned off is let go of: {:?}", logged());
@@ -194,10 +195,36 @@ fn a_key_that_is_turned_off_or_not_a_key_asks_nothing_of_the_system_and_the_sett
     // While the page of the keys records one, no key is held: what is pressed is a key to be named, and not a command.
     change(cx, &o, |config| config.hotkey.key = "ctrl-alt-c".to_string());
     let held = o.shell.read_with(cx, |shell, _| shell.place.keys.len());
-    assert_eq!(held, 2);
+    assert_eq!(held, 3);
     o.shell.update(cx, |shell, _| {
         shell.shortcuts_paused = true;
         shell.register_place_keys();
     });
     assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 0, "every key is let go of while a key is recorded");
+}
+
+// Item 5: the small bar over every window (`quick.rs`) is opened by a key of its own, as the window and the agents are.
+#[gpui_kit::test]
+fn the_key_of_the_quick_entry_bar_is_asked_for_with_the_others_and_a_key_that_another_program_holds_is_told_in_words(cx: &mut TestAppContext) {
+    let o = opened(cx, Config::default());
+    HELD_BY_ANOTHER.with(|held| held.borrow_mut().push(hotkey::Slot::QuickEntry));
+    as_a_pc(|| put_in_place(cx, &o));
+    assert!(logged().contains(&"key of QuickEntry: Ctrl+Alt+Q".to_string()), "the key of the bar is asked of the system with the others: {:?}", logged());
+    let said = o.shell.read_with(cx, |shell, _| shell.problems());
+    assert_eq!(said, ["Quick Entry: Ctrl+Alt+Q is not available: another program already uses that shortcut"], "the key that is held is told with its name and why; nothing is silent");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 2, "the window's key and the agents' key are had all the same");
+
+    // The other program lets go of its key: the next time the keys are put, the bar's key is had, and nothing is told any more.
+    HELD_BY_ANOTHER.with(|held| held.borrow_mut().clear());
+    as_a_pc(|| change(cx, &o, |_| {}));
+    assert!(o.shell.read_with(cx, |shell, _| shell.problems()).is_empty(), "a key that is free is had, and no word is left of the one that was not");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 3);
+
+    // The person turns the key off (an empty key): it is let go of, and not asked for again.
+    let before = logged().len();
+    as_a_pc(|| change(cx, &o, |config| config.quick_entry.key = String::new()));
+    let after = logged().split_off(before);
+    assert!(after.contains(&"let go of the key of the bar".to_string()), "the key that is turned off is let go of: {after:?}");
+    assert!(!after.iter().any(|line| line.starts_with("key of QuickEntry")), "and it is not asked for again: {after:?}");
+    assert_eq!(o.shell.read_with(cx, |shell, _| shell.place.keys.len()), 2);
 }

@@ -160,9 +160,7 @@ pub fn next_waiting_key(down: bool) {
     }
 }
 
-/// The shortcut for the quick-entry bar went down, or came up.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
+/// The shortcut for the quick-entry bar went down, or came up. A PC has it too (`shell/place.rs`).
 pub fn quick_entry_key(down: bool) {
     if down {
         send(Command::QuickEntry);
