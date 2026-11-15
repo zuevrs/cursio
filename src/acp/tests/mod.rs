@@ -861,5 +861,7 @@ mod omp_navigate;
 mod hostile_third;
 mod hostile_third_inputs;
 mod hostile_third_pipes;
+// The Scribe is the window's own writer (`acp::write`), which the headless build does not have.
+#[cfg(feature = "gui")]
 mod hostile_third_scribe;
 mod hostile_third_lists;
