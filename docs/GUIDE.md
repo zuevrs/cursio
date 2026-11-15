@@ -211,9 +211,11 @@ A `when` can also be `every 30m`, `daily 09:00`, a cron line, `on file_changed` 
 
 A **Tab** holds one or more **Panes**. A pane is a Terminal or a Thread, and ⌃⌘T goes from one to the other.
 
-⌘T opens a tab, and a new tab is a page of tiles, one for each agent that is here and a last one for the Terminal. The agent that was used last in the project is lit, else the one used last anywhere, else the one `default_chat_agent` names, else the first that is ready. The arrows move the ring, Return or a click starts the tile that has it, a digit starts that tile, and typing starts a Thread with what you type in its field. The tab becomes that agent's Thread, or a Terminal, in the same pane. Holding ⌥ while you choose opens it in a new tab and leaves the page.
+⌘T opens a tab, and a new tab is a page of tiles, one for each agent that is here, one for the Browser and a last one for the Terminal. The agent that was used last in the project is lit, else the one used last anywhere, else the one `default_chat_agent` names, else the first that is ready. The arrows move the ring, Return or a click starts the tile that has it, a digit starts that tile, and typing starts a Thread with what you type in its field. The tab becomes that agent's Thread, a Browser or a Terminal, in the same pane. Holding ⌥ while you choose opens it in a new tab and leaves the page.
 
 ⌥⌘T opens a Terminal, a plain shell. The `new_tab` key of the config swaps the two: `terminal` makes ⌘T, and the first tab of a window with nothing saved, a shell with no page. ⌘D splits the pane to the right and ⇧⌘D splits it down: beside a Thread the new pane is the same page of tiles, with that Thread's agent ringed, and beside a Terminal the new pane is a Terminal.
+
+The Browser is a kind of tab as the Terminal is: its tile, or *New Browser tab* in the palette, makes one, with the address in its head. Beside a Thread it is a pane, and a link in a Thread (the preview of a local address) opens the page there when the pane has the room for both, and in a tab of its own when it has not. A page that an agent opens with its browser tools makes a Browser tab behind the one you are in and says so in a note with a way to it; that never takes the keyboard, and `browser_panel = "manual"` turns it off.
 
 Tabs run along the top, or down the left as a sidebar: the `tabs` key of the config says `horizontal` or `vertical`.
 
