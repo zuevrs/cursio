@@ -58,7 +58,7 @@ $Exe = (Resolve-Path -LiteralPath $Exe).Path
 
 $bin = Join-Path $OutRoot 'proof_bin'
 New-Item -ItemType Directory -Force -Path $bin | Out-Null
-foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim') {
+foreach ($name in 'gh.cmd', 'gh_stand_in.ps1', 'claude-agent-acp.cmd', 'stand_in_proof_acp.ps1', 'wt_settings.json', 'mouse.vim', 'npx.cmd') {
     Copy-Item -LiteralPath (Join-Path $here $name) -Destination (Join-Path $bin $name) -Force
 }
 $source = Join-Path $here 'claude_screen.rs'
