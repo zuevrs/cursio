@@ -2341,6 +2341,8 @@ impl Server {
                     Err(_) => Err((ERR_TIMEOUT.into(), "answer timed out".into())),
                 }
             }
+            // The one answer a plugin may give at a helper's ask is the agent's own No, which the plugin does not word (`plugin_deny`).
+            HostCall::AgentsDeny { pane } => self.plugin_deny(pane),
             HostCall::AgentsRoster => {
                 let cfg = config::Config::load().0;
                 let panes: Vec<Arc<Pane>> = lock(&self.panes).values().cloned().collect();
@@ -6958,6 +6960,16 @@ mod plugin_closed_tests;
 #[cfg(test)]
 #[path = "server_quiet_thread_tests.rs"]
 mod quiet_thread_tests;
+
+/// A plugin's No at a helper's permission ask (`agents.answer` with `deny`): the agent's own No, found on its screen and pressed.
+#[path = "server_plugin_deny.rs"]
+mod plugin_deny;
+
+/// What a plugin's No presses on each agent's real ask (`agents.answer` with `deny`), and what it refuses: the agent whose card has no word, a screen with
+/// no offer that says No or with two, a pane that asks nothing, and a person who is typing there.
+#[cfg(test)]
+#[path = "server_plugin_deny_tests.rs"]
+mod plugin_deny_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]

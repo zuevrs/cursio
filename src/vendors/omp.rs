@@ -226,6 +226,10 @@ fn omp_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::write_clock(crate::sessions::Product::Omp, look)
 }
 
+/// How omp says No at a permission ask: its dialog has no numbers, two lines, `Approve` and `Deny`, and the refusing one is `Deny`. It is found by
+/// that word on the helper's screen (`vendors::refusal`, `Server::plugin_deny`).
+pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["Deny"]);
+
 /// How omp's own screen draws what is typed and not sent (`draft_frame`, `fix203` t8c; read on the real screens of omp 18.16.0 that were captured on
 /// 2026-11-05, `real_screens/omp-18.16.0_*`): between two rules as wide as the screen, a `❯` and a plain space before the first row and two columns
 /// of indent before the rest, and ONE row of its own under the lower rule (the status line: the model, the folder, how much of the context is used).
