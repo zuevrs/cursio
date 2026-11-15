@@ -579,6 +579,7 @@ fn every_ctx_host_call_parses_with_host_call_from_rpc() {
                 timeout_ms: Some(1000),
             })?;
             let _ = ctx.agents_answer(3, Some(1), Some("Approve"))?;
+            let _ = ctx.agents_deny(3)?;
             let _ = ctx.agents_roster()?;
             let _ = ctx.agents_explain(Some(3))?;
             let _ = ctx.kv_get("k")?;
@@ -595,7 +596,7 @@ fn every_ctx_host_call_parses_with_host_call_from_rpc() {
         }
     }
 
-    // Prepare 1 init request + 24 canned responses + 1 shutdown request.
+    // Prepare 1 init request + 25 canned responses + 1 shutdown request.
     let mut lines = vec![json!({
         "id": 99,
         "method": "init",
@@ -620,6 +621,7 @@ fn every_ctx_host_call_parses_with_host_call_from_rpc() {
         json!({ "ok": true }),
         json!({ "panes": [], "timed_out": false }),
         json!({ "ok": true, "chosen": "Approve" }),
+        json!({ "ok": true, "chosen": "No" }),
         json!({ "agents": [] }),
         json!({ "explained": [] }),
         json!({ "value": null }),
@@ -655,7 +657,7 @@ fn every_ctx_host_call_parses_with_host_call_from_rpc() {
             v.get("method").is_some().then(|| serde_json::from_value(v).unwrap())
         })
         .collect();
-    assert_eq!(sent_requests.len(), 24, "expected 24 outgoing host calls");
+    assert_eq!(sent_requests.len(), 25, "expected 25 outgoing host calls");
 
     for req in &sent_requests {
         let parsed = HostCall::from_rpc(&req.method, &req.params);

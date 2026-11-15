@@ -1078,6 +1078,11 @@ pub enum HostCall {
         option: Option<String>,
         label: Option<String>,
     },
+    /// `agents.answer` with `deny: true`: the one answer a plugin may give at a helper's permission ask, the agent's own No. It carries no text,
+    /// for what says No is the agent's to say (`vendors::refusal`) and the server finds it on the helper's screen.
+    AgentsDeny {
+        pane: u32,
+    },
     AgentsRoster,
     AgentsExplain {
         pane: u32,
@@ -1252,6 +1257,19 @@ impl HostCall {
             }
             "agents.answer" => {
                 let pane = u32_field("pane")?;
+                // `deny: true` is the agent's own No and stands alone: a call that also says what to type is a bad call, refused before anything is looked
+                // at, because a text beside a No is not a No. `deny: false` or none is an answer by its text, as it always was.
+                match params.get("deny") {
+                    None | Some(Value::Null | Value::Bool(false)) => {}
+                    Some(Value::Bool(true)) => {
+                        let says = |key: &str| params.get(key).is_some_and(|value| !value.is_null());
+                        if says("option") || says("label") {
+                            return Err(bad("`deny` goes alone: give no `option` or `label` with it"));
+                        }
+                        return Ok(HostCall::AgentsDeny { pane });
+                    }
+                    Some(_) => return Err(bad("`deny` must be true or false")),
+                }
                 // The SDK sends the number of an offer as a JSON number, and an agent's numbered menu is answered by typing it: a whole number from 0
                 // up is read as its digits. Any other number is no option, as it always was.
                 let option = match params.get("option") {

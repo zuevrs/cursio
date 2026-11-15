@@ -449,7 +449,8 @@ Implement `cursio_plugin::Plugin` and pass your struct to `cursio_plugin::run(..
     `ctx.panes_spawn(SpawnOpts::new())`, `ctx.panes_close(pane, subtree)`
   - `ctx.agents_start(AgentStartOpts::new(agent, prompt))`, `ctx.agents_prompt(pane, text)`,
     `ctx.agents_wait(opts)`, `ctx.agents_answer(pane, option, label)`, `ctx.agents_roster()`,
-    `ctx.agents_explain(pane)`
+    `ctx.agents_explain(pane)`, `ctx.agents_deny(pane)` (the one answer a plugin may give at a
+    helper's permission ask: the agent's own No)
   - `ctx.kv_get(key)`, `ctx.kv_get_str(key)`, `ctx.kv_get_i64(key)`, `ctx.kv_set(key, val)`,
     `ctx.kv_delete(key)` (stored in `<data_dir>/plugins/<id>/kv.json`, 256 KiB cap)
   - `ctx.info(msg)`, `ctx.warn(msg)`, `ctx.error(msg)` (written to `<data_dir>/plugins/<id>/log.txt`)

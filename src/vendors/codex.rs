@@ -230,6 +230,10 @@ fn codex_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::write_clock(crate::sessions::Product::Codex, look)
 }
 
+/// How Codex says No at a permission ask: its refusing offer is the last of three and begins with `No` (`No, and tell Codex what to do differently
+/// (esc)`); it is found by that word on the helper's screen and not by its number (`vendors::refusal`, `Server::plugin_deny`).
+pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["No"]);
+
 /// How Codex's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; mended on the real screens of Codex 0.166.0 that were
 /// captured on 2026-11-05, `real_screens/codex-0.166.0_*`, `fix203` t2): no rule, a mark before the first row and two columns of indent before the
 /// rest, ONE blank row, and under it the agent's own rows, two at most. The live box begins with `»` (`\u{bb}`); the start screen (nothing typed yet)

@@ -174,6 +174,10 @@ mod session_picks_hostile_tests;
 // A Claude Code session that opens with the summary of a compaction is called by what the person asked, whatever words the summary has.
 #[cfg(test)]
 mod claude_compact_head_tests;
+// How an agent's own permission ask says No, the one answer a plugin may give at a helper's ask: the words on the cards and the pick on real screens.
+pub mod refusal;
+#[cfg(test)]
+mod refusal_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -1365,6 +1369,19 @@ impl VendorSpec {
         match self.id {
             VendorId::OpenCode => opencode::TERMINAL_STOP,
             _ => TerminalStop::ONE,
+        }
+    }
+
+    /// How this agent's own permission ask says No (`refusal.rs`): the first word of its refusing offer, kept in the agent's own file where that
+    /// agent has been seen draw one (`claude::REFUSAL`), and `NO_REFUSAL` for the others, whose No a plugin is then refused. It is a method and not a
+    /// field of the card, as `terminal_stop` is, so that the cards that say nothing are not touched by it.
+    pub const fn refusal(&self) -> refusal::Refusal {
+        match self.id {
+            VendorId::Claude => claude::REFUSAL,
+            VendorId::Codex => codex::REFUSAL,
+            VendorId::Omp => omp::REFUSAL,
+            VendorId::OpenCode => opencode::REFUSAL,
+            _ => refusal::NO_REFUSAL,
         }
     }
 }

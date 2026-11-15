@@ -245,6 +245,10 @@ const POWER: super::power::PowerTable = super::power::PowerTable {
 /// person's keys are spaced by in `press_keys` was never tried against it. Read through `VendorSpec::terminal_stop`.
 pub const TERMINAL_STOP: TerminalStop = TerminalStop { presses: 2, gap_ms: 400 };
 
+/// How OpenCode says No at a permission ask: its answers are three buttons side by side, `Allow once`, `Allow always` and `Reject`, and the refusing one
+/// is `Reject`. It is found by that word on the helper's screen (`vendors::refusal`, `Server::plugin_deny`).
+pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["Reject"]);
+
 /// What the settings sheet says of OpenCode (`agent_sheet`). `model` and `small_model` are keys of its documented config schema,
 /// from memory; its file may be `opencode.jsonc` with comments, which the sheet reads and never writes. Its Claude Code fallback,
 /// `CLAUDE.md`, is read only where there is no `AGENTS.md` (its rules page).

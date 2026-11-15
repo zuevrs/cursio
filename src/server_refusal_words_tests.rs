@@ -80,6 +80,10 @@ fn refusals() -> Vec<Row> {
         row("decide_input (the agent waits for the person)", "refused: the agent is waiting for you", input_said(TargetInputState::WaitingForPerson, false), "answer it first", false),
         row("decide_input (the person types)", "refused: the user is typing in that pane", input_said(TargetInputState::Idle, true), "pass --when idle", false),
         row("permission_refusal", "what a helper asks to be allowed is the user's to allow", permission_refusal(7), "tell the user", false),
+        // The three refusals of a plugin's No at a helper's ask (`agents.answer` with `deny`), each a builder of its own: the table grew by them, no row was loosened.
+        row("plugin_deny::unknown_no", "refused: Cursio does not know how this agent says No to its ask", plugin_deny::unknown_no(7), "tell the user", false),
+        row("plugin_deny::no_offer_says_no", "refused: no offer on the screen of pane {target} says No", plugin_deny::no_offer_says_no(7), "tell the user", false),
+        row("plugin_deny::nothing_asked", "refused: pane {target} asks nothing now", plugin_deny::nothing_asked(7), "wait until it asks", false),
         row("TARGET_BUSY", "refused: target pane is busy", TARGET_BUSY.to_string(), "try again when it is idle", false),
         row("power::verdict_in", "refused: a helper does not get more power than its Manager", too_much_power, "ask the user to start it", false),
         row("plugin_refusal", "refused: a plugin that names no agent as its Manager", power_cap::plugin_refusal("demo", crate::vendors::power::Level::Edits), "ask the user to start it", false),

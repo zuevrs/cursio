@@ -254,6 +254,12 @@ fn claude_running(look: &crate::sessions::Look) -> crate::sessions::Reading {
     crate::sessions::claude_registry(look)
 }
 
+/// How Claude Code says No at a permission ask: its refusing offer begins with `No` (`No, and tell Claude what to do differently (esc)`). Its place
+/// in the list is not the card's to say: it is the fourth offer of 2.1.289, where the third is `Yes, and switch to auto mode`, and the third of the builds
+/// before it, so a number would be a Yes at one and a No at the other. The window finds the offer by this word on the helper's screen
+/// (`vendors::refusal`, `Server::plugin_deny`).
+pub const REFUSAL: super::refusal::Refusal = super::refusal::Refusal::of(&["No"]);
+
 /// How Claude Code's own screen draws what is typed and not sent (`draft_frame`, `build140` t1; looked at on the real screens of Claude Code 2.1.295
 /// that were captured on 2026-11-05, `real_screens/claude-code-2.1.295_*`, `fix203` t3): between two rules as wide as the screen, a `>` (the builds of
 /// 2.0) or a `❯` before the first row and two columns of indent before the rest, and its own rows under the lower rule (its mode line and what it

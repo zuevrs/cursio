@@ -72,6 +72,10 @@
 //!   - `agents.wait { panes, states?, any?, timeout_ms? }` -> `{ pane, state, exit_code, timed_out }`
 //!   - `agents.answer { pane, option?, label? }` -> `{ ok: true, chosen }` (answers a question; what a helper asks to be allowed is the user's to allow, so an answer at a
 //!     permission ask is refused with error `refused`, as an agent's is)
+//!   - `agents.answer { pane, deny: true }` -> `{ ok: true, chosen }` (the one answer a plugin may give at a helper's permission ask: the agent's own No, which the
+//!     server finds on the helper's screen by the word its card gives and presses; it goes alone, with no `option` or `label`, and `chosen` is the offer it pressed. It
+//!     is refused with error `refused`, and nothing is pressed, when nothing on the screen says No in that agent's words, when two offers do, or when the card of
+//!     the agent says nothing of how it says No)
 //!   - `agents.roster` -> `{ agents: [{ pane, name, process, cwd, state, message, parent }] }` (the agent panes of this server, by pane number)
 //!   - `agents.explain { pane }` -> `PaneExplain`
 //!   - `kv.get { key }` -> `{ value: Option<Value> }`

@@ -1508,6 +1508,13 @@ impl<'a> Ctx<'a> {
         self.call("agents.answer", Value::Object(params))
     }
 
+    /// Says No to what a helper's agent pane asks to be allowed (`agents.answer` with `deny`). The refusal is the agent's own: Cursio knows how each agent
+    /// words it and presses it from what the pane shows, so there is nothing to give but the pane, and no answer that lets the helper go on can be sent this
+    /// way. Where Cursio does not know how the agent says No, or the screen shows no such offer or two, the reply says so in words and nothing is pressed.
+    pub fn agents_deny(&mut self, pane: u32) -> Result<AgentAnswerReply, Error> {
+        self.call("agents.answer", json!({ "pane": pane, "deny": true }))
+    }
+
     /// Returns the active coding agents across panes (`agents.roster`).
     pub fn agents_roster(&mut self) -> Result<AgentRoster, Error> {
         self.call("agents.roster", json!({}))
