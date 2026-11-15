@@ -41,6 +41,8 @@ pub(in crate::workspace) mod branch_view;
 /// The sheet `Clean up branches`, as data: its rows, ticks, words and second question (the sheet itself is `tasks/sheet/cleanup.rs`).
 pub(in crate::workspace) mod branch_cleanup;
 mod ship_view;
+// What the foot of the Changes panel says beside the commit: the stashes (and, after them, the tags and the history of a file).
+pub(in crate::workspace) mod ship_depth;
 pub(super) mod turn_group;
 mod review_ask;
 // The turns of a Thread one at a time (the picker of the Changes side): what was kept, and what one turn changed.
