@@ -31,6 +31,7 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, tweak: impl FnO
         gpui_kit::init(cx);
         gpui_kit::open_window(options, cx, |window, cx| {
             cx.new(|cx| {
+                crate::app::bind_keys(cx);
                 let mut ws = quiet_workspace(window, cx);
                 ws.config.tabs = layout;
                 for n in 0..2 {
@@ -171,7 +172,6 @@ fn the_key_the_command_and_the_palette_line_of_each_door_stay_where_the_buttons_
         assert!(offered, "{command:?} is a line of the palette");
     }
     // The key is heard where the keyboard is: in the pane in front, as a person's hands are while they work.
-    cx.update(|cx| crate::app::bind_keys(cx));
     cx.update_window(handle, |_, window, cx| {
         workspace.update(cx, |ws, cx| ws.focus_current(window, cx));
         window.render_frame(cx);
