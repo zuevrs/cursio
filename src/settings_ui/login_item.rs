@@ -3,14 +3,28 @@
 //! macOS keeps login-item registration in `SMAppService.mainApp`, which the person can also change in System Settings -> General -> Login
 //! Items. This row reads and updates that system state directly (never `config.toml`) and stays behind a seam so tests and offscreen or
 //! scripted runs never register a login item on the machine they run on.
+//!
+//! Windows keeps it in one value of the person's own `Run` key (`run.rs`, `build300_win_long_tail_window_place`, item 3), written only when the person presses the
+//! switch of this row; the seam keeps the tests and the offscreen and scripted runs off it there too.
 
 use super::*;
 #[cfg(not(test))]
 use std::sync::Mutex;
 
+#[cfg(any(windows, test))]
+mod run;
+
 /// Search keywords for finding the "Open Cursio at login" row on the General page.
-pub(super) const LOGIN_ITEM_WORDS: &str =
+const LOGIN_ITEM_WORDS: &str =
     "login item launch startup start boot open automatically macos system settings";
+
+/// The same for a PC, which has no System Settings and starts what the person's own `Run` key lists when the person signs in.
+const LOGIN_ITEM_WORDS_PC: &str = "login item launch startup start boot open automatically sign in windows startup apps";
+
+/// The words that find the row, in those of the system that the page is drawn for.
+pub(super) fn login_item_words() -> &'static str {
+    if mac_only::windows_here() { LOGIN_ITEM_WORDS_PC } else { LOGIN_ITEM_WORDS }
+}
 
 /// The state of Cursio's login item as reported by `SMAppService.mainApp` (or by the fake seam in tests and offscreen runs).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -95,6 +109,26 @@ pub fn login_item_row(status: LoginItemStatus) -> LoginItemRow {
             describe: "unavailable",
         },
     }
+}
+
+/// What the row shows for `status` on a PC, in the words of a PC: there is no System Settings to approve in and no Applications folder, and a Cursio that is not installed
+/// (it runs from the folder of a build) has no launcher for the registry to name. A value that Settings turned off (Apps, Startup) is the PC's `RequiresApproval`: the switch
+/// stands off and works, and pressed on it turns the value on again, so there is no button that opens another place. A refusal of the registry leaves the switch to be pressed again.
+fn pc_row(status: LoginItemStatus) -> LoginItemRow {
+    const STARTS: &str = "Starts Cursio when you sign in to Windows";
+    let row = |detail, checked, enabled, describe| LoginItemRow { title: "Open Cursio at login", detail, checked, enabled, show_open_settings: false, describe };
+    match status {
+        LoginItemStatus::NotRegistered => row(STARTS, false, true, "off"),
+        LoginItemStatus::Enabled => row(STARTS, true, true, "on"),
+        LoginItemStatus::RequiresApproval => row("Turned off in Windows Settings, under Apps \u{2192} Startup. Press the switch to turn it on again", false, true, "requires approval"),
+        LoginItemStatus::NotFound => row("Available when Cursio is installed with its setup", false, false, "unavailable"),
+        LoginItemStatus::Failed => row("Windows did not let Cursio change what starts when you sign in", false, true, "failed"),
+    }
+}
+
+/// What the row shows for `status` on the system that is `windows` or is not, so that one test says both.
+pub fn login_item_row_as(windows: bool, status: LoginItemStatus) -> LoginItemRow {
+    if windows { pc_row(status) } else { login_item_row(status) }
 }
 
 /// Seam for querying and changing the login item without calling `SMAppService` in tests or scripted runs.
@@ -225,12 +259,22 @@ fn fake_open_settings() {
     });
 }
 
+/// The launcher of the install that this program runs from, which the value of the `Run` key names: none for a program that runs from the folder of a build (`win_install::beside`).
+#[cfg(windows)]
+fn launcher() -> Option<std::path::PathBuf> {
+    crate::win_install::beside::this_install().map(|install| install.stub())
+}
+
 fn system_status() -> LoginItemStatus {
     #[cfg(target_os = "macos")]
     {
         LoginItemStatus::from_raw(crate::macos::login_item_status_raw())
     }
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    {
+        run::status(&run::Registry::persons_own(), launcher().as_deref())
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         LoginItemStatus::NotFound
     }
@@ -241,7 +285,13 @@ fn system_set_enabled(enable: bool) -> Result<LoginItemStatus, String> {
     {
         crate::macos::set_login_item_enabled(enable).map(LoginItemStatus::from_raw)
     }
-    #[cfg(not(target_os = "macos"))]
+    // The one place that the real registry is written from, and it is reached only by the switch of the row (`SettingsView::change_login_item`): never by a start, by a read of the status or
+    // by a test (`active_seam` gives those the fake).
+    #[cfg(windows)]
+    {
+        run::set_enabled(&mut run::Registry::persons_own(), launcher().as_deref(), enable)
+    }
+    #[cfg(not(any(target_os = "macos", windows)))]
     {
         let _ = enable;
         Err("Available when Cursio is in Applications".to_string())
@@ -286,7 +336,7 @@ pub(super) fn apply_login_item(enable: bool, seam: LoginItemSeam) -> LoginItemSt
 
 impl SettingsView {
     pub(super) fn login_item_row(&self) -> LoginItemRow {
-        login_item_row(self.login_item)
+        login_item_row_as(mac_only::windows_here(), self.login_item)
     }
 
     pub(super) fn change_login_item(&mut self, enable: bool, cx: &mut Context<Self>) {
@@ -311,7 +361,7 @@ impl SettingsView {
                     .child(Switch::new("login-item-switch").checked(false).disabled(true)),
                 || "login-item".to_string(),
             );
-            return self.row_told(row.title, detail, LOGIN_ITEM_WORDS, disabled_switch);
+            return self.row_told(row.title, detail, login_item_words(), disabled_switch);
         }
         let switch = self.switched(
             "login-item".into(),
@@ -327,9 +377,9 @@ impl SettingsView {
                 || "login-item-settings".to_string(),
             );
             let control = div().flex().items_center().gap(px(controls::MD)).child(open_button).child(switch);
-            self.row_told(row.title, detail, LOGIN_ITEM_WORDS, control)
+            self.row_told(row.title, detail, login_item_words(), control)
         } else {
-            self.row_told(row.title, detail, LOGIN_ITEM_WORDS, switch)
+            self.row_told(row.title, detail, login_item_words(), switch)
         }
     }
 

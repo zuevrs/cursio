@@ -1,8 +1,8 @@
 //! The rows that Windows does not have at all (`build208_win_words_and_dead_rows`, w1 and w2): Secure Keyboard Entry and Protect password prompts of the
-//! Terminal page, the Menu bar icon of the General page and the click on it, of the Keyboard page, and Open Cursio at login. They are a Mac's: a lock that
-//! the Mac's own keyboard layer keeps, the icon of its menu bar, the login item that its System Settings lists. Where the pages are drawn as Windows draws
-//! them they are not drawn and the search is not given them, so that no control stands there that does nothing and no search finds a row that is not there;
-//! where they are drawn as a Mac draws them, every one is there.
+//! Terminal page, and the click on the menu bar icon, of the Keyboard page. They are a Mac's: a lock that the Mac's own keyboard layer keeps, what a click on the icon of its menu
+//! bar does. Where the pages are drawn as Windows draws them they are not drawn and the search is not given them, so that no control stands there that does nothing and no search finds
+//! a row that is not there; where they are drawn as a Mac draws them, every one is there. (The Menu bar icon of the General page and Open Cursio at login were two more until
+//! `build300_win_long_tail_window_place`: the icon is the tray's on a PC and the login item is a value of the person's `Run` key, so both rows are drawn there.)
 
 use super::mac_only_rows::PretendWindows;
 use super::*;
@@ -11,13 +11,11 @@ use crate::settings_search::{Entry, rank};
 use crate::settings_ui::mac_only;
 
 /// Each of them: the page that has it on a Mac, and its title.
-const THEM: [(Page, &str); 5] = [
+const THEM: [(Page, &str); 3] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
-    // Mended to the new fact (build242, item 3): the menu bar icon and the login item are rows of General, which stands first.
-    (Page::General, "Menu bar icon"),
+    // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon and the login item are drawn on Windows now (the tray icon, the `Run` value), so they are not here.
     (Page::Shortcuts, "Click on the menu bar icon"),
-    (Page::General, "Open Cursio at login"),
 ];
 
 /// The titles of a page as it is drawn (`items`, flattened as the search reads a page) and as the search is given them (`searchable_of`).
@@ -76,7 +74,9 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
     assert!(found_by(&plan, "password prompts").contains(&"Terminal: Protect password prompts".to_string()));
     assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()));
     let _windows = PretendWindows::on();
-    let plan = plan_of(cx, handle, &view);
+    // Mended to the NEW fact (build300, items 1 and 3): the row of the icon is drawn on Windows, as the `Tray icon` (so the plan is read as a PC's, where the words are), and the login item
+    // is found there too; what a person looks for by the Mac's words (`menu bar`, `system settings`, `macos`) is still found in no row.
+    let plan = crate::keymap::windows::as_a_pc(|| plan_of(cx, handle, &view));
     assert_eq!(found_by(&plan, "menu bar"), Vec::<String>::new(), "a search for `menu bar` finds nothing on Windows");
     for query in ["menu bar icon", "tray", "secure keyboard", "password prompts", "login item", "open at login", "system settings", "macos"] {
         let found = found_by(&plan, query);
@@ -84,6 +84,9 @@ fn a_search_for_the_menu_bar_or_the_lock_of_the_keyboard_finds_their_rows_on_a_m
             assert!(!found.iter().any(|line| line.ends_with(&format!(": {title}"))), "`{query}` finds `{title}` on Windows: {found:?}");
         }
     }
+    assert!(found_by(&plan, "tray").contains(&"General: Tray icon".to_string()), "a PC finds the icon of the program by `tray`");
+    assert!(found_by(&plan, "notification area").contains(&"General: Tray icon".to_string()), "and by the name that a PC gives the place");
+    assert!(found_by(&plan, "login item").contains(&"General: Open Cursio at login".to_string()), "a PC finds the login item by its name too");
 }
 
 #[test]

@@ -73,8 +73,11 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         (true, "Stops the Mac\u{2019}s idle sleep while any agent is working. Closing the lid still sleeps it.") => {
             "Stops the PC\u{2019}s idle sleep while any agent is working. Closing the lid may still sleep it."
         }
-        // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
-        (true, "\u{2325}-click shows or hides the window") => "A click on it shows or hides the window",
+        // The row of the menu bar icon is the icon of the program in the tray on a PC (`tray.rs`, `build300_win_long_tail_window_place`, item 1): the row is titled for the place, its line says
+        // what the icon does there (not the Mac's Option-click), and the words that find it say where a PC keeps such an icon.
+        (true, "Menu bar icon") => "Tray icon",
+        (true, "\u{2325}-click shows or hides the window") => "Closing the window keeps Cursio running. Click the icon to bring it back, right-click for its menu",
+        (true, "tray status bar menu list") => "tray notification area taskbar icon overflow close window keeps running background",
         // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
         (true, "No agent found on this Mac") => "No agent found on this PC",
         // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`).
@@ -186,7 +189,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 17] = [
+    const SETTINGS_LINES: [(&str, &str); 19] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -200,8 +203,11 @@ mod tests {
             "Stops the Mac’s idle sleep while any agent is working. Closing the lid still sleeps it.",
             "Stops the PC’s idle sleep while any agent is working. Closing the lid may still sleep it.",
         ),
-        // The row of the menu bar icon is a Mac's alone (`mac_only`), and the line under it does not name the Mac's Option key where the row says that it is not here.
-        ("⌥-click shows or hides the window", "A click on it shows or hides the window"),
+        // Mended to the NEW fact (build300, item 1): the row of the menu bar icon is the tray icon on a PC, so it is titled and told for the tray (the line was "A click on it shows or
+        // hides the window" while the row said that it was not here), and its search words name the notification area.
+        ("Menu bar icon", "Tray icon"),
+        ("⌥-click shows or hides the window", "Closing the window keeps Cursio running. Click the icon to bring it back, right-click for its menu"),
+        ("tray status bar menu list", "tray notification area taskbar icon overflow close window keeps running background"),
         // The first screen says that no agent was found on the computer it is on: a PC is no Mac.
         ("No agent found on this Mac", "No agent found on this PC"),
         // The computer that the window is on has no name from its owner: a PC is no Mac, in a list and in a sentence (`this_computer`).

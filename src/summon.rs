@@ -18,7 +18,7 @@ pub enum Command {
     ToggleDropdown,
     #[cfg(any(not(windows), test))]
     Settings,
-    #[cfg(any(not(windows), test))]
+    /// End the program: the row of the icon's menu (the Mac's menu bar, the PC's notification area).
     Quit,
     /// Show it, whatever it was doing: the Dock icon was clicked.
     Show,
@@ -36,14 +36,12 @@ pub enum Command {
     ToggleRail,
     /// The card of the agent that wants the user most, with the keyboard: the
     /// number keys answer it. Again, it goes.
-    #[cfg(any(not(windows), test))]
     Inbox,
     /// Draw a frame round something on the screen, for the agent in the pane
     /// to be shown it.
     PointAtScreen,
     /// Go to the pane of the agent that has waited for the user longest; again,
     /// to the next one.
-    #[cfg(any(not(windows), test))]
     NextWaiting,
     /// The quick-entry bar over every window: a field that takes the keyboard and nothing else. Again, it goes.
     QuickEntry,
@@ -126,8 +124,6 @@ pub fn send(command: Command) {
 }
 
 /// The shortcut for the window went down, or came up.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
 pub fn shortcut(down: bool) {
     if down {
         send(Command::Toggle);
@@ -142,8 +138,6 @@ pub fn dictation_key(down: bool) {
 }
 
 /// The shortcut for the inbox went down, or came up.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
 pub fn inbox_key(down: bool) {
     if down {
         send(Command::Inbox);
@@ -160,8 +154,6 @@ pub fn region_key(down: bool) {
 }
 
 /// The shortcut for going to the agent that has waited longest went down, or came up.
-#[cfg(any(not(windows), test))]
-#[cfg(unix)]
 pub fn next_waiting_key(down: bool) {
     if down {
         send(Command::NextWaiting);

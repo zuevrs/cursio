@@ -66,6 +66,11 @@ mod disk_failure_tests;
 mod away_status_tests;
 // The number on the Dock icon: the Badge cells of the grid asked of the queue and the tabs (`build105`, `build106`, `fix163`).
 mod dock_count;
+// Where the window lives on a PC while nobody looks at it: the icon in the notification area, the keys that work from any program, going away to the tray and coming back (`build300`).
+#[cfg(windows)]
+mod place;
+#[cfg(all(test, feature = "offscreen", windows))]
+mod place_tests;
 // The dialog of moving in hands the rest of the keys to the person's own agent.
 mod keys_agent;
 mod tile_keys;
@@ -248,6 +253,9 @@ pub struct Shell {
     /// The window outlives being closed: it is hidden, and comes back with
     /// the shortcut, the menu bar icon or the Dock icon.
     resident: bool,
+    /// Windows: the icon in the notification area and the keys that work from any program, which are what the window comes back with (`place`).
+    #[cfg(windows)]
+    place: place::Place,
     visible: bool,
     style: SummonStyle,
     shown_at: Instant,
@@ -505,6 +513,8 @@ impl Shell {
             window_number,
             scripted,
             resident: false,
+            #[cfg(windows)]
+            place: place::Place::default(),
             visible: true,
             style: SummonStyle::Window,
             shown_at: Instant::now(),
@@ -1615,6 +1625,10 @@ impl Shell {
             self.register_shortcuts();
             self.refresh_status();
         }
+        #[cfg(windows)]
+        if !self.scripted {
+            self.register_place_keys();
+        }
         cx.notify();
     }
 
@@ -1843,7 +1857,9 @@ impl Shell {
                 workspace.update(cx, |workspace, cx| workspace.say_here(problem, true, cx));
             }
         }
-        #[cfg(not(target_os = "macos"))]
+        #[cfg(windows)]
+        self.reset_place(cx);
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = cx;
     }
 
@@ -2038,6 +2054,9 @@ impl Shell {
             }
             self.refresh_status();
         }
+        // The icon in the notification area and the keys that work from any program (`place.rs`).
+        #[cfg(windows)]
+        self.set_up_place(cx);
         // A window of Windows is told by the system when it turns light or dark (`system_look.rs` of the shell).
         #[cfg(windows)]
         self.follow_the_system_look(window, cx);
@@ -2280,17 +2299,14 @@ impl Shell {
                 }
                 self.refresh_rail(window, cx);
             }
-            #[cfg(any(not(windows), test))]
             Command::Inbox => self.open_inbox(window, cx),
             Command::PointAtScreen => self.point_at_screen(window, cx),
-            #[cfg(any(not(windows), test))]
             Command::NextWaiting => self.go_to_next_waiting(window, cx),
             #[cfg(any(not(windows), test))]
             Command::Settings => {
                 self.show(window, cx);
                 self.open_settings(window, cx);
             }
-            #[cfg(any(not(windows), test))]
             Command::Quit => self.quit(window, cx),
             Command::QuickEntry => self.toggle_quick_entry(window, cx),
             #[cfg(any(not(windows), test))]
@@ -2344,6 +2360,9 @@ impl Shell {
     /// front. The window's own `activate_window` is what restores a window that is minimized, on Windows, and what brings one that is behind
     /// others to the front; the app's `activate` is the Mac's word, which Windows ignores. A scripted run never makes these calls (`show`).
     fn bring_forward(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A window that went to the tray is shown first: `activate_window` restores one that is minimized and does nothing for one that is hidden.
+        #[cfg(windows)]
+        self.bring_back(window);
         match self.style {
             SummonStyle::Window => {
                 self.stop_motion();
@@ -2386,7 +2405,12 @@ impl Shell {
         if self.rail.show != Show::Never && crate::macos::step_aside(window) {
             return;
         }
-        #[cfg(not(target_os = "macos"))]
+        // The app's `hide` is the Mac's word, which Windows ignores: the window itself goes, to the tray or to the taskbar (`place.rs`).
+        #[cfg(windows)]
+        if self.put_away(window) {
+            return;
+        }
+        #[cfg(not(any(target_os = "macos", windows)))]
         let _ = window;
         cx.hide();
     }

@@ -21,12 +21,13 @@ impl SettingsView {
         vec![
             Item::Heading("Startup"),
             self.new_tab_item(cx),
-            // The icon is the Mac's menu bar's: on Windows the row keeps its title and says that it is not here, in place of a switch that does nothing (`mac_only`).
-            self.row_mac_only(
-                mac_only::MacOnly::MenuBarIcon,
-                Some((SharedString::from(terminal_page::menu_bar_about()), self.theme.text_dim)),
-                "tray status bar menu list",
-                || self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
+            // The icon is the Mac's menu bar's, and the tray's on a PC (`tray.rs`): the same switch writes `[menubar] icon` on both, and on a PC it is also what lets the close button of
+            // the window leave the program running (`shell/place.rs`). The row has been titled and told in the words of the system since `build300_win_long_tail_window_place`.
+            self.row(
+                terminal_page::menu_bar_title(),
+                terminal_page::menu_bar_about(),
+                terminal_page::menu_bar_words(),
+                self.switch("menubar-icon", config.menubar.icon, Pick::MenuBarIcon, cx),
             ),
             self.login_item_item(cx),
             self.row(page_words::keep_awake(), page_words::keep_awake_about(), page_words::KEEP_AWAKE_WORDS, keep_awake),

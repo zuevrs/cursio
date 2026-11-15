@@ -79,6 +79,9 @@ mod os_console;
 // The number over the taskbar button of the window, drawn by code and handed to Windows (`build209`, n5).
 #[cfg(any(all(windows, feature = "gui"), test))]
 mod os_taskbar;
+// The icon of the program in the notification area of the taskbar, and what a click on it and its menu ask of the window (`build300`, item 1).
+#[cfg(all(feature = "gui", any(windows, test)))]
+mod tray;
 mod os_recycle;
 mod kept_pictures;
 mod log_tidy;

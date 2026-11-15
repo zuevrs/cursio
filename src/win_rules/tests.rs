@@ -121,7 +121,7 @@ const MAC_KEYS: Table = Table {
     why: "a Windows window has no such keys, and says Ctrl+Shift+T where a Mac says \u{21e7}\u{2318}T; ask the key map for the keys of the command (`keymap::live::keys_or`, or `tip_keys` for a tooltip, or `chord_or` for a key that is no command of the table, or `mac_only` for a key that only a Mac's window reads, or `tab_keys` and `secondary_name` for the tab's number and the key that is held), which says the Mac's words as they were on a Mac and what the window binds on a PC, and for a place that is a Mac's alone say so in the row",
     places: mac_key_glyphs,
     rows: &[
-        ("src/hotkey.rs", 2, "the keys that work from any program are a Mac's alone (the Settings of a PC says so in place of their rows: `settings_ui::mac_only`), and the refusal of one with no modifier tells the person to hold the Mac's Control or Command"),
+        ("src/hotkey.rs", 2, "`Hotkey::describe` draws a key with the Mac's glyphs and `spec_named` refuses one with no modifier in the Mac's words, for a window that is a Mac's; a PC's window says both its own way through the same two functions (`describe_as_a_pc`: `Ctrl+Alt+C`, and `Hold Ctrl with the key`), and the keys themselves are registered on a PC by `hotkey/win32.rs` (`build300_win_long_tail_window_place`)"),
         ("src/os_words.rs", 1, "`system_words_as` is the one function that knows the line of the Menu bar icon row that says the Mac's Option, and the form of it on Windows"),
         ("src/settings_ui/terminal_page.rs", 1, "`menu_bar_about` says the Mac's Option once, for the Menu bar icon row and for the entry of its search, and asks `os_words::system_words` for the form of it on Windows"),
     ],

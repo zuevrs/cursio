@@ -3676,11 +3676,13 @@ impl SettingsView {
         let note = |words: &'static str| Some((SharedString::from(words), self.theme.text_dim));
         let mut items = vec![
             Item::Heading(keyboard_page::FIRST_CARD),
-            self.row_mac_only(
-                mac_only::MacOnly::SummonKey,
+            // The three keys that work from any app have their controls on a PC too since `build300_win_long_tail_window_place` (item 2: `hotkey/win32.rs`), so their rows are
+            // not a Mac's alone (`mac_only`) and are titled as their shortcuts are named, which is also how the page says that a program already holds one (`Shell::problems`).
+            self.row_told(
+                shortcut_name(Shortcut::Window),
                 self.shortcut_detail(Shortcut::Window, "Works from any app. Press it again to hide Cursio"),
                 "hotkey global summon window",
-                || self.shortcut(Shortcut::Window, cx),
+                self.shortcut(Shortcut::Window, cx),
             ),
             self.row_mac_only(
                 mac_only::MacOnly::QuickEntryKey,
@@ -3702,11 +3704,11 @@ impl SettingsView {
                     )
                 },
             ),
-            self.row_mac_only(
-                mac_only::MacOnly::AgentsKey,
+            self.row_told(
+                shortcut_name(Shortcut::Agents),
                 self.shortcut_detail(Shortcut::Agents, "Opens the agent that waits most"),
                 "hotkey global rail inbox card waiting",
-                || self.shortcut(Shortcut::Agents, cx),
+                self.shortcut(Shortcut::Agents, cx),
             ),
         ];
         items.extend(self.region_items(cx));
@@ -3722,11 +3724,11 @@ impl SettingsView {
                 cx,
             ));
         }
-        items.push(self.row_mac_only(
-            mac_only::MacOnly::NextWaitingKey,
+        items.push(self.row_told(
+            shortcut_name(Shortcut::NextWaiting),
             self.shortcut_detail(Shortcut::NextWaiting, "Press again for the next"),
             "hotkey global rail jump next waiting agent asks finished failed longest cycle",
-            || self.shortcut(Shortcut::NextWaiting, cx),
+            self.shortcut(Shortcut::NextWaiting, cx),
         ));
         // What the system said of the keys that work from anywhere comes before the long list under them.
         items.extend(self.trouble.iter().map(|line| Item::Trouble(SharedString::from(line.clone()))));
@@ -3937,11 +3939,11 @@ impl SettingsView {
             // The four rows that stood at the end of Appearance, in the order the page draws them (`general_page.rs`); their words are those of the rows.
             Page::General => vec![
                 ("New tab opens", new_tab_row::other_key(self.config.new_tab()).to_string(), new_tab_row::NEW_TAB_WORDS, None),
-                ("Menu bar icon", terminal_page::menu_bar_about().to_string(), "tray status bar menu list", None),
+                (terminal_page::menu_bar_title(), terminal_page::menu_bar_about().to_string(), terminal_page::menu_bar_words(), None),
                 (
                     "Open Cursio at login",
                     self.login_item_row().detail.to_string(),
-                    login_item::LOGIN_ITEM_WORDS,
+                    login_item::login_item_words(),
                     None,
                 ),
                 (page_words::keep_awake(), page_words::keep_awake_about().to_string(), page_words::KEEP_AWAKE_WORDS, None),

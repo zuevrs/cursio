@@ -1,10 +1,13 @@
 //! The settings that only a Mac can keep, on Windows (`build177_win_keys_fonts_and_look`, t6): where the pages are drawn as Windows draws them, the
-//! keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Show Cursio, Answer agents, Point at the
-//! screen, Next agent that waits) and dictation have one quiet line, `Not available on Windows`, where their control stood, and no control; where the
-//! pages are drawn as a Mac draws them, they have their controls and not the line. The click on the menu bar icon, the row of the icon itself, and Secure
-//! Keyboard Entry with the form of it at a password prompt (the call is the Mac's, `secure_input.rs`; t7 of `build218_win_thread_comes_up` had these two show the
-//! line) have no row at all on Windows: all four are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them
+//! keys that work from any app (Quick Entry's, and p4-2 of `build199_win_one_row_native`: Point at the screen) and dictation have one quiet line,
+//! `Not available on Windows`, where their control stood, and no control; where the pages are drawn as a Mac draws them, they have their controls and not the line. The click on
+//! the menu bar icon, and Secure Keyboard Entry with the form of it at a password prompt (the call is the Mac's, `secure_input.rs`; t7 of `build218_win_thread_comes_up` had these
+//! two show the line) have no row at all on Windows: all three are hidden there (w1 of `build208_win_words_and_dead_rows`, `hidden_rows.rs`), and `each_page_draws` holds them
 //! to that. The Dock icon's bounce has no setting to show either way.
+//!
+//! Mended to the NEW fact (`build300_win_long_tail_window_place`, items 1 to 3): Show Cursio, Answer agents and Next agent that waits (keys that Windows holds for the program from any
+//! app), the icon of the program (the tray's on a PC) and the login item are not a Mac's alone, so they are not in `THEM` (it was ten, it is six) and a test of their own says they
+//! have their controls where the pages are drawn as Windows draws them.
 //!
 //! The Dock badge (with what it counts) was the other two of eight until `build209_win_notifications_taskbar` (n5): on Windows the number is laid over
 //! the button of the window on the taskbar, so its two rows work there, and a test of their own says they have their controls where the pages are
@@ -38,17 +41,13 @@ impl Drop for PretendWindows {
 // Mended to the NEW fact (build209, n6): the two rows of the Dock badge are not a Mac's alone any more (the number is on the button of the taskbar), and the row of
 // the Interface style is not either since `build213` (its cards are drawn on Windows too), so they were eight and not eleven, and
 // `the_number_on_the_button_has_its_two_rows_...` below holds the other two. The last two are the rows of the Terminal page that keep other programs from reading the
-// keys (`build218_win_thread_comes_up`, t7): a Mac draws their controls, and a Windows page draws no row for either (`ABSENT`), so they are ten.
-const THEM: [(Page, MacOnly, &[&str]); 10] = [
-    (Page::Shortcuts, MacOnly::SummonKey, &["shortcut-0"]),
+// keys (`build218_win_thread_comes_up`, t7): a Mac draws their controls, and a Windows page draws no row for either (`ABSENT`), so they are ten. Mended to the NEW fact (build300,
+// items 1 to 3): `Show Cursio`, `Answer agents`, `Next agent that waits` and the row of the icon are not a Mac's alone now (`the_three_keys_...` below holds them), so they are six.
+const THEM: [(Page, MacOnly, &[&str]); 6] = [
     (Page::Shortcuts, MacOnly::QuickEntryKey, &["shortcut-5"]),
     (Page::Shortcuts, MacOnly::MenuBarClick, &["menubar-click-quick-entry", "menubar-click-menu"]),
-    (Page::Shortcuts, MacOnly::AgentsKey, &["shortcut-2"]),
     (Page::Shortcuts, MacOnly::RegionKey, &["shortcut-3", "region-talk"]),
-    (Page::Shortcuts, MacOnly::NextWaitingKey, &["shortcut-4"]),
     (Page::Dictation, MacOnly::Dictation, &["dictation", "voice-mode-hold", "voice-mode-toggle", "voice-send", "voice-device", "voice-language-system", "shortcut-1"]),
-    // Mended to the new fact (build242, item 3): the row of the icon is on General, which stands first.
-    (Page::General, MacOnly::MenuBarIcon, &["menubar-icon"]),
     (Page::Terminal, MacOnly::SecureKeyboardEntry, &["secure-keyboard-entry"]),
     (Page::Terminal, MacOnly::PasswordPrompts, &["auto-secure-input"]),
 ];
@@ -86,13 +85,44 @@ fn each_page_draws(cx: &mut TestAppContext, windows: bool) {
 }
 
 #[gpui_kit::test]
-fn on_windows_the_keys_from_any_app_and_dictation_have_the_one_line_and_no_control_and_the_menu_bar_icon_its_click_and_secure_keyboard_entry_have_no_row(cx: &mut TestAppContext) {
+fn on_windows_the_keys_of_quick_entry_and_the_screen_and_dictation_have_the_one_line_and_no_control_and_the_click_on_the_menu_bar_icon_and_secure_keyboard_entry_have_no_row(cx: &mut TestAppContext) {
     each_page_draws(cx, true);
 }
 
 #[gpui_kit::test]
-fn on_a_mac_the_same_ten_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
+fn on_a_mac_the_same_six_have_their_controls_and_not_the_line(cx: &mut TestAppContext) {
     each_page_draws(cx, false);
+}
+
+/// The rows that were a Mac's alone until `build300_win_long_tail_window_place` (items 1 to 3), each with the page that holds it, the control that a script clicks, the word that named its
+/// line, and its title as a PC says it and as a Mac does: the three keys that work from any app, the icon of the program (the tray's) and the login item.
+const THE_NEW_ONES: [(Page, &str, &str, &str, &str); 5] = [
+    (Page::Shortcuts, "shortcut-0", "summon", "Show Cursio", "Show Cursio"),
+    (Page::Shortcuts, "shortcut-2", "agents-key", "Answer agents", "Answer agents"),
+    (Page::Shortcuts, "shortcut-4", "next-waiting", "Next agent that waits", "Next agent that waits"),
+    (Page::General, "menubar-icon", "menu-bar-icon", "Tray icon", "Menu bar icon"),
+    (Page::General, "login-item", "login-item", "Open Cursio at login", "Open Cursio at login"),
+];
+
+// The NEW fact (build300, items 1 to 3): where the pages are drawn as Windows draws them, the three keys have the wells that set them (a key that Windows holds from any app is
+// registered by `hotkey/win32.rs`), the icon has its switch (it is the tray's: `tray.rs`), and the login item has its switch (a value of the person's own `Run` key: `login_item/run.rs`),
+// and none of the five has the line `Not available on Windows` that stood in their place. The words are the PC's: the icon's row is the `Tray icon`.
+#[gpui_kit::test]
+fn the_three_keys_the_tray_icon_and_the_login_item_have_their_controls_and_not_the_line_on_windows_as_on_a_mac(cx: &mut TestAppContext) {
+    for windows in [true, false] {
+        for (page, control, word, on_a_pc, on_a_mac) in THE_NEW_ONES {
+            let (_guard, handle, _view) = settings_window(cx, page, &Config::default());
+            let _windows = windows.then(PretendWindows::on);
+            let draw = |cx: &mut TestAppContext| narrow(cx, handle, 900.0, 1400.0);
+            let boxes = if windows { crate::keymap::windows::as_a_pc(|| draw(cx)) } else { draw(cx) };
+            let shown = boxes.0.keys().collect::<Vec<_>>();
+            assert!(boxes.has(control), "{on_a_mac}: {control} is drawn where it works, on Windows too (windows: {windows}); drawn: {shown:?}");
+            let line = format!("not-on-windows-{word}");
+            assert!(!boxes.has(&line), "{line} says a thing that is no longer so (windows: {windows}); drawn: {shown:?}");
+            let title = format!("settings-row-{}", (if windows { on_a_pc } else { on_a_mac }).to_lowercase().replace(' ', "-"));
+            assert!(boxes.has(&title), "the row is titled as the system says it, `{title}` (windows: {windows}); drawn: {shown:?}");
+        }
+    }
 }
 
 /// What goes with a key that only a Mac has goes with it: the way to the key of dictation, which sends the person to a page that has no key to set, is not on the
@@ -139,18 +169,30 @@ fn on_windows_the_number_on_the_button_has_its_two_rows_with_their_controls_and_
     }
 }
 
+// What the window says when the system would not give a key (`Shell::problems`, from `shell/place.rs` on a PC) is drawn on the page of the keys as a line of its own, on Windows too: a key
+// that another program already holds is told in words and is never silent. (The shell's side of it is `shell::place_tests`.)
+#[gpui_kit::test]
+fn a_key_that_another_program_holds_is_told_in_words_on_the_page_of_the_keys_on_windows(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Shortcuts, &Config::default());
+    let _windows = PretendWindows::on();
+    let said = "Show Cursio: Ctrl+Alt+C is not available: another program already uses that shortcut";
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_trouble(vec![said.to_string()], cx))).expect("the window is open");
+    let lines: Vec<String> = cx
+        .update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.items(Page::Shortcuts, window, cx).into_iter().filter_map(|item| if let Item::Trouble(line) = item { Some(line.to_string()) } else { None }).collect())
+        })
+        .expect("the window is open");
+    assert_eq!(lines, [said], "the page of the keys says what the system said, once, on Windows");
+}
+
 /// The title of the row of a key that works from any app is the name of its shortcut (`shortcut_name`, which the message of a taken key says too), so that the
 /// list of `MacOnly` and the page cannot say two names.
 #[test]
 fn the_rows_of_the_keys_from_any_app_that_a_mac_keeps_are_titled_as_their_shortcuts_are_named() {
     use crate::settings_ui::{shortcut_name, Shortcut};
-    for (shortcut, setting) in [
-        (Shortcut::Window, MacOnly::SummonKey),
-        (Shortcut::QuickEntry, MacOnly::QuickEntryKey),
-        (Shortcut::Agents, MacOnly::AgentsKey),
-        (Shortcut::Region, MacOnly::RegionKey),
-        (Shortcut::NextWaiting, MacOnly::NextWaitingKey),
-    ] {
+    // Mended to the NEW fact (build300, item 2): the other three keys are drawn on a PC too, and their rows are titled by `shortcut_name` itself (`shortcut_items`), so only two are
+    // left in `MacOnly` to be held to it.
+    for (shortcut, setting) in [(Shortcut::QuickEntry, MacOnly::QuickEntryKey), (Shortcut::Region, MacOnly::RegionKey)] {
         assert_eq!(setting.title(), shortcut_name(shortcut), "{setting:?}");
     }
 }
