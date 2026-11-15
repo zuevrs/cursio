@@ -50,11 +50,8 @@ pub(crate) const NOT_YET: &[NotYet] = &[
     NotYet { what: "cursio screen", verb: Some("screen"), says: "not on Windows yet: it works the screen, the mouse and the keyboard of a Mac" },
     NotYet { what: "cursio rail", verb: Some("rail"), says: "not on Windows yet: it is the status panel of a Mac" },
     NotYet { what: "cursio --voice", verb: Some("--voice"), says: "not on Windows yet: dictation is Apple's speech" },
-    NotYet {
-        what: "cursio app-server",
-        verb: Some("app-server"),
-        says: "not on Windows yet: it passes on to the shared Codex server, which listens at a Unix address that no program can connect to there",
-    },
+    // The words are `codex_bridge::WINDOWS_SAYS`, so that this line and the one the command ends with are the same sentence.
+    NotYet { what: "cursio app-server", verb: Some("app-server"), says: crate::codex_bridge::WINDOWS_SAYS },
     // The row of `cursio browser` (verb `browser`) was here. Mended to the new fact: the browser starts on Windows now, on two inherited handles and in a job
     // (`browser::win`), so `main` no longer refuses the verb and `cursio doctor` has a line `browser` (which browser it would run) instead of this one.
     NotYet {
