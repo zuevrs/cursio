@@ -568,11 +568,17 @@ fn field_keys_as(pc: bool) -> Vec<KeyBinding> {
         KeyBinding::new("down", MoveDown, COMPOSER),
         KeyBinding::new("pageup", MovePageUp, COMPOSER),
         KeyBinding::new("pagedown", MovePageDown, COMPOSER),
+        // Control-P and Control-N are the line above and the line below in every Cocoa text field: where the field has lines they do what the arrows do,
+        // and so among the rows that it offers (below). A field of one line has none to go to and does not take them, and a terminal keeps them for its shell.
+        KeyBinding::new("ctrl-p", MoveUp, COMPOSER),
+        KeyBinding::new("ctrl-n", MoveDown, COMPOSER),
         // While the composer offers commands or files, the arrows choose among them, Enter and Tab take the one that is
         // chosen, and Escape lets them go: they are the offers' and not the editor's. Later than the ones above, which
         // are as deep, so that they win.
         KeyBinding::new("up", OfferUp, OFFERING),
         KeyBinding::new("down", OfferDown, OFFERING),
+        KeyBinding::new("ctrl-p", OfferUp, OFFERING),
+        KeyBinding::new("ctrl-n", OfferDown, OFFERING),
         KeyBinding::new("enter", OfferAccept, OFFERING),
         KeyBinding::new("tab", OfferAccept, OFFERING),
         KeyBinding::new("escape", OfferClose, OFFERING),
@@ -783,6 +789,9 @@ mod mode_tests;
 // A window that could not reach its session server says so (`build288_restart_tells_the_truth`).
 #[cfg(all(test, feature = "offscreen"))]
 mod no_server_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+mod field_ctrl_pn_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 mod tests {

@@ -84,8 +84,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // that it always was, two places later.
     // Mended again to the new fact in `build280_subscriptions_place`: two lines fewer, the Tab and Shift-Tab that the card over the Usage foot kept (the context `UsageCard`), which
     // is gone with the foot: 232 - 2 = 230, and the last line is still the one that it always was, two places earlier.
+    // Mended again to the new fact in b1668: four lines more, `ctrl-p` and `ctrl-n` as the line above and the line below in the Thread's field (the context
+    // `Composer > Input`) and as the arrows among the rows that the field offers (`Offering > Input`), each put beside the arrow it follows where the table
+    // binds it: 230 + 4 = 234, and the last line is still the one that it always was, four places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 230);
+    assert_eq!(lines.len(), 234);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[229], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[233], "escape\tcursio::OfferClose\tOffering > Input");
 }
