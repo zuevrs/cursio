@@ -60,7 +60,7 @@ fn the_access_chip_is_there_for_the_usual_too_and_its_menu_is_three_levels_and_a
     assert!(boxes["chat-setting-model"].0 < chip.0 && chip.0 < boxes["chat-voice"].0, "after the model and before the voice: {boxes:?}");
     click(cx, handle, "chat-setting-mode");
     let open = seen(cx, handle);
-    let rows: Vec<(&str, (f32, f32, f32, f32))> =
+    let rows: Vec<_> =
         ["default", "acceptEdits", "bypassPermissions"].iter().map(|value| (*value, *open.get(&row_name("mode", value)).unwrap_or_else(|| panic!("a row of {value}: {:?}", names_with(&open, "chat-setting-mode-"))))).collect();
     assert!(rows[0].1.1 < rows[1].1.1 && rows[1].1.1 < rows[2].1.1, "from the most careful to the freest: {rows:?}");
     let plan = *open.get(&row_name("mode", "plan")).unwrap_or_else(|| panic!("the row of the plan: {:?}", names_with(&open, "chat-")));
