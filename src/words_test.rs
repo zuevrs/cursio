@@ -1446,7 +1446,7 @@ mod translations {
     /// r287 raised two rows at the merge by what the workers of that round wrote in the same way (Workspace +3, Thread +22: `b1898` takes them too) and a text of the
     /// Rail, Manager and Board that was wrapped lowers its row by 8, to 352.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2585),
+        ("Workspace", 2584),
         ("Settings", 1919),
         ("Thread", 1307),
         ("Other window files", 920),

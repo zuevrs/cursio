@@ -12,7 +12,8 @@ fn the_line_that_the_doctor_lists_for_app_server_says_what_is_so_in_one_line() {
     assert!(!row.says.contains("no program can connect"), "the line says what is not so: {}", row.says);
     // What is so: where Codex's own server keeps its socket on Windows, and whose the Unix way of opening it is.
     assert!(row.says.contains("%CODEX_HOME%") && row.says.contains("app-server-control"), "{}", row.says);
-    assert!(row.says.contains("Unix socket"), "{}", row.says);
+    // The word `socket` is one that only the code knows (`words_insiders_tests`, fix125), so the line says a local connection of the Unix kind.
+    assert!(row.says.contains("Unix-style local connection"), "{}", row.says);
 }
 
 #[test]
