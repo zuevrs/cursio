@@ -413,10 +413,12 @@ fn the_warm_words_of_the_line_are_read_and_a_holder_that_is_asked_for_a_session_
 #[test]
 fn an_agent_that_answers_at_once_a_codex_adapter_and_an_unknown_agent_are_never_held() {
     let words = |line: &str| line.split_whitespace().map(str::to_string).collect::<Vec<_>>();
-    assert!(warm::never_warm(&words("omp --mode acp"), false).is_some(), "omp answers at once");
-    assert!(warm::never_warm(&words("/opt/fake/agent --acp"), false).is_some(), "no card names it");
-    assert!(warm::never_warm(&words("npx -y @agentclientprotocol/claude-agent-acp@0.99.0"), true).is_some(), "omp's own protocol");
-    assert!(warm::never_warm(&words("npx -y @agentclientprotocol/codex-acp@1.0.0"), false).is_some(), "a Codex adapter has a socket for each start");
+    // Each is held back for its own reason and the reason is what is said, so a rule that held one of them for another reason would not pass.
+    let why = |line: &str, omp_rpc: bool| warm::never_warm(&words(line), omp_rpc).unwrap_or_else(|| panic!("{line}: it was not held back, and it never is"));
+    assert!(why("omp --mode acp", false).contains("answers at once"), "omp answers at once");
+    assert!(why("/opt/fake/agent --acp", false).contains("no card names"), "no card names it");
+    assert!(why("npx -y @agentclientprotocol/claude-agent-acp@0.99.0", true).contains("omp talks in a way of its own"), "omp's own protocol");
+    assert!(why("npx -y @agentclientprotocol/codex-acp@1.0.0", false).contains("Codex adapter"), "a Codex adapter has a socket for each start");
 }
 
 /// Where a holder listens: a folder of this user's, that nobody else can enter, in the temporary folder; and under `/tmp` where the whole path of a socket would

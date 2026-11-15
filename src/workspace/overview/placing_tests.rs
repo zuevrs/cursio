@@ -568,38 +568,3 @@ fn nothing_is_asked_while_the_window_cannot_be_seen_and_the_ask_that_waited_goes
     show_to(&mut cache, false);
     assert_eq!(asks_at(&mut cache, &want, t0 + secs(3701)), 0);
 }
-
-// ---- the table, for the report -------------------------------------------------------------------------------------------------------------
-
-#[test]
-#[ignore = "prints the 112 rows of the table for the report: cargo test placing::tests::prints -- --ignored --nocapture"]
-fn prints_the_table_of_every_row_for_the_report() {
-    println!("| agents | folder | pull request | before: tray | before: card says and offers | now: tray | now: card says and offers | note |");
-    println!("|---|---|---|---|---|---|---|---|");
-    for (agents, kind, files, before, now) in rows() {
-        let pr = view_of(kind);
-        // What the card said before this pack: the card of Needs you read nothing of the pull request's trouble and offered no fix for it.
-        let was = words(&card(agents, pr.as_ref().filter(|_| before != Column::NeedsInput), files, before, false));
-        let is = words(&card(agents, pr.as_ref(), files, now, false));
-        let red = matches!(kind, "failing" | "changes asked");
-        let note = match (before, kind) {
-            (Column::IdleDone | Column::ReviewReady, _) if red => format!("red pull request under {}", before.label()),
-            (Column::ReviewReady, "merged" | "closed") => "pull request over, under Review".to_string(),
-            (Column::IdleDone, "pending" | "passing") if matches!(agents.name, "done" | "idle" | "none") => "open pull request under Done".to_string(),
-            (Column::NeedsInput, _) if red && was != is => "red pull request under Needs you, not said and no fix".to_string(),
-            _ => String::new(),
-        };
-        let (was, is) = (if was == is { "same".to_string() } else { was }, is);
-        println!(
-            "| {} | {} | {} | {} | {} | {} | {} | {} |",
-            agents.name,
-            files_word(files),
-            kind,
-            before.label(),
-            was,
-            now.label(),
-            is,
-            if before == now { note } else { format!("{note}{}moves", if note.is_empty() { "" } else { "; " }) }
-        );
-    }
-}

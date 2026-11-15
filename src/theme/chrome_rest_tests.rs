@@ -1,7 +1,6 @@
 //! The ink of an icon button of the window's frame at rest (`Theme::chrome_rest`; build128, b674): in every scheme, as it is and as the glass,
 //! it reads at least 3 to 1 on the bar's ground, on the head of a pane and on the list of tabs at the side, it is the quiet ink at 70 per cent of
 //! its alpha, or the least that reaches 3 to 1 where 70 per cent does not, and it is never more than the quiet ink whole (what a hover brings back).
-//! Run it with `-- --nocapture` for the table of the report.
 
 use super::*;
 use crate::design::{self, Tone};
@@ -132,25 +131,5 @@ fn a_look_that_is_not_the_glass_wears_the_same_rest_ink_from_its_surfaces_alone(
         let theme = Theme::from_scheme(scheme);
         assert_eq!(theme.chrome_rest, chrome_rest_of(theme.text_dim, &theme.chrome_grounds()), "{}", scheme.name);
         assert!(theme.chrome_rest.a > 0.0 && theme.chrome_rest.a <= 1.0, "{}", scheme.name);
-    }
-}
-
-/// Run it with `-- --nocapture`: one row for each look, the worst reading on each place, the quiet ink pointed at against the picture at rest.
-#[test]
-fn the_table_of_the_picture_at_rest_for_the_report() {
-    println!("{:<34} {:>6} {:>6}   {:>13} {:>13} {:>13}", "look", "dim a", "rest a", "bar old>new", "head old>new", "side old>new");
-    for (name, theme) in looks() {
-        let cells: Vec<String> = grounds(&theme)
-            .iter()
-            .map(|(_, on)| format!("{:5.2}>{:5.2}", reads(theme.text_dim, on), reads(theme.chrome_rest, on)))
-            .collect();
-        let note = if floor_decides(&theme) {
-            "  FLOOR = FULL"
-        } else if (theme.chrome_rest.a - theme.text_dim.a * CHROME_REST_SHARE).abs() > 1e-5 {
-            "  FLOOR RAISES"
-        } else {
-            ""
-        };
-        println!("{:<34} {:>6.2} {:>6.2}   {:>13} {:>13} {:>13}{note}", name, theme.text_dim.a, theme.chrome_rest.a, cells[0], cells[1], cells[2]);
     }
 }

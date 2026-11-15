@@ -16,7 +16,6 @@
 //! while it runs), and a timer of `cx.spawn` that notifies once (the mascot's rhythm, the Roll's wake: one notify for each wait, named by the
 //! code beside it). A loop is only ever `.repeat()` or `.repeat_synced()`, and those the patterns see.
 //!
-//! `cargo test frame_asks -- --nocapture` prints the table with the frames a second that each row asks for on a display of 60 and of 120 hertz;
 //! `idle_frames_tests` measures the loops on a window of GPUI's test platform and holds them to those numbers.
 
 use super::{Motion, shimmer::SHIMMER_FPS};
@@ -47,19 +46,6 @@ enum Rate {
     Gap(Duration),
     /// One frame.
     Once,
-}
-
-impl Rate {
-    /// The frames a second that it asks for on a display of `hz` hertz, while it asks.
-    fn at(self, hz: f32) -> f32 {
-        match self {
-            Rate::Refresh => hz,
-            Rate::Timer(per_second) => per_second.min(hz),
-            // A refresh is never a part of a refresh: the first one that is `gap` after the last is whole refreshes after it.
-            Rate::Gap(gap) => hz / (hz * gap.as_secs_f32()).ceil().max(1.0),
-            Rate::Once => 1.0,
-        }
-    }
 }
 
 /// A group of calls: where, how many, what moves, when it asks, how often, and why that is right.
@@ -527,22 +513,4 @@ fn the_rows_of_the_timers_are_the_numbers_of_the_code() {
     assert_eq!(asked("src/widgets/shimmer.rs", "the word that shimmers"), Some(Rate::Timer(SHIMMER_FPS)));
     // The ripples of the window with no tab are pinned beside their own code (`empty_window_tests`): the pace of the pulse.
     assert_eq!(asked("src/workspace/empty_window.rs", "the ripples"), Some(Rate::Timer(Motion::PULSE_FPS)));
-}
-
-#[test]
-fn the_table_of_asks_is_printed() {
-    eprintln!("frame_asks (calls of the program that ask for a frame; frames a second asked on a display of 60 and of 120 hertz, while they ask):");
-    for row in ROWS {
-        eprintln!(
-            "frame_asks: {:<46} {:>2}  {:>6?}  {:>5.1} {:>5.1}  {}",
-            row.file,
-            row.calls,
-            row.when,
-            row.rate.at(60.0),
-            row.rate.at(120.0),
-            row.what
-        );
-    }
-    let found = calls();
-    eprintln!("frame_asks: {} calls in {} files", found.values().sum::<usize>(), found.len());
 }

@@ -582,7 +582,7 @@ fn a_session_that_is_gone_back_to_is_asked_for_again_without_the_tools_an_agent_
 }
 
 #[test]
-pub(crate) fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
+fn an_agent_that_refuses_mcp_servers_still_opens_its_thread() {
     let fresh = crate::config::Config::default();
     assert_eq!(fresh.chat_tools(), crate::config::ChatTools::Panes);
     let spec = crate::acp::tools::server(

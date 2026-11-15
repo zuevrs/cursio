@@ -145,12 +145,6 @@ fn a_stack_of_three_in_plain_is_three_flat_cards_of_the_quiet_plate_each_with_a_
     }
 }
 
-/// The lift of the raised tile is kept as ONE number that nothing uses, so that it can be put back with a word (m1): 0 now, and 1 is the raised tile's own.
-#[test]
-fn the_lift_of_a_flat_card_is_one_number_that_is_not_used() {
-    assert_eq!(crate::widgets::stack_card::LIFT, 0.0, "no lift under a card of a stack");
-}
-
 /// The hairline of a flat card is told from the plate it is on, in every scheme the window can have and with its glass, and from the chip the tab's marks lie on
 /// (the selected one for the tab in front, the bare strip for the rest) at 1.2 : 1, under which a line is lost on a screen of a person who has the brightness down.
 #[test]

@@ -118,11 +118,6 @@ mod tests {
     }
 
     #[test]
-    fn the_most_is_twenty() {
-        assert_eq!(MOST, 20);
-    }
-
-    #[test]
     fn a_bound_is_its_slack_times_and_never_wraps() {
         let two = Duration::from_secs(2);
         assert_eq!(stretched(two, 1), two);

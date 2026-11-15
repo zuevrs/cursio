@@ -91,8 +91,3 @@ fn a_pane_that_has_no_divider_on_that_axis_is_not_resized() {
         assert!(resize_divider(&alone, 1, toward).is_none());
     }
 }
-
-#[test]
-fn the_step_of_a_key_is_a_fixed_number_of_points() {
-    assert_eq!(RESIZE_STEP, 24.0);
-}

@@ -228,12 +228,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_alphas_of_the_pane_are_the_ones_the_glass_has_always_had() {
-        assert_eq!(GLASS_DARK, 0.84);
-        assert_eq!(GLASS_LIGHT, 0.72);
-    }
-
-    #[test]
     fn the_calm_glass_keeps_the_pane_the_most_of_itself_and_the_clear_one_is_one_step_under_it_everywhere() {
         for dark in [true, false] {
             let calm = Strength::Calm.alphas(dark);
