@@ -1,0 +1,49 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ fixture update
+#@ env CURSIO_RELEASE_REPO=example/cursio
+#@ env PATH={{PATH}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 10: what the first-run screen's Continue does, in the scratch world and nowhere else. A program named claude.exe is on the app's PATH (the stand-in of claude_screen.rs), so the
+# screen says Claude Code is ready, with its switch Let Cursio watch and teach my agents on, as it is by default. The scratch home has a settings file of Claude Code with two settings
+# of a person's in it. Continue is pressed. After it the hook lines must be in that file beside the person's two settings, a copy of the file as it was must stand beside it, and
+# `cursio hooks look` must say done for it; and what Continue says on the page that follows it is looked at. The record of the news of a newer version (fixture update) was
+# answered today, so that nothing is asked of the network.
+wait 1500
+wait_for dump 20000 project>
+chatstart New-Item -Force -ItemType Directory "$env:USERPROFILE\.claude" | Out-Null; [System.IO.File]::WriteAllText("$env:USERPROFILE\.claude\settings.json", '{"theme":"dark","model":"sonnet"}'); Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\m01_look_before.txt hooks look
+firstrun
+wait 2500
+frame
+frame
+describe {{OUT}}\describe_1_welcome.txt
+render {{OUT}}\1_welcome.png
+ctl welcome-next
+wait 3000
+frame
+frame
+controls {{OUT}}\controls_2_after.txt
+describe {{OUT}}\describe_2_after.txt
+dump {{OUT}}\dump_2_after.txt
+render {{OUT}}\2_after_continue.png
+cli {{OUT}}\m02_look_after.txt hooks look
+cli {{OUT}}\m03_status.txt hooks status claude
+chatstart Copy-Item "$env:USERPROFILE\.claude\settings.json" "$env:PROOF_LOG\settings_1_after_continue.json"; Get-ChildItem "$env:USERPROFILE\.claude" -Recurse -Force -File | ForEach-Object { $_.FullName.Substring($env:USERPROFILE.Length) + ' ' + $_.Length } | Set-Content "$env:PROOF_LOG\claude_folder.txt"; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+scale {{OUT}}\scale.txt
+quit
+#? match describe_1_welcome.txt ^\s+Claude Code: ready
+#? match describe_1_welcome.txt ^\s+switch: on \(Let Cursio watch and teach my agents\)
+#? match m01_look_before.txt ^claude\topen\t
+#? match m02_look_after.txt ^claude\tdone\t
+#? nomatch m02_look_after.txt ^(codex|gemini|cursor-agent|grok)\t(open|done)\t
+#? has m03_status.txt Claude Code: installed in %USERPROFILE%\.claude\settings.json
+#? has settings_1_after_continue.json "theme": "dark"
+#? has settings_1_after_continue.json "model": "sonnet"
+#? match settings_1_after_continue.json cursio
+#? has claude_folder.txt \.claude\settings.json.cursio-backup 33
+#? has describe_2_after.txt window notice: "Cursio is set up for Claude Code. You can undo it in Settings, Agents."
+#? nomatch describe_2_after.txt ^welcome:
+#? exists 2_after_continue@*x.png
