@@ -41,7 +41,7 @@ fn both_tables_keep_the_order_of_the_surfaces_and_none_is_all_but_gone_at_either
             }
         }
     }
-    // The dark look on the glass of macOS 26 is not in the loop above on purpose, and says why over the line (build298): its pane (62) and sidebar (45) are the pair that the counted tint leaves room for, and
+    // The dark look on the glass of macOS 26 is not in the loop above on purpose, and says why over the line (build298): its pane (62) and sidebar (47) are the pair that the counted tint leaves room for, and
     // they stand UNDER the panel (80) and the well (60), which that change did not move. What still holds is that the sidebar is the most see-through of the four and that nothing is all but gone.
     for strength in [Strength::Calm, Strength::Clear] {
         let a = strength.alphas_on(Platform::MacTinted, true);
