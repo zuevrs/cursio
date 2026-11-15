@@ -1,0 +1,58 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 14: worktrees, the verbs of `cursio worktree` that need no agent and no window: a worktree of its own for a task is made next to the project on a branch cursio/NAME (with the
+# project's .env copied), listed (and told apart from the main folder), shown dirty when a file is not saved in git, its build output cleared (a folder that git ignores), and archived
+# (refused while there is work to lose, done when there is not). A person's shell lists them with git as well, so that what Cursio says is read against what git says.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\w01_list_before.txt worktree list --repo {{PROJECT}}
+chatstart Set-Content {{PROJECT}}\.env "PROOF_SETTING=on"; Add-Content {{PROJECT}}\.git\info\exclude ".env"; git -C {{PROJECT}} worktree list | Out-File "$env:PROOF_LOG\git_worktrees_before.txt"; Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\w02_new.txt worktree new try-one --repo {{PROJECT}} --no-setup
+chatstart git -C {{PROJECT}} worktree list | Out-File "$env:PROOF_LOG\git_worktrees_after.txt"; git -C {{PROJECT}} branch --list "cursio/*" | Out-File "$env:PROOF_LOG\git_branches_after.txt"; Get-Content {{PROJECT}}-worktrees\try-one\.env | Out-File "$env:PROOF_LOG\copied_env.txt"; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+cli {{OUT}}\w03_list.txt worktree list --repo {{PROJECT}}
+cli {{OUT}}\w04_list_json.txt worktree list --repo {{PROJECT}} --json
+chatstart Set-Content {{PROJECT}}-worktrees\try-one\work.txt "unsaved work"; Write-Host "OK$(0+3)"
+wait_for dump 30000 OK3
+cli {{OUT}}\w05_list_dirty.txt worktree list --repo {{PROJECT}}
+cli {{OUT}}\w06_archive_refused.txt worktree archive try-one --repo {{PROJECT}}
+chatstart Remove-Item {{PROJECT}}-worktrees\try-one\work.txt; New-Item -ItemType Directory -Force {{PROJECT}}-worktrees\try-one\target\debug | Out-Null; Set-Content {{PROJECT}}-worktrees\try-one\target\debug\big.bin ("x" * 2000); Write-Host "OK$(0+4)"
+wait_for dump 30000 OK4
+cli {{OUT}}\w07_clear_build.txt worktree clear-build try-one --repo {{PROJECT}}
+chatstart Test-Path {{PROJECT}}-worktrees\try-one\target | Out-File "$env:PROOF_LOG\target_after_clear.txt"; Write-Host "OK$(0+5)"
+wait_for dump 30000 OK5
+cli {{OUT}}\w08_archive.txt worktree archive try-one --repo {{PROJECT}}
+chatstart git -C {{PROJECT}} worktree list | Out-File "$env:PROOF_LOG\git_worktrees_end.txt"; git -C {{PROJECT}} branch --list "cursio/*" | Out-File "$env:PROOF_LOG\git_branches_end.txt"; Test-Path {{PROJECT}}-worktrees\try-one | Out-File "$env:PROOF_LOG\folder_after_archive.txt"; Write-Host "OK$(0+6)"
+wait_for dump 30000 OK6
+cli {{OUT}}\w09_list_after.txt worktree list --repo {{PROJECT}}
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has w01_list_before.txt project project              main
+#? hasnt w01_list_before.txt task
+#? has git_worktrees_before.txt [main]
+#? has w02_new.txt task    try-one
+#? has w02_new.txt branch  cursio/try-one (from main at
+#? has w02_new.txt copied  .env
+#? has git_worktrees_after.txt project-worktrees/try-one
+#? has git_worktrees_after.txt [cursio/try-one]
+#? has git_branches_after.txt cursio/try-one
+#? has copied_env.txt PROOF_SETTING=on
+#? has w03_list.txt task    try-one
+#? has w03_list.txt nothing to lose; merged into main
+#? has w04_list_json.txt "kind":"task","name":"try-one"
+#? has w04_list_json.txt "dirty":false
+#? has w05_list_dirty.txt 1 file with changes; merged into main
+#? has w06_archive_refused.txt exit 1
+#? has w06_archive_refused.txt try-one: kept: it has 1 file with changes
+#? has w07_clear_build.txt try-one: Cleared 2.0 KB of build output.
+#? has target_after_clear.txt False
+#? has w08_archive.txt try-one: archived (nothing to lose; merged into main)
+#? has w08_archive.txt branch cursio/try-one was merged and is gone
+#? hasnt git_worktrees_end.txt try-one
+#? hasnt git_branches_end.txt cursio
+#? has folder_after_archive.txt False
+#? hasnt w09_list_after.txt try-one
