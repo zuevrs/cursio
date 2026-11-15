@@ -47,8 +47,9 @@ class Picture(unittest.TestCase):
 
     def test_every_icon_and_name_fits_in_the_window(self):
         window = self.spec["window"]
-        # The area of the window that Finder shows is the content under a title bar of 28 points at most.
-        visible = window["height"] + window.get("title_bar", 22) - 28
+        # Finder's title bar is 28 points; a taller one (a newer system) would take a few points off the bottom of the content, so nothing
+        # that matters stands in the last 6.
+        visible = window["height"] - 6
         for name, item in self.spec["items"].items():
             x0, y0, x1, y1 = mb.label_zone(self.spec, item)
             self.assertGreaterEqual(x0, 0, name)
