@@ -216,7 +216,7 @@ impl ChatView {
             out.push(format!("family bar row: {}", Event::Refused(note.clone()).words()));
         }
         for kin in &bar.kids {
-            let event = kin.event(latest.get(&kin.pane).copied());
+            let event = bar.event_of(kin, latest.get(&kin.pane).copied());
             let asks = kin.said.as_deref().filter(|_| event == Event::Asking).map(|said| format!(" | asks: {said}")).unwrap_or_default();
             let offers = kin.offers.as_ref().filter(|_| event == Event::Asking).map(|offers| {
                 let labels: Vec<&str> = offers.options().iter().map(|choice| choice.label.as_str()).collect();
@@ -310,7 +310,7 @@ impl ChatView {
                 .children(refusal)
                 .children(bar.kids.iter().map(|kin| {
                     let answer = answers.iter().find(|(pane, ..)| *pane == kin.pane).map(|(_, field, focused)| (field.clone(), *focused));
-                    kin_row(kin, kin.event(latest.get(&kin.pane).copied()), answer, theme, &view, room)
+                    kin_row(kin, bar.event_of(kin, latest.get(&kin.pane).copied()), answer, theme, &view, room)
                 }));
             named(list, || "chat-family-list".to_string())
         });

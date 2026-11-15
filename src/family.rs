@@ -169,6 +169,10 @@ pub fn fold_tip(words: &str, started: Option<usize>, folded: bool) -> (String, &
     (title, if folded { "Show the agents it started." } else { "Hide the agents it started." })
 }
 
+/// How long the start of a helper's Thread goes on before its row says `Starting`: as long as the Thread's own line of the start waits (two seconds from the beginning of the start),
+/// so that a helper that comes up at once shows no word of it in the row, and the row and the Thread agree on whether the start is long.
+pub const STARTING_AFTER: std::time::Duration = std::time::Duration::from_secs(2);
+
 /// A pane that a chat started, as the roster over its field lists it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Kin {
@@ -373,6 +377,8 @@ pub struct Bar {
     pub refused: Option<String>,
     /// What the family cost so far, as far as it says (nothing to draw when it says none).
     pub cost: Cost,
+    /// The helpers whose Thread is on its way up and has been for `STARTING_AFTER`, each with what the start waits for where the Thread says it (`Bar::with_starting`).
+    pub starting: Vec<(u32, Option<String>)>,
 }
 
 impl Bar {
@@ -380,13 +386,29 @@ impl Bar {
     /// order they were given in.
     pub fn new(mut kids: Vec<Kin>, refused: Option<String>) -> Bar {
         kids.sort_by_key(|kin| kin.look.urgency());
-        Bar { kids, refused, cost: Cost::default() }
+        Bar { kids, refused, cost: Cost::default(), starting: Vec::new() }
     }
 
     /// The same bar with what the family cost.
     pub fn with_cost(mut self, cost: Cost) -> Bar {
         self.cost = cost;
         self
+    }
+
+    /// The same bar with the helpers whose Thread has not come up yet, as `(pane, what the start waits for)`.
+    pub fn with_starting(mut self, starting: Vec<(u32, Option<String>)>) -> Bar {
+        self.starting = starting;
+        self
+    }
+
+    /// The latest thing that happened to `kin`, as its row says it: `Starting` while its Thread is on its way up and the row would otherwise stand as nothing (`Look::Idle`,
+    /// which is how a Thread that has not said a word yet stands), with what the start waits for; else what `Kin::event` says. A pane that asks, works, failed or finished says
+    /// that, whatever else is true of its Thread.
+    pub fn event_of(&self, kin: &Kin, latest: Option<FeedKind>) -> Event {
+        match self.starting.iter().find(|(pane, _)| *pane == kin.pane) {
+            Some((_, stage)) if kin.look == Look::Idle => Event::Starting(stage.clone()),
+            _ => kin.event(latest),
+        }
     }
 
     /// Whether there is nothing to show over the field.
@@ -510,6 +532,9 @@ pub enum Event {
     Idle,
     /// A start of the chat that the caps refused (`refusal_note`), which is no child's: it has no name.
     Refused(String),
+    /// Its Thread is on its way up and has not come to say it is ready (`Bar::event_of`), with what the start waits for where the Thread says it (the first
+    /// install of the agent's adapter): a row that said `Started` or `Idle` for the whole time of a slow start told a person nothing of what was going on.
+    Starting(Option<String>),
 }
 
 impl Event {
@@ -530,6 +555,8 @@ impl Event {
             Event::Stopped => "Ended".to_string(),
             Event::Idle => Look::Idle.word().to_string(),
             Event::Refused(note) => note.clone(),
+            Event::Starting(None) => "Starting".to_string(),
+            Event::Starting(Some(stage)) => format!("Starting: {stage}"),
         }
     }
 
@@ -544,6 +571,7 @@ impl Event {
             Event::Failed(why) => (Look::Error.word().to_string(), why.clone()),
             Event::Finished => (self.words(), said),
             Event::Working(doing) => (Look::Working.word().to_string(), doing.clone()),
+            Event::Starting(stage) => ("Starting".to_string(), stage.clone()),
             Event::Started | Event::Stopped | Event::Idle | Event::Refused(_) => (self.words(), None),
         }
     }
@@ -555,7 +583,7 @@ impl Event {
             Event::Asking => Look::Waiting,
             Event::Failed(_) | Event::Refused(_) => Look::Error,
             Event::Finished => Look::Done,
-            Event::Working(_) | Event::Started => Look::Working,
+            Event::Working(_) | Event::Started | Event::Starting(_) => Look::Working,
             Event::Stopped | Event::Idle => Look::Idle,
         }
     }
@@ -704,6 +732,8 @@ mod hostile_tests;
 mod how_tests;
 #[cfg(test)]
 mod question_tests;
+#[cfg(test)]
+mod starting_tests;
 
 #[cfg(test)]
 mod tests {
