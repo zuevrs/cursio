@@ -601,10 +601,12 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         window.press("escape", cx);
     })
     .unwrap();
-    // A narrow pane has the same ring behind the overflow, with the same rows, and no ring of its own in the bar.
+    // A narrow pane has the same ring behind the overflow, with the same rows, and no ring of its own in the bar. (The ring is round and short now, so the pane that has no room for it is
+    // the first of these that is narrow enough: 360 points where the other controls take the room, a narrower one where they do not.)
     cx.update_window(handle, |_, window, cx| {
-        let boxes = drawn_at(window, cx, 360.0);
-        assert!(!boxes.contains_key("chat-usage") && boxes.contains_key("chat-more"), "the ring has no room in 360 points: {:?}", bar_names(&boxes));
+        let width = [360.0, 340.0, 320.0, 300.0].into_iter().find(|width| !drawn_at(window, cx, *width).contains_key("chat-usage")).expect("one of these panes has no room for the ring");
+        let boxes = drawn_at(window, cx, width);
+        assert!(!boxes.contains_key("chat-usage") && boxes.contains_key("chat-more"), "the ring has no room in {width} points: {:?}", bar_names(&boxes));
         click_on(window, cx, "chat-more");
         let open = drawn_again(window, cx);
         assert!(open.contains_key("chat-usage-used") && open.contains_key("chat-usage-compact"), "the overflow lists the menu of the ring: {:?}", names_with(&open, "chat-"));
