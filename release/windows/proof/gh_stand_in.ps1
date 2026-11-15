@@ -36,7 +36,7 @@ function State-Read() {
 function State-Write($state) { [System.IO.File]::WriteAllText($statePath, ($state | ConvertTo-Json -Depth 6 -Compress), $utf8) }
 
 # The text of git in the folder this was run in, or nothing when git cannot say.
-function Git([string[]]$more) {
+function Ask-Git([string[]]$more) {
     try { $said = & git @more 2>$null; if ($LASTEXITCODE -eq 0) { return (($said | Out-String).Trim()) } } catch { }
     return ''
 }
@@ -64,9 +64,9 @@ if ($head -eq 'pr' -and $verb -eq 'create') {
     Log ($line + "  title=[$title] draft=$draft base=$base")
     Log ('  body of that call: [' + $body.Replace("`r", '').Replace("`n", ' / ') + ']')
     # The branch and its commit are read once, here: a call costs a second or more on a PC with a scanner, and every look at the pull request is one.
-    $branch = Git @('branch', '--show-current')
+    $branch = Ask-Git @('branch', '--show-current')
     if (-not $branch) { $branch = 'main' }
-    $sha = Git @('rev-parse', 'HEAD')
+    $sha = Ask-Git @('rev-parse', 'HEAD')
     State-Write @{ number = 7; title = $title; body = $body; draft = $draft; branch = $branch; sha = $sha; base = $base; merged = $false; views = 0 }
     Write-Output 'Creating pull request for the branch into the base branch in stand-in/sample'
     Write-Output ''
