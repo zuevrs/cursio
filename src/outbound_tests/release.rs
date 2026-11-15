@@ -343,8 +343,16 @@ fn the_app_is_made_of_named_files_alone() {
         assert!(copies(&put_icon, word).is_empty(), "icon/put_icon.sh uses `{word}`: a copy that is not a named file");
     }
     let dmg = read("release/make_dmg.sh");
-    let staged: BTreeSet<String> =
-        [r#"cp "$DMG_EXTRA" "$stage/""#, r#"cp "$icon" "$stage/.VolumeIcon.icns""#].iter().map(|line| line.to_string()).collect();
+    // The look of the installer window (release/dmg) is two named pictures in a hidden folder of the image, one line for both: the 1x and the 2x
+    // one, which `tiffutil` may join into a third file there. A folder or a pattern is still not a copy that this allows.
+    let staged: BTreeSet<String> = [
+        r#"cp "$DMG_EXTRA" "$stage/""#,
+        r#"cp "$here/dmg/background.png" "$here/dmg/background@2x.png" "$stage/.background/""#,
+        r#"cp "$icon" "$stage/.VolumeIcon.icns""#,
+    ]
+    .iter()
+    .map(|line| line.to_string())
+    .collect();
     assert_eq!(copies(&dmg, "cp "), staged, "make_dmg.sh puts something else beside the app");
     let dittoed = copies(&dmg, "ditto");
     assert_eq!(dittoed.len(), 2, "make_dmg.sh copies the app and the stage, nothing more: {dittoed:?}");
