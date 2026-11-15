@@ -20,8 +20,8 @@ def _chunk(kind, data):
     return struct.pack(">I", len(data)) + body + struct.pack(">I", zlib.crc32(body) & 0xFFFFFFFF)
 
 
-def write(path, width, height, rows, channels=3, dpi=72):
-    """Writes `rows` (a list of `height` byte strings of `width * channels` bytes) as a PNG of 8 bits per channel."""
+def encode(width, height, rows, channels=3, dpi=72):
+    """The bytes of a PNG of 8 bits per channel from `rows` (a list of `height` byte strings of `width * channels` bytes)."""
     if channels not in (3, 4):
         raise ValueError("channels is 3 or 4")
     ihdr = struct.pack(">IIBBBBB", width, height, 8, 2 if channels == 3 else 6, 0, 0, 0)
@@ -36,7 +36,12 @@ def write(path, width, height, rows, channels=3, dpi=72):
         raw.append(2)
         raw.extend(bytes((a - b) & 255 for a, b in zip(row, previous)))
         previous = row
-    data = SIGNATURE + _chunk(b"IHDR", ihdr) + _chunk(b"pHYs", phys) + _chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + _chunk(b"IEND", b"")
+    return SIGNATURE + _chunk(b"IHDR", ihdr) + _chunk(b"pHYs", phys) + _chunk(b"IDAT", zlib.compress(bytes(raw), 9)) + _chunk(b"IEND", b"")
+
+
+def write(path, width, height, rows, channels=3, dpi=72):
+    """Writes `rows` as a PNG file (see `encode`)."""
+    data = encode(width, height, rows, channels, dpi)
     with open(path, "wb") as handle:
         handle.write(data)
 

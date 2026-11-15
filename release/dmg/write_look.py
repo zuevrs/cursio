@@ -3,8 +3,10 @@
 
     write_look.py write  MOUNT [--volume NAME] [--app NAME]    writes MOUNT/.DS_Store from layout.json, for the volume mounted at MOUNT
     write_look.py read   FILE|MOUNT                            prints what a .DS_Store says, as JSON
-    write_look.py verify MOUNT [--volume NAME] [--app NAME]    reads MOUNT/.DS_Store back and checks it against layout.json and the volume;
-                                                               says what is wrong, one line each, and exits 1 when anything is
+    write_look.py verify MOUNT [--volume NAME] [--app NAME] [--lenient]
+                                                               reads MOUNT/.DS_Store back and checks it against layout.json and the volume;
+                                                               says what is wrong, one line each, and exits 1 when anything is. Another
+                                                               file in the image than the layout has a place for is wrong, unless --lenient
 
 Finder reads the folder's window from the `.DS_Store` in the folder: the `bwsp` entry of the folder `.` has the window's frame, `icvp` has
 the icon view (sizes, the background as an alias of the picture) and each icon has an `Iloc` entry with the place of its centre. This is
@@ -26,10 +28,15 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import dsstore  # noqa: E402
+import fileicon  # noqa: E402
 import macalias  # noqa: E402
+import pngio  # noqa: E402
 
 LAYOUT = os.path.join(HERE, "layout.json")
 PICTURES = (".background/background.tiff", ".background/background.png")
+# What may stand in the picture's folder, and the hidden things that a volume or the look itself puts at the top of the image.
+PICTURE_FILES = ("background.png", "background@2x.png", "background.tiff")
+HIDDEN_OK = (".background", ".DS_Store", ".VolumeIcon.icns", ".fseventsd", ".Trashes", ".Spotlight-V100", ".TemporaryItems", ".DocumentRevisions-V100")
 # The ground of the picture (Cursio Dark's 131313), as the colour Finder shows where no picture reaches.
 GROUND = 0x13 / 255.0
 
@@ -54,15 +61,18 @@ def item_names(layout, app):
 
 
 def picture_in(mount):
+    """The picture the volume has, as a path from its root, or None."""
     for relative in PICTURES:
         if os.path.isfile(os.path.join(mount, relative)):
             return relative
-    raise SystemExit("write_look.py: the volume has no picture in .background")
+    return None
 
 
 def records(layout, mount, volume, app):
     """The entries of the .DS_Store: the folder's window and view, and the place of each item that is on the volume."""
     picture = picture_in(mount)
+    if picture is None:
+        raise SystemExit("write_look.py: the volume has no picture in .background")
     alias = macalias.for_file(os.path.join(mount, picture), mount, volume, "/Volumes/" + volume)
     bwsp = {
         "ContainerShowSidebar": False,
@@ -106,6 +116,24 @@ def records(layout, mount, volume, app):
     return out
 
 
+def set_icons(layout, mount):
+    """Gives each item that the layout has an icon for (`icons`) that icon; returns a line for each one that could not be given, which are
+    not a reason to stop: the item then shows Finder's own icon."""
+    failed = []
+    if not fileicon.available():
+        return failed
+    for name, file in layout.get("icons", {}).items():
+        target = os.path.join(mount, name)
+        if not os.path.lexists(target):
+            continue
+        try:
+            with open(os.path.join(HERE, file), "rb") as handle:
+                fileicon.set_custom_icon(target, handle.read())
+        except OSError as why:
+            failed.append("%s keeps Finder's own icon: %s" % (name, why))
+    return failed
+
+
 def read_look(data):
     """What a .DS_Store says about its folder's window, as plain data."""
     entries = dsstore.table(dsstore.read(data))
@@ -129,8 +157,12 @@ def read_look(data):
     return out
 
 
-def problems(layout, mount, volume, app):
-    """The reasons the volume's .DS_Store does not give the window the layout asks for; an empty list when it does."""
+def problems(layout, mount, volume, app, lenient=False):
+    """The reasons the volume's .DS_Store does not give the window the layout asks for; an empty list when it does.
+
+    Unless `lenient`, anything at the top of the image or in the picture's folder that the layout has no place for is a reason too: the
+    image that is made may carry another file (a readme of another name), the image that is released may not.
+    """
     path = os.path.join(mount, ".DS_Store")
     if not os.path.isfile(path):
         return ["there is no .DS_Store in the image"]
@@ -139,7 +171,7 @@ def problems(layout, mount, volume, app):
             look = read_look(handle.read())
     except (ValueError, KeyError, struct.error, plistlib.InvalidFileException) as why:
         return [".DS_Store cannot be read: %s" % why]
-    found = []
+    found = picture_problems(layout, mount, lenient)
     if look.get("window") != window_bounds(layout):
         found.append("the window is %s and should be %s" % (look.get("window"), window_bounds(layout)))
     if look.get("icon_size") != float(layout["icon_size"]) or look.get("text_size") != float(layout["text_size"]):
@@ -150,9 +182,10 @@ def problems(layout, mount, volume, app):
     else:
         picture = look["picture"]
         shown = picture_in(mount)
-        want = "/" + shown
-        if picture["path"] != want:
-            found.append("the background is %s and the picture in the image is %s" % (picture["path"], want))
+        if shown is None:
+            found.append(".DS_Store names %s and the image has no picture" % picture["path"])
+        elif picture["path"] != "/" + shown:
+            found.append("the background is %s and the picture in the image is /%s" % (picture["path"], shown))
         else:
             real = os.stat(os.path.join(mount, shown))
             if picture["cnid"] != real.st_ino:
@@ -169,6 +202,41 @@ def problems(layout, mount, volume, app):
     for name in look["items"]:
         if not os.path.lexists(os.path.join(mount, name)):
             found.append("a place is kept for %r, which is not in the image" % name)
+    allowed = set(item_names(layout, app)) | set(HIDDEN_OK)
+    for name in sorted(os.listdir(mount)):
+        if name not in allowed and not lenient:
+            found.append("%s is in the image and the layout has no place for it" % name)
+    if not lenient and fileicon.available():
+        for name in layout.get("icons", {}):
+            if os.path.lexists(os.path.join(mount, name)) and not fileicon.has_custom_icon(os.path.join(mount, name)):
+                found.append("%s has no icon of its own: Finder would show its large white sheet" % name)
+    return found
+
+
+def picture_problems(layout, mount, lenient=False):
+    """What is wrong with the picture's files in the volume: missing, the wrong size, or something else in their folder."""
+    found = []
+    folder = os.path.join(mount, ".background")
+    if not os.path.isfile(os.path.join(folder, "background.png")):
+        found.append("the image has no .background/background.png")
+    if not os.path.isdir(folder):
+        return found
+    window = layout["window"]
+    for name in sorted(os.listdir(folder)):
+        if name not in PICTURE_FILES and not lenient:
+            found.append(".background/%s is not one of the picture's files" % name)
+    for name, scale in (("background.png", 1), ("background@2x.png", 2)):
+        path = os.path.join(folder, name)
+        if not os.path.isfile(path):
+            continue
+        try:
+            got = pngio.info(path)[:2]
+        except ValueError:
+            found.append(".background/%s is not a PNG" % name)
+            continue
+        want = (window["width"] * scale, window["height"] * scale)
+        if got != want:
+            found.append(".background/%s is %d x %d and the window needs %d x %d" % (name, got[0], got[1], want[0], want[1]))
     return found
 
 
@@ -178,6 +246,7 @@ def main(argv):
     parser.add_argument("where")
     parser.add_argument("--volume", help="the volume's name (default: the layout's)")
     parser.add_argument("--app", help="the app's name in the image, when it is not the layout's")
+    parser.add_argument("--lenient", action="store_true", help="verify: let other files be in the image (the layout has no place for them)")
     parser.add_argument("--layout", default=LAYOUT)
     args = parser.parse_args(argv)
     layout = load_layout(args.layout)
@@ -193,8 +262,10 @@ def main(argv):
         with open(target, "wb") as handle:
             handle.write(data)
         print("write_look.py: wrote %s (%d bytes)" % (target, len(data)))
+        for line in set_icons(layout, args.where):
+            print("write_look.py: " + line, file=sys.stderr)
         return 0
-    found = problems(layout, args.where, args.volume, args.app)
+    found = problems(layout, args.where, args.volume, args.app, args.lenient)
     for line in found:
         print("write_look.py: " + line, file=sys.stderr)
     if not found:

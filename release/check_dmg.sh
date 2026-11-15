@@ -9,7 +9,11 @@
 # the app and carry the one of the icons (THIRD-PARTY-LICENSES.txt, b898), checks that the app asks for macOS 15.0 as the oldest
 # system (release/check_minimum.sh), checks the app's signature (`codesign --verify --deep --strict`), compares the app with the
 # one that was built when that is given (`diff -r`: no output is the same), lets the image go and then looks that it is no longer
-# attached. Exit 0 when every one holds, 1 at the first that does not. Needs only what macOS has.
+# attached. It also looks at the window that the image opens: the picture behind the icons (.background/background.png), the .DS_Store that
+# names it and gives the window's size and the places of the icons (read back by release/dmg/write_look.py, which checks them against
+# release/dmg/layout.json and the volume's own numbers), and that nothing else new is in the image; DMG_LOOK=0 in the environment accepts a
+# plain image, one made with DMG_LOOK=0 or on a Mac with no python3. Exit 0 when every one holds, 1 at the first that does not. Needs only
+# what macOS has (python3 for the window's look).
 #
 # The version in the name of the image above is an example. The script holds no version of its own: it says the one that the app tells in its Info.plist and
 # looks at the image it is given, so a bump of Cargo.toml changes nothing here.
@@ -61,6 +65,24 @@ app=$(ls -d "$mnt"/*.app 2> /dev/null | head -1 || true)
 [ "$(ls -d "$mnt"/*.app | wc -l | tr -d ' ')" = "1" ] || die "there is more than one .app in the image"
 [ -L "$mnt/Applications" ] && [ "$(readlink "$mnt/Applications")" = "/Applications" ] || die "the link to /Applications is missing or points elsewhere"
 ok "one app, and the link to /Applications"
+
+# The window's look: the files release/make_dmg.sh puts in, and what the .DS_Store in them says.
+here=$(cd "$(dirname "$0")" && pwd)
+if [ "${DMG_LOOK:-1}" = "0" ]; then
+    ok "DMG_LOOK=0: the window's look is not looked at"
+else
+    [ -f "$mnt/.background/background.png" ] || die "the image has no .background/background.png: it was made plain (DMG_LOOK=0 here accepts a plain image)"
+    [ -f "$mnt/.DS_Store" ] || die "the image has no .DS_Store: its window opens in Finder's own look (DMG_LOOK=0 here accepts a plain image)"
+    ok ".background/background.png and .DS_Store are in the image"
+    py="${DMG_PYTHON:-$(command -v python3 || true)}"
+    if [ -z "$py" ] || ! "$py" -c 'import sys; sys.exit(0 if sys.version_info >= (3, 6) else 1)' >/dev/null 2>&1; then
+        die "the window's look cannot be read back without a python3 that runs (DMG_LOOK=0 here skips it)"
+    fi
+    volume=$(diskutil info "$mnt" 2>/dev/null | sed -n 's/^ *Volume Name: *//p' | head -1)
+    PYTHONDONTWRITEBYTECODE=1 "$py" "$here/dmg/write_look.py" verify "$mnt" ${volume:+--volume "$volume"} --app "$(basename "$app")" \
+        || die "the window's look in the image is not the one release/dmg/layout.json asks for"
+    ok "the .DS_Store names the picture, the window's size and the places of the icons as the layout says, and nothing else is in the image"
+fi
 
 exe_name=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
 [ -x "$app/Contents/MacOS/$exe_name" ] || die "$exe_name inside the app is not executable"

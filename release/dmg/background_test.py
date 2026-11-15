@@ -6,15 +6,19 @@
 What is asserted is what the installer window depends on: both files are the size in layout.json (the 2x one twice it, with the dpi that
 tells a viewer so), neither has an alpha channel (Finder would show the desktop through it), the places of the icons and the bands where
 Finder writes their names carry nothing but the bare ground (the art keeps them clear), and a name drawn there in white reads at 4.5 : 1 or
-better on the worst pixel of its band, which is the contrast WCAG asks of normal text.
+better on the worst pixel of its band, which is the contrast WCAG asks of normal text. The readme's icon (readme_icon.icns) is read back as
+well: it holds the sizes Finder asks for, on a transparent ground, and it is the one that make_background.py draws now.
 """
 import os
+import shutil
 import sys
+import tempfile
 import unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import fileicon  # noqa: E402
 import make_background as mb  # noqa: E402
 import pngio  # noqa: E402
 import raster  # noqa: E402
@@ -83,6 +87,41 @@ class Picture(unittest.TestCase):
         # The measure itself: white on a mid grey is under 4.5 : 1, on the ground of the picture it is far over.
         self.assertLess(raster.contrast(WHITE, (0.6, 0.6, 0.6)), 4.5)
         self.assertGreater(raster.contrast(WHITE, mb.GROUND), 15.0)
+
+
+class ReadmeIcon(unittest.TestCase):
+    def setUp(self):
+        with open(os.path.join(HERE, "readme_icon.icns"), "rb") as handle:
+            self.kept = fileicon.entries(handle.read())
+        self.folder = tempfile.mkdtemp(prefix="cursio-readme-icon.")
+
+    def tearDown(self):
+        shutil.rmtree(self.folder)
+
+    def decoded(self, name, data):
+        path = os.path.join(self.folder, name)
+        with open(path, "wb") as handle:
+            handle.write(data)
+        return pngio.read(path)
+
+    def test_it_holds_the_sizes_finder_asks_for(self):
+        sizes = {kind: self.decoded(kind + ".png", data)[0] for kind, data in self.kept}
+        self.assertEqual(sizes, {"ic07": 128, "ic13": 256, "ic08": 256, "ic14": 512, "ic09": 512})
+
+    def test_it_is_a_page_on_a_transparent_ground(self):
+        for kind, data in self.kept:
+            width, height, rgba = self.decoded(kind + ".png", data)
+            self.assertEqual(rgba[3], 0, "%s: the corner shows what is under it" % kind)
+            middle = 4 * (height // 2 * width + width // 2)
+            self.assertEqual(rgba[middle + 3], 255, "%s: the page is solid" % kind)
+            clear = sum(1 for i in range(3, len(rgba), 4) if rgba[i] == 0)
+            self.assertGreater(clear, width * height * 0.55, "%s: a quiet icon fills a small part of its box" % kind)
+
+    def test_the_icon_in_the_repository_is_the_one_the_script_draws(self):
+        drawn = fileicon.entries(mb.readme_icon())
+        self.assertEqual([kind for kind, _ in self.kept], [kind for kind, _ in drawn])
+        for (kind, was), (_kind, now) in zip(self.kept, drawn):
+            self.assertEqual(self.decoded(kind + "-kept.png", was), self.decoded(kind + "-drawn.png", now), "%s is stale: run make_background.py" % kind)
 
 
 if __name__ == "__main__":

@@ -146,7 +146,7 @@ if [ -n "$volume_icon" ]; then SetFile -a C "$mounted" || say "the volume's icon
 if [ -n "$look" ]; then
     # Written and read back on the mounted volume: the look is in the image only when it checks out.
     if "$py" "$here/dmg/write_look.py" write "$mounted" --volume "$vol" --app "$(basename "$app")" >/dev/null \
-        && "$py" "$here/dmg/write_look.py" verify "$mounted" --volume "$vol" --app "$(basename "$app")" >/dev/null; then
+        && "$py" "$here/dmg/write_look.py" verify "$mounted" --volume "$vol" --app "$(basename "$app")" --lenient >/dev/null; then
         say "the window's look is in the image (picture, window size, places of the icons)"
     else
         rm -rf "$mounted/.background" "$mounted/.DS_Store"
