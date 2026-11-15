@@ -65,7 +65,9 @@ pub(super) struct OneRowState {
 impl OneRowState {
     /// Whether the window's buttons are not known to stand at `real` (real points from the window's top): after `forget_the_lights` that is always so.
     pub(super) fn lights_need_placing(&self, real: f32) -> bool {
-        !((self.lights.get() - real).abs() < 0.01)
+        // `near` is named so that a NaN (after `forget_the_lights`) stays "not near": a negated comparison would be the same and clippy refuses it.
+        let near = (self.lights.get() - real).abs() < 0.01;
+        !near
     }
 
     /// The system has laid the buttons out again, so where they stand is not what was last told to it: the next `put_the_lights` tells it once more.
