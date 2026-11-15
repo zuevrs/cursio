@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Question
+    url: https://github.com/zuevrs/cursio/discussions
+    about: Ask in Discussions. Issues are for faults and for requests.
+  - name: Security problem
+    url: https://github.com/zuevrs/cursio/security/advisories/new
+    about: Report it in private, not in a public issue. SECURITY.md says how.

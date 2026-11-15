@@ -1,0 +1,67 @@
+name: Bug report
+description: Something does not work, or does not work as the docs say.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for writing it down. A security problem is not for a public issue: [SECURITY.md](https://github.com/zuevrs/cursio/blob/main/SECURITY.md) says where to send it.
+  - type: input
+    id: version
+    attributes:
+      label: Cursio version
+      description: The line that `cursio --version` prints.
+      placeholder: 0.1.0-alpha.4
+    validations:
+      required: true
+  - type: input
+    id: macos
+    attributes:
+      label: macOS and Mac
+      description: The version of macOS, and whether the Mac has Apple silicon.
+      placeholder: macOS 15.4, Apple silicon
+    validations:
+      required: true
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Agent
+      description: The coding agent that was in the pane when it happened.
+      options:
+        - Claude Code
+        - Codex
+        - Gemini CLI
+        - Cursor Agent
+        - OpenCode
+        - omp
+        - pi
+        - Grok
+        - dsh
+        - Aider
+        - Amp
+        - Droid
+        - Another agent
+        - None, a plain Terminal
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: What you did, one step on each line, from a fresh start of Cursio if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected, and what happened
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `cursio doctor`
+      description: Run `cursio doctor` in a terminal and paste what it prints. It changes nothing. Read it first, and take out anything you would rather not share.
+      render: text
+    validations:
+      required: true

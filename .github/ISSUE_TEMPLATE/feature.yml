@@ -1,0 +1,25 @@
+name: Feature request
+description: Something Cursio does not do yet, or an agent it does not know.
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Say the job and not the button: what you are trying to get done, and where Cursio gets in the way. A larger change is easier to talk about here than in a pull request.
+  - type: textarea
+    id: job
+    attributes:
+      label: What are you trying to do?
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do today?
+      description: How you get it done now, with Cursio or without it.
+  - type: input
+    id: agent
+    attributes:
+      label: Agent
+      description: The coding agent this is about, if it is about one.
+      placeholder: Claude Code
