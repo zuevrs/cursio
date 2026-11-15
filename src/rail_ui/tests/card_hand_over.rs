@@ -51,7 +51,7 @@ fn the_plate_goes_from_one_card_to_the_next_over_the_base_time_and_its_first_loo
     // The time is the base time, not the 135 ms of a card that opens.
     let took = STEP * HAND_STEPS as u32;
     assert!(took <= widgets::Motion::BASE && widgets::Motion::BASE - took < STEP, "{took:?} of {:?}", widgets::Motion::BASE);
-    assert!(STEP * STEPS as u32 < took, "and it is longer than the move of a card that opens");
+    assert!(STEP * (STEPS as u32) < took, "and it is longer than the move of a card that opens");
     rail::clear_slot_controls();
 }
 
