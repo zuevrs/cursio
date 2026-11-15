@@ -211,9 +211,23 @@ pub(crate) struct LinesSeen {
     pub known: usize,
 }
 
+/// The file at `path` when it is a plain file. `newest_files` looked at the entry and not at what a name stands for later: a name that was a plain
+/// file when the folder was listed may be a pipe by the time it is opened, and opening a pipe for reading waits for a writer for good, with the
+/// engine's own thread. So it is opened without waiting, and what it is is asked of the handle that was opened, not of the name.
+fn open_plain(path: &Path) -> Option<std::fs::File> {
+    #[cfg(unix)]
+    let file = {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new().read(true).custom_flags(libc::O_NONBLOCK).open(path).ok()?
+    };
+    #[cfg(not(unix))]
+    let file = std::fs::File::open(path).ok()?;
+    file.metadata().ok()?.is_file().then_some(file)
+}
+
 /// The last `TAIL` bytes of a file, from the first whole line on; none for a file that cannot be read.
 pub(in crate::acp) fn tail_of(path: &Path) -> Option<String> {
-    let mut file = std::fs::File::open(path).ok()?;
+    let mut file = open_plain(path)?;
     let len = file.metadata().ok()?.len();
     let from = len.saturating_sub(TAIL);
     file.seek(SeekFrom::Start(from)).ok()?;
