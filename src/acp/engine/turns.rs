@@ -492,6 +492,12 @@ impl Engine {
         self.cancelling = Some(self.now);
         // What waited for its turn is not wanted after a Stop: the turn that ends is not followed by the next at once.
         let dropped = if drop_waiting { self.drop_queue_to_composer(out) } else { 0 };
+        // The agent is told to stop BEFORE what it asked is answered (b1794, as the protocol has it: the cancel, then the `cancelled` outcome of each request that
+        // waits): an agent that is answered first reads a `cancelled` outcome as a refusal and may end its turn as one that went well, and a Stop was then told as
+        // `fine`.
+        if let Some(session) = &self.session {
+            out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
+        }
         // What was asked of the user is answered: with nothing.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -519,9 +525,6 @@ impl Engine {
         });
         for draw in self.transcript.cancel_all() {
             self.window_draws(&draw, true, out);
-        }
-        if let Some(session) = &self.session {
-            out.push(Out::Agent(notice("session/cancel", json!({"sessionId": session}))));
         }
         self.window_works(out, Some(chat::CANCELLING.to_string()));
         let shown = self.look.dim("\u{25a0} cancelling\u{2026}");

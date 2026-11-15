@@ -396,13 +396,14 @@ fn ctrl_c_stops_the_turn_and_a_second_one_leaves() {
     talk.hears(permission_request(70, "t1", &ALLOW_OR_NOT));
     talk.types(&[0x03]);
     let methods = talk.sent_methods();
-    // What was asked of the user is answered with nothing, and the agent is told to stop.
+    // The agent is told to stop, and what was asked of the user is answered with nothing. Mended to the new fact in b1794: the agent is told FIRST, as the protocol
+    // has it, so that an agent that ends its turn on the answer ends it as a stopped one (`stop_cancel_first.rs`); it was the other way round.
     let n = methods.len();
-    assert_eq!(methods[n - 2], "(answer)");
-    assert_eq!(talk.sent[n - 2]["result"]["outcome"], json!({"outcome": "cancelled"}));
-    assert_eq!(methods[n - 1], "session/cancel");
-    assert_eq!(talk.sent[n - 1]["params"]["sessionId"], "s1");
-    assert!(talk.sent[n - 1].get("id").is_none());
+    assert_eq!(methods[n - 2], "session/cancel");
+    assert_eq!(talk.sent[n - 2]["params"]["sessionId"], "s1");
+    assert!(talk.sent[n - 2].get("id").is_none());
+    assert_eq!(methods[n - 1], "(answer)");
+    assert_eq!(talk.sent[n - 1]["result"]["outcome"], json!({"outcome": "cancelled"}));
     assert_eq!(talk.exit, None);
     // It ends the turn, as cancelled; that is a turn that went well enough
     // for a person to go on.
@@ -838,7 +839,7 @@ fn send_now_stops_the_turn_and_says_the_message_first_and_the_others_stay_in_ord
 }
 
 #[test]
-fn send_now_answers_what_is_asked_as_cancelled_before_the_agent_is_asked_to_stop() {
+fn send_now_asks_the_agent_to_stop_before_it_answers_what_is_asked_as_cancelled() {
     let mut talk = Talk::new(Options { prompt: Some("go".into()), ..chatty() });
     talk.up();
     talk.update(call("t1", "Long", "execute", "in_progress"));
@@ -849,10 +850,11 @@ fn send_now_answers_what_is_asked_as_cancelled_before_the_agent_is_asked_to_stop
     talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
     let told = talk.heard();
     assert!(told.contains(&chat::Event::Answered { id: ask, label: None, ok: false }), "{told:?}");
-    // The answer to the agent's own request goes before the word that stops the turn.
+    // Mended to the new fact in b1794: the word that stops the turn goes BEFORE the answer to the agent's own request, as the protocol has it. It was the other
+    // way round, and an agent that ends its turn on the answer ended it as one that went well (`stop_cancel_first.rs`).
     let answered = talk.sent.iter().position(|value| value["id"] == 42).expect("the permission was answered");
     let stopped = talk.sent.iter().position(|value| value["method"] == "session/cancel").expect("the agent was asked to stop");
-    assert!(answered < stopped, "{:?}", talk.sent_methods());
+    assert!(stopped < answered, "{:?}", talk.sent_methods());
     assert_eq!(talk.sent[answered]["result"]["outcome"]["outcome"], "cancelled");
 }
 
