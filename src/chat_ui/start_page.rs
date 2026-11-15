@@ -1363,7 +1363,8 @@ mod tests {
     fn the_numbers_of_the_page_are_the_rungs_of_a_ladder_and_add_up_to_its_block() {
         // The type: four steps, and a title over names that is one step the eye sees at once. The first page had 15 over 12, which is 1.25 times and no step at all.
         assert_eq!((TITLE, BODY, SMALL, MICRO), (24.0, 13.0, 12.0, 11.0));
-        assert!(TITLE > BODY && BODY > SMALL && SMALL > MICRO, "four steps of type, each smaller than the one before");
+        let steps = [TITLE, BODY, SMALL, MICRO];
+        assert!(steps.windows(2).all(|pair| pair[0] > pair[1]), "four steps of type, each smaller than the one before");
         let step = TITLE / BODY;
         assert!((1.8..=2.1).contains(&step), "the title is 1.8 to 2.1 times the names: {step:.2}");
         for (size, line) in [(TITLE, TITLE_H), (BODY, BODY_H), (SMALL, HINT_H), (MICRO, MICRO_H)] {
@@ -1387,7 +1388,9 @@ mod tests {
         assert_eq!((GAP_TITLE, GAP_CHIPS, GAP_GRID, GAP_CELLS, GAP_HINT), (8.0, 24.0, 16.0, 12.0, 24.0));
         // The cell and the chip: one size for every cell, the mark of 28 and the name of 16 inside its padding, and a chip as high as a control of a form.
         assert_eq!((CELL_W, CELL_H, MARK, CHIP_H, MOST_PER_ROW), (136.0, 72.0, 28.0, 28.0, 4));
-        assert!(2.0 * CELL_PAD + MARK + BODY_H <= CELL_H, "the mark over the name stands in a cell: {} of {CELL_H}", 2.0 * CELL_PAD + MARK + BODY_H);
+        // What stands in a room is read through a function, so that the numbers are data here and a change of one says which rule it broke.
+        let has_room = |room: f32, need: f32| room >= need;
+        assert!(has_room(CELL_H, 2.0 * CELL_PAD + MARK + BODY_H), "the mark over the name stands in a cell: {} of {CELL_H}", 2.0 * CELL_PAD + MARK + BODY_H);
         assert_eq!(CHIP_H, design::rhythm::CONTROL);
         // The block that those numbers add up to, in the form of a wide pane: four cells and three gaps are 580 wide, and the column from the title to the end of the hint is 318 high, where the
         // first page's was 484 by 213 (16 per cent of its pane, which is a small thing in a large place).
@@ -1395,9 +1398,9 @@ mod tests {
         assert_eq!((grid_wide(roomy.per_row()), stack_tall(roomy, 8)), (580.0, 318.0));
         assert!(grid_wide(MOST_PER_ROW) <= COLUMN_MOST - 2.0 * AIR_SIDE, "four cells stand in the widest column");
         // Words that stand in a cell's corner have the room: the cell's own width less its padding, less the mark, less a gap of 8 (`Not installed` is the longest word that an agent says).
-        assert!(CELL_W - 2.0 * CELL_PAD - MARK - S2 >= 76.0, "the corner has 76 points for its word");
+        assert!(has_room(CELL_W - 2.0 * CELL_PAD - MARK - S2, 76.0), "the corner has 76 points for its word");
         // The hint line needs about 230 points; the narrowest pane that has it has more inside its page's air.
-        assert!(HINT_FROM - AROUND - 2.0 * AIR_SIDE >= 250.0, "the least pane that has the hint holds it with room");
+        assert!(has_room(HINT_FROM - AROUND - 2.0 * AIR_SIDE, 250.0), "the least pane that has the hint holds it with room");
     }
 
     #[test]
