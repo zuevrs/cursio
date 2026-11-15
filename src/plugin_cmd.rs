@@ -958,11 +958,9 @@ fn rollback_line(id: &str, rev: &str, copy_made: Option<u64>) -> String {
     if !rev.is_empty() && rev != crate::plugin_install::FOLDER_REV {
         return format!("{id}: rolled back to {}", crate::plugin_proto::short_rev(rev));
     }
-    match copy_made {
-        Some(ms) => {
-            let day = crate::project::threads::day_of(std::time::UNIX_EPOCH + std::time::Duration::from_millis(ms));
-            format!("{id}: rolled back to the copy of {day}")
-        }
+    // A folder that is named with a number that no calendar holds is a copy with no moment.
+    match copy_made.and_then(crate::asked::time_of_millis) {
+        Some(made) => format!("{id}: rolled back to the copy of {}", crate::project::threads::day_of(made)),
         None => format!("{id}: rolled back to the copy that was kept before the last update"),
     }
 }
@@ -1325,6 +1323,9 @@ mod plugin_cmd_words_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_remove_tests.rs"]
 mod plugin_cmd_remove_tests;
+#[cfg(test)]
+#[path = "plugin_cmd_hostile_times_tests.rs"]
+mod plugin_cmd_hostile_times_tests;
 #[cfg(test)]
 #[path = "plugin_cmd_declares_tests.rs"]
 mod plugin_cmd_declares_tests;

@@ -149,14 +149,21 @@ pub fn unix_now() -> u64 {
 /// reads a date. A time that a file kept as more is not one that any clock made.
 pub(crate) const LAST_SECOND: u64 = 253_402_300_799;
 
-/// The moment that a file kept as seconds since 1970. A number that no clock holds (a file that was edited by hand or damaged: `UNIX_EPOCH`
-/// plus `Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are counted on a
-/// number of seconds that is made for no more) is 1970 itself, so that a line of the Sessions panel says an odd time and the window starts.
-pub fn time_of(secs: u64) -> SystemTime {
+/// The moment that a file kept as seconds since 1970: none for a number that no clock holds (a file that was edited by hand or damaged:
+/// `UNIX_EPOCH` plus `Duration::from_secs(u64::MAX)` panics) or that no calendar does (past the year 9999: the days of `sessions::spend` are
+/// counted on a number of seconds that is made for no more). A caller that has a time of its own to go by goes by that, or shows the row without
+/// a time, and never a time that was made up.
+pub fn time_of_secs(secs: u64) -> Option<SystemTime> {
     if secs > LAST_SECOND {
-        return UNIX_EPOCH;
+        return None;
     }
-    UNIX_EPOCH.checked_add(Duration::from_secs(secs)).unwrap_or(UNIX_EPOCH)
+    UNIX_EPOCH.checked_add(Duration::from_secs(secs))
+}
+
+/// `time_of_secs` where the caller wants a time at all costs: a number that is no time is 1970 itself, so that a line of the Sessions panel says
+/// an odd time and the window starts.
+pub fn time_of(secs: u64) -> SystemTime {
+    time_of_secs(secs).unwrap_or(UNIX_EPOCH)
 }
 
 /// `time_of` for milliseconds, which is how omp and pi write the time of a message: none where the number is one that no clock or calendar
@@ -1071,6 +1078,8 @@ mod hostile_tests;
 mod hostile_more_tests;
 #[cfg(test)]
 mod hostile_night2_tests;
+#[cfg(test)]
+mod hostile_leftovers_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
