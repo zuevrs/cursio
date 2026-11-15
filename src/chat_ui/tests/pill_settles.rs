@@ -123,6 +123,56 @@ fn where_a_page_owns_the_end_the_pill_waits_for_two_frames_and_for_settle_and_a_
     }
 }
 
+// The wheel turned up from the end (fix424, after fix413: the pill was no more drawn after a reader turned the wheel up in the scripted look at it). The frame that shows
+// the list moved still reads the end of the place that the list has just left (the frames of a window are built before their rows are laid out), so it sees the end in plain
+// view and uses the move up there; the frame after it knows the end is out of sight and finds the list where it stood in the frame before, so no hand is to be blamed, and
+// under a page the way back waited `SETTLE` for a frame that a script never gets. The frame that shows the move asks for the next, and the way back is offered from the second
+// frame that knows the end is out of sight, as it was before fix413, for a hand only: a blink that has no hand in it is still waited for, and so is a list that the page moved.
+#[test]
+fn a_wheel_turned_up_from_the_end_has_the_way_back_two_frames_after_it_and_not_settle_after_and_a_move_of_the_page_is_no_hand() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    type Owner = (&'static str, fn() -> Page);
+    let owners: [Owner; 2] = [("a page that holds", holding), ("the room that a page left", room_left)];
+    // The frame that shows the move reads the end of the place before it (in plain view), and the frames after it know that it is out of sight.
+    let shown = Look { in_sight: true, following: false, top: (30, 4.0) };
+    let away = Look { in_sight: false, ..shown };
+
+    for (owner, page_of) in owners {
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: the reader is at the end");
+        assert_eq!(page.pill(true, shown, at(16)), Pill::Waits, "{owner}: the frame that shows the move cannot say where the end stands: the next frame is asked for");
+        assert_eq!(page.pill(false, away, at(32)), Pill::Waits, "{owner}: the first frame that knows the end is out of sight asks for the next");
+        assert_eq!(page.pill(false, away, at(48)), Pill::Offered, "{owner}: the second: 32 ms after the move was shown, not SETTLE (250 ms) after");
+        assert_eq!(page.pill(false, away, at(64)), Pill::Offered, "{owner}: and it stays up while the reader is still");
+        assert_eq!(page.pill(true, Look { in_sight: true, ..shown }, at(80)), Pill::Held, "{owner}: back at the end it goes");
+        // The next blink has no hand in it: the move was acted on, and it is waited for as it always is.
+        assert_eq!(page.pill(false, away, at(96)), Pill::Waits, "{owner}: a blink after the wheel: the first frame");
+        assert_eq!(page.pill(false, away, at(112)), Pill::Waits, "{owner}: and two frames in a row are not the reader going away");
+
+        // A small turn that leaves the end in plain view offers nothing, and what comes after it is not the wheel's either.
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: at the end");
+        assert_eq!(page.pill(true, shown, at(16)), Pill::Waits, "{owner}: the move is shown, and the next frame is asked for");
+        assert_eq!(page.pill(true, shown, at(32)), Pill::Held, "{owner}: the end is in plain view still: a small turn, and there is nothing to go back to the latest for");
+        assert_eq!(page.pill(false, away, at(48)), Pill::Waits, "{owner}: a blink after it, the first frame");
+        assert_eq!(page.pill(false, away, at(64)), Pill::Waits, "{owner}: and the second: it is not the move of a hand that is acted on any more");
+
+        // The page that moves the list (the message put on its line) is no hand: nothing is asked for, and the end that is out of sight afterwards is waited for.
+        let mut page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: at the end");
+        page.begin(7, "the next message", 0.0);
+        assert_eq!(page.pill(true, shown, at(16)), Pill::Held, "{owner}: the page moved the list and no hand did");
+        assert_eq!(page.pill(false, away, at(32)), Pill::Waits, "{owner}: the end of the answer is not drawn yet: the first frame");
+        assert_eq!(page.pill(false, away, at(48)), Pill::Waits, "{owner}: and the second: the way back does not come in for every message that gets its page");
+
+        // A list that follows its end, and moves, is the page's too: the wheel takes the list from the end first.
+        let page = page_of();
+        assert_eq!(page.pill(true, at_the_end(), at(0)), Pill::Held, "{owner}: at the end");
+        assert_eq!(page.pill(true, Look { following: true, ..shown }, at(16)), Pill::Held, "{owner}: a list that follows its end and moved is not a hand's");
+    }
+}
+
 #[test]
 fn a_thread_that_opens_away_from_its_end_has_the_way_back_at_once_and_a_reader_who_stays_up_keeps_it_while_the_content_grows() {
     let t0 = Instant::now();

@@ -210,6 +210,19 @@ fn a_scroll_up_that_takes_the_end_out_of_sight_still_offers_the_way_back(cx: &mu
     assert!(crate::probe::all().contains("chat-latest"), "and the pill is up");
 }
 
+// The wheel turned up from the end under a page (fix424, after fix413): the way back is there a few frames after it and does not wait for `SETTLE`. The frame that shows
+// the move reads the end of the place the list left, which is in plain view, and a script (or a lone notch of a wheel) gets no frame `SETTLE` later: the wait of fix413 made
+// the pill come in 250 ms late in a window and never in a scripted one. 60 ms of the clocks is nowhere near it.
+#[gpui_kit::test]
+fn a_wheel_turned_up_from_the_end_under_a_page_has_the_way_back_long_before_settle(cx: &mut TestAppContext) {
+    let seen = window_of(cx, 900.0, 16);
+    short_answer_on_a_page(&seen, cx);
+    seen.wheel(1000.0, cx);
+    assert!(!seen.end_in_sight(cx), "the end of the answer is below the box: {:?}", seen.below(cx));
+    seen.moment_passes(60, cx);
+    assert!(crate::probe::all().contains("chat-latest"), "the reader took the list from its end with his own hand, and the pill is up 60 ms after: it does not wait for SETTLE");
+}
+
 /// What the window has written so far to the record of the pill (`pill_flips`), the oldest first.
 fn flips_so_far() -> Vec<crate::chat_ui::pill_flips::Flip> {
     std::fs::read_to_string(crate::chat_ui::pill_flips::path()).unwrap_or_default().lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
