@@ -28,9 +28,22 @@ const LINE: f32 = 24.0;
 /// The air between the two lines.
 const GAP: f32 = 4.0;
 
-/// The room that the hold takes under the last row: the air over it and its line, and for an `ask` the line of the question and its buttons.
-pub(super) fn room(hold: &TurnHold) -> f32 {
-    AIR + LINE + if hold.ask { GAP + LINE } else { 0.0 }
+/// The room that the hold takes under the last row: the air over it and its line, and for an `ask` the line of the question and its buttons, or two lines
+/// where the Thread is too narrow for the question and both buttons on one (`stacked`).
+pub(super) fn room(hold: &TurnHold, stacked: bool) -> f32 {
+    let lines = 1 + match (hold.ask, stacked) {
+        (false, _) => 0,
+        (true, false) => 1,
+        (true, true) => 2,
+    };
+    AIR + lines as f32 * LINE + (lines - 1) as f32 * GAP
+}
+
+/// Whether the question and the buttons of an `ask` stand on two lines. `Done?` and the two buttons need about 310 points, and a Thread in a pane under 420
+/// points (not `Wide`, `narrow`) may have less than that between its margins: there `Done?` and `Done anyway` stand on one line and `Tell the agent` under
+/// them, so that no button is ever cut or pushed out of the pane.
+pub(super) fn stacked(class: super::narrow::Class) -> bool {
+    class < super::narrow::Class::Wide
 }
 
 /// What the hold says, as the rail's second line says it.
@@ -63,17 +76,17 @@ impl ChatView {
 
 /// The row with the hold hung under its own bottom edge, when it is the last row that is drawn (`last`) and a hold stands. The caller puts this whole in the
 /// box that the end of the list glides in (`glide::tail`), as `live_line::hang` is put, so that the hold goes up with the row.
-pub(super) fn under(row: AnyElement, last: bool, hold: Option<&TurnHold>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+pub(super) fn under(row: AnyElement, last: bool, hold: Option<&TurnHold>, theme: Theme, view: &WeakEntity<ChatView>, stacked: bool) -> AnyElement {
     let Some(hold) = hold.filter(|_| last) else { return row };
     div()
         .relative()
         .w_full()
         .child(row)
-        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(hold_el(hold, theme, view)))
+        .child(div().absolute().top(relative(1.0)).left_0().right_0().pt(px(AIR)).child(hold_el(hold, theme, view, stacked)))
         .into_any_element()
 }
 
-fn hold_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+fn hold_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>, stacked: bool) -> AnyElement {
     let dim = dim(theme);
     let said = words(hold);
     let says = crate::graphemes::head(&crate::probe::slug(&said, || "held".to_string()), 64).to_string();
@@ -88,14 +101,15 @@ fn hold_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>) -> AnyEle
         .child(named(named(div().min_w_0().truncate().child(SharedString::from(said)), || "turn-hold-words".to_string()), move || format!("turn-hold-says-{says}")));
     let mut column = div().w_full().flex().flex_col().gap(px(GAP)).child(line);
     if hold.ask {
-        column = column.child(question_el(hold, theme, view));
+        column = column.child(question_el(hold, theme, view, stacked));
     }
     named(in_column(column), || "turn-hold".to_string()).into_any_element()
 }
 
 /// `Done?` and its two buttons, under the line that says why. The buttons are what the other words that are buttons in the Thread are (`cards::edits_card`):
-/// `Tell the agent` a tone, as the one thing that changes nothing for good, and `Done anyway` the quiet word.
-fn question_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>) -> Div {
+/// `Tell the agent` a tone, as the one thing that changes nothing for good, and `Done anyway` the quiet word. They stand on one line, and on two where the
+/// Thread is narrow (`stacked`): `Done?` and `Done anyway`, and `Tell the agent` under them.
+fn question_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>, stacked: bool) -> AnyElement {
     let (release, tell) = (view.clone(), view.clone());
     let draft = hold.clone();
     let button = |id: &'static str, label: &'static str, kind: widgets::Kind| {
@@ -107,26 +121,26 @@ fn question_el(hold: &TurnHold, theme: Theme, view: &WeakEntity<ChatView>) -> Di
             .tab_stop(true)
             .key_context(crate::controls::stop_context(id.to_string()))
     };
-    div()
-        .h(px(LINE))
-        .flex()
-        .items_center()
-        .gap(px(S1))
-        .pl(px(super::user_box::TEXT_IN))
-        .child(named(div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(theme.text).child("Done?"), || "turn-hold-question".to_string()))
-        .child(named(
-            button("turn-hold-done-anyway", "Done anyway", widgets::Kind::Quiet).on_click(move |_: &ClickEvent, _, cx| {
-                release.update(cx, |_, cx| cx.emit(ChatEvent::TurnRelease)).ok();
-            }),
-            || "turn-hold-done-anyway".to_string(),
-        ))
-        .child(named(
-            button("turn-hold-tell-agent", "Tell the agent", widgets::Kind::Secondary).on_click(move |_: &ClickEvent, window, cx| {
-                let draft = draft.clone();
-                tell.update(cx, |this, cx| this.tell_the_agent(&draft, window, cx)).ok();
-            }),
-            || "turn-hold-tell-agent".to_string(),
-        ))
+    let line = || div().h(px(LINE)).flex().items_center().gap(px(S1)).pl(px(super::user_box::TEXT_IN));
+    let question = named(div().flex_none().mr(px(S1)).text_size(px(THREAD_META)).text_color(theme.text).child("Done?"), || "turn-hold-question".to_string());
+    let done = named(
+        button("turn-hold-done-anyway", "Done anyway", widgets::Kind::Quiet).on_click(move |_: &ClickEvent, _, cx| {
+            release.update(cx, |_, cx| cx.emit(ChatEvent::TurnRelease)).ok();
+        }),
+        || "turn-hold-done-anyway".to_string(),
+    );
+    let tell_the_agent = named(
+        button("turn-hold-tell-agent", "Tell the agent", widgets::Kind::Secondary).on_click(move |_: &ClickEvent, window, cx| {
+            let draft = draft.clone();
+            tell.update(cx, |this, cx| this.tell_the_agent(&draft, window, cx)).ok();
+        }),
+        || "turn-hold-tell-agent".to_string(),
+    );
+    if stacked {
+        div().w_full().flex().flex_col().gap(px(GAP)).child(line().child(question).child(done)).child(line().child(tell_the_agent)).into_any_element()
+    } else {
+        line().child(question).child(done).child(tell_the_agent).into_any_element()
+    }
 }
 
 #[cfg(test)]
@@ -138,9 +152,18 @@ mod tests {
     }
 
     #[test]
-    fn a_hold_takes_a_line_of_room_and_an_ask_one_more_for_its_question() {
-        assert_eq!(room(&held(false, "red")), AIR + LINE);
-        assert_eq!(room(&held(true, "red")), AIR + LINE + GAP + LINE);
+    fn a_hold_takes_a_line_of_room_and_an_ask_one_more_for_its_question_and_two_in_a_narrow_thread() {
+        assert_eq!(room(&held(false, "red"), false), AIR + LINE);
+        assert_eq!(room(&held(false, "red"), true), AIR + LINE, "a plain hold is one line wherever it stands");
+        assert_eq!(room(&held(true, "red"), false), AIR + LINE + GAP + LINE);
+        assert_eq!(room(&held(true, "red"), true), AIR + LINE + GAP + LINE + GAP + LINE, "the buttons go under the question where there is no room beside it");
+    }
+
+    #[test]
+    fn only_a_wide_thread_has_the_question_and_both_buttons_on_one_line() {
+        use super::super::narrow::Class;
+        assert!(!stacked(Class::Wide));
+        assert!(stacked(Class::Medium) && stacked(Class::Small) && stacked(Class::Tiny));
     }
 
     #[test]

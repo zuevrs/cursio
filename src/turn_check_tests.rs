@@ -14,7 +14,7 @@ fn an_answer_is_a_verdict_word_and_a_reason() {
     assert_eq!(answer_of(&json!({"verdict": "hold", "reason": "the tests are red"}), 3), Answer { verdict: Verdict::Hold, reason: "the tests are red".into() });
     assert_eq!(answer_of(&json!({"verdict": "ask", "reason": "ten files changed"}), 3), Answer { verdict: Verdict::Ask, reason: "ten files changed".into() });
     assert_eq!(answer_of(&json!({"verdict": "hold"}), 3), Answer { verdict: Verdict::Hold, reason: String::new() }, "a hold with no reason is still a hold");
-    assert_eq!(answer_of(&json!({"verdict": "pass", "reason": "all good"}), 3).reason, "all good", "a pass may say why; the host shows nothing for it");
+    assert_eq!(answer_of(&json!({"verdict": "pass", "reason": "all good"}), 3), Answer::pass(), "a pass may say why; the host keeps none of it and shows nothing for it");
 }
 
 #[test]
@@ -66,11 +66,20 @@ fn a_reason_is_a_line_of_at_most_two_hundred_chars() {
     let wild = answer_of(&json!({"verdict": "hold", "reason": "red\n\u{1b}[2J\tgreen\u{202e}  blue"}), 3);
     assert!(!wild.reason.contains(['\n', '\t', '\u{1b}', '\u{202e}']), "no control, no turning of the text: {:?}", wild.reason);
     assert!(!wild.reason.contains("  "), "a run of blanks is one: {:?}", wild.reason);
-    // A reason of emoji families is cut between them and never inside one.
-    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}".repeat(300);
-    let cut = reason_of(&family);
-    assert!(cut.chars().count() <= REASON_MOST);
-    assert!(cut.trim_end_matches('\u{2026}').chars().count() % 7 == 0, "a whole family is 7 chars, so a cut at a cluster is a multiple of 7: {}", cut.chars().count());
+    // A reason of letters that each carry an accent is cut between letters and never between a letter and its accent: a letter and its accent are two
+    // chars, so a cut at a cluster keeps an even number of them and ends on an accent. (The joiners of a family of emoji are among the chars that no text
+    // of a plugin keeps, so a family is not the test of a cluster here.)
+    let accented = "e\u{301}".repeat(300);
+    let cut = reason_of(&accented);
+    assert!(cut.chars().count() <= REASON_MOST, "{} chars", cut.chars().count());
+    assert!(cut.ends_with('\u{2026}'), "a cut is told by an ellipsis");
+    let kept = cut.trim_end_matches('\u{2026}');
+    assert!(kept.chars().count() % 2 == 0 && kept.ends_with('\u{301}'), "a cut at a cluster keeps whole letters: {} chars kept", kept.chars().count());
+    // A flag is two chars that are one cluster too.
+    let flags = "\u{1f1f7}\u{1f1fa}".repeat(300);
+    let kept = reason_of(&flags);
+    let kept = kept.trim_end_matches('\u{2026}');
+    assert!(kept.chars().count() % 2 == 0, "a flag is never cut in two: {} chars kept", kept.chars().count());
 }
 
 #[test]
