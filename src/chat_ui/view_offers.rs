@@ -510,8 +510,9 @@ impl ChatView {
         if self.files.iter().any(|file| file.path == text) {
             return true;
         }
-        if self.files.len() >= MOST_FILES {
-            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {MOST_FILES} files are the most that go along with a message"), cx));
+        if !self.room_for(&text) {
+            let most = if snapshot.kind == context::Kind::Annotation { crate::browser::annotate::full_words() } else { format!("{MOST_FILES} files are the most that go along with a message") };
+            self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {most}"), cx));
             return false;
         }
         let lines = lines_in(&bytes);
@@ -753,7 +754,7 @@ impl ChatView {
                 self.terminal.update(cx, |terminal, cx| terminal.note(&words, cx));
                 continue;
             }
-            if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == text) {
+            if self.room_for(text) && !self.files.iter().any(|file| file.path == text) {
                 self.files.push(Attached { path: text.to_string(), size: meta.len(), lines: count_lines(path, meta.len()), pill: None });
                 self.draft_edited = true;
             }
@@ -905,7 +906,7 @@ impl ChatView {
             cx.notify();
             return;
         };
-        if self.files.len() < MOST_FILES && !self.files.iter().any(|file| file.path == resolved) {
+        if self.room_for(&resolved) && !self.files.iter().any(|file| file.path == resolved) {
             let lines = count_lines(Path::new(&resolved), size);
             self.files.push(Attached { path: resolved, size, lines, pill: None });
             self.draft_edited = true;

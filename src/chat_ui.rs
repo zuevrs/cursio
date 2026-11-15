@@ -80,6 +80,8 @@ mod context;
 mod cursor;
 mod edit_box;
 mod element_chip;
+// What the browser picked on a page with its Annotate button, as numbered chips of the field (`ChatView::add_annotation`) and as one block of data for the agent.
+mod annotation_chip;
 // What the browser tells of an element that was picked on a page (`ChatView::add_element`): the window hands it to the Thread.
 pub(crate) use element_chip::{ElementShot, PickedElement};
 mod family_bar;

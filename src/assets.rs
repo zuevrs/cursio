@@ -76,6 +76,9 @@ pub const OPEN: &str = "cursio/open.svg";
 pub const STOP: &str = "cursio/stop.svg";
 pub const UNDO: &str = "cursio/undo.svg";
 pub const SCAN: &str = "cursio/scan.svg";
+/// A pointer arrow where the fourth corner of a frame would be: the Annotate button of the browser, which points at an element of the page and
+/// sends it to the Thread as a numbered chip (`browser::annotate`), and the chip itself. Drawn by hand on the grid, beside `SCAN` (Inspect).
+pub const ANNOTATE: &str = "cursio/annotate.svg";
 pub const FOLDER: &str = "cursio/folder.svg";
 pub const FOLDER_OPEN: &str = "cursio/folder-open.svg";
 pub const FILE: &str = "cursio/file.svg";
@@ -225,6 +228,7 @@ const ICONS: &[(&str, &str)] = &[
     icon_file!("stop"),
     icon_file!("undo"),
     icon_file!("scan"),
+    icon_file!("annotate"),
     icon_file!("folder"),
     icon_file!("folder-open"),
     icon_file!("file"),

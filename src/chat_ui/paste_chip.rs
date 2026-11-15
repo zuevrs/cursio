@@ -254,7 +254,8 @@ impl ChatView {
         if kept.path.to_str().is_some_and(|path| held.iter().any(|held| held == path)) {
             return None;
         }
-        if held.len() >= MOST_FILES {
+        // The elements that were picked on a page are not files of the project: they have a most of their own (`annotation_chip`).
+        if held.iter().filter(|path| !crate::browser::annotate::is_file(path, &context_dir())).count() >= MOST_FILES {
             self.terminal.update(cx, |terminal, cx| terminal.note(&format!("{lead}: {MOST_FILES} files are the most that go along with a message"), cx));
             return None;
         }

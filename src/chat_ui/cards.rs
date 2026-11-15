@@ -2459,6 +2459,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
         {
             pill = context::Pill { kind, label, tip };
         }
+        // An element that was picked on a page and was sent is still called by its number, and says its element when it is rested on.
+        if kind == context::Kind::Annotation
+            && let Some((label, tip)) = super::annotation_chip::sent_words(path)
+        {
+            pill = context::Pill { kind, label, tip };
+        }
         // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
         // under its name its lines and its size.
         if kind == context::Kind::Paste {
@@ -2479,9 +2485,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
 pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, lines: Option<usize>, id: (&'static str, usize), theme: Theme) -> Attachment {
     // The lines and the size of an earlier Thread's block mean nothing to a person (the block is made, not written): the card says its name and
     // what it is, and the badge that would take room from the name is not there.
-    let (size, lines) = if pill.kind == context::Kind::Thread { (None, None) } else { (size, lines) };
+    // The same for an element that was picked on a page: its words are a record that the program made, and the card says its name.
+    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation) { (None, None) } else { (size, lines) };
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
-    attachment_card(pill.label.clone(), context_tip(pill, path), media, kind_under(pill), size, lines, id, theme)
+    // An annotation is called by what it is and its number (`Annotation 2`), which says its kind already: the element it stands for is in its tip.
+    let under = if pill.kind == context::Kind::Annotation { String::new() } else { kind_under(pill) };
+    attachment_card(pill.label.clone(), context_tip(pill, path), media, under, size, lines, id, theme)
 }
 
 /// What a pill says when it is rested on: what it stands for where it knows (an element: the first lines of its words), and where its file

@@ -28,11 +28,14 @@ pub enum Kind {
     Paste,
     /// An earlier Thread of the project (`thread_refs`): it is chosen from the list of an `@` and no word of it stays in the field.
     Thread,
+    /// An element that was picked on a page with the Annotate button of the browser (`annotation_chip`): the browser puts it there, numbered, and the
+    /// agent is told it as data in one block after the person's words.
+    Annotation,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 8] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread];
+    pub const ALL: [Kind; 9] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -46,6 +49,7 @@ impl Kind {
             Kind::Element => "element",
             Kind::Paste => "paste",
             Kind::Thread => "thread",
+            Kind::Annotation => "annotation",
         }
     }
 
@@ -56,6 +60,7 @@ impl Kind {
             Kind::Element => "The element".to_string(),
             Kind::Paste => "The pasted text".to_string(),
             Kind::Thread => "The earlier Thread".to_string(),
+            Kind::Annotation => "The annotation".to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => format!("@{}", self.word()),
         }
     }
@@ -71,6 +76,7 @@ impl Kind {
             Kind::Element => "Element",
             Kind::Paste => "Pasted text",
             Kind::Thread => "Earlier Thread",
+            Kind::Annotation => "Annotation",
         }
     }
 
@@ -87,6 +93,8 @@ impl Kind {
             Kind::Paste => assets::FILE_TEXT,
             // The picture of a conversation: what the Thread of the Sessions card and of the pane's switch wear.
             Kind::Thread => assets::CHAT,
+            // The glyph that the Annotate button wears in the card of the browser: the chip is what that button picked.
+            Kind::Annotation => assets::ANNOTATE,
         }
     }
 
@@ -96,6 +104,8 @@ impl Kind {
             Kind::Diff => "diff",
             Kind::Url | Kind::Element | Kind::Thread => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
+            // The element as data: `browser::annotate::Annotation` written as JSON, which the agent is given as one block of words.
+            Kind::Annotation => "json",
         }
     }
 
@@ -106,6 +116,7 @@ impl Kind {
             Kind::Element => super::element_chip::tip(words),
             Kind::Paste => super::paste_chip::tip(words),
             Kind::Thread => super::thread_refs::tip_in(words),
+            Kind::Annotation => super::annotation_chip::tip(words),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => None,
         }
     }
