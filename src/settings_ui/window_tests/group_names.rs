@@ -79,9 +79,12 @@ fn the_whole_list_stands_in_the_biggest_card_with_nothing_to_scroll(cx: &mut Tes
     let (_guard, handle, view) = settings_window(cx, Page::General, &Config::default());
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
-    // The page under the head is 624 high in the biggest card, which is 680 high (the doc of `settings_window` says 606, which the head has not taken since it was
-    // slimmed): this says that the window is the biggest card and not one that a low window shrank.
-    assert!(near(body.h, 624.0), "the card of this window is the biggest one, 680 high with its page 624 under the head: {body:?}");
+    // MENDED to the new fact (design51, his A835): the head holds the page's lead under the title now, so the page under it is no longer 624 high. The card is the
+    // head and the page, and this says that the window is the biggest card (680) and not one that a low window shrank. The head is read off the drawn boxes: from the
+    // top of the title's row (28 high, 14 of room over it) to where the page begins.
+    let title = boxes.at("settings-title");
+    let head = body.y - (title.middle() - rhythm::TITLE_ROW / 2.0 - 14.0);
+    assert!(near(head + body.h, 680.0), "the card of this window is the biggest one, 680 high: its head is {head} and its page {body:?}");
     let (first, about, link, search) = (boxes.at(&name_of("Personal")), row(&boxes, Page::About), boxes.at("open-config"), boxes.at("search"));
     assert!(about.bottom() <= link.y + 0.5, "About stands over the file link: {about:?} {link:?}");
     assert!(first.y >= search.bottom() - 0.5, "the first name stands under the search: {first:?} {search:?}");

@@ -100,15 +100,24 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     // Mended again to the NEW fact of build137 (t3): the row `Go on when a limit resets` stands last among the rows of the banners and its sentence
     // takes two lines at 900 (a row of 76 points: the red run said 426 points down at 900 against the old bound of 350, which is that row and nothing
     // else), so the bound is the old one with a row of two lines added, `two_line_row` below, and not a looser number.
+    // Mended to the NEW fact (design51, his A835): the page goes down by more at every width, and by exactly what the new look put on it: the body is shorter by what
+    // the head took for the page's lead (the gap under the title, the lead's lines, the room under it: read off the drawn `settings-lead`), the first card has its name over
+    // it (a line of `LABEL_LINE` and `LABEL_TO_CARD` under it) and the grid's name has 10 points more room round it (36 over and 8 under, where it was 26 and 4). The bound is the
+    // old one with those three added, `grown`, and not a looser number.
+    const FIRST_NAME: f32 = rhythm::LABEL_LINE + rhythm::LABEL_TO_CARD;
+    const GRID_NAME_MORE: f32 = 10.0;
+    let grown = |boxes: &Drawn| rhythm::LEAD_GAP + boxes.at("settings-lead").h + rhythm::LEAD_FOOT + FIRST_NAME + GRID_NAME_MORE;
     let card = super::super::notify_grid::card_height();
     let mut head_gap = Vec::new();
     let mut by_the_grid = 0.0;
+    let mut grown_at_1000 = 0.0;
     for width in [900.0, 1000.0] {
         let (_guard, handle, view) = settings_window(cx, Page::Notifications, &Config::default());
         let boxes = narrow(cx, handle, width, 900.0);
         let over = can_go(cx, &view);
+        grown_at_1000 = grown(&boxes);
         assert!(
-            over > card && over <= card + 100.0 + 64.0 + two_line_row() + 0.5,
+            over > card && over <= card + 100.0 + 64.0 + two_line_row() + grown_at_1000 + 0.5,
             "the Notifications page of a body of {:?} at {width} goes {over} points down, the grid's card is {card} tall and a row of two lines is {}",
             boxes.at("settings-body"),
             two_line_row()
@@ -127,8 +136,10 @@ fn the_notifications_page_goes_down_by_its_grid_and_the_one_row_of_the_counts_an
     let boxes = narrow(cx, handle, 640.0, 900.0);
     let (body, first) = (boxes.at("settings-body"), boxes.at("settings-row-banners"));
     let over = can_go(cx, &view);
+    // The lead may take another line at 640 than it does at 1,000: the body is shorter by that line, and the page goes down by it.
+    let more_lead = grown(&boxes) - grown_at_1000;
     assert!(
-        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + ONE_MORE_LINE_OF_CHIPS,
+        over > by_the_grid && over <= by_the_grid + 116.0 + 44.0 + ONE_MORE_LINE_OF_CHIPS + more_lead,
         "the page of {body:?} goes {over} points down, and {by_the_grid} at 1000"
     );
     assert!(same(first.y - body.y, head_gap[0]), "the first row {first:?} is {} under the head of {body:?}, and {} at 900", first.y - body.y, head_gap[0]);

@@ -108,19 +108,21 @@ fn a_click_on_a_picture_is_the_choice_it_shows(cx: &mut TestAppContext) {
 /// The scripts of the e2e suite click `ctl NAME` where a control was last drawn and never scroll to it: what they click first is in view
 /// on the page of the window they run in, and what they click after the page was taken to its end is near that end. The numbers are
 /// what the page was before the pictures came, as far as those controls go (`scale_gui.sh` runs in a window 700 high, where the page
-/// is 543 high; `settings_gui.sh` takes the page to its end and clicks the size of the text). A restyle that moves a control
+/// is 520 high now (design51: it was 543); `settings_gui.sh` takes the page to its end and clicks the size of the text). A restyle that moves a control
 /// further from where its script looks says so here, and not in a run that is three minutes long.
 #[gpui_kit::test]
 fn what_the_scripts_click_on_the_appearance_page_is_where_they_look_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
     let boxes = drawn(cx, handle);
     let body = boxes.at("settings-body");
-    const PAGE_AT_700: f32 = 543.0;
+    // MENDED to the new fact (design51, his A835): a window 700 high has a card of 616, and in the app its head holds a one-line lead now (96, where it was 56), so the page it
+    // shows is 520 and no longer 560. The pin said 543 and kept 17 of slack under the old page; it follows the page now and keeps none (Appearance in the app: Density ends 503 down).
+    const PAGE_AT_700: f32 = 520.0;
     // `glass` (the switch of the translucent window) was a control of the first screen. Since build119 it is the two cards `style-card-glass` and
     // `style-card-classic`, which stand at the END of the page (`Window style`): a tall row above `ui-scale-up` pushed it to 624 down a page of 543.
     for name in ["theme-light", "theme-picker", "ui-scale-up", "density-compact", "density-comfortable"] {
         let seen = boxes.at(name).bottom() - body.y;
-        assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 543 shows no more");
+        assert!(seen <= PAGE_AT_700, "{name} ends {seen} down the page; a page of 520 shows no more");
     }
     assert!(
         !boxes.has("size-up") && !boxes.has("font-menlo"),
