@@ -46,6 +46,8 @@ fn quiet(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
 fn run(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, command: Command) {
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.run_command(command, window, cx))).expect("the window is open");
     cx.run_until_parked();
+    // The pane that a split makes arrives on the motion clock: it is let run out, so that what is drawn stands where the pane stands (and a press on it is on it).
+    crate::workspace::float_window_tests::settle(cx, handle);
 }
 
 /// The pane that has the keyboard in the tab in front.
@@ -202,6 +204,9 @@ fn page_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> Opt
 fn the_browser_is_split_beside_a_thread_by_the_tile_of_the_page_that_a_split_makes(cx: &mut TestAppContext) {
     let home = TestHome::new("browser-beside");
     let (_guard, handle, ws) = beside_a_thread(cx, &home);
+    // The tab has no name of its own (`window_of` gives it one), so that it is called by the pane that has the keyboard.
+    cx.update(|cx| ws.update(cx, |ws, _| ws.tabs[0].name = None));
+    let thread_called = called(cx, &ws, 0)[0].clone();
     // A split of a Thread is the new tab's page beside it, and the Browser is one of its tiles, before the Terminal's.
     run(cx, handle, &ws, Command::SplitRight);
     let page = front(cx, &ws);
@@ -229,11 +234,29 @@ fn the_browser_is_split_beside_a_thread_by_the_tile_of_the_page_that_a_split_mak
     for name in ["browser-back", "browser-forward", "browser-reload", "browser-url"] {
         assert!(bar.contains(&name.to_string()), "{name} is in the head: {bar:?}");
     }
-    // The tab is named by the pane that has the keyboard, as any tab is: the Browser's page now, and the Thread's name once the Thread has it.
+    // The tab is named by the pane that has the keyboard, as any tab is: the Browser's page now, and what the Thread calls it once the Thread has the keyboard again.
     the_page_is(cx, &ws, "Example Domain", "https://example.com/");
     assert_eq!(called(cx, &ws, 0)[0], "Example Domain");
     cx.update_window(handle, |_, window, cx| ws.update(cx, |ws, cx| ws.focus_pane(BASE, window, cx))).expect("the window is open");
-    assert_eq!(called(cx, &ws, 0)[0], "Alpha", "the Thread names the tab while the keyboard is in it");
+    assert_eq!(called(cx, &ws, 0)[0], thread_called, "the Thread names the tab while the keyboard is in it");
+    assert_ne!(thread_called, "Example Domain");
+}
+
+#[gpui_kit::test]
+fn the_digit_of_the_browser_tile_makes_the_browser_of_the_page_of_a_new_tab(cx: &mut TestAppContext) {
+    let home = TestHome::new("browser-digit");
+    let (_guard, handle, ws) = beside_a_thread(cx, &home);
+    run(cx, handle, &ws, Command::NewTab);
+    let page = front(cx, &ws);
+    assert!(page_of(cx, &ws, page).is_some_and(|said| said.contains("| beta | browser | terminal")), "the Browser is the third tile");
+    frames(cx, handle);
+    quiet(cx, &ws);
+    // The Browser is the third tile, and a digit is the tile of that place on the page.
+    cx.simulate_keystrokes(handle, "3");
+    cx.run_until_parked();
+    let made = front(cx, &ws);
+    assert!(is_browser(cx, &ws, made), "the digit made the Browser of the page's pane");
+    assert_eq!(called(cx, &ws, 1), ["Browser", "Browser", "Browser"], "and the tab is the Browser's, no longer `New tab`");
 }
 
 #[gpui_kit::test]
@@ -352,11 +375,20 @@ fn a_tab_with_two_panes_of_the_browser_draws_the_page_in_the_one_with_the_keyboa
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| ws.make_browser(second, window, cx))).expect("the window is open");
     cx.run_until_parked();
     assert_eq!(cx.update(|cx| ws.read(cx).browser_holder()), Some(second), "the pane that has the keyboard draws the page");
-    assert_eq!(kit::drawn(cx, handle, "state-browser-"), ["state-browser-elsewhere"], "the other pane says where the page is, once");
+    assert_eq!(front(cx, &ws), second, "and it keeps the keyboard: the two panes have one seat, and the first is not taken for the one that holds it");
+    // The words that say where the page is stand in the other pane, once, and only they: the pane that draws the page says nothing of the kind.
+    let words_in = |cx: &mut TestAppContext, pane: PaneId| {
+        let said = kit::spots(cx, handle, "state-browser-");
+        assert!(said.contains_key("state-browser-elsewhere") && said.keys().all(|name| name.starts_with("state-browser-elsewhere")), "{:?}", said.keys().collect::<Vec<_>>());
+        let (head, at) = (kit::spots(cx, handle, "pane-head-")[&format!("pane-head-{pane}")], said["state-browser-elsewhere"]);
+        at[0] >= head[0] - 0.5 && at[0] + at[2] <= head[0] + head[2] + 0.5 && at[1] >= head[1]
+    };
+    assert!(words_in(cx, first), "the first pane says where the page is");
     // A press on it brings the page to it, and the other says so in its turn.
     kit::click(cx, handle, "state-browser-", "state-browser-elsewhere");
     assert_eq!(cx.update(|cx| ws.read(cx).browser_holder()), Some(first));
-    assert_eq!(kit::drawn(cx, handle, "state-browser-"), ["state-browser-elsewhere"]);
+    assert_eq!(front(cx, &ws), first, "the keyboard went with it");
+    assert!(words_in(cx, second), "and now the second pane says it");
     // One browser has one list of panes in the layout, each pane once.
     assert_eq!(cx.update(|cx| ws.read(cx).browsers_saved()), vec![first.min(second), first.max(second)]);
 }
