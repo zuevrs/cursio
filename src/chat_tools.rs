@@ -1004,6 +1004,11 @@ pub fn apply_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &Too
     let target = resolve_hunk_path(cwd, raw_path)?;
     let content = std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?;
     let updated = patch_content_with_hunk(&content, raw_path, hunk, reverse)?;
+    if reverse && updated.is_empty() && !content.is_empty() {
+        // The lines of the hunk are the whole of the file: it is a file that the turn wrote whole, which is a file that it made (the diffs say nothing of one that was there before and was
+        // empty). Taking them out would leave an empty file, which is neither what the file was (there was none) nor what the agent wrote: it is left as it is (`made_file_tests`).
+        return Err(tr_f!("{path} was made in this turn: taking out its lines would leave an empty file, so it is left as it is", path = raw_path));
+    }
     write_whole(&target, &updated).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
     Ok(target)
 }
@@ -1027,7 +1032,8 @@ pub fn revert_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &To
 /// Reverts a sequence of hunks from a turn in reverse order on disk, validating all hunks for conflicts before writing any file.
 /// Returns the number of distinct files written.
 pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<usize, String> {
-    let mut staged: Vec<(std::path::PathBuf, String, String)> = Vec::new();
+    // (the file, its name in the hunk, what it comes to, and whether it had text when this began)
+    let mut staged: Vec<(std::path::PathBuf, String, String, bool)> = Vec::new();
     for (fallback, hunk) in hunks.iter().rev() {
         let raw_path = hunk
             .path
@@ -1035,21 +1041,26 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
             .or(fallback.as_deref())
             .ok_or_else(|| "No file path associated with hunk".to_string())?;
         let target = resolve_hunk_path(cwd, raw_path)?;
-        let current = if let Some((_, _, content)) = staged.iter().find(|(p, _, _)| *p == target) {
+        let current = if let Some((_, _, content, _)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
             std::fs::read_to_string(&target).map_err(|err| format!("Reading {raw_path} failed: {}", crate::io_words::why_at(&target, &err)))?
         };
         let next = patch_content_with_hunk(&current, raw_path, hunk, true)?;
-        if let Some(entry) = staged.iter_mut().find(|(p, _, _)| *p == target) {
+        if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
             entry.2 = next;
         } else {
-            staged.push((target, raw_path.to_string(), next));
+            staged.push((target, raw_path.to_string(), next, !current.is_empty()));
         }
     }
-    let count = staged.len();
-    for (target, raw_path, content) in staged {
+    let mut count = 0;
+    for (target, raw_path, content, had_text) in staged {
+        // A file that comes to nothing from something is a file that the turn wrote whole, a file that it made: it is left as it is, and is not written empty (see `apply_hunk`).
+        if content.is_empty() && had_text {
+            continue;
+        }
         write_whole(&target, &content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
+        count += 1;
     }
     Ok(count)
 }
@@ -1057,7 +1068,8 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
 /// Reverts any non-conflicting files' hunks from a turn in reverse order on disk, skipping files whose hunks conflict.
 /// Returns the number of distinct files written.
 pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> usize {
-    let mut staged: Vec<(std::path::PathBuf, String)> = Vec::new();
+    // (the file, what it comes to, and whether it had text when this began)
+    let mut staged: Vec<(std::path::PathBuf, String, bool)> = Vec::new();
     let mut conflicted: std::collections::HashSet<std::path::PathBuf> = std::collections::HashSet::new();
     for (fallback, hunk) in hunks.iter().rev() {
         let Some(raw_path) = hunk.path.as_deref().or(fallback.as_deref()) else {
@@ -1069,7 +1081,7 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         if conflicted.contains(&target) {
             continue;
         }
-        let current = if let Some((_, content)) = staged.iter().find(|(p, _)| *p == target) {
+        let current = if let Some((_, content, _)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
             let Ok(disk) = std::fs::read_to_string(&target) else {
@@ -1080,20 +1092,24 @@ pub fn revert_nonconflicting_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<
         };
         match patch_content_with_hunk(&current, raw_path, hunk, true) {
             Ok(next) => {
-                if let Some(entry) = staged.iter_mut().find(|(p, _)| *p == target) {
+                if let Some(entry) = staged.iter_mut().find(|(p, ..)| *p == target) {
                     entry.1 = next;
                 } else {
-                    staged.push((target, next));
+                    staged.push((target, next, !current.is_empty()));
                 }
             }
             Err(_) => {
-                staged.retain(|(p, _)| *p != target);
+                staged.retain(|(p, ..)| *p != target);
                 conflicted.insert(target);
             }
         }
     }
     let mut written = 0;
-    for (target, content) in staged {
+    for (target, content, had_text) in staged {
+        // A file that comes to nothing from something is a file that the turn made: it is left as it is, and is not written empty (see `apply_hunk`).
+        if content.is_empty() && had_text {
+            continue;
+        }
         if write_whole(&target, &content).is_ok() {
             written += 1;
         }
@@ -1109,6 +1125,8 @@ mod disk_failure_tests;
 mod command_looks_tests;
 #[cfg(test)]
 mod binary_words_tests;
+#[cfg(test)]
+mod made_file_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
