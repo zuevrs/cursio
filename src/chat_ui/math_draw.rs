@@ -348,7 +348,7 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
             .rounded(px(CARD))
             .bg(inside.ground)
             .border_1()
-            .border_color(theme.card_border)
+            .border_color(theme.outline_of(inside.ground))
             .overflow_hidden()
             .child(head)
             .child(inside.lines)
@@ -365,7 +365,7 @@ pub(super) fn card(code: &str, id: usize, theme: Theme, mono: &SharedString, vie
         .rounded(px(CARD))
         .bg(ground)
         .border_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(ground))
         .overflow_hidden()
         .child(code_fade::SideScroll::new(id, lines, ground).into_any_element())
         // The button has the card's own ground, so that a formula that is taken sideways under it does not run through its word.

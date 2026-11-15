@@ -588,7 +588,7 @@ impl Render for PictureViewer {
                                     .rounded(px(design::R_SMALL))
                                     .bg(theme.overlay)
                                     .border_1()
-                                    .border_color(theme.overlay_border)
+                                    .border_color(design::edge(&theme, Tone::Floating))
                                     .text_size(px(THREAD_META))
                                     .text_color(dim(theme))
                                     .child("This picture moves: the first frame is shown"),

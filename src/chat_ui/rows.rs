@@ -2213,7 +2213,7 @@ pub(super) fn plan_row(steps: &[Step], ix: usize, theme: Theme, view: &WeakEntit
         .rounded(px(CARD))
         .bg(theme.chip)
         .border_1()
-        .border_color(theme.card_border)
+        .border_color(theme.outline_of(crate::theme::over(theme.chip, super::code_blocks::pane(theme))))
         .child(named(head, move || format!("chat-plan-{ix}")))
         .when(open, |this| {
             this.child(named(div().flex().flex_col().gap(px(S1)).px(px(S3)).pb(px(S3)).children(steps.iter().map(|step| {

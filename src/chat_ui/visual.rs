@@ -726,7 +726,7 @@ pub(super) fn card(kind: Visual, lang: &str, code: &str, id: usize, writing: boo
         forget_named(&format!("chat-visual-more-{id}"));
         forget_named(&format!("chat-visual-less-{id}"));
     }
-    let card = div().w_full().flex().flex_col().rounded(px(CARD)).bg(ground).border_1().border_color(theme.card_border).overflow_hidden().child(head).child(body);
+    let card = div().w_full().flex().flex_col().rounded(px(CARD)).bg(ground).border_1().border_color(theme.outline_of(ground)).overflow_hidden().child(head).child(body);
     // A right press on a diagram goes on up to the row, which opens the message's menu; the card tells it whose press that was, and the menu
     // has a line that copies the diagram's source (a diagram that is still being said is half of one: nothing to copy yet).
     let card = if kind == Visual::Mermaid && !writing {

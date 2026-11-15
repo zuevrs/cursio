@@ -410,16 +410,7 @@ fn faults(found: &BTreeMap<String, Vec<usize>>, table: &[(&str, usize, &str)], m
 
 /// The frames that still draw a neutral rim as an alpha border: its path, how many, and why it stays. A frame that is mended takes a number off its row.
 const OWN_RIMS: &[(&str, usize, &str)] = &[
-    ("src/chat_ui/code_blocks.rs", 3, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/cursor.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/govern.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/math_draw.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/picture_viewer.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/rich.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/rows.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
     ("src/chat_ui/scroller.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/view_find.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/chat_ui/visual.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
     ("src/findbar.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
     ("src/import_ui.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
     ("src/import_ui/keys_part.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),

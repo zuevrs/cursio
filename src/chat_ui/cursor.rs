@@ -1717,7 +1717,7 @@ impl ChatView {
                 .rounded(px(design::R_SMALL))
                 .text_size(px(META))
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(theme.outline_of(ground))
                 .dropdown_caret(true);
             let halfway = self.halfway_now(cx);
             if halfway.is_none() {

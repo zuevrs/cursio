@@ -730,7 +730,7 @@ pub(super) fn drift_banner(ix: usize, strays: &Strays, theme: Theme, mono: &Shar
                 .rounded(px(CARD))
                 .bg(tone.opacity(CARD_TINT))
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(theme.outline_of(crate::theme::over(tone.opacity(CARD_TINT), super::code_blocks::pane(theme))))
                 .child(glyph(assets::ALERT, crate::controls::ICON, legible(tone, theme)))
                 .child(
                     div()
