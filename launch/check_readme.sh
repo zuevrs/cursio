@@ -1,0 +1,74 @@
+#!/bin/sh
+# The face of the repository is calm, like the website: a headline, one sentence, one picture, the install line,
+# a few short sections, and what stays on the Mac. This pins that, so that a later edit does not bring a GIF, a
+# table or a long page back. It reads README.md and docs/WINDOWS.md and needs only sh, grep, awk, sed and perl.
+#
+#   sh launch/check_readme.sh
+#
+# It says every fault it finds and ends 1 if there was one. GIFs are not deleted: they stay in docs/img/gif, and the
+# Pictures part of CONTRIBUTING.md links the ones that no page shows.
+cd "$(dirname "$0")/.." || exit 2
+readme=README.md
+fail=0
+say() { echo "check_readme: $*"; fail=1; }
+
+# The first screen: the title, then the headline of the website.
+[ "$(sed -n 1p "$readme")" = "# Cursio" ] || say "line 1 is not '# Cursio'"
+sed -n 2,5p "$readme" | grep -qF 'Run every coding agent side by side.' || say "the headline 'Run every coding agent side by side.' is not under the title"
+
+# No GIF, no table, no badge.
+grep -qiE '\.gif' "$readme" && say "README.md names a GIF: the first page shows stills, and the GIFs stay in docs/img/gif"
+grep -qiE '<table' "$readme" && say "README.md has a table"
+grep -qE '^\|' "$readme" && say "README.md has a table row"
+grep -qiE 'shields\.io|badge\.svg|badgen' "$readme" && say "README.md has a badge"
+
+# At most four sections, and 'What stays on your Mac' besides them, last.
+others=$(grep '^## ' "$readme" | grep -vc '^## What stays on your Mac$')
+[ "$others" -le 4 ] || say "README.md has $others sections besides 'What stays on your Mac' (at most 4)"
+[ "$(grep '^## ' "$readme" | tail -n 1)" = "## What stays on your Mac" ] || say "'## What stays on your Mac' is not the last section"
+grep -q '^## Install$' "$readme" || say "there is no '## Install' section"
+
+# The install line, on a line of its own, and the disk image said in plain words.
+grep -qxF 'curl -fsSL https://cursio.dev/install.sh | sh' "$readme" || say "the install line 'curl -fsSL https://cursio.dev/install.sh | sh' is not on a line of its own"
+grep -qF 'releases' "$readme" || say "the disk image on Releases is not named"
+# The release number and the licence stand in the same sentence.
+grep -iE 'alpha' "$readme" | grep -qiE 'licen[cs]e' || say "the release number and the licence are not said in one sentence"
+
+# The guide, the reference and the website are linked.
+for door in 'docs/GUIDE.md' 'docs/REFERENCE.md' 'https://cursio.dev)'; do
+  grep -qF "$door" "$readme" || say "README.md does not link $door"
+done
+
+# One still picture on the first screen (before the first section), at most one in each section.
+awk '
+  /^## / { part = $0 }
+  /<img / { count[part]++ }
+  END {
+    if (count[""] != 1) { print "check_readme: the first screen has " count[""] + 0 " pictures (one wanted)"; bad = 1 }
+    for (p in count) if (p != "" && count[p] > 1) { print "check_readme: " p " has " count[p] " pictures (at most one)"; bad = 1 }
+    exit bad
+  }' "$readme" || fail=1
+
+# The video goes where the marker is.
+[ "$(grep -c '<!-- launch-video -->' "$readme")" = 1 ] || say "the marker <!-- launch-video --> must stand once, where the video goes"
+
+# The address is the repository's own, and the page is plain: no emoji, no centred HTML. The old owner's name is
+# joined here from two pieces, so that a search of a new text for it finds nothing.
+old="cursio""-dev"
+grep -qF "$old" "$readme" && say "README.md names $old: the repository is zuevrs/cursio"
+perl -CSD -ne 'if (/[\x{1F000}-\x{1FFFF}\x{2600}-\x{27BF}]/) { $bad = 1 } END { exit $bad }' "$readme" || say "README.md has an emoji"
+grep -qiE '<center|align="center"|<p align|<div align' "$readme" && say "README.md centres something with HTML"
+
+# No other product is named: what is said of cmux, Orca and T3 Code is the evidence for a comparison elsewhere, never this page.
+grep -qiwE 'cmux|orca|t3 code' "$readme" && say "README.md names another product: a comparison is not on this page"
+
+# The Windows steps live in docs/WINDOWS.md, under 'What does not work yet'; the README keeps one sentence and a link.
+grep -q 'cursio-launch.exe' "$readme" && say "the steps for Windows are still in README.md: they live in docs/WINDOWS.md"
+grep -q '^## What does not work yet$' docs/WINDOWS.md || say "docs/WINDOWS.md has no '## What does not work yet'"
+grep -qF 'docs/WINDOWS.md#what-does-not-work-yet' "$readme" || say "README.md has no link to docs/WINDOWS.md#what-does-not-work-yet"
+
+# The GIFs are kept.
+[ "$(find docs/img/gif -name '*.gif' | wc -l)" -ge 6 ] || say "a GIF of docs/img/gif is gone (they stay)"
+
+[ "$fail" = 0 ] && echo "check_readme: PASS"
+exit "$fail"

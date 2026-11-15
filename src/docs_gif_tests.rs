@@ -207,21 +207,35 @@ fn unnamed(pages: &[(String, String)], gifs: &[String]) -> Vec<String> {
     gifs.iter().filter(|name| !pages.iter().any(|(_, text)| text.contains(&format!("img/gif/{name}")))).cloned().collect()
 }
 
+/// The pages that name a GIF: those that show one (`pages()`) and `CONTRIBUTING.md`, whose "Pictures" section links, and does not show, the GIFs that no page shows.
+/// Mended to the new fact (A881): the README is a calm first page of stills, so `hero.gif` and `manager-board.gif` are shown by no page; they are kept, and a link
+/// there is how a page names a GIF it does not show (a page that SHOWS one is still held to an `<img>` with an `alt`, by `pages()` and `problems_of_pages`).
+fn naming_pages() -> Vec<(String, String)> {
+    let mut found = pages();
+    let path = "CONTRIBUTING.md";
+    found.push((path.to_string(), std::fs::read_to_string(root().join(path)).unwrap_or_else(|error| panic!("{path}: {error}"))));
+    found
+}
+
 #[test]
 fn every_gif_a_page_shows_is_a_gif_that_moves_and_has_words() {
     let pages = pages();
     let problems = problems_of_pages(&pages, &gif_files(), &root());
     assert!(problems.is_empty(), "the GIFs of the pages:\n{}", problems.join("\n"));
-    // The test must have looked at something: the README is the page that shows them.
+    // The test must have looked at something: the guide shows GIFs, and the README shows none. Mended to the new fact (A881): the README used to be the
+    // page that showed them, and this line asked for at least one there; the first page shows stills only now (`launch/check_readme.sh` holds the same).
+    let gif_tags = |text: &str| img_tags(text).iter().filter(|tag| attribute(tag, "src").is_some_and(|src| src.ends_with(".gif"))).count();
     let readme = &pages[0].1;
-    let shown = img_tags(readme).iter().filter(|tag| attribute(tag, "src").is_some_and(|src| src.ends_with(".gif"))).count();
-    assert!(shown > 0, "README.md shows no GIF: the page shows the abilities of Cursio as GIFs (docs/img/gif)");
+    assert_eq!(gif_tags(readme), 0, "README.md shows a GIF: the first page shows stills, and the GIFs stay in docs/img/gif");
+    let shown: usize = pages.iter().map(|(_, text)| gif_tags(text)).sum();
+    assert!(shown > 0, "no page shows a GIF: the guide shows the abilities of Cursio as GIFs (docs/img/gif)");
 }
 
 #[test]
 fn every_gif_of_the_folder_is_named_by_the_readme_or_the_guide() {
-    let missing = unnamed(&pages(), &gif_files());
-    assert!(missing.is_empty(), "docs/img/gif holds GIFs that README.md and docs/*.md do not name: {missing:?}");
+    // The name of the test is older than the new fact (A881): a GIF is named by a page that shows it or by `CONTRIBUTING.md`, which links the two that no page shows.
+    let missing = unnamed(&naming_pages(), &gif_files());
+    assert!(missing.is_empty(), "docs/img/gif holds GIFs that README.md, docs/*.md and CONTRIBUTING.md do not name: {missing:?}");
 }
 
 /// A GIF of the smallest kind: a header, a table of two colours, and for each of `frames` a graphic control extension and an image

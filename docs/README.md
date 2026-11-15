@@ -5,6 +5,6 @@ Pick what you want to do.
 - **I want to start.** The [guide](GUIDE.md) goes task by task, from your first Thread to a pull request. [INSTALL.md](INSTALL.md) has the download, the first screen and what leaves your Mac.
 - **I want my agents to tell me, and to use Cursio.** [agents.md](agents.md) says how each agent is connected and what Cursio changes for it.
 - **I want to script it.** [scripts.md](scripts.md) has `cursio run` and driving the window from a file.
-- **I want it on another computer.** [remote.md](remote.md) puts a Mac mini or a Linux server in the same window. On a PC, [On Windows](../README.md#on-windows) has the first build.
+- **I want it on another computer.** [remote.md](remote.md) puts a Mac mini or a Linux server in the same window. On a PC, [What does not work yet](WINDOWS.md#what-does-not-work-yet) has the first build.
 - **I want the exact keys and settings.** [REFERENCE.md](REFERENCE.md) has the command line, the settings and the shortcuts.
-- **I want to build it or help.** [Build it](../README.md#build-it) is a few commands, and [REFERENCE.md](REFERENCE.md#working-on-the-code) says how the code is tested. [WINDOWS.md](WINDOWS.md) is what to know when you write code for Windows. [RELEASE.md](RELEASE.md) and [WINDOWS_PC.md](WINDOWS_PC.md) are for the people who make the releases.
+- **I want to build it or help.** [Build it](../CONTRIBUTING.md#build-it) is a few commands, and [REFERENCE.md](REFERENCE.md#working-on-the-code) says how the code is tested. [WINDOWS.md](WINDOWS.md) is what to know when you write code for Windows. [RELEASE.md](RELEASE.md) and [WINDOWS_PC.md](WINDOWS_PC.md) are for the people who make the releases.

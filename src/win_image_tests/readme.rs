@@ -1,5 +1,7 @@
-//! What `release/windows/README.md` says of the Windows image (t4) and what the README of the repository says of Windows (t6): each fact that a person
-//! or a release maintainer acts on is held, so that a rewrite of the page cannot drop it without a test saying which.
+//! What `release/windows/README.md` says of the Windows image (t4) and what the pages of the repository say of Windows (t6): each fact that a person
+//! or a release maintainer acts on is held, so that a rewrite of the page cannot drop it without a test saying which. Since A881 the steps and the list
+//! for a PC are `docs/WINDOWS.md`, under `## What does not work yet` (the README's old `## On Windows`, moved word for word), and the README keeps ONE
+//! sentence about Windows and a link to it: the tests below were mended to that new place and say so on their lines.
 
 use super::{read, unix};
 use std::path::Path;
@@ -54,18 +56,22 @@ fn the_readme_of_the_folder_says_what_a_clean_pc_needs_in_the_words_the_program_
     assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763"));
 }
 const ROOT_README: &str = "README.md";
+/// The page that holds the steps and the list for a PC, and the heading it holds them under (the README's old `## On Windows`, A881).
+const WINDOWS_PAGE: &str = "docs/WINDOWS.md";
+const WINDOWS_HEADING: &str = "\n## What does not work yet\n";
 
-/// The text of the part of the README that follows `heading`, up to the next heading of the same level.
+/// The text of the part of a page that follows `heading`, up to the next heading of the same level.
 fn part<'a>(text: &'a str, heading: &str) -> &'a str {
-    let from = text.find(heading).unwrap_or_else(|| panic!("the README has no {heading:?}"));
+    let from = text.find(heading).unwrap_or_else(|| panic!("the page has no {heading:?}"));
     let rest = &text[from + heading.len()..];
     &rest[..rest.find("\n## ").unwrap_or(rest.len())]
 }
 
 #[test]
 fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is_not_done_as_a_list() {
-    let text = unix(&read(ROOT_README));
-    let windows = part(&text, "\n## On Windows\n");
+    // Mended to the new place (A881): the part is `docs/WINDOWS.md`'s `## What does not work yet`, and the README keeps one sentence and the link.
+    let text = unix(&read(WINDOWS_PAGE));
+    let windows = part(&text, WINDOWS_HEADING);
     for needle in [
         "\"Windows protected your PC\" (SmartScreen)",
         "click **More info**, then **Run anyway**",
@@ -77,9 +83,10 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
         "`server.log`",
         "`crash-<date>-<time>-<number>.txt`",
         "never a path of yours",
-        "[release/windows/README.md](release/windows/README.md)",
+        // Mended to the new fact: the link is written from `docs/`, so it climbs one folder (it was `(release/windows/README.md)` in the README).
+        "[release/windows/README.md](../release/windows/README.md)",
     ] {
-        assert!(windows.contains(needle), "the Windows part of the README does not say `{needle}`");
+        assert!(windows.contains(needle), "the Windows part of `{WINDOWS_PAGE}` does not say `{needle}`");
     }
     assert!(windows.contains(crate::win_git::GET_IT), "the README gives the place to get Git for Windows that the program says");
     // The names it gives are the names that the code writes (the crash file's is held in crash_file).
@@ -97,14 +104,18 @@ fn the_readme_has_a_windows_part_with_the_smartscreen_steps_the_logs_and_what_is
     }
     assert!(!gaps.contains("the Browser pane (`cursio browser`) are not there"), "the README still says that the browser is not on Windows");
     assert!(gaps.contains("The browser of the agents (`cursio browser`") && gaps.contains("has not been seen by a person"), "the list says what was seen of the browser, and what was not");
-    // The line about the other systems names the build for Windows, and the sentence of the floor of the Mac release is where it was.
-    assert!(text.contains("with a first, unsigned build for Windows (On Windows, above)"));
-    assert!(text.contains("macOS 15 or newer"));
+    // The README keeps ONE sentence about Windows and a link to this part, and the sentence of the floor of the Mac release is where it was.
+    // Mended to the new fact: the README had a line about the other systems that named the part as "(On Windows, above)"; the part is not in the README
+    // any more, and the README's own line says "On a PC?" and links the heading.
+    let readme = unix(&read(ROOT_README));
+    assert!(readme.contains("](docs/WINDOWS.md#what-does-not-work-yet)"), "the README does not link the Windows part");
+    assert!(readme.contains("macOS 15 or newer"));
 }
 #[test]
 fn the_readme_names_the_crash_file_as_the_code_names_it_and_says_what_is_in_it() {
-    let text = unix(&read(ROOT_README));
-    let windows = part(&text, "\n## On Windows\n");
+    // Mended to the new place (A881): the part is `docs/WINDOWS.md`'s `## What does not work yet`.
+    let text = unix(&read(WINDOWS_PAGE));
+    let windows = part(&text, WINDOWS_HEADING);
     // `crash-<date>-<time>-<number>.txt` is `crash-2026-11-05-011012-4242.txt`: the date, the time of day and the number of the process.
     let name = crate::crash_file::file_name(1_793_841_012, 4242);
     assert_eq!(name, "crash-2026-11-05-011012-4242.txt");
@@ -117,8 +128,10 @@ fn the_readme_names_the_crash_file_as_the_code_names_it_and_says_what_is_in_it()
 
 #[test]
 fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_not_promise_windows_10() {
-    let text = unix(&read(ROOT_README));
-    let windows = part(&text, "\n## On Windows\n");
+    // Mended to the new place (A881): the first paragraph is that of `docs/WINDOWS.md`'s `## What does not work yet`, and the README's one sentence
+    // about Windows is held below as the pointer.
+    let page = unix(&read(WINDOWS_PAGE));
+    let windows = part(&page, WINDOWS_HEADING);
     let first = windows.trim_start().split("\n\n").next().expect("the Windows part has a first paragraph");
     // What was run is Windows 11 (the build was tried on a Windows 11 PC). The floor of the code is named, and it is told not to be a promise: the README said "a first build for
     // 64-bit Windows 10 (version 1809 or newer) and Windows 11" while nothing had run on Windows 10 (the 1809 is what the pseudo-console of a pane needs).
@@ -127,21 +140,26 @@ fn the_readme_says_that_windows_11_is_the_only_windows_it_has_run_on_and_does_no
     assert!(first.contains("Windows 10 version 1809 or newer") && first.contains("Nobody has run it on Windows 10"), "{first}");
     assert!(first.contains("not a promise that it works there"), "{first}");
     assert!(!first.contains("first build for 64-bit Windows 10") && !first.contains("Windows 10 (version 1809 or newer) and Windows 11"), "{first}");
-    // The pointer at the end of the Download part says the same in short.
-    let download = part(&text, "\n## Download\n");
-    let pointer = download.lines().find(|line| line.starts_with("On a PC?")).expect("the Download part points a person on a PC to the Windows part");
+    // The README's one sentence about Windows says the same in short, in the Install part. Mended to the new fact: the README has no Download part, and
+    // the pointer links `docs/WINDOWS.md#what-does-not-work-yet` and not a part of its own.
+    let readme = unix(&read(ROOT_README));
+    let install = part(&readme, "\n## Install\n");
+    let pointer = install.lines().find(|line| line.starts_with("On a PC?")).expect("the Install part points a person on a PC to the Windows part");
     assert!(pointer.contains("64-bit Windows 11") && pointer.contains("no other Windows") && !pointer.contains("Windows 10"), "{pointer}");
+    assert!(pointer.contains("](docs/WINDOWS.md#what-does-not-work-yet)"), "{pointer}");
     // The floor that the README names is the one that the installer and the doctor name (the README of the folder holds the same line).
     assert!(unix(&read("release/windows/cursio.iss")).contains("MinVersion=10.0.17763") && unix(&read("src/doctor/windows.rs")).contains("Windows 10 version 1809"));
 }
 
 #[test]
 fn the_download_part_asks_a_person_on_an_intel_mac_or_windows_on_arm_to_open_an_issue_and_says_they_would_be_the_first() {
+    // Mended to the new fact (A881): the part that holds the requirements is `## Install` (it was `## Download`), and the repository is `zuevrs/cursio`
+    // (the line used to point at the Issues page of the old owner's name).
     let text = unix(&read(ROOT_README));
-    let download = part(&text, "\n## Download\n");
-    let line = download.lines().find(|line| line.starts_with("Intel Mac or Windows on ARM? Open an issue")).expect("the Download part has the line for the two kinds of machine that nobody has tried");
-    assert!(line.contains("https://github.com/cursio-dev/cursio/issues") && line.contains("has not been tried on either") && line.contains("you would be the first"), "{line}");
+    let download = part(&text, "\n## Install\n");
+    let line = download.lines().find(|line| line.starts_with("Intel Mac or Windows on ARM? Open an issue")).expect("the Install part has the line for the two kinds of machine that nobody has tried");
+    assert!(line.contains("https://github.com/zuevrs/cursio/issues") && line.contains("has not been tried on either") && line.contains("you would be the first"), "{line}");
     // It stands with the requirements, after the sentence that says who the release is for and before the words about the alpha, and not at the end of the page.
-    let at = |needle: &str| download.find(needle).unwrap_or_else(|| panic!("the Download part has no {needle:?}"));
+    let at = |needle: &str| download.find(needle).unwrap_or_else(|| panic!("the Install part has no {needle:?}"));
     assert!(at("You need a Mac with Apple silicon") < at("Intel Mac or Windows on ARM?") && at("Intel Mac or Windows on ARM?") < at("This is an alpha"));
 }

@@ -279,7 +279,9 @@ fn the_pages_name_the_dmg_of_each_cpu_as_the_program_asks_for_it_and_say_which_r
     let sentence = after.split("\n\n").next().unwrap();
     assert!(sentence.contains(&format!("`{intel}`")), "the sentence under the marker does not name `{intel}`: {sentence}");
     assert!(sentence.contains("only when") && sentence.contains("on its page"), "the sentence under the marker does not say that a release has the Intel dmg only when it is on its page: {sentence}");
-    assert!(readme.contains("CURSIO_MAC_ARCH=x86_64 ./bundle.sh"), "the README does not say how a person builds the Intel app");
+    // Mended to the new fact (A881): the calm README keeps the sentence above and no build line; how a person builds the Intel app is in `CONTRIBUTING.md`, in
+    // its part `Build it` (the README's old line was the same words).
+    assert!(read("CONTRIBUTING.md").contains("CURSIO_MAC_ARCH=x86_64 ./bundle.sh"), "CONTRIBUTING.md does not say how a person builds the Intel app");
     let release = read("docs/RELEASE.md");
     let (arm_page, intel_page) = (dmg_name("X.Y.Z"), intel_dmg_name("X.Y.Z"));
     assert!(release.contains(&format!("`{arm_page}`")) && release.contains(&format!("`{intel_page}`")), "RELEASE.md names the dmg of each CPU as `{arm_page}` and `{intel_page}`");

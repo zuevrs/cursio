@@ -22,8 +22,10 @@ fn cards_named_for_windows() -> (BTreeSet<&'static str>, Vec<&'static str>) {
 
 #[test]
 fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open_and_reveal_are_written_and_not_that_they_do_nothing() {
-    let readme = unix(&read("README.md"));
-    let windows = part(&readme, "\n## On Windows\n", "\n## ");
+    // Mended to the new place (A881): the part for Windows is `docs/WINDOWS.md`'s `## What does not work yet` (it was the README's `## On Windows`, which
+    // the README no longer holds: it keeps one sentence and a link).
+    let readme = unix(&read("docs/WINDOWS.md"));
+    let windows = part(&readme, "\n## What does not work yet\n", "\n## ");
     let gaps = windows.split("What does not work on Windows yet:\n").nth(1).expect("the Windows part lists what does not work yet");
 
     // The code has a door for Windows: Explorer shows a path or opens a file that does not run, Notepad shows a program, a script or a shortcut as text, and the editor that
@@ -57,7 +59,9 @@ fn the_first_pages_say_that_windows_runs_it_which_cards_offer_what_and_that_open
     // The page for whoever writes the code no longer says that Windows does not run it.
     let page = unix(&read("docs/WINDOWS.md"));
     let first = page.split("\n\n").nth(1).expect("the first paragraph after the title");
-    assert!(!first.contains("does not run it") && first.contains("runs on Windows") && first.contains("README.md"), "{first}");
+    // Mended to the new fact (A881): the paragraph used to send a reader to the README's part `On Windows` (`README.md`); that part is now the one below
+    // it, so the paragraph links `#what-does-not-work-yet` and no longer names the README.
+    assert!(!first.contains("does not run it") && first.contains("runs on Windows") && first.contains("(#what-does-not-work-yet)"), "{first}");
 
     // The changelog of the version says in one line what a PC is shown to get an agent and what it is told of Node.js, and its older line about the cards that offer their
     // `npm` line names Claude Code with the other two.
