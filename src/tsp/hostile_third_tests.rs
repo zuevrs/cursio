@@ -403,8 +403,8 @@ fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
         eprintln!("MEASURE tsp frame | a frame of 35,000 set operations ({} bytes) | {} ms of CPU for feed and paint", body.len(), took.as_millis());
         need(told.is_empty() && sent == 1, || format!("{sent} pieces of news for a frame, and {told:?} told"))
     });
-    // The operations of a frame are charged for what they copy and look through, and a frame may cost four gigabytes of that (`FRAME_WORK`, about a second of the
-    // host's time while the pane's lock is held). The first of a hundred thousand rows is moved to the end, which moves the places of all the rest, two and a half
+    // The operations of a frame are charged for what they copy and look through, and a frame may cost four gigabytes of that (`FRAME_WORK`: what the host does
+    // while it holds the pane's lock). The first of a hundred thousand rows is moved to the end, which moves the places of all the rest, two and a half
     // thousand times in one frame: what is left of the frame after the operation that went over is not done, and the program is told.
     matrix.cell("a frame of 2,500 moves of the first of 100,000 rows to the end is cut short and told", 40_000_000, || {
         let mut tsp = with_rows(100_000);

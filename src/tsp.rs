@@ -60,13 +60,14 @@ const MAX_TEXT: usize = 8 << 20;
 pub(crate) const MAX_SURFACE: usize = 128 << 20;
 /// What the operations of one frame may cost together, in bytes that they copy, look through or move (`Surface::charge`, `link`, `unlink`). The host does a
 /// frame while it holds the pane's lock, and a frame of a hundred thousand operations that each looked through a text of eight megabytes held it for minutes.
-/// Four gigabytes is about a second of looking through the memory. It is far more than a surface may hold, so that the frame that makes a surface again from
-/// what it holds (`rebuild`) is always taken in, and more than a frame that is said as it is meant to be.
+/// It is a count of what the operations are charged and not a measure of time: a frame that spends all of it on the moves of the places of a list of a hundred
+/// thousand rows ended in 0.1 to 0.2 s in the test program (`hostile_third_tests`). It is far more than a surface may hold, so that the frame that makes a
+/// surface again from what it holds (`rebuild`) is always taken in, and more than a frame that is said as it is meant to be.
 const FRAME_WORK: usize = 4 << 30;
 /// The most parts that the body of one message may be made of: each `[`, `{` and `,` that is not in a text is one. The body is read to values that hold about
 /// thirty bytes for each part (a hundred for each member of an object), and are copied once more to be told to the windows, while the pane's lock is held: a
-/// frame of a quarter of a million operations of five parts each was five megabytes that held half a gigabyte. A frame of a real program has a few hundred
-/// parts, and the first frame of a large screen a few tens of thousands.
+/// frame of a quarter of a million operations of five parts each was five megabytes that held half a gigabyte. The number is above the sixty thousand parts of
+/// a screen of 200 by 60 cells that is made as one node of five parts for each cell.
 const MOST_PARTS: usize = 200_000;
 /// What a node costs besides its words: the node, its place in the table and in its parent's list.
 const NODE_WEIGHT: usize = 200;
