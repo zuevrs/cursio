@@ -2316,6 +2316,25 @@ pub(super) fn queue_menu(
     }
 }
 
+/// The title in the head of the card of a turn's changes (`3 Files Changed`), the one part of the head that gives way: the numbers after it and the buttons at its right keep their whole
+/// width, and where the head is narrower than all of them the title breaks at its space and only its first line is seen (`3 Files`), where it used to keep its width and let a button
+/// be painted over the end of the numbers. With room it is one line in a box of its own size. The box is made by the first of its two children, the title in one line and not drawn: it
+/// gives the box its width and height. The second is the title laid over it, as wide as the box, so that it breaks where the box is narrower and the box cuts off the line that does
+/// not fit. Known by `turn-title-N`.
+fn changed_title(ix: usize, title: SharedString, theme: Theme) -> Div {
+    named(
+        div()
+            .relative()
+            .min_w_0()
+            .overflow_hidden()
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(theme.text)
+            .child(div().whitespace_nowrap().invisible().child(title.clone()))
+            .child(div().absolute().top_0().left_0().w_full().child(title)),
+        move || format!("turn-title-{ix}"),
+    )
+}
+
 /// The one line at the end of a turn that changed files: `3 Files Changed +19 −3`, which a press opens to a row for each file (the badge
 /// of its language, its bare name, plain counts, and a press on it shows what was changed in it), and at its right the three things to
 /// do with the changes: `Review` them in the list of the window, `Undo All` (take the turn's changes back) and `Keep All`. It is one lit
@@ -2383,8 +2402,8 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
                         }
                     })
                     .child(div().w(px(12.0)).flex_none().child(chevron(open)))
-                    .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(title)))
-                    .child(counts_chip((added, removed), theme, mono)),
+                    .child(changed_title(ix, SharedString::from(title), theme))
+                    .child(named(counts_chip((added, removed), theme, mono), move || format!("turn-counts-{ix}"))),
                 &stop_of(&format!("turn-changes-{ix}")),
                 format!("turn-changes-{ix}"),
                 &theme,
