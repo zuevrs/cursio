@@ -128,6 +128,8 @@ fn an_agent_with_no_level_to_name_opens_its_own_list_of_modes_and_one_with_no_mo
     assert!(open.contains_key(&row_name("mode", "default")) && open.contains_key(&row_name("mode", "plan")), "its own two: {:?}", names_with(&open, "chat-setting-mode-"));
     assert!(!open.contains_key("chat-access-plan-track"), "no switch beside levels there are none of");
     shut(cx, handle);
+    // The window lock is held by one window at a time.
+    drop(_guard);
     // Pi has no mode at all.
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Pi"), Event::Settings { items: fixtures::learned(&fixtures::pi()) }]);
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
@@ -310,8 +312,9 @@ fn a_worktree_has_no_line_and_neither_has_a_thread_with_no_source_or_no_reposito
     assert!(tree.contains_key("chat-where-branch"), "and the chain says Worktree where the branch would be");
     *now.borrow_mut() = WhereNow::default();
     assert!(notice_in(&step(cx, handle, |window, cx| drawn_at(window, cx, 860.0))).is_none(), "no repository, no line");
-    // No source: a Thread the window never told where the folder stands.
+    // No source: a Thread the window never told where the folder stands has no chain and no line (the window lock is held by one window at a time).
+    drop(_guard);
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default")]);
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
-    assert!(notice_in(&boxes).is_none() && boxes.contains_key("chat-where-folder"), "{:?}", names_with(&boxes, "chat-"));
+    assert!(notice_in(&boxes).is_none() && !boxes.contains_key("chat-where") && boxes.contains_key("chat-setting-model"), "{:?}", names_with(&boxes, "chat-"));
 }

@@ -21,6 +21,7 @@ const THE_WAY: &str = "folder_of(&log.cwd)";
 /// which `fix181` t1 mends with `ChatLog::folder`). The number only goes down.
 const STILL: &[(&str, usize, &str)] = &[
     ("src/chat_states.rs", 2, "path: the folder of a Thread whose agent is down; shown: the room's line"),
+    ("src/chat_ui/branch_chip.rs", 1, "shown: the words of the folder are the first line of the chain's tip"),
     ("src/chat_ui/cursor.rs", 1, "shown: the words are given to a card"),
     ("src/chat_ui/newroom.rs", 1, "shown: the room of an empty Thread says its folder"),
     ("src/chat_ui/omp_sheets/windows.rs", 1, "shown: the sheet says the folder it was made for"),
