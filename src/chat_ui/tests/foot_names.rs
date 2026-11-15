@@ -1,13 +1,15 @@
 //! The names that the pieces of the row over the field carry (b708, `pack_hidden_reds` t2). A piece that the row did not draw in a frame (folded behind a
 //! shut `+N`, or no row at all) is not there to be pressed, so it has no name: `Acts::forget_unplaced`. `branch_view_gui.sh` was red from r163 because
 //! `ctl chat-above-branch` pressed the box of a frame in which the chip of the branch had stood 124 points wide beside the line `Not pushed yet · Push`,
-//! and the row of the next frame had folded it behind a `+1` of 37 points: the click fell on the empty place beside the `+1` and no popover opened.
+//! and the row of the next frame had folded it behind a `+1` of 37 points: the click fell on the empty place beside the `+1` and no popover opened. That chip is the chain
+//! in the bar's foot now (`design50a_composer_row_where_access_context`, `branch_chip`): it keeps the name, the row has nothing to fold of it, and the bar forgets the name in
+//! the frames in which it does not draw the chain (`slots::ChatView::bar`).
 
 use super::*;
 use crate::chat_ui::cursor::Acts;
 use crate::probe;
 
-/// Every name in `names` stands where the chip of the branch stood in the frame before the row folded it.
+/// Every name in `names` stands where a piece of the row (or the chain of the bar's foot) stood in the frame before.
 #[cfg(feature = "offscreen")]
 fn stood_in_an_earlier_frame(names: &[&str]) {
     let at = gpui_kit::Bounds::new(gpui_kit::point(px(195.0), px(757.0)), gpui_kit::size(px(124.0), px(24.0)));
@@ -44,14 +46,11 @@ fn a_row_that_took_every_piece_forgets_nothing() {
 
 #[cfg(feature = "offscreen")]
 #[test]
-fn the_chip_of_the_branch_that_the_row_folded_has_no_name_and_nothing_else_loses_its_own() {
+fn the_chain_of_the_bars_foot_is_no_piece_of_the_row_and_keeps_its_name_whatever_the_row_folds() {
     stood_in_an_earlier_frame(&EVERY_NAME);
-    let acts = Acts { branch: Some(("Create pull request".to_string(), None, div().into_any_element())), ..Acts::default() };
+    let acts = Acts { changes: Some(("Commit".to_string(), div().into_any_element())), ports: Some(("127.0.0.1:3000 Open".to_string(), div().into_any_element())) };
     acts.forget_unplaced();
-    assert!(!known("chat-above-branch"), "the chip is folded behind `+1`: a `ctl` on its name would press the empty place beside the `+1` (b708)");
-    for name in EVERY_NAME.iter().filter(|name| **name != "chat-above-branch") {
-        assert!(known(name), "{name} belongs to a piece that was drawn, or to the row itself, and keeps its box");
-    }
+    assert!(known("chat-above-branch"), "the row does not know the chain: a name that the bar gave it is the bar's to forget");
 }
 
 #[cfg(feature = "offscreen")]

@@ -367,11 +367,20 @@ impl Workspace {
         card::branch_view::conflict_tip(probe)
     }
 
-    /// What the chip over the field of a Thread says: none where the folder of its pane is no git repository, nothing was heard yet, or
-    /// GitHub could not be asked.
+    /// What the chain in the foot of a Thread's card says of the pull request of its branch: none where the folder of its pane is no git repository, nothing was heard
+    /// yet, or GitHub could not be asked.
     pub(in crate::workspace) fn branch_chip_of(&self, id: PaneId) -> Option<crate::chat_ui::BranchChip> {
         let folder = self.files.card.ship.folders.get(&self.branch_folder_of(id)?)?;
         card::branch_view::chip(folder.pr.as_ref(), folder.graph.as_ref())
+    }
+
+    /// Where the folder of a pane stands now, as the window follows it (`project_follow`, also for a pane on another Computer): the branch it is on, or the first letters of
+    /// the commit where it is on none, and whether it is a linked worktree of its project. None for a pane the window does not know; a folder that is no git repository
+    /// has no branch and is no worktree.
+    pub(in crate::workspace) fn where_of(&self, id: PaneId) -> Option<crate::chat_ui::WhereNow> {
+        let pane = self.panes.get(&id)?;
+        let found = pane.project.as_ref().filter(|project| project.kind == projects::Kind::Git);
+        Some(crate::chat_ui::WhereNow { branch: found.and_then(|found| found.branch.clone()), worktree: found.is_some_and(|found| found.copy.is_some()) })
     }
 }
 

@@ -1,7 +1,11 @@
-//! The chip over the field that says where the branch of the Thread stands (`#13 · 2 checks running`, `Create pull request`) and opens the
-//! Branch view. What it says is the window's to know (it reads GitHub and git for the folder of the pane), so the window hands the Thread
-//! a source to ask, as it does for the door of the head (`set_door_source`), and a press goes back as `ChatEvent::Branch` with the box the
-//! chip was drawn in, so that a popover can open from it where the panel has no room.
+//! The chip in the foot of the card that says where the Thread works, `folder > branch`, and opens the Branch view (`design50a_composer_row_where_access_context`, the owner's words
+//! «у них удобно сразу показано где работаем»). It is the chip that stood over the field since r78 (`#13 · 2 checks running`, `Create pull request`) made one step wider and moved down
+//! to the bar: not a second chip. What the pull request is doing is its dot and the second line of its tip (the Branch view that a press opens has all of it).
+//!
+//! What it says is the window's to know (it reads git and GitHub for the folder of the pane), so the window hands the Thread two sources to ask, as it does for the door of the head
+//! (`set_door_source`): the one that says where the folder stands NOW (`set_where_source`: the branch it is on, and whether it is a linked Worktree) and the one that says how the
+//! branch's pull request stands (`set_branch_source`). A press goes back as `ChatEvent::Branch` with the box the chip was drawn in, so that a popover can open from it where the
+//! panel has no room.
 
 use super::*;
 use std::cell::Cell;
@@ -16,16 +20,28 @@ pub enum BranchTone {
     Quiet,
 }
 
-/// What the chip says: its words, and the dot it has (the offer to make a pull request has none: it is not a state yet).
+/// What the pull request of the branch says: its words, and the dot it has (the offer to make a pull request has none: it is not a state yet).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct BranchChip {
     pub words: String,
     pub tone: Option<BranchTone>,
 }
 
-/// How the window answers the chip of one pane: what it says now, or none where there is nothing to say (no repository, no `gh`, no
+/// How the window answers for the pull request of one pane's branch: what it says now, or none where there is nothing to say (no repository, no `gh`, no
 /// remote, nothing asked of GitHub yet).
 pub type BranchSource = Rc<dyn Fn(&App) -> Option<BranchChip>>;
+
+/// Where the folder of a pane stands now, as the window last read it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WhereNow {
+    /// The branch the folder is on, or the first letters of the commit where it is on none; none where the folder is no repository.
+    pub branch: Option<String>,
+    /// The folder is a linked worktree of its project.
+    pub worktree: bool,
+}
+
+/// How the window answers where the folder of one pane stands now: none where it does not know the pane.
+pub type WhereSource = Rc<dyn Fn(&App) -> Option<WhereNow>>;
 
 /// How the window says that a switch of branch stopped halfway in the folder of this pane (b381): the words that say why a commit does nothing, or none. The
 /// pill that offers a commit over the field is off while there are some.
@@ -37,6 +53,7 @@ pub(super) struct BranchHold {
     source: Option<BranchSource>,
     at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     halfway: Option<HalfwaySource>,
+    place: Option<WhereSource>,
 }
 
 /// The colour of the dot for a tone. `waiting` and `done` are the tokens for dots; a failing check is the red that the chip in the head
@@ -50,8 +67,125 @@ pub fn branch_dot(tone: BranchTone, theme: Theme) -> gpui_kit::Hsla {
     }
 }
 
+// ---- the chain as data
+
+/// From how wide the pane is, in points, that the foot has the chain: under it the model chip keeps the room the chain would take.
+pub(super) const CHAIN_FROM: f32 = 420.0;
+/// The most letters of each part that the chain keeps: a longer name is cut between whole clusters with an ellipsis (`graphemes::head`), and the tip has all of it.
+const COMPUTER_MOST: usize = 16;
+const FOLDER_MOST: usize = 24;
+const BRANCH_MOST: usize = 32;
+
+/// What the chain is made from, as the window and the Thread told it.
+pub(super) struct ChainFacts<'a> {
+    /// The folder the Thread works in as the head says it (`~/work/alpha`); empty where the Thread has none.
+    pub path: &'a str,
+    /// The name of the Computer the Thread runs on, or none for this Mac.
+    pub computer: Option<&'a str>,
+    /// What this Mac is called, for the tip of a Thread that runs here.
+    pub this_mac: &'a str,
+    pub now: Option<&'a WhereNow>,
+    /// How the pull request of the branch stands.
+    pub pull_request: Option<&'a BranchChip>,
+}
+
+/// The third part of the chain: where the Thread's work is kept.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Third {
+    Branch(String),
+    /// A linked worktree says `Worktree` where the branch would be: its branch is its own, and the tip has it.
+    Worktree,
+}
+
+/// What the chain says: `Computer > folder > branch`, each part cut to what it may be, and what the tip says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct Chain {
+    pub computer: Option<String>,
+    pub folder: String,
+    pub third: Option<Third>,
+    /// The dot of the pull request, where there is one.
+    pub tone: Option<BranchTone>,
+    /// The tip: the whole path first, then the computer, the branch as it is called and how the pull request stands.
+    pub path: String,
+    pub more: String,
+    /// A press has a repository to show (the Branch view): a folder that is no repository is a label.
+    pub opens: bool,
+}
+
+impl Chain {
+    /// The parts as the words that a person reads, with `>` between them.
+    #[cfg(test)]
+    pub(super) fn words(&self) -> String {
+        let third = self.third.as_ref().map(|third| match third {
+            Third::Branch(branch) => branch.clone(),
+            Third::Worktree => "Worktree".to_string(),
+        });
+        self.computer.iter().cloned().chain(Some(self.folder.clone())).chain(third).collect::<Vec<_>>().join(" > ")
+    }
+}
+
+/// `words` cut to `most` letters between whole clusters, with an ellipsis where it was cut.
+fn cut(words: &str, most: usize) -> String {
+    chat_options::short(words, most)
+}
+
+/// Whether the foot has a chain in a pane `pane` points wide.
+pub(super) fn stands(pane: f32) -> bool {
+    pane + 0.001 >= CHAIN_FROM
+}
+
+/// The chain for what is known of the Thread, or none where it works in no folder.
+pub(super) fn chain(facts: &ChainFacts) -> Option<Chain> {
+    let path = facts.path.trim();
+    let folder = newroom::folder_of(path);
+    if path.is_empty() || folder.is_empty() {
+        return None;
+    }
+    let computer = facts.computer.map(str::trim).filter(|name| !name.is_empty());
+    let now = facts.now.cloned().unwrap_or_default();
+    let named = now.branch.as_deref().map(str::trim).filter(|branch| !branch.is_empty());
+    let third = if now.worktree {
+        Some(Third::Worktree)
+    } else {
+        named.map(|branch| Third::Branch(cut(branch, BRANCH_MOST)))
+    };
+    let mut more = Vec::new();
+    more.push(match computer {
+        Some(name) => format!("On {name}"),
+        None if facts.this_mac.trim().is_empty() => "On this Mac".to_string(),
+        None => format!("On {}", facts.this_mac.trim()),
+    });
+    if let Some(branch) = named {
+        more.push(if now.worktree { format!("Worktree on {branch}") } else { format!("Branch {branch}") });
+    } else if now.worktree {
+        more.push("Worktree".to_string());
+    }
+    if let Some(pull_request) = facts.pull_request {
+        more.push(pull_request.words.clone());
+    }
+    Some(Chain {
+        computer: computer.map(|name| cut(name, COMPUTER_MOST)),
+        folder: cut(&folder, FOLDER_MOST),
+        third,
+        tone: facts.pull_request.and_then(|chip| chip.tone),
+        path: path.to_string(),
+        more: more.join(" \u{b7} "),
+        opens: named.is_some() || now.worktree,
+    })
+}
+
 impl ChatView {
-    /// The window tells how to ask what the chip says for this Thread. Without it there is no chip.
+    /// The window tells how to ask where the folder of this Thread stands now. Without it the chain has the folder alone.
+    pub fn set_where_source(&mut self, source: WhereSource) {
+        self.pills.branch.place = Some(source);
+    }
+
+    /// Where the folder stands now, for the places that look at it without drawing it (the chain, the notice, a script, a test).
+    pub fn where_now(&self, cx: &App) -> Option<WhereNow> {
+        self.pills.branch.place.as_ref().and_then(|source| source(cx))
+    }
+
+    /// The window tells how to ask for the pull request of this Thread's branch. Without it the chain has no dot.
     pub fn set_branch_source(&mut self, source: BranchSource) {
         self.pills.branch.source = Some(source);
     }
@@ -66,54 +200,98 @@ impl ChatView {
         self.pills.branch.halfway.as_ref().and_then(|source| source(cx))
     }
 
-    /// What the chip says now, for the places that look at it without drawing it (a script, a test).
+    /// What the pull request of the branch says now, for the places that look at it without drawing it (a script, a test).
     pub fn branch_chip_now(&self, cx: &App) -> Option<BranchChip> {
         self.pills.branch.source.as_ref().and_then(|source| source(cx))
     }
 
-    /// The chip, a rectangle of the ladder 24 high with a dot of 7 and its words in the ink of the text: the dot is the only colour.
-    /// A press asks the window to show the Branch view (`ChatEvent::Branch`), from where the chip is.
-    pub(super) fn branch_chip(&mut self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let chip = self.branch_chip_now(cx);
-        let Some(chip) = chip else {
+    /// The folder of this Thread as the head says it, empty where it has none.
+    pub(super) fn where_path(&self, cx: &App) -> String {
+        let terminal = self.terminal.read(cx);
+        let said = terminal.chat().map(|log| log.cwd.clone()).unwrap_or_default();
+        let full = if said.is_empty() { self.agent_root(cx).map(|root| root.to_string_lossy().into_owned()).unwrap_or_default() } else { said };
+        let home = crate::os_paths::home_var().and_then(|home| home.into_string().ok());
+        newroom::shown_path(&full, home.as_deref())
+    }
+
+    /// The chain for this Thread now, or none where it has none: the pane is under `CHAIN_FROM`, or the Thread works in no folder.
+    pub(super) fn where_chain(&self, cx: &App) -> Option<Chain> {
+        if !self.thread_width().is_none_or(stands) {
+            return None;
+        }
+        let path = self.where_path(cx);
+        let now = self.where_now(cx);
+        let pull_request = self.branch_chip_now(cx);
+        chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref() })
+    }
+
+    /// The chain as an entry of the bar: a rectangle of the ladder as high as the other chips, quiet at rest, a folder, the parts with a small `>` between them, and the dot of the
+    /// pull request at the end. A press asks the window to show the Branch view (`ChatEvent::Branch`), from where the chip is. It is the least of the bar's controls: it has the room that
+    /// the others leave and gives up its branch first and then its folder (the parts shrink in that order), and under `slots::WHERE_LEAST` it is not drawn.
+    pub(super) fn where_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
+        let Some(chain) = self.where_chain(cx) else {
+            forget_named("chat-where");
             forget_named("chat-above-branch");
             return None;
         };
         let theme = self.theme;
+        let ink = dim(theme);
+        let faint = theme.text_faint;
         let seen = self.pills.branch.at.clone();
         let said = seen.clone();
-        let words = chip.words.clone();
-        let dot = chip.tone.map(|tone| div().flex_none().child(widgets::dot(branch_dot(tone, theme), 7.0)));
         let view = cx.entity().downgrade();
-        Some(
-            named(
-                div()
-                    .id("chat-above-branch-chip")
-                    .relative()
-                    .flex_none()
-                    .h(px(PILL))
-                    .px(px(S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .rounded(px(design::R_SMALL))
-                    .bg(design::hover(&theme, Tone::Raised))
-                    .hover_tone(&theme, Tone::Raised)
-                    .pressed_tone(&theme, Tone::Raised)
-                    .cursor_pointer()
-                    .text_size(px(META))
-                    .text_color(theme.text)
-                    .tooltip(widgets::tip_with("Show the branch".to_string(), words.clone(), theme))
-                    .on_click(move |event: &ClickEvent, _, cx| {
-                        let at = seen.get().unwrap_or_else(|| gpui_kit::Bounds::new(event.position(), gpui_kit::size(px(0.0), px(0.0))));
-                        view.update(cx, |_, cx| cx.emit(ChatEvent::Branch(at))).ok();
-                    })
-                    .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-                    .children(dot)
-                    .child(SharedString::from(words)),
-                || "chat-above-branch".to_string(),
-            )
-            .into_any_element(),
-        )
+        let part = |words: String, name: &'static str, shrink: f32| {
+            let mut part = named(div().min_w_0().truncate().child(SharedString::from(words)), move || name.to_string());
+            part.style().flex_shrink = Some(shrink);
+            part
+        };
+        let sign = || div().flex_none().child(glyph(assets::CHEVRON_RIGHT, 10.0, faint));
+        let mut parts: Vec<AnyElement> = vec![div().flex_none().child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink)).into_any_element()];
+        if let Some(computer) = &chain.computer {
+            parts.push(part(computer.clone(), "chat-where-computer", 3.0).into_any_element());
+            parts.push(sign().into_any_element());
+        }
+        parts.push(part(chain.folder.clone(), "chat-where-folder", 1.0).into_any_element());
+        match &chain.third {
+            Some(Third::Branch(branch)) => {
+                parts.push(sign().into_any_element());
+                parts.push(part(branch.clone(), "chat-where-branch", 100.0).into_any_element());
+            }
+            Some(Third::Worktree) => {
+                parts.push(sign().into_any_element());
+                parts.push(part("Worktree".to_string(), "chat-where-branch", 100.0).into_any_element());
+            }
+            None => {}
+        }
+        if let Some(tone) = chain.tone {
+            parts.push(div().flex_none().child(widgets::dot(branch_dot(tone, theme), 6.0)).into_any_element());
+        }
+        let opens = chain.opens;
+        let chip = div()
+            .id("chat-where-chip")
+            .relative()
+            .flex_none()
+            .max_w_full()
+            .h(px(slots::HEIGHT))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .rounded(px(design::R_CONTROL))
+            .text_size(px(META))
+            .text_color(ink)
+            .when(opens, |this| this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+            .tooltip(widgets::tip_with(chain.path.clone(), chain.more.clone(), theme))
+            .when(opens, |this| {
+                this.on_click(move |event: &ClickEvent, _, cx| {
+                    let at = seen.get().unwrap_or_else(|| gpui_kit::Bounds::new(event.position(), gpui_kit::size(px(0.0), px(0.0))));
+                    view.update(cx, |_, cx| cx.emit(ChatEvent::Branch(at))).ok();
+                })
+            })
+            .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .children(parts);
+        // The old name of the chip over the field is kept for the scripts that press it: it is the same chip, one step wider.
+        let chip = named(named(chip, || "chat-where".to_string()), || "chat-above-branch".to_string());
+        Some(slots::Entry::new(slots::Slot::Where, chip.into_any_element()))
     }
 }

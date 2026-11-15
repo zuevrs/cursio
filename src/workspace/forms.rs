@@ -38,8 +38,10 @@ impl Workspace {
             let start = workspace.clone();
             // The agent that a Thread stopped at a limit can go on with (`chat_states::continue_with`): the same list, read for one answer.
             let next = workspace.clone();
-            // What the chip over the field says of the branch of the folder this pane is in (the window asks GitHub and git for it).
+            // What the chain in the foot of the card says of the pull request of the branch of the folder this pane is in (the window asks GitHub and git for it).
             let branch = workspace.clone();
+            // Where that folder stands now: the branch it is on and whether it is a linked worktree, for the chain and for the line that says the folder moved to another branch.
+            let place = workspace.clone();
             // The agents that can be asked to review a turn of this Thread (`chat_ui::reviewer`): the window knows who is ready.
             let reviewers = workspace.clone();
             // What git says of that folder for the line over the field that offers the next step (a commit, a push, a pull request).
@@ -80,6 +82,7 @@ impl Workspace {
                 chat.set_start_source(std::rc::Rc::new(move |cx: &gpui_kit::App| start.upgrade()?.read(cx).start_list_for(id, cx)));
                 chat.set_next_agent_source(std::rc::Rc::new(move |cx: &gpui_kit::App| next.upgrade()?.read(cx).continue_choice_for(id, cx)));
                 chat.set_branch_source(std::rc::Rc::new(move |cx: &gpui_kit::App| branch.upgrade()?.read(cx).branch_chip_of(id)));
+                chat.set_where_source(std::rc::Rc::new(move |cx: &gpui_kit::App| place.upgrade()?.read(cx).where_of(id)));
                 chat.set_git_source(std::rc::Rc::new(move |cx: &gpui_kit::App, said: &[String]| {
                     git.upgrade().map(|workspace| workspace.read(cx).git_view_of(id, said)).unwrap_or_default()
                 }));
