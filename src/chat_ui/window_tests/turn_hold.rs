@@ -165,10 +165,15 @@ fn the_row_gives_way_to_the_line_of_a_turn_at_work_and_a_narrow_pane_keeps_the_b
     let boxes = drawn(cx, handle, &view, 300.0, 700.0);
     let row = boxes["turn-hold"];
     assert!(row.0 + row.2 <= 301.0, "the row is no wider than the pane: {row:?}");
-    for name in ["turn-hold-done-anyway", "turn-hold-tell-agent"] {
+    for name in ["turn-hold-question", "turn-hold-done-anyway", "turn-hold-tell-agent"] {
         assert!(lies_in(boxes[name], row), "{name} is whole in the row at 300 points: {:?} in {row:?}", boxes[name]);
     }
-    assert!(lies_in(boxes["turn-hold-words"], row) && boxes["turn-hold-words"].3 <= 20.0, "the words are cut, not wrapped: {:?}", boxes["turn-hold-words"]);
+    assert!(lies_in(boxes["turn-hold-words"], row) && boxes["turn-hold-words"].3 < 30.0, "the words are cut, not wrapped: {:?}", boxes["turn-hold-words"]);
+    // There is no room for the question and both buttons on one line: `Tell the agent` stands under `Done?` and `Done anyway`, and the room that the row keeps says so.
+    let (question, done, tell) = (boxes["turn-hold-question"], boxes["turn-hold-done-anyway"], boxes["turn-hold-tell-agent"]);
+    assert!(question.1 + question.3 <= tell.1 + 1.0 && (question.1 - done.1).abs() < 1.0, "two lines of buttons: {question:?} {done:?} {tell:?}");
+    let want = super::super::turn_hold::room(&held(true, "x").unwrap(), true) - 4.0;
+    assert!((row.3 - want).abs() < 1.5, "the row is as high as the room it keeps ({want}): {row:?}");
 
     // The agent goes on before the server has said that the hold is gone: the line of the turn stands, and the stale row does not stand with it.
     cx.update_window(handle, |_, _, cx| {

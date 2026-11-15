@@ -237,7 +237,9 @@ impl ChatView {
         // A plugin that checks turns holds the end of this turn (`turn_hold`): its words hang under the last row as the live line does, in the room that the line
         // would keep, and never while the line stands (the agent works: the hold is for the turn that ended).
         let hold = self.turn_hold(cx).filter(|_| laid.line.is_none());
-        let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, turn_hold::room)), window);
+        // In a Thread that is not wide the question of an `ask` and its two buttons do not stand on one line (`turn_hold::stacked`).
+        let hold_stacked = turn_hold::stacked(self.narrow_class());
+        let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), window);
         // The line of the start has come (`COME_AFTER`): where there is no row to hang it under, the room or the pill says it in the same frames.
         let line_up = laid.line.is_some();
         let live = laid.line;
@@ -297,14 +299,14 @@ impl ChatView {
                         &view,
                     );
                     // The line hangs under the row INSIDE the box of the glide, so that it goes up with the row (see `live_line::hang`).
-                    let hung = turn_hold::under(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view);
+                    let hung = turn_hold::under(live_line::hang(part, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
                     return (glide::tail(hung, entry, at, &view, cx), ends);
                 }
                 let item = terminal.read(cx).chat().and_then(|log| log.items.get(entry.ix)).cloned();
                 match item {
                     Some(item) => {
                         let row = cursor::recorded(row(&item, entry.ix, theme, &mono, &view, window, cx), entry.ix, &seen, &view);
-                        let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view);
+                        let hung = turn_hold::under(live_line::hang(row, ends, live_rows.as_ref(), theme, &view, cx), ends, hold_rows.as_ref(), theme, &view, hold_stacked);
                         (glide::tail(hung, entry, at, &view, cx), ends)
                     }
                     None => (div().into_any_element(), false),

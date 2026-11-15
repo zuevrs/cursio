@@ -482,7 +482,7 @@ fn a_plugin_that_dies_or_is_turned_off_while_it_is_asked_is_a_pass_at_the_next_l
     let run = run_of(&engine, "checker");
     engine.on_process_exit("checker", run, 137, t0 + ms(30));
     assert_eq!(checked(&engine.tick(t0 + ms(31))), vec![(7, Outcome::pass())], "a crash is a pass");
-    assert_eq!(engine.next_due(t0 + ms(31)).filter(|at| *at <= t0 + ASK_WAIT), None, "and no ask is open any more");
+    assert_eq!(engine.turn_due(), None, "and no ask is open any more (the engine's next deadline is the restart of the plugin, which is not an ask)");
     tidy(dir);
 
     let (mut engine, dir) = engine_of("stopped", &[("checker", true)], t0);
@@ -516,10 +516,11 @@ fn nothing_an_answer_carries_allows_an_agents_ask_starts_a_helper_or_turns_a_plu
     let after: Vec<(String, PluginStatus)> = engine.slots.iter().map(|(id, slot)| (id.clone(), slot.status.clone())).collect();
     assert_eq!(before, after, "no plugin was turned on, off or started by an answer");
 
-    // Nothing that a plugin may call is a way to let a held turn go, to allow an agent's ask or to turn a plugin on.
+    // Nothing that a plugin may call is a way to let a held turn go, to allow an agent's ask or to turn a plugin on. (`agents.answer` is a call that a plugin
+    // has always had, and `Server::guard_plugin_answer` refuses it at a permission ask in its own tests: the check of a turn adds no call beside it.)
     for method in [
         "turn.release", "turn.done", "turn.allow", "turn.answer", "turn.hold", "turn.check", "ask.answer", "ask.allow", "permission.allow", "permission.answer",
-        "agent.allow", "agent.answer", "agents.allow", "agents.answer", "plugin.enable", "plugins.enable", "plugin.approve", "plugins.approve",
+        "agent.allow", "agent.answer", "agents.allow", "plugin.enable", "plugins.enable", "plugin.approve", "plugins.approve",
     ] {
         assert!(HostCall::from_rpc(method, &json!({ "pane": 3 })).is_err(), "{method}: a plugin has no such call");
     }
