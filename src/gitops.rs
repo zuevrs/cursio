@@ -812,6 +812,9 @@ pub(crate) fn prepared(program: &Path, dir: &Path, args: &[&str], envs: &[(&str,
     command
 }
 
+/// The name of the thread that writes a patch that is too big for the pipe.
+pub(crate) const STDIN_FEED: &str = "pipe zonokfe";
+
 fn run_once(
     program: &Path,
     dir: &Path,
@@ -833,7 +836,7 @@ fn run_once(
         } else {
             let bytes = bytes.to_vec();
             // A thread, so that a patch that fills the pipe does not wait for a program that is waiting to say something.
-            let _ = std::thread::Builder::new().spawn(move || {
+            let _ = std::thread::Builder::new().name(STDIN_FEED.into()).spawn(move || {
                 let _ = stdin.write_all(&bytes);
             });
         }

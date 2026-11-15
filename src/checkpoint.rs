@@ -406,6 +406,9 @@ struct Said {
 /// The most of what git prints that is held; the rest is read and let go, so that git is not left waiting to say it.
 const OUT_MOST: usize = 256 << 20;
 
+/// The name of the thread that writes what git is given to read.
+pub(crate) const INPUT_FEED: &str = "input girnapo";
+
 /// Where git is asked things: a folder, how long it has, and perhaps an index file that is not the person's.
 #[derive(Clone)]
 struct Git {
@@ -489,8 +492,9 @@ impl Git {
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
         {
-            // Written from a thread of its own, so that git, which writes as it reads, is never left waiting on both.
-            std::thread::spawn(move || {
+            // Written from a thread of its own, so that git, which writes as it reads, is never left waiting on both. A thread that
+            // cannot be made drops the pipe with its closure, and git takes that for the end of what it was given.
+            let _ = std::thread::Builder::new().name(INPUT_FEED.into()).spawn(move || {
                 let _ = stdin.write_all(&bytes);
             });
         }

@@ -1870,6 +1870,9 @@ impl Session {
 /// before it is made drops the task that waited, and with it what the task was to be given: that session must not be left running.
 pub struct Held(Option<Session>);
 
+/// What is said if a held session is gone when it is taken: nothing but `take` empties it, and `take` has the `Held` whole.
+pub(crate) const HELD_IS_THERE: &str = "a held session is there until it is taken (milzefe)";
+
 impl Held {
     pub fn new(session: Session) -> Held {
         Held(Some(session))
@@ -1877,7 +1880,7 @@ impl Held {
 
     /// The session, now the taker's to close.
     pub fn take(mut self) -> Session {
-        self.0.take().expect("a held session is there until it is taken")
+        self.0.take().expect(HELD_IS_THERE)
     }
 }
 
