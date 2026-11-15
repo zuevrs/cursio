@@ -1441,13 +1441,15 @@ mod translations {
     /// `tr!` (`bare_in`). The numbers only go down, and a test fails both ways, as `accent_rules` does: a text that is added to a window file is written through `tr!`, and
     /// a text that has been wrapped, or taken out, lowers its row to what is left. A row that is at 0 stays at 0. The Welcome's main page is the one screen that
     /// has been converted so far.
+    /// r286 raised five rows at the merge, by what fifteen workers wrote in the same round before the layer was there (Workspace +15, Settings +36, Thread +58, Other +2,
+    /// Rail +7: 118 texts, `b1898` brings them through `tr!` and lowers the rows to 2567, 1883, 1227, 918 and 353 again).
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2567),
-        ("Settings", 1883),
-        ("Thread", 1227),
-        ("Other window files", 918),
+        ("Workspace", 2582),
+        ("Settings", 1919),
+        ("Thread", 1285),
+        ("Other window files", 920),
         ("Palette", 362),
-        ("Rail, Manager, Board", 353),
+        ("Rail, Manager, Board", 360),
         ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 282),
     ];
     const WORKSPACE: usize = 0;

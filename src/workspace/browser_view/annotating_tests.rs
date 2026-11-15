@@ -1,8 +1,8 @@
-//! The Annotate button of the browser card from the window's side (`design55`): what the button says while there is no page or no Thread, what a
+//! The Annotate button of the Browser from the window's side (`design55`): what the button says while there is no page or no Thread, what a
 //! press does while the picker is on (the point is asked of the browser and the page is given nothing), what the answers make (a chip with the next
 //! number in the Thread in front, a numbered outline, a line in the foot and one in the pane's note, nothing said to the agent), Shift-click and Escape,
-//! the outline that goes when its chip does, and the page that moves on. Real handlers of the card, in a window with the card open on a live page whose
-//! commands come out of a channel (as in `keys_tests`), and a tab of two panes of which the second is a Thread.
+//! the outline that goes when its chip does, and the page that moves on. Real handlers of the Browser, in a window with a pane of the Browser on a live page
+//! whose commands come out of a channel (as in `keys_tests`), and a tab of three panes: a shell in front, a Thread beside it when the test says, and the Browser.
 #[cfg(unix)]
 use super::*;
 #[cfg(unix)]
@@ -45,20 +45,22 @@ fn live() -> (Conn, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     (conn, rx, in_stream)
 }
 
-/// A window with the card open on a live page and a tab of two panes: a shell in front (`base`) and `base + 1` beside it, which is a Thread of
-/// Claude's when `thread` says (the only pane that can take a chip) and a shell too when it does not.
+/// A window with a pane of the Browser (`base + 2`) on a live page and a tab of three panes: a shell in front (`base`), `base + 1` beside it, which is a Thread of
+/// Claude's when `thread` says (the only pane that can take a chip) and a shell too when it does not, and the Browser.
 #[cfg(unix)]
 fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
     let (conn, rx, in_stream) = live();
     let (guard, handle, view) = kit::window(cx, |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
-        tab_of(&mut ws, &[base, base + 1], "page", window, cx);
+        tab_of(&mut ws, &[base, base + 1, base + 2], "page", window, cx);
         ws.browser.conn = conn;
         ws.browser.at = At { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false };
         ws.browser.used = true;
-        // Mended to the NEW fact (build294, the Browser is a kind of tab): there is no card to open on a tab (`window_open`, `open_tabs` and
-        // `active_tab` are gone). What the picker needs is a live connection and a page that is ready, which `conn` and `at` above say.
+        // Mended to the NEW fact (build294, the Browser is a kind of pane): the card that these tests opened is gone, and `browser_follow` lets go of a browser that no
+        // pane of the tab in front shows, so a live `conn` alone ended with the first frame ("Open a page first"). The third pane is the Browser; the keyboard stays
+        // in the shell, which is in front, as in `keys_tests`.
+        ws.make_browser(base + 2, window, cx);
         aim(&mut ws);
         ws
     });
