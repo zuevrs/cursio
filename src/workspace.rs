@@ -851,6 +851,9 @@ mod chrome_column_tests;
 // A helper whose Thread is on its way up is told to the roster over its Manager's field as starting, once the start has gone on for two seconds (`starting_helpers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod family_starting_tests;
+// The light over the top edge of a Glass window (`Theme::window_rim`, `Workspace::window_rim`, fix414): there in the Glass of a Mac and nowhere else, laid under the cards.
+#[cfg(all(test, feature = "offscreen"))]
+mod window_rim_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2198,6 +2201,21 @@ pub(crate) fn drag_window(event: &MouseDownEvent, window: &mut Window, _: &mut g
     }
 }
 
+impl Workspace {
+    /// The light over the window's very top edge (`Theme::window_rim`, fix414), or nothing: ONE gradient of white, 3 points tall in a dark look and a line of 1 in a light one, the
+    /// brightest at the edge. The window lays it first, over its ground and before everything else, so the cards, the bar and the bar's words are all over it. It is the window's own
+    /// edge and is not scaled with the interface's zoom. A window that has none (Classic, Windows, Reduce transparency) forgets the probe name, so a script never finds one that is gone.
+    fn window_rim(&self) -> Option<gpui_kit::Div> {
+        let Some(rim) = self.theme.window_rim() else {
+            probe::forget_exact("window-rim");
+            return None;
+        };
+        let [top, foot] = rim.ends().map(|alpha| crate::design::fade(gpui_kit::white(), alpha));
+        let light = gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(top, 0.0), gpui_kit::linear_color_stop(foot, 1.0));
+        Some(probe::named(div().absolute().top_0().left_0().right_0().h(gpui_kit::px(rim.reach)).bg(light), || "window-rim".to_string()))
+    }
+}
+
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.note_full_screen(window, cx);
@@ -2566,6 +2584,8 @@ impl Render for Workspace {
                     this.let_go_of_float(cx);
                 }),
             )
+            // The light over the window's top edge (`window_rim`): the first thing laid on the ground, so every card and the bar are over it.
+            .children(self.window_rim())
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none. A window of a Mac has none either, in either style:
             // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window) stands on the ground, as Rex's list column does.
             // So it is the Glass in a window of Windows that has it.

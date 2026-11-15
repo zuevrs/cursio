@@ -27,8 +27,8 @@ fn the_two_hand_made_looks_lay_the_same_ground_as_the_ones_made_from_a_scheme() 
 }
 
 /// What a pane's card is painted with on the Glass (`Theme::card_on_ground`, `fix412`; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). The card lies on the window's ground,
-/// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (95.8 per cent in a dark look and 89.4 in a light one, where
-/// the table says 84 and 72). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
+/// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (91.7 per cent in a dark look and 89.4 in a light one, where
+/// the table says 74 and 72; with the numbers of fix412's day, 84 and 74 for a dark look, it was 95.8). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
 /// has it. In every scheme, at the Calm glass and at the Clear one.
 #[test]
 fn a_card_painted_on_the_ground_of_the_glass_hides_what_the_table_says_in_every_scheme_at_both_strengths() {
@@ -59,6 +59,36 @@ fn a_card_that_lies_on_no_see_through_ground_is_painted_as_it_is_in_classic() {
     }
 }
 
+/// The light over the window's top edge (`Theme::window_rim`, fix414) is the Glass of a Mac's in the look it is in, and nothing else has it: Classic is solid and has no glass edge to catch light.
+#[test]
+fn the_rim_of_light_is_worn_by_the_glass_of_a_mac_in_the_look_it_is_in_and_by_classic_not_at_all() {
+    use crate::glass_style::Rim;
+    for scheme in schemes::all() {
+        let plain = Theme::from_scheme(scheme);
+        let dark = scheme.family == Appearance::Dark;
+        assert_eq!(plain.window_rim(), None, "{}: Classic has no rim", scheme.name);
+        assert_eq!(plain.glassy().window_rim(), Some(Rim::of(dark)), "{}: the Glass of a Mac has the rim of its look", scheme.name);
+    }
+    for appearance in [Appearance::Dark, Appearance::Light] {
+        let theme = Theme::new(appearance);
+        assert_eq!(theme.window_rim(), None, "{appearance:?}: Classic has no rim");
+        assert_eq!(theme.glassy().window_rim(), Some(Rim::of(appearance == Appearance::Dark)), "{appearance:?}: the Glass has the rim of its look");
+    }
+}
+
+/// A window of Windows has the system's own edge, so even its Glass has no rim of ours.
+#[cfg(feature = "offscreen")]
+#[test]
+fn a_window_of_windows_has_no_rim_in_the_glass_because_the_system_has_its_own_edge() {
+    use crate::glass_style::{Platform, Strength};
+    let _windows = crate::caption::pretend_windows();
+    for scheme in schemes::all() {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::Windows, Strength::Calm);
+        assert!(glass.glass, "{}: the window wears the glass", scheme.name);
+        assert_eq!(glass.window_rim(), None, "{}: on Windows the system draws the edge", scheme.name);
+    }
+}
+
 /// A window of Windows lays no ground of its own (the acrylic is under its cards), so its cards are painted as the Windows table has them and the pane is read on the desktop itself.
 #[cfg(feature = "offscreen")]
 #[test]
@@ -76,16 +106,19 @@ fn a_window_of_windows_paints_its_cards_as_they_are_because_it_lays_no_ground_un
 }
 
 /// Run it with `-- --nocapture`: one row for each look at the Calm glass. What the table says a pane keeps, the alpha its card is painted with on the ground, how much of the desktop shows through the
-/// pane, and how the words, the track of an off switch and the ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over
+/// pane, how the words read on the window's ground (the sidebar's fill, `ground`), and how the words, the track of an off switch and the ink of a button of the frame at rest read on the pane the screen draws (the card on the ground) and on the old reading of it (the card over
 /// the bare desktop), each on the worse of the two desktops. The track and the ink at rest are still held to the old reading, so a number under 3 in the new column is what that costs.
 #[test]
 fn the_table_of_the_pane_for_the_report() {
     use crate::glass_style::Strength;
-    println!("{:<30} {:>5} {:>6} {:>6}   {:>8} {:>8}   {:>9} {:>9}   {:>8} {:>8}", "look", "table", "paint", "shows", "text new", "text old", "track new", "track old", "rest new", "rest old");
+    println!("{:<30} {:>5} {:>6} {:>6}   {:>8} {:>8} {:>8}   {:>9} {:>9}   {:>8} {:>8}", "look", "table", "paint", "shows", "text new", "ground", "text old", "track new", "track old", "rest new", "rest old");
     for scheme in schemes::all() {
         let glass = Theme::from_scheme(scheme).glassy_with(Strength::Calm);
         let (mut text, mut track, mut rest) = ([f32::MAX; 2], [f32::MAX; 2], [f32::MAX; 2]);
+        // The words on the window's ground (the sidebar's fill over the desktop), on the worse of the two desktops (fix414: the one floor that stopped the sidebar of a dark look at 68).
+        let mut ground = f32::MAX;
         for desktop in [white(), black()] {
+            ground = ground.min(contrast(glass.text, over(glass.window_ground(), desktop)));
             for (at, pane) in [glass.pane_over(desktop), over(glass.card, desktop)].into_iter().enumerate() {
                 text[at] = text[at].min(contrast(glass.text, pane));
                 track[at] = track[at].min(contrast(glass.off_track(), pane));
@@ -95,12 +128,13 @@ fn the_table_of_the_pane_for_the_report() {
         let paint = glass.card_on_ground().a;
         let hidden = 1.0 - (1.0 - glass.window_ground().a) * (1.0 - paint);
         println!(
-            "{:<30} {:>5.2} {:>6.3} {:>5.1}%   {:>8.2} {:>8.2}   {:>9.2} {:>9.2}   {:>8.2} {:>8.2}",
+            "{:<30} {:>5.2} {:>6.3} {:>5.1}%   {:>8.2} {:>8.2} {:>8.2}   {:>9.2} {:>9.2}   {:>8.2} {:>8.2}",
             scheme.name,
             glass.card.a,
             paint,
             (1.0 - hidden) * 100.0,
             text[0],
+            ground,
             text[1],
             track[0],
             track[1],

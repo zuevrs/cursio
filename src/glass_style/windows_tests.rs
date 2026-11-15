@@ -15,7 +15,7 @@ fn a_test_is_the_macs_on_every_system_and_windows_is_asked_for_by_name() {
 }
 
 #[test]
-fn the_windows_table_is_these_numbers_and_the_macs_is_the_one_it_always_was() {
+fn the_windows_table_is_these_numbers_and_the_macs_is_the_table_of_the_style() {
     let calm = |platform, dark| Strength::Calm.alphas_on(platform, dark);
     assert_eq!(calm(Platform::Mac, true), Alphas { pane: GLASS_DARK, side: SIDE_DARK, panel: PANEL_DARK, well: WELL_DARK });
     assert_eq!(calm(Platform::Mac, false), Alphas { pane: GLASS_LIGHT, side: SIDE_LIGHT, panel: PANEL_LIGHT, well: WELL_LIGHT });
@@ -33,7 +33,10 @@ fn both_tables_keep_the_order_of_the_surfaces_and_none_is_all_but_gone_at_either
         for dark in [true, false] {
             for strength in [Strength::Calm, Strength::Clear] {
                 let a = strength.alphas_on(platform, dark);
-                assert!(a.pane > a.panel && a.panel > a.side && a.side > a.well, "{platform:?} dark {dark} {strength:?}: {a:?}");
+                // The pane holds the most of its colour, then the panel, then the sidebar, and a well the least, on every table but the Mac's dark look: since fix414 the pane
+                // is 74 there and the panel kept its 80, so the panel is the first of the two.
+                let (first, second) = if platform == Platform::Mac && dark { (a.panel, a.pane) } else { (a.pane, a.panel) };
+                assert!(first > second && second > a.side && a.side > a.well, "{platform:?} dark {dark} {strength:?}: {a:?}");
                 assert!(a.well > 0.3 && a.pane < 1.0, "{platform:?} dark {dark} {strength:?}: {a:?}");
             }
         }
