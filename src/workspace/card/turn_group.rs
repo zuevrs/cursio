@@ -576,7 +576,7 @@ impl Workspace {
             for one in kept {
                 let this = this.clone();
                 let n = one.turn.n;
-                let ago = crate::elapsed::ago_at(now, SystemTime::UNIX_EPOCH + std::time::Duration::from_secs(one.at.max(0) as u64));
+                let ago = ago_of(now, one.at);
                 let is_here = here == Some(n);
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| probe::named(turn_menu_line(&one, is_here, &ago, theme), move || format!("turn-menu-{n}"))).on_click(
@@ -609,6 +609,12 @@ impl Workspace {
 
 /// How wide a row of the menu of the turns is.
 const MENU_W: f32 = 296.0;
+
+/// How long ago a turn ended, in the words of the menu, from the seconds since 1970 that its checkpoint kept: nothing for a time that no clock
+/// holds (a checkpoint that was damaged), so that its row is drawn without one.
+fn ago_of(now: SystemTime, at: i64) -> String {
+    crate::asked::time_of_secs(at.max(0) as u64).map_or_else(String::new, |then| crate::elapsed::ago_at(now, then))
+}
 
 /// One row of the menu of the turns: the turn and when it ended, the first words of the message that began it, and how many files it
 /// changed. The turn that the list is of has the check.
@@ -1037,3 +1043,7 @@ mod tests {
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "turn_picker_tests.rs"]
 mod picker_tests;
+
+#[cfg(test)]
+#[path = "turn_group_hostile_tests.rs"]
+mod hostile_tests;

@@ -681,6 +681,15 @@ fn held_settings(saved: &SavedAgent) -> Vec<crate::chat::Setting> {
         .collect()
 }
 
+/// When the layout says that the program of a screen began: none for a Thread, and none for a number of seconds that no clock holds (a layout
+/// that was written by hand or damaged), which the pane then goes without, as it does for a layout that kept none.
+fn began_per_layout(saved: &SavedAgent) -> Option<SystemTime> {
+    if saved.chat {
+        return None;
+    }
+    saved.began_at.and_then(crate::asked::time_of_secs)
+}
+
 /// What a pane that was restored holds again from the agent the layout saved for it: for a screen and for a Thread, the name that the pane wore; for a screen, when its program began;
 /// for a screen and for a Thread, the options that were picked (held for the agent the layout names, so that a pane whose agent was changed holds none). A screen holds the picks of the
 /// Thread it came from, for the Thread that is to come back; a Thread holds the picks that it was still being asked for, and `Workspace::ask_restored_thread` asks for them.
@@ -689,10 +698,8 @@ pub(super) fn restore_held(terminal: &mut crate::terminal::Terminal, saved: &Sav
     if let Some(name) = saved.worn.as_deref() {
         terminal.wears(name.to_string());
     }
-    if !saved.chat
-        && let Some(at) = saved.began_at
-    {
-        terminal.began_at(UNIX_EPOCH + Duration::from_secs(at));
+    if let Some(at) = began_per_layout(saved) {
+        terminal.began_at(at);
     }
     let settings = held_settings(saved);
     if let Some(agent) = saved.product.map(|product| product.key()).filter(|_| !settings.is_empty()) {
@@ -1024,6 +1031,9 @@ impl Workspace {
         self.touch(cx);
     }
 }
+
+#[cfg(test)]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {

@@ -123,7 +123,7 @@ fn rows(turns: &[TreeTurn], now: SystemTime) -> Vec<Item> {
 
 fn row(turn: &TreeTurn, depth: usize, fork: bool, now: SystemTime) -> Item {
     let line = one_line(&turn.text);
-    // A time that no clock holds is no time for the row (`asked::time_of_millis`): the sum with 1970 panics on Windows.
+    // A time that no clock or calendar holds is the row without its time (`asked::time_of_millis`): the sum with 1970 panics on Windows.
     let at = turn.at.and_then(crate::asked::time_of_millis);
     let mut badges = Vec::new();
     if fork {
@@ -202,6 +202,10 @@ pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> R
     let (at, said) = asked[k];
     if same_words(&turn.text, said) { Ok(Place::Message(at)) } else { Err(OTHER_WORDS) }
 }
+
+#[cfg(test)]
+#[path = "tree_hostile_tests.rs"]
+mod hostile_tests;
 
 #[cfg(test)]
 mod tests {
