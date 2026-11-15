@@ -956,6 +956,8 @@ impl Workspace {
     /// right. Whichever it is, the panel at the other side is left as it was, open or shut: this is how the palette, the
     /// keys, a notification or a review comment reach a view, and none of them has a reason to put the other one away.
     pub(super) fn card_open(&mut self, view: View, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_gives_way(window, cx);
+        self.board_gives_way(window, cx);
         let side = if view == View::Sessions { files_panel::Side::Left } else { files_panel::Side::Right };
         let opened = match side {
             files_panel::Side::Left => !std::mem::replace(&mut self.files.sessions.open, true),

@@ -355,6 +355,8 @@ impl Workspace {
 
     /// Shows the files and the changes of the project at the right of the panes, or puts them away.
     pub fn toggle_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_gives_way(window, cx);
+        self.board_gives_way(window, cx);
         self.files.open = !self.files.open;
         if self.files.open {
             self.say_if_no_room(Side::Right, window, cx);
@@ -384,6 +386,8 @@ impl Workspace {
 
     /// Shows the sessions of the project as a panel at the left of the panes, or puts them away. The panel at the right is not touched.
     pub fn toggle_sessions(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_gives_way(window, cx);
+        self.board_gives_way(window, cx);
         if self.files.sessions.open {
             self.files.sessions.open = false;
             self.docks_closed();

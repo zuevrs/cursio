@@ -50,11 +50,20 @@ mod board_folder_tests;
 /// Tab in the overview: its own stop and no leaving it.
 #[cfg(all(test, feature = "offscreen"))]
 mod keys_tests;
+/// The Board's solid ground, its own close, and the panels that put it away.
+#[cfg(all(test, feature = "offscreen"))]
+mod close_tests;
 /// H, J, K and L in the overview go where the arrows go.
 #[cfg(all(test, feature = "offscreen"))]
 mod hjkl_tests;
 /// Where a card lies once the pull request of its branch is one of the facts: the one function that says it (`classify_tab` is its first step).
 mod placing;
+
+/// What the Board stands on: the window's ground at full strength. The ground of a glass window lets the desktop through, and the Board lies over the
+/// panes, so with that alpha the Thread under it read through the trays: the Board is always solid.
+fn board_ground(theme: &Theme) -> Hsla {
+    Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) }
+}
 
 /// The room between the panel's edge and the cards.
 const PANEL_PAD: f32 = 24.0;
@@ -569,6 +578,12 @@ impl Workspace {
         }
     }
 
+    /// What a door of a panel or of a new tab (the bar's button, its key, the palette's line) does first: the Board that is open lies over the panes
+    /// and the panels, so what opened under it read as a button that did nothing. It is put away, and the door does its own thing.
+    pub(super) fn board_gives_way(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.close_overview(window, cx);
+    }
+
     /// The keyboard goes back into the overview, when one is open: what a form that came up over it does when it goes, so that the keys of the
     /// overview work at once and the frame that follows does not take the keyboard being in a pane for the person having moved on (the
     /// settling asks before each frame, so this is done in the same step that puts the form away). Whether there was one to go back to.
@@ -862,8 +877,10 @@ impl Workspace {
             .h(px(room))
             .occlude()
             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.overview_key(event, window, cx)))
-            // The Board stands on the ground of the window, and nothing of the panes shows through.
-            .bg(design::fill(&theme, Tone::Ground))
+            // The Board stands on the ground of the window, and nothing of the panes shows through. A press on that ground, between the trays
+            // and beside them, puts it away (what is on it, a card, a tray, a head, the header, takes its own press and keeps it from here).
+            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_overview(window, cx)))
+            .bg(board_ground(&theme))
             .child(content)
             .into_any_element()
     }

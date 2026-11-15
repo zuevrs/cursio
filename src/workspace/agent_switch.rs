@@ -302,6 +302,8 @@ impl Workspace {
     /// What the plus of the bar, the New Tab key and the menu's and the palette's New Tab do: a tab of the kind that `new_tab` says. Where it says Thread the tab is the
     /// PAGE of tiles (`start_tab`, `design32_new_tab_start_page`): nothing is chosen on it yet, and the tab becomes the agent's Thread or a Terminal when it is.
     pub(super) fn open_new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_gives_way(window, cx);
+        self.board_gives_way(window, cx);
         match self.config.new_tab() {
             NewTabOpens::Thread => self.new_page_tab(window, cx),
             NewTabOpens::Terminal => self.new_terminal_tab(window, cx),
