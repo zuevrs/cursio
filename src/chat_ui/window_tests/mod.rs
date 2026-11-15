@@ -461,3 +461,4 @@ mod composer_row_window;
 mod model_agent_tabs;
 mod slow_shell_start;
 mod omp_login_sheet;
+mod silent_busy;
