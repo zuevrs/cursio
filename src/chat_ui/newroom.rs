@@ -198,8 +198,8 @@ pub(super) struct Facts {
     pub(super) this_mac: String,
 }
 
-/// How long the answer to `menu_tabbed` is kept: the list of agents is a look at the disk and the chip is drawn at every frame.
-const TABS_KEEP: std::time::Duration = std::time::Duration::from_secs(1);
+/// How long the button of the model's chip keeps what it found of the list of agents (`menu_tabbed`): the list is a look at the disk and the chip is drawn at every frame.
+pub(super) const TABS_KEEP: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// What the view keeps of the room between frames.
 #[derive(Default)]
@@ -210,8 +210,9 @@ pub(super) struct Placing {
     menu_open: Option<DoorSource>,
     /// Where the list of agents comes from, where the window can switch the agent of this Thread (`agent_list`); none until the window has said.
     agents: Option<super::agent_list::AgentsSource>,
-    /// Whether the first menu of the model has its row of tabs, as the list of agents said when it was last asked, and when (`menu_tabbed`).
-    tabbed: Cell<Option<(std::time::Instant, bool)>>,
+    /// Whether the first menu of the model has its row of tabs, as the list of agents said when the button of the chip last asked, and when (`menu_tabbed`). The button writes
+    /// it from its own draw, which runs after the Thread's has returned; the Thread's own draw cannot ask the list itself (it reads every Thread of the window, this one too).
+    pub(super) tabbed: Rc<Cell<Option<(std::time::Instant, bool)>>>,
     /// Where the tiles of the new tab's page come from (`start_page`): the same list in an order that stays, none where the Thread is not to be switched;
     /// none until the window has said, and then there is no page.
     start: Option<super::agent_list::AgentsSource>,
@@ -363,18 +364,10 @@ impl ChatView {
         self.placing.agents.clone()
     }
 
-    /// Whether the first menu of the model has the row of tabs at its head now (`agent_tabs::tabs`: two agents are ready in the window's list). The list is a look at the disk, so it is
-    /// asked for once a second at most: the chip is drawn at every frame, and what is asked here is only the plan of the menu's height (the menu itself is made from the list when it opens).
-    pub(super) fn menu_tabbed(&self, cx: &App) -> bool {
-        let Some(source) = self.placing.agents.clone() else { return false };
-        if let Some((at, tabbed)) = self.placing.tabbed.get()
-            && at.elapsed() < TABS_KEEP
-        {
-            return tabbed;
-        }
-        let tabbed = source(cx).as_ref().and_then(super::agent_tabs::tabs).is_some();
-        self.placing.tabbed.set(Some((std::time::Instant::now(), tabbed)));
-        tabbed
+    /// Whether the first menu of the model has the row of tabs at its head (`agent_tabs::tabs`: two agents are ready in the window's list), as the button of the chip found when it
+    /// was drawn last: the plan of the menu's height uses it, one frame late at the first draw, and the button asks for a new draw when the answer changes.
+    pub(super) fn menu_tabbed(&self) -> bool {
+        self.placing.tabbed.get().is_some_and(|(_, tabbed)| tabbed)
     }
 
     /// The window tells where the tiles of the new tab's page come from (`start_page`): the agents that are here in an order that does not follow the

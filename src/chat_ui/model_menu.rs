@@ -1276,6 +1276,8 @@ pub(super) struct ModelMenuButton {
     control: Arc<chat_options::ModelControl>,
     extras: Rc<Vec<Extra>>,
     agents: Option<AgentsSource>,
+    /// Where the button tells whether the menu has its row of tabs (`ChatView::menu_tabbed` reads it for the plan of the menu's height).
+    tabbed: Option<Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -1291,7 +1293,7 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, live, view: view.clone(), on_open_change: None }
     }
 
     /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first.
@@ -1304,12 +1306,30 @@ impl ModelMenuButton {
         self.on_open_change = Some(Rc::new(callback));
         self
     }
+
+    /// Where to tell whether the menu has its row of tabs: the button asks the list of agents when it is drawn (once a second at most), which the Thread's own draw cannot do.
+    pub(super) fn tabbed_in(mut self, memo: Rc<std::cell::Cell<Option<(std::time::Instant, bool)>>>) -> Self {
+        self.tabbed = Some(memo);
+        self
+    }
 }
 
 impl RenderOnce for ModelMenuButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
         let (control, extras, agents, live, view) = (self.control, self.extras, self.agents, self.live, self.view);
+        // Whether there is a row of tabs is told to the Thread, for the plan of the menu's height. The list of agents reads every Thread of the window, so it is asked here, where the
+        // Thread's own draw is over, and once a second at most; a change is a reason to draw the chip again with the new plan.
+        if let (Some(memo), Some(source)) = (&self.tabbed, &agents)
+            && memo.get().is_none_or(|(at, _)| at.elapsed() >= super::newroom::TABS_KEEP)
+        {
+            let was = memo.get().map(|(_, tabbed)| tabbed);
+            let tabbed = source(cx).as_ref().and_then(agent_tabs::tabs).is_some();
+            memo.set(Some((std::time::Instant::now(), tabbed)));
+            if was != Some(tabbed) {
+                view.update(cx, |_, cx| cx.notify()).ok();
+            }
+        }
         Popover::new(SharedString::from(format!("popover:{:?}", self.id)))
             .appearance(false)
             .overlay_closable(false)

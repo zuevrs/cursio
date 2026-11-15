@@ -215,7 +215,7 @@ impl ChatView {
                 let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
                 let told = view.clone();
                 // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`).
-                let tall = if agents.is_some() && self.menu_tabbed(cx) {
+                let tall = if agents.is_some() && self.menu_tabbed() {
                     newroom::menus::first_tabbed(control, extras.len(), self.is_omp_thread(cx))
                 } else {
                     newroom::menus::first(control, extras.len(), agents.is_some())
@@ -223,6 +223,7 @@ impl ChatView {
                 let way = self.menu_way(at, tall);
                 let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, way.anchor(), control, extras.clone(), live.clone(), view)
                     .agents(agents)
+                    .tabbed_in(self.placing.tabbed.clone())
                     .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, cx)).ok();
                     });
