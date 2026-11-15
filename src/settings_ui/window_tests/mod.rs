@@ -432,3 +432,5 @@ mod about_server_row;
 mod general_first;
 // The row `Bar when the list is away` of Appearance: Always or On hover, in the group of the list (`chrome_when_list_away`, design40).
 mod chrome_away_row;
+// The lead under the title of each page as the window draws it, the strip of a narrow window, and the compact card with none (`design51`, his A835).
+mod page_leads;

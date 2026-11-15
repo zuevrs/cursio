@@ -46,3 +46,5 @@ mod pc_key_words;
 mod page_icons;
 // The Subscriptions page: what each agent says of its plan, and what the agents used (`build280_subscriptions_place`).
 mod subscriptions;
+// One sentence under the title of each page, the rhythm table of the head and the labels, and the search that reads the lead (`design51`, his A835).
+mod page_leads;

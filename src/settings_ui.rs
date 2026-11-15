@@ -70,6 +70,10 @@ pub(crate) mod login_item;
 mod keys;
 mod keyboard_page;
 mod page_words;
+// One sentence for each page, under its title and in the search (`design51`).
+mod page_leads;
+// The numbers of a page's head and of the labels over its cards, as one table with the reason of each (`design51`).
+pub(crate) mod rhythm;
 mod result_cards;
 mod roots;
 mod tools_page;
@@ -242,10 +246,12 @@ struct Shape {
     narrow: bool,
     /// The strip is of two lines, the room over the card is less and the head of the page is lower.
     compact: bool,
-    /// The height of the card, the room over it, and the height of the head of the page.
+    /// The height of the card, the room over it, and the height of the head of the page where it has no lead.
     card: f32,
     top: f32,
     head: f32,
+    /// The head has room for the page's lead under its title: the window leaves the page its three rows with it (`rhythm::lead_fits`).
+    lead: bool,
 }
 
 /// The card for a window of `width` x `height` points. It is most of the window, and in a low and narrow one (the strip of
@@ -255,7 +261,8 @@ fn card_shape(width: f32, height: f32) -> Shape {
     let compact = narrow && height < COMPACT;
     let top = if compact { 12.0 } else { (height * 0.06).max(24.0) };
     let card = if compact { (height - 2.0 * top).min(680.0) } else { (height * 0.88).min(680.0) };
-    Shape { narrow, compact, card, top, head: if compact { 40.0 } else { 56.0 } }
+    let head = if compact { 40.0 } else { 56.0 };
+    Shape { narrow, compact, card, top, head, lead: !compact && rhythm::lead_fits(card, narrow, head) }
 }
 /// How wide the first of two fields of a form is: the name of what is added.
 const FORM_NAME: f32 = 160.0;
@@ -934,6 +941,10 @@ pub struct SettingsView {
     /// Whether the window is the compact card (narrow and low): its pages keep most of the height, so the choice of `This project` is not
     /// drawn and the pages show the general settings (`project_scope.rs`). Said by the frame, as `rows_wrap` is.
     scope_hidden: std::cell::Cell<bool>,
+    /// Whether the head of this frame says the page's lead under its title (not while a search runs, not on the sheet, not in a window too low
+    /// to leave the page its three rows): a body that opens with the same sentence does not say it again (`page_leads::after_lead`). Said by the
+    /// frame before the rows are laid out, as `rows_wrap` is.
+    lead_shown: std::cell::Cell<bool>,
     _flash_task: Option<Task<()>>,
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
@@ -1098,6 +1109,7 @@ impl SettingsView {
             bring: None,
             rows_wrap: std::cell::Cell::new(false),
             scope_hidden: std::cell::Cell::new(false),
+            lead_shown: std::cell::Cell::new(false),
             _flash_task: None,
             expanded_advanced: HashSet::new(),
             library,
@@ -3017,10 +3029,14 @@ impl SettingsView {
                     );
                     last = Laid::Heading;
                 }
-                // A line about a heading that there is none before: it is read as a block of words.
+                // A line about a heading that there is none before: it is read as a block of words. Where the head of the page has said its
+                // first sentence already (the page's lead), what is drawn is what follows it, and a line that was only the lead is not drawn.
                 Item::About(about) => {
-                    laid.push(self.lead(about).mt(px(room_over(last, Laid::Card))).into_any_element());
-                    last = Laid::Card;
+                    let about = if self.lead_shown.get() { page_leads::after_lead(self.page, about) } else { about };
+                    if !about.is_empty() {
+                        laid.push(self.lead(about).mt(px(room_over(last, Laid::Card))).into_any_element());
+                        last = Laid::Card;
+                    }
                 }
                 Item::Block { label, body, .. } => {
                     // A block has a word over it of its own, so it is a section: the room of a heading, unless a heading is
@@ -3127,6 +3143,92 @@ impl SettingsView {
             .text_size(px(12.0))
             .text_color(self.theme.danger)
             .when_some(note, |row, note| row.child(note))
+    }
+
+    /// The head of a page: the arrows, the title and the close sign on the title row, and under the title the page's lead where the window leaves
+    /// room for it (`rhythm`). Without a lead the head is the 56 (40 in the compact card) that it always was, the title centred in it, so a search
+    /// and the sheet of Customize draw what they drew. The close sign stands over the end of the row and takes no room of it.
+    fn page_head(
+        &self,
+        shape: Shape,
+        title: &'static str,
+        about: &str,
+        lead: Option<&'static str>,
+        visit_buttons: Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = self.theme;
+        let pad = (shape.head - rhythm::TITLE_ROW) / 2.0;
+        let arrows = (!visit_buttons.is_empty())
+            .then(|| div().flex_none().h(px(rhythm::TITLE_ROW)).flex().items_center().gap(px(controls::SM)).children(visit_buttons));
+        let about = SharedString::from(about.to_string());
+        div()
+            .flex_none()
+            .relative()
+            .pl(px(controls::XL + controls::MD))
+            .pr(px(controls::MD))
+            .py(px(pad))
+            .flex()
+            .gap(px(controls::SM))
+            .children(arrows)
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .h(px(rhythm::TITLE_ROW))
+                            .flex()
+                            .items_center()
+                            .gap(px(controls::SM))
+                            // The close sign stands over the end of this row: the title and the count of a search never run under it.
+                            .pr(px(controls::ICON_BUTTON + controls::SM))
+                            .child(named(
+                                div()
+                                    .flex_none()
+                                    .text_size(px(18.0))
+                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
+                                    .text_color(theme.text)
+                                    .child(title),
+                                || "settings-title".to_string(),
+                            ))
+                            .when(!about.is_empty(), |row| {
+                                row.child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .text_size(px(12.5))
+                                        .text_color(theme.text_dim)
+                                        .child(about),
+                                )
+                            }),
+                    )
+                    .when_some(lead, |column, lead| {
+                        column.child(named(
+                            div()
+                                .mt(px(rhythm::LEAD_GAP))
+                                .mb(px(rhythm::LEAD_FOOT))
+                                // The lead ends where the cards do: the body keeps `XL` at its sides and the head `MD`.
+                                .pr(px(controls::XL - controls::MD))
+                                .text_size(px(rhythm::LEAD_SIZE))
+                                .line_height(px(rhythm::LEAD_LINE))
+                                .text_color(theme.text_dim)
+                                .child(lead),
+                            || "settings-lead".to_string(),
+                        ))
+                    }),
+            )
+            .child(
+                div().absolute().top(px(pad)).right(px(controls::MD)).h(px(rhythm::TITLE_ROW)).flex().items_center().child(named(
+                    controls::icon_button("settings-close", assets::CLOSE, theme)
+                        .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
+                    || "settings-close".to_string(),
+                )),
+            )
     }
 
     /// What a section is for, in words that are read once.
@@ -4414,13 +4516,18 @@ impl SettingsView {
         let called = (typed.chars().count() >= 3)
             .then(|| Page::ALL.into_iter().find(|page| page.title().to_lowercase().starts_with(&typed)))
             .flatten();
-        match called {
+        let mut rows: Vec<Found> = match called {
             Some(called) => {
                 let (named, rest): (Vec<Found>, Vec<Found>) = ranked.into_iter().partition(|hit| hit.page == called);
                 named.into_iter().chain(rest).collect()
             }
             None => ranked,
-        }
+        };
+        // A page that no row of its own was found on but whose lead says the word comes last, as the page's name over its lead: what a person
+        // types for what a page is for finds the page, and no row that stood before is moved (`page_leads::found_by_lead`).
+        let by_lead = page_leads::found_by_lead(query, |page| rows.iter().any(|hit| hit.page == page));
+        rows.extend(by_lead);
+        rows
     }
 
     /// What was found, as lines to pick from: the name of each page that has some, its number, and under it the rows with the
@@ -4953,6 +5060,10 @@ impl Render for SettingsView {
         self.customize_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
+        // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
+        // body opens with a line of its own), and not in a window too low to leave the page its three rows (`Shape::lead`).
+        let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());
+        self.lead_shown.set(lead.is_some());
         let found = if searching { self.found_rows(&query) } else { Vec::new() };
         self.results_shown = found.iter().map(|hit| (hit.page, hit.title, hit.group)).collect();
         self.cursor = self.cursor.min(found.len().saturating_sub(1));
@@ -5035,6 +5146,8 @@ impl Render for SettingsView {
         // A control that a door put the keyboard in: the page is taken to it once it is drawn, if it is not in sight.
         self.follow_bring(cx);
 
+        let head = self.page_head(shape, title, &about, lead, visit_buttons, cx);
+
         // Tab walks the controls of the settings, round from the last to the first, and never the ones of the window behind.
         div()
             .id("settings")
@@ -5116,50 +5229,7 @@ impl Render for SettingsView {
                             .flex()
                             .flex_col()
                             .bg(raised)
-                            .child(
-                                div()
-                                    .h(px(shape.head))
-                                    .flex_none()
-                                    .pl(px(controls::XL + controls::MD))
-                                    .pr(px(controls::MD))
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(controls::SM))
-                                    .child(
-                                        div()
-                                            .flex_1()
-                                            .min_w_0()
-                                            .flex()
-                                            .items_center()
-                                            .gap(px(controls::SM))
-                                            .children(visit_buttons)
-                                            .child(
-                                                div()
-                                                    .flex_none()
-                                                    .text_size(px(18.0))
-                                                    .font_weight(gpui_kit::FontWeight::SEMIBOLD)
-                                                    .text_color(theme.text)
-                                                    .child(title),
-                                            )
-                                            .when(!about.is_empty(), |head| {
-                                                head.child(
-                                                    div()
-                                                        .min_w_0()
-                                                        .overflow_hidden()
-                                                        .whitespace_nowrap()
-                                                        .text_ellipsis()
-                                                        .text_size(px(12.5))
-                                                        .text_color(theme.text_dim)
-                                                        .child(SharedString::from(about)),
-                                                )
-                                            }),
-                                    )
-                                    .child(named(
-                                        controls::icon_button("settings-close", assets::CLOSE, theme)
-                                            .on_click(cx.listener(|_, _: &ClickEvent, _, cx| cx.emit(SettingsEvent::Close))),
-                                        || "settings-close".to_string(),
-                                    )),
-                            )
+                            .child(head)
                             // The choice of `All projects` and `This project` stands under the head and does not scroll away with the rows.
                             .children(scope)
                             .child(named(widgets::scrolling(body, &self.scroll), || "settings-body".to_string()))
