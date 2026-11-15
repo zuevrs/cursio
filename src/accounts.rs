@@ -14,7 +14,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 // Limits that Claude words as a clock and a zone (`resets 6:20pm (Asia/Calcutta)`), read as the instant they mean.
-mod reset_clock;
+pub(crate) mod reset_clock;
 
 const STATE_FILE: &str = "accounts.json";
 
