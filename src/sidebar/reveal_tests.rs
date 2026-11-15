@@ -8,9 +8,14 @@ fn ms(n: u64) -> Duration {
     Duration::from_millis(n)
 }
 
+/// The capsule of the window's own buttons for the size that a window which cannot be asked takes (12 across on a pitch of 20), in real points.
+fn usual() -> Option<f32> {
+    Some(LightsSize::USUAL.capsule())
+}
+
 /// The usual strip for the pill at the usual scale, 44 high.
 fn zone() -> Zone {
-    Zone::of(shape(1.0, 2, true).right, 44.0)
+    Zone::of(shape(1.0, 2, usual()).right, 44.0)
 }
 
 /// A moment in which the pill may come: the window is in front, nothing is down, nothing is held, nothing covers it.
@@ -203,39 +208,45 @@ fn the_glide_begins_where_it_was_ends_exactly_where_it_goes_and_comes_faster_tha
 
 #[test]
 fn the_strip_is_never_narrower_than_the_pill_and_a_margin() {
-    let usual = shape(1.0, 2, true);
-    assert!(usual.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", usual.right);
-    assert_eq!(Zone::of(usual.right, 44.0), Zone { width: ZONE_WIDTH, height: 44.0 });
+    let plain = shape(1.0, 2, usual());
+    assert!(plain.right + ZONE_MARGIN <= ZONE_WIDTH, "the usual pill ends at {} inside a strip of {ZONE_WIDTH}", plain.right);
+    assert_eq!(Zone::of(plain.right, 44.0), Zone { width: ZONE_WIDTH, height: 44.0 });
+    // The buttons the system draws on this Mac (14 across on a pitch of 23, fix422) make the pill 8 points wider, and the strip is made for it: it grows with the pill, to 166.
+    let drawn = shape(1.0, 2, Some(LightsSize { diameter: 14.0, pitch: 23.0 }.capsule()));
+    assert_eq!(drawn.right, plain.right + 8.0, "the capsule is 76 wide and not 68");
+    assert_eq!(Zone::of(drawn.right, 44.0).width, drawn.right + ZONE_MARGIN, "{drawn:?} is past what the usual strip holds");
     // A window drawn smaller (an interface scale of 0.8) has the window's own buttons wider in design points: the strip grows with the pill.
-    let small = shape(0.8, 2, true);
+    let small = shape(0.8, 2, usual());
     let strip = Zone::of(small.right, 44.0);
-    assert!(small.right > usual.right, "{} then {}", usual.right, small.right);
+    assert!(small.right > plain.right, "{} then {}", plain.right, small.right);
     assert!(strip.width >= small.right + ZONE_MARGIN, "{strip:?} for a pill that ends at {}", small.right);
     // The pointer on the last point of the pill is in the strip.
     assert!(strip.holds(Some((small.right - 0.5, 20.0))));
     // The look's own row is the height; a compact look has less.
-    assert_eq!(Zone::of(usual.right, 38.0).height, 38.0);
+    assert_eq!(Zone::of(plain.right, 38.0).height, 38.0);
 }
 
 #[test]
 fn the_capsules_stand_clear_of_each_other_and_the_buttons_have_their_room() {
-    let one = shape(1.0, 2, true);
+    let one = shape(1.0, 2, usual());
     let (left, lights) = one.lights.expect("the window's own buttons have a capsule");
-    assert_eq!((left, lights), (EDGE, LIGHTS_END - EDGE), "10 points from the edge, 70 wide, at the usual scale");
+    // Mended to the new fact by fix422 (rule 8): the width was a constant 70 (`LIGHTS_END` 80 less `EDGE`), which fitted no size of the system's buttons; it is made for them now, two pitches,
+    // a button and `PAD` at each end: 68 for the usual 12 across on a pitch of 20 and 76 for the 14 on 23 that this Mac draws.
+    assert_eq!((left, lights), (EDGE, 68.0), "10 points from the edge, 68 wide, at the usual scale");
     let (at, width) = one.buttons.expect("two buttons have a capsule");
     assert_eq!(at, left + lights + BETWEEN, "the second capsule begins a gap after the first");
     // Two buttons of the bar's size, the room of INSIDE between them and round them.
     assert_eq!(width, 2.0 * crate::design::rhythm::CONTROL + 3.0 * INSIDE);
     assert_eq!(one.right, at + width);
     // A button that the person hid (Sessions) leaves one button.
-    let (_, narrow) = shape(1.0, 1, true).buttons.unwrap();
+    let (_, narrow) = shape(1.0, 1, usual()).buttons.unwrap();
     assert_eq!(narrow, crate::design::rhythm::CONTROL + 2.0 * INSIDE);
     // Where there are no buttons of the window's own (not a Mac's window) the first capsule is the buttons'.
-    let bare = shape(1.0, 2, false);
+    let bare = shape(1.0, 2, None);
     assert!(bare.lights.is_none());
     assert_eq!(bare.buttons.unwrap().0, EDGE, "the buttons' capsule takes the window's own place");
     // Nothing at all has no capsule.
-    let none = shape(1.0, 0, false);
+    let none = shape(1.0, 0, None);
     assert!(none.lights.is_none() && none.buttons.is_none());
     // The capsule is the bar's button and its room: 32, as tall as the row's buttons need.
     assert_eq!(CAPSULE, crate::design::rhythm::CONTROL + 2.0 * INSIDE);

@@ -7,6 +7,7 @@
 use crate::panel::Shape;
 use crate::railplan::{self, PanelPlan, Policy};
 use crate::railstatus::PanelFacts;
+use crate::sidebar::reveal::LightsSize;
 use crate::summon::Frame;
 use crate::theme::Appearance;
 use gpui_kit::Window;
@@ -120,6 +121,17 @@ pub fn set_lights_alpha(window: &Window, alpha: f32) {
             button.setHidden(alpha <= 0.0);
         }
     }
+}
+
+/// How big the system draws the window's own three buttons: the width of the first one and how far its left edge is from the second's, in real points (`LightsSize`). The numbers are the
+/// buttons' own frames, which GPUI's `Window::set_traffic_light_position` keeps (it moves them and never resizes or respaces them), so they are the same before and after the window puts them
+/// where it wants. None where the window cannot say (it has no native window, or no such button), and for a frame that has no size yet, which must not shrink what is made for it to nothing.
+pub fn lights_size(window: &Window) -> Option<LightsSize> {
+    let ns_window = ns_window(window)?;
+    let first = ns_window.standardWindowButton(NSWindowButton::CloseButton)?.frame();
+    let second = ns_window.standardWindowButton(NSWindowButton::MiniaturizeButton)?.frame();
+    let (diameter, pitch) = (first.size.width as f32, (second.origin.x - first.origin.x) as f32);
+    (diameter > 0.0 && pitch > 0.0).then_some(LightsSize { diameter, pitch })
 }
 
 /// Asks AppKit to draw the window's view again, so that a window that is shown and whose display link was left stopped draws again (b945,
