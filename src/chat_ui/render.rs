@@ -711,6 +711,8 @@ impl ChatView {
         let continuing = self.continue_strip(asking.is_some(), cx);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422).
         let tray = self.tray_strip(asking.is_some(), lift, cx);
+        // The one line that says the folder is on another branch than the Thread, only while it is (`branch_notice.rs`): told, never acted on.
+        let notice = self.notice_strip(asking.is_some(), cx);
         let composer = in_column(
             div()
                 .flex()
@@ -718,6 +720,7 @@ impl ChatView {
                 .children(asking)
                 .children(continuing)
                 .children(tray)
+                .children(notice)
                 // What stands on the card: the line of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
