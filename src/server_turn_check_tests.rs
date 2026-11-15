@@ -130,7 +130,7 @@ impl Seat {
 
     /// The asks that the host was given: the check is asked from a thread of its own (the files of the turn are read first), so it is waited for.
     fn asked_of(&self, count: usize) -> Vec<(u64, TurnCheckParams)> {
-        let until = Instant::now() + Duration::from_secs(10);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
         let mut got = Vec::new();
         while got.len() < count && Instant::now() < until {
             got.extend(self.asked.asked());

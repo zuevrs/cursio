@@ -78,7 +78,7 @@ fn the_helpers_are_started_at_the_same_time() {
         let (running, together) = (running.clone(), together.clone());
         Fake::giving(move |_| {
             let now = running.fetch_add(1, Ordering::SeqCst) + 1;
-            let until = std::time::Instant::now() + Duration::from_secs(2);
+            let until = std::time::Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
             while running.load(Ordering::SeqCst) < 3 && std::time::Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(5));
             }

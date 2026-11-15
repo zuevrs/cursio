@@ -147,8 +147,7 @@ fn a_walk_over_the_limit_ends_git(world: &Path) {
     }
     // Not the wait of git for a minute, and not the limit that the call was given: the walk ended when it had seen enough. (Git waits and
     // so uses no time of the processor: the clock of the thread cannot tell this, the wall clock can.)
-    let bound = crate::testkit::slack_below(Duration::from_secs(5), limits.timeout);
-    assert!(took < bound, "the refusal took {took:?}, which is not within {bound:?}");
+    assert!(took < crate::testkit::slack_below(Duration::from_secs(5), limits.timeout), "the refusal took {took:?}, which is not within 5 s stretched by the slack but under the {:?} that the call was given", limits.timeout);
 }
 
 /// What the process that is started again for `quiet` does: git says that the folder is a repository, and then nothing, for a minute. The call
