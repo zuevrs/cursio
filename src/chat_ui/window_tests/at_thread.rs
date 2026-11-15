@@ -104,7 +104,7 @@ fn block_of(cx: &mut TestAppContext, view: &Entity<ChatView>, at: usize) -> Stri
 fn an_at_lists_the_earlier_threads_of_the_project_under_the_files_newest_first_and_never_the_one_it_is_in(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = at_window(cx, "at-thread-list");
     type_all(cx, handle, &view, "see @");
-    // The files first, as they were, with a row that says the Threads are there among the ways to name something (seven rows are shown, and
+    // The files first, as they were, with a row that says the Threads are there among the ways to name something (eight rows are shown, and
     // the Threads are behind the files); then the Threads of this project, the newest first: the one the pane is in (`s1`) is not among
     // them, and the one of another project is not either.
     assert_eq!(
@@ -118,7 +118,7 @@ fn an_at_lists_the_earlier_threads_of_the_project_under_the_files_newest_first_a
         assert!(rows.iter().skip(6).all(|row| row.section() == Some(chat_offer::Section::Threads)));
         assert!(rows.iter().take(6).all(|row| row.section().is_none()), "the files and the hints have no part of their own");
         assert!(chat_offer::Section::parted(rows), "the Threads have a head over them, for they are no files");
-        // The list is as tall as the seven rows and the one head that are drawn: the field is told before the frame is.
+        // The list is as tall as the eight rows and the one head that are drawn: the field is told before the frame is.
         assert_eq!(view.read(cx).open_list_height(), Some(newroom::list_height(OFFERS_SHOWN, 1)));
     });
     // What is typed narrows them by their names, and the files with it.

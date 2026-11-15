@@ -256,7 +256,7 @@ impl ChatView {
                 } else {
                     chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history }, &word.typed, OFFERS_MOST)
                 };
-                // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Seven rows are
+                // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Eight rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
                 self.want_threads(&root, cx);
                 if !alone && !self.earlier_threads(&root, cx).is_empty() && chat_offer::THREAD_HINT.word.starts_with(&lowered) {
