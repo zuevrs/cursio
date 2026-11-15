@@ -266,7 +266,7 @@ fn the_search_in_the_head_opens_the_palette(cx: &mut TestAppContext) {
 }
 
 /// The menu of the foot stands ON its button and rises from it (the foot is the last row of the window: nothing is under it), whole inside the window, at the left and at the
-/// right edge, and its lines are the bar's (`more_lines`: the browser, the automations, the usage and limits and the settings).
+/// right edge, and its lines are the bar's (`more_lines`: the automations, the usage and limits and the settings; the browser is no line of it since `build294`, it is a tab).
 #[gpui_kit::test]
 fn the_menu_of_the_foot_rises_from_its_button_and_stays_in_the_window(cx: &mut TestAppContext) {
     for side in [TabsSide::Left, TabsSide::Right] {
@@ -277,9 +277,10 @@ fn the_menu_of_the_foot_rises_from_its_button_and_stays_in_the_window(cx: &mut T
         assert!(menu[1] + menu[3] <= button[1] + 0.5, "{side:?}: the menu ends over its button, not on it or under it: {menu:?} over {button:?}");
         assert!(menu[1] >= 0.0 && menu[0] >= 0.0 && menu[0] + menu[2] <= 1000.0 + 0.5, "{side:?}: it is whole inside the window: {menu:?}");
         assert!(menu[1] + menu[3] >= button[1] - 8.0, "{side:?}: and it stands close to the button, not at the top of the window: {menu:?} over {button:?}");
-        for line in ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"] {
+        for line in ["bar-schedules", "bar-subscriptions", "settings"] {
             assert!(seen.contains_key(line), "{side:?}: the menu has the line {line}");
         }
+        assert!(!seen.contains_key("bar-browser"), "{side:?}: the Browser is a kind of tab (build294), not a line of the menu");
     }
 }
 

@@ -272,7 +272,11 @@ mod tests {
         for (mac, _) in SETTINGS_LINES {
             let source = in_source(mac);
             let said: usize = pages.iter().map(|(_, text)| text.matches(&format!("\"{source}\"")).count()).sum();
-            let asked: usize = pages.iter().map(|(_, text)| text.matches(&format!("system_words(\"{source}\")")).count()).sum();
+            // A page that says a line through the language layer asks for it as `system_words(tr_const!("..."))` (the Welcome's `src/welcome/plan.rs`): still one call.
+            let asked: usize = pages
+                .iter()
+                .map(|(_, text)| text.matches(&format!("system_words(\"{source}\")")).count() + text.matches(&format!("system_words(tr_const!(\"{source}\"))")).count())
+                .sum();
             assert_eq!(said, asked, "`{mac}` is said {said} times in the pages and {asked} of them go through `os_words::system_words`");
             assert!(asked >= 1, "`{mac}` is not said by any page");
         }
