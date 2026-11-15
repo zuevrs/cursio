@@ -596,14 +596,15 @@ impl Shell {
         shell.style = state.style.unwrap_or(shell.config.hotkey.style);
         // What the microphone and the recognizer say comes here, from any thread.
         let mut heard = heard;
-        shell.voice_tasks.push(cx.spawn_in(window, async move |this, cx| {
+        let listener = cx.spawn_in(window, async move |this, cx| {
             while let Some(heard) = heard.next().await {
                 let told = this.update_in(cx, |this, window, cx| this.on_heard(heard, window, cx));
                 if told.is_err() {
                     break;
                 }
             }
-        }));
+        });
+        shell.keep_voice_task(listener);
         shell.set_up_summoning(window, cx);
         shell.watch_config(window, cx);
         shell.watch_display(window, cx);
@@ -4255,7 +4256,7 @@ impl Shell {
         self.refresh_status();
         if self.voice.wants_ticks() && !self.voice_ticking {
             self.voice_ticking = true;
-            self.voice_tasks.push(cx.spawn_in(window, async move |this, cx| {
+            let clock = cx.spawn_in(window, async move |this, cx| {
                 loop {
                     cx.background_executor().timer(Duration::from_millis(200)).await;
                     let more = this.update_in(cx, |this, _, cx| this.voice_tick(cx));
@@ -4263,9 +4264,17 @@ impl Shell {
                         break;
                     }
                 }
-            }));
+            });
+            self.keep_voice_task(clock);
         }
         cx.notify();
+    }
+
+    /// Holds a task that dictation started, and lets go of the handles of the tasks of earlier presses of the key that have ended (`voice::unfinished`): the
+    /// list kept one for every press for as long as the window lived. The listener, which does not end before the window, keeps its handle.
+    fn keep_voice_task(&mut self, task: Task<()>) {
+        self.voice_tasks = crate::voice::unfinished(std::mem::take(&mut self.voice_tasks), Task::is_ready);
+        self.voice_tasks.push(task);
     }
 
     fn voice_tick(&mut self, cx: &mut Context<Self>) -> bool {
