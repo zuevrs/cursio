@@ -191,17 +191,21 @@ fn a_message_of_ten_megabytes_that_is_all_parts_is_read_and_handled_in_a_bounded
         r#"{{"jsonrpc":"2.0","method":"session/update","params":{{"update":{{"sessionUpdate":"agent_message_chunk","content":{{"type":"text","text":"x"}},"junk":"{}"}}}}}}"#,
         "j".repeat(10 << 20)
     );
-    let cells: Vec<(&str, String)> = vec![
-        ("one string of 10 MiB (the control)", one_string),
-        ("five million zeros", dense("0", 5_000_000)),
-        ("three million empty objects", dense("{}", 3_000_000)),
-        ("three million empty arrays", dense("[]", 3_000_000)),
-        ("two and a half million one-letter strings", dense("\"a\"", 2_500_000)),
-        ("six hundred thousand keys", many_keys(600_000)),
+    // A message of more parts than `MOST_PARTS` is refused whole (a few bytes held for it, three times its size at most). One that has fewer is read, and a part
+    // is a few hundred bytes of the tree that holds it, thirty times the text of a key and its value: so what the most that is read (a million keys) holds, a third
+    // of a gigabyte at once, is told and bounded at forty times the line.
+    let cells: Vec<(&str, String, u64)> = vec![
+        ("one string of 10 MiB (the control)", one_string, 3),
+        ("five million zeros", dense("0", 5_000_000), 3),
+        ("three million empty objects", dense("{}", 3_000_000), 3),
+        ("three million empty arrays", dense("[]", 3_000_000), 3),
+        ("two and a half million one-letter strings", dense("\"a\"", 2_500_000), 3),
+        ("six hundred thousand keys", many_keys(600_000), 40),
+        ("a million keys, the most that is read", many_keys(1_000_000), 40),
     ];
-    for (damage, line) in cells {
+    for (damage, line, times) in cells {
         let size = line.len() as u64;
-        matrix.cell(damage, size, move || {
+        matrix.cell_costing(damage, size, 1, times, move || {
             let mut talk = at_work();
             let event = event_of(line, false);
             need(matches!(event, Ev::Agent(_) | Ev::Noise(_)), || "an event that is none of the reader's".to_string())?;

@@ -80,7 +80,9 @@ fn a_hundred_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_window_
     let many = json!((0..100_000)
         .map(|n| json!({"id": format!("s{n}"), "name": format!("Setting {n}"), "type": "select", "currentValue": "a", "options": [{"value": "a", "name": "A"}]}))
         .collect::<Vec<_>>());
-    matrix.cell_costing("100,000 settings of one value each", 10_000_000, 1, 40, || {
+    // A setting with one value is a tree of about eight parts, which is some two kilobytes as values for a hundred bytes on the wire, and the cell holds three
+    // such trees (its own, the copy that `json!` makes of it and the one that the engine reads), so it may hold eighty times what was said.
+    matrix.cell_costing("100,000 settings of one value each", 10_000_000, 1, 80, || {
         let window = told(json!({"configOptions": many}));
         let held = window.log.settings.len();
         need(held > 0 && held <= 100, || format!("{held} settings are given to the window"))
