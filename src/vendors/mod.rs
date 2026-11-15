@@ -337,9 +337,11 @@ pub struct VendorSpec {
     pub mcp_remote_url_key: &'static str,
     /// Optional CLI subcommand specification for registering `cursio mcp` via the agent's own binary (`mcp_setup.rs`).
     pub mcp_cli_setup: Option<McpCliSetup>,
-    /// Project-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`.
+    /// Project-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`, in the order the agent reads them; for an agent with no
+    /// settings sheet (omp) they are also the files of a project that the Customize view lists servers from (`customize::server_files`).
     pub mcp_project_discovery_rels: &'static [&'static str],
-    /// Home-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`.
+    /// Home-relative MCP config paths scanned by `acp::tools::discover_native_agent_mcp`; for an agent with no settings sheet they are also the
+    /// person's files that the Customize view lists servers from besides `mcp_config_rel`.
     pub mcp_home_discovery_rels: &'static [&'static str],
     /// Whether the user-level MCP config file contains an embedded `"projects": { "<root>": { "mcpServers": ... } }` map (`Claude`).
     pub mcp_has_embedded_projects_table: bool,
