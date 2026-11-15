@@ -27,6 +27,9 @@
        #? nomatch FILE REGEX     none does
        #? count FILE N REGEX     exactly N places of the file match the regular expression (a line start `^` and `$` are those of each line)
        #? same FILE OTHER        the two files of the run hold the same text, to the byte
+       #? seq FILE REGEX         the first group of the regular expression (the whole match when it has none), taken from each place of the file that matches it, is a number,
+                                 and the numbers go up by one from the first place to the last (at least two places): none is missing and none is twice
+       #? gaps FILES LOW HIGH REGEX   (a measurement: it says how many of the numbers LOW to HIGH, the first group of the regular expression, are on none of the files that the name matches, and which; it never fails)
        #? exists FILE            the run wrote the file (a `*` in the name stands for the scale that a picture's name has: 2_open@*x.png)
      TEXT and REGEX are the rest of the line. The run ends with `PROOF NAME: N checks, M passed, K failed` and the exit code is 0 only when the scene ended well and none failed.
 
@@ -96,10 +99,14 @@ function Run-One([string]$name) {
     $work = Join-Path $OutRoot $tag
     New-Item -ItemType Directory -Force -Path $work | Out-Null
     $checks = New-Object System.Collections.Generic.List[object]
+    $notes = New-Object System.Collections.Generic.List[object]
+    $verdict = New-Object System.Collections.Generic.List[string]
+    function Say([string]$text) { Write-Host $text; $verdict.Add($text) }
     $lines = New-Object System.Collections.Generic.List[string]
     foreach ($line in (Get-Content -LiteralPath $file -Encoding UTF8)) {
-        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|exists|same)\s+(\S+)\s*(.*)$') {
-            $checks.Add(@{ kind = $Matches[1]; file = $Matches[2]; text = $Matches[3]; line = $line.Trim() })
+        if ($line -match '^#\?\s+(has|hasnt|match|nomatch|count|seq|gaps|exists|same)\s+(\S+)\s*(.*)$') {
+            $one = @{ kind = $Matches[1]; file = $Matches[2]; text = $Matches[3]; line = $line.Trim() }
+            if ($one.kind -eq 'gaps') { $notes.Add($one) } else { $checks.Add($one) }
         }
         $line = $line.Replace('{{PROOFBIN}}', $bin).Replace('{{EXEDIR}}', $exeDir).Replace('{{GITDIR}}', $gitDir).Replace('{{SYSTEM}}', $system).Replace('{{PATH}}', $pathText)
         $lines.Add($line)
@@ -138,14 +145,40 @@ function Run-One([string]$name) {
                 $other = Join-Path $results $check.text.Trim()
                 $ok = $have -and (Test-Path -LiteralPath $other -PathType Leaf) -and ($body -ceq (Read-Utf8 $other))
             }
+            'seq' {
+                if ($have) {
+                    $numbers = @([regex]::Matches($body, $check.text, 'Multiline') | ForEach-Object { if ($_.Groups.Count -gt 1) { $_.Groups[1].Value } else { $_.Value } })
+                    $ok = $numbers.Count -ge 2
+                    for ($i = 1; $ok -and $i -lt $numbers.Count; $i++) { if ([int]$numbers[$i] -ne [int]$numbers[$i - 1] + 1) { $ok = $false } }
+                }
+            }
             'count' {
                 if ($check.text -match '^(\d+)\s+(.*)$') { $ok = $have -and ([regex]::Matches($body, $Matches[2], 'Multiline').Count -eq [int]$Matches[1]) }
             }
         }
-        if ($ok) { $passed++ ; Write-Host ('  PASS  ' + $check.line) } else { $failed++ ; Write-Host ('  FAIL  ' + $check.line + $(if ($have) { '' } else { '   (the run wrote no such file)' })) }
+        if ($ok) { $passed++ ; Say ('  PASS  ' + $check.line) } else { $failed++ ; Say ('  FAIL  ' + $check.line + $(if ($have) { '' } else { '   (the run wrote no such file)' })) }
+    }
+    # A `gaps` line is a measurement and never a check: it says how many numbers of LOW..HIGH are on none of the pages (the files that the name matches), and which.
+    foreach ($note in $notes) {
+        $found = @(Get-ChildItem -Path (Join-Path $results $note.file) -File -ErrorAction SilentlyContinue)
+        $parsed = $note.text -match '^(\d+)\s+(\d+)\s+(.*)$'
+        if ($found.Count -eq 0 -or -not $parsed) { Say ('  NOTE  ' + $note.line + '   (no such pages)'); continue }
+        $low = [int]$Matches[1]; $high = [int]$Matches[2]; $pattern = $Matches[3]
+        $seen = New-Object 'System.Collections.Generic.HashSet[int]'
+        foreach ($page in $found) {
+            foreach ($hit in [regex]::Matches((Read-Utf8 $page.FullName), $pattern, 'Multiline')) {
+                $word = if ($hit.Groups.Count -gt 1) { $hit.Groups[1].Value } else { $hit.Value }
+                $number = 0
+                if ([int]::TryParse($word, [ref]$number)) { [void]$seen.Add($number) }
+            }
+        }
+        $missing = @($low..$high | Where-Object { -not $seen.Contains($_) })
+        Say ('  NOTE  {0}: {1} pages, {2} of {3} numbers are on no page{4}' -f $note.file, $found.Count, $missing.Count, ($high - $low + 1), $(if ($missing.Count) { ' (' + ($missing -join ', ') + ')' } else { '' }))
     }
     $good = ($sceneExit -eq 0) -and ($failed -eq 0)
-    Write-Host ("PROOF {0}: {1} checks, {2} passed, {3} failed, scene exit {4}{5}" -f $name, $checks.Count, $passed, $failed, $sceneExit, $(if ($good) { '  -> GREEN' } else { '  -> RED' }))
+    Say ("PROOF {0}: {1} checks, {2} passed, {3} failed, scene exit {4}{5}" -f $name, $checks.Count, $passed, $failed, $sceneExit, $(if ($good) { '  -> GREEN' } else { '  -> RED' }))
+    # What was said above is kept with the run's own files, so that the pictures and texts of a run and the verdict on them are in one folder.
+    if (Test-Path -LiteralPath $results -PathType Container) { [System.IO.File]::WriteAllText((Join-Path $results 'proof_result.txt'), (($verdict -join "`n") + "`n"), (New-Object System.Text.UTF8Encoding $false)) }
     return $good
 }
 
