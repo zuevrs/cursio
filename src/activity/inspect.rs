@@ -27,7 +27,7 @@ const NAMED: usize = 3;
 /// one that says the wrapper.
 pub(super) fn unwrapped(line: &str) -> Option<&str> {
     let (program, mut rest) = line.trim().split_once(char::is_whitespace)?;
-    if !matches!(program.rsplit('/').next()?, "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish") {
+    if !matches!(crate::os_paths::last_part(program), "sh" | "bash" | "zsh" | "dash" | "ksh" | "fish") {
         return None;
     }
     // The flags that come before the script: `-lc`, `-l -c`, `-ic`. The letters that are known (`l` login, `i` interactive, `c` the script
@@ -92,7 +92,7 @@ pub fn inspection(command: &str) -> Option<(Looks, String)> {
     }
     let words = shell_words(line)?;
     let (program, args) = words.split_first()?;
-    let name = program.0.rsplit('/').next().unwrap_or_default();
+    let name = crate::os_paths::last_part(&program.0);
     let is_flag = |(word, quoted): &(String, bool)| !quoted && word.len() > 1 && word.starts_with('-') && word != "--";
     let others = |args: &[(String, bool)]| args.iter().filter(|word| !is_flag(word) && (word.1 || word.0 != "--")).map(|word| word.0.clone()).collect::<Vec<String>>();
     match name {
