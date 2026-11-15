@@ -178,3 +178,7 @@ fn the_prompts_of_a_file_with_any_damage_that_a_file_can_have_are_listed_and_so_
     });
     matrix.end();
 }
+
+// What the pass left (b1593): a file that grows while it is read, and a folder of 100,000 files.
+#[path = "prompts_leftovers_tests.rs"]
+mod leftovers;
