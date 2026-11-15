@@ -1,0 +1,41 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_POS={{OUT}}\vimpos.txt
+# Proof 15: the mouse reaches a program that asks for it. The vim that Git for Windows brings (usr\bin\vim.exe, found from `git --exec-path`) is started in a pane on a file of forty lines
+# with `set mouse=a`; a script of vim writes the place of its cursor to a file each time it moves. Two clicks at two places of the pane, and the wheel, are made by the harness as a hand
+# would; if the pane passes them on to the program, the places in that file are not the first one and are two different ones.
+wait 1500
+wait_for dump 20000 project>
+chatstart $v = Join-Path (git --exec-path) '..\..\..\usr\bin\vim.exe'; Set-Content {{OUT}}\lines.txt (1..40 | ForEach-Object { "line $_ " + ("word " * 12) }); & $v -u NONE -N -S ("{{PROOFBIN}}\mouse.vim" -replace '\\', '/') ("{{OUT}}\lines.txt" -replace '\\', '/')
+wait_for dump 30000 line 2 word
+dump {{OUT}}\v1_open.txt
+render {{OUT}}\1_vim_open.png
+click 300 200
+wait 1000
+dump {{OUT}}\v2_after_click1.txt
+click 600 400
+wait 1000
+dump {{OUT}}\v3_after_click2.txt
+scroll 600 400 -5
+wait 1000
+dump {{OUT}}\v4_after_wheel.txt
+render {{OUT}}\2_vim_after.png
+key escape
+type :q!
+key enter
+wait 1500
+dump {{OUT}}\v5_after_quit.txt
+scale {{OUT}}\scale.txt
+quit
+#? has vimpos.txt start [0, 1, 1, 0]
+#? count vimpos.txt 3 top 1$
+#? match vimpos.txt ^\[0, (?:[2-9]|\d\d), \d\d, 0\] top 1$
+#? nomatch v2_after_click1.txt \b1,1\s+Top
+#? match v2_after_click1.txt \d+,\d+\s+Top
+#? match v3_after_click2.txt \d+,\d+\s+Top
+#? nomatch v3_after_click2.txt \b1,1\s+Top
+#? match v4_after_wheel.txt ^line 16 word
+#? match v4_after_wheel.txt \d+,\d+\s+Bot$
+#? match v5_after_quit.txt PS C:\\.*>
+#? exists 2_vim_after@*x.png
