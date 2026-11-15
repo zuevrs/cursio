@@ -1391,11 +1391,8 @@ pub(crate) fn claude_head_to(path: &Path, limit: u64) -> Option<ClaudeHead> {
         {
             head.cwd = Some(PathBuf::from(cwd));
         }
-        if head.title.is_none()
-            && report.get("type").and_then(Value::as_str) == Some("user")
-            && report.get("isSidechain").and_then(Value::as_bool) != Some(true)
-            && report.get("isMeta").and_then(Value::as_bool) != Some(true)
-        {
+        // What was asked is what the person typed: not a helper's line, a note for the agent or the summary that stands where the session was compacted.
+        if head.title.is_none() && report.get("type").and_then(Value::as_str) == Some("user") && !crate::handoff::is_unsaid(&report) {
             head.title = report.get("message").and_then(|message| message.get("content")).and_then(asked);
         }
     }

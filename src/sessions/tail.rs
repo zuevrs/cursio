@@ -13,7 +13,7 @@
 
 use super::*;
 use crate::chat::PreviewRow;
-use crate::handoff::{is_added, words_of};
+use crate::handoff::{is_added, is_unsaid, words_of};
 
 /// How many exchanges the preview holds: what the person asked, with what the agent said to it, the last of them.
 pub const EXCHANGES: usize = 8;
@@ -95,7 +95,8 @@ fn said_in(product: Product, line: &Value, into: &mut Vec<PreviewRow>) {
     };
     match product.spec().session.format {
         Some(crate::sessions::SessionFormat::Claude) => {
-            if line.get("isSidechain").and_then(Value::as_bool) == Some(true) || line.get("isMeta").and_then(Value::as_bool) == Some(true) {
+            // A helper's line, a note for the agent and the summary of a compaction were said by nobody of this session, whatever their words are.
+            if is_unsaid(line) {
                 return;
             }
             let message = line.get("message").unwrap_or(&Value::Null);
@@ -269,3 +270,7 @@ mod times_tests;
 #[cfg(test)]
 #[path = "tail_stop_tests.rs"]
 mod stop_tests;
+
+#[cfg(test)]
+#[path = "tail_compact_tests.rs"]
+mod compact_tests;

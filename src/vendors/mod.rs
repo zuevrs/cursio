@@ -171,6 +171,9 @@ mod session_picks_dsh_tests;
 // What each reader does with a file that is hostile: very large, cut, with one huge line, a BOM, CRLF, wrong types, a device, a pipe, no permission (`build221`, question 8).
 #[cfg(test)]
 mod session_picks_hostile_tests;
+// A Claude Code session that opens with the summary of a compaction is called by what the person asked, whatever words the summary has.
+#[cfg(test)]
+mod claude_compact_head_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
