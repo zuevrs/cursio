@@ -231,11 +231,16 @@ fn answer_cells(kind: Kind, place: Place) {
 
 #[test]
 fn the_answers_to_a_change_of_a_setting_are_taken_whatever_part_of_them_is_of_another_kind() {
+    // Every row is run: a row that is red is counted and the rows after it still run (each says its own cells above).
+    let mut red = Vec::new();
     for kind in [Kind::Choice, Kind::Switch, Kind::Mode, Kind::Model] {
         for place in [Place::AtRest, Place::AtWork, Place::Late] {
-            answer_cells(kind, place);
+            if std::panic::catch_unwind(|| answer_cells(kind, place)).is_err() {
+                red.push(format!("{} at {place:?}", kind.method()));
+            }
         }
     }
+    assert!(red.is_empty(), "rows that are red: {red:?}");
 }
 
 // ---- the answer to the request that begins a session
@@ -297,13 +302,14 @@ fn after_start_answer(start: Start, reply: &Value) -> Result<(), String> {
         talk.hears(ok(asked, json!({})));
         window.take(&mut talk);
     }
-    if talk.exit.is_some() {
+    // A request that is refused ends the Thread in words, or keeps its error and a way to the agent's own screen (a load that failed: the window is told that it
+    // is over, and why, while the program is held until the window lets it go): either way the window is told it is over, and there is a note that says why.
+    if talk.exit.is_some() || window.log.over {
         need(window.log.over, || "the Thread ended and the window was not told that it is over".to_string())?;
         let said_why = window.log.items.iter().any(|item| matches!(item, chat::Item::Note { bad: true, .. }));
-        return need(said_why, || "the Thread ended and said nothing in words".to_string());
+        return need(said_why, || "the Thread is over and said nothing in words".to_string());
     }
     need(window.log.ready, || format!("the Thread is not ended and not ready: sent {:?}", talk.sent_methods()))?;
-    need(!window.log.over, || "the Thread says it is over and has not ended".to_string())?;
     next_goes(&mut talk, &mut window)
 }
 
@@ -332,6 +338,8 @@ fn start_answers(start: Start, call: u64) -> Vec<(&'static str, Value)> {
 
 #[test]
 fn the_answers_to_the_request_that_begins_a_session_are_the_end_in_words_or_a_thread_that_is_up() {
+    // Every row is run: a row that is red is counted and the rows after it still run (each says its own cells above).
+    let mut red = Vec::new();
     for start in [Start::Load, Start::Resume, Start::Fork, Start::Forked] {
         let (_, _, call) = start_asked(start);
         let mut matrix = Matrix::new(&format!("answer to {start:?}"));
@@ -340,6 +348,9 @@ fn the_answers_to_the_request_that_begins_a_session_are_the_end_in_words_or_a_th
             let size = variants.iter().map(|(_, variant)| variant.to_string().len() as u64).max().unwrap_or(0);
             matrix.cell(&format!("{label}, {} variants", variants.len()), size, || judged(&variants, |variant| after_start_answer(start, variant)));
         }
-        matrix.end();
+        if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| matrix.end())).is_err() {
+            red.push(format!("{start:?}"));
+        }
     }
+    assert!(red.is_empty(), "rows that are red: {red:?}");
 }
