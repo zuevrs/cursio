@@ -283,3 +283,35 @@ fn a_model_goes_along_only_where_the_card_starts_with_one_and_the_list_gave_it()
     };
     assert!(!takes("dsh"), "dsh has no flag for a model");
 }
+
+#[test]
+fn the_list_is_as_tall_as_the_own_agent_lists_between_the_least_and_the_most_and_the_head_counts_it() {
+    let mut seen = std::collections::BTreeSet::new();
+    for (who, said) in fixtures_agents() {
+        let own = model_of(who, &said);
+        let lines = own_lines(&own);
+        let rows = list_rows(&own);
+        assert!((LEAST_ROWS..=LIST_ROWS).contains(&rows), "{who}: {rows} rows of {lines} lines");
+        assert_eq!(rows, lines.clamp(LEAST_ROWS, LIST_ROWS), "{who}");
+        // The head is the row of tabs, a hairline, the field's well and the rows with their gaps: a row more is one pitch taller.
+        assert_eq!(head_height(rows + 1) - head_height(rows), ROW_PITCH, "{who}: a row more is a pitch taller");
+        seen.insert(rows);
+    }
+    assert!(seen.len() >= 2, "the fixtures have lists of more than one length: {seen:?}");
+    assert_eq!(head_height(LEAST_ROWS), TAB_BOX + 1.0 + WELL + LEAST_ROWS as f32 * ROW_PITCH - 2.0);
+}
+
+#[test]
+fn a_menu_with_the_row_of_tabs_is_planned_taller_than_the_old_menu_by_about_the_head_and_never_shorter() {
+    use crate::chat_ui::newroom::menus;
+    for (who, said) in fixtures_agents() {
+        let own = model_of(who, &said);
+        let model_door = who == "omp";
+        let old = menus::first(&own, 0, true);
+        let tabbed = menus::first_tabbed(&own, 0, model_door);
+        // The head stands in the place of the row `Model` (which is no row but for omp's door), with its hairline under it.
+        let head = head_height(list_rows(&own));
+        assert!(tabbed > old - 2.0 * crate::controls::MENU_ROW, "{who}: the head's plan is not left out: {tabbed} against {old}");
+        assert!(tabbed >= head, "{who}: the plan has the whole head in it: {tabbed} against {head}");
+    }
+}

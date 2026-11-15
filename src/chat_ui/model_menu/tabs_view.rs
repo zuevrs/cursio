@@ -16,6 +16,9 @@ const TAB_MARK: f32 = 16.0;
 const ROW_MARK: f32 = 14.0;
 /// What the rest of the menu and the window's bar take of the height, so that the list is made shorter in a window that is not tall (`list_rows`).
 const REST_OF_MENU: f32 = 420.0;
+/// The gap between two tabs, and the narrowest a tab is made where many agents are ready (the mark is 16 inside it).
+const TAB_GAP: f32 = 2.0;
+const LEAST_TAB: f32 = 20.0;
 
 /// What the head tells the menu it sits in.
 pub(in crate::chat_ui) enum TabsEvent {
@@ -107,11 +110,6 @@ impl AgentTabs {
             self.control = Arc::new(control.clone());
             cx.notify();
         }
-    }
-
-    /// The tab that is lit, for a test and a script's report.
-    pub(in crate::chat_ui) fn lit_tab(&self) -> usize {
-        self.at
     }
 
     /// What the lit tab lists now, for the query as it stands.
@@ -269,7 +267,10 @@ impl AgentTabs {
 
     /// The row of tabs.
     fn tab_row(&self, theme: &Theme, wash: gpui_kit::Hsla, radius: gpui_kit::Pixels, cx: &mut Context<Self>) -> AnyElement {
-        let mut row = div().id("chat-model-tabs").w_full().h(px(TAB_BOX)).flex().items_center().gap(px(2.0));
+        let mut row = div().id("chat-model-tabs").w_full().h(px(TAB_BOX)).flex().items_center().gap(px(TAB_GAP));
+        // A tab is as wide as it is tall where the row has the room, and narrower where many agents are ready (nine of them and the star): the row never reaches past the panel.
+        let count = self.tabs.items.len().max(1) as f32;
+        let each = ((self.width - 2.0 * PAD - TAB_GAP * (count - 1.0)) / count).clamp(LEAST_TAB, TAB_BOX);
         for (ix, tab) in self.tabs.items.iter().enumerate() {
             let lit = ix == self.at;
             let (name, slug, mark) = match tab {
@@ -287,7 +288,7 @@ impl AgentTabs {
                 .id(("chat-model-tab", ix))
                 .relative()
                 .flex_none()
-                .w(px(TAB_BOX))
+                .w(px(each))
                 .h_full()
                 .flex()
                 .items_center()

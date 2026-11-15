@@ -884,7 +884,7 @@ impl Workspace {
 /// Whether `model`, the value of a row of the first menu's tab of the agent `entry`, goes along with the switch to it: the card of the agent names a flag that starts it
 /// with a model, and the window saw the agent list that very value in this run (`chat_ui::agent_tabs::carries`). A value that is not carried is never put on the line,
 /// and the agent starts at its own default.
-fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
+pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
     let Some(vendor) = crate::vendors::by_name(&entry.name) else { return false };
     let spec = vendor.spec();
     crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag.is_some(), crate::small_jobs::is_listed(spec.key, model))

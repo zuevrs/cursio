@@ -1,0 +1,76 @@
+//! A press on a row of another agent's tab in the first menu (`design50b_model_menu_agent_tabs`, the owner's A833) is the list of agents' own switch: the Thread goes on in
+//! its own pane with the old messages above the quiet note `Continued with Codex`. The model goes along only where the card names a flag that starts the agent with one and
+//! the window saw the agent list that very value, and the line the agent starts with says so. Nothing is started: the catalogue is the test's own and the Thread is told
+//! what a session would tell it.
+
+use super::agent_switch::model_goes_along;
+use super::limit_continue_window_tests::{PANE, Scene, THREE, at_its_limit, no_accounts, settle, thread_now};
+use super::*;
+use crate::chat::Item;
+use crate::chat_ui::ChatEvent;
+use gpui_kit::TestAppContext;
+
+/// The Thread of the pane asks the window what its first menu's tab asks.
+fn ask(cx: &mut TestAppContext, scene: &Scene, event: ChatEvent) {
+    let chat = cx.update(|cx| scene.ws.read(cx).panes[&PANE].chat.clone().expect("the pane shows a Thread"));
+    cx.update(|cx| chat.update(cx, |_, cx| cx.emit(event)));
+    settle(cx, scene.handle);
+    settle(cx, scene.handle);
+}
+
+/// The catalogue's own entry of the agent called `name`.
+fn entry_of(cx: &mut TestAppContext, scene: &Scene, name: &str) -> crate::catalogue::Entry {
+    cx.update(|cx| {
+        let merged = crate::catalogue::merged(&scene.ws.read(cx).config);
+        merged.entries.iter().find(|entry| entry.name == name).cloned().unwrap_or_else(|| panic!("{name} is in the catalogue"))
+    })
+}
+
+fn key_of(name: &str) -> &'static str {
+    crate::vendors::by_name(name).unwrap_or_else(|| panic!("{name} is a card")).spec().key
+}
+
+#[gpui_kit::test]
+fn a_model_of_another_agents_tab_goes_on_in_the_same_pane_with_the_old_messages_above_the_note(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-same-pane");
+    let scene = at_its_limit(cx, "model-tabs-same-pane", "Claude Code", &THREE, false, true);
+    crate::small_jobs::seen(key_of("Codex"), vec![("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())]);
+    let codex = entry_of(cx, &scene, "Codex").id;
+    ask(cx, &scene, ChatEvent::PickAgentModel { id: codex, model: "gpt-6.1-mini".into(), alt: false });
+    let (_, rows) = thread_now(cx, &scene);
+    let first = rows.iter().position(|item| matches!(item, Item::User { text, .. } if text == "Now the tests"));
+    let note = rows.iter().position(|item| matches!(item, Item::Note { text, bad: false } if text.starts_with("Continued with Codex")));
+    assert!(first.is_some(), "the old messages are not lost: {rows:?}");
+    assert!(note.is_some(), "the quiet note says where the Thread went on: {rows:?}");
+    assert!(first < note, "the old messages are above the note: {rows:?}");
+    assert_eq!(cx.update(|cx| scene.ws.read(cx).panes.len()), 1, "in the pane it was in: no pane and no tab is added");
+}
+
+#[gpui_kit::test]
+fn the_model_goes_along_only_where_the_agent_listed_that_very_value(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-carry");
+    let scene = at_its_limit(cx, "model-tabs-carry", "Claude Code", &THREE, false, true);
+    let (codex, gemini) = (entry_of(cx, &scene, "Codex"), entry_of(cx, &scene, "Gemini CLI"));
+    crate::small_jobs::seen(key_of("Codex"), vec![("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())]);
+    assert!(model_goes_along(&codex, "gpt-6.1-mini"), "a value that Codex listed goes along");
+    assert!(!model_goes_along(&codex, "gpt-9"), "a value it did not list never goes on a line: a stale one would end the new Thread at its start");
+    assert!(!model_goes_along(&codex, "GPT-6.1 Mini"), "the value, not the name, is what the agent is asked for");
+    assert!(!model_goes_along(&gemini, "gemini-x"), "an agent whose models the window never saw starts at its own default");
+    let line = codex.start_line_with_model("gpt-6.1-mini");
+    assert!(line.contains(" --model gpt-6.1-mini -- "), "the line asks for the model before the agent's own command: {line}");
+    assert!(line.starts_with("\"$CURSIO_BIN\" acp --name \"Codex\""), "and it is the line that the palette starts the agent with: {line}");
+    assert_eq!(codex.start_line(), line.replace(" --model gpt-6.1-mini", ""), "nothing else of the line changes");
+}
+
+#[gpui_kit::test]
+fn a_model_with_a_space_or_a_quote_is_one_word_on_the_line(cx: &mut TestAppContext) {
+    let _store = no_accounts("model-tabs-quote");
+    let scene = at_its_limit(cx, "model-tabs-quote", "Claude Code", &THREE, false, true);
+    let codex = entry_of(cx, &scene, "Codex");
+    let line = codex.start_line_with_model("it's a model; rm -rf x");
+    let at = line.find(" --model ").expect("the flag is on the line");
+    let rest = &line[at + " --model ".len()..];
+    let (word, tail) = rest.split_at(rest.find(" -- ").expect("the agent's own command follows"));
+    assert!(word.starts_with('\'') || word.starts_with('"'), "a model with spaces and a quote is quoted as one word: {word}");
+    assert!(tail.starts_with(" -- "), "{tail}");
+}

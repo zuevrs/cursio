@@ -1,0 +1,382 @@
+//! The first menu's row of tabs in a window (`design50b_model_menu_agent_tabs`, the owner's A833): which tabs are drawn where more than one agent is ready, what Left, Right,
+//! Return and a typed word do in the head, and what a press on a row of another agent asks of the window. No agent runs: the window's list of agents is told by hand and
+//! the models another agent listed are put into the store of what the window saw, which the window lock gives back as it found it.
+
+use super::menus_and_slash::{chip_of, claude_settings, close_menu, drawn_again, names_with, open_menu, slash_window};
+use super::*;
+use crate::chat::Event;
+use crate::chat_ui::agent_list::{AgentList, AgentRow};
+use std::cell::RefCell;
+use std::collections::BTreeMap;
+use std::rc::Rc;
+
+fn ready(name: &str, in_use: bool) -> AgentRow {
+    AgentRow { id: crate::catalogue::slug(name), name: name.into(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
+}
+
+/// The window's list when Claude Code is the Thread's agent and Codex and Gemini CLI are ready too.
+fn three_ready() -> AgentList {
+    AgentList { rows: vec![ready("Claude Code", true), ready("Codex", false), ready("Gemini CLI", false)], current: "Claude Code".into(), ..AgentList::default() }
+}
+
+/// The window's list when Claude Code is the only agent that is ready.
+fn one_ready() -> AgentList {
+    AgentList { rows: vec![ready("Claude Code", true)], current: "Claude Code".into(), ..AgentList::default() }
+}
+
+fn settings() -> Vec<chat::Setting> {
+    match claude_settings("default") {
+        Event::Settings { items } => items,
+        other => panic!("settings were wanted: {other:?}"),
+    }
+}
+
+fn key_of(name: &str) -> &'static str {
+    crate::vendors::by_name(name).unwrap_or_else(|| panic!("{name} is a card")).spec().key
+}
+
+fn tell(cx: &mut TestAppContext, view: &Entity<ChatView>, list: fn() -> AgentList) {
+    view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list()))));
+}
+
+/// What a Thread of Codex said it lists, as the window saw it earlier in the run.
+fn codex_lists() {
+    crate::small_jobs::seen(key_of("Codex"), vec![("gpt-6.1".to_string(), "GPT-6.1".to_string()), ("gpt-6.1-mini".to_string(), "GPT-6.1 Mini".to_string())]);
+}
+
+/// The chip of the model pressed in a window `width` wide, and what is drawn.
+fn opened_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, width: f32) -> Boxes {
+    let items = settings();
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(width), px(760.0)));
+        window.bounds_changed(cx);
+        open_menu(window, cx, terminal, view, "Claude Code", &items, chip_of(&items, "model"))
+    })
+    .unwrap()
+}
+
+fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
+    opened_at(cx, handle, terminal, view, 860.0)
+}
+
+fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
+}
+
+/// What is starred, by agent: the config's own words for it, which the Thread's book is told (`Book::take`); an agent that is not named has none.
+fn star(cx: &mut TestAppContext, view: &Entity<ChatView>, starred: &[(&str, &[&str])]) {
+    let stars: BTreeMap<String, Vec<String>> =
+        starred.iter().map(|(agent, values)| (key_of(agent).to_string(), values.iter().map(|value| value.to_string()).collect())).collect();
+    view.update(cx, |view, _| view.stars.take(&stars));
+}
+
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) -> Boxes {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(keys, cx);
+        drawn_again(window, cx)
+    })
+    .unwrap()
+}
+
+fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, name)).unwrap();
+}
+
+/// A click with the alt key held, as a hand makes it for a new tab.
+fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+        let position = gpui_kit::point(px(x), px(y));
+        let alt = gpui_kit::Modifiers { alt: true, ..gpui_kit::Modifiers::none() };
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1, first_mouse: false }),
+            cx,
+        );
+        window.dispatch_event(gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: alt, click_count: 1 }), cx);
+        window.render_frame(cx);
+    })
+    .unwrap();
+}
+
+/// What the menu asked of the window to switch, as short words, in the order it asked.
+fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<Vec<String>>>, impl Sized + use<>) {
+    let asked = Rc::new(RefCell::new(Vec::new()));
+    let kept = asked.clone();
+    let listening = cx.update(|cx| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
+            ChatEvent::PickAgent { id, alt } => kept.borrow_mut().push(format!("agent {id} alt={alt}")),
+            ChatEvent::PickAgentModel { id, model, alt } => kept.borrow_mut().push(format!("agent {id} model {model} alt={alt}")),
+            _ => {}
+        })
+    });
+    (asked, listening)
+}
+
+/// The tab that is lit, by the name of its agent: the star is `star`.
+fn lit_tab(boxes: &Boxes) -> Vec<String> {
+    names_with(boxes, "chat-model-tab-").into_iter().filter(|name| name.ends_with("-lit")).map(|name| name["chat-model-tab-".len()..name.len() - "-lit".len()].to_string()).collect()
+}
+
+/// The rows of another agent's models that the list draws (`chat-setting-model-codex-...`).
+fn rows_of(boxes: &Boxes, agent: &str) -> Vec<String> {
+    names_with(boxes, &format!("chat-setting-model-{agent}-"))
+}
+
+#[gpui_kit::test]
+fn the_first_menu_has_a_row_of_tabs_where_two_agents_are_ready_and_none_where_one_is(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    // The window gives no list of agents: the menu is what it was, the row of the models and no tabs.
+    let alone = opened(cx, handle, &terminal, &view);
+    assert!(!alone.contains_key("chat-model-tabs"), "no list of agents, no tabs: {alone:?}");
+    assert!(alone.contains_key("chat-setting-model-opus"), "the list of the models is as it was: {alone:?}");
+    // One agent that is ready: there is nobody to go on with, and the menu is the same.
+    tell(cx, &view, one_ready);
+    let one = opened(cx, handle, &terminal, &view);
+    assert!(!one.contains_key("chat-model-tabs"), "one ready agent has no tab row: {one:?}");
+    assert!(one.contains_key("chat-setting-model-opus"), "{one:?}");
+    // Three: the star first, then the Thread's own agent, then the others in the order of the list.
+    tell(cx, &view, three_ready);
+    let boxes = opened(cx, handle, &terminal, &view);
+    let order = ["star", "claude-code", "codex", "gemini-cli"];
+    let lefts: Vec<f32> = order.iter().map(|slug| boxes.get(&format!("chat-model-tab-{slug}")).unwrap_or_else(|| panic!("tab {slug} is drawn: {boxes:?}")).0).collect();
+    assert!(lefts.windows(2).all(|pair| pair[0] < pair[1]), "the tabs stand in that order from the left: {lefts:?}");
+    assert_eq!(lit_tab(&boxes), ["claude-code"], "the Thread's own agent is lit: {boxes:?}");
+    assert!(boxes.contains_key("chat-model-search"), "the search stands under the tabs: {boxes:?}");
+    assert!(boxes["chat-model-search"].1 > boxes["chat-model-tabs"].1, "under, not over: {boxes:?}");
+    assert!(!boxes.contains_key("chat-model-row-model"), "the Model row is the lit tab's list now: {boxes:?}");
+    assert!(boxes.contains_key("chat-model-row-agent"), "the way to Terminal, to sign in and to add an agent stays: {boxes:?}");
+    assert_eq!(names_with(&boxes, "chat-setting-model-").len(), 3, "the lit agent's three models: {boxes:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn left_and_right_walk_the_tabs_round_and_the_words_in_the_search_keep_the_keys(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    tell(cx, &view, three_ready);
+    opened(cx, handle, &terminal, &view);
+    for (key, lit) in [("right", "codex"), ("right", "gemini-cli"), ("right", "star"), ("left", "gemini-cli"), ("left", "codex"), ("left", "claude-code")] {
+        let boxes = press(cx, handle, key);
+        assert_eq!(lit_tab(&boxes), [lit], "{key}: {boxes:?}");
+    }
+    // A tab of an agent that told no models has the one row that goes on with it, and none of the Thread's own agent's.
+    let boxes = press(cx, handle, "right");
+    assert!(boxes.contains_key("chat-model-continue-codex"), "the row that goes on with Codex: {boxes:?}");
+    assert!(names_with(&boxes, "chat-setting-model-").is_empty(), "no model of Claude is on Codex's tab: {boxes:?}");
+    press(cx, handle, "left");
+    // With words in the search the keys are the caret's: the tab stays.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("son", window, cx))).unwrap();
+    let typed = seen(cx, handle);
+    assert_eq!(names_with(&typed, "chat-setting-model-").len(), 1, "the words went into the search of the lit tab: {typed:?}");
+    assert_eq!(lit_tab(&typed), ["claude-code"]);
+    let after = press(cx, handle, "right");
+    assert_eq!(lit_tab(&after), ["claude-code"], "Right moves the caret while words stand in the search: {after:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_search_looks_in_the_lit_tab_only_and_a_tab_that_knows_no_models_has_one_row(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    opened(cx, handle, &terminal, &view);
+    let codex = press(cx, handle, "right");
+    assert_eq!(rows_of(&codex, "codex").len(), 2, "what Codex listed, and nothing of Claude's: {codex:?}");
+    assert!(!codex.contains_key("chat-model-continue-codex"), "an agent with a list has no row that goes on without a model: {codex:?}");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("mini", window, cx))).unwrap();
+    let narrowed = seen(cx, handle);
+    assert_eq!(rows_of(&narrowed, "codex").len(), 1, "one of the two is left for `mini`: {narrowed:?}");
+    // Words that stand in the search do not go to another tab: the tab that is pressed starts with an empty search and its own list.
+    click(cx, handle, "chat-model-tab-gemini-cli");
+    let gemini = seen(cx, handle);
+    assert_eq!(lit_tab(&gemini), ["gemini-cli"], "{gemini:?}");
+    assert!(gemini.contains_key("chat-model-continue-gemini-cli"), "{gemini:?}");
+    click(cx, handle, "chat-model-tab-codex");
+    let again = seen(cx, handle);
+    assert_eq!(rows_of(&again, "codex").len(), 2, "the words of the other tab are not kept: {again:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn the_star_tab_lists_the_starred_models_of_every_agent_with_the_mark_of_the_agent(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    star(cx, &view, &[("Claude Code", &["opus"]), ("Codex", &["gpt-6.1-mini"])]);
+    opened(cx, handle, &terminal, &view);
+    // The star is the first tab: press it.
+    click(cx, handle, "chat-model-tab-star");
+    let boxes = seen(cx, handle);
+    assert_eq!(lit_tab(&boxes), ["star"], "{boxes:?}");
+    assert!(boxes.contains_key("chat-setting-model-opus"), "the model of Claude that is starred: {boxes:?}");
+    assert_eq!(rows_of(&boxes, "codex").len(), 1, "the one of Codex that is starred: {boxes:?}");
+    assert!(!boxes.contains_key("chat-setting-model-sonnet") && !boxes.contains_key("chat-setting-model-haiku"), "and none that is not: {boxes:?}");
+    assert!(boxes.contains_key("chat-model-row-agent-mark"), "each row is told by the mark of its agent: {boxes:?}");
+    // Both rows carry their stars as the rows of a list do.
+    assert!(boxes.keys().any(|name| name.starts_with("chat-model-star-on-")), "a starred row says so: {boxes:?}");
+    // With nothing starred anywhere, the tab says how a model is starred and offers no row.
+    star(cx, &view, &[]);
+    let bare = seen(cx, handle);
+    assert!(bare.contains_key("chat-model-quiet"), "the words that say how to star a model: {bare:?}");
+    assert!(names_with(&bare, "chat-setting-model-").is_empty(), "{bare:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_press_under_another_tab_asks_the_window_to_switch_and_carries_the_model_where_the_tab_listed_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    let (asked, _listening) = watch_picks(&view, cx);
+    forget_told();
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    let boxes = seen(cx, handle);
+    let rows = rows_of(&boxes, "codex");
+    let mini = rows.iter().find(|name| name.contains("mini")).unwrap_or_else(|| panic!("the mini row is drawn: {boxes:?}")).clone();
+    click(cx, handle, &mini);
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["agent codex model gpt-6.1-mini alt=false"], "the Thread goes on with Codex, with the model of the row");
+    assert!(said_so().is_empty(), "nothing is said to the Thread's own agent: {:?}", said_so());
+    let gone = seen(cx, handle);
+    assert!(!gone.contains_key("chat-model-tabs"), "the menu is done: {gone:?}");
+    // The row that goes on with an agent that told nothing asks for the agent alone.
+    asked.borrow_mut().clear();
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    press(cx, handle, "right");
+    click(cx, handle, "chat-model-continue-gemini-cli");
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["agent gemini-cli alt=false"]);
+}
+
+#[gpui_kit::test]
+fn with_alt_the_press_asks_for_a_new_tab_and_return_takes_the_lit_row(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    let (asked, _listening) = watch_picks(&view, cx);
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    let boxes = seen(cx, handle);
+    let rows = rows_of(&boxes, "codex");
+    click_with_alt(cx, handle, &rows[0]);
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["agent codex model gpt-6.1 alt=true"], "alt is told to the window, which makes the tab");
+    // Return takes the row that a typed word lit.
+    asked.borrow_mut().clear();
+    opened(cx, handle, &terminal, &view);
+    press(cx, handle, "right");
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.type_text("mini", window, cx))).unwrap();
+    press(cx, handle, "enter");
+    cx.run_until_parked();
+    assert_eq!(*asked.borrow(), ["agent codex model gpt-6.1-mini alt=false"]);
+}
+
+#[gpui_kit::test]
+fn a_press_under_the_own_tab_chooses_the_model_as_the_list_always_did(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    tell(cx, &view, three_ready);
+    let (asked, _listening) = watch_picks(&view, cx);
+    forget_told();
+    opened(cx, handle, &terminal, &view);
+    click(cx, handle, "chat-setting-model-opus");
+    cx.run_until_parked();
+    assert_eq!(said_so(), [chat::Input::Set { id: "model".into(), value: "opus".into() }], "the agent is asked to use the model");
+    assert!(asked.borrow().is_empty(), "and the Thread is not switched: {:?}", asked.borrow());
+    let gone = seen(cx, handle);
+    assert!(!gone.contains_key("chat-model-tabs"), "the menu is done: {gone:?}");
+}
+
+#[gpui_kit::test]
+fn the_head_stays_inside_the_pane_at_every_width_a_menu_is_made_for(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    tell(cx, &view, three_ready);
+    for width in [300.0, 420.0, 700.0, 1200.0] {
+        let boxes = opened_at(cx, handle, &terminal, &view, width);
+        for name in ["chat-model-tabs", "chat-model-search", "chat-model-head-rule"] {
+            let Some(at) = boxes.get(name) else { continue };
+            assert!(at.0 >= -0.5 && at.0 + at.2 <= width + 0.5, "{width} pt: {name} stays inside the window: {at:?}");
+        }
+        let tabs = boxes["chat-model-tabs"];
+        let last = boxes["chat-model-tab-gemini-cli"];
+        assert!(last.0 + last.2 <= tabs.0 + tabs.2 + 0.5, "{width} pt: the last tab is inside the row: {tabs:?} {last:?}");
+        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    }
+}
+
+fn hello(who: &str) -> Event {
+    Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
+}
+
+/// The window at `width` by `height`, drawn until it settles, and the boxes of what is named in it.
+fn drawn_at(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    window.resize(gpui_kit::size(px(width), px(height)));
+    window.bounds_changed(cx);
+    for _ in 0..4 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// How far the first menu reaches in what is drawn: its top and its foot.
+fn reach(boxes: &Boxes) -> (f32, f32) {
+    let menu = boxes.get("chat-model-menu").unwrap_or_else(|| panic!("the first menu is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()));
+    (menu.1, menu.1 + menu.3)
+}
+
+#[gpui_kit::test]
+fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_the_menu_keeps_its_height_across_the_tabs(cx: &mut TestAppContext) {
+    use crate::chat_options::fixtures;
+    let agents: Vec<(&str, serde_json::Value)> = vec![
+        ("Claude Code", fixtures::claude_code()),
+        ("Codex", fixtures::codex()),
+        ("Codex", fixtures::codex_new()),
+        ("Cursor Agent", fixtures::cursor_select()),
+        ("OpenCode", fixtures::opencode()),
+        ("Pi", fixtures::pi()),
+        ("dsh", fixtures::dsh()),
+        ("Gemini CLI", fixtures::gemini()),
+    ];
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    codex_lists();
+    tell(cx, &view, three_ready);
+    let mut measured = 0;
+    for (who, payload) in agents {
+        let items = fixtures::learned(&payload);
+        cx.update_window(handle, |_, window, cx| {
+            close_menu(window, cx);
+            terminal.update(cx, |terminal, cx| terminal.hears(&[hello(who), Event::Settings { items: items.clone() }], cx));
+            view.update(cx, |_, cx| cx.notify());
+        })
+        .unwrap();
+        // A pane so tall that no menu has to bring the field down: the menu is drawn over its chip, as tall as it is.
+        let closed = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0, 1100.0)).unwrap();
+        if !closed.contains_key("chat-setting-model") {
+            continue;
+        }
+        cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-model")).unwrap();
+        cx.run_until_parked();
+        let Some((_, tall)) = cx.update_window(handle, |_, _, cx| view.read(cx).open_menu()).unwrap() else { continue };
+        let open = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0, 1100.0)).unwrap();
+        if !open.contains_key("chat-model-tabs") {
+            // The chip of an agent with one row opens that row's list at once, and the list has no tabs.
+            cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+            continue;
+        }
+        let (top, foot) = reach(&open);
+        assert!(foot - top <= tall + 0.5, "{who}: the plan says {tall} points, the menu is {} tall", foot - top);
+        assert!(tall - (foot - top) <= 40.0, "{who}: the plan does not leave a wide gap under the menu: {tall} against {}", foot - top);
+        // Every tab is as tall as the first one: the menu opens upward from its chip, and one that grew or shrank would move under the pointer.
+        for step in 0..3 {
+            let walked = press(cx, handle, "right");
+            let (_, walked_foot) = reach(&walked);
+            let (walked_top, _) = reach(&walked);
+            assert!((walked_top - top).abs() <= 0.5 && (walked_foot - foot).abs() <= 0.5, "{who}: tab {} is as tall as the first: {top} {foot} against {walked_top} {walked_foot}", step + 1);
+        }
+        measured += 1;
+        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    }
+    assert!(measured >= 5, "a tabbed menu of each agent was held to its plan: {measured}");
+}
