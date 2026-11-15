@@ -20,6 +20,14 @@ if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
 else
     unset CURSIO_RELEASE_REPO
 fi
+# A release carries no folder of the account that built it. What cargo writes into a program as the place of a library's source begins with the
+# cargo home of that account (a panic in a library prints /Users/NAME/.cargo/registry/src/...); this one flag writes it as /cargo, the flag that
+# the Build step of .github/workflows/release.yml sets, and nothing else is added to it (docs/RELEASE.md). A RUSTFLAGS that the caller already has
+# is left as it is, which is how that step's own value stays the only one. A bundle that anyone builds for themselves is built as it always was.
+cargo_home="${CARGO_HOME:-${HOME:+$HOME/.cargo}}"
+if [ -n "${CURSIO_RELEASE_REPO:-}" ] && [ -n "$cargo_home" ] && [ -z "${RUSTFLAGS:-}" ] && [ -z "${CARGO_ENCODED_RUSTFLAGS:-}" ]; then
+    export RUSTFLAGS="--remap-path-prefix=$cargo_home=/cargo"
+fi
 arch="${CURSIO_MAC_ARCH:-}"
 case "${arch:-arm64}" in
     arm64) cargo_target="" ;;
@@ -48,6 +56,13 @@ app="$target/Cursio.app"
 rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$program" "$app/Contents/MacOS/cursio"
+# A release has no symbols either. `strip -S -x` takes out of the program IN THE APP the local symbols (the name of every function, which is the
+# larger part of the program's size that a release does not need) and any debug entries (a build with debug information names the folder of every
+# object file there); the program that cargo made stays as it was, so that its time and the cache of the next build are not touched (the release
+# workflow looks at that time). The signature is made at the end of this script, after it.
+if [ -n "${CURSIO_RELEASE_REPO:-}" ]; then
+    strip -S -x "$app/Contents/MacOS/cursio"
+fi
 # The icons are drawn by icon/make_icon.py; the results are kept next to it. The
 # Light one is the app's icon. The Dark one is for the Dock when the Mac is in
 # its dark look: the app sets it itself (src/dock_icon.rs), so it is only here.
@@ -72,7 +87,10 @@ if [ "${CURSIO_LINUX:-1}" != "0" ]; then
             continue
         fi
         linker="CARGO_TARGET_$(echo "$triple" | tr 'a-z-' 'A-Z_')_LINKER"
-        if env "$linker=rust-lld" cargo build --release --no-default-features \
+        # The programs for Linux are made in a folder of their own, so a release can ask cargo to strip them there (the strip of a Mac does not read them).
+        strip_linux=""
+        [ -z "${CURSIO_RELEASE_REPO:-}" ] || strip_linux="CARGO_PROFILE_RELEASE_STRIP=symbols"
+        if env "$linker=rust-lld" $strip_linux cargo build --release --no-default-features \
             --target "$triple" --target-dir "$target/linux"; then
             cp "$target/linux/$triple/release/cursio" "$app/Contents/Resources/remote/cursio-linux-$arch"
         else

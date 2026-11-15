@@ -184,3 +184,5 @@ embed-resource = "3"
 [profile.release]
 # Fast incremental rebuilds while iterating; dependencies stay fully optimised.
 incremental = true
+# Nothing else is set here: the gate and every person's own build use this profile as it stands. A RELEASE has no symbols and writes the cargo
+# home as /cargo, and bundle.sh does both (docs/RELEASE.md, "What a built program must not carry"); a test reads this table.
