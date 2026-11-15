@@ -188,6 +188,11 @@ impl Workspace {
     /// A new tab with what tile `id` says: the Thread of that agent, started in the folder `cwd` and noted as the agent last used there, or the Terminal. The pane that was
     /// made is the answer; none (and nothing is opened) where the tile names an agent that is not here any more or one that cannot be started.
     fn open_choice(&mut self, id: &str, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) -> Option<PaneId> {
+        if id == agent_list::BROWSER {
+            // A tab of the Browser kind (`browser_view::pane`): the window has one browser, so where a pane of it stands already a tab that is made for the tile is a second view of
+            // the same page, which is what the tile asks for.
+            return self.open_browser_tab(cwd, window, cx);
+        }
         if id == agent_list::TERMINAL {
             // The shell of `terminal_command`, as New Terminal makes it.
             let program = self.terminal_program(cwd.as_deref(), cx);

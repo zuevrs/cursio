@@ -566,11 +566,25 @@ pub fn head_tile(badge: Option<&crate::workspace::Badge>, process: Option<&str>)
     }
 }
 
+/// The tile of a pane of the Browser kind (`workspace/browser_view/pane.rs`): a globe on the grey that a shell has, which is nobody's colour. The tile `Browser` of the new tab's page, the row
+/// of the tab in the lists and the head of the pane all draw this one, so that the three say the same thing.
+pub fn browser_tile() -> HeadTile {
+    use crate::widgets::{Face, Tint};
+    HeadTile { tint: Tint { rgb: crate::workspace::SHELL_GREY, chosen: false }, face: Face::Glyph(crate::assets::GLOBE), status: None }
+}
+
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_browser_has_the_globe_on_the_grey_of_a_shell_and_no_mark_of_how_it_stands() {
+        let tile = browser_tile();
+        assert!(matches!(tile.face, crate::widgets::Face::Glyph(path) if path == crate::assets::GLOBE), "a globe, and not the prompt that a shell has");
+        assert_eq!((tile.tint.rgb, tile.tint.chosen, tile.status), (crate::workspace::SHELL_GREY, false, None), "nobody's colour, and a page asks for nobody");
+    }
 
     #[test]
     fn a_tile_has_one_mark_and_idle_or_seen_work_has_none() {

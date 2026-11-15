@@ -146,6 +146,7 @@ impl Workspace {
             limit_waits: self.limit_waits.saved(),
             project_colours: self.colours.saved(),
             muted: self.muted_saved(),
+            browsers: self.browsers_saved(),
             key_runs_allowed: self.key_run.saved(),
             // The kinds of link that are trusted are this Mac's: a Computer's layout file does not carry them.
             trusted_link_schemes: if self.machine.is_none() { crate::links::apps::trusted() } else { Vec::new() },

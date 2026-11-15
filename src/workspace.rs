@@ -1164,6 +1164,9 @@ struct Pane {
     page: bool,
     /// Whether the pane has been told that a picture is not pasted into the program it runs (`paste_picture`): said once for the pane (b907).
     picture_told: bool,
+    /// Where the keyboard is when the pane is the Browser (`browser_view::pane`): the pane is a tab of the Browser kind, which shows the window's one browser, and the shell
+    /// under it (every pane has a program) is nobody's business. None for every other pane.
+    browser: Option<browser_view::BrowserSeat>,
 }
 
 impl Pane {
@@ -1175,6 +1178,10 @@ impl Pane {
     /// Where the keyboard is when it is in this pane: in the sheet of omp's settings while that is open over the screen, else in the field of
     /// the conversation, or on the screen.
     fn focus_handle(&self, cx: &gpui_kit::App) -> FocusHandle {
+        // The Browser's pane keeps the keyboard in the page, which the window's one browser draws (`browser_view::pane`).
+        if let Some(seat) = &self.browser {
+            return seat.page.clone();
+        }
         if let Some(door) = self.omp_sheet.as_ref().filter(|_| !self.shows_chat()) {
             return door.focus(cx);
         }
@@ -1193,6 +1200,8 @@ impl Pane {
     fn holds_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
         self.focus_handle(cx).is_focused(window)
             || self.chat.as_ref().filter(|_| self.chat_shown).is_some_and(|chat| chat.read(cx).keyboard_in_a_field(window, cx))
+            // The Browser's address is a field of its own, beside the page.
+            || self.browser.as_ref().is_some_and(|seat| seat.address.is_focused(window))
     }
 }
 

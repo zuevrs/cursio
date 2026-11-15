@@ -241,11 +241,11 @@ impl Workspace {
         let mut layer = Vec::with_capacity(panes.len());
         for (id, rect) in panes {
             if moving.iter().all(|(moves, ..)| moves != id) && sliding.iter().all(|slide| slide.pane != *id) {
-                layer.push(self.render_pane(*id, *rect, *id == focused, cx).into_any_element());
+                layer.push(self.render_pane_card(*id, *rect, *id == focused, window, cx));
             }
         }
         for slide in &sliding {
-            layer.push(self.slide_card(slide, slide.pane == focused, cx));
+            layer.push(self.slide_card(slide, slide.pane == focused, window, cx));
         }
         // What a pane's ring (`pane_ring`) is drawn round: its card, or the box that it is in on its way. While the zoom moves a pane the rings wait:
         // a box that grows over the others, or the panes that come back under a box that shrinks, would have the line of a ring float over them.
@@ -257,7 +257,7 @@ impl Workspace {
         for (id, glide, to, run) in moving {
             // The card is laid out at the size it will have, at the corner of the box: a box that shrinks or grows round
             // it shows more or less of it, and the program in it is asked to be one size.
-            let card = self.render_pane(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, cx);
+            let card = self.render_pane_card(id, Rect::new(0.0, 0.0, to.w, to.h), id == focused, window, cx);
             // The box is where the move is now, which is where the last run left it when this one turns it half way; the animation is as long as
             // the move, and `done` of it is the same part of the move's time.
             let (from, time) = (rect_of(glide.at(widgets::now())), glide.run().max(Duration::from_millis(1)));

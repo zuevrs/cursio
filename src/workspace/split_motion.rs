@@ -194,9 +194,9 @@ impl Workspace {
     /// A pane that is in a box on its way: the card is laid out at the size it will have, at the corner of the box, and the box (which hides
     /// what is outside it, and is the colour of a card where it is larger than the card) is what grows or shrinks. It has no element id: the pane
     /// inside it keeps the one it has when it stands still, so its state does not begin again for the length of a move.
-    pub(super) fn slide_card(&self, slide: &Slide, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    pub(super) fn slide_card(&self, slide: &Slide, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let Slide { pane, at, to } = *slide;
-        let card = self.render_pane(pane, Rect::new(0.0, 0.0, to.w, to.h), focused, cx);
+        let card = self.render_pane_card(pane, Rect::new(0.0, 0.0, to.w, to.h), focused, window, cx);
         // The box is as round as the card will be where it ends: every card is round at all four corners (`one_surface.rs`).
         probe::named(
             div().absolute().left(px(at.x)).top(px(at.y)).w(px(at.w)).h(px(at.h)).overflow_hidden().rounded(px(CARD_RADIUS))

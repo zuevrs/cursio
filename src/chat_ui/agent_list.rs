@@ -43,6 +43,11 @@ pub(super) fn terminal_keys() -> Option<&'static str> {
 }
 /// The second line of the row `Terminal`.
 pub(crate) const TERMINAL_NOTE: &str = "a plain shell, no agent";
+/// What a choice of the tile `Browser` of the new tab's page is told as (`PageEvent::Chose`): not the id of an agent, and no agent of the catalogue has it. The tab becomes a
+/// Browser, the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
+pub(crate) const BROWSER: &str = "browser";
+/// The second line of the tile `Browser`: it is the one browser of the window, which an agent drives with its browser tool as well.
+pub(crate) const BROWSER_NOTE: &str = "the web, in a tab that an agent can use too";
 /// What the list says where no agent is here at all (and `Add an agent…` is the line under it).
 pub(crate) const NONE_HERE: &str = "No agent is installed yet.";
 /// What a choice of the last line, `Add an agent…`, is told as (`PickAgent`): not the id of an agent, and no agent of the catalogue has it. The window opens
@@ -114,6 +119,9 @@ pub(crate) struct AgentList {
     /// The tile `Terminal` of the new tab's page is the lit one, and no agent is: the page of a split of a Terminal, where what is new is the kind of the pane that was split.
     /// Only the page's tiles read it (`start_page::tiles`); the list of the head's menu does not.
     pub shell_lit: bool,
+    /// The page has the tile `Browser`, which stands before `Terminal`: the two kinds of tab that are no agent's. Only the page's tiles read it (`start_page::tiles`); the list of the
+    /// head's menu has no row for it.
+    pub browser: bool,
 }
 
 /// What a choice of a row does: which agent, and whether ⌥ was held for the click.

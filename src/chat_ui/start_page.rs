@@ -1,7 +1,7 @@
 //! The new tab's PAGE (`design32_new_tab_start_page`; the owner's words of 2026-11-11: «я не такие табы хотел. какой смысл их в треде рисовать ???», «как в tern: вкладка, а там
 //! плитки и выбираешь что»). A new tab is not a Thread with tiles drawn in its room: it is a page of its own, and what the person chooses on it is what runs in the tab.
 //! It is ONE centred column: the title `New tab` over one quiet line, one row of two chips that say where it will run (the folder, and the Computer), a tile for each
-//! agent that is here and a last one for the Terminal, and one quiet line of what the keys do. There is no field, no starters and no creature on it: nothing is written
+//! agent that is here, one for the Browser and a last one for the Terminal (the two kinds of tab that are no agent's), and one quiet line of what the keys do. There is no field, no starters and no creature on it: nothing is written
 //! yet, and the first message is the person's to write in the Thread that the tab becomes.
 //!
 //! The tiles are what the window's list of agents knows (`AgentList`, from `Workspace::start_list_for` and `Workspace::start_list_for_new_tab`; the order is the
@@ -264,7 +264,7 @@ pub(super) fn step(at: usize, tiles: usize, per_row: usize, dir: Dir) -> usize {
 /// One tile of the page.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Tile {
-    /// What a choice is told (`PageEvent::Chose`): the id of the agent in the catalogue, `agent_list::TERMINAL` for the shell. The probe name ends in it.
+    /// What a choice is told (`PageEvent::Chose`): the id of the agent in the catalogue, `agent_list::TERMINAL` for the shell, `agent_list::BROWSER` for the browser. The probe name ends in it.
     pub id: String,
     pub name: String,
     /// The tab has this agent now, or would take it: the first message goes to it.
@@ -282,6 +282,8 @@ pub(crate) struct Tile {
     pub keys: Option<&'static str>,
     /// The shell's tile, which has the mark of a shell and no agent behind it.
     pub shell: bool,
+    /// The Browser's tile, which has the globe and no agent behind it either: what it makes is the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
+    pub browser: bool,
 }
 
 /// What a quiet word of a row of the list of agents means, said as the first row of the tile's tip: the one thing that the person could do about the dim tile.
@@ -304,7 +306,29 @@ impl Tile {
     fn of_agent(row: &AgentRow) -> Tile {
         let says = reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect();
         // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either.
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false }
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false }
+    }
+
+    /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
+    /// agent that a new Thread would take, and a split of a Browser is the page of the Terminal's kind (`Workspace::split_terminal_page`).
+    fn of_browser() -> Tile {
+        Tile {
+            id: agent_list::BROWSER.to_string(),
+            name: "Browser".to_string(),
+            lit: false,
+            dim: false,
+            status: String::new(),
+            says: vec![sentence(agent_list::BROWSER_NOTE)],
+            note: String::new(),
+            keys: None,
+            shell: false,
+            browser: true,
+        }
+    }
+
+    /// Whether the tile is an agent's: the Terminal and the Browser are the two that are not, and a letter that is typed on the page is never theirs.
+    fn is_agent(&self) -> bool {
+        !self.shell && !self.browser
     }
 
     fn of_shell() -> Tile {
@@ -319,6 +343,7 @@ impl Tile {
             note: String::new(),
             keys,
             shell: true,
+            browser: false,
         }
     }
 
@@ -331,8 +356,9 @@ impl Tile {
     }
 }
 
-/// The tiles of the page for `list`: the agents that are here, in the order the list has them, then `Terminal` where the list has it. None where no agent is here:
-/// with nothing to choose from there is no page to draw tiles on, and the row over the field and the list say what there is to do.
+/// The tiles of the page for `list`: the agents that are here, in the order the list has them, then `Browser` where the list has it and `Terminal` where the list has it: the
+/// two that are no agent's stand together at the end, and the Terminal stays the last (its key stands beside its name where its row has the room, `key_beside`). None where no
+/// agent is here: with nothing to choose from there is no page to draw tiles on, and the row over the field and the list say what there is to do.
 pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
     // An agent in use that no card of the catalogue is stands first in the list with no id (a program of the person's own): there is nothing to switch back to.
     let agents: Vec<Tile> = list.rows.iter().filter(|row| !row.id.is_empty()).map(Tile::of_agent).collect();
@@ -340,7 +366,11 @@ pub(crate) fn tiles(list: &AgentList) -> Vec<Tile> {
         return Vec::new();
     }
     // The shell is lit where the page is that of a split of a Terminal (`AgentList::shell_lit`): Return gives what the split gave before.
-    agents.into_iter().chain(list.terminal.then(|| Tile { lit: list.shell_lit, ..Tile::of_shell() })).collect()
+    agents
+        .into_iter()
+        .chain(list.browser.then(Tile::of_browser))
+        .chain(list.terminal.then(|| Tile { lit: list.shell_lit, ..Tile::of_shell() }))
+        .collect()
 }
 
 /// What the page shows of where it will run: the name of the folder, its branch where it is known, and the Computer (none for this Mac, which `this_mac` names).
@@ -513,8 +543,8 @@ impl StartPage {
             return false;
         }
         let Some(current) = self.current(cx) else { return false };
-        // Where the Terminal is the lit tile (a split of a Terminal) there is no agent for the letters, and they are not taken.
-        let at = self.ring_at(&current).filter(|at| !current.tiles[*at].shell).or(current.lit().filter(|at| !current.tiles[*at].shell));
+        // Where the Terminal is the lit tile (a split of a Terminal) there is no agent for the letters, and they are not taken; nor are they by the Browser's tile, which is no agent's either.
+        let at = self.ring_at(&current).filter(|at| current.tiles[*at].is_agent()).or(current.lit().filter(|at| current.tiles[*at].is_agent()));
         let Some(at) = at else { return false };
         let id = current.tiles[at].id.clone();
         self.chose(id, false, text.to_string(), cx);
@@ -673,6 +703,9 @@ fn tile_element(ix: usize, tile: &Tile, setting: Setting, ringed: bool, handle: 
     let mark = if tile.shell {
         let shell = crate::mark::head_tile(None, None);
         widgets::disc(MARK, shell.tint, shell.face, None, theme)
+    } else if tile.browser {
+        let globe = crate::mark::browser_tile();
+        widgets::disc(MARK, globe.tint, globe.face, None, theme)
     } else {
         widgets::disc(MARK, crate::mark::auto_rgb(&tile.name), agent_list::face_of(&tile.name), None, theme)
     };
@@ -908,8 +941,8 @@ impl ChatView {
             self.draft_edited = true;
             self.draft_save_now(cx);
         }
-        // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane).
-        if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL {
+        // The Terminal is never "the agent that this Thread is with": where it is the lit tile, its choice is the window's (a plain shell in the pane). Nor is the Browser.
+        if !alt && lit.as_deref() == Some(id.as_str()) && id != agent_list::TERMINAL && id != agent_list::BROWSER {
             self.page = None;
             window.focus(&self.focus, cx);
             cx.emit(ChatEvent::PageDone);
@@ -1157,6 +1190,32 @@ mod tests {
             [("claude-code", false, false, false), ("codex", true, false, false), ("opencode", false, true, false), ("terminal", false, false, true)],
             "the lit one is the tab's agent, the one that waits for a sign-in is dim and never left out, and the shell is the last"
         );
+    }
+
+    #[test]
+    fn the_browser_is_a_tile_before_the_terminal_where_the_list_has_it_and_it_is_no_agents_and_never_lit() {
+        let rows = vec![row("claude-code", "Claude Code", "", true), row("codex", "Codex", "", false)];
+        let tiles = tiles(&AgentList { browser: true, ..list(rows.clone(), true) });
+        assert_eq!(tiles.iter().map(|tile| tile.id.as_str()).collect::<Vec<_>>(), ["claude-code", "codex", "browser", "terminal"], "the two that are no agent's stand together, the Terminal last");
+        let browser = &tiles[2];
+        assert_eq!((browser.id.as_str(), browser.name.as_str(), browser.lit, browser.dim), (agent_list::BROWSER, "Browser", false, false));
+        assert_eq!((browser.shell, browser.browser, browser.is_agent(), tiles[3].is_agent()), (false, true, false, false), "neither of the two is an agent's tile");
+        assert_eq!((browser.keys, browser.status.as_str(), browser.note.as_str()), (None, "", ""), "no key of its own and nothing to say under its name");
+        assert_eq!(browser.says, ["The web, in a tab that an agent can use too"], "one sentence, which begins with a capital");
+        assert!(tiles[..2].iter().all(Tile::is_agent), "the agents are what they were");
+        // The tip: the name leads where the chip has no room for it, and the one row that it has has no key at its right.
+        assert_eq!(browser.tip_rows(true), [("The web, in a tab that an agent can use too".to_string(), None)]);
+        assert_eq!(browser.tip_rows(false)[0], ("Browser".to_string(), None));
+        // A list that does not have it (the head's menu does not, and a test's does not) has the tiles it always had.
+        let without = super::tiles(&list(rows, true));
+        assert_eq!(without.iter().map(|tile| tile.id.as_str()).collect::<Vec<_>>(), ["claude-code", "codex", "terminal"]);
+    }
+
+    #[test]
+    fn the_browser_alone_is_no_choice_and_a_list_that_cannot_be_a_shell_may_still_have_it() {
+        assert!(tiles(&AgentList { browser: true, ..list(Vec::new(), true) }).is_empty(), "no agent is here: there is no page, whatever else the list has");
+        let tiles = tiles(&AgentList { browser: true, ..list(vec![row("codex", "Codex", "", true)], false) });
+        assert_eq!(tiles.iter().map(|tile| tile.id.as_str()).collect::<Vec<_>>(), ["codex", "browser"], "the Browser does not need the Terminal beside it");
     }
 
     #[test]

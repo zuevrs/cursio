@@ -513,6 +513,8 @@ impl Workspace {
             if !parked {
                 let was: Vec<u32> = mapped.iter().map(|(old, _)| *old).collect();
                 self.mute_restored(id, &was, &state.muted);
+                // The panes that were the Browser are the Browser again (`browser_view::pane`).
+                self.browsers_restored(&mapped, &state.browsers, window, cx);
             }
             // A card of the pile is no tab: its pane is put in the pile, and a new server is told that it is parked.
             if parked && let Some(card) = self.tabs.pop() {
@@ -914,6 +916,7 @@ impl Workspace {
                 agent_sheet: None,
                 page: false,
                 picture_told: false,
+                browser: None,
             },
         );
         id
@@ -1030,7 +1033,8 @@ impl Workspace {
     /// Types words that were dictated into the pane the keyboard is in. They
     /// are not run unless `send` says Return follows.
     pub fn dictate(&mut self, words: &str, send: bool, cx: &mut Context<Self>) {
-        let Some(pane) = self.focused_pane() else {
+        // The Browser's pane has no screen to type on: the shell under it is nobody's (`browser_view::pane`).
+        let Some(pane) = self.focused_pane().filter(|pane| pane.browser.is_none()) else {
             return;
         };
         let terminal = pane.terminal.clone();
@@ -1052,7 +1056,8 @@ impl Workspace {
     /// program asked, and does not say it is. Whether there was a pane to type
     /// into is told.
     pub fn paste_into_focused(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        let Some(pane) = self.focused_pane() else {
+        // The Browser's pane has no screen to paste into: the shell under it is nobody's (`browser_view::pane`).
+        let Some(pane) = self.focused_pane().filter(|pane| pane.browser.is_none()) else {
             return false;
         };
         let terminal = pane.terminal.clone();

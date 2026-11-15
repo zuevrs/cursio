@@ -1264,6 +1264,14 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The card of a pane as the layer draws it: a pane of the Browser kind is its own card (`browser_view::pane`), and every other is `render_pane`.
+    pub(super) fn render_pane_card(&self, id: PaneId, rect: Rect, focused: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        if self.is_browser_pane(id) {
+            return self.render_browser_pane(id, rect, focused, window, cx);
+        }
+        self.render_pane(id, rect, focused, cx).into_any_element()
+    }
+
     /// The card of a pane, `rect` big and at `rect`'s corner (a card drawn at the corner of a box that is on its way, `zoom` and `split_motion`, is `rect` at the box's own corner).
     pub(super) fn render_pane(
         &self,

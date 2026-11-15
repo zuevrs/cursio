@@ -83,6 +83,11 @@ impl Workspace {
         if self.parked_panes.contains(&id) || !self.panes.contains_key(&id) {
             return false;
         }
+        // The pile keeps cards of programs; the browser's pane has the window's one page, which a card of the pile does not draw (`browser_view::pane`).
+        if self.is_browser_pane(id) {
+            self.say_here("The Browser stays in its tab".to_string(), true, cx);
+            return false;
+        }
         let Some(ix) = self.tab_of_pane(id) else {
             return false;
         };

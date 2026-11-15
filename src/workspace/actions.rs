@@ -13,6 +13,8 @@ impl Workspace {
             // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
             Command::NewTab => self.open_new_tab(window, cx),
             Command::NewTerminal => self.new_terminal_tab(window, cx),
+            // The browser as a tab, as the Terminal is a shell as one (`browser_view/pane.rs`).
+            Command::NewBrowserTab => self.new_browser_tab(window, cx),
             Command::SplitRight => self.split(Axis::Columns, window, cx),
             Command::SplitDown => self.split(Axis::Rows, window, cx),
             Command::SplitBestFit => self.split_best_fit(window, cx),
@@ -491,7 +493,7 @@ impl Workspace {
     /// the move is not made. On a Mac that is `⌘]` and `⌘[` (the next and the previous pane), on a PC Alt with the right and the left arrow.
     pub(super) fn page_walks(&mut self, step: PaneStep, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(walk) = history_of(crate::keymap::windows::windows_keys(), step) else { return false };
-        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+        if self.browser_shown() && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
             self.browser_send(walk.cmd());
             return true;
         }
@@ -572,7 +574,7 @@ impl Workspace {
     }
 
     pub(super) fn on_open_history(&mut self, _: &OpenHistory, window: &mut Window, cx: &mut Context<Self>) {
-        if self.browser.window_open && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
+        if self.browser_shown() && (self.browser_has_keyboard(window) || self.browser_address_has_keyboard(window, cx)) {
             self.browser_send(crate::browser::Cmd::Reload);
             return;
         }
