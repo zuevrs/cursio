@@ -72,6 +72,20 @@ function Session-Write([string]$id, $folder, [string]$mode, $turns, [string]$for
     [System.IO.File]::WriteAllText((Session-Path $id), ($keep | ConvertTo-Json -Depth 8 -Compress), $utf8)
 }
 
+# What Claude Code does with a session: it files it with the first message, as one line of a file named for the session, in the folder that it keeps for the project (the
+# project's path with every character that is not a letter or a digit made a dash), under its own home (CLAUDE_CONFIG_DIR, else .claude in the person's profile; in a proof
+# that is the scratch world's). The window goes back from the agent's own screen to a Thread of a session only when the agent HAS written it, so a stand-in that wants to be
+# gone back to writes it too: the line has the folder, and what the person said.
+function Claude-File([string]$id, [string]$folder, [string]$asked) {
+    $claudeHome = $env:CLAUDE_CONFIG_DIR
+    if (-not $claudeHome) { $claudeHome = Join-Path $env:USERPROFILE '.claude' }
+    $project = [regex]::Replace($folder, '[^A-Za-z0-9]', '-')
+    $dir = Join-Path (Join-Path $claudeHome 'projects') $project
+    New-Item -ItemType Directory -Force -Path $dir | Out-Null
+    $line = @{ type = 'user'; cwd = $folder; sessionId = $id; message = @{ role = 'user'; content = $asked } } | ConvertTo-Json -Compress -Depth 5
+    [System.IO.File]::AppendAllText((Join-Path $dir ($id + '.jsonl')), $line + "`n", $utf8)
+}
+
 function Free-Id([string]$base) {
     $n = 1
     while (Test-Path -LiteralPath (Session-Path ("$base-$n"))) { $n++ }
@@ -151,6 +165,8 @@ function Answer-Prompt($got, $kept) {
         Say $session $words
     }
     Log 'prompt' $session ("mode={0} said=[{1}]" -f $kept.mode, $said.Replace("`n", ' '))
+    # A fork is a copy that a side asks in and a screen never goes back to: only a session that a Thread is in is filed.
+    if (-not $kept.forkOf) { Claude-File $session $folder $said }
     $turns = @($kept.turns) + @(@{ user = $said; agent = $words })
     Session-Write $session $kept.folder $kept.mode $turns $kept.forkOf
     Reply $got.id @{ stopReason = 'end_turn' }
