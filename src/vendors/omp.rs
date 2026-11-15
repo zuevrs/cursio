@@ -38,10 +38,13 @@ pub const CHANGE_UPDATE_WITHIN: Duration = Duration::from_millis(1500);
 use super::effort_look::{EffortLook, Handle, Hue, Ramp, Show};
 /// What omp keeps of the seven kinds of the Customize view and where (`customize.rs`), from its own document (`omp_cfg.md`, lines 284 to 300): skills
 /// from `<ancestor>/.omp/skills` and `~/.omp/agent/skills` (and the managed ones the agent learns), slash commands from `commands/*.md`, rules from
-/// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the folders of Claude Code, Codex and Gemini CLI. Its hooks (`hooks/pre`,
-/// `hooks/post`), subagents and plugins are named there too, with no folder that was read, and omp needs no hook of Cursio's.
+/// `rules/*.{md,mdc}` and a top-level `RULES.md`; after its own it reads the folders of Claude Code, Codex and Gemini CLI. Its hook factories are the
+/// scripts in `hooks/pre` and `hooks/post` (its own changelog: they "must live in `.omp/hooks/pre/` or `.omp/hooks/post/`", not in `hooks` itself),
+/// its plugins the extension modules under `extensions`, and its subagents the markdown in `agents`, where `omp agents unpack` puts the bundled ones;
+/// each below the agent's folder and below `.omp` of a project. What it also takes from the folders of other agents is not listed. omp needs no
+/// hook of Cursio's.
 const CUSTOMIZE: super::customize::Customize = {
-    use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, MD_MDC};
+    use super::customize::{Base, Cell, Customize, Place, Shape, Spot, MD, MD_MDC, SCRIPTS};
     Customize {
         skills: Cell::Has(
             Place::of(&[
@@ -60,9 +63,14 @@ const CUSTOMIZE: super::customize::Customize = {
             Spot::new(Base::Project, ".omp/rules", MD_MDC),
         ])),
         commands: Cell::Has(Place::of(&[Spot::new(Base::Agent, "commands", MD), Spot::new(Base::Project, ".omp/commands", MD)])),
-        hooks: Cell::Unknown,
-        subagents: Cell::Unknown,
-        plugins: Cell::Unknown,
+        hooks: Cell::Has(Place::of(&[
+            Spot::new(Base::Agent, "hooks/pre", SCRIPTS),
+            Spot::new(Base::Agent, "hooks/post", SCRIPTS),
+            Spot::new(Base::Project, ".omp/hooks/pre", SCRIPTS),
+            Spot::new(Base::Project, ".omp/hooks/post", SCRIPTS),
+        ])),
+        subagents: Cell::Has(Place::of(&[Spot::new(Base::Agent, "agents", MD), Spot::new(Base::Project, ".omp/agents", MD)])),
+        plugins: Cell::Has(Place::of(&[Spot::new(Base::Agent, "extensions", SCRIPTS), Spot::new(Base::Project, ".omp/extensions", SCRIPTS)])),
     }
 };
 
@@ -92,8 +100,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     mcp_entry_has_type: true,
     mcp_remote_url_key: "url",
     mcp_cli_setup: None,
-    mcp_project_discovery_rels: &[".omp/mcp.json"],
-    mcp_home_discovery_rels: &[".omp/agent/mcp.json", ".omp/mcp.json"],
+    mcp_project_discovery_rels: &[".omp/mcp.json", ".omp/.mcp.json"],
+    mcp_home_discovery_rels: &[".omp/agent/mcp.json", ".omp/agent/.mcp.json", ".omp/mcp.json"],
     mcp_has_embedded_projects_table: false,
     skills_subdir: Some("skills"),
     no_skills_reason: None,

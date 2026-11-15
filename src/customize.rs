@@ -205,7 +205,7 @@ impl World {
             Base::Project => self.project.clone()?,
             Base::Agent | Base::BuiltIn => self.folder_of(card?),
         };
-        Some(spot.path.split('/').filter(|part| !part.is_empty()).fold(base, |path, part| path.join(part)))
+        Some(below(&base, spot.path))
     }
 
     /// A path as a person writes it, with `~` for the home folder.
@@ -453,6 +453,11 @@ fn stat_of(path: &Path) -> (u64, u128) {
     }
 }
 
+/// A path that a card names (`.omp/mcp.json`) below a folder, a name at a time.
+fn below(base: &Path, rel: &str) -> PathBuf {
+    rel.split('/').filter(|part| !part.is_empty()).fold(base.to_path_buf(), |path, part| path.join(part))
+}
+
 fn canonical(path: &Path) -> PathBuf {
     crate::os_fs::canonical(path).unwrap_or_else(|_| path.to_path_buf())
 }
@@ -595,6 +600,26 @@ fn server_entry(here: &[VendorId], card: &VendorSpec, name: String, how: String,
     }
 }
 
+/// The files that an agent with no settings sheet (omp) keeps its servers in, each with whose it is: its own file first (`mcp_config_rel` in its
+/// folder, which may have been moved), then the others that its card says it reads, the person's from the home folder and the project's from the
+/// tab's folder, a file that is named twice once. A card with a sheet reads its own, as its settings window does.
+fn server_files(world: &World, card: &VendorSpec) -> Vec<(PathBuf, Scope)> {
+    let mut named: Vec<(PathBuf, Scope)> = world.mcp_file_of(card).into_iter().map(|file| (file, Scope::User)).collect();
+    if card.settings_sheet.is_none() {
+        named.extend(card.mcp_home_discovery_rels.iter().map(|rel| (below(&world.home, rel), Scope::User)));
+        if let Some(project) = &world.project {
+            named.extend(card.mcp_project_discovery_rels.iter().map(|rel| (below(project, rel), Scope::Project)));
+        }
+    }
+    let mut files: Vec<(PathBuf, Scope)> = Vec::new();
+    for (file, scope) in named {
+        if !files.iter().any(|(known, _)| *known == file) {
+            files.push((file, scope));
+        }
+    }
+    files
+}
+
 fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec<Entry>, notes: &mut Vec<Note>) {
     let places = world.places_of(card);
     let project = world.project.clone().unwrap_or_else(|| PathBuf::from("/dev/null/no-project"));
@@ -609,12 +634,15 @@ fn servers_of(world: &World, card: &VendorSpec, here: &[VendorId], out: &mut Vec
         }
         return;
     }
-    // An agent with no settings sheet (omp): its own file as JSON, names and starts only.
-    let Some(file) = places.user_servers.clone() else { return };
-    let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { return };
-    let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { return };
-    for (name, entry) in servers.iter().take(MOST_PER_AGENT) {
-        out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), Scope::User, false, Some(file.clone())));
+    // An agent with no settings sheet (omp): each file it reads as JSON, names and starts only.
+    let mut listed = 0;
+    for (file, scope) in server_files(world, card) {
+        let Some(root) = json_or_note(world, card, Kind::Servers, &file, notes) else { continue };
+        let Some(servers) = root.get(card.mcp_top_key()).and_then(Value::as_object) else { continue };
+        for (name, entry) in servers.iter().take(MOST_PER_AGENT - listed) {
+            out.push(server_entry(here, card, name.clone(), how_it_runs(entry, card.mcp_remote_url_key), scope, false, Some(file.clone())));
+            listed += 1;
+        }
     }
 }
 
@@ -925,7 +953,8 @@ fn stamp_with(world: &World, cards_here: &[&VendorSpec], mut paths: Vec<PathBuf>
                 .filter(|path| path.extension().and_then(|word| word.to_str()).is_some_and(|word| matches!(word, "json" | "jsonc" | "toml"))),
         );
         paths.push(folder);
-        paths.extend(world.mcp_file_of(card));
+        // The files of the servers: a second one that the card names is hidden (`.mcp.json`) or in the project, and no listing above shows it.
+        paths.extend(server_files(world, card).into_iter().map(|(file, _)| file));
         for kind in [Kind::Hooks, Kind::Plugins] {
             if let Some(place) = card.customize.cell(kind).place() {
                 paths.extend(
@@ -991,3 +1020,5 @@ pub mod policy;
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod omp_tests;

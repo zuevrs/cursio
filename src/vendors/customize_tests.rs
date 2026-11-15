@@ -87,14 +87,17 @@ fn what_a_card_says_here_agrees_with_what_its_other_slices_say() {
         assert_eq!(matches!(spec.customize.skills, Cell::Has(_)), spec.skills_subdir.is_some(), "{key}");
         // Servers: read through the `mcp_*` facts, so only where the card has a file for them.
         assert_eq!(matches!(spec.customize.servers, Cell::Has(_)), spec.mcp_config_rel.is_some(), "{key}: servers");
-        // Hooks: read through the hooks slice.
-        assert_eq!(matches!(spec.customize.hooks, Cell::Has(_)), spec.hooks.is_some(), "{key}: hooks");
+        // Hooks: read through the hooks slice, and omp, which needs none (it tells Cursio by itself), through the scripts of its own hook folders.
+        // MENDED to the new fact: the pin said that a card with no hooks slice reads no hooks, and omp's card now reads its folders.
+        assert_eq!(matches!(spec.customize.hooks, Cell::Has(_)), spec.hooks.is_some() || spec.key == "omp", "{key}: hooks");
         if let Some(place) = spec.customize.servers.place() {
             assert_eq!(place.spots.iter().map(|spot| spot.shape).collect::<Vec<_>>(), [Shape::FromCard], "{key} servers");
         }
-        // Hooks: Cursio's own come from the hooks slice, and a file that lists the person's own events is a place of its own.
+        // Hooks: Cursio's own come from the hooks slice, and a file that lists the person's own events is a place of its own; omp's are the scripts of
+        // its hook folders. MENDED to the new fact: the pin allowed no other shape, and omp is the one card that has this one.
         if let Some(place) = spec.customize.hooks.place() {
-            assert!(place.spots.iter().all(|spot| matches!(spot.shape, Shape::FromCard | Shape::HookEvents(_))), "{key} hooks");
+            assert!(place.spots.iter().all(|spot| matches!(spot.shape, Shape::FromCard | Shape::HookEvents(_) | Shape::Files(_))), "{key} hooks");
+            assert_eq!(place.spots.iter().any(|spot| matches!(spot.shape, Shape::Files(_))), spec.key == "omp", "{key}: only omp's hooks are scripts in folders");
         }
         // Commands: each folder of the card's `prompt_folders` is a place of its own folder, in the shape of its files.
         for (dir, toml) in spec.prompt_folders {
