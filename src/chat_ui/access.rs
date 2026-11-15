@@ -395,23 +395,42 @@ impl ChatView {
         // The colour of a warning is for the level that asks about nothing, by the table: the words of a value that the table does not know do not colour the chip.
         let tone = if plan.level == Some(Level::Full) { ModeTone::Free } else { ModeTone::Quiet };
         let (ink, fill, hover) = mode_chip_look(tone, theme);
-        let mut parts = Vec::new();
-        match plan.level {
-            Some(level) => parts.push(named(div().flex_none().child(glyph(level.picture(), crate::controls::ICON_SMALL, ink)), || "chat-opt-mode-mark".to_string()).into_any_element()),
-            None => {
-                let current = setup.settings.iter().find(|setting| setting.id == plan.option);
-                parts.extend(current.and_then(|setting| mode_rows::chip_lead(mode_rows::look_of(&setup.who), &setting.id, &setting.current, setting.current_name(), ink, theme)));
+        // The picture of the chip: the level's own, or for a value the table has no level for what the agent's own card says it is (a shield, the agent's mark, or nothing).
+        let mark = || -> Vec<AnyElement> {
+            match plan.level {
+                Some(level) => vec![named(div().flex_none().child(glyph(level.picture(), crate::controls::ICON_SMALL, ink)), || "chat-opt-mode-mark".to_string()).into_any_element()],
+                None => setup
+                    .settings
+                    .iter()
+                    .find(|setting| setting.id == plan.option)
+                    .and_then(|setting| mode_rows::chip_lead(mode_rows::look_of(&setup.who), &setting.id, &setting.current, setting.current_name(), ink, theme))
+                    .into_iter()
+                    .collect(),
             }
-        }
+        };
+        let mut parts = mark();
         parts.push(named(chip_words(plan.words.clone()).text_color(ink), || "chat-access-words".to_string()).into_any_element());
         let tall = tall(&plan, room);
         let chip = self.setting_chip(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view));
+        let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());
+        // Where the bar has no room for the words of the level and has for its picture, the chip is the picture alone (`slots::compact_helps`): the same chip, the same names and the same
+        // menu, and the tip says the level and what it allows, as the words did.
+        let marks = mark();
+        let compact = (!marks.is_empty()).then(|| {
+            let small = self.setting_chip(cx, at, &plan.option, marks, fill, hover, tall, menu(&plan, live.clone(), view));
+            let tip = widgets::tip_of(plan.words.clone(), plan.level.map(Level::allows), theme);
+            let small = div().id(("chat-access-small", at)).flex_none().tooltip(tip).child(small);
+            named(named(small, || "chat-access".to_string()), || "chat-opt-mode".to_string()).into_any_element()
+        });
         // In a list among others the menu needs a name over it, as the mode's did.
         let rows = menu(&plan, live.clone(), view);
         let listed_live = live;
         let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| rows(menu.item(quiet_label("Access", "chat-more-mode".to_string(), listed_live.clone())), window, cx);
-        let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());
-        Some(slots::Entry::new(slots::Slot::Mode, chip.into_any_element()).listed(listed))
+        let entry = slots::Entry::new(slots::Slot::Mode, chip.into_any_element()).listed(listed);
+        Some(match compact {
+            Some(small) => entry.compact(small),
+            None => entry,
+        })
     }
 }
 

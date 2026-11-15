@@ -292,6 +292,22 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
     Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without, chain }
 }
 
+/// How many controls a plan keeps in the bar: the overflow, the chain and the chip of the plan that is left are not counted, for they stand where the rest leave room.
+fn kept_of(plan: &Plan) -> usize {
+    plan.rows.concat().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left)).count()
+}
+
+/// Whether the chip of the access is drawn with its picture alone, `compact` points wide (`Entry::compact`): the bar keeps MORE of its controls with it so than with the words
+/// of the level. Where the words fit as well, or where the picture does not bring one more control in, it stays whole, so a chip that has room for its words never says less. And a
+/// bar that is widened never has fewer controls than a narrower one: of the two plans the one that keeps more is drawn, and where they keep the same the controls are the same.
+pub(super) fn compact_helps(width: f32, items: &[Item], compact: f32, bare: Option<f32>) -> bool {
+    if !items.iter().any(|item| item.slot == Slot::Mode) {
+        return false;
+    }
+    let narrow: Vec<Item> = items.iter().map(|item| if item.slot == Slot::Mode { Item { slot: item.slot, width: compact } } else { *item }).collect();
+    kept_of(&plan_with_bare(width, &narrow, bare)) > kept_of(&plan_with_bare(width, items, bare))
+}
+
 // ---- the one row ----------------------------------------------------------------------------------------------------------------
 
 /// What the card has when it is ONE ROW, for a bar `width` wide: the `+` at the left, as it is the first of the stacked card's bar, but `field::SIDE` in
@@ -399,11 +415,20 @@ pub(super) struct Entry {
     /// The same control without the word of how much it thinks, for the chip of the model (`plan_with_bare`): measured every frame and
     /// drawn in place of `element` only where the room is short.
     bare: Option<AnyElement>,
+    /// The same control with its picture alone, for the chip of the access (`compact_helps`): drawn in place of `element` where that keeps more of the bar.
+    compact: Option<AnyElement>,
 }
 
 impl Entry {
     pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
-        Entry { slot, element, listing: None, bare: None }
+        Entry { slot, element, listing: None, bare: None, compact: None }
+    }
+
+    /// What the control is made as where the bar has no room for its words and has for its picture: the same control, with the same names and the same menu (the two share
+    /// their state), that says its words in a tip instead.
+    pub(super) fn compact(mut self, element: AnyElement) -> Self {
+        self.compact = Some(element);
+        self
     }
 
     /// What the control is made as where the bar has no room for all of it: it stands for the same control, with the same names and the
@@ -518,11 +543,28 @@ impl Element for Bar {
         let bare = at(Slot::Model)
             .and_then(|ix| self.entries[ix].bare.as_mut())
             .map(|bare| f32::from(bare.layout_as_root(natural, window, cx).width) / factor);
+        let compact = at(Slot::Mode)
+            .and_then(|ix| self.entries[ix].compact.as_mut())
+            .map(|compact| f32::from(compact.layout_as_root(natural, window, cx).width) / factor);
         let width = f32::from(bounds.size.width) / factor;
         self.remember(Measured { width, items: items.clone(), bare }, window);
+        // The chip of the access that has no room for its words and has for its picture says the picture alone (`compact_helps`). The one row is the bar of chips that all
+        // stand whole, so it is never compact there; what the card remembers of the bar (`Measured`) is the chips whole in both.
+        let narrow = (!self.one_row).then_some(compact).flatten().filter(|&compact| compact_helps(width, &items, compact, bare));
+        let planned: Vec<Item> = match narrow {
+            Some(compact) => items.iter().map(|item| if item.slot == Slot::Mode { Item { slot: item.slot, width: compact } } else { *item }).collect(),
+            None => items.clone(),
+        };
         // The one row plans the controls, the `+` among them, for the room that the text leaves; the bar of the stacked card has all of its width.
-        let plan = if self.one_row { one_row(width, &items, bare).plan } else { plan_with_bare(width, &items, bare) };
+        let plan = if self.one_row { one_row(width, &planned, bare).plan } else { plan_with_bare(width, &planned, bare) };
         *self.behind.borrow_mut() = plan.behind.clone();
+        if narrow.is_some()
+            && let Some(ix) = at(Slot::Mode)
+            && let Some(compact) = self.entries[ix].compact.take()
+        {
+            self.entries[ix].element = compact;
+            sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
+        }
         // A model that has no room for all it says gives up the word of how much it thinks first.
         if plan.bare
             && let Some(ix) = at(Slot::Model)

@@ -451,6 +451,79 @@ fn a_long_chain_is_cut_to_what_the_others_leave_and_not_under_its_least() {
     assert!(bar > cut);
 }
 
+// ---- the access chip with its picture alone
+
+/// What a Thread of an agent with a mode has in its bar: the `+`, the model, the access chip (`whole` points wide with its words), the ring, the voice and the send.
+fn the_controls(whole: f32) -> Vec<Item> {
+    vec![
+        Item { slot: Slot::Attach, width: slots::HEIGHT },
+        Item { slot: Slot::Model, width: 185.0 },
+        Item { slot: Slot::Mode, width: whole },
+        Item { slot: Slot::Ring, width: slots::HEIGHT },
+        Item { slot: Slot::Voice, width: slots::HEIGHT },
+        Item { slot: Slot::Send, width: slots::HEIGHT },
+    ]
+}
+
+/// What the bar draws in `width` points: whether the access chip is the picture alone (`small` points wide), and the plan that follows.
+fn drawn_in(width: f32, whole: f32, small: f32) -> (bool, slots::Plan) {
+    let items = the_controls(whole);
+    let narrow = slots::compact_helps(width, &items, small, None);
+    let planned: Vec<Item> = items.iter().map(|item| Item { slot: item.slot, width: if narrow && item.slot == Slot::Mode { small } else { item.width } }).collect();
+    (narrow, slots::plan_with_bare(width, &planned, None))
+}
+
+/// The controls a plan keeps in the bar, not counting the overflow, the chain or the chip of the plan that is left.
+fn kept(plan: &slots::Plan) -> Vec<Slot> {
+    plan.shown().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left)).collect()
+}
+
+#[test]
+fn the_access_chip_is_the_picture_alone_only_where_that_keeps_more_of_the_bar() {
+    let (whole, small) = (112.0, 42.0);
+    // The room of every control with the words of the access, and with its picture alone: the six controls and the five gaps between them.
+    let need = |access: f32| 28.0 * 4.0 + 185.0 + access + slots::GAP * 5.0;
+    let (narrow, plan) = drawn_in(need(whole) + 1.0, whole, small);
+    assert!(!narrow && plan.behind.is_empty() && kept(&plan).len() == 6, "room for every word: the chip is whole: {plan:?}");
+    let (narrow, plan) = drawn_in(need(whole) - 1.0, whole, small);
+    assert!(narrow && plan.behind.is_empty() && kept(&plan).len() == 6, "room for every picture and not for every word: the picture alone and nothing lost: {plan:?}");
+    let (narrow, plan) = drawn_in(need(small) - 1.0, whole, small);
+    assert!(narrow && kept(&plan).contains(&Slot::Mode), "room for the picture and not for the ring and the voice too: the picture stays: {plan:?}");
+    assert!(plan.behind.contains(&Slot::Ring) && plan.behind.contains(&Slot::Voice), "the others are behind the overflow: {plan:?}");
+    let (narrow, plan) = drawn_in(need(small) - 40.0, whole, small);
+    assert!(!narrow && !kept(&plan).contains(&Slot::Mode), "no room for the picture: the access is behind the overflow: {plan:?}");
+    assert!(kept(&plan).contains(&Slot::Send) && kept(&plan).contains(&Slot::Model));
+}
+
+#[test]
+fn a_bar_that_is_widened_never_has_fewer_controls_and_never_a_chip_that_says_less_than_it_could() {
+    let (whole, small) = (112.0, 42.0);
+    let mut before: Option<(f32, Vec<Slot>, bool)> = None;
+    // From a bar that cannot hold the model to one that holds everything, a point at a time.
+    for step in 0..=420 {
+        let width = 200.0 + step as f32;
+        let (narrow, plan) = drawn_in(width, whole, small);
+        let now = kept(&plan);
+        if let Some((was, held, was_narrow)) = &before {
+            assert!(held.iter().all(|slot| now.contains(slot)), "{was} -> {width}: a control was lost by widening the bar: {held:?} -> {now:?}");
+            // The words are given back only when nothing is lost by it: the same controls stand when the chip turns from the picture to its words.
+            if *was_narrow && !narrow {
+                assert_eq!(held, &now, "{was} -> {width}: the chip turned whole and the controls changed");
+            }
+        }
+        before = Some((width, now, narrow));
+    }
+    // In a bar that holds all of it the words are on.
+    assert!(!before.is_some_and(|(_, _, narrow)| narrow));
+}
+
+#[test]
+fn a_bar_with_no_access_chip_and_a_chip_that_is_no_narrower_have_nothing_to_say_small() {
+    let without: Vec<Item> = the_controls(112.0).into_iter().filter(|item| item.slot != Slot::Mode).collect();
+    assert!(!slots::compact_helps(300.0, &without, 42.0, None));
+    assert!(!slots::compact_helps(300.0, &the_controls(40.0), 42.0, None), "a picture that is not narrower than the words saves nothing");
+}
+
 // ---- the line that says the branch is not the folder's
 
 #[test]
