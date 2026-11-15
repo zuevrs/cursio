@@ -143,6 +143,11 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
     click(cx, handle, "details-machine-0");
     let raw = drawn(cx, handle);
     assert!(raw.has("machine-raw-0"), "what ssh said is under Details");
+    // The first line is put away before the fourth is pressed: with its advice and what ssh said open, the fourth stands under the foot of the page where the text of a Windows PC (wider
+    // than a Mac's: more lines of advice) is drawn, and a press at the middle of a line that is not in the page lands on nothing (b1930).
+    click(cx, handle, "machine-row-0");
+    let shut = drawn(cx, handle);
+    assert!(!shut.has("machine-how-0") && !shut.has("machine-raw-0"), "a second press puts the first line away");
     // A computer that has no Cursio is the one whose advice is the sentence itself: it has Install there, and under its line, Try again too.
     click(cx, handle, "machine-row-3");
     let bare = drawn(cx, handle);
