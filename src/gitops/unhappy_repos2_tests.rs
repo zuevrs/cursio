@@ -244,12 +244,11 @@ mod on_windows {
         }
     }
 
-    /// An open fault, for the person who owns `os_process` (the report, under `For him`): the programs that a hook runs are started by the shell of git for Windows (a
-    /// shell of the MSYS kind, which starts a program by `fork` and `exec`), and the system does not list one of them under any program that is still there, so the walk
-    /// of the parents that `kill_hard_group` makes (the walk of `taskkill /T /F`, which leaves the sleeper running too) never reaches it. A call that gave up on a hook
-    /// ends git and the hook's shell and leaves what the hook ran. Run it with `--ignored`.
+    /// The programs that a hook runs are started by the shell of git for Windows (a shell of the MSYS kind, which starts a program by `fork` and `exec`), and the
+    /// system does not list one of them under any program that is still there, so a walk of the parents (the walk of `taskkill /T /F`, which leaves the sleeper
+    /// running too) never reaches it. A call that gave up on a hook ends git, the hook's shell and what the hook ran, by each of the three gits: each holds the group
+    /// of its git from the start of it (`gitops::follow_group`).
     #[test]
-    #[ignore = "an open fault of Windows, in the report under `For him`"]
     fn the_programs_that_a_hook_started_are_ended_with_the_call_that_gave_up_on_it_on_windows() {
         for (name, ended) in [("gitops", ended_in_gitops as fn() -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
             let Some((place, pidfile)) = ended() else { return };

@@ -199,6 +199,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
     let status = loop {
+    let following = crate::gitops::follow_group(&child);
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(3)),
@@ -212,6 +213,7 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     Ok(Said {
+    following.stand_down();
         ok: status.success(),
         out: String::from_utf8_lossy(&out.bytes).into_owned(),
         err: String::from_utf8_lossy(&err.bytes).into_owned(),

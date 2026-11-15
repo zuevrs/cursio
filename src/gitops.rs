@@ -759,6 +759,13 @@ pub(crate) fn lead_group(command: &mut Command) {
     crate::os_process::lead_session(command);
 }
 
+/// Keeps the group of a program that `lead_group` made, from the moment that it is started, so that `end_group` reaches all that it started even where
+/// the system has no group to signal (`os_process::follow_group`: the programs that git's shell runs for a hook on Windows are not found by their
+/// parents). The call tells it that it is over (`stand_down`) when git ended by itself, and what git left running then runs on, as it does on a Unix.
+pub(crate) fn follow_group(child: &std::process::Child) -> crate::os_process::Followed {
+    crate::os_process::follow_group(child.id() as crate::os_process::Pid)
+}
+
 /// Ends a program that `lead_group` made, and everything that it started, and waits for it.
 pub(crate) fn end_group(child: &mut std::process::Child) {
     // A signal to the group that the child is the leader of; it is not waited for yet, so its number is not another's.
@@ -829,6 +836,7 @@ fn run_once(
         io::ErrorKind::NotFound => Trouble::Missing,
         _ => Trouble::Io(error.to_string()),
     })?;
+    let following = follow_group(&child);
     if let (Some(bytes), Some(mut stdin)) = (input, child.stdin.take()) {
         if bytes.len() <= 8 * 1024 {
             let _ = stdin.write_all(bytes);
@@ -856,6 +864,7 @@ fn run_once(
         }
     };
     let Some(status) = status else { return Err(Trouble::Timeout) };
+    following.stand_down();
     let until = Instant::now() + GRACE;
     let (out, err) = (out.take(until), err.take(until));
     Ok(Ran { code: status.code(), signal: crate::os_process::signal_of(&status), stdout: out.bytes, stderr: err.bytes, cut: out.cut || err.cut })
