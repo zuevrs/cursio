@@ -143,8 +143,49 @@ fn put_inks(object: &mut serde_json::Map<String, Value>, inks: Vec<Inked>) {
     }
 }
 
+/// The most parts that one message of an agent may be made of: each `[`, `{` and `,` that is not in a text is one. A message that is read holds about thirty
+/// bytes for each part (a hundred for each member of an object) and is copied once more for the engine, so a line of ten megabytes of `[0,0,0` is several hundred
+/// megabytes of values, where the line has two bytes for each part. A real message has a few parts in each hundred bytes, and the largest that a real agent was
+/// seen to send has under a hundred thousand: a line past this is not read as a message.
+pub const MOST_PARTS: usize = 1 << 20;
+
+/// Whether `line` has no more than `most` parts, counted in one pass that knows where a text begins and ends. A line cannot have more parts than bytes, so one
+/// that is no longer than `most` is not looked at.
+pub fn parts_within(line: &str, most: usize) -> bool {
+    if line.len() <= most {
+        return true;
+    }
+    let (mut parts, mut in_text, mut escaped) = (0_usize, false, false);
+    for byte in line.bytes() {
+        if in_text {
+            if escaped {
+                escaped = false;
+            } else if byte == b'\\' {
+                escaped = true;
+            } else if byte == b'"' {
+                in_text = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_text = true,
+            b'[' | b'{' | b',' => {
+                parts += 1;
+                if parts > most {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
+
 /// What a line from the agent is, if it is a message at all.
 pub fn parse(line: &str) -> Option<Message> {
+    if !parts_within(line, MOST_PARTS) {
+        return None;
+    }
     let mut value: Value = serde_json::from_str(line.trim()).ok()?;
     let object = value.as_object_mut()?;
     // What a command printed in colour is read before the words are made inert, and told beside them (`put_inks`).
