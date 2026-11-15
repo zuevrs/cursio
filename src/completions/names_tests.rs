@@ -71,7 +71,7 @@ fn the_flags_that_take_a_name_are_flags_of_the_verbs_and_the_others_are_left_alo
 #[test]
 fn the_helper_is_not_a_word_that_the_scripts_offer() {
     // `names` is for the scripts: a person who types `cursio completions ` is offered the shells and `install`, as it was.
-    assert_eq!(verb_named("completions").then, &["zsh", "bash", "fish", "install"]);
+    assert_eq!(verb_named("completions").then, &["zsh", "bash", "fish", "powershell", "install"]);
     assert!(USAGE.contains("cursio completions names panes|tabs|machines [--described]"), "{USAGE}");
     assert!(USAGE.contains("300 ms"), "{USAGE}");
 }
