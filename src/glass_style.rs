@@ -4,7 +4,7 @@
 //! calmer or clearer turns one number here and every surface follows (the study `build119_rex_p3b_two_interface_styles` lists
 //! the surfaces and the number each reads).
 //!
-//! Every number is the share of a surface's OWN colour that is kept: 0.74 is 74 per cent of the pane's colour over 26 per cent of what lies
+//! Every number is the share of a surface's OWN colour that is kept: 0.82 is 82 per cent of the pane's colour over 18 per cent of what lies
 //! behind the window. The words, the rings and the lines on each surface are held to the worst desktop there could be behind it (white behind
 //! a dark look, black behind a light one), as far as is needed and no further, by `Theme::glassy`.
 //!
@@ -12,30 +12,30 @@
 //! blur of the system's acrylic, tinted by the system under the window's cards (`backdrop`), and a stack of see-through layers that GPUI adds up rather than lays over each other. The one
 //! look is made from either table (`Strength::alphas_on`), and in both the words are held to the worst desktop.
 
-/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 74 per cent. The first
-/// Glass (`translucent window`) had 84 here and 74 for the sidebar; fix414 (his point, the glass of Zeron and of Rex: more of the desktop in a
-/// dark window) took ten points off the pane and six off the sidebar on a dark look, and left every light number where it was. The
-/// words are held to the worst desktop at whatever number is here (`Theme::glassy`: white behind a dark look, with no tint), and they are moved
-/// toward white as far as that needs, so a lower number costs the look nothing in contrast. The strip at the top and the window's own ground
-/// take the sidebar's number and the pane's card is laid over it (`Theme::card_on_ground`), so that the two together keep this one.
-pub const GLASS_DARK: f32 = 0.74;
+/// How much of a pane's card is its own colour, and how much of the window behind shows through it, on a DARK look: 82 per cent. The first Glass
+/// (`translucent window`) had 84 here and 74 for the sidebar. fix414 (his point, the glass of Zeron and of Rex: more of the desktop in a dark window)
+/// asked for 74 and for 62, and the pins of the words stopped each number where it is: the sidebar at 68 (`SIDE_DARK`) and the pane at 82. A pane
+/// of 74 reads the words of the picked tab's pill (`theme::tests::picked_pairs`, the pill over the card on a white desktop) at 3.8 to 1 in Nord and in Everforest
+/// Dark, and under 4.5 in eleven more looks, and the words are white already, so no colour of them can mend it; 82 is the least that every look of the catalogue reads
+/// that pill on. The words are held to the worst desktop at whatever number is here (`Theme::glassy`: white behind a dark look, with no tint). A light look kept every
+/// number. The strip at the top and the window's own ground take the sidebar's number and the pane's card is laid over it (`Theme::card_on_ground`), so that the two
+/// together keep this one.
+pub const GLASS_DARK: f32 = 0.82;
 /// The same on a LIGHT look: 72 per cent. A light card is more see-through than a dark one because the desktop can only be darker than
 /// white paper by so much, while behind a dark card it can be white.
 pub const GLASS_LIGHT: f32 = 0.72;
 
 /// The sidebar (the vertical list of tabs) is a panel of its own on the Glass: the quietest surface of the window, so it keeps the least of
-/// its colour, on a dark look 68 per cent. It was 74 before fix414, which asked for 62: over a white desktop a sidebar that keeps 62 is so light in
-/// Nord and in Everforest Dark (and nearly so in Material, One Dark and Dracula) that even PURE WHITE words read about 4.0 to 1 on it, under the 4.5 that words are asked and the 4.6 of
-/// the quiet words, and no colour of words can mend that: only this number can. 68 is the least that every look of the catalogue still reads on (Nord, the lightest, reads about 4.8).
-/// The window's ground is this number too: the cards lie on it.
+/// its colour, on a dark look 68 per cent. It was 74 before fix414, which asked for 62. Over a white desktop a sidebar that keeps 62 is so light in Nord and in
+/// Everforest Dark that even PURE WHITE words read 4.0 to 1 on it (4.8 at 68), under the 4.5 that words are asked and the 4.6 of the quiet words; and where white never
+/// reads, `Theme::glassy` takes the words the other way, to the dark end, which is read 1.3 to 1 over a black desktop. No colour of words mends that, only this number can,
+/// and 68 is the least on a step of two points that every look of the catalogue reads on. The window's ground is this number too: the cards lie on it.
 pub const SIDE_DARK: f32 = 0.68;
 /// The sidebar on a light look: 62 per cent.
 pub const SIDE_LIGHT: f32 = 0.62;
 
 /// The panels beside the panes (Sessions at the left, Files and Changes at the right) and everything that is a raised tone on the Glass: a
-/// step more of itself than the sidebar and, on a light look, a step less than a pane. On a dark look it is 80 per cent and stays there when
-/// the pane went to 74 (fix414): a panel is the raised tone, and the numbers of the two steps were asked for one at a time, so on a dark look
-/// a panel is for now the most solid surface of the window and the pane the one the desktop shows through the most.
+/// step more of itself than the sidebar and a step less than a pane, on a dark look 80 per cent.
 pub const PANEL_DARK: f32 = 0.80;
 /// The panels on a light look: 68 per cent.
 pub const PANEL_LIGHT: f32 = 0.68;
@@ -142,7 +142,7 @@ pub const WIN_TINT_DARK: f32 = 0.34;
 /// 20 per cent reads 161 of 255 over a mid grey desktop, which is what the Mac's 26 per cent reads (161).
 pub const WIN_TINT_LIGHT: f32 = 0.20;
 
-/// A pane's card on Windows, on a DARK look: 84 per cent. It was the Mac's too until fix414 took ten points off the Mac's dark pane and six off its sidebar:
+/// A pane's card on Windows, on a DARK look: 84 per cent. It was the Mac's too until fix414 took two points off the Mac's dark pane and six off its sidebar:
 /// the acrylic of Windows is the system's own blur and its numbers were not asked to follow.
 pub const WIN_PANE_DARK: f32 = 0.84;
 /// A pane's card on a LIGHT look: 72 per cent, as on the Mac.
@@ -293,21 +293,19 @@ mod tests {
 
     #[test]
     fn the_alphas_of_the_pane_are_the_ones_that_were_chosen() {
-        // A dark look since fix414: the pane 74 and the sidebar 68, where they were 84 and 74, and the panel kept its 80 (62 was asked for the sidebar, and the hold of the words
-        // stops it at 68: `glass_contrast_tests`). A light look is what it always was.
-        assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.74, 0.68, 0.80, 0.60));
+        // A dark look since fix414: the pane 82 and the sidebar 68, where they were 84 and 74, and the panel and the well kept their 80 and 60. 74 and 62 were asked for, and the
+        // pins of the words stop them where they are (the sidebar: `glass_contrast_tests`; the pane: the pill of the picked tab, `theme::tests`). A light look is what it always was.
+        assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.82, 0.68, 0.80, 0.60));
         assert_eq!((GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT), (0.72, 0.62, 0.68, 0.50));
     }
 
     #[test]
-    fn the_surfaces_keep_their_order_and_the_clear_glass_is_one_step_under_the_calm_one_everywhere() {
+    fn the_calm_glass_keeps_the_pane_the_most_of_itself_and_the_clear_one_is_one_step_under_it_everywhere() {
         for dark in [true, false] {
             let calm = Strength::Calm.alphas(dark);
             let clear = Strength::Clear.alphas(dark);
-            // A light look: the panes hold the most of their colour (the words are on them), then the panels, then the sidebar, and a well is the least.
-            // A dark look since fix414: the panel keeps its 80 and the pane is 74, so the panel holds the most; the sidebar and the well stay under both.
-            let (first, second) = if dark { (calm.panel, calm.pane) } else { (calm.pane, calm.panel) };
-            assert!(first > second && second > calm.side && calm.side > calm.well, "{calm:?}");
+            // The panes hold the most of their colour (the words are on them), then the panels, then the sidebar, and a well is the least.
+            assert!(calm.pane > calm.panel && calm.panel > calm.side && calm.side > calm.well, "{calm:?}");
             for (name, calm, clear) in
                 [("pane", calm.pane, clear.pane), ("side", calm.side, clear.side), ("panel", calm.panel, clear.panel), ("well", calm.well, clear.well)]
             {

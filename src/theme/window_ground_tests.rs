@@ -27,8 +27,8 @@ fn the_two_hand_made_looks_lay_the_same_ground_as_the_ones_made_from_a_scheme() 
 }
 
 /// What a pane's card is painted with on the Glass (`Theme::card_on_ground`, `fix412`; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). The card lies on the window's ground,
-/// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (91.7 per cent in a dark look and 89.4 in a light one, where
-/// the table says 74 and 72; with the numbers of fix412's day, 84 and 74 for a dark look, it was 95.8). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
+/// so the ground and the card together hide what the table of the Glass says a pane hides (`Alphas::pane`), and not the two alphas multiplied (94.2 per cent in a dark look and 89.4 in a light one, where
+/// the table says 82 and 72; with the numbers of fix412's day, 84 and 74 for a dark look, it was 95.8). The painted colour is the card's own, `card` keeps the table's number (the words are read against it), and the first surface of `glass_surfaces` is the pane as the screen
 /// has it. In every scheme, at the Calm glass and at the Clear one.
 #[test]
 fn a_card_painted_on_the_ground_of_the_glass_hides_what_the_table_says_in_every_scheme_at_both_strengths() {

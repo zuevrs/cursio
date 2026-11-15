@@ -33,10 +33,7 @@ fn both_tables_keep_the_order_of_the_surfaces_and_none_is_all_but_gone_at_either
         for dark in [true, false] {
             for strength in [Strength::Calm, Strength::Clear] {
                 let a = strength.alphas_on(platform, dark);
-                // The pane holds the most of its colour, then the panel, then the sidebar, and a well the least, on every table but the Mac's dark look: since fix414 the pane
-                // is 74 there and the panel kept its 80, so the panel is the first of the two.
-                let (first, second) = if platform == Platform::Mac && dark { (a.panel, a.pane) } else { (a.pane, a.panel) };
-                assert!(first > second && second > a.side && a.side > a.well, "{platform:?} dark {dark} {strength:?}: {a:?}");
+                assert!(a.pane > a.panel && a.panel > a.side && a.side > a.well, "{platform:?} dark {dark} {strength:?}: {a:?}");
                 assert!(a.well > 0.3 && a.pane < 1.0, "{platform:?} dark {dark} {strength:?}: {a:?}");
             }
         }

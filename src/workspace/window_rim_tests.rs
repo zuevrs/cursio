@@ -70,7 +70,7 @@ fn rim_gradient(top: f32, foot: f32) -> gpui_kit::Background {
 }
 
 /// The Glass has the rim of its look over the top edge, along the whole of the window, painted once, and it is the first thing laid on the ground: nothing but the ground, which is as big as the
-/// window, was painted before it, and the card of the pane was painted after it.
+/// window, was painted before it, and whatever lies on the band was painted after it.
 #[gpui_kit::test]
 fn the_glass_has_the_rim_of_its_look_over_the_top_edge_painted_once_and_under_the_cards(cx: &mut TestAppContext) {
     if !crate::theme::glass_supported() {
@@ -93,15 +93,22 @@ fn the_glass_has_the_rim_of_its_look_over_the_top_edge_painted_once_and_under_th
         let (left, upper, across, down) = seen.within(lit[0].bounds);
         assert!(left.abs() < 1e-3 && upper.abs() < 1e-3 && (across - WIDTH).abs() < 1e-3 && (down - reach).abs() < 1e-3, "{appearance:?}: it is painted at ({left}, {upper}) and {across} by {down}");
 
-        // Before it only the ground, which is as big as the window; after it, the card of the pane.
+        // Under it only the ground, which is as big as the window. The scene gives a quad a higher order only where it overlaps something that was painted before it, so a card that
+        // does not touch the band has the rim's own order and "after it" is read where it can be: whatever overlaps the band is the ground, painted before, or was painted after the rim.
         let order = lit[0].order;
         for quad in seen.quads.iter().filter(|quad| quad.order < order) {
             let (_, _, across, down) = seen.within(quad.bounds);
             assert!(across >= WIDTH - 0.5 && down >= HEIGHT - 0.5, "{appearance:?}: a quad of {across} by {down} was painted before the rim: only the ground may be");
         }
+        for quad in seen.quads.iter().filter(|quad| quad.order >= order && quad.background != rim_gradient(top, foot)) {
+            let (qx, qy, across, down) = seen.within(quad.bounds);
+            let on_the_band = qx < WIDTH && qx + across > 0.0 && qy < reach && qy + down > 0.0;
+            assert!(!on_the_band || quad.order > order, "{appearance:?}: a quad at ({qx}, {qy}), {across} by {down}, lies on the band and was not painted after it (order {} against {order})", quad.order);
+        }
+        // The pane's card is among the quads that were painted on the ground, after the rim or beside it, never before it.
         let card = colour(theme.card_on_ground());
         let first_card = seen.quads.iter().filter(|quad| quad.background.as_solid().is_some_and(|fill| within_a_level(colour(fill), card))).map(|quad| quad.order).min();
-        assert!(first_card.is_some_and(|card_order| card_order > order), "{appearance:?}: the pane's card (first painted at {first_card:?}) is painted after the rim ({order})");
+        assert!(first_card.is_some_and(|card_order| card_order >= order), "{appearance:?}: the pane's card (first painted at {first_card:?}) was painted before the rim ({order})");
     }
 }
 
