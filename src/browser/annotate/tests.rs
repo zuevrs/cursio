@@ -5,9 +5,12 @@ use super::*;
 use std::cell::{Cell, RefCell};
 use std::time::Instant;
 
+/// What a page answers: a function of the method and of what it was asked.
+type Answers = Box<dyn Fn(&str, &Value) -> Result<Value, String>>;
+
 /// A page that answers from a function of the method and what it was asked, and says what it was asked.
 struct Lying {
-    answers: Box<dyn Fn(&str, &Value) -> Result<Value, String>>,
+    answers: Answers,
     asked: RefCell<Vec<String>>,
 }
 
@@ -205,7 +208,7 @@ fn the_excerpt_is_fenced_with_more_backticks_than_any_run_in_it() {
     for run in [1_usize, 2, 3, 4, 5, 8, 40, 200, 1_999, 10_000] {
         let html = format!("<p>\n{}\ncode\n</p>", "`".repeat(run));
         let annotation = Annotation { n: 1, element: "p".into(), html, ..Annotation::default() };
-        let block = block_of(&[annotation.clone()]);
+        let block = block_of(std::slice::from_ref(&annotation));
         let kept = annotation.bounded().html;
         let longest = kept.split(|ch| ch != '`').map(str::len).max().unwrap_or(0);
         let fence_line = block.lines().find(|row| row.ends_with("html") && row.starts_with("```")).expect("a fence");
@@ -317,7 +320,7 @@ fn what_is_typed_in_a_page_and_what_is_named_like_a_key_is_never_read() {
     );
     let page = page_of(node, quiet_read());
     let (a, _) = pick(&page, 40.0, 40.0, &standing()).expect("a pick");
-    let block = block_of(&[a.clone()]);
+    let block = block_of(std::slice::from_ref(&a));
     for secret in ["hunter2", "fake textarea secret", "editable fake secret", "abc123", "alert(1)", "s-1", "user:pw", "zzz", "qq", "eyJhbGci", "dBjftJeZ", "base64,AAAA"] {
         assert!(!block.contains(secret), "{secret:?} is in the block:\n{block}");
     }

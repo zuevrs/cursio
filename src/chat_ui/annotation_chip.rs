@@ -26,10 +26,13 @@ pub(super) fn next_number(held: &[u32]) -> u32 {
     held.iter().max().map_or(1, |most| most.saturating_add(1))
 }
 
+/// What a card says for a file: its name with its number, and what it said when it was rested on (none where the file is not one of ours).
+type Said = Option<(String, Option<String>)>;
+
 std::thread_local! {
     /// What the file of an annotation says for a card, by the file's path: a file is read once (as `thread_refs` reads the blocks of its own),
     /// and a window is one thread.
-    static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Option<(String, Option<String>)>>> = Default::default();
+    static KNOWN: std::cell::RefCell<std::collections::HashMap<String, Said>> = Default::default();
 }
 
 /// What the card of an annotation says when it is drawn from its file (a draft that was kept, a message that was sent): its name with its

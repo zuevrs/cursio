@@ -1033,14 +1033,12 @@ pub fn tip_of(annotation: &Annotation) -> String {
     let element = if annotation.element.is_empty() { "element".to_string() } else { annotation.element.clone() };
     let mut lines = vec![format!("{element} \u{b7} {}\u{d7}{}", annotation.rect.width.round(), annotation.rect.height.round())];
     let html = unentity(&annotation.html);
-    let mut shown = 0;
-    for html_line in html.lines().filter(|html_line| !html_line.trim().is_empty()) {
+    for (shown, html_line) in html.lines().filter(|html_line| !html_line.trim().is_empty()).enumerate() {
         if shown == TIP_LINES {
             lines.push(GAP.to_string());
             break;
         }
         lines.push(shorten(html_line.trim_end(), TIP_WIDTH));
-        shown += 1;
     }
     lines.join("\n")
 }
