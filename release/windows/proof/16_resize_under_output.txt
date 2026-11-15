@@ -8,7 +8,8 @@
 wait 1500
 wait_for dump 20000 project>
 chatstart Write-Host "START $([Console]::WindowWidth)x$([Console]::WindowHeight)"; 1..250 | ForEach-Object { Add-Content "$env:PROOF_LOG\sizes.txt" "$([Console]::WindowWidth)x$([Console]::WindowHeight)"; "row $_ " + ("x" * 40); Start-Sleep -Milliseconds 25 }; Write-Host "END $([Console]::WindowWidth)x$([Console]::WindowHeight)"; $v = if ((Get-Content "$env:PROOF_LOG\sizes.txt" -TotalCount 1) -eq "$([Console]::WindowWidth)x$([Console]::WindowHeight)") { "SAME" } else { "DIFFERENT" }; Set-Content "$env:PROOF_LOG\start_end.txt" $v; Get-Content "$env:PROOF_LOG\sizes.txt" | Group-Object | ForEach-Object { "$($_.Name) x$($_.Count)" } | Set-Content "$env:PROOF_LOG\sizes_groups.txt"; Write-Host "OK1"
-wait 1000
+wait_for dump 60000 START 1
+wait 300
 window {{OUT}}\win_0.txt
 resize 900 600
 wait 1000
