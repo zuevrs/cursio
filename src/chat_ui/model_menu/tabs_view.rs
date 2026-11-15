@@ -1,0 +1,502 @@
+//! The head of the first menu where more than one agent is ready (`design50b_model_menu_agent_tabs`, the owner's A833): a row of tabs (a star, then each ready agent
+//! with its mark), a field under it, and under the field the models of the lit tab. `agent_tabs` is its plan as data; this file draws it and takes the keys.
+//!
+//! The head is a view of its own inside the first menu, as the block of the levels is: the menu holds it and walks to it with the arrows. The keyboard stays in its
+//! field: Up and Down move a lit row in the list (a row never takes the focus), at the ends they hand the walk back to the menu (`TabsEvent::Walk`), Left and Right
+//! walk the tabs while nothing is typed (then they are the caret's), Return takes the lit row and Escape is the menu's. The rows are the ones the library's list had
+//! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
+
+use super::*;
+use crate::chat_ui::agent_tabs::{self, Entry, Facts, Tab, Tabs, Who};
+use gpui_kit::ScrollHandle;
+use gpui_kit::component::scroll::ScrollableElement as _;
+
+/// A tab's width and height: a mark of a compact size, with room for the pointer.
+const TAB_BOX: f32 = 32.0;
+/// The mark an agent's tab is drawn with, and the agent's mark in front of a row of the star tab.
+const TAB_MARK: f32 = 16.0;
+const ROW_MARK: f32 = 14.0;
+/// How tall a row of the list is with the gap that follows it: the list's own height is this many times the rows it shows.
+const ROW_PITCH: f32 = MENU_ROW + 2.0;
+/// What the rest of the menu and the window's bar take of the height, so that the list is made shorter in a window that is not tall (`list_rows`).
+const REST_OF_MENU: f32 = 420.0;
+/// The fewest rows the list shows, in a window that is as short as it can be.
+const LEAST_ROWS: usize = 3;
+/// How far from the pane's edge the field's well stands inside the menu: the library's menu padding, read from the panel round the rows.
+const WELL_AIR: f32 = 0.0;
+
+/// What the head tells the menu it sits in.
+pub(in crate::chat_ui) enum TabsEvent {
+    /// A choice was made in the Thread's own agent's list: the whole menu is done.
+    Done,
+    /// The arrows came past the end of the list in this direction (the field is the head's first place and the last row of the list its last): the menu walks on.
+    Walk(isize),
+    /// The pointer is over the head: the list that is open beside a row of the menu shuts.
+    Hovered,
+    /// A row of another agent's tab was pressed: the Thread goes on with that agent, with the model of the row where the agent can start with it.
+    Switch { who: Who, model: Option<String>, alt: bool },
+}
+
+pub(in crate::chat_ui) struct AgentTabs {
+    tabs: Tabs,
+    /// The lit tab.
+    at: usize,
+    control: Arc<chat_options::ModelControl>,
+    field: Entity<Field>,
+    query: String,
+    /// The line of the plan that the arrows or the pointer are on: always a line that is a row (`Entry::is_row`).
+    lit: Option<usize>,
+    scroll: ScrollHandle,
+    /// How wide the menu's panel is, for the room that a name has in a row.
+    width: f32,
+    live: LiveTheme,
+    view: WeakEntity<ChatView>,
+    _field: Subscription,
+    _keys: Subscription,
+}
+
+impl EventEmitter<TabsEvent> for AgentTabs {}
+
+impl AgentTabs {
+    pub(in crate::chat_ui) fn new(
+        tabs: Tabs,
+        control: Arc<chat_options::ModelControl>,
+        live: LiveTheme,
+        view: WeakEntity<ChatView>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let at = tabs.own;
+        let field = cx.new(|cx| Field::new(tabs.placeholder(at), live.get(), 12.5, window, cx));
+        let query = cx.subscribe_in(&field, window, |this: &mut Self, field, _: &FieldEvent, _, cx| {
+            let text = field.read(cx).text().to_string();
+            this.queried(text, cx);
+        });
+        // Left and Right walk the tabs while nothing is typed: the field's own binding is the caret's and would use them up first, so they are asked for before it,
+        // as Tab is (`ModelMenu::new`). A modifier makes them other keys, which are not touched.
+        let (mine, this) = (window.window_handle(), cx.weak_entity());
+        let keys = cx.intercept_keystrokes(move |event, window, cx| {
+            let key = &event.keystroke;
+            let step = match key.key.as_str() {
+                "left" => -1,
+                "right" => 1,
+                _ => return,
+            };
+            if key.modifiers.modified() || window.window_handle() != mine {
+                return;
+            }
+            if this.update(cx, |tabs, cx| tabs.walk_tabs(step, window, cx)).unwrap_or(false) {
+                cx.stop_propagation();
+            }
+        });
+        // The field is the place where a script's `type` says its words, once the keyboard is in it, as the list's own field is.
+        let (focus, known) = (field.read(cx).focus.clone(), field.downgrade());
+        let told = view.clone();
+        window.defer(cx, move |window, cx| {
+            focus.focus(window, cx);
+            told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
+        });
+        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), width: 264.0, live, view, _field: query, _keys: keys }
+    }
+
+    /// Where the keyboard is while it is in the head: in the field.
+    pub(in crate::chat_ui) fn focus_handle(&self, cx: &App) -> FocusHandle {
+        self.field.read(cx).focus.clone()
+    }
+
+    /// How wide the menu's panel is now.
+    pub(in crate::chat_ui) fn set_width(&mut self, panel: f32) {
+        self.width = panel;
+    }
+
+    /// What the Thread's own agent says of its models now: a choice made in the list leaves the menu, but a star or the agent's own report can change a row.
+    pub(in crate::chat_ui) fn set_control(&mut self, control: &chat_options::ModelControl, cx: &mut Context<Self>) {
+        if *self.control != *control {
+            self.control = Arc::new(control.clone());
+            cx.notify();
+        }
+    }
+
+    /// The tab that is lit, for a test and a script's report.
+    pub(in crate::chat_ui) fn lit_tab(&self) -> usize {
+        self.at
+    }
+
+    /// What the lit tab lists now, for the query as it stands.
+    fn plan(&self, cx: &App) -> Vec<Entry> {
+        let chat = self.view.upgrade();
+        let seen = |key: &str| crate::small_jobs::listed(key);
+        let starred = |key: &str| -> Vec<String> {
+            let (Some(chat), Some(vendor)) = (chat.as_ref(), crate::vendors::by_key(key)) else { return Vec::new() };
+            chat.read(cx).stars.list(vendor.spec().key).values()
+        };
+        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred })
+    }
+
+    /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.
+    fn queried(&mut self, text: String, cx: &mut Context<Self>) {
+        self.query = text;
+        self.lit = if self.query.trim().is_empty() { None } else { self.plan(cx).iter().position(Entry::is_row) };
+        self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        cx.notify();
+    }
+
+    /// Tab `ix` is the lit one: its field is empty and has its words, and its list is from the top.
+    fn light_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if ix >= self.tabs.items.len() {
+            return;
+        }
+        let changed = ix != self.at;
+        self.at = ix;
+        self.lit = None;
+        self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        let words = self.tabs.placeholder(ix);
+        self.field.update(cx, |field, cx| {
+            field.clear(window, cx);
+            field.set_placeholder(words, window, cx);
+        });
+        self.field.read(cx).focus.clone().focus(window, cx);
+        if changed {
+            cx.notify();
+        }
+    }
+
+    /// Left and Right: the next tab, coming round at the ends. Only the field's keys are taken, and only while nothing is typed: with words in the field the keys are
+    /// the caret's. Whether the keystroke was used.
+    fn walk_tabs(&mut self, step: isize, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.query.is_empty() || !self.field.read(cx).focus.is_focused(window) {
+            return false;
+        }
+        let count = self.tabs.items.len() as isize;
+        self.light_tab((self.at as isize + step).rem_euclid(count) as usize, window, cx);
+        true
+    }
+
+    /// The menu hands the keyboard to the head: from below (the arrow up past the first row of the menu) at the last row of the list, from above at the field.
+    pub(in crate::chat_ui) fn enter(&mut self, from_below: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.lit = if from_below { self.plan(cx).iter().rposition(Entry::is_row) } else { None };
+        self.field.read(cx).focus.clone().focus(window, cx);
+        self.show_lit();
+        cx.notify();
+    }
+
+    /// The keyboard went to the menu's rows: no row of the list is lit.
+    pub(in crate::chat_ui) fn leave(&mut self, cx: &mut Context<Self>) {
+        if self.lit.take().is_some() {
+            cx.notify();
+        }
+    }
+
+    /// Scrolls the lit row into view.
+    fn show_lit(&self) {
+        if let Some(lit) = self.lit {
+            self.scroll.scroll_to_item(lit);
+        }
+    }
+
+    /// Up and Down: the next row of the list. A walk that comes off the list at either end is the menu's.
+    fn step(&mut self, step: isize, cx: &mut Context<Self>) {
+        let plan = self.plan(cx);
+        let rows: Vec<usize> = plan.iter().enumerate().filter(|(_, entry)| entry.is_row()).map(|(ix, _)| ix).collect();
+        let at = self.lit.and_then(|lit| rows.iter().position(|&ix| ix == lit));
+        match (at, step > 0) {
+            (None, true) => match rows.first() {
+                Some(&first) => self.lit = Some(first),
+                None => return cx.emit(TabsEvent::Walk(1)),
+            },
+            (None, false) => return cx.emit(TabsEvent::Walk(-1)),
+            (Some(at), true) if at + 1 < rows.len() => self.lit = Some(rows[at + 1]),
+            (Some(_), true) => {
+                self.lit = None;
+                return cx.emit(TabsEvent::Walk(1));
+            }
+            (Some(at), false) => self.lit = if at == 0 { None } else { Some(rows[at - 1]) },
+        }
+        self.show_lit();
+        cx.notify();
+    }
+
+    fn select_down(&mut self, _: &SelectDown, _: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.step(1, cx);
+    }
+
+    fn select_up(&mut self, _: &SelectUp, _: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        self.step(-1, cx);
+    }
+
+    /// Return: the lit row is taken.
+    fn confirm(&mut self, _: &Confirm, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if let Some(lit) = self.lit {
+            self.press(lit, window, cx);
+        }
+    }
+
+    /// A press on line `ix` of the plan, or Return on it: a model of the Thread's own agent is chosen and the menu is done; a model of another agent, or the row that
+    /// goes on with it, tells the menu to switch the Thread; Fast mode flips.
+    fn press(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let alt = window.modifiers().alt;
+        match self.plan(cx).get(ix) {
+            Some(Entry::Model(pick)) if pick.who.own => {
+                let (id, value) = (self.control.id.clone(), pick.value.clone());
+                let called = Called { what: WHAT_MODEL, title: pick.title.clone() };
+                self.view.update(cx, |chat, cx| chat.set(id, value, Some(called), cx)).ok();
+                cx.emit(TabsEvent::Done);
+            }
+            Some(Entry::Model(pick)) => cx.emit(TabsEvent::Switch { who: pick.who.clone(), model: Some(pick.value.clone()), alt }),
+            Some(Entry::Continue(who)) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt }),
+            Some(Entry::Fast) => {
+                let Some(fast) = self.control.fast.as_ref() else { return };
+                let chat_options::OtherKind::Switch { on, on_value, off_value } = &fast.kind else { return };
+                let (id, next) = (fast.id.clone(), if *on { off_value.clone() } else { on_value.clone() });
+                // Fast mode is said by its own row and by `/fast`; the Thread keeps no note of it from here.
+                self.view.update(cx, |chat, cx| chat.set(id, next, None, cx)).ok();
+                cx.emit(TabsEvent::Done);
+            }
+            _ => {}
+        }
+    }
+
+    /// The pointer is on line `ix`: it is the lit one.
+    fn point_at(&mut self, ix: usize, cx: &mut Context<Self>) {
+        if self.lit != Some(ix) {
+            self.lit = Some(ix);
+            cx.notify();
+        }
+    }
+
+    /// How many rows the list shows before it scrolls: all it may, in a window that is tall, and fewer in one that is not, so that the menu, which opens upward from its
+    /// chip, stays inside the window.
+    fn list_rows(window: &Window) -> usize {
+        let room = f32::from(window.bounds().size.height) - REST_OF_MENU;
+        ((room / ROW_PITCH).floor().max(0.0) as usize).clamp(LEAST_ROWS, agent_tabs::LIST_ROWS)
+    }
+
+    /// The row of tabs.
+    fn tab_row(&self, theme: &Theme, wash: gpui_kit::Hsla, radius: gpui_kit::Pixels, cx: &mut Context<Self>) -> AnyElement {
+        let mut row = div().id("chat-model-tabs").w_full().h(px(TAB_BOX)).flex().items_center().gap(px(2.0));
+        for (ix, tab) in self.tabs.items.iter().enumerate() {
+            let lit = ix == self.at;
+            let (name, slug, mark) = match tab {
+                Tab::Star => {
+                    let star = glyph(if lit { assets::STAR_FILLED } else { assets::STAR }, crate::controls::ICON, theme.text);
+                    ("Starred models".to_string(), "star".to_string(), star.into_any_element())
+                }
+                Tab::Agent(who) => {
+                    let tile = widgets::disc(TAB_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
+                    (who.name.clone(), who.slug(), tile.into_any_element())
+                }
+            };
+            let key = format!("chat-model-tab-{slug}");
+            let tab = div()
+                .id(("chat-model-tab", ix))
+                .relative()
+                .flex_none()
+                .w(px(TAB_BOX))
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(radius)
+                .cursor_pointer()
+                .opacity(if lit { 1.0 } else { 0.55 })
+                .hover(move |this| this.bg(wash).opacity(1.0))
+                .tooltip(widgets::tip_of(name, None, *theme))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.light_tab(ix, window, cx)))
+                .child(mark)
+                // The line under the lit tab: flat, in the ink of the words.
+                .when(lit, |this| this.child(div().absolute().bottom_0().left(px(6.0)).right(px(6.0)).h(px(2.0)).bg(theme.text)));
+            let tab = named(tab, {
+                let key = key.clone();
+                move || key.clone()
+            });
+            row = row.child(if lit { named(tab, move || format!("{key}-lit")) } else { tab });
+        }
+        named(row, || "chat-model-tabs".to_string()).into_any_element()
+    }
+
+    /// The field's well: the same one the list's own field had, with the magnifier before the words.
+    fn well(&self, theme: &Theme) -> AnyElement {
+        let well = div()
+            .w_full()
+            .h(px(model_search::FIELD))
+            .mt(px(S1))
+            .mb(px(S1))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S2 - 2.0))
+            .rounded(px(crate::design::R_SMALL))
+            .bg(theme.sunken)
+            .edged(design::edge_on(theme, theme.sunken))
+            .child(glyph(assets::SEARCH, crate::controls::ICON, theme.text_faint))
+            .child(div().flex_1().min_w_0().child(self.field.clone()));
+        named(well, || "chat-model-search".to_string()).into_any_element()
+    }
+}
+
+impl Render for AgentTabs {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.live.get();
+        let radius = cx.theme().radius.min(gpui_kit::px(8.0));
+        let wash = design::wash(&theme);
+        let plan = self.plan(cx);
+        // A row that the words took away, or that a list that came later does not have, is no longer lit.
+        if self.lit.is_some_and(|lit| !plan.get(lit).is_some_and(Entry::is_row)) {
+            self.lit = None;
+        }
+        let tabs = self.tab_row(&theme, wash, radius, cx);
+        let well = self.well(&theme);
+        let list = self.list(&plan, &theme, wash, radius, window, cx);
+        div()
+            .id("chat-model-head")
+            .w_full()
+            .flex()
+            .flex_col()
+            .key_context("PopupMenu")
+            .on_action(cx.listener(Self::select_up))
+            .on_action(cx.listener(Self::select_down))
+            .on_action(cx.listener(Self::confirm))
+            .on_hover(cx.listener(|_, hovered: &bool, _, cx| {
+                if *hovered {
+                    cx.emit(TabsEvent::Hovered);
+                }
+            }))
+            .child(tabs)
+            .child(named(design::divider(&theme, Tone::Floating).mb(px(WELL_AIR)), || "chat-model-tabs-rule".to_string()))
+            .child(well)
+            .child(list)
+    }
+}
+
+impl AgentTabs {
+    /// The lit tab's list: a line for each entry of the plan, as a scrolling column.
+    fn list(&self, plan: &[Entry], theme: &Theme, wash: gpui_kit::Hsla, radius: gpui_kit::Pixels, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        // What a name has the room for: the row of the library's list and this one lose the same to the edges, the check's place and the gap after it.
+        let most = self.width;
+        // The Thread's own agent's own rows are drawn with what its list always had (the company's mark, the second text of a name that two rows share, the card's words).
+        let all_marks = model_marks::marks_for(&self.control.rows);
+        let has_marks = model_marks::any_mark(&all_marks);
+        let marks: HashMap<&str, model_marks::Provider> =
+            self.control.rows.iter().zip(all_marks).filter_map(|(row, mark)| Some((row.value.as_str(), mark?))).collect();
+        let repeating = repeats::repeating(&self.control.rows);
+        let chat = self.view.upgrade();
+        let card = chat.as_ref().and_then(|chat| chat.read(cx).model_card_here(cx));
+        // A tick stands before the names where one of the rows is the model now: the names of the rows keep one column.
+        let ticks = plan.iter().any(|entry| matches!(entry, Entry::Model(pick) if pick.current));
+        let star_tab = matches!(self.tabs.items.get(self.at), Some(Tab::Star));
+        let mut place = 0usize;
+        let mut lines: Vec<AnyElement> = Vec::with_capacity(plan.len());
+        for (ix, entry) in plan.iter().enumerate() {
+            let lit = self.lit == Some(ix);
+            let content: AnyElement = match entry {
+                Entry::Group(name) => {
+                    let label = quiet_label_element(name, format!("chat-model-group-{}", crate::probe::slug(name, || "group".to_string())), self.live.clone())(window, cx);
+                    lines.push(div().w_full().px(px(8.0)).when(ticks, |this| this.pl(px(8.0 + 16.0))).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::Rule => {
+                    lines.push(design::divider(theme, Tone::Floating).my(px(2.0)).into_any_element());
+                    continue;
+                }
+                Entry::Nothing => {
+                    let label = quiet_label_element("No model matches", "chat-model-nothing".to_string(), self.live.clone())(window, cx);
+                    lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::Quiet(words) => {
+                    let label = quiet_label_element(words, "chat-model-quiet".to_string(), self.live.clone())(window, cx);
+                    lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::Fast => match self.control.fast.as_ref() {
+                    Some(fast) => match &fast.kind {
+                        chat_options::OtherKind::Switch { on, .. } => switch_element(fast, *on, self.live.clone())(window, cx).into_any_element(),
+                        _ => continue,
+                    },
+                    None => continue,
+                },
+                Entry::Model(pick) => {
+                    place += 1;
+                    let own = pick.who.own;
+                    // The star's list is the agent's own, by the key of its card: an agent that is no card has none and its rows have no star.
+                    let stars = pick.who.key.zip(chat.as_ref()).map(|(key, chat)| chat.read(cx).stars.list(key));
+                    let (id, lead, second) = if own {
+                        let row = self.control.rows.iter().find(|row| row.value == pick.value);
+                        let lead = if star_tab { model_marks::Lead::Nothing } else { model_marks::lead_of(marks.get(pick.value.as_str()).copied(), has_marks) };
+                        (self.control.id.clone(), lead, row.and_then(|row| repeats::second_of(&repeating, row, card)))
+                    } else {
+                        (format!("{}-{}", self.control.id, pick.who.slug()), model_marks::Lead::Nothing, None)
+                    };
+                    let lead_room = star_tab || !matches!(lead, model_marks::Lead::Nothing);
+                    let most = most - if star_tab { ROW_MARK + S2 - 2.0 } else { 0.0 };
+                    let row = side_row(&self.view, &id, &pick.value, &pick.title, pick.tip.as_deref(), pick.thinks, lead, second, self.live.clone(), place - 1, stars.as_ref(), most)(window, cx);
+                    let _ = lead_room;
+                    // In the star tab the agent's own mark stands before the name, so that a starred model says whose it is.
+                    let row = if star_tab {
+                        let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&pick.who.name), agent_list::face_of(&pick.who.name), None, *theme);
+                        div()
+                            .w_full()
+                            .min_w_0()
+                            .flex()
+                            .items_center()
+                            .gap(px(S2 - 2.0))
+                            .child(named(div().flex_none().child(tile), || "chat-model-row-agent-mark".to_string()))
+                            .child(div().flex_1().min_w_0().child(row))
+                            .into_any_element()
+                    } else {
+                        row.into_any_element()
+                    };
+                    row
+                }
+                Entry::Continue(who) => {
+                    place += 1;
+                    let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
+                    let words = named(
+                        div().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(SharedString::from(format!("{} {}", agent_tabs::CONTINUE_WITH, who.name))),
+                        {
+                            let slug = who.slug();
+                            move || format!("chat-model-continue-{slug}-title")
+                        },
+                    );
+                    let row = div().id(SharedString::from(format!("chat-model-continue-{}", who.slug()))).w_full().min_h(px(MENU_ROW)).flex().items_center().gap(px(S2)).child(tile).child(words);
+                    named(row, {
+                        let slug = who.slug();
+                        move || format!("chat-model-continue-{slug}")
+                    })
+                    .into_any_element()
+                }
+            };
+            let tick = ticks.then(|| {
+                let current = matches!(entry, Entry::Model(pick) if pick.current);
+                div().flex_none().size(px(12.0)).when(current, |this| this.child(glyph(assets::CHECK, 12.0, theme.text)))
+            });
+            let line = div()
+                .id(("chat-model-line", ix))
+                .w_full()
+                .min_h(px(MENU_ROW))
+                .px(px(8.0))
+                .rounded(radius)
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .cursor_pointer()
+                .hover(move |this| this.bg(wash))
+                .when(lit, |this| this.bg(wash))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    if *hovered {
+                        this.point_at(ix, cx);
+                    }
+                }))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.press(ix, window, cx)))
+                .children(tick)
+                .child(div().flex_1().min_w_0().child(content));
+            lines.push(line.into_any_element());
+        }
+        let shown = Self::list_rows(window) as f32;
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).max_h(px(shown * ROW_PITCH)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
+        named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
+    }
+}

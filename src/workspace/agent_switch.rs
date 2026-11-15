@@ -645,6 +645,13 @@ impl Workspace {
     /// pane; one that has said something goes on with it in the same pane too, with a brief of what was said (`continue_in_place`), or in a new tab
     /// as a hand-off always did where `alt` says so.
     pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.pick_agent_with(pane, agent, None, alt, window, cx);
+    }
+
+    /// `pick_agent` for a row of the first menu's tab of another agent (`chat_ui::agent_tabs`): `model` is the value the row gave, which goes along only where the
+    /// agent's card names a flag that starts it with a model and the window saw the agent list that value (`agent_tabs::carries`); the agent is started at its own
+    /// default otherwise, and the model menu of the new Thread opens at once so that the person chooses there. A hand-off to a new tab (`alt`) carries no model.
+    pub(super) fn pick_agent_with(&mut self, pane: PaneId, agent: &str, model: Option<&str>, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The last line of the list is no agent: the Agents page of Settings, where the whole catalogue is (nothing is installed or run, and the Thread is as it was).
         if agent == agent_list::ADD_AGENT {
             cx.emit(WorkspaceEvent::AgentCatalogue);
@@ -685,9 +692,14 @@ impl Workspace {
             self.say_why(pane, format!("{at_work} is at work. {STOP_FIRST}"), true, cx);
             return;
         }
+        let carried = if alt { None } else { model.filter(|model| model_goes_along(&entry, model)) };
+        let line = match carried {
+            Some(model) => entry.start_line_with_model(model),
+            None => entry.start_line(),
+        };
         if !said {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
             return;
         }
         // The alt key asks for a new tab, as the hand-off door always did: where that cannot be done (an agent that has no session of its own read here)
@@ -696,7 +708,7 @@ impl Workspace {
             self.hand_off_pane(pane, to, window, cx);
             return;
         }
-        self.continue_in_place(pane, entry, cwd, window, cx);
+        self.continue_in_place(pane, entry, line, cwd, window, cx);
     }
 
     /// The row `Terminal` of the list was chosen for the Thread in `pane`: this tab becomes a plain shell, in the same pane and the same folder
@@ -778,7 +790,7 @@ impl Workspace {
     /// as it is, and it stays in the list of sessions), the new agent starts in the same folder, the old messages stay above a quiet note
     /// (`Continued with Codex \u{b7} Summary`), and the new agent's first message is the pointer to the brief that a hand-off writes, exactly as it
     /// writes it (`handoff::first_prompt`), which the Thread shows as a small folded card. The brief is made from what the switch of what goes along says.
-    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
@@ -796,7 +808,7 @@ impl Workspace {
             .unwrap_or_else(|| if who.trim().is_empty() { "This agent".to_string() } else { who.trim().to_string() });
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         let (mode, extras) = self.handoff_choice(pane, cx);
-        let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&entry.start_line(), cwd.as_deref()), ..extras };
+        let extras = handoff::Extras { reads_threads: self.thread_reads_threads(&line, cwd.as_deref()), ..extras };
         let mut brief = Brief::from(&handoff::View {
             origin: Origin { product: from_name.clone(), session, folder: folder.clone(), branch: None },
             items: &items,
@@ -805,7 +817,7 @@ impl Workspace {
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
             return;
         }
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
@@ -820,7 +832,7 @@ impl Workspace {
                     (markdown, saved)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, cwd, kept, mode, (from_name, folder), markdown, saved, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), markdown, saved, window, cx));
         })
         .detach();
     }
@@ -831,6 +843,7 @@ impl Workspace {
         &mut self,
         pane: PaneId,
         entry: catalogue::Entry,
+        line: String,
         cwd: Option<PathBuf>,
         kept: Vec<(chat::Item, String)>,
         mode: HandoffMode,
@@ -860,12 +873,21 @@ impl Workspace {
         // the person's next message, and the field is ready at once (`quiet_switch`).
         if self.switch_is_quiet(pane, cx) {
             let prelude = handoff::quiet_prelude(&prompt);
-            self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx);
+            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx);
             return;
         }
         let unsent = unsent_brief_words(saved.as_deref());
-        self.replace_chat_in_pane(pane, &entry.start_line(), cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx);
+        self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx);
     }
+}
+
+/// Whether `model`, the value of a row of the first menu's tab of the agent `entry`, goes along with the switch to it: the card of the agent names a flag that starts it
+/// with a model, and the window saw the agent list that very value in this run (`chat_ui::agent_tabs::carries`). A value that is not carried is never put on the line,
+/// and the agent starts at its own default.
+fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
+    let Some(vendor) = crate::vendors::by_name(&entry.name) else { return false };
+    let spec = vendor.spec();
+    crate::chat_ui::agent_tabs::carries(spec.terminal_model_flag.is_some(), crate::small_jobs::is_listed(spec.key, model))
 }
 
 #[cfg(test)]

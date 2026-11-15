@@ -15,7 +15,7 @@ use super::*;
 use std::rc::Rc;
 
 /// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
-const FIELD: f32 = 28.0;
+pub(super) const FIELD: f32 = 28.0;
 
 /// One line of a list of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
@@ -38,7 +38,7 @@ pub(super) enum Line<'a> {
 }
 
 /// The words of a query: lower case, apart at any space. A query of nothing but spaces has none, and every row stays.
-fn words_of(query: &str) -> Vec<String> {
+pub(super) fn words_of(query: &str) -> Vec<String> {
     query.split_whitespace().map(crate::fold::lower).collect()
 }
 
@@ -49,7 +49,7 @@ pub(super) fn searching(query: &str) -> bool {
 
 /// Whether a model is one that the words ask for: every word is somewhere in its name, in its value (what an agent calls it, which is
 /// often `provider/id`) or in the name of its group, so that `anthropic` finds the models of a group and `4.5 son` finds a Sonnet.
-fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
+pub(super) fn matches(row: &chat_options::ModelRow, words: &[String]) -> bool {
     let hay = crate::fold::lower(&format!("{} {} {}", row.title, row.value, row.group));
     words.iter().all(|word| hay.contains(word.as_str()))
 }

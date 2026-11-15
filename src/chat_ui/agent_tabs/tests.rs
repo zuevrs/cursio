@@ -1,0 +1,285 @@
+//! The plan of the first menu's tab row as data, with no window: which tabs there are for a list of agents, what each lists for a query, which rows the menu keeps
+//! under the tab row, and which models go along with a switch. Every agent of `chat_options::fixtures` is the Thread's own agent in turn, with two other ready agents,
+//! with one, and with none that told its models.
+
+use super::*;
+use crate::chat_options::{self, fixtures};
+use crate::chat_ui::agent_list::{AgentList, AgentRow};
+use std::collections::BTreeMap;
+
+fn agent(id: &str, name: &str, word: &str, in_use: bool) -> AgentRow {
+    AgentRow { id: id.into(), name: name.into(), word: word.into(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
+}
+
+fn list(rows: Vec<AgentRow>, current: &str) -> AgentList {
+    AgentList { rows, current: current.into(), ..AgentList::default() }
+}
+
+/// The names of the tabs, from the left: `*` for the star, and the agents' names, the one in use marked by `!`.
+fn told(tabs: &Tabs) -> Vec<String> {
+    tabs.items
+        .iter()
+        .map(|tab| match tab {
+            Tab::Star => "*".to_string(),
+            Tab::Agent(who) if who.own => format!("!{}", who.name),
+            Tab::Agent(who) => who.name.clone(),
+        })
+        .collect()
+}
+
+fn key_of(name: &str) -> &'static str {
+    crate::vendors::by_name(name).unwrap_or_else(|| panic!("{name} is a card")).spec().key
+}
+
+/// What the window saw, and what is starred, for the plan of a list.
+#[derive(Default)]
+struct World {
+    seen: BTreeMap<&'static str, Vec<(String, String)>>,
+    stars: BTreeMap<&'static str, Vec<String>>,
+}
+
+impl World {
+    fn lists(mut self, agent: &str, models: &[(&str, &str)]) -> World {
+        self.seen.insert(key_of(agent), models.iter().map(|(value, title)| (value.to_string(), title.to_string())).collect());
+        self
+    }
+
+    fn stars(mut self, agent: &str, values: &[&str]) -> World {
+        self.stars.insert(key_of(agent), values.iter().map(|value| value.to_string()).collect());
+        self
+    }
+
+    fn entries(&self, tabs: &Tabs, at: usize, query: &str, own: &ModelControl) -> Vec<Entry> {
+        let seen = |key: &str| self.seen.get(key).cloned().unwrap_or_default();
+        let starred = |key: &str| self.stars.get(key).cloned().unwrap_or_default();
+        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred })
+    }
+}
+
+/// A line of a tab as one word: the model's title, `[group]`, `-`, `(fast)`, `continue:Name`, `<none>` or `"quiet"`; a model of another agent than the tab's is
+/// told as `Agent/title`.
+fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
+    lines
+        .iter()
+        .map(|line| match line {
+            Entry::Group(name) => format!("[{name}]"),
+            Entry::Rule => "-".to_string(),
+            Entry::Fast => "(fast)".to_string(),
+            Entry::Model(pick) if with_agent => format!("{}/{}", pick.who.name, pick.title),
+            Entry::Model(pick) => pick.title.clone(),
+            Entry::Continue(who) => format!("continue:{}", who.name),
+            Entry::Nothing => "<none>".to_string(),
+            Entry::Quiet(words) => format!("\"{words}\""),
+        })
+        .collect()
+}
+
+fn model_of(who: &str, said: &serde_json::Value) -> ModelControl {
+    chat_options::footer(who, &fixtures::learned(said)).model.unwrap_or_else(|| panic!("{who} has a model to choose"))
+}
+
+/// The agents of the fixtures: the name its card has, and what it says of itself.
+fn fixtures_agents() -> Vec<(&'static str, serde_json::Value)> {
+    vec![
+        ("omp", fixtures::omp_non_reasoning()),
+        ("omp", fixtures::omp_reasoning()),
+        ("Claude Code", fixtures::claude_code()),
+        ("Codex", fixtures::codex()),
+        ("Cursor Agent", fixtures::cursor_select()),
+        ("Cursor Agent", fixtures::cursor_boolean()),
+        ("OpenCode", fixtures::opencode()),
+        ("Pi", fixtures::pi()),
+        ("dsh", fixtures::dsh()),
+        ("Codex", fixtures::codex_new()),
+        ("Gemini CLI", fixtures::gemini()),
+    ]
+}
+
+/// The window's list of agents when `who` is in use and `others` are ready, with a card for each.
+fn with_others(who: &str, others: &[&str]) -> AgentList {
+    let mut rows = vec![agent(&crate::catalogue::slug(who), who, "", true)];
+    rows.extend(others.iter().map(|name| agent(&crate::catalogue::slug(name), name, "", false)));
+    list(rows, who)
+}
+
+#[test]
+fn the_tabs_are_the_star_then_the_agent_in_use_then_the_other_ready_agents_in_the_order_of_the_list() {
+    let agents = list(
+        vec![
+            agent("codex", "Codex", "", false),
+            agent("claude-code", "Claude Code", "", true),
+            agent("gemini-cli", "Gemini CLI", "Sign in", false),
+            agent("cursor-agent", "Cursor Agent", "", false),
+            agent("opencode", "OpenCode", "Failed", false),
+        ],
+        "Claude Code",
+    );
+    let tabs = tabs(&agents).expect("three agents are ready");
+    assert_eq!(told(&tabs), ["*", "!Claude Code", "Codex", "Cursor Agent"], "an agent that waits for a sign-in or failed has no tab");
+    assert_eq!(tabs.own, 1, "the lit tab at first is the agent's own, after the star");
+    let own = &tabs.items[tabs.own];
+    assert!(matches!(own, Tab::Agent(who) if who.own && who.id == "claude-code" && who.key == Some(key_of("Claude Code"))));
+}
+
+#[test]
+fn a_menu_with_nobody_to_switch_to_has_no_tab_row() {
+    assert_eq!(tabs(&list(vec![agent("codex", "Codex", "", true)], "Codex")), None, "one agent is no row of tabs");
+    let signed_out = list(vec![agent("codex", "Codex", "", true), agent("claude-code", "Claude Code", "Sign in", false)], "Codex");
+    assert_eq!(tabs(&signed_out), None, "the only other agent waits for a sign-in");
+    assert_eq!(tabs(&AgentList::default()), None, "no agent at all");
+    let none_in_use = list(vec![agent("codex", "Codex", "", false), agent("claude-code", "Claude Code", "", false)], "");
+    assert_eq!(tabs(&none_in_use), None, "the Thread is with nobody the list knows: nothing is lit");
+}
+
+#[test]
+fn the_agent_of_the_thread_is_a_tab_wherever_the_list_has_it_and_whatever_its_word() {
+    // An agent that was uninstalled under an open Thread is in use still: its row says `Not installed`, and its tab is the first of the agents.
+    let gone = list(vec![agent("codex", "Codex", "", false), agent("claude-code", "Claude Code", "Not installed", true)], "Claude Code");
+    assert_eq!(told(&tabs(&gone).unwrap()), ["*", "!Claude Code", "Codex"]);
+    // An agent that no row of the list is (a program of a person's own config): it is still the one the Thread is with, and has no card, so no list and no star.
+    let own = list(vec![agent("codex", "Codex", "", false)], "My own agent");
+    let tabs = tabs(&own).unwrap();
+    assert_eq!(told(&tabs), ["*", "!My own agent", "Codex"]);
+    assert!(matches!(&tabs.items[1], Tab::Agent(who) if who.id.is_empty() && who.key.is_none()));
+}
+
+#[test]
+fn the_placeholder_names_the_agent_whose_models_the_field_searches() {
+    let tabs = tabs(&with_others("Codex", &["Claude Code"])).unwrap();
+    assert_eq!(tabs.placeholder(0), "Search starred models\u{2026}");
+    assert_eq!(tabs.placeholder(1), "Search Codex models\u{2026}");
+    assert_eq!(tabs.placeholder(2), "Search Claude Code models\u{2026}");
+}
+
+#[test]
+fn every_agent_of_the_fixtures_lists_in_its_own_tab_what_its_menu_of_models_always_listed() {
+    for (who, said) in fixtures_agents() {
+        let control = model_of(who, &said);
+        let tabs = tabs(&with_others(who, &["Codex", "Gemini CLI"].map(|name| if name == who { "Pi" } else { name }))).expect(who);
+        let lines = World::default().entries(&tabs, tabs.own, "", &control);
+        let titles: Vec<String> = lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick.title.clone()) } else { None }).collect();
+        let rows: Vec<String> = control.rows.iter().map(|row| row.title.clone()).collect();
+        assert_eq!(titles, rows, "{who}: every model, in the agent's order");
+        assert_eq!(lines.contains(&Entry::Fast), control.fast.is_some(), "{who}: Fast mode where the agent has one");
+        assert!(lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).all(|pick| pick.who.own), "{who}: they are the Thread's own agent's");
+        let current: Vec<&str> = lines.iter().filter_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).filter(|pick| pick.current).map(|pick| pick.value.as_str()).collect();
+        let on: Vec<&str> = control.rows.iter().filter(|row| row.current).map(|row| row.value.as_str()).collect();
+        assert_eq!(current, on, "{who}: the model that is on is the one that is ticked");
+    }
+}
+
+#[test]
+fn a_star_on_a_model_of_the_own_agent_puts_it_first_in_its_group_and_a_query_narrows_the_list() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    assert!(control.rows.len() >= 2, "the fixture has models to star");
+    let last = control.rows.last().unwrap().clone();
+    let tabs = tabs(&with_others("Claude Code", &["Codex"])).unwrap();
+    let starred = World::default().stars("Claude Code", &[last.value.as_str()]).entries(&tabs, tabs.own, "", &control);
+    let first_model = starred.iter().find_map(|line| if let Entry::Model(pick) = line { Some(pick) } else { None }).unwrap();
+    assert_eq!(first_model.value, last.value, "the starred model stands first");
+    let narrowed = World::default().entries(&tabs, tabs.own, &last.title.to_lowercase(), &control);
+    assert!(words(&narrowed, false).contains(&last.title), "a query of the model's own name keeps it");
+    assert_eq!(words(&World::default().entries(&tabs, tabs.own, "zzzz-no-model", &control), false), ["<none>"], "a query no model has says so");
+}
+
+#[test]
+fn a_tab_of_an_agent_that_told_no_models_has_one_row_that_goes_on_with_it_for_every_fixture() {
+    for (who, said) in fixtures_agents() {
+        let control = model_of(who, &said);
+        let others: Vec<&str> = ["Codex", "Gemini CLI", "Pi"].into_iter().filter(|name| *name != who).take(2).collect();
+        let tabs = tabs(&with_others(who, &others)).expect(who);
+        for at in 0..tabs.items.len() {
+            if let Tab::Agent(other) = &tabs.items[at]
+                && !other.own
+            {
+                let lines = World::default().entries(&tabs, at, "", &control);
+                assert_eq!(lines, [Entry::Continue(other.clone())], "{who}: {} has told nothing, so no list is made up for it", other.name);
+                // The query changes nothing there: the row is not a model.
+                assert_eq!(World::default().entries(&tabs, at, "gpt", &control), lines);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_tab_of_an_agent_that_listed_models_in_this_run_has_them_with_the_starred_first_and_a_search() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let world = World::default().lists("Codex", &[("gpt-5", "GPT-5"), ("gpt-5-mini", "GPT-5 mini"), ("o3", "o3")]).stars("Codex", &["o3"]);
+    let at = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Codex")).unwrap();
+    assert_eq!(words(&world.entries(&tabs, at, "", &control), false), ["o3", "GPT-5", "GPT-5 mini"], "the starred model first, the others as the agent gave them");
+    assert_eq!(words(&world.entries(&tabs, at, "mini", &control), false), ["GPT-5 mini"]);
+    assert_eq!(words(&world.entries(&tabs, at, "zzz", &control), false), ["<none>"]);
+    let pick = match &world.entries(&tabs, at, "mini", &control)[0] {
+        Entry::Model(pick) => pick.clone(),
+        other => panic!("{other:?}"),
+    };
+    assert!(!pick.current && !pick.who.own && pick.who.id == "codex", "a model of another agent is never the one that is on");
+    let gemini = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Gemini CLI")).unwrap();
+    assert!(matches!(world.entries(&tabs, gemini, "", &control).as_slice(), [Entry::Continue(_)]), "the agent that told nothing next to it still has none");
+}
+
+#[test]
+fn the_star_tab_lists_the_starred_models_of_every_agent_whose_list_is_known_and_no_stale_one() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let own_value = control.rows[0].value.clone();
+    let own_title = control.rows[0].title.clone();
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let nothing = World::default();
+    assert_eq!(words(&nothing.entries(&tabs, 0, "", &control), true), [format!("\"{NO_STARS}\"")], "nothing starred: one quiet line says what to do");
+    assert_eq!(words(&nothing.entries(&tabs, 0, "x", &control), true), ["<none>"], "and a query over nothing says no model matches");
+    let world = World::default()
+        .lists("Codex", &[("gpt-5", "GPT-5"), ("o3", "o3")])
+        .stars("Codex", &["o3", "gone-from-the-list", "gpt-5"])
+        .stars("Claude Code", &[own_value.as_str()])
+        // Gemini told no models in this run: its star is in the config and shows when it lists.
+        .stars("Gemini CLI", &["auto"]);
+    let lines = world.entries(&tabs, 0, "", &control);
+    assert_eq!(
+        words(&lines, true),
+        [format!("Claude Code/{own_title}"), "Codex/o3".to_string(), "Codex/GPT-5".to_string()],
+        "the Thread's own agent first, then the others in the order of the tabs, each agent's stars in the order they were starred; a stale star and an unknown list are left out"
+    );
+    assert!(matches!(&lines[0], Entry::Model(pick) if pick.who.own), "the own agent's starred model carries the own agent");
+    assert_eq!(words(&world.entries(&tabs, 0, "codex", &control), true), ["Codex/o3", "Codex/GPT-5"], "the agent's name is searched, so a word of it finds its stars");
+    assert_eq!(words(&world.entries(&tabs, 0, "o3", &control), true), ["Codex/o3"]);
+}
+
+#[test]
+fn the_rows_under_the_tab_row_are_the_rows_of_the_menu_without_the_model_for_every_fixture() {
+    for (who, said) in fixtures_agents() {
+        let control = model_of(who, &said);
+        let all = model_menu::rows(&control);
+        assert_eq!(rows_for(&control, false, false), all, "{who}: with no tab row the rows are the rows");
+        assert_eq!(rows_for(&control, true, true), all, "{who}: where a window of models stands in the row's place the row stays");
+        let without = rows_for(&control, true, false);
+        assert!(without.iter().all(|row| row.part != Part::Model), "{who}: the models are the tab's list");
+        let kept: Vec<_> = all.into_iter().filter(|row| row.part != Part::Model).collect();
+        assert_eq!(without, kept, "{who}: nothing else moves or goes");
+    }
+}
+
+#[test]
+fn an_agent_with_one_ready_agent_or_none_listed_is_the_menu_it_was() {
+    for (who, said) in fixtures_agents() {
+        let control = model_of(who, &said);
+        // Nobody else is ready: no tab row, whatever the lists say.
+        let alone = list(vec![agent(&crate::catalogue::slug(who), who, "", true)], who);
+        assert_eq!(tabs(&alone), None, "{who}");
+        assert_eq!(rows_for(&control, tabs(&alone).is_some(), false), model_menu::rows(&control), "{who}");
+    }
+}
+
+#[test]
+fn a_model_goes_along_only_where_the_card_starts_with_one_and_the_list_gave_it() {
+    assert!(carries(true, Some(true)));
+    assert!(!carries(true, Some(false)), "a model the agent no longer lists is not put on the line: it would end the new Thread");
+    assert!(!carries(true, None), "no list was seen: no claim is made");
+    assert!(!carries(false, Some(true)), "a card with no flag for a model starts at the agent's own default");
+    // The cards: the model's flag and the pick are both named for the agents whose `--help` has them, and a card that names none is never carried to.
+    let takes = |name: &str| {
+        let spec = crate::vendors::by_name(name).unwrap().spec();
+        spec.terminal_picks.model && spec.terminal_model_flag.is_some()
+    };
+    assert!(!takes("dsh"), "dsh has no flag for a model");
+}
