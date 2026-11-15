@@ -74,12 +74,12 @@ fn a_reason_is_a_line_of_at_most_two_hundred_chars() {
     assert!(cut.chars().count() <= REASON_MOST, "{} chars", cut.chars().count());
     assert!(cut.ends_with('\u{2026}'), "a cut is told by an ellipsis");
     let kept = cut.trim_end_matches('\u{2026}');
-    assert!(kept.chars().count() % 2 == 0 && kept.ends_with('\u{301}'), "a cut at a cluster keeps whole letters: {} chars kept", kept.chars().count());
+    assert!(kept.chars().count().is_multiple_of(2) && kept.ends_with('\u{301}'), "a cut at a cluster keeps whole letters: {} chars kept", kept.chars().count());
     // A flag is two chars that are one cluster too.
     let flags = "\u{1f1f7}\u{1f1fa}".repeat(300);
     let kept = reason_of(&flags);
     let kept = kept.trim_end_matches('\u{2026}');
-    assert!(kept.chars().count() % 2 == 0, "a flag is never cut in two: {} chars kept", kept.chars().count());
+    assert!(kept.chars().count().is_multiple_of(2), "a flag is never cut in two: {} chars kept", kept.chars().count());
 }
 
 #[test]
