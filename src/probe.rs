@@ -249,14 +249,12 @@ pub fn visible_part(name: &str) -> Option<[f32; 4]> {
 
 /// Starts the count of the places that names are painted at: the frame that is drawn next is the first of it.
 #[cfg(all(test, feature = "offscreen"))]
-#[cfg(unix)]
 pub fn start_counting_places() {
     PAINTED.with(|all| all.borrow_mut().clear());
 }
 
 /// The names that were painted at more than one place since `start_counting_places`, one line for each, with the places.
 #[cfg(all(test, feature = "offscreen"))]
-#[cfg(unix)]
 pub fn names_at_two_places() -> Vec<String> {
     PAINTED.with(|all| {
         all.borrow().iter().filter(|(_, places)| places.len() > 1).map(|(name, places)| format!("{name} at {places:?}")).collect()
