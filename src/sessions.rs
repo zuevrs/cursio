@@ -59,6 +59,9 @@ mod project_bound_tests;
 // omp 18.20 files a place under the person's home folder by the path below home (`-Projects`), which the list of a project there has to look for as well.
 #[cfg(test)]
 mod omp_home_names_tests;
+// The cut of a project's list to the newest rows leaves every agent its newest ones, so a busy agent does not push a quiet one out of the list.
+#[cfg(test)]
+mod fair_cut_tests;
 // A Codex thread that went on in a second rollout after a rewind: found by its id, handed over, searched and listed as one.
 #[cfg(test)]
 mod codex_rewound_tests;
@@ -827,7 +830,7 @@ pub(crate) use crate::vendors::omp::omp_head;
 pub(crate) use crate::vendors::omp::omp_sessions;
 
 /// The sessions of a project that are not being worked in, the newest first, at
-/// most `most` of them. A session in a folder inside the project is the
+/// most `most` of them (cut by time, but each agent keeps its newest 25: `fair_cut`). A session in a folder inside the project is the
 /// project's.
 pub fn earlier(root: &Path, homes: &Homes, most: usize, now: SystemTime) -> Vec<Past> {
     earlier_where(root, homes, most, now, |_| true)
@@ -880,8 +883,36 @@ fn earlier_where(root: &Path, homes: &Homes, most: usize, now: SystemTime, keep:
     // file's: the older would be gone back to as a second session, and what it used would be counted twice. A row with no id is told from none.
     let mut seen = std::collections::HashSet::new();
     all.retain(|past| past.id.is_empty() || seen.insert((past.product, past.id.clone())));
-    all.truncate(most);
-    all
+    fair_cut(all, most)
+}
+
+/// How many of its newest rows each agent keeps in the cut of a list whatever the times of the other agents' rows are (`fair_cut`).
+const PER_AGENT: usize = 25;
+
+/// `rows`, which are the newest first, cut to at most `most` rows: the newest by time, except that each agent keeps its newest `PER_AGENT` rows (all it has
+/// where it has fewer, and where `most` has not the room for as many for each agent, as many as it has the room for), and the places that are left go to
+/// the newest of the other rows. The rows stay in the order they were in. A cut by time alone gave all its places to an agent that is at work every day,
+/// and the older sessions of an agent that is used less were never in the list, however many of them there were on the disk.
+fn fair_cut(rows: Vec<Past>, most: usize) -> Vec<Past> {
+    if rows.len() <= most {
+        return rows;
+    }
+    let agents = rows.iter().map(|past| past.product).collect::<HashSet<_>>().len().max(1);
+    let share = PER_AGENT.min(most / agents);
+    let mut taken: HashMap<Product, usize> = HashMap::new();
+    let mut keep: Vec<bool> = rows
+        .iter()
+        .map(|past| {
+            let count = taken.entry(past.product).or_default();
+            *count += 1;
+            *count <= share
+        })
+        .collect();
+    let room = most - keep.iter().filter(|kept| **kept).count();
+    for place in keep.iter_mut().filter(|kept| !**kept).take(room) {
+        *place = true;
+    }
+    rows.into_iter().zip(keep).filter_map(|(past, kept)| kept.then_some(past)).collect()
 }
 
 /// What the Sessions card lists of a project from files: `earlier` without the agents whose list is what they say they have
