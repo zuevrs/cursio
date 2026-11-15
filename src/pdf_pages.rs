@@ -473,6 +473,17 @@ mod winrt {
     unsafe extern "system" {
         fn CreateRandomAccessStreamOverStream(stream: Ptr, options: i32, iid: *const Guid, out: *mut Ptr) -> Hr;
     }
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> Ptr;
+    }
+
+    /// Whether the DLL of the system's drawing is in this process now (`GetModuleHandleW` finds a loaded module by its name and takes no reference to it).
+    fn engine_loaded() -> bool {
+        let name: Vec<u16> = "Windows.Data.Pdf.dll".encode_utf16().chain(Some(0)).collect();
+        // SAFETY: a name that ends with a NUL, read here and not kept.
+        !unsafe { GetModuleHandleW(name.as_ptr()) }.is_null()
+    }
 
     /// Calls the function at place `$place` of the table of the interface at `$object`, in an `unsafe` block of the caller. The arguments are given as `value => Type`, the
     /// types that the function is declared with; the result is its HRESULT. A table begins with IUnknown's three functions (`QueryInterface`, `AddRef`, `Release`) and a
@@ -516,26 +527,47 @@ mod winrt {
     /// is being drawn. It matters at the end of the process: the drawing makes a Direct3D device that lives as long as its DLL is loaded, and a process that ends with the DLL
     /// still loaded ends in the graphics driver, which waits for threads of its own that `ExitProcess` has already stopped. Measured with an Intel driver, on a window that
     /// had drawn one page: the window was gone and the process stood at one core's worth of CPU for good (`Stop-Process` did not end it); letting go of every object and
-    /// leaving the Runtime did not change that, and unloading the DLL did: the window then ended in a tenth of a second, with code 0. On a thread that is of the other kind
-    /// already (a window's) `RoInitialize` fails, nothing is entered or left, and the call goes on in the apartment that the thread has. Made first in a function, so that it
-    /// is let go of last.
-    struct Apartment(bool);
+    /// leaving the Runtime did not change that, and unloading the DLL did: the window then ended in a tenth of a second, with code 0.
+    ///
+    /// Only one call at a time is in the drawing (`ENGINE` is held until the end of it), because calls that overlap leave the DLL in: in 4 of 40 runs of a test in which eight
+    /// threads drew twenty pages each, a sweep that came while another call still held an object found the DLL in use, and no later one came before the process ended, which
+    /// then ended in the driver (`no_call_leaves_the_systems_drawing_in_the_process…`). Called one at a time, the DLL was gone after the first sweep every time (25 of 25),
+    /// at a price of some 75 ms a call, for loading it again. On a thread that is of the other kind already (a window's) `RoInitialize` fails, nothing is entered or left, and the
+    /// call goes on in the apartment that the thread has. Made first in a function, so that it is let go of last.
+    struct Apartment {
+        entered: bool,
+        _gate: std::sync::MutexGuard<'static, ()>,
+    }
+
+    /// Held by the one call that is in the system's drawing (see `Apartment`).
+    static ENGINE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    /// How many times a call asks the system to unload the DLL at its end, with 5 ms between, when the first does not (it did every time that was measured).
+    const UNLOAD_TRIES: u32 = 10;
 
     impl Apartment {
         fn enter() -> Apartment {
+            // A call that panicked held it, and what it guards is nothing but the turn.
+            let gate = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
             // SAFETY: `RoInitialize` is given `RO_INIT_MULTITHREADED`; S_OK and S_FALSE both count an entry that `RoUninitialize` leaves, a failure counts none.
-            Apartment(unsafe { RoInitialize(1) } >= 0)
+            Apartment { entered: unsafe { RoInitialize(1) } >= 0, _gate: gate }
         }
     }
 
     impl Drop for Apartment {
         fn drop(&mut self) {
-            if self.0 {
-                // SAFETY: leaves the entry that `enter` made, on the same thread, and asks the system to unload what nothing holds any more (it asks each DLL first).
-                unsafe {
-                    RoUninitialize();
-                    let _ = CoFreeUnusedLibrariesEx(0, 0);
+            if !self.entered {
+                return;
+            }
+            // SAFETY: leaves the entry that `enter` made, on the same thread.
+            unsafe { RoUninitialize() };
+            for _ in 0..UNLOAD_TRIES {
+                // SAFETY: asks the system to unload what nothing holds any more (it asks each DLL first).
+                let _ = unsafe { CoFreeUnusedLibrariesEx(0, 0) };
+                if !engine_loaded() {
+                    break;
                 }
+                std::thread::sleep(Duration::from_millis(5));
             }
         }
     }
@@ -833,6 +865,38 @@ mod winrt {
             let pixel = |x: usize, y: usize| more.bgrx[(y * 3 + x) * 4..][..4].to_vec();
             assert_eq!(pixel(1, 1), [0, 0, 255, 255]);
             assert_eq!([pixel(2, 0), pixel(0, 2), pixel(2, 2)], [[255; 4]; 3], "paper at the right edge and the foot");
+        }
+
+        #[test]
+        fn one_call_at_a_time_is_in_the_systems_drawing() {
+            // Calls that overlap leave the DLL of the drawing in the process, and a process that ends with it in ends in the graphics driver for good (`Apartment`).
+            let pdf = Arc::new(Pdf::open(Arc::new(crate::pdf_pages::samples::red_left())).expect("a file of one page opens"));
+            let turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let other = pdf.clone();
+            let thread = std::thread::spawn(move || other.draw(0, 200, 100).is_some());
+            // A page takes some 75 ms when it is not waiting.
+            std::thread::sleep(Duration::from_millis(500));
+            assert!(!thread.is_finished(), "a call went on in the drawing while another one held it");
+            drop(turn);
+            assert!(thread.join().unwrap(), "the page is drawn when its turn comes");
+        }
+
+        #[test]
+        fn no_call_leaves_the_systems_drawing_in_the_process_for_the_process_to_end_in() {
+            // After pages that eight threads drew at once the DLL is gone (before calls took turns it was left in 4 times in 40 runs of this with twenty pages to a thread: a net, and the
+            // test above is the proof).
+            let pdf = Arc::new(Pdf::open(Arc::new(crate::pdf_pages::samples::red_left())).expect("a file of one page opens"));
+            let threads: Vec<_> = (0..8)
+                .map(|_| {
+                    let pdf = pdf.clone();
+                    std::thread::spawn(move || (0..4).all(|_| pdf.draw(0, 200, 100).is_some()))
+                })
+                .collect();
+            for thread in threads {
+                assert!(thread.join().unwrap(), "every page is drawn");
+            }
+            let _turn = ENGINE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            assert!(!engine_loaded(), "Windows.Data.Pdf.dll is still in the process after the last call");
         }
     }
 }
