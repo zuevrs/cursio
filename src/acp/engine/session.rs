@@ -82,6 +82,26 @@ impl Engine {
         let program = self.opts.command.first().cloned().unwrap_or_default();
         let note = self.look.dim(&format!("starting {}\u{2026}", base_name(&program)));
         self.note(out, &note);
+        // A Thread that was given its name is told with it now; one that was not is told when the agent has said its own (`initialized`), so that the
+        // name it is told with is the one it keeps.
+        if self.opts.name.is_some() {
+            self.tell_first_prompt(out);
+        }
+    }
+
+    /// The first message that this Thread holds and has not said yet, when it has words to say (`--prompt`, `--prompt-file`): what it is to do.
+    pub(super) fn first_prompt_task(&self) -> Option<String> {
+        self.opts.prompt.as_deref().filter(|prompt| !prompt.trim().is_empty()).map(str::to_string)
+    }
+
+    /// A Thread that holds its first message is at work from its start: the message is the work, and only the turn that says it is still to come. Until
+    /// that turn begins, neither the screen of a Thread that is ready (its box is a prompt) nor a state that was cleared may read as a helper that is done,
+    /// which is what a wait for several helpers made of it (`control::classify_wait_state`).
+    fn tell_first_prompt(&mut self, out: &mut Vec<Out>) {
+        if let Some(task) = self.first_prompt_task() {
+            self.tell(Told { state: Some(AgentState::Working), task: Some(task.clone()), ..Told::default() }, out);
+            self.told_from_start = Some(task);
+        }
     }
 
     /// Says who this is and what it can do for the agent, to a connection that is new.
@@ -244,6 +264,9 @@ impl Engine {
             && let Some(card) = self.vendor()
         {
             self.who = card.display_name.to_string();
+        }
+        if self.opts.name.is_none() {
+            self.tell_first_prompt(out);
         }
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
@@ -674,8 +697,8 @@ impl Engine {
             self.window(out, chat::Event::Note { text: words, bad: false });
         }
         // What was said of it while it signed in (at work, on that) is not to be said of it for good: an agent that is
-        // up waits to be talked to.
-        if self.told.as_ref().is_some_and(|told| told.state.is_some()) {
+        // up waits to be talked to. One that holds its first message does not wait: it is at work until that turn is over (`tell_first_prompt`).
+        if self.told.as_ref().is_some_and(|told| told.state.is_some()) && self.first_prompt_task().is_none() {
             self.tell(Told::default(), out);
         }
         let banner = format!("{} {}", self.look.bold(&self.who), self.look.dim(&format!("\u{b7} {folder}")));

@@ -728,6 +728,9 @@ pub struct Engine {
     input_ended: bool,
     log: VecDeque<String>,
     told: Option<Told>,
+    /// The first message of a Thread, as it was told from the start (`tell_first_prompt`): the turn that says that message begins with the same words and does
+    /// not tell them again (`tell`).
+    told_from_start: Option<String>,
     cancelling: Option<Duration>,
     /// The Stop that is ending this turn met a shell command that was running, and the agent's card says its Stop leaves such a command running
     /// (`stop_leaves_commands`): the line that ends the turn says that the command may still be running. Set where the Stop is pressed, before
@@ -969,6 +972,7 @@ impl Engine {
             input_ended: false,
             log: VecDeque::new(),
             told: None,
+            told_from_start: None,
             cancelling: None,
             stop_left_command: false,
             command_end: command_end::CommandEnd::default(),
@@ -1259,8 +1263,10 @@ impl Engine {
 
     fn tell(&mut self, mut told: Told, out: &mut Vec<Out>) {
         told.agent = Some(self.who.clone());
-        // At work, a step said again is not news; a new task always is.
-        if told.task.is_none() && self.told.as_ref() == Some(&told) {
+        // At work, a step said again is not news; a new task always is, except the words that a Thread told from its start as the first thing to do
+        // (`tell_first_prompt`): the turn that says them begins with the same words, and a window is not told them twice.
+        let from_start = told.task.is_some() && self.told_from_start.take() == told.task;
+        if self.told.as_ref() == Some(&told) && (told.task.is_none() || from_start) {
             return;
         }
         self.told = Some(told.clone());
