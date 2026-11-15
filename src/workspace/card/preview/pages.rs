@@ -39,7 +39,7 @@ pub(super) enum Read {
 /// What is said when a file that is a PDF is not shown as pages: its name, and why, in plain words.
 pub(super) fn trouble_words(name: &str, trouble: Trouble) -> String {
     match trouble {
-        #[cfg(any(target_os = "macos", test))]
+        #[cfg(any(target_os = "macos", windows, test))]
         Trouble::Locked => format!("{name} is protected by a password, so it is not shown."),
         Trouble::Damaged => format!("{name} is damaged, so it is not shown."),
     }
