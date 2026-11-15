@@ -1,6 +1,6 @@
 //! The rule of the bar under the field as data, with no window (`build16_form_calm`): at rest the bar shows what a person DOES (add, choose the
 //! model, speak, send), and what the agent is set to only when it is not the usual, except the access chip and the context ring, which are there
-//! always where the agent has a mode or says its context (`design50a_composer_row_where_access_context`). Every agent of `chat_options::fixtures`
+//! always where the agent has a mode or says its context. Every agent of `chat_options::fixtures`
 //! is here, and so is the invariant that nothing the old bar had is left with no way to it: each control is either in the bar or a row of the
 //! model's first menu.
 
@@ -88,7 +88,7 @@ fn at_rest_the_bar_of_every_agent_of_the_fixtures_has_the_model_and_the_access_c
         let footer = footer_of(who, &said);
         assert!(footer.model.is_some(), "{case}: an agent that is named has the chip of the model, the menu that holds the rest");
         let plan = at_rest(&footer);
-        // MENDED by design50a_composer_row_where_access_context: the access chip is there at the usual too, for every agent that has a mode (it was only where the mode differed).
+        // MENDED: the access chip is there at the usual too, for every agent that has a mode (it was only where the mode differed).
         let wanted = if footer.mode.is_some() { vec![Slot::Model, Slot::Mode] } else { vec![Slot::Model] };
         assert_eq!(plan.bar, wanted, "{case}: every setting of these agents is at its usual, so the bar has the model, and the access where the agent has a mode");
         assert!(!plan.has(Slot::Ring) && !plan.has(Slot::Left), "{case}: no ring (nothing of the context was said) and no plan: {:?}", plan.bar);
@@ -127,7 +127,7 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
     let footer = footer_of("omp", &fixtures::omp_reasoning());
     let (usage, left, plugins) = (used(12), calm_left(), two_plugins());
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: Some(&left), door: Some("omp settings"), plugins: &plugins });
-    // MENDED by design50a_composer_row_where_access_context: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still).
+    // MENDED: the access chip and the ring are in the bar too (the plan, the gear and the buttons are rows of the menu still).
     assert_eq!(plan.bar, vec![Slot::Model, Slot::Mode, Slot::Ring], "the model, the access and the ring, where the old bar had those, the plan, the gear and two buttons");
     assert_eq!(
         plan.lower,
@@ -138,7 +138,7 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
 
 #[test]
 fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
-    // omp in Plan: its mode is a chip, as in Default (MENDED by design50a_composer_row_where_access_context: the access chip is always there).
+    // omp in Plan: its mode is a chip, as in Default (MENDED: the access chip is always there).
     let plan_mode = footer_of("omp", &with_option(fixtures::omp_reasoning(), "mode", json!("plan")));
     assert_eq!(at_rest(&plan_mode).bar, sorted(vec![Slot::Model, Slot::Mode]), "a mode that a person chose is told");
     assert!(plan_mode.mode.as_ref().is_some_and(|mode| !mode.usual));
@@ -163,7 +163,7 @@ fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
 
 #[test]
 fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_the_words_at_any_figure() {
-    // MENDED by design50a_composer_row_where_access_context: the ring was in the bar only from three in four full; it is there from the first per cent now (grey to RING_FROM,
+    // MENDED: the ring was in the bar only from three in four full; it is there from the first per cent now (grey to RING_FROM,
     // a warning from there, red from nine in ten: `the_ring_is_grey_to_75_warn_from_75_and_danger_from_90`).
     assert_eq!(RING_FROM, 75, "the number of the rule, as the doc comment says it");
     let footer = footer_of("Claude", &fixtures::claude_code());

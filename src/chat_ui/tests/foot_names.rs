@@ -2,7 +2,7 @@
 //! shut `+N`, or no row at all) is not there to be pressed, so it has no name: `Acts::forget_unplaced`. `branch_view_gui.sh` was red from r163 because
 //! `ctl chat-above-branch` pressed the box of a frame in which the chip of the branch had stood 124 points wide beside the line `Not pushed yet · Push`,
 //! and the row of the next frame had folded it behind a `+1` of 37 points: the click fell on the empty place beside the `+1` and no popover opened. That chip is the chain
-//! in the bar's foot now (`design50a_composer_row_where_access_context`, `branch_chip`): it keeps the name, the row has nothing to fold of it, and the bar forgets the name in
+//! in the bar's foot now (`branch_chip`): it keeps the name, the row has nothing to fold of it, and the bar forgets the name in
 //! the frames in which it does not draw the chain (`slots::ChatView::bar`).
 
 use super::*;

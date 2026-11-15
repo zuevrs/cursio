@@ -1,4 +1,4 @@
-//! The foot of the composer as data, with no window (`design50a_composer_row_where_access_context`): the access chip and the table behind it, the ring of the context, the
+//! The foot of the composer as data, with no window: the access chip and the table behind it, the ring of the context, the
 //! chain of where the Thread works and the line that says its branch is not the folder's, each as a rule that is run on every agent of `chat_options::fixtures`. The window
 //! tests (`window_tests::composer_row`) press what these rules say.
 
@@ -222,7 +222,7 @@ fn the_table_never_says_what_an_agents_own_card_denies() {
 }
 
 #[test]
-fn the_words_of_the_levels_are_the_three_that_the_owner_named() {
+fn the_words_of_the_levels_are_the_three_that_a_person_reads() {
     let words: Vec<&str> = Level::ALL.iter().map(|level| level.word()).collect();
     assert_eq!(words, ["Supervised", "Auto-accept edits", "Full access"]);
     assert_eq!(Level::Supervised.allows(), "Ask before commands and file changes.");

@@ -1,5 +1,5 @@
-//! How freely the agent acts, as the one chip of the bar that is always there for an agent that has a mode (`design50a_composer_row_where_access_context`, the owner's
-//! words «переключения доступа» and «у них удобно сразу показано где работаем»; Zeron's row has the lock and its menu of three levels and a switch of the plan).
+//! How freely the agent acts, as the one chip of the bar that is always there for an agent that has a mode (a lock, a menu of three levels and a switch of the plan,
+//! as the composers that show it at once have them).
 //!
 //! The agents word this each in its own way (Claude's `acceptEdits`, Codex's `workspace-write`, Gemini's `autoEdit`), and a person who switches between them thinks in
 //! three levels: it asks before commands and file changes, it applies edits and asks before the rest, it asks about nothing. This file is the ONE table that says which

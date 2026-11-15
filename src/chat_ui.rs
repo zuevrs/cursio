@@ -66,8 +66,7 @@ mod calm;
 mod calm_rows;
 // The rows of the mode menus as rows of the kit of cards: a picture of each mode's kind before its name (`design39`).
 mod mode_rows;
-// How freely the agent acts, as the chip of the bar that is always there for an agent with a mode, and its menu of three levels and the switch of the plan
-// (`design50a_composer_row_where_access_context`).
+// How freely the agent acts, as the chip of the bar that is always there for an agent with a mode, and its menu of three levels and the switch of the plan.
 mod access;
 // The chip in the foot of the card that says where the Thread works, `folder > branch`, and what the pull request of the branch is doing: the window gives the Thread a
 // source for each (`set_where_source`, `set_branch_source`).
