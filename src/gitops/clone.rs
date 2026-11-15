@@ -514,6 +514,7 @@ fn run_clone(source: &Source, dest: &Path, from: &Path, limits: Limits, cancel: 
         std::io::ErrorKind::NotFound => Error::GhMissing,
         _ => Error::Failed { code: None, output: crate::io_words::not_started(program.display(), &error) },
     })?;
+    let following = super::follow_group(&child);
     // What it says on its error stream is the progress, as lines that end in a line break or in a carriage return; what it says on the other is
     // read and let go, so that it is never left waiting to say it.
     let (lines, heard) = mpsc::channel::<String>();
@@ -575,6 +576,7 @@ fn run_clone(source: &Source, dest: &Path, from: &Path, limits: Limits, cancel: 
     }
     drop(letting_go);
     let status = ended?;
+    following.stand_down();
     if !status.success() {
         let ran = Ran { code: status.code(), signal: crate::os_process::signal_of(&status), stdout: Vec::new(), stderr: kept.join("\n").into_bytes(), cut: false };
         return Err(match source {

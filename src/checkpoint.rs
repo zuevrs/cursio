@@ -495,6 +495,7 @@ impl Git {
         // Its own group, so that a hook that never ends is ended with the git that was given up on.
         crate::gitops::lead_group(&mut command);
         let mut child = command.spawn().map_err(|error| Error::Git(format!("git did not start: {}", crate::io_words::why(&error))))?;
+        let following = crate::gitops::follow_group(&child);
         if let Some(bytes) = input
             && let Some(mut stdin) = child.stdin.take()
         {
@@ -523,6 +524,7 @@ impl Git {
                 }
             }
         };
+        following.stand_down();
         let until = Instant::now() + crate::gitops::GRACE;
         let (out, err) = (out.take(until), err.take(until));
         Ok(Said {

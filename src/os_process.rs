@@ -883,6 +883,46 @@ impl Drop for GroupGuard {
     }
 }
 
+/// What a call keeps of the group of a program that it started with `lead_session`, from the start of the program to its end, so that a call that gives up
+/// on the program (`kill_hard_group`) ends everything that the program started. A Unix has nothing to keep: a signal to the group reaches every program in it
+/// whatever became of the program that started it, and no holder is started (`guard_group` starts one, for a call that lasts a few milliseconds).
+#[cfg(unix)]
+pub struct Followed;
+
+/// What a call keeps of the group of a program that it started with `lead_session`, from the start of the program to its end, so that a call that gives up
+/// on the program (`kill_hard_group`) ends everything that the program started. Windows has no group to signal: `kill_hard_group` ends what runs under the
+/// leader by the parent that each program has, and a shell that git runs a hook in is a Unix shell that `fork`s and `exec`s, whose first process ends and
+/// leaves the program that it became with a parent that is not there, so a walk of the parents never reaches it. A job that has the leader from its start
+/// has every program that the leader begins, wherever its parent went. It holds nothing where the hold could not be made (the program was over already,
+/// or the system said no), and the call goes on as it did before.
+#[cfg(windows)]
+pub struct Followed(Option<GroupGuard>);
+
+/// Keeps nothing of the group that `pgid` leads: `kill_hard_group` reaches every program of it by the group.
+#[cfg(unix)]
+pub fn follow_group(pgid: Pid) -> Followed {
+    let _ = pgid;
+    Followed
+}
+
+/// Keeps the group that `pgid` leads, which was started a moment ago, in a job until the call is over (`Followed::stand_down`) or gives up on it
+/// (`kill_hard_group`; a `Followed` that is dropped while the group runs ends it too, as a `GroupGuard` does).
+#[cfg(windows)]
+pub fn follow_group(pgid: Pid) -> Followed {
+    Followed(guard_group(pgid).ok())
+}
+
+impl Followed {
+    /// The call is over: what the program left running (a `git gc` that went on in the background, a server that a hook meant to start) runs on, as it
+    /// does on a Unix, and nothing ends it with the call any more.
+    pub fn stand_down(self) {
+        #[cfg(windows)]
+        if let Some(guard) = self.0 {
+            guard.stand_down();
+        }
+    }
+}
+
 /// The signal that ended a program, if one did and it did not end by itself with a code.
 #[cfg(unix)]
 pub fn signal_of(status: &ExitStatus) -> Option<i32> {
