@@ -88,6 +88,7 @@ impl Engine {
     /// The agent opened the session that was asked for: the window is told the Thread of it, from the beginning.
     pub(super) fn swap_done(&mut self, out: &mut Vec<Out>) {
         if self.swap.take().is_some() {
+            self.leaf = None;
             self.retries = 0;
             self.retry_at = None;
             self.window_resend(out);
@@ -128,7 +129,8 @@ impl Engine {
         self.replayed = before.replayed;
         self.replaying = false;
         self.enter(Phase::Idle);
-        let words = format!("Could not open that session: {}", failure.said());
+        let what = if self.leaf.take().is_some() { "go to that turn" } else { "open that session" };
+        let words = format!("Could not {what}: {}", failure.said());
         let shown = self.look.dim(&words);
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words, bad: true });

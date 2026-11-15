@@ -211,7 +211,9 @@ impl ChatView {
 
     /// `Go back to here`: where the turn is among the Thread's messages (`tree::thread_ix`), the window goes away and the Thread goes back to just before
     /// it, as the arrow under a message does (`begin_revert`: where files were kept, it asks first, and says what would change); the turn's words come
-    /// back into the field. Where it cannot be done, nothing is changed and the line under the head says why, so that another turn can be picked.
+    /// back into the field. A turn of another branch is gone to by asking omp to stand there (`Input::GoToTurn`, omp's `navigate_tree`): the Thread is told again as it
+    /// is on that branch when omp has moved, and the turn's words come into the field with that. Where it cannot be done, nothing is changed and the line under the head
+    /// says why, so that another turn can be picked.
     pub(in crate::chat_ui) fn go_back_to_turn(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         let start = self.picker_sheet.as_ref().map_or(0, |open| open.tree.start);
         let verdict = match self.terminal.read(cx).chat() {
@@ -223,7 +225,11 @@ impl ChatView {
             }
         };
         match verdict {
-            Ok(ix) => {
+            Ok(tree::Place::Branch) => {
+                self.close_picker_sheet(window, cx);
+                self.tell(&chat::Input::GoToTurn { id }, cx);
+            }
+            Ok(tree::Place::Message(ix)) => {
                 self.close_picker_sheet(window, cx);
                 self.begin_revert(ix, window, cx);
                 // The question about the files stands under the message: it is brought into view.

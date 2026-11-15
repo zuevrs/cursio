@@ -16,7 +16,7 @@
 //! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
 //!
 //! Audit of omp 18.16.0 (build153, A5): the RPC mode of its program has 74 commands and 12 host UI methods (read from the text that the program carries,
-//! nothing run). The bridge speaks 52 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its reason in
+//! nothing run). The bridge speaks 53 of the commands (`RpcCommand::kind_name`) and does not speak the other 21, each of which has its reason in
 //! `src/acp/tests/omp_surface.rs`; it names all 12 methods (`ExtensionUiRequest`). That file holds this header and the code to its table: a command
 //! that omp adds, or that the bridge learns, is red there until the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
 //!
@@ -24,8 +24,11 @@
 //! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
 //! and the bridge does not name 25 of them (the 16 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
 //!
-//! `get_login_providers` and `login` are spoken since the window of `/login` (`chat_ui::omp_sheets::login`): the two tables of the audit were mended to that fact
-//! (52 spoken and 22 not, 44 and 16 of the published list, counted with `get_subagent_messages` and `set_event_filter`, which are spoken too), and never loosened.
+//! `get_login_providers` and `login` are spoken since the window of `/login` (`chat_ui::omp_sheets::login`), and `navigate_tree` since the Tree window goes to
+//! another branch of the session (`chat_ui::omp_sheets::tree`): the tables of the audit were mended to those facts (53 spoken and 21 not; 44 and 16 of the published
+//! list, counted with `get_subagent_messages` and `set_event_filter`, which are spoken too; the list has no `navigate_tree`: it came after 18.6.1), and never loosened.
+//! The shape of the parameters and of the answer of `navigate_tree` is read from omp's own source of the TUI's move (`navigateTree`), not from a frame of a real omp,
+//! and a real one is owed.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -418,6 +421,17 @@ pub enum RpcCommand {
         #[serde(rename = "providerId")]
         provider_id: String,
     },
+    /// `navigate_tree`: moves the place of the session (its leaf) to an entry of the tree, inside the one session file, and answers `{cancelled, editorText?}`: `editorText` is
+    /// the words of a turn that was gone back to, which omp's own screen puts into its field. The entry is named under both of the names that omp's source gives an entry
+    /// (`targetId` in the TUI's own move, `entryId` in the commands that take an entry), because a frame of a real omp for it has not been read: a name it does not use is not looked at.
+    NavigateTree {
+        #[serde(rename = "targetId")]
+        target_id: String,
+        #[serde(rename = "entryId")]
+        entry_id: String,
+        /// Whether omp is to write a summary of the branch that is left, which is a call of a model: its own rewind in place says `false`, and so does the window.
+        summarize: bool,
+    },
 }
 
 impl RpcCommand {
@@ -476,6 +490,7 @@ impl RpcCommand {
             RpcCommand::SetEventFilter { .. } => "set_event_filter",
             RpcCommand::GetLoginProviders => "get_login_providers",
             RpcCommand::Login { .. } => "login",
+            RpcCommand::NavigateTree { .. } => "navigate_tree",
         }
     }
 
@@ -2842,6 +2857,18 @@ fn switch_failed_words(error: Option<String>, cancelled: bool, command: &str) ->
     }
 }
 
+/// The words of a move of the place that did not happen: omp's own reason when it gave one, else words for what happened (omp answers a move it will not make with
+/// `cancelled`, and a summary that was asked for and stopped is the same), never the name of the command, and what to do next: the window of the tree has gone
+/// away on the pick, so there is no row left to press again.
+fn navigate_failed_words(error: Option<String>, cancelled: bool) -> String {
+    let what = match error.filter(|error| !error.trim().is_empty()) {
+        Some(error) => error,
+        None if cancelled => "omp cancelled it and gave no reason".to_string(),
+        None => "omp did not move and gave no reason".to_string(),
+    };
+    crate::io_words::with_next(&what, "Open the tree and pick the turn again")
+}
+
 /// Builds ACP `configOptions` for `model`, `thinking` (`off|auto|minimal|low|medium|high|xhigh`) and, where omp says it, the `fast` switch, from RPC state.
 /// There is NO `mode` among them, on purpose: omp's RPC has no command that enters or leaves its Plan mode, which belongs to omp's own screen, and a `/plan`
 /// that was sent as a prompt in its place went to the model as words (`fix170`). A window that is given no `mode` shows no Mode and offers no `/plan`.
@@ -3533,6 +3560,11 @@ pub struct OmpRpcBridge {
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
     /// The sign-in that a window began and omp has not ended: the page that omp opens belongs to it, and no other is sent behind it (`login_still_waiting`).
     login: Option<SignIn>,
+    /// The entry of the session's tree that the open being made is to stand at (`leaf` of a `session/load` into the session omp is in): it is moved to before the messages are read
+    /// (`begin_switch`), so that what is read is the way that ends there.
+    pending_leaf: Option<String>,
+    /// The words that omp gave back with that move (`editorText`: those of the turn that was gone back to), told for the field once the open is done.
+    leaf_text: Option<String>,
     pending_promote: HashMap<String, String>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
@@ -3607,7 +3639,12 @@ impl OmpRpcBridge {
             self.switching_from = Some(std::mem::replace(&mut self.session_id, target.clone()));
             self.send_cmd(RpcCommand::SwitchSession { session_path: target }, to_rpc);
         }
+        let leaf = self.pending_leaf.take();
         if method == "session/load" {
+            // The place comes first: omp moves its leaf, and the messages that are read next are those of the way that ends there.
+            if let Some(leaf) = leaf {
+                self.send_cmd(RpcCommand::NavigateTree { target_id: leaf.clone(), entry_id: leaf, summarize: false }, to_rpc);
+            }
             self.send_cmd(RpcCommand::GetMessages, to_rpc);
         }
         self.pending_session_open = Some((id, method));
@@ -3672,6 +3709,8 @@ impl OmpRpcBridge {
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
             login: None,
+            pending_leaf: None,
+            leaf_text: None,
             pending_promote: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
@@ -3948,6 +3987,14 @@ impl OmpRpcBridge {
                         return (to_rpc, to_engine);
                     }
                     self.configure_mcp_servers(&params, &mut to_rpc);
+                    // A place in the session's tree that the window asked to stand at (`leaf`): kept for `begin_switch`, and only for the session that omp is in, since no
+                    // other file is walked with a place of this one.
+                    self.leaf_text = None;
+                    self.pending_leaf = params
+                        .get("leaf")
+                        .and_then(Value::as_str)
+                        .filter(|leaf| !leaf.is_empty() && (target.is_empty() || target == self.session_id))
+                        .map(str::to_string);
                     // A request that comes now is the one that is waited for: an answer that comes late to an older question starts nothing.
                     self.lease_wait = None;
                     // A switch into a session that ANOTHER omp holds is not refused by omp, which writes a copy and goes on there (omp 18.14.1 says who holds
@@ -4743,6 +4790,22 @@ impl OmpRpcBridge {
                 }
             }
             "get_session_lease" => self.lease_answered(&resp, to_rpc, to_engine),
+            // The move of the place that a session open asked for (`navigate_tree`). A move that did not happen ends the open with omp's reason, and what omp is then asked to read
+            // is not told (`drop_replay`): the Thread stays as it was. One that did brings the words of the turn that was gone back to, told after the open (`leaf_text`).
+            "navigate_tree" if self.pending_session_open.is_some() => {
+                let cancelled = resp.data.as_ref().and_then(|data| data.get("cancelled")).and_then(Value::as_bool) == Some(true);
+                if !resp.success || cancelled {
+                    self.drop_replay = true;
+                    self.leaf_text = None;
+                    if let Some((acp_id, _)) = self.pending_session_open.take() {
+                        let message = navigate_failed_words(resp.error, cancelled);
+                        to_engine.push(Message::Response { id: acp_id, result: Err(Failure { code: -32603, message, data: None }) });
+                    }
+                } else {
+                    let words = resp.data.as_ref().and_then(|data| data.get("editorText")).and_then(Value::as_str);
+                    self.leaf_text = words.filter(|words| !words.trim().is_empty()).map(str::to_string);
+                }
+            }
             "switch_session" | "new_session" => {
                 let cancelled = resp
                     .data
@@ -4917,6 +4980,10 @@ impl OmpRpcBridge {
                         opened["modelsPending"] = json!(true);
                     }
                     to_engine.push(Message::Response { id: acp_id, result: Ok(opened) });
+                    // The words of the turn that the place was moved back to, for the field: after the open, which begins the Thread again and would take them away.
+                    if let Some(words) = self.leaf_text.take() {
+                        to_engine.push(session_update_notice(&self.session_id, json!({"sessionUpdate": "set_editor_text", "text": words})));
+                    }
                 }
             }
             "set_thinking_level"

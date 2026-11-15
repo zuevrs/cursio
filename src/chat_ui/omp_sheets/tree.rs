@@ -1,8 +1,9 @@
 //! The turns of an omp session as the picker lists them: `/tree`, `/branch` and Escape twice on an empty field (omp's rewind) are one list in
 //! two skins (`build72_omp_windows_2` q3). A row is a turn that the person wrote, stood further in at each fork; the turns that were dropped
-//! (they are on a branch that the Thread does not show) are drawn quiet and cannot be gone to from here. A pick takes the Thread back to just
-//! before the turn, as the arrow under a message does (`begin_revert`), so the words come back into the field. Nothing here draws a window or
-//! asks omp: `thread_ix` is the plain half of the pick, which says where in the Thread the turn is, or why it cannot be gone to.
+//! (they are on a branch that the Thread does not show) are drawn quiet. A pick of a turn of the way takes the Thread back to just before the turn, as the
+//! arrow under a message does (`begin_revert`), so the words come back into the field; a pick of a quiet one asks omp to stand at that turn (`navigate_tree`:
+//! omp moves its place inside the session, and the Thread is told again as it is on that branch). Nothing here draws a window or asks omp: `thread_ix` is the
+//! plain half of the pick, which says where the turn is, or why it cannot be gone to.
 
 use super::picker::{Action, Badge, Column, Do, Group, Item, Layout, Mood, Props, Size};
 use crate::assets;
@@ -28,7 +29,6 @@ pub(super) const NO_ANSWER: &str = "omp did not answer. The session may be too l
 
 /// Why a pick that cannot be done was not.
 pub(super) const GONE: &str = "That turn is no longer in the list. Open the window again.";
-pub(super) const DROPPED: &str = "That turn is on a branch that the Thread does not show. Going to another branch is not done from here yet.";
 pub(super) const UNEVEN: &str = "The Thread and omp do not agree on how many turns there have been, so nothing was changed.";
 pub(super) const OTHER_WORDS: &str = "The Thread says something else at that turn than omp does, so nothing was changed.";
 
@@ -130,7 +130,7 @@ fn row(turn: &TreeTurn, depth: usize, fork: bool, now: SystemTime) -> Item {
         badges.push(Badge::new("fork", Mood::Plain, "The session went more than one way from here"));
     }
     if !turn.on_path {
-        badges.push(Badge::new("dropped", Mood::Plain, "This turn is on a branch that the Thread does not show"));
+        badges.push(Badge::new("dropped", Mood::Plain, "This turn is on another branch: picking it takes the Thread there"));
     }
     Item {
         id: turn.id.clone(),
@@ -168,14 +168,23 @@ fn same_words(a: &str, b: &str) -> bool {
     a == b || (!a.is_empty() && !b.is_empty() && (a.starts_with(&b) || b.starts_with(&a)))
 }
 
-/// Where in the Thread the turn `id` is, as the index of its message among the items, or why it cannot be gone to. The turns of the way (those on the
+/// Where a pick of a turn goes.
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Place {
+    /// The turn is on the way that the Thread shows: its message is the item at this index.
+    Message(usize),
+    /// The turn is on a branch that the Thread does not show: omp is asked to stand there, and the Thread is told again as it is on that branch.
+    Branch,
+}
+
+/// Where the turn `id` is: the index of its message among the items for a turn of the way, another branch of the session for any other, or why it cannot be gone to. The turns of the way (those on the
 /// path to where the session is) are what the Thread shows, in order: the k-th of them is the k-th message of the person that the agent has taken.
 /// That is what `get_branch_messages` counts by, which a rewind is done with, so the two lists must be as long as each other, and the words must be
 /// the same at the place; where they are not, nothing is gone back to, because a wrong turn would take files and words away from the person.
-pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> Result<usize, &'static str> {
+pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> Result<Place, &'static str> {
     let turn = turns.iter().find(|turn| turn.id == id).ok_or(GONE)?;
     if !turn.on_path {
-        return Err(DROPPED);
+        return Ok(Place::Branch);
     }
     let way: Vec<&TreeTurn> = turns.iter().filter(|turn| turn.on_path).collect();
     let asked: Vec<(usize, &str)> = items
@@ -191,7 +200,7 @@ pub(super) fn thread_ix(turns: &[TreeTurn], id: &str, items: &[chat::Item]) -> R
     }
     let k = way.iter().position(|turn| turn.id == id).ok_or(GONE)?;
     let (at, said) = asked[k];
-    if same_words(&turn.text, said) { Ok(at) } else { Err(OTHER_WORDS) }
+    if same_words(&turn.text, said) { Ok(Place::Message(at)) } else { Err(OTHER_WORDS) }
 }
 
 #[cfg(test)]
@@ -296,8 +305,9 @@ mod tests {
         assert_eq!(line(true, None, false, None), WHAT_IT_DOES);
         assert_eq!(line(false, None, true, None), OTHERS_LOST, "the way is shown and the rest did not come in time: omp said nothing, so the line does not say it did");
         assert_eq!(line(true, Some("session is closed"), false, None), format!("{OTHERS_LOST} omp said: session is closed"));
-        assert_eq!(line(true, None, false, Some(DROPPED)), DROPPED);
-        assert_eq!(line(false, None, true, Some(DROPPED)), DROPPED, "a refusal comes before the rest");
+        // Mended to the new fact: a turn of another branch is gone to now, so the refusal that these lines held the rule with (`DROPPED`) is gone; another refusal holds it.
+        assert_eq!(line(true, None, false, Some(UNEVEN)), UNEVEN);
+        assert_eq!(line(false, None, true, Some(UNEVEN)), UNEVEN, "a refusal comes before the rest");
     }
 
     #[test]
@@ -314,16 +324,18 @@ mod tests {
     fn a_turn_of_the_way_is_found_in_the_thread_by_its_place_and_checked_by_its_words() {
         let items = vec![user("first"), chat::Item::Said("ok".to_string()), user("second"), chat::Item::Said("ok".to_string()), user("third, kept"), user("seventh")];
         let turns = seven();
-        assert_eq!(thread_ix(&turns, "u1", &items), Ok(0));
-        assert_eq!(thread_ix(&turns, "u3", &items), Ok(4));
-        assert_eq!(thread_ix(&turns, "u7", &items), Ok(5));
+        assert_eq!(thread_ix(&turns, "u1", &items), Ok(Place::Message(0)));
+        assert_eq!(thread_ix(&turns, "u3", &items), Ok(Place::Message(4)));
+        assert_eq!(thread_ix(&turns, "u7", &items), Ok(Place::Message(5)));
     }
 
     #[test]
-    fn a_dropped_turn_a_missing_turn_and_a_mismatch_are_each_told_in_words_and_change_nothing() {
+    fn a_missing_turn_and_a_mismatch_are_each_told_in_words_and_change_nothing_and_a_dropped_turn_is_another_branch() {
         let items = vec![user("first"), user("second"), user("third, kept"), user("seventh")];
         let turns = seven();
-        assert_eq!(thread_ix(&turns, "u5", &items), Err(DROPPED));
+        // Mended to the new fact: a turn of a dropped branch was refused in words (`DROPPED`) and is gone to now, whatever the Thread says at its place.
+        assert_eq!(thread_ix(&turns, "u5", &items), Ok(Place::Branch));
+        assert_eq!(thread_ix(&turns, "u5", &[]), Ok(Place::Branch));
         assert_eq!(thread_ix(&turns, "nope", &items), Err(GONE));
         // One turn fewer in the Thread than on the way: the places would not line up.
         assert_eq!(thread_ix(&turns, "u2", &items[..3]), Err(UNEVEN));
@@ -331,14 +343,14 @@ mod tests {
         let mut other = items.clone();
         other[1] = user("something else entirely");
         assert_eq!(thread_ix(&turns, "u2", &other), Err(OTHER_WORDS));
-        assert_eq!(thread_ix(&turns, "u1", &other), Ok(0), "the turns that do agree can still be gone to");
+        assert_eq!(thread_ix(&turns, "u1", &other), Ok(Place::Message(0)), "the turns that do agree can still be gone to");
     }
 
     #[test]
     fn a_message_that_waits_in_the_queue_is_no_turn_of_the_way_yet() {
         let mut items = vec![user("first"), user("second"), user("third, kept"), user("seventh")];
         items.push(chat::Item::User { text: "queued".to_string(), queued: true, files: Vec::new() });
-        assert_eq!(thread_ix(&seven(), "u7", &items), Ok(3), "the queued message is not counted");
+        assert_eq!(thread_ix(&seven(), "u7", &items), Ok(Place::Message(3)), "the queued message is not counted");
     }
 
     #[test]

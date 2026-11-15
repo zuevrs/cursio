@@ -1014,6 +1014,9 @@ pub enum Input {
     /// A provider was picked in that window: omp signs in to it (`login`; it takes no other command until the person is done at the browser). `name` is what the window
     /// calls it, for the notes of the Thread. Only omp's bridge takes it.
     SignIn { provider: String, name: String },
+    /// A turn of another branch of the session was picked in the Tree window: omp is asked to stand there (`navigate_tree`, inside the one session file) and the Thread is told
+    /// again as it is on that branch, with the words of that turn for the field. `id` is the turn's own name in omp's tree. Only omp's bridge takes it.
+    GoToTurn { id: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
