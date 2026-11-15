@@ -27,6 +27,16 @@ pub(super) fn environment() -> Vec<(OsString, OsString)> {
     std::env::vars_os().collect()
 }
 
+/// `environment`, with `PROMPT` set to `$G` in the test's own copy of it, for a test that types at the prompt of `cmd /k` and reads what comes back (b1924). The prompt of whoever runs
+/// the test (`$P$G`, or a laptop's own: the name of the machine, the folder) is as wide as the folder is long, and where the keys that the test types begin near the edge of the
+/// screen (80 columns) the console wraps the line in the middle of them, so what the program was typed is not on the screen as it was typed, or the answer is not read: the test
+/// failed from one folder and not from another. The prompt of one letter is the same wherever the test runs, and the person's own variable is left as it is.
+pub(super) fn environment_with_a_plain_prompt() -> Vec<(OsString, OsString)> {
+    let mut environment: Vec<(OsString, OsString)> = environment().into_iter().filter(|(name, _)| !name.to_string_lossy().eq_ignore_ascii_case("PROMPT")).collect();
+    environment.push(("PROMPT".into(), "$G".into()));
+    environment
+}
+
 pub(super) fn start_with(environment: &[(OsString, OsString)], arguments: &[&str], cwd: Option<&Path>, cols: u16, rows: u16) -> (Process, WinPtyHandle) {
     let arguments: Vec<String> = arguments.iter().map(|word| word.to_string()).collect();
     spawn(&cmd_exe(), &arguments, cwd, environment, cols, rows).expect("a console and a program on it")
@@ -193,7 +203,7 @@ fn the_screen_of_a_program_that_ends_ends_without_the_console_being_closed_by_an
 
 #[test]
 fn keys_that_are_typed_reach_the_program_and_what_it_answers_comes_back() {
-    let (mut process, handle) = start(&["/q", "/k"]);
+    let (mut process, handle) = start_with(&environment_with_a_plain_prompt(), &["/q", "/k"], None, 80, 24);
     handle.wait_for_output(Duration::from_secs(20));
     forget_what_is_there(&handle);
     send(&handle, "set /a 6*7\r\n");
@@ -206,7 +216,7 @@ fn keys_that_are_typed_reach_the_program_and_what_it_answers_comes_back() {
 
 #[test]
 fn a_resize_reaches_the_program_on_the_console() {
-    let (mut process, handle) = start_with(&environment(), &["/q", "/k"], None, 90, 30);
+    let (mut process, handle) = start_with(&environment_with_a_plain_prompt(), &["/q", "/k"], None, 90, 30);
     handle.wait_for_output(Duration::from_secs(20));
     forget_what_is_there(&handle);
     // Sizes that nothing else prints: the number of lines, the number of columns.
