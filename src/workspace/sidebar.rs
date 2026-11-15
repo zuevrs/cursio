@@ -7,6 +7,7 @@ use crate::design::{self, Surface, Tone};
 use crate::keymap::live::{keys_or, tip_keys};
 use crate::sidebar as model;
 use model::Row;
+use model::plate::{Plate, Spot};
 
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
 /// The heading of a project, and the heading of a machine.
@@ -202,6 +203,44 @@ pub(super) struct SidebarState {
     /// What the window keeps of the pill that shows the top buttons under the pointer while the list is away (`chrome_when_list_away`, `chrome_pill.rs`): the rule, its clock
     /// and its glide. In memory, never saved.
     pub(super) chrome: super::chrome_pill::Chrome,
+    /// The plate under the row in front, as the frame before left it (`model::plate`, `side_plate`). In memory, never saved.
+    plate: PlateMemory,
+}
+
+/// What the list keeps of its plate from one frame to the next. The list is drawn through `&self`, so it is kept in cells.
+#[derive(Default)]
+struct PlateMemory {
+    /// The plate as the last frame that drew the list left it.
+    plate: Cell<Option<Plate>>,
+    /// The pass of the window (`passes`) that frame was.
+    drawn_in: Cell<u64>,
+    /// How many times the window has been drawn (`follow_sidebar`, once for each). A plate that the pass before this one did not leave is the plate of a list that was
+    /// not on show since (the strip had the tabs, the drawer was away, the overview was open), and the plate that was there is not the one to glide from.
+    passes: Cell<u64>,
+    /// Whether the plate is still on its way, with motion wanted: the row it is going to has not got it yet.
+    flying: Cell<bool>,
+}
+
+impl PlateMemory {
+    /// The window is drawn once more.
+    fn pass(&self) {
+        self.passes.set(self.passes.get() + 1);
+    }
+
+    /// The plate of this frame of the list: told where the row in front stands, it follows (`Plate::follow`) and is kept for the frame after.
+    fn step(&self, chosen: Option<(u64, Spot)>, now: Instant) -> Option<Plate> {
+        let before = self.plate.get().filter(|_| self.drawn_in.get() + 1 >= self.passes.get());
+        let plate = Plate::follow(before, chosen, now);
+        self.plate.set(plate);
+        self.drawn_in.set(self.passes.get());
+        self.flying.set(widgets::moves() && plate.is_some_and(|plate| !plate.settled(now)));
+        plate
+    }
+
+    /// Whether the plate of this frame has some way to go: the row in front keeps the look of a row pointed at until it has come.
+    fn flying(&self) -> bool {
+        self.flying.get()
+    }
 }
 
 /// A sidebar that came or went: the width it had and has now (none is 0), and which time it was.
@@ -261,6 +300,7 @@ impl SidebarState {
             hiding: super::sidebar_hide::Hiding::new(),
             one_row: Default::default(),
             chrome: super::chrome_pill::Chrome::new(),
+            plate: PlateMemory::default(),
         }
     }
 
@@ -557,6 +597,25 @@ impl Workspace {
         row_height(self.sidebar.activity || self.side_model_line(row, cx).is_some(), with_facts)
     }
 
+    /// The plate under the row in front (`model::plate`): the one flat step of the ground that the tab in front stands on, as a piece of its own that lies under the rows
+    /// and glides to the row picked. It is the first of the list, so every row is drawn over it; it is as wide as a row (`SIDE` in from each edge of the list) and
+    /// `spot.top` points from the top of what the list holds, which a scroll carries as it carries the rows. It takes no press: the row over it does.
+    fn side_plate(&self, spot: Spot) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .absolute()
+                .top(px(spot.top))
+                .left(px(SIDE))
+                .right(px(SIDE))
+                .h(px(spot.height))
+                .rounded(px(design::R_CONTROL))
+                .bg(design::selected(&theme, Tone::Ground)),
+            || "side-plate".to_string(),
+        )
+        .into_any_element()
+    }
+
     /// The picture of a tab that was closed a moment ago, as its row was: it narrows to nothing in height, and the rows under it
     /// come up as it goes. It takes no click.
     pub(super) fn side_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
@@ -572,7 +631,7 @@ impl Workspace {
             .items_center()
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
-            .when(row.front, |this| this.bg(design::selected(&theme, Tone::Ground)))
+            // No fill of its own: the fill of the tab in front is the plate's (`side_plate`), which goes to the tab that takes its place.
             .child(self.side_face_small(row))
             .child(
                 div()
@@ -710,6 +769,8 @@ impl Workspace {
     /// that each terminal is made its new size once. Only a sidebar that comes or goes moves things: the width of one that
     /// is dragged, or of a window that is made another size, goes with the pointer.
     pub(super) fn follow_sidebar(&mut self, width: f32, cx: &mut Context<Self>) {
+        // The plate of the list is told that the window is drawn once more (`PlateMemory::passes`).
+        self.sidebar.plate.pass();
         let Some(before) = self.sidebar.laid.replace(width) else {
             return;
         };
@@ -964,7 +1025,8 @@ impl Workspace {
 
     /// One tab, as a row of the one list is (`build130_tab_list_one_list`): ONE line at rest whatever the tab is (an agent with a Thread's title, an agent
     /// with none, a plain Terminal): its tile, its name at 13 points and nothing at the right. The tab in front and a tab chosen with others are one flat
-    /// step of the ground (`design::selected`), a row pointed at the lighter step (`lit_on`), and nothing else lights a row: no pill, no shadow. Under the
+    /// step of the ground (`design::selected`): the tab in front's is the plate that lies under the rows and glides to the row picked (`side_plate`), a chosen
+    /// tab's is its own fill. A row pointed at is the lighter step (`lit_on`), and nothing else lights a row: no pill, no shadow. Under the
     /// pointer the close comes at the right, and only then is its box laid out, so the name has its whole width at rest. How the agent stands, and for how
     /// long, is the second line of the eye's row (`two`, 46 points); what the tab knows of itself is in the card that opens when the row is rested on, and
     /// under the name only for a person who named `tab_facts` (`Config::list_facts`). All the rest a tab can do is in its menu (a right click) and in
@@ -1189,10 +1251,13 @@ impl Workspace {
             .gap(px(10.0))
             .rounded(px(design::R_CONTROL))
             .cursor_pointer()
-            // The row in front, and the rows chosen with it: one flat step of the ground.
-            .when(picked || selected, |this| this.bg(design::selected(&theme, Tone::Ground)));
-        // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under).
-        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), picked || selected, design::R_CONTROL, Tone::Ground, &theme, window, cx);
+            // The rows chosen with the one in front: one flat step of the ground. The row in front has none of its own: its fill is the plate under the rows
+            // (`side_plate`), which glides to it when another tab has come to the front.
+            .when(selected && !picked, |this| this.bg(design::selected(&theme, Tone::Ground)));
+        // What is pointed at is lit, and fades where motion is wanted: the one fill of the frame (it comes before the children, which it is under). The row in front is not
+        // lit for it, except while the plate is still on its way to it: the pointer that picked the row is on it, and it keeps the look it had until the plate has come.
+        let still = selected || (picked && !self.sidebar.plate.flying());
+        let body = controls::lit_on(body, ElementId::from(("side-tab", id)), still, design::R_CONTROL, Tone::Ground, &theme, window, cx);
         let body = body
             // The row that a drop would add the tab under is lit, with its crown full.
             .when(look.lit, |this| this.bg(design::selected(&theme, Tone::Ground)))
@@ -1619,6 +1684,8 @@ impl Workspace {
             let mut want = LIST_END;
             // Where the row of the tab in front stands, from the top of the list, and how high it is.
             let mut front_at: Option<(f32, f32)> = None;
+            // The same for the plate under that row: the tab, and the row alone (the lines of its busy panes under it are not under the plate).
+            let mut front_row: Option<(u64, Spot)> = None;
             // The same for the row that an arrow key picked (`focus_areas.rs`).
             let mut pick_at: Option<(f32, f32)> = None;
             let picked_tab = self.areas.pick();
@@ -1666,9 +1733,11 @@ impl Workspace {
                         want += narrowing(None);
                         for at in &group.rows {
                             // The row and the lines of its busy panes under it are one thing to scroll to.
-                            let height = self.side_row_height(&rows[*at], cx) + self.side_each_height(&rows[*at]);
+                            let own = self.side_row_height(&rows[*at], cx);
+                            let height = own + self.side_each_height(&rows[*at]);
                             if rows[*at].front {
                                 front_at = Some((want - LIST_END, height));
+                                front_row = Some((rows[*at].tab, Spot::new(want - LIST_END, own)));
                             }
                             if Some(rows[*at].tab) == picked_tab {
                                 pick_at = Some((want - LIST_END, height));
@@ -1704,7 +1773,18 @@ impl Workspace {
             let max_scroll = (want - view_height).max(0.0);
             let view_top = (-crate::scale::design(f32::from(self.sidebar.scroll.offset().y))).clamp(0.0, max_scroll);
 
+            // The plate under the row in front (`model::plate`): where it is in this frame (it glides when another tab has come to the front, and goes with its row when only
+            // the layout moved it), and a frame of its own for as long as it has some way to go. It lies inside what the rows fill, so that it never makes the list longer.
+            let now = widgets::now();
+            let plate = self.sidebar.plate.step(front_row, now);
+            if plate.is_some_and(|plate| plate.wants_frame(now)) {
+                window.request_animation_frame();
+            }
+            let plate_at = plate.map(|plate| model::plate::within(plate.drawn(now), want - LIST_END));
+
             let mut list: Vec<gpui_kit::AnyElement> = Vec::new();
+            // The plate is the first of the list, so that every row is drawn over it.
+            list.extend(plate_at.map(|spot| self.side_plate(spot)));
             let mut heading = 0;
             let mut y = 0.0_f32;
             let mut spacer = 0.0_f32;
@@ -2676,3 +2756,8 @@ mod perf_tests;
 #[cfg(test)]
 #[path = "sidebar_empty_words_tests.rs"]
 mod empty_words_tests;
+
+// The plate that glides under the rows to the tab in front: where it stands, that a pick sends it to the new row and a change of layout does not (`build289_vertical_list_glide`).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "sidebar_plate_tests.rs"]
+mod plate_tests;

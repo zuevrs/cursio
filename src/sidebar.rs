@@ -627,6 +627,10 @@ pub mod hide;
 pub mod reveal;
 #[cfg(test)]
 mod reveal_tests;
+// The fill of the tab in front as one plate that glides to the row picked, and goes with its row when only the layout moved it (`build289_vertical_list_glide`).
+pub mod plate;
+#[cfg(test)]
+mod plate_tests;
 #[cfg(test)]
 mod hostile_tests;
 // What a tab with no agent in it has going on, for the list of what goes on (`activity_idle`, `build117` t1).
