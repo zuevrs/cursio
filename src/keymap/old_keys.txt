@@ -223,8 +223,12 @@ up	input::MoveUp	Composer > Input
 down	input::MoveDown	Composer > Input
 pageup	input::MovePageUp	Composer > Input
 pagedown	input::MovePageDown	Composer > Input
+ctrl-p	input::MoveUp	Composer > Input
+ctrl-n	input::MoveDown	Composer > Input
 up	cursio::OfferUp	Offering > Input
 down	cursio::OfferDown	Offering > Input
+ctrl-p	cursio::OfferUp	Offering > Input
+ctrl-n	cursio::OfferDown	Offering > Input
 enter	cursio::OfferAccept	Offering > Input
 tab	cursio::OfferAccept	Offering > Input
 escape	cursio::OfferClose	Offering > Input
