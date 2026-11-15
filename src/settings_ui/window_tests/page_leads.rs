@@ -70,3 +70,26 @@ fn the_compact_card_has_no_lead_and_the_head_it_always_had(cx: &mut TestAppConte
     // 40 high head: the sign is centred on it.
     assert!(same(close.h, controls::ICON_BUTTON) && shape.head == 40.0, "the compact head is 40: {close:?}");
 }
+
+/// Where the controls that scripts press stand on four pages with the lead and the labels in them, as the numbers the pins that follow are made of.
+#[gpui_kit::test]
+fn numbers_of_the_pages_for_the_pins(cx: &mut TestAppContext) {
+    let mut said = String::new();
+    let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
+    for page in [Page::Appearance, Page::General, Page::Notifications, Page::Shortcuts] {
+        click(cx, handle, &format!("page-{}", page.name()));
+        let boxes = narrow(cx, handle, 1000.0, 700.0);
+        let body = boxes.at("settings-body");
+        said += &format!("\n{} body y {:.1} h {:.1}; lead {:?}", page.title(), body.y, body.h, boxes.0.get("settings-lead").map(|l| (l.y - body.y, l.h)));
+        for (name, spot) in boxes.0.iter() {
+            let wanted = name.starts_with("settings-header-")
+                || name.starts_with("settings-card-")
+                || ["theme-light", "theme-picker", "ui-scale-up", "density-compact", "density-comfortable", "pane-style-compact", "import-terminal", "settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"]
+                    .contains(&name.as_str());
+            if wanted && spot.y >= body.y - 1.0 {
+                said += &format!("\n   {name}: y {:.1} bottom {:.1}", spot.y - body.y, spot.bottom() - body.y);
+            }
+        }
+    }
+    panic!("NUMBERS {said}");
+}
