@@ -1,7 +1,7 @@
 //! A PDF in the viewer (`build57_viewer_pdf_csv`): its pages stacked in one column that scrolls, each drawn at the width of the viewer and at the
 //! scale of the screen on white paper, and a foot that says where the scroll is (`Page 3 of 12`). What is decided of the pages (how big each is,
 //! which are near the view, which are let go of) is `crate::pdf_pages`, which has no window in it, and so is what the system draws them with
-//! (CoreGraphics). Here is what the viewer does with that: the file is read and opened out of the way of the window (`read_pdf`), a page is drawn
+//! (CoreGraphics on a Mac, `Windows.Data.Pdf` on Windows). Here is what the viewer does with that: the file is read and opened out of the way of the window (`read_pdf`), a page is drawn
 //! when it comes near the view and not before, in the background, and kept in a small cache (`PageImages`), and the column is drawn from what is kept.
 //!
 //! The file is only RENDERED: no link in it is followed, no form is filled and no script runs. A file that wants a password or is damaged says so
