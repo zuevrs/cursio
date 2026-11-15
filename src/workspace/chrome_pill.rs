@@ -65,6 +65,22 @@ pub(super) struct Chrome {
     lights: f32,
 }
 
+impl super::sidebar::SidebarState {
+    /// Writes down how clear the window's own buttons are asked to be; false when that is what they already were. A button that is shown again (or is part way in) is laid out by
+    /// the system afresh and stands at the system's own place, high in the pill's capsule, so the place the window last gave them is no longer known: the same frame's
+    /// `put_the_lights` gives it again (A862).
+    pub(super) fn note_lights(&mut self, alpha: f32) -> bool {
+        if self.chrome.lights == alpha {
+            return false;
+        }
+        self.chrome.lights = alpha;
+        if alpha > 0.0 {
+            self.one_row.forget_the_lights();
+        }
+        true
+    }
+}
+
 impl Chrome {
     pub(super) fn new() -> Self {
         Chrome { pill: Pill::default(), view: View::default(), pressed: false, timer: None, applies: false, was_up: false, glide: None, shown: 1.0, lights: 1.0 }
@@ -342,10 +358,9 @@ impl Workspace {
 
     /// The window's own buttons are as clear as `alpha` says (hidden at 0), when that is not what they were last asked to be. Only a Mac's window has them to ask.
     fn show_the_lights(&mut self, alpha: f32, window: &Window) {
-        if self.sidebar.chrome.lights == alpha {
+        if !self.sidebar.note_lights(alpha) {
             return;
         }
-        self.sidebar.chrome.lights = alpha;
         #[cfg(target_os = "macos")]
         crate::macos::set_lights_alpha(window, alpha);
         #[cfg(not(target_os = "macos"))]

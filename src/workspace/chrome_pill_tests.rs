@@ -709,3 +709,22 @@ fn the_command_is_offered_with_a_list_says_the_state_it_goes_to_and_writes_the_o
     settle(cx);
     assert_eq!(offered(cx, &workspace), None, "the command is not offered with the tabs along the top");
 }
+
+/// The system lays its buttons out afresh when they are shown again and puts them at its own place, high in the pill's capsule (A862): the place the window last gave them must be
+/// unknown then, so that the same frame's `put_the_lights` tells the platform once more. No window: the state alone.
+#[test]
+fn the_buttons_shown_again_are_put_where_they_belong_once_more() {
+    let mut state = super::sidebar::SidebarState::new(None, false);
+    let middle = 22.0;
+    assert!(!state.one_row.lights_need_placing(state.one_row.lights.get()), "at rest the place is known and nothing is asked");
+    assert!(state.note_lights(0.0), "away");
+    state.one_row.lights.set(middle);
+    assert!(!state.one_row.lights_need_placing(middle), "hidden buttons are not asked for their place");
+    assert!(state.note_lights(0.5), "part way in");
+    assert!(state.one_row.lights_need_placing(middle), "shown again: the place is asked for once more, though the middle has not moved");
+    state.one_row.lights.set(middle);
+    assert!(!state.note_lights(0.5), "the same clearness changes nothing");
+    assert!(!state.one_row.lights_need_placing(middle));
+    assert!(state.note_lights(1.0), "all the way in");
+    assert!(state.one_row.lights_need_placing(middle), "and on the last frame of the glide too");
+}

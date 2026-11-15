@@ -59,6 +59,18 @@ pub(super) struct OneRowState {
     pub(super) group_left: Cell<f32>,
 }
 
+impl OneRowState {
+    /// Whether the window's buttons are not known to stand at `real` (real points from the window's top): after `forget_the_lights` that is always so.
+    pub(super) fn lights_need_placing(&self, real: f32) -> bool {
+        !((self.lights.get() - real).abs() < 0.01)
+    }
+
+    /// The system has laid the buttons out again, so where they stand is not what was last told to it: the next `put_the_lights` tells it once more.
+    pub(super) fn forget_the_lights(&self) {
+        self.lights.set(f32::NAN);
+    }
+}
+
 impl Default for OneRowState {
     fn default() -> Self {
         // The window's buttons are first where the window put them, in the comfortable bar's row (`app.rs`): a compact look moves them in the first frame. In REAL points
@@ -248,7 +260,7 @@ impl Workspace {
     /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are.
     fn put_the_lights(&self, middle: f32, window: &Window) {
         let real = crate::scale::lens(middle);
-        if (self.sidebar.one_row.lights.get() - real).abs() < 0.01 {
+        if !self.sidebar.one_row.lights_need_placing(real) {
             return;
         }
         self.sidebar.one_row.lights.set(real);
