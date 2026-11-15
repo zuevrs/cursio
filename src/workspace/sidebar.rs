@@ -13,6 +13,8 @@ use model::plate::{Plate, Spot};
 // How tall a row is, with the second line and with the title alone, is `scale::row_height` (it follows the density).
 /// The heading of a project, and the heading of a machine.
 pub(super) const HEADING: f32 = 28.0;
+/// The size of the `+` that a project's heading draws under the pointer (his A858, R7): the heading's line without its top padding (`HEADING` less 8), so that it fills the line.
+const HEADING_PLUS: f32 = HEADING - 8.0;
 const MACHINE: f32 = 32.0;
 /// How much of the column is left clear on each side of the rows (from the model).
 pub(super) const SIDE: f32 = model::INSET;
@@ -1533,6 +1535,11 @@ impl Workspace {
                                 move || format!("side-fold-chevron-{at}"),
                             ))
                         })
+                        // The way to a new tab in this project, under the pointer as the chevron is (his A858, the study `research95`, R7). Only for the project of the computer
+                        // this window runs on: the folder of another computer's project is not one that this window can open a tab in.
+                        .when_some(root.clone().filter(|_| under_pointer && *machine == self.machine), |heading, root| {
+                            heading.child(self.project_new_tab_button(root, at, &group.name, cx))
+                        })
                         .on_hover(move |now, _, cx| {
                             pointed.update(cx, |pointed, cx| {
                                 if *pointed != *now {
@@ -1588,6 +1595,46 @@ impl Workspace {
             None => heading,
         };
         probe::named(heading, move || format!("side-heading-{at}")).into_any_element()
+    }
+
+    /// The `+` at the end of a project's heading, drawn while the pointer is on the heading (his A858, the study `research95`, R7): a new tab in that project's folder (`open_new_tab_in`).
+    /// A press on it is not a press on the heading, which folds. `name` is the project's, for the tip.
+    fn project_new_tab_button(&self, root: PathBuf, at: usize, name: &str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = self.theme;
+        probe::named(
+            div()
+                .id(("side-project-new", at))
+                .flex_none()
+                .size(px(HEADING_PLUS))
+                .flex()
+                .items_center()
+                .justify_center()
+                .rounded(px(design::R_SMALL))
+                .cursor_pointer()
+                .hover(move |style| style.bg(controls::hover_fill(&theme)))
+                .tooltip(widgets::tip_of(format!("New tab in {}", widgets::tip_words(name, 40)), None, theme))
+                .child(glyph(assets::PLUS, controls::ICON_SMALL, theme.text_faint))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    // The heading under it folds on a press: this one is not that.
+                    cx.stop_propagation();
+                    this.open_new_tab_in(root.clone(), window, cx);
+                })),
+            move || format!("side-project-new-{at}"),
+        )
+    }
+
+    /// A new tab in the project whose folder is `root`: what the plus of the foot opens (`open_new_tab`: the page of tiles that a Thread begins with, or a Terminal where `new_tab`
+    /// says so), in the project's folder and not in that of the pane in front. The tab stands with the project's own tabs.
+    pub(super) fn open_new_tab_in(&mut self, root: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        match self.config.new_tab() {
+            crate::config::NewTabOpens::Thread => {
+                self.open_page_tab_in(Some(root), window, cx);
+            }
+            crate::config::NewTabOpens::Terminal => {
+                let program = self.terminal_program(Some(&root), cx);
+                self.open_tab_with_program(Some(root), None, program, window, cx);
+            }
+        }
     }
 
     /// Scrolls the list so that the row of the tab in front is whole in it, once for each time another tab comes to the front (a
