@@ -654,6 +654,11 @@ mod fork_carry_window_tests;
 // A Thread that went on with another agent and was not spoken to since, opened again: a window that starts again, a tab that is brought back (`fix179`, t1, b695).
 #[cfg(all(test, feature = "offscreen"))]
 mod carried_thread_tests;
+// What a restart tells of the Threads it could not bring back or cut in a turn, what `Opt-Cmd-Q` asks about, and a window that has no server (`build288_restart_tells_the_truth`).
+#[cfg(all(test, feature = "offscreen"))]
+mod restart_truth_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod quit_truth_tests;
 
 // The title that a Thread carried, and the one that an agent keeps for its session (`fix179`, t2, b700).
 #[cfg(all(test, feature = "offscreen"))]

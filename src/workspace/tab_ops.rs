@@ -120,22 +120,32 @@ fn bulk_confirm_key(keep: u64, after_only: bool) -> u64 {
 
 const QUIT_CONFIRM_KEY: u64 = 1_u64 << 63;
 
-/// What `Opt-Cmd-Q` (`QuitAndEndSessions`) asks first when `busy` panes have an agent working or waiting.
-pub(crate) fn quit_and_end_asks(busy: usize) -> Option<String> {
-    match busy {
+/// What `Opt-Cmd-Q` (`QuitAndEndSessions`) asks first when `alive` panes hold something that ending the sessions would stop (`Workspace::alive_in`).
+pub(crate) fn quit_and_end_asks(alive: usize) -> Option<String> {
+    match alive {
         0 => None,
         1 => Some("End 1 session and quit? Do it again to confirm".to_string()),
         n => Some(format!("End {n} sessions and quit? Do it again to confirm")),
     }
 }
 
+/// What a window says, once, when it could not reach the session server that keeps the programs of its panes through a quit and a restart (`app.rs`): the panes are run by the
+/// window itself, end with it, and are not brought back. The same fact that the line on the command line has always said, in the window where a person looks.
+pub(crate) const NO_SERVER_WORDS: &str = "The session server is not available: panes end with this window and are not brought back";
+
 impl Workspace {
-    /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane has a working or waiting agent, the first press
-    /// asks for confirmation and says no; the second press after the reading pause says yes.
+    /// Says that nothing persists in this window (`NO_SERVER_WORDS`): one quiet line at the foot, for as long as a sentence takes to read, that a click on its words puts away.
+    pub fn tell_no_server(&mut self, cx: &mut Context<Self>) {
+        self.tell_to_read(NO_SERVER_WORDS.to_string(), cx);
+    }
+
+    /// Whether `Opt-Cmd-Q` may end the sessions now. When any pane holds something that ending them would stop (an agent that works or waits, a Thread that is up, a program
+    /// that runs in front of the shell), the first press asks for confirmation, with the count, and says no; the second press after the reading pause says yes. A window with
+    /// only shells at their prompts, or panes that ended, quits at once.
     pub fn confirm_quit_and_end(&mut self, cx: &mut Context<Self>) -> bool {
         let panes: Vec<PaneId> = self.tabs.iter().flat_map(|tab| self.float.panes(tab)).chain(self.parked_panes.iter().copied()).collect();
-        let busy = self.busy_in(&panes, cx).len();
-        if let Some(words) = quit_and_end_asks(busy) {
+        let alive = self.alive_in(&panes, cx);
+        if let Some(words) = quit_and_end_asks(alive) {
             if !self.closing_pinned.press(QUIT_CONFIRM_KEY, Instant::now(), false) {
                 self.say_here(words, false, cx);
                 return false;
@@ -148,6 +158,26 @@ impl Workspace {
     #[cfg(all(test, feature = "offscreen"))]
     pub(crate) fn age_quit_confirm_for_test(&mut self, by: Duration) {
         self.closing_pinned.age_for_test(by);
+    }
+
+    /// How many of `panes` hold something that ending the sessions would stop: an agent that works or waits for an answer, a Thread that is up (idle as well: its agent and its
+    /// session end with the server), and a program that runs in front of the shell (a command, an agent's own screen). A shell at its prompt holds nothing, and neither does a pane
+    /// whose program ended, was lost or is a Thread that is over (`build288_restart_tells_the_truth`: only an agent that works was counted, and a window with a long command
+    /// and two idle Threads quit at once and ended them all).
+    fn alive_in(&self, panes: &[PaneId], cx: &gpui_kit::App) -> usize {
+        panes
+            .iter()
+            .filter(|id| {
+                let Some(pane) = self.panes.get(*id) else {
+                    return false;
+                };
+                let terminal = pane.terminal.read(cx);
+                if terminal.exited.is_some() || terminal.lost || terminal.chat().is_some_and(|log| log.over) {
+                    return false;
+                }
+                terminal.chat().is_some() || terminal.running_for().is_some() || !self.busy_in(&[**id], cx).is_empty()
+            })
+            .count()
     }
 
     /// The panes among `panes` where an agent is working or waiting for an answer, with what each agent is called.

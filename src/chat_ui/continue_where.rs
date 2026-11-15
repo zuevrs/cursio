@@ -11,8 +11,13 @@
 //! So the press says those words, as a message and never as a command (one way, not the command and the words both, and the session's file is not read to
 //! choose). A Thread that was opened again from an omp that died in a turn (`Workspace::resume_thread_here` sets `Terminal::continue_offer`) shows ONE quiet
 //! strip over the field, a line that says so and the button; the press sends the words through the door of the field (`ChatView::tell`), as the person's own
-//! message. The offer is for omp's Thread alone, it waits until the agent is up and has told its rows, and it is gone the moment a turn runs or anything is
-//! said in the Thread: one press, or the person's own words, is one try.
+//! message. It waits until the agent is up and has told its rows, and it is gone the moment a turn runs or anything is said in the Thread: one press, or the
+//! person's own words, is one try.
+//!
+//! A restart cuts the turn of EVERY agent that was in one (`build288_restart_tells_the_truth`, the study of what survives a restart): the layout says that the Thread was in a
+//! turn (`SavedAgent::in_turn`), and the Thread that the carry-on brings back offers the same strip, with the line that says the restart cut it
+//! (`Terminal::restart_cut`, `CUT_BY_RESTART`). The press says `continue` to any agent but omp, whose own words stay (`press_words`), and nothing is ever sent by itself.
+//! What was cut in the middle of a turn of an agent that tells no rows of its session is offered too: the agent remembers it.
 
 use super::*;
 use crate::chat::ChatLog;
@@ -23,6 +28,29 @@ pub(crate) const CONTINUE: &str = "Continue where it stopped";
 
 /// The line beside it: what happened to the turn above, in the Thread's own word for it.
 pub(crate) const STOPPED: &str = "The last turn did not finish.";
+
+/// The line beside it where a restart cut the turn (`Terminal::restart_cut`, `SavedAgent::in_turn`), and not the agent's program that died: the Thread's own words, which are
+/// as true here, with the cause that the person did not see added to them. It is the one quiet line that a Thread carried on after a restart adds to the strip.
+pub(crate) const CUT_BY_RESTART: &str = "The last turn did not finish: the restart cut it.";
+
+/// The line of the strip: the cause where a restart cut the turn (`Terminal::restart_cut`), the Thread's own word where the agent's program died in it.
+pub(crate) fn strip_words(cut_by_restart: bool) -> &'static str {
+    if cut_by_restart { CUT_BY_RESTART } else { STOPPED }
+}
+
+/// What the press says to every agent but omp: the plain word that a person types to have an agent go on, as their own message and never a command.
+pub(crate) const PLAIN_WORDS: &str = "continue";
+
+/// What the press says to the agent of this Thread: omp has its own plain words (`WORDS`), which a real omp ran the cut tool again for; every other agent is told `continue`.
+pub(crate) fn press_words(who: &str) -> &'static str {
+    if matches!(Product::named(who), Some(Product::Omp)) { WORDS } else { PLAIN_WORDS }
+}
+
+/// Whether anything but a note stands after the rows that the agent told at the load (`history`): a message of the person's, or a turn that ran since. The notes that the
+/// window and the agent add when a Thread comes back are no word said, so they do not take the offer away.
+fn said_since_back(log: &ChatLog) -> bool {
+    log.items.get(log.history..).unwrap_or(&[]).iter().any(|item| !matches!(item, Item::Note { .. }))
+}
 
 /// What the press says to omp, as the person's own message: plain words, which omp takes as it takes any message, and which made a real omp run again the tool
 /// that was cut off (2026-11-05). Not its `/retry`, which runs again a turn that failed and said `Nothing to retry.` there, and not a flag: omp refuses
@@ -43,14 +71,15 @@ pub(crate) fn ends_in_a_turn(items: &[Item], history: usize) -> bool {
     false
 }
 
-/// Whether this is the Thread of an omp whose program ended in the middle of a turn: the only agent that the offer is made for.
+/// Whether this is the Thread of an omp whose program ended in the middle of a turn: the only agent that the offer is made for where it is the program that died
+/// (where a restart cut the turn it is made for every agent: `SavedAgent::in_turn`).
 pub(crate) fn died_in_a_turn(log: &ChatLog) -> bool {
     log.over && matches!(Product::named(&log.who), Some(Product::Omp)) && ends_in_a_turn(&log.items, log.history)
 }
 
 impl ChatView {
-    /// Whether the offer stands now: it was set for this pane, the agent is up and has told what was said before, nothing waits to be answered, no turn
-    /// runs, and nothing was said here since (every row is one the agent told at the load).
+    /// Whether the offer stands now: it was set for this pane, the agent is up and has gone back to its session (omp has told what was said before; after a restart any agent
+    /// has, whether it tells the rows or not), nothing waits to be answered, no turn runs, and the person has said nothing here since.
     fn continue_offered(&self, cx: &App) -> bool {
         let terminal = self.terminal.read(cx);
         terminal.continue_offer
@@ -59,18 +88,19 @@ impl ChatView {
                     && !log.over
                     && log.working.is_none()
                     && log.asked().is_none()
-                    && log.resumed.is_some_and(|(loaded, _)| loaded)
-                    && log.items.len() <= log.history
+                    && log.resumed.is_some_and(|(loaded, _)| loaded || terminal.restart_cut)
+                    && !said_since_back(log)
             })
     }
 
     /// The offer is put down for good once a turn runs or a message was said here: it was for the Thread as it came back, and a later reload of the
-    /// session's rows must not bring it again. Asked from `sync`, where what the log is told lands.
+    /// session's rows must not bring it again. Asked from `sync`, where what the log is told lands. The rows that arrive while the session is being gone back to are the
+    /// load's, whatever they say, so nothing is read out of them before the agent says it is done (`Resumed`).
     pub(super) fn settle_continue_offer(&mut self, cx: &mut Context<Self>) {
         if !self.terminal.read(cx).continue_offer {
             return;
         }
-        let said = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.items.len() > log.history);
+        let said = self.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (log.resumed.is_some() && said_since_back(log)));
         if said {
             self.terminal.update(cx, |terminal, _| terminal.continue_offer = false);
         }
@@ -96,15 +126,16 @@ impl ChatView {
             .items_center()
             .justify_center()
             .gap(px(S3))
-            .child(div().text_size(px(META)).text_color(theme.text_dim).child(STOPPED))
+            .child(div().text_size(px(META)).text_color(theme.text_dim).child(strip_words(self.terminal.read(cx).restart_cut)))
             .child(press);
         Some(named(strip, || "chat-continue-strip".to_string()).into_any_element())
     }
 
-    /// The press: omp is told `WORDS` as the person's own message. The offer goes with the press when the words went; a Thread that could not send them
-    /// (the computer is reconnecting) says so, as it does for every message, and keeps the button for the next press.
+    /// The press: the agent is told its plain words (`press_words`: omp's `WORDS`, every other agent's `continue`) as the person's own message. The offer goes with the press when
+    /// the words went; a Thread that could not send them (the computer is reconnecting) says so, as it does for every message, and keeps the button for the next press.
     fn continue_where_it_stopped(&mut self, cx: &mut Context<Self>) {
-        let said = self.tell(&chat::Input::Say { text: WORDS.to_string(), files: Vec::new() }, cx);
+        let who = self.terminal.read(cx).chat().map(|log| log.who.clone()).unwrap_or_default();
+        let said = self.tell(&chat::Input::Say { text: press_words(&who).to_string(), files: Vec::new() }, cx);
         if said {
             self.terminal.update(cx, |terminal, _| terminal.continue_offer = false);
         }
@@ -179,5 +210,37 @@ mod tests {
         assert_eq!(WORDS, "Continue where you stopped.", "plain words: omp refuses `--restore` with `--mode`, so there is no flag, and its `/retry` is for a failed turn");
         assert!(!WORDS.starts_with('/'), "a message, never a command: omp reads a `/` at the start of one as a command");
         assert!(!STOPPED.to_lowercase().contains("chat"));
+    }
+
+    #[test]
+    fn omp_is_told_its_own_words_and_every_other_agent_is_told_continue() {
+        assert_eq!(press_words("omp"), WORDS);
+        for who in ["Claude Code", "Codex", "Cursor Agent", "OpenCode", "Gemini CLI", "an agent of the person's own", ""] {
+            assert_eq!(press_words(who), "continue", "{who}");
+        }
+        assert!(!PLAIN_WORDS.starts_with('/'), "a message, never a command: the press never types a command into an agent");
+    }
+
+    #[test]
+    fn the_strip_says_the_restart_cut_the_turn_only_where_it_did() {
+        assert_eq!(strip_words(true), CUT_BY_RESTART);
+        assert_eq!(strip_words(false), STOPPED, "an omp that died in a turn keeps the words it had");
+        assert!(CUT_BY_RESTART.to_lowercase().contains("restart"), "it names the cause");
+        assert!(CUT_BY_RESTART.starts_with(STOPPED.trim_end_matches('.')), "and keeps the Thread's own words, which are as true after a restart");
+        assert!(!CUT_BY_RESTART.to_lowercase().contains("chat"), "the words of the window say Thread, never chat");
+    }
+
+    #[test]
+    fn a_note_after_the_load_is_no_word_said_and_anything_else_is() {
+        let mut log = ChatLog { items: vec![user("old", false), Item::Said("old answer".into())], history: 2, ..ChatLog::default() };
+        assert!(!said_since_back(&log), "nothing stands after the rows that the load told");
+        log.items.push(note());
+        assert!(!said_since_back(&log), "a note of the start is no word said, so it does not take the offer away");
+        log.items.push(user("go on", false));
+        assert!(said_since_back(&log), "the person's own words are");
+        let ran = ChatLog { items: vec![Item::Said("told".into()), Item::Said("new".into()), footer()], history: 1, ..ChatLog::default() };
+        assert!(said_since_back(&ran), "so is a turn that ran since the load");
+        let long = ChatLog { items: vec![Item::Said("told".into())], history: 9, ..ChatLog::default() };
+        assert!(!said_since_back(&long), "a history longer than the rows is no panic");
     }
 }
