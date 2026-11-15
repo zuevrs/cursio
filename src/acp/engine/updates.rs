@@ -537,6 +537,19 @@ impl Engine {
                 }
                 return;
             }
+            // omp listed the providers it can sign in to, and how a sign-in that the window began goes: the page, then the end (`login.rs`).
+            Some("omp_login_providers") => {
+                self.login_providers_told(update, out);
+                return;
+            }
+            Some("omp_login_link") => {
+                self.login_link_told(update, out);
+                return;
+            }
+            Some("omp_login_done") => {
+                self.login_done(update, out);
+                return;
+            }
             Some("open_url") => {
                 if let Some(url) = text(update, "url").map(str::trim).filter(|s| !s.is_empty()) {
                     self.agent_note(omp_rpc::open_url_words(url), false, out);

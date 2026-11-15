@@ -461,9 +461,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         title: Option<String>,
     },
-    /// The person said yes to a link that the agent asked to have opened (`elicitation/create` of `mode: "url"`): the window opens
-    /// it in the browser. It is told to the windows that are there and kept for none that comes later, as a window that only catches
-    /// up is not to open a link again.
+    /// The person said yes to a link that the agent asked to have opened (`elicitation/create` of `mode: "url"`), or began a sign-in whose page omp opens
+    /// (`Input::SignIn`): the window opens it in the browser. It is told to the windows that are there and kept for none that comes later, as a window that only
+    /// catches up is not to open a link again.
     OpenUrl {
         url: String,
     },
@@ -593,6 +593,13 @@ pub enum Event {
     /// The lines of what a call printed that had colours in them, as the words of each and the runs of them that are not plain (`escapes::Inked`): the card of a command
     /// draws those lines in those colours (`chat_ui::ink`). Told once after the end of the call; the words of the call's own lines are plain, as they always were.
     Ink { id: String, lines: Vec<crate::escapes::Inked> },
+    /// The providers that omp can sign in to, as it answered `Input::ReadLoginProviders` (`get_login_providers`), or `error`: why it could not say (an omp that has
+    /// no such command answers so). No part of the conversation, and not kept for a window that comes later: a window asks for it when it wants it.
+    LoginProviders {
+        providers: Vec<LoginProvider>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -623,6 +630,31 @@ pub struct TreeTurn {
     /// It is on the way from the start of the session to where the session is now: the Thread is made of these.
     #[serde(default)]
     pub on_path: bool,
+}
+
+/// One provider that omp can sign in to (`Event::LoginProviders`; omp's `get_login_providers`).
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LoginProvider {
+    /// What `login` is given to sign in to it.
+    pub id: String,
+    /// Its name as omp words it; empty where omp gave none.
+    #[serde(default)]
+    pub name: String,
+    /// omp's own flag: whether it lists the provider as one that can be signed in to.
+    #[serde(default)]
+    pub available: bool,
+    /// omp has a login for it already.
+    #[serde(default)]
+    pub authenticated: bool,
+}
+
+/// What a window has been told of the providers that omp can sign in to (`Event::LoginProviders`).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LoginProviders {
+    /// How many times it was told: a window that lists the providers reads them again when this moves.
+    pub seq: u64,
+    pub providers: Vec<LoginProvider>,
+    pub error: Option<String>,
 }
 
 /// What a window has been told of the tree of the session (`Event::Tree`).
@@ -976,6 +1008,12 @@ pub enum Input {
     /// stand in the card, in the order of the file, and where the file cannot be read the card says why. Only omp's bridge takes it (`get_subagent_messages`),
     /// any other agent has no such file.
     ReadHelper { id: String, card: String },
+    /// The window of the providers that omp can sign in to opened (`/login`): omp is asked which they are, and they come back as `Event::LoginProviders`. Only omp's
+    /// bridge takes it, any other agent has no such list.
+    ReadLoginProviders,
+    /// A provider was picked in that window: omp signs in to it (`login`; it takes no other command until the person is done at the browser). `name` is what the window
+    /// calls it, for the notes of the Thread. Only omp's bridge takes it.
+    SignIn { provider: String, name: String },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1572,6 +1610,8 @@ pub struct ChatLog {
     pub model_facts: Vec<ModelFact>,
     /// What the agent said of the tree of the session the last time it was asked (`Event::Tree`); none before it is asked.
     pub tree: Option<Tree>,
+    /// What omp said of the providers it can sign in to the last time it was asked (`Event::LoginProviders`); none before it is asked.
+    pub login_providers: Option<LoginProviders>,
     /// The provider made a request fail and omp waits to ask again (`omp_rpc::RetryNotice`): the working line says so while this is some.
     /// The notice itself comes as a thought (or as a note) and is never kept as one; the next thing the agent says or does clears it.
     pub retry: Option<crate::acp::omp_rpc::RetryNotice>,
@@ -2010,6 +2050,10 @@ impl ChatLog {
                 let mut all = if append { self.tree.take().map(|tree| tree.turns).unwrap_or_default() } else { Vec::new() };
                 all.extend(turns);
                 self.tree = Some(Tree { seq, turns: all, complete, error });
+            }
+            Event::LoginProviders { providers, error } => {
+                let seq = self.login_providers.as_ref().map_or(0, |told| told.seq) + 1;
+                self.login_providers = Some(LoginProviders { seq, providers, error });
             }
             Event::Wakeable { can } => self.can_wake = can,
             Event::Running { items } => self.running = items,

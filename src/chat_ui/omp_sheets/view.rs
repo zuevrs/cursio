@@ -114,6 +114,8 @@ pub(in crate::chat_ui) struct Open {
     pub(in crate::chat_ui) tree: TreeOpen,
     /// What the windows that only tell keep (see `InfoOpen`).
     pub(in crate::chat_ui) info: InfoOpen,
+    /// What the window of the providers that omp can sign in to keeps (see `LoginOpen`); nothing for the others.
+    pub(in crate::chat_ui) login: LoginOpen,
 }
 
 /// What the Thread keeps of an open window that only tells.
@@ -121,6 +123,17 @@ pub(in crate::chat_ui) struct Open {
 pub(in crate::chat_ui) struct InfoOpen {
     /// What the window of the session knows of the file of the session.
     pub(in crate::chat_ui) file: super::info::FileFact,
+}
+
+/// What the Thread keeps of an open window of the providers that omp can sign in to.
+#[derive(Default)]
+pub(in crate::chat_ui) struct LoginOpen {
+    /// How many times the log had been told the providers when the window opened: what came before is of an earlier reading.
+    pub(in crate::chat_ui) start: u64,
+    /// How many tellings the rows were last made from: they are made again when the log has more.
+    pub(in crate::chat_ui) seen: u64,
+    /// Why the last pick was not done, in the line under the head.
+    pub(in crate::chat_ui) said: Option<String>,
 }
 
 /// What the Thread keeps of an open window of the tree of the session.
@@ -141,7 +154,7 @@ pub(in crate::chat_ui) struct TreeOpen {
 impl Open {
     /// A sheet that has just been opened: nothing is read for it yet.
     pub(in crate::chat_ui) fn new(sheet: Entity<PickerSheet>, events: Subscription, home: Option<std::path::PathBuf>) -> Self {
-        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default(), info: InfoOpen::default() }
+        Open { sheet, _events: events, reading: None, glancing: None, pasts: Vec::new(), home, roles: Vec::new(), tree: TreeOpen::default(), info: InfoOpen::default(), login: LoginOpen::default() }
     }
 }
 

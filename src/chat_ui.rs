@@ -1211,6 +1211,8 @@ pub struct ChatView {
     /// when the keyboard is in it. Only a pointer: the field goes with its menu.
     model_search: Option<WeakEntity<Field>>,
     prefill_seq: u64,
+    /// The last link that the log told to open (`ChatLog::open_url`) that this window has opened or has found already told when it began.
+    link_seq: u64,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
     draft_keys: Vec<String>,
     draft_edited: bool,
@@ -1673,6 +1675,7 @@ impl ChatView {
                 this.handoff_refresh(cx);
                 this.model_sheet_follows(cx);
                 this.tree_sheet_follows(cx);
+                this.login_sheet_follows(cx);
                 this.info_sheet_follows(cx);
                 cx.notify();
             }),
@@ -1793,6 +1796,7 @@ impl ChatView {
             find_told: told_at_first,
             model_search: None,
             prefill_seq: 0,
+            link_seq: told_at_first,
             draft_task: None,
             draft_keys: Vec::new(),
             draft_edited: false,

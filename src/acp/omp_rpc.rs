@@ -16,13 +16,16 @@
 //! side question and the picker of the accounts of `/logout` are screens, which are asked for before they are made.
 //!
 //! Audit of omp 18.16.0 (build153, A5): the RPC mode of its program has 74 commands and 12 host UI methods (read from the text that the program carries,
-//! nothing run). The bridge speaks 49 of the commands (`RpcCommand::kind_name`) and does not speak the other 25, each of which has its reason in
+//! nothing run). The bridge speaks 52 of the commands (`RpcCommand::kind_name`) and does not speak the other 22, each of which has its reason in
 //! `src/acp/tests/omp_surface.rs`; it names all 12 methods (`ExtensionUiRequest`). That file holds this header and the code to its table: a command
 //! that omp adds, or that the bridge learns, is red there until the audit says it. The kinds of TSP (45 in 18.16.0) are held in `src/tsp/omp_kinds_tests.rs`.
 //!
 //! The other frames, which omp writes besides its answers and which a host writes back, are audited the same way against the list that omp itself
 //! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
-//! and the bridge does not name 28 of them (the 19 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
+//! and the bridge does not name 25 of them (the 16 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
+//!
+//! `get_login_providers` and `login` are spoken since the window of `/login` (`chat_ui::omp_sheets::login`): the two tables of the audit were mended to that fact
+//! (52 spoken and 22 not, 44 and 16 of the published list, counted with `get_subagent_messages` and `set_event_filter`, which are spoken too), and never loosened.
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -407,6 +410,14 @@ pub enum RpcCommand {
         #[serde(rename = "messageUpdates", default, skip_serializing_if = "Option::is_none")]
         message_updates: Option<MessageUpdates>,
     },
+    /// `get_login_providers`: the providers that omp can sign in to, each as `{id, name, available, authenticated}`.
+    GetLoginProviders,
+    /// `login`: signs in to one provider, by the id that `get_login_providers` gave it. omp answers when the sign-in ENDS (a person's walk to a browser: its own wait for a
+    /// pasted code is ten minutes) and does not take another command in that time, but the answers to what it asked of the host (`extension_ui_response`).
+    Login {
+        #[serde(rename = "providerId")]
+        provider_id: String,
+    },
 }
 
 impl RpcCommand {
@@ -463,6 +474,8 @@ impl RpcCommand {
             RpcCommand::AbortAndRestoreQueue => "abort_and_restore_queue",
             RpcCommand::GetSessionLease { .. } => "get_session_lease",
             RpcCommand::SetEventFilter { .. } => "set_event_filter",
+            RpcCommand::GetLoginProviders => "get_login_providers",
+            RpcCommand::Login { .. } => "login",
         }
     }
 
@@ -741,6 +754,9 @@ pub enum ExtensionUiRequest {
     OpenUrl {
         id: String,
         url: String,
+        /// What omp says to do on the page of a sign-in (the code to enter, for a flow that shows one): said in the Thread with the address.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        instructions: Option<String>,
     },
     #[serde(rename = "set_editor_text", alias = "setEditorText")]
     SetEditorText {
@@ -2779,6 +2795,28 @@ struct LeaseWait {
     question: String,
 }
 
+/// A sign-in that the window began (`omp/login`): which provider, and what the window calls it (the words of the notes that say how it goes).
+#[derive(Clone, Debug)]
+struct SignIn {
+    provider: String,
+    name: String,
+}
+
+/// The update that says a sign-in that the window began is over: `error` is omp's reason where it did not end well.
+fn login_done_update(provider: &str, name: &str, error: Option<&str>) -> Value {
+    let mut update = json!({"sessionUpdate": "omp_login_done", "providerId": provider, "name": name});
+    if let Some(why) = error {
+        update["error"] = json!(why);
+    }
+    update
+}
+
+/// Why a second sign-in is not sent while one waits: omp answers `login` when the person is done, and takes no other command until then, so a second would stand behind
+/// the first with nothing said.
+fn login_still_waiting(name: &str) -> String {
+    format!("the sign-in to {name} is still waiting for its browser, and omp takes nothing else until it ends")
+}
+
 /// The id of the session that a file of omp's holds. omp names the file of a session `<time>_<id>.jsonl` (`sessions::filed`); a name of any other shape has no id to
 /// be asked about.
 fn session_of_file(file: &str) -> Option<String> {
@@ -3493,6 +3531,8 @@ pub struct OmpRpcBridge {
     deferred_after_branch: Vec<RpcCommand>,
     pending_goal_acp_id: Option<Value>,
     pending_elicit: HashMap<u64, ExtensionUiRequest>,
+    /// The sign-in that a window began and omp has not ended: the page that omp opens belongs to it, and no other is sent behind it (`login_still_waiting`).
+    login: Option<SignIn>,
     pending_promote: HashMap<String, String>,
     req_commands: HashMap<String, String>,
     roster: plan::Roster,
@@ -3631,6 +3671,7 @@ impl OmpRpcBridge {
             deferred_after_branch: Vec::new(),
             pending_goal_acp_id: None,
             pending_elicit: HashMap::new(),
+            login: None,
             pending_promote: HashMap::new(),
             req_commands: HashMap::new(),
             roster: plan::Roster::default(),
@@ -4082,6 +4123,25 @@ impl OmpRpcBridge {
                         }
                         self.send_cmd(RpcCommand::GetTree, &mut to_rpc);
                     }
+                    // The window of the providers opened: omp is asked which it can sign in to, and the answer is one update (`omp_login_providers`).
+                    "omp/login_providers" => {
+                        self.send_cmd(RpcCommand::GetLoginProviders, &mut to_rpc);
+                    }
+                    // A provider was picked: omp signs in to it. omp answers when the person is done at the browser and takes nothing else until then, so a second
+                    // pick is not sent, and says why.
+                    "omp/login" => {
+                        let provider = params.get("providerId").and_then(Value::as_str).map(str::trim).filter(|s| !s.is_empty());
+                        let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
+                        if let Some(provider) = provider {
+                            if let Some(waiting) = &self.login {
+                                let why = login_still_waiting(&waiting.name);
+                                to_engine.push(session_update_notice(&self.session_id, login_done_update(provider, name, Some(&why))));
+                            } else {
+                                self.login = Some(SignIn { provider: provider.to_string(), name: name.to_string() });
+                                self.send_cmd(RpcCommand::Login { provider_id: provider.to_string() }, &mut to_rpc);
+                            }
+                        }
+                    }
                     "omp/branch" | "omp/truncate" => {
                         if let Some(idx) = params
                             .get("userTurnIndex")
@@ -4267,6 +4327,18 @@ impl OmpRpcBridge {
                         {
                             to_engine.push(session_update_notice(&self.session_id, update));
                         }
+                    }
+                    // The page that omp opens for a sign-in that this window began is the sign-in's: it is told with the provider it belongs to and the words that omp gives
+                    // with it, and the window opens it. The same frame with no sign-in of ours behind it is what it always was, a note with the address.
+                    RpcEvent::ExtensionUiRequest(ExtensionUiRequest::OpenUrl { url, instructions, .. }) if self.login.is_some() => {
+                        if let Some(wait) = &self.login {
+                            let mut update = json!({"sessionUpdate": "omp_login_link", "providerId": wait.provider, "name": wait.name, "url": url});
+                            if let Some(words) = instructions.as_deref().filter(|words| !words.trim().is_empty()) {
+                                update["instructions"] = json!(words);
+                            }
+                            to_engine.push(session_update_notice(&self.session_id, update));
+                        }
+                        return (to_rpc, to_engine, None);
                     }
                     RpcEvent::ExtensionUiRequest(ExtensionUiRequest::Cancel { target_id, .. }) => {
                         // omp took its dialog back (the person answered it in omp's own screen, or its time ran out): the question stood in the
@@ -4623,9 +4695,28 @@ impl OmpRpcBridge {
                     ));
                 }
             }
-            // A sign-in or a sign-out that omp has done changes which providers have models to offer: the list that the window was told
-            // at the start is read again (`omp_model_facts` replaces the facts, `config_option_update` the options).
-            "login" | "logout" if resp.success => {
+            // omp's answer to the window of the providers: told whole, as one update; a refusal (an omp that has no such command) is told with its own reason.
+            "get_login_providers" => {
+                let providers = resp.data.as_ref().filter(|_| resp.success).and_then(|data| data.get("providers")).cloned().unwrap_or_else(|| json!([]));
+                let mut update = json!({"sessionUpdate": "omp_login_providers", "providers": providers});
+                if !resp.success {
+                    update["error"] = json!(resp.error.as_deref().unwrap_or("omp refused the question"));
+                }
+                to_engine.push(session_update_notice(&self.session_id, update));
+            }
+            // A sign-in that omp has done changes which providers have models to offer: the list that the window was told at the start is read again
+            // (`omp_model_facts` replaces the facts, `config_option_update` the options). When it was the window's own, the end is told too, with omp's reason
+            // where it failed, and the next one may be sent.
+            "login" => {
+                if resp.success {
+                    self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
+                }
+                if let Some(done) = self.login.take() {
+                    let error = if resp.success { None } else { Some(resp.error.as_deref().unwrap_or("omp gave no reason")) };
+                    to_engine.push(session_update_notice(&self.session_id, login_done_update(&done.provider, &done.name, error)));
+                }
+            }
+            "logout" if resp.success => {
                 self.send_cmd(RpcCommand::GetAvailableModels, to_rpc);
             }
             "get_available_thinking_levels" => {

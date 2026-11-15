@@ -22,6 +22,14 @@ impl ChatView {
     /// What the empty field says: whom it is that is written to. A question that can be answered in words has a field of its own in its
     /// card (see `ask_dock`): the field here is for what the user says to the agent, whatever is asked.
     pub(super) fn address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // A link that the person said yes to, or that a sign-in began with (`Event::OpenUrl`), is opened once, by the window that is there when it is told; a window
+        // that comes later finds it told already (`link_seq`). The door is the one of every link of the Thread: a few kinds of address, nothing else.
+        if let Some((seq, url)) = self.terminal.read(cx).chat().and_then(|log| log.open_url.clone())
+            && seq > self.link_seq
+        {
+            self.link_seq = seq;
+            crate::links::clicked(&url, cx);
+        }
         let (has_commands, prefill, dropped) = match self.terminal.read(cx).chat() {
             Some(log) => (!log.commands.is_empty(), log.editor_prefill.clone(), log.dropped_queue.clone()),
             None => Default::default(),
