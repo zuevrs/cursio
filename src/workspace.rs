@@ -849,6 +849,9 @@ mod chrome_pill_tests;
 // The picked tab's shadow is not cut at the pill's own edge: the strip's box reaches past its first and its last chip, and the layout reads the room as it did (`fix406`).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_shadow_room_tests;
+// The fades at the ends of a strip of tabs that goes on end in the colour of the bar behind them, not in the ground tone, which in a dark look is darker (`fix429`).
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_fade_window_tests;
 // What the person's hand made of the card of `Ask on the side` (`build279_side_card_moves_and_resizes`) is the window's: read from the layout when it begins,
 // given to every Thread in one cell (`files.side_card`), and written with the rest of the layout.
 #[cfg(all(test, feature = "offscreen"))]
