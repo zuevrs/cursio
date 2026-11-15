@@ -1597,7 +1597,9 @@ mod tests {
             ws.tabs.clear();
             ws.panes.clear();
 
-            // Tab 0: idle Claude Code Thread with session "sess-reopen"
+            // Tab 0: idle Claude Code Thread with session "sess-reopen", spoken in once (since `fix_thread_start_burst` a Thread that nobody spoke in is
+            // not gone back to when its tab is reopened: its session was never filed, so this pin of "back in its session" is for one that has a word in it;
+            // `closed_tab_silent_tests` pins the other).
             let info0 = PaneInfo {
                 pid: 110,
                 process: "cursio".to_string(),
@@ -1616,6 +1618,7 @@ mod tests {
                             ready: true,
                             session: Some("sess-reopen".into()),
                         },
+                        crate::chat::Event::User { text: "hello".into(), queued: false, files: Vec::new() },
                     ],
                     cx,
                 );

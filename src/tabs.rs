@@ -750,7 +750,13 @@ pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) 
 
 /// What a closed tab is listed as: what it said of itself, and where and how bringing it back does it.
 pub fn closed_line(closed: &ClosedTab, home: Option<&Path>) -> (String, String) {
-    let back = if closed.session.is_some() { "goes back to its session" } else { "a new shell" };
+    let back = if closed.silent && closed.chat && closed.session.is_some() {
+        "a new Thread"
+    } else if closed.session.is_some() {
+        "goes back to its session"
+    } else {
+        "a new shell"
+    };
     let place = closed.cwd.as_deref().map(|cwd| crate::projects::shown(Path::new(cwd), home));
     let mut detail = place.map(|place| format!("{place}, ")).unwrap_or_default();
     detail.push_str(back);
