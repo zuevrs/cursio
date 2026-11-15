@@ -139,13 +139,14 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     let listed = boxes(cx, handle);
     let wide = column(cx, &workspace, 1000.0);
     assert!(wide > 0.0 && listed.contains_key("side-list") && !listed.contains_key("side-show"), "{:?}", names(&listed));
-    // The head: the three buttons on one line a gap apart, the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
-    // the funnel of the filter is in the foot of the list now (at the left of the plus), so the head ends with the layout button, inside the column.
-    let (hide, sessions, layout, eye) = (listed["side-hide"], listed["sessions"], listed["tabs-layout"], listed["side-eye"]);
-    assert!(near(hide[1], sessions[1]) && near(hide[1], layout[1]), "one row: {hide:?} {sessions:?} {layout:?}");
+    // The head: the buttons on one line a gap apart, the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
+    // the funnel of the filter is in the foot of the list now (at the left of the plus). Mended again by fix417 (his A852, rule 8): the layout button is gone, so the head ends
+    // with the Sessions button, inside the column.
+    let (hide, sessions, eye) = (listed["side-hide"], listed["sessions"], listed["side-eye"]);
+    assert!(near(hide[1], sessions[1]), "one row: {hide:?} {sessions:?}");
     assert!(near(sessions[0], hide[0] + hide[2] + controls::SM), "the Sessions button is one gap after the hide button: {hide:?} {sessions:?}");
-    assert!(near(layout[0], sessions[0] + sessions[2] + controls::SM), "and the layout button one gap after that: {sessions:?} {layout:?}");
-    assert!(layout[0] + layout[2] <= wide, "the last button of the head is inside the column: {layout:?}");
+    assert!(!listed.contains_key("tabs-layout"), "and no layout button after it: {:?}", names(&listed));
+    assert!(sessions[0] + sessions[2] <= wide, "the last button of the head is inside the column: {sessions:?}");
     assert!(eye[1] >= hide[1] + hide[3], "and the funnel is not in the head's row: it is the foot's, under the tabs: {hide:?} {eye:?}");
 
     press(cx, handle, "side-hide");
@@ -255,8 +256,8 @@ fn the_view_menus_line_does_what_the_buttons_do_and_asks_for_the_list_where_the_
 fn a_column_too_narrow_for_the_head_drops_the_sessions_button_first(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, |_| {});
     let rest = boxes(cx, handle);
-    assert!(["side-hide", "sessions", "tabs-layout", "side-eye"].iter().all(|name| rest.contains_key(*name)), "{:?}", names(&rest));
-    assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["tabs-layout"][1] + rest["tabs-layout"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
+    assert!(["side-hide", "sessions", "side-eye"].iter().all(|name| rest.contains_key(*name)), "{:?}", names(&rest));
+    assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["sessions"][1] + rest["sessions"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
     // The least column (200): the traffic lights' room and the head's four places are more than it has, and Sessions is the one that gives way.
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         ws.sidebar.width = Some(crate::sidebar::LEAST);
@@ -264,10 +265,9 @@ fn a_column_too_narrow_for_the_head_drops_the_sessions_button_first(cx: &mut Tes
     }));
     let narrow = boxes(cx, handle);
     assert!(!narrow.contains_key("sessions"), "the Sessions button gives way at {}: {:?}", crate::sidebar::LEAST, names(&narrow));
-    assert!(["side-hide", "tabs-layout", "side-eye"].iter().all(|name| narrow.contains_key(*name)), "the other two stay, and the funnel in the foot: {:?}", names(&narrow));
-    let (hide, layout, eye) = (narrow["side-hide"], narrow["tabs-layout"], narrow["side-eye"]);
-    assert!(near(layout[0], hide[0] + hide[2] + controls::SM), "the layout button is one gap after the hide button: {hide:?} {layout:?}");
-    assert!(layout[0] + layout[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "the head's last button is inside the column: {layout:?}");
+    assert!(["side-hide", "side-eye"].iter().all(|name| narrow.contains_key(*name)), "the hide button stays, and the funnel in the foot: {:?}", names(&narrow));
+    let (hide, eye) = (narrow["side-hide"], narrow["side-eye"]);
+    assert!(hide[0] + hide[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "the head's last button is inside the column: {hide:?}");
     assert!(near(eye[0], 14.0) && eye[0] + eye[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "and the funnel is inside it: {eye:?}");
 }
 

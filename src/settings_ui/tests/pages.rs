@@ -250,7 +250,10 @@ fn the_page_of_the_automations_keeps_the_name_that_scripts_know_it_by() {
     // it as `plugins` (`page-plugins`, `page: plugins`).
     assert_eq!(Page::Plugins.title(), "Cursio plugins");
     assert_eq!(Page::Plugins.name(), "plugins");
-    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts | Page::Plugins)) {
+    // Since fix417 (his A852: "I did not understand Subscriptions") the page is titled Usage and limits; scripts still open it as `subscriptions`.
+    assert_eq!(Page::Subscriptions.title(), "Usage and limits");
+    assert_eq!(Page::Subscriptions.name(), "subscriptions");
+    for page in Page::ALL.into_iter().filter(|page| !matches!(page, Page::Schedules | Page::Shortcuts | Page::Plugins | Page::Subscriptions)) {
         assert_eq!(page.name(), page.title().to_lowercase(), "{}", page.title());
     }
 }

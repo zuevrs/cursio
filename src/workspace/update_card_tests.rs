@@ -289,7 +289,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
             resize_to(cx, handle, width);
             let all = boxes(cx, handle);
             assert!(!drawn(&all, "update-mark"));
-            without.push(all.keys().filter(|name| ["palette", "files", "bar-more", "bar-new-task", "bar-board", "projects-chip"].contains(&name.as_str())).cloned().collect::<Vec<_>>());
+            without.push(all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board", "projects-chip"].contains(&name.as_str())).cloned().collect::<Vec<_>>());
         }
     }
     let (_guard, handle, _workspace, _path) = open(cx, 700.0, "marked", true);
@@ -308,16 +308,18 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         assert!(mark[0] + mark[2] <= search[0], "{width}: the mark is before the search: {mark:?} {search:?}");
         assert!(mark[0] >= 0.0, "{width}: {mark:?}");
         // What the bar kept without the mark it keeps with it, except the project's chip, which is the first to give way to room.
-        let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-new-task", "bar-board"].contains(&name.as_str())).cloned().collect();
+        let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board"].contains(&name.as_str())).cloned().collect();
         let before: Vec<String> = kept.iter().filter(|name| *name != "projects-chip").cloned().collect();
         let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
-        // From 444 points to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is what the word,
+        // From 412 points to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is what the word,
         // which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of the window).
         // Mended to the new fact by `build133` t3 (rule 8: it was 360 to 479): the buttons of the bar are 28 points and the new task and the
         // board need a window of 408, but the dot takes 36 of the room (a button and its gap), so from 408 to 443 the dot costs the bar the new
         // task and the board (the old range had 8 points of room to spare at its sample of 420, which 28-point buttons do not leave). Under
         // 408 the bar has no new task to lose, and the files' button of a bar of 330 points has no room to spare either.
-        if (444.0..480.0).contains(&width) {
+        // Mended to the new fact by fix417 (his A852, rule 8): a new task is no button of the bar, the board needs a window of 376, and the dot takes 36 of the room, so
+        // the range is from 412.
+        if (412.0..480.0).contains(&width) {
             assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
         }
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.

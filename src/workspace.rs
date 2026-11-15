@@ -188,7 +188,6 @@ mod tab_menu_card_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod close_leaks_tests;
 #[cfg(all(test, feature = "offscreen"))]
-mod tab_layout_button_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sidebar_swipe_tests;
 #[cfg(all(test, feature = "offscreen"))]

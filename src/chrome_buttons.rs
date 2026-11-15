@@ -60,9 +60,6 @@ const fn fixed(id: &'static str, words: &'static str, place: Place) -> Button {
 /// list that hides it says nothing of a pane that has none.
 pub const BUTTONS: &[Button] = &[
     bar("sessions", "Sessions", "focus-sessions", false),
-    // The layout button of the list at the side is hidden by the calm set (build149, his A570: "I do not see what this icon is for, Rex has none of it"). Its other
-    // doors stay: Customize View, a line of the one `...` menu, the palette's command and the View menu, and Settings.
-    bar("tabs-layout", "Tab layout", "", true),
     // The filter of the list, `Only what the agents do`, is the first button of the LIST's foot with the table's id `side-eye` (its probe name; a funnel since design36, his
     // A735: move the filter button into the sidebar, up or down, as Rex has it, and his A762 picture: Rex's filter stands at the left of the foot of its list, its new-tab
     // buttons at the right). It is no choice: it is drawn whenever the list is, so the calm set does not hide it, Customize View has no line for it and a word of it in a
@@ -71,7 +68,6 @@ pub const BUTTONS: &[Button] = &[
     bar("new-tab", "New tab", "new-tab", false),
     bar("projects-chip", "Projects", "go-to-project", false),
     bar("palette", "Search", "command-palette", false),
-    bar("bar-new-task", "New task", "", true),
     bar("bar-board", "Board", "", true),
     bar("files", "Files and changes", "toggle-files", false),
     fixed("bar-more", "More", Place::Bar),
@@ -222,10 +218,9 @@ impl Split {
     }
 }
 
-/// The order in which the bar's right side gives way when it is too narrow, the first step first: the project's chip, then a new task and
-/// the board together (they went together before the person could hide them), then the files' button. The search, the one menu, the new
-/// tab, the Sessions button and the layout button never go: what they take is counted before the right side is judged.
-pub const BAR_ORDER: &[&[&str]] = &[&["projects-chip"], &["bar-new-task", "bar-board"], &["files"]];
+/// The order in which the bar's right side gives way when it is too narrow, the first step first: the project's chip, then the board, then the
+/// files' button. The search, the one menu, the new tab and the Sessions button never go: what they take is counted before the right side is judged.
+pub const BAR_ORDER: &[&[&str]] = &[&["projects-chip"], &["bar-board"], &["files"]];
 
 /// Which of the buttons that are there are drawn in `room` points: those the person did not hide, less the steps of `order` that the room
 /// asks for, each step taking all its buttons at once. A button that is in no step never goes. The ones that are not drawn are told apart
@@ -279,22 +274,17 @@ mod tests {
 
     #[test]
     fn the_calm_sets_are_the_inventory() {
-        // Mended to the new fact (build149, rule 8; his A570: "I do not see what these icons are for, Rex has none of it"): the calm set hides the layout
-        // button as well as a new task and the board, in the order of the table. They are no loss: Customize View, the one `...` menu, the palette and the View menu
-        // keep their doors. Mended again to the new fact (design36, rule 8; his A735 and A762, the filter button into the sidebar, at the foot): the eye of the list left
-        // the set, it is the funnel of the list's foot now and is drawn whenever the list is, so the set is three ids.
-        assert_eq!(
-            calm_ids(Place::Bar),
-            words(&["tabs-layout", "bar-new-task", "bar-board"]),
-            "the bar hides the layout button, a new task and the board, and not the filter of the list"
-        );
+        // Mended to the new fact (fix417, his A852, rule 8: "New task is not needed there", and the layout button "is not needed at all"): a new task and the layout
+        // button are no buttons of the chrome any more (the command, the palette's rows, the View menu and the `tabs` setting stay), so the calm bar set is the board
+        // alone. (build149 had put the layout button and the new task in it; design36 had taken the eye of the list out.)
+        assert_eq!(calm_ids(Place::Bar), words(&["bar-board"]), "the bar hides the board and not the filter of the list");
         assert_eq!(
             calm_ids(Place::Pane),
             words(&["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]),
             "the head hides what arranges panes and the switch between a Thread and a Terminal (the owner's pictures 02 and 03: a lone `>_`): its find, menu and close stay"
         );
-        // `tabs-layout` is no longer one that stays (build149): it is in the calm set above. The Sessions button is never hidden by it, and the buttons that
-        // put the list away and bring it back (`side-hide`, `side-show`) are no ids of this table at all, so no set can hide them.
+        // The Sessions button is never hidden by it, and the buttons that put the list away and bring it back (`side-hide`, `side-show`) are no ids of this table at
+        // all, so no set can hide them.
         for kept in ["sessions", "side-eye", "new-tab", "projects-chip", "palette", "files", "bar-more", "chat-find-open", "pane-move", "pane-close"] {
             let place = button(kept).expect("a button of ours").place;
             assert!(!Hidden::calm(place).has(kept), "{kept} stays in the calm set");
@@ -309,9 +299,11 @@ mod tests {
         assert!(hidden.has("palette"));
         // The filter of the list is drawn whenever the list is (design36): a saved list that names it, as every list does that a person wrote after opening Customize View
         // before this (the calm set wrote the eye into it), does nothing, and the word stays in the file.
+        // Mended to the new fact (fix417, rule 8): the same holds for a new task and the layout button, which are no buttons now (fix417, his A852); the list that Customize View wrote
+        // before still hides the board, and still reads as the calm set.
         let old_calm = Hidden::saved(&words(&["tabs-layout", "side-eye", "bar-new-task", "bar-board"]));
         assert!(!can_hide("side-eye") && !old_calm.has("side-eye"), "the funnel is never hidden, whatever the file says");
-        assert!(old_calm.has("tabs-layout") && old_calm.has("bar-new-task") && old_calm.has("bar-board"), "the rest of that list still hides what it did");
+        assert!(!old_calm.has("tabs-layout") && !old_calm.has("bar-new-task") && old_calm.has("bar-board"), "the rest of that list still hides what it did");
         assert!(old_calm.is_calm(Place::Bar), "and it still reads as the calm set");
         assert_eq!(old_calm.written(), ["tabs-layout", "side-eye", "bar-new-task", "bar-board"], "the file's own word is not rewritten by reading it");
         // Mended to the new fact (`build133` t5, rule 8): the switch is hidden by its one id, `pane-switch`, which the calm set hides; `pane-chat` and
@@ -345,14 +337,14 @@ mod tests {
         let calm_bar = Hidden::calm(Place::Bar);
         assert_eq!(Hidden::of(Place::Bar, Some(&words(&["files"]))).written(), ["files"]);
         assert!(Hidden::of(Place::Bar, Some(&[])).written().is_empty(), "turning everything on is a choice, not the calm set");
-        // Mended to the new fact (build149, rule 8): the calm bar set was four ids (the layout button and the eye of the list joined the new task and the board),
-        // so the lists that said "in any order" and "a stranger" name all four. Mended again (design36, rule 8): the eye is the always-drawn funnel now, so it is three.
-        assert!(calm_bar.has("bar-new-task") && calm_bar.has("bar-board") && calm_bar.has("tabs-layout") && !calm_bar.has("side-eye") && !calm_bar.has("files"));
-        let three = ["bar-board", "bar-new-task", "tabs-layout"];
-        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&three)).is_calm(Place::Bar), "in any order");
-        assert!(!Hidden::saved(&words(&["bar-board"])).is_calm(Place::Bar) && !Hidden::default().is_calm(Place::Bar));
-        assert!(!Hidden::saved(&words(&["bar-board", "bar-new-task"])).is_calm(Place::Bar), "the two that were the whole set once are not it now");
-        assert!(Hidden::saved(&words(&[three[0], three[1], "stranger", three[2]])).is_calm(Place::Bar), "a stranger does not make it another set");
+        // Mended to the new fact (fix417, rule 8): the calm bar set is the board alone (a new task and the layout button are no buttons), so a list that still names those two
+        // reads as the calm set, as one with a stranger in it does, and a list that hides more or less than the board does not.
+        assert!(calm_bar.has("bar-board") && !calm_bar.has("bar-new-task") && !calm_bar.has("tabs-layout") && !calm_bar.has("side-eye") && !calm_bar.has("files"));
+        let old = ["bar-board", "bar-new-task", "tabs-layout"];
+        assert!(calm_bar.is_calm(Place::Bar) && Hidden::saved(&words(&old)).is_calm(Place::Bar), "the old three still read as the calm set");
+        assert!(Hidden::saved(&words(&["bar-board"])).is_calm(Place::Bar) && !Hidden::default().is_calm(Place::Bar));
+        assert!(!Hidden::saved(&words(&["bar-board", "files"])).is_calm(Place::Bar), "one more hidden is another set");
+        assert!(Hidden::saved(&words(&[old[1], old[0], "stranger", old[2]])).is_calm(Place::Bar), "a stranger does not make it another set");
     }
 
     #[test]
@@ -369,34 +361,37 @@ mod tests {
         let calm = Hidden::calm(Place::Bar);
         assert!(calm.board_back_when(false).has("bar-board"), "hidden by default while nothing waits");
         assert!(!calm.board_back_when(true).has("bar-board"), "the number is the reason to draw it");
-        assert!(calm.board_back_when(true).has("bar-new-task"), "a new task does not come back with it");
         assert!(!Hidden::default().board_back_when(false).has("bar-board"), "nothing hides it");
-        // Mended to the new fact (build149, rule 8): what stays hidden beside the new task is the layout button as well (and the eye until design36 made it the
-        // funnel that is always drawn).
-        assert_eq!(
-            calm.board_back_when(true).board_back_when(false).written(),
-            ["tabs-layout", "bar-new-task"],
-            "and it goes again when nothing waits"
-        );
+        // Mended to the new fact (fix417, rule 8): nothing else is hidden beside the board by the calm set (a new task and the layout button are no buttons), so while something
+        // waits the calm set has nothing hidden at all, and the set that asks for no more is the calm set itself.
+        assert!(calm.board_back_when(true).written().is_empty(), "nothing else is hidden beside it");
+        assert_eq!(calm.board_back_when(false).written(), ["bar-board"], "and it goes again when nothing waits");
+    }
+
+    /// fix417 (his A852: "New task is not needed there", the layout button "is not needed at all"): neither is a button of the chrome, so no table, no saved list and no
+    /// menu has a line for them; the id of either in a saved list is kept in the file and does nothing, as the id of a button of a later Cursio does.
+    #[test]
+    fn a_new_task_and_the_layout_are_no_buttons() {
+        for id in ["bar-new-task", "tabs-layout"] {
+            assert!(button(id).is_none() && !can_hide(id), "{id} is no button");
+            assert!(!Hidden::saved(&words(&[id])).has(id), "{id} in a file hides nothing");
+            assert_eq!(Hidden::saved(&words(&[id])).written(), [id], "{id} stays in the file");
+            assert!(!calm_ids(Place::Bar).iter().any(|calm| calm == id) && BAR_ORDER.iter().all(|step| !step.contains(&id)));
+        }
     }
 
     fn bar_slots() -> Vec<Slot<'static>> {
-        vec![
-            Slot { id: "projects-chip", width: 110.0 },
-            Slot { id: "bar-new-task", width: 28.0 },
-            Slot { id: "bar-board", width: 44.0 },
-            Slot { id: "files", width: 28.0 },
-        ]
+        vec![Slot { id: "projects-chip", width: 110.0 }, Slot { id: "bar-board", width: 44.0 }, Slot { id: "files", width: 28.0 }]
     }
 
     #[test]
     fn a_wide_room_draws_everything_that_is_not_hidden() {
         let all = visible(1000.0, &bar_slots(), &Hidden::default(), BAR_ORDER);
-        assert_eq!(all.shown, words(&["projects-chip", "bar-new-task", "bar-board", "files"]));
+        assert_eq!(all.shown, words(&["projects-chip", "bar-board", "files"]));
         assert!(all.hidden.is_empty() && all.overflow.is_empty());
         let calm = visible(1000.0, &bar_slots(), &Hidden::calm(Place::Bar), BAR_ORDER);
         assert_eq!(calm.shown, words(&["projects-chip", "files"]));
-        assert_eq!(calm.hidden, words(&["bar-new-task", "bar-board"]));
+        assert_eq!(calm.hidden, words(&["bar-board"]));
         assert!(calm.undrawn("bar-board") && !calm.undrawn("files") && calm.draws("files"));
     }
 
@@ -404,27 +399,27 @@ mod tests {
     fn a_narrow_room_gives_up_by_the_order_and_a_step_takes_all_its_buttons() {
         let none = Hidden::default();
         let at = |room: f32| visible(room, &bar_slots(), &none, BAR_ORDER);
-        // 210 is what all four need.
-        assert_eq!(at(210.0).shown.len(), 4);
-        let project_gone = at(209.0);
-        assert_eq!((project_gone.shown.len(), project_gone.overflow.clone()), (3, words(&["projects-chip"])));
-        assert_eq!(at(100.0).shown, words(&["bar-new-task", "bar-board", "files"]));
-        let tasks_gone = at(99.0);
-        assert_eq!(tasks_gone.shown, words(&["files"]), "the new task and the board go together");
-        assert_eq!(tasks_gone.overflow, words(&["projects-chip", "bar-new-task", "bar-board"]));
+        // 182 is what all three need.
+        assert_eq!(at(182.0).shown.len(), 3);
+        let project_gone = at(181.0);
+        assert_eq!((project_gone.shown.len(), project_gone.overflow.clone()), (2, words(&["projects-chip"])));
+        assert_eq!(at(72.0).shown, words(&["bar-board", "files"]));
+        let board_gone = at(71.0);
+        assert_eq!(board_gone.shown, words(&["files"]));
+        assert_eq!(board_gone.overflow, words(&["projects-chip", "bar-board"]));
         assert_eq!(at(27.0).shown, Vec::<String>::new());
-        assert_eq!(at(27.0).overflow, words(&["projects-chip", "bar-new-task", "bar-board", "files"]));
+        assert_eq!(at(27.0).overflow, words(&["projects-chip", "bar-board", "files"]));
     }
 
     #[test]
     fn a_hidden_button_gives_its_room_to_the_others() {
         let calm = Hidden::calm(Place::Bar);
-        // The project's chip and the files' button need 138, where all four needed 210.
+        // The project's chip and the files' button need 138, where all three need 182.
         assert_eq!(visible(138.0, &bar_slots(), &calm, BAR_ORDER).shown, words(&["projects-chip", "files"]));
         let narrower = visible(137.0, &bar_slots(), &calm, BAR_ORDER);
         assert_eq!(narrower.shown, words(&["files"]));
         assert_eq!(narrower.overflow, words(&["projects-chip"]));
-        assert_eq!(narrower.hidden, words(&["bar-new-task", "bar-board"]), "the two that are hidden stay told apart from the one that had no room");
+        assert_eq!(narrower.hidden, words(&["bar-board"]), "the one that is hidden stays told apart from the one that had no room");
     }
 
     #[test]

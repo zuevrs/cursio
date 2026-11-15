@@ -58,20 +58,6 @@ pub(super) fn pin_at_rest() -> bool {
     false
 }
 
-/// Whether the strip has the layout button (`Workspace::layout_toggle`) in a window this wide: only where the list that it leads to could
-/// be drawn (`sidebar::WINDOW_LEAST`). A narrower window has the strip whatever `tabs` says, so the button would be pressed and nothing
-/// would change that the person could see. The list's first row is drawn only that wide already, so it asks nothing.
-pub(super) fn layout_button_drawn(window_width: f32) -> bool {
-    window_width >= crate::sidebar::WINDOW_LEAST
-}
-
-/// The picture and the words of the layout button while the tabs are in the list (`vertical`) or along the top. Both say where the button
-/// takes them, in the words of the palette's commands: a list in the strip, a window with a band across its top in the list, and
-/// "Vertical tabs" or "Horizontal tabs".
-pub(super) fn layout_button_face(vertical: bool) -> (&'static str, &'static str) {
-    if vertical { (assets::PANEL_TOP, "Horizontal tabs") } else { (assets::LIST, "Vertical tabs") }
-}
-
 /// Whether the rows of the vertical sidebar are built and drawn: only when the sidebar is on screen and no full-screen
 /// overview or sheet covers the area under the bar.
 pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: bool) -> bool {
@@ -85,36 +71,36 @@ pub(super) fn sidebar_rows_drawn(vertical: bool, overview_open: bool, covered: b
 pub(super) struct Keeps {
     /// The project's chip: the panes' own heads and the Sessions panel say where a tab is, and the palette goes to another project.
     pub(super) project: bool,
-    /// A new task and the door to the agents' overview: the palette, their keys and `Show the Board` reach them.
-    pub(super) tasks: bool,
+    /// The door to the agents' overview: the palette, its key and `Show the Board` reach it.
+    pub(super) board: bool,
     /// The button of the panel of files and changes: its key (⌘B) and the palette open it.
     pub(super) files: bool,
 }
 
 /// What the bar's right side needs, a part at a time, in points: the search, the gap between the two groups, the one menu and the bar's
-/// right margin always; then the files' button and its gap; then a new task and the door (each a button and a gap, with the room of
+/// right margin always; then the files' button and its gap; then the door (a button and a gap, with the room of
 /// the number the door says); then the project's chip, with its gap: 94 and 8 for `alpha main`, and 2 over (the real least window, 560 points with the
 /// tabs in the column, has the bar 296 points of room, which is what the buttons at 28 points and this chip need, and keeps the project in it: the 6
 /// points that the taller buttons took came out of the 8 that were over, `build133` t3).
 const KEEPS_TAIL: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_GROUPS + design::rhythm::CONTROL + INSET;
 const KEEPS_FILES: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS;
-const KEEPS_TASKS: f32 = 2.0 * (design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS) + 16.0;
+const KEEPS_BOARD: f32 = design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS + 16.0;
 const KEEPS_PROJECT: f32 = 104.0;
 
 /// What the right side keeps in the bar's row for what it draws, in points: the search, the gap between the groups, the one menu and the margin always, and the slot of each of
 /// the rest that is drawn. The heads that stand in the row (`head_row.rs`) are laid to this until the frame that draws the buttons has measured where they begin.
-pub(super) fn keeps_room(files: bool, tasks: bool, project: bool) -> f32 {
-    KEEPS_TAIL + if files { KEEPS_FILES } else { 0.0 } + if tasks { KEEPS_TASKS } else { 0.0 } + if project { KEEPS_PROJECT } else { 0.0 }
+pub(super) fn keeps_room(files: bool, board: bool, project: bool) -> f32 {
+    KEEPS_TAIL + if files { KEEPS_FILES } else { 0.0 } + if board { KEEPS_BOARD } else { 0.0 } + if project { KEEPS_PROJECT } else { 0.0 }
 }
 
-/// The old closed rule, as one call: the project goes first, then the new task and the door, then the files; the search and the one menu
+/// The old closed rule, as one call: the project goes first, then the door, then the files; the search and the one menu
 /// are never taken away. A button that did not fit was cut off at the window's edge, under the pointer's reach, and was said by nothing.
 #[cfg(test)]
 pub(super) fn bar_keeps(room: f32) -> Keeps {
     Keeps {
         files: room >= KEEPS_TAIL + KEEPS_FILES,
-        tasks: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS,
-        project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_TASKS + KEEPS_PROJECT,
+        board: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_BOARD,
+        project: room >= KEEPS_TAIL + KEEPS_FILES + KEEPS_BOARD + KEEPS_PROJECT,
     }
 }
 
@@ -122,7 +108,6 @@ pub(super) fn bar_keeps(room: f32) -> Keeps {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct BarDraws {
     pub(super) palette: bool,
-    pub(super) new_task: bool,
     pub(super) board: bool,
     pub(super) files: bool,
     pub(super) project: bool,
@@ -133,15 +118,14 @@ pub(super) struct BarDraws {
 /// What the right side of the bar draws when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
 /// toggle, and the tabs' least: the list of them and the plus), the buttons that `hidden` has taken away, and the board back while
 /// something `waits` for the person. Under the room each goes in the order of `chrome_buttons::BAR_ORDER`, which is the old rule's:
-/// the project first, then the new task and the door together, then the files. The search and the one menu are never taken away, and with
+/// the project first, then the door, then the files. The search and the one menu are never taken away, and with
 /// nothing hidden every room gives what `bar_keeps` gave. `project_asked` is false where the sessions' panel tells the project already.
 pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     let hidden = hidden.board_back_when(waits);
     let slots = [
         Slot { id: "palette", width: design::rhythm::CONTROL },
         Slot { id: "files", width: KEEPS_FILES },
-        Slot { id: "bar-new-task", width: design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS },
-        Slot { id: "bar-board", width: KEEPS_TASKS - (design::rhythm::CONTROL + design::rhythm::BETWEEN_BUTTONS) },
+        Slot { id: "bar-board", width: KEEPS_BOARD },
         Slot { id: "projects-chip", width: KEEPS_PROJECT },
     ];
     let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
@@ -150,7 +134,6 @@ pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: 
     let away = chrome_buttons::buttons(chrome_buttons::Place::Bar).map(|button| button.id).filter(|id| split.undrawn(id)).collect();
     BarDraws {
         palette: split.draws("palette"),
-        new_task: split.draws("bar-new-task"),
         board: split.draws("bar-board"),
         files: split.draws("files"),
         project: split.draws("projects-chip"),
@@ -295,23 +278,6 @@ impl Workspace {
         )
     }
 
-    /// The button that takes the tabs from the strip to the list at the left, and from the list back to the strip. It stands right after the
-    /// Sessions button in both places, and says where it goes: the list from the strip, the strip from the list. It is one more door to
-    /// what the View menu's item and the palette do (`on_toggle_tab_layout`: the `tabs` setting is flipped by that one handler and
-    /// the shell's save, and this button has no rule of its own). It has no key: the menu's item has none. The strip's window draws it
-    /// only where the list could be drawn (`layout_button_drawn`); the list is drawn only there already.
-    pub(super) fn layout_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
-        // A list that a swipe put away is not the layout now: the tabs are in the strip, and the button says the list and brings it back.
-        let (icon, words) = layout_button_face(self.vertical() && !self.sidebar.away);
-        probe::named(
-            controls::bar_button("tabs-layout", icon, self.theme)
-                .tooltip(widgets::tip(words, None, None, self.theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.on_toggle_tab_layout(&ToggleTabLayout, window, cx)))
-                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("tabs-layout", cx)),
-            || "tabs-layout".to_string(),
-        )
-    }
-
     /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
     /// window (where a sidebar at the right begins: `tabs_side`). The traffic lights are at its left end whenever no list stands there.
     pub(super) fn render_bar(&self, edges: crate::sidebar::Edges, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
@@ -345,11 +311,8 @@ impl Workspace {
         let front = (top.front_in_bar && !merged).then(|| self.render_front_tab(!listed, cx));
 
         let sessions_toggle = self.sessions_toggle(cx);
-        // The strip has the layout button, after the sessions' toggle, in a window that the list could be drawn in.
-        let layout_button = draw_strip && layout_button_drawn(window_width) && !bar_hidden.has("tabs-layout");
         let sessions_drawn = !top.sessions_in_sidebar && !bar_hidden.has("sessions");
         let new_tab_drawn = draw_strip && !bar_hidden.has("new-tab");
-        let layout_toggle = layout_button.then(|| self.layout_toggle(cx));
         let list_toggle = hides.then(|| self.list_toggle(cx));
         let show_toggle = put_away.then(|| self.show_toggle(cx));
         let agents = self.agents(cx);
@@ -822,14 +785,13 @@ impl Workspace {
         // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points, and over a head that has no room for the word.
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
         let mark_room = update_notice::mark_room_of(self.update_mark_count(), mark_dot);
-        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the layout
-        // button (where the strip has it), the least of the tabs (the list of them and the plus), and the gap that the free space between
+        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the least of the tabs (the list of them and the plus), and the gap that the free space between
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
-            + if layout_button || hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + mark_room
@@ -875,7 +837,6 @@ impl Workspace {
                 let hid_here = bar_hidden.has(id)
                     && match *id {
                         "sessions" => !top.sessions_in_sidebar,
-                        "tabs-layout" => (draw_strip && layout_button_drawn(window_width)) || listed,
                         "new-tab" => draw_strip,
                         _ => false,
                     };
@@ -918,7 +879,6 @@ impl Workspace {
             // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
             .children(show_toggle)
             .when(sessions_drawn, |this| this.child(sessions_toggle))
-            .children(layout_toggle)
             .children(list_toggle)
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {
@@ -1119,7 +1079,7 @@ impl Workspace {
                     .items_center()
                     .gap(px(design::rhythm::BETWEEN_GROUPS))
                     // A group with nothing in it (the search hidden, and no new task or board) is not there, with its gap.
-                    .when(draws.palette || draws.new_task || draws.board, |this| {
+                    .when(draws.palette || draws.board, |this| {
                         this.child(
                             div()
                                 .flex()
@@ -1136,7 +1096,7 @@ impl Workspace {
                                         || "palette".to_string(),
                                     ))
                                 })
-                                .when(draws.new_task || draws.board, |this| this.child(self.cockpit_strip(alerts, draws.new_task, draws.board, window, cx))),
+                                .when(draws.board, |this| this.child(self.cockpit_strip(alerts, window, cx))),
                         )
                     })
                     .child(
@@ -1174,14 +1134,12 @@ impl Workspace {
             )
     }
 
-    /// What the bar keeps for the person's own flows, next to the search: a new task (a worktree of its own, and an agent started in
-    /// it), and the door to the agents' overview, the Board, with the number of what waits for the person said on it in words and in the
+    /// What the bar keeps for the person's own flows, next to the search: the door to the agents' overview, the Board, with the number of what waits for the person said on it in words and in the
     /// colour of what it is, and no fill. The key `Show the Board` and its palette line open the same Board. The browser, the
-    /// schedules and the rest are in the bar's one menu (`bar_menu.rs`). `new_task_on` and `board_on` say which of the two is drawn: a
-    /// person may hide either (`chrome_buttons`), and the room may take them away.
-    fn cockpit_strip(&self, alerts: Alerts, new_task_on: bool, board_on: bool, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+    /// schedules and the rest are in the bar's one menu (`bar_menu.rs`). A new task has no button here
+    /// (fix417, his A852): its key, the palette's row and the Tasks door open it.
+    fn cockpit_strip(&self, alerts: Alerts, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
-        let remote = self.machine.is_some();
         let open = self.overview.is_some();
         let ink = controls::ink(if open { controls::State::Active } else { controls::State::Rest }, &theme);
         let count = alerts.badge().map(|text| {
@@ -1219,23 +1177,7 @@ impl Workspace {
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-board", cx)),
             || "bar-board".to_string(),
         );
-        let new_task = controls::bar_button("bar-new-task", NEW_TASK_ICON, theme)
-            // The click says why when it is on another computer: a task is made on this Mac.
-            .disabled(remote)
-            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_task_thread(window, cx)))
-            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("bar-new-task", cx));
-        let new_task = if remote {
-            new_task.tooltip(widgets::tip("New task", Some("Tasks are made on this Mac"), None, theme))
-        } else {
-            new_task.tooltip(widgets::tip_for_icon("New task", None, theme))
-        };
-        div()
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(design::rhythm::BETWEEN_BUTTONS))
-            .children(new_task_on.then(|| probe::named(new_task, || "bar-new-task".to_string())))
-            .children(board_on.then_some(board))
+        div().flex_none().flex().items_center().gap(px(design::rhythm::BETWEEN_BUTTONS)).child(board)
     }
 
     /// The project a tab is in: that of the pane that names it (`naming_pane`: the pane in front, unless that is a page beside a Thread or a Terminal), or else of any pane it has.
@@ -1538,8 +1480,6 @@ impl Workspace {
 /// The picture of the Board button: columns of cards in a frame (the kit embeds only its default set, which has no kanban glyph, so
 /// it is drawn in `assets`).
 const BOARD_ICON: &str = assets::KANBAN;
-/// A new task is written to an agent: the pen on a square. The branch is the picture of a branch.
-const NEW_TASK_ICON: &str = assets::SQUARE_PEN;
 
 /// What the door's tip says under the name of the Board: what waits for the person when something does, or else what the Board is. The number
 /// is on the glyph as well.
@@ -1649,24 +1589,15 @@ mod tests {
 
     #[test]
     fn the_cockpit_buttons_have_their_pictures_in_the_kits_set() {
-        let icons = [BOARD_ICON, NEW_TASK_ICON];
+        let icons = [BOARD_ICON];
         for path in icons {
             let svg = crate::assets::Assets.load(path).unwrap().unwrap_or_else(|| panic!("{path} is not in the kit's set"));
             let svg = std::str::from_utf8(&svg).unwrap();
             assert!(svg.contains("stroke=\"currentColor\"") && svg.contains("viewBox=\"0 0 24 24\""), "{path}");
         }
         assert_eq!(BOARD_ICON, assets::KANBAN, "the Board has its own glyph, not the kit's four panels");
-        assert_eq!(NEW_TASK_ICON, assets::SQUARE_PEN, "a new task has the pen on a square, not the branch");
         let distinct: HashSet<&str> = icons.into_iter().collect();
         assert_eq!(distinct.len(), icons.len(), "no two of the buttons share a picture");
-    }
-
-    #[test]
-    fn the_new_task_button_has_a_picture_that_is_not_a_branch_a_plus_or_a_pencil() {
-        for other in [assets::GIT_BRANCH, assets::PLUS, assets::PENCIL, assets::KANBAN] {
-            assert_ne!(NEW_TASK_ICON, other, "a new task has its own picture, not {other}");
-        }
-        assert!(NEW_TASK_ICON.starts_with("cursio/"), "{NEW_TASK_ICON} is drawn here");
     }
 
     #[test]

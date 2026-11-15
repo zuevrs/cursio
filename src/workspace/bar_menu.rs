@@ -1,7 +1,8 @@
 //! The bar's one menu: what the bar has no button of its own for. The browser, the schedules, the computers and the
-//! settings are here and in the palette (so are the subscriptions: what each agent says of its plan, `build280_subscriptions_place`); the bar keeps what a person does all day (the tabs, the search, the two panels).
+//! settings are here and in the palette (so are the usage and limits: what each agent says of its plan, `build280_subscriptions_place`); the bar keeps what a person does all day (the tabs, the search, the two panels).
 //! A button that a person hid, or that a narrow bar had no room for, is a line at the top with its key, under its own name
-//! (`bar-new-task`, `bar-board`, `files`), so nothing that is hidden is lost; `Customize View` is the line that dresses the bar.
+//! (`bar-board`, `files`), so nothing that is hidden is lost. `Customize View` is no line of this menu (fix417, his A852): the settings hold what it holds, and the View menu and the
+//! palette open the two lists of buttons that they do not.
 //!
 //! The lines keep the names their buttons had (`bar-browser`, `bar-schedules`, `settings`), so a script that clicked
 //! one opens the menu first (`ctl bar-more`) and then clicks it as before.
@@ -17,9 +18,7 @@ pub(super) enum MoreDo {
     Settings,
     /// A button of the bar that is not drawn: the line does what the button did (`press_bar_button`).
     Button(&'static str),
-    /// Opens Customize View where the menu was.
-    Customize,
-    /// Opens the Subscriptions page of the settings (`build280_subscriptions_place`).
+    /// Opens the page of the settings that says what the agents' plans allow and what the agents used (`build280_subscriptions_place`; `Usage and limits` in words).
     Subscriptions,
 }
 
@@ -32,10 +31,6 @@ pub(super) struct MoreFacts {
     pub computers: bool,
     /// The buttons of the bar that are not drawn now, in the order of `chrome_buttons::BUTTONS`.
     pub away: Vec<&'static str>,
-    /// The window is on another computer: a new task is made on this Mac.
-    pub remote: bool,
-    /// The tabs are in the list at the left (the layout button's line says where it goes).
-    pub vertical: bool,
     /// The list at the side shows only what the agents do (the eye is lit): the filter's line has a check at its right, and its words stay (`build201_tabs_calm` t5, A671).
     pub activity: bool,
 }
@@ -59,20 +54,15 @@ pub(super) struct MoreLine {
     pub checked: bool,
 }
 
-/// Why a new task is greyed in a window that is on another computer: said beside the line here, and as the tip of the line when a pane's menu has it.
-pub(super) const TASKS_ON_THIS_MAC: &str = "Tasks are made on this Mac";
-
 /// The picture of a bar button in the line that stands for it: the button's own.
-fn away_icon(id: &str, vertical: bool) -> &'static str {
+fn away_icon(id: &str) -> &'static str {
     match id {
         "sessions" => assets::HISTORY,
-        "tabs-layout" => bar::layout_button_face(vertical).0,
         // The eye's own picture is Customize View's line in this menu, and no two lines share one: the eye's line wears the funnel (it filters the list).
         "side-eye" => assets::FILTER,
         "new-tab" => assets::PLUS,
         "projects-chip" => assets::FOLDER,
         "palette" => assets::SEARCH,
-        "bar-new-task" => assets::SQUARE_PEN,
         "bar-board" => assets::KANBAN,
         "files" => assets::PANEL_RIGHT,
         _ => assets::BLANK,
@@ -96,32 +86,29 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
     let mut lines = Vec::new();
     for id in facts.away.iter().copied() {
         let Some(button) = crate::chrome_buttons::button(id) else { continue };
-        // The layout says where a press takes the list, in the words of its button's tip. The filter is a switch and keeps ONE word, `Only what the agents do`, whichever way it
+        // The filter is a switch and keeps ONE word, `Only what the agents do`, whichever way it
         // stands: a check at the right says that it is on (A671: the flip to `Every tab` read as a second row, and nothing said which of the two the list was in).
         let label = match id {
-            "tabs-layout" => bar::layout_button_face(facts.vertical).1,
             "side-eye" => sidebar::eye_words(false),
             _ => button.words,
         };
-        let blocked = id == "bar-new-task" && facts.remote;
         let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key) };
-        let detail = blocked.then(|| TASKS_ON_THIS_MAC.to_string());
-        let mut made = line(label, id, MoreDo::Button(id), away_icon(id, facts.vertical), !blocked, detail, keys);
+        let mut made = line(label, id, MoreDo::Button(id), away_icon(id), true, None, keys);
         made.checked = id == "side-eye" && facts.activity;
         lines.push(made);
     }
     let mut rest = vec![
         line("Browser", "bar-browser", MoreDo::Browser, assets::GLOBE, true, None, None),
         line("Automations", "bar-schedules", MoreDo::Schedules, assets::CALENDAR_CLOCK, true, Some(facts.schedules.clone()), None),
-        // Where the Usage foot of the Sessions panel went: what each agent says of its plan, and what the agents used.
-        line("Subscriptions", "bar-subscriptions", MoreDo::Subscriptions, assets::SPARKLES, true, None, None),
+        // Where the Usage foot of the Sessions panel went: what each agent says of its plan, and what the agents used (called `Usage and limits` since fix417, his A852: he did not
+        // know what `Subscriptions` was for). The probe name stays.
+        line("Usage and limits", "bar-subscriptions", MoreDo::Subscriptions, assets::SPARKLES, true, None, None),
     ];
     if facts.computers {
         rest.push(line("Computers\u{2026}", "bar-computers", MoreDo::Computers, assets::SERVER, true, None, None));
     }
-    // Where the bar is dressed, and where the window's settings are.
+    // Where the window's settings are. Customize view is no line of this menu (fix417, his A852: the settings have all of it); the View menu and the palette open it.
     let mut own = vec![
-        line("Customize view\u{2026}", "bar-customize", MoreDo::Customize, assets::EYE, true, None, None),
         line("Settings", "settings", MoreDo::Settings, assets::SETTINGS, true, None, crate::keymap::live::hint("open-settings")),
     ];
     rest[0].rule = !lines.is_empty();
@@ -139,8 +126,6 @@ impl Workspace {
             schedules: schedules_view::bar_words(self.config.schedules.list.len(), self.run_news()),
             computers: self.machines.read(cx).unopened().next().is_some(),
             away: self.bar_away.borrow().clone(),
-            remote: self.machine.is_some(),
-            vertical: self.vertical() && !self.sidebar.away,
             activity: self.sidebar.activity,
         }
     }
@@ -185,26 +170,23 @@ impl Workspace {
     fn press_bar_button(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         match id {
             "sessions" => self.toggle_sessions(window, cx),
-            "tabs-layout" => self.on_toggle_tab_layout(&ToggleTabLayout, window, cx),
             "side-eye" => self.toggle_activity(cx),
             "new-tab" => self.open_new_tab(window, cx),
             "projects-chip" => self.open_projects(window, cx),
             "palette" => self.toggle_palette(window, cx),
-            "bar-new-task" => self.new_task_thread(window, cx),
             "bar-board" => self.toggle_overview(window, cx),
             "files" => self.toggle_files(window, cx),
             _ => {}
         }
     }
 
-    /// Does what was picked in the bar's menu, and closes it (Customize View opens in its place, where the menu was). A line of the first head's `...` in a window
+    /// Does what was picked in the bar's menu, and closes it. A line of the first head's `...` in a window
     /// in one row does the same (`LineDo::Bar`).
-    pub(super) fn more_do(&mut self, what: MoreDo, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn more_do(&mut self, what: MoreDo, _at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.sidebar.menu = None;
         self.focus_current(window, cx);
         match what {
             MoreDo::Button(id) => self.press_bar_button(id, window, cx),
-            MoreDo::Customize => self.open_customize_view(at, window, cx),
             MoreDo::Browser => self.toggle_browser_window(window, cx),
             MoreDo::Schedules => self.toggle_schedules(window, cx),
             MoreDo::Computers => {
@@ -223,7 +205,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), remote: false, vertical: false, activity: false }
+        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), activity: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -232,14 +214,15 @@ mod tests {
 
     #[test]
     fn the_menu_has_what_the_bar_has_no_button_for_in_the_names_the_buttons_had() {
-        // The browser, the schedules, the subscriptions and the settings: one menu, in that order, with no screen pointer. Since build127 Customize View stands
-        // before the settings, and the old lines keep their names; the Subscriptions line is new in `build280_subscriptions_place` (the Usage foot of the Sessions panel is gone).
+        // Mended to the new fact (fix417, his A852, rule 8): `Customize view...` is no line of this menu any more (the settings hold what it holds; the View menu and the palette
+        // open it), so the menu is the browser, the automations, the usage and limits and the settings, in that order, with no screen pointer. The old lines keep their names, and the
+        // line of the plan's limits keeps `bar-subscriptions` (build280_subscriptions_place) and says `Usage and limits`.
         let plain = more_lines(&facts());
-        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-customize", "settings"]);
+        assert_eq!(keys(&plain), ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"]);
         assert!(plain.iter().all(|line| line.key != "point-screen" && !line.label.to_ascii_lowercase().contains("screen")));
         // The line to the computers is there only when there are computers to go to.
         let with = more_lines(&MoreFacts { computers: true, ..facts() });
-        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "bar-customize", "settings"]);
+        assert_eq!(keys(&with), ["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "settings"]);
         // Each has its own picture, and no name is given twice.
         let mut names = keys(&with);
         names.sort_unstable();
@@ -251,8 +234,32 @@ mod tests {
         assert_eq!(icons.len(), with.len(), "no two lines share a picture");
     }
 
+    /// fix417 (his A852: "I did not understand what Subscriptions is, and why"): the line of the plans' limits and the page it opens are `Usage and limits`.
     #[test]
-    fn what_reads_this_macs_screen_cannot_be_done_from_another_computer_and_the_line_says_so() {
+    fn the_line_of_the_plans_limits_says_usage_and_limits_and_keeps_its_name() {
+        let line = more_lines(&facts()).into_iter().find(|line| line.key == "bar-subscriptions").expect("the line is there");
+        assert_eq!((line.label, line.what), ("Usage and limits", MoreDo::Subscriptions));
+        assert!(more_lines(&facts()).iter().all(|line| !line.label.contains("Subscriptions")), "the old word is on no line");
+    }
+
+    /// fix417 (his A852: "Customize view looks redundant: it is all in the settings"): no line of the menu opens it, with or without buttons away.
+    #[test]
+    fn the_menu_has_no_customize_view_line() {
+        for away in [Vec::new(), vec!["bar-board", "files"]] {
+            let lines = more_lines(&MoreFacts { away, computers: true, ..facts() });
+            assert!(lines.iter().all(|line| line.key != "bar-customize" && !line.label.starts_with("Customize")), "{:?}", keys(&lines));
+        }
+    }
+
+    /// fix417 (his A852: "New task does not seem needed there at all"): a new task is no button of the bar, so a saved list that names it brings no line either.
+    #[test]
+    fn a_new_task_and_the_layout_have_no_line_even_when_they_are_named() {
+        let lines = more_lines(&MoreFacts { away: vec!["bar-new-task", "tabs-layout"], ..facts() });
+        assert_eq!(keys(&lines), keys(&more_lines(&facts())));
+    }
+
+    #[test]
+    fn every_line_can_be_used() {
         let here = more_lines(&facts());
         let of = |key: &str| here.iter().find(|line| line.key == key).unwrap().clone();
         for key in ["bar-browser", "bar-schedules", "bar-subscriptions", "settings"] {
@@ -269,12 +276,12 @@ mod tests {
 
     #[test]
     fn a_button_that_is_not_drawn_is_a_line_at_the_top_under_its_own_name_with_its_key() {
-        let away = MoreFacts { away: vec!["bar-new-task", "bar-board", "files"], computers: true, ..facts() };
+        let away = MoreFacts { away: vec!["bar-board", "files"], computers: true, ..facts() };
         let lines = more_lines(&away);
-        assert_eq!(keys(&lines)[..3], ["bar-new-task", "bar-board", "files"], "the hidden buttons come first, in the order of the table");
-        assert_eq!(lines[3].key, "bar-browser");
+        assert_eq!(keys(&lines)[..2], ["bar-board", "files"], "the hidden buttons come first, in the order of the table");
+        assert_eq!(lines[2].key, "bar-browser");
         let rules: Vec<&str> = lines.iter().filter(|line| line.rule).map(|line| line.key).collect();
-        assert_eq!(rules, ["bar-browser", "bar-customize"], "one hairline under the buttons and one over Customize View");
+        assert_eq!(rules, ["bar-browser", "settings"], "one hairline under the buttons and one over the settings");
         let mut icons: Vec<&str> = lines.iter().map(|line| line.icon).collect();
         let all = icons.len();
         icons.sort_unstable();
@@ -290,30 +297,14 @@ mod tests {
         assert_eq!(keys(&stray), keys(&more_lines(&facts())));
     }
 
-    #[test]
-    fn a_new_task_on_another_computer_is_a_grey_line_that_says_why() {
-        let lines = more_lines(&MoreFacts { away: vec!["bar-new-task", "bar-board"], remote: true, ..facts() });
-        assert!(!lines[0].enabled && lines[0].detail.as_deref() == Some("Tasks are made on this Mac"));
-        assert!(lines[1].enabled && lines[1].detail.is_none(), "the board is seen from any computer");
-        let here = more_lines(&MoreFacts { away: vec!["bar-new-task"], ..facts() });
-        assert!(here[0].enabled && here[0].detail.is_none());
-    }
-
-    #[test]
-    fn the_layout_line_says_where_it_goes_as_the_button_does() {
-        let line = |vertical| more_lines(&MoreFacts { away: vec!["tabs-layout"], vertical, ..facts() })[0].clone();
-        assert_eq!((line(false).label, line(false).icon), ("Vertical tabs", bar::layout_button_face(false).0));
-        assert_eq!((line(true).label, line(true).icon), ("Horizontal tabs", bar::layout_button_face(true).0));
-    }
-
     // Mended to the new fact (`build201_tabs_calm` t5, A671): the filter's line keeps its one word and a check says that it is on; it was `Every tab` while the list was filtered.
     #[test]
-    fn the_eye_line_keeps_its_one_word_and_shares_no_picture_with_customize_view() {
+    fn the_eye_line_keeps_its_one_word_and_shares_no_picture_with_another_line() {
         let line = |activity| more_lines(&MoreFacts { away: vec!["side-eye"], activity, ..facts() })[0].clone();
         assert_eq!((line(false).label, line(false).what), ("Only what the agents do", MoreDo::Button("side-eye")));
         assert_eq!((line(true).label, line(true).what), ("Only what the agents do", MoreDo::Button("side-eye")));
-        // The eye's own picture is Customize View's line, and no two lines of this menu share one.
-        let all = more_lines(&MoreFacts { away: vec!["tabs-layout", "side-eye", "new-tab"], computers: true, ..facts() });
+        // The eye's own picture is the funnel, and no two lines of this menu share one.
+        let all = more_lines(&MoreFacts { away: vec!["side-eye", "new-tab"], computers: true, ..facts() });
         let mut icons: Vec<&str> = all.iter().map(|line| line.icon).collect();
         let count = icons.len();
         icons.sort_unstable();
@@ -321,16 +312,12 @@ mod tests {
         assert_eq!(icons.len(), count, "no two lines share a picture: {all:?}");
     }
 
-    /// A press on the filter's line flips the list, and the line does not change its words with it (A671, `build201_tabs_calm` t5): `Only what the agents do` before and after,
-    /// and the layout line, whose words say where a press goes, keeps its flip.
+    /// A press on the filter's line flips the list, and the line does not change its words with it (A671, `build201_tabs_calm` t5): `Only what the agents do` before and after.
     #[test]
-    fn the_filter_line_keeps_one_word_whether_the_list_is_filtered_or_not_and_the_layout_line_keeps_its_flip() {
+    fn the_filter_line_keeps_one_word_whether_the_list_is_filtered_or_not() {
         let eye = |activity| more_lines(&MoreFacts { away: vec!["side-eye"], activity, ..facts() })[0].clone();
         assert_eq!(eye(false).label, "Only what the agents do");
         assert_eq!(eye(true).label, "Only what the agents do", "the words stay, and a check at the right of the line says that the list is filtered");
         assert!(!eye(false).checked && eye(true).checked, "the check is there exactly while the list is filtered");
-        let layout = |vertical| more_lines(&MoreFacts { away: vec!["tabs-layout"], vertical, ..facts() })[0].clone();
-        assert_ne!(layout(false).label, layout(true).label, "the layout line says where a press goes, so it flips");
-        assert!(!layout(false).checked && !layout(true).checked, "and it is no switch: no check");
     }
 }

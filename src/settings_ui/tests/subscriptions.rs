@@ -37,7 +37,8 @@ fn the_cards_of_the_plans_are_claude_codes_and_codexs_in_that_order_and_the_feed
 fn the_page_stands_in_the_agents_group_between_the_rail_and_the_integrations_and_has_a_row_in_the_list() {
     assert_eq!(
         (Page::Subscriptions.title(), Page::Subscriptions.name(), Page::Subscriptions.group()),
-        ("Subscriptions", "subscriptions".to_string(), "Agents")
+        // Mended to the new fact (fix417, his A852, rule 8): the title is Usage and limits; the name that scripts open it by is the same.
+        ("Usage and limits", "subscriptions".to_string(), "Agents")
     );
     let at = |page: Page| Page::ALL.iter().position(|known| *known == page).expect("a page of the list");
     assert!(at(Page::Rail) < at(Page::Subscriptions) && at(Page::Subscriptions) < at(Page::Tools), "after the Rail and before the Integrations' first page");

@@ -914,7 +914,7 @@ impl Command {
             Command::ToggleFullScreen => "Enter full screen",
             Command::ChromeOnHover => "Show the top buttons only on hover while the tab list is away",
             Command::JoinSession => "Join a session...",
-            Command::OpenSubscriptions => "Subscriptions",
+            Command::OpenSubscriptions => "Usage and limits",
         }
     }
 
@@ -1456,7 +1456,7 @@ impl Command {
             Command::ToggleFullScreen => "full screen fullscreen toggle enter exit leave whole screen borderless immersive presentation",
             Command::ChromeOnHover => "top bar buttons chrome window lights traffic hover pointer mouse over hide show away put away list tab tabs sidebar vertical one row pill corner reveal appear always quiet",
             Command::JoinSession => "join attach second screen another terminal running session sessions shared server tmux persistent remote watch follow take over into open same",
-            Command::OpenSubscriptions => "subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page",
+            Command::OpenSubscriptions => "usage and limits subscriptions subscription plan plans limits limit usage used spend spent cost tokens quota claude codex five hour week month reset resets left remaining refresh agents account billing settings page",
         }
     }
 }

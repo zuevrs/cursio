@@ -268,7 +268,7 @@ fn the_bar_stays_over_the_heads_of_a_shown_list_and_keeps_its_row_for_tabs_along
 
 #[gpui_kit::test]
 fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut TestAppContext) {
-    let hidden = Some(vec!["bar-new-task".to_string(), "bar-board".to_string()]);
+    let hidden = Some(vec!["bar-board".to_string()]);
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, hidden, &[100, 101], |_| {});
     let keys_of = |cx: &mut TestAppContext, id: PaneId| -> Vec<Vec<String>> {
         cx.update(|cx| {
@@ -279,7 +279,8 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     // Mended to the new fact by design36 (his A762, rule 8): the filter's funnel is in the foot of the list, so a list that is put away has no foot on the screen and its first head's
     // `...` has the funnel's line (`side-eye`), first among the bar's lines (the table's order), and none while the list stands.
     // Mended again to the new fact by `build280_subscriptions_place`: the Subscriptions line stands after Automations (the Usage foot of the Sessions panel is gone).
-    let ours = ["side-eye", "bar-new-task", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "bar-customize", "settings"];
+    // Mended again to the new fact by fix417 (his A852, rule 8): a new task and Customize view have no line of the bar's menu any more.
+    let ours = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {
@@ -295,7 +296,7 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     }
     let (last, before) = (first.last().unwrap(), &first[first.len() - 2]);
     assert_eq!(last, &["close".to_string()], "Close pane stays the last line");
-    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..3], ["side-eye", "bar-new-task", "bar-board"], "the bar's lines are a group of their own, the funnel's first and then the hidden buttons: {before:?}");
+    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..2], ["side-eye", "bar-board"], "the bar's lines are a group of their own, the funnel's first and then the hidden buttons: {before:?}");
     let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
     assert!(ours.iter().all(|key| !second.iter().any(|line| line == key)), "no other head has them: {second:?}");
     // A line does what the bar's line did: the settings are asked for, and the menu is closed.

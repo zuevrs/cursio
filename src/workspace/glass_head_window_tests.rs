@@ -17,7 +17,7 @@ use std::collections::BTreeMap;
 const SAME: f32 = 0.5;
 
 /// The buttons of the bar's right end, as a window of some width may draw them (the narrower it is, the fewer).
-const GROUP: [&str; 6] = ["projects-chip", "palette", "bar-new-task", "bar-board", "files", "bar-more"];
+const GROUP: [&str; 5] = ["projects-chip", "palette", "bar-board", "files", "bar-more"];
 
 /// The buttons of a pane's own head, which stand at its right end.
 const OWN: [&str; 4] = ["pane-split-right-1", "pane-split-down-1", "pane-move-1", "pane-close-1"];
@@ -245,7 +245,7 @@ fn newer() -> update_notice::Newer {
 /// switch, the way to put it away, the mark, the bar's buttons) share any area at any width of the window, and the way to put the card away is drawn only where nothing is over it.
 #[gpui_kit::test]
 fn with_updates_known_nothing_over_the_head_of_the_files_card_lies_over_another_control(cx: &mut TestAppContext) {
-    const HEAD: [&str; 10] = ["card-files", "card-changes", "files-close", "update-mark", "projects-chip", "palette", "bar-new-task", "bar-board", "files", "bar-more"];
+    const HEAD: [&str; 9] = ["card-files", "card-changes", "files-close", "update-mark", "projects-chip", "palette", "bar-board", "files", "bar-more"];
     let mut checked = 0;
     for (name, style) in LOOKS {
         if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {

@@ -105,12 +105,12 @@ pub(super) fn corner_head_least(pad: f32, buttons: usize) -> f32 {
     corner_room(pad, head.left, buttons, head.gap) + super::pane_view::head_least() + 2.0 * PANE_EDGE
 }
 
-/// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys, and the reason for a line that cannot be used now.
+/// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys. Every line of that menu can be used in any window since fix417 (a new task
+/// was the one that was greyed on another computer, and has no line there now).
 fn window_line(line: MoreLine) -> MenuLine {
     MenuLine {
         enabled: line.enabled,
         checked: line.checked,
-        why_not: (!line.enabled).then_some(super::bar_menu::TASKS_ON_THIS_MAC),
         ..MenuLine::new(line.label, line.key, line.keys.unwrap_or(""), LineDo::Bar(line.what)).with_icon(line.icon)
     }
 }
@@ -191,14 +191,13 @@ impl Workspace {
         })
     }
 
-    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, but not the layout button, which belongs to
-    /// a list that is not there while the row is one; and the filter's funnel, which is no choice (so `hidden` never has it) but stands in the foot of that list, so a
+    /// What the bar's one menu would list for the buttons that are not drawn: the ones that the calm set or the person hid, and the filter's funnel, which is no choice (so `hidden` never has it) but stands in the foot of that list, so a
     /// window in one row, whose list is put away, has a line for it (`funnel_has_a_line`).
     fn one_row_away(&self) -> Vec<&'static str> {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
-            .filter(|id| if *id == "side-eye" { super::sidebar::funnel_has_a_line(false, true) } else { hidden.has(id) && *id != "tabs-layout" })
+            .filter(|id| if *id == "side-eye" { super::sidebar::funnel_has_a_line(false, true) } else { hidden.has(id) })
             .collect()
     }
 
@@ -215,7 +214,7 @@ impl Workspace {
             return;
         }
         // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).
-        for name in ["sessions", "palette", "new-tab", "files", "bar-new-task", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
+        for name in ["sessions", "palette", "new-tab", "files", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
             probe::forget_exact(name);
         }
         let in_top_row: Vec<(PaneId, f32)> = panes.iter().filter(|(_, rect)| rect.y <= top + 0.5).map(|(id, rect)| (*id, rect.x)).collect();
@@ -297,15 +296,15 @@ mod tests {
     }
 
     #[test]
-    fn a_line_of_the_bars_menu_is_a_line_of_a_pane_menu_with_the_reason_when_it_cannot_be_used() {
-        use crate::workspace::bar_menu::{MoreFacts, TASKS_ON_THIS_MAC};
-        // A window on another computer: a new task is made on this Mac, and the line says so where a pane's menu has a tip for it.
-        let facts = MoreFacts { away: vec!["bar-new-task", "files"], remote: true, ..Default::default() };
+    fn a_line_of_the_bars_menu_is_a_line_of_a_pane_menu_and_none_of_them_is_greyed() {
+        use crate::workspace::bar_menu::MoreFacts;
+        // Mended to the new fact (fix417, his A852, rule 8): a new task was the one line that was greyed on another computer, with the reason beside it; it has no line now, so the lines
+        // of the bar's menu are all in use and none has a reason to give.
+        let facts = MoreFacts { away: vec!["bar-board", "files"], ..Default::default() };
         let lines: Vec<MenuLine> = more_lines(&facts).into_iter().map(window_line).collect();
         let keys: Vec<&str> = lines.iter().map(|line| line.key.as_str()).collect();
-        assert_eq!(keys[..2], ["bar-new-task", "files"], "the buttons that are not drawn come first, as they do in the bar's own menu");
-        assert!(!lines[0].enabled && lines[0].why_not == Some(TASKS_ON_THIS_MAC), "{:?}", lines[0].why_not);
-        assert!(lines[1].enabled && lines[1].why_not.is_none(), "the Files line has no reason to give");
+        assert_eq!(keys[..2], ["bar-board", "files"], "the buttons that are not drawn come first, as they do in the bar's own menu");
+        assert!(lines.iter().all(|line| line.enabled && line.why_not.is_none()), "no line of the bar's menu is greyed");
         assert_eq!(keys.last().copied(), Some("settings"), "Settings stays the last of the bar's lines");
     }
 
