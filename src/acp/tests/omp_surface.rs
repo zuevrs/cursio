@@ -6,19 +6,19 @@
 
 use std::collections::BTreeSet;
 
-/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 49 of omp 18.16.0's 74. A command is added here with the variant.
-pub(super) const SPOKEN: [&str; 49] = [
+/// The `type` of the commands that `RpcCommand` speaks (`kind_name`), 50 of omp 18.16.0's 74. A command is added here with the variant.
+pub(super) const SPOKEN: [&str; 50] = [
     "prompt", "steer", "follow_up", "abort", "abort_and_prompt", "get_state", "set_model", "cycle_model", "get_available_models", "get_available_thinking_levels",
     "set_thinking_level", "cycle_thinking_level", "set_steering_mode", "set_follow_up_mode", "compact", "set_auto_compaction", "set_auto_retry", "abort_retry",
     "bash", "abort_bash", "get_session_stats", "fork", "branch", "get_branch_messages", "get_tree", "switch_session", "set_session_name", "new_session",
     "get_messages", "get_available_commands", "set_subagent_subscription", "remove_queued_message", "promote_queued_message", "goal", "cancel_subagent",
     "steer_subagent", "get_subagents", "set_ask_dialog", "set_host_tools", "btw", "btw_cancel", "get_btw_history", "get_logout_accounts", "logout",
-    "set_fast_mode", "set_slow_mode", "abort_and_restore_queue", "get_session_lease", "get_subagent_messages",
+    "set_fast_mode", "set_slow_mode", "abort_and_restore_queue", "get_session_lease", "get_subagent_messages", "set_event_filter",
 ];
 
 /// The commands of omp 18.16.0 that the bridge does not speak, each with why (the `Need` column of `omp_rpc_parity.md`). A reason that says `later` is a
 /// thing that a person would see or a large step; `nobody asked` is a thing that no window has a place for.
-pub(super) const NOT_SPOKEN: [(&str, &str); 25] = [
+pub(super) const NOT_SPOKEN: [(&str, &str); 24] = [
     ("open_session", "switch_session, which the bridge sends, calls the same resolver of omp's source"),
     ("navigate_tree", "moves the leaf inside one session file; the Tree window forks and branches instead (later)"),
     ("abort_branch_summary", "stops the summary that navigate_tree may make"),
@@ -26,7 +26,6 @@ pub(super) const NOT_SPOKEN: [(&str, &str); 25] = [
     ("get_entries", "entries since a cursor; the window reads the session files"),
     ("get_messages_page", "messages by cursor and limit, the paged cure for a replay over 1 MiB; later (a failed replay says why since A1)"),
     ("get_last_assistant_text", "the last answer's text; the Thread has it"),
-    ("set_event_filter", "which events a host wants and whether updates are whole or deltas; later (the traffic of long answers)"),
     ("set_interrupt_mode", "a setting that nobody asked for"),
     ("set_cache_warming", "a setting that nobody asked for"),
     ("set_todos", "the host writing the todo phases; no window does"),

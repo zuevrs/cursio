@@ -855,3 +855,4 @@ mod client_rules;
 mod hostile_second;
 mod prompt_file;
 mod first_prompt_working;
+mod omp_delta;
