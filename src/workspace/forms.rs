@@ -217,6 +217,8 @@ impl Workspace {
                 ChatEvent::ImplementPlan(draft) => this.implement_plan_in_new_thread(id, draft.clone(), window, cx),
                 // `Done anyway` under the hold that a plugin that checks turns put on the end of the turn: the server says the Done it kept.
                 ChatEvent::TurnRelease => this.turn_release_pressed(id),
+                // The Run button of a block of shell: a new Terminal tab in this Thread's folder with the block typed into it, each line ended by Return.
+                ChatEvent::RunInTerminal(typed) => this.run_block_in_terminal(id, typed.clone(), window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);
