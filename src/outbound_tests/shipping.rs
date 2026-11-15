@@ -176,10 +176,11 @@ fn no_product_code_adds_a_remote_or_widens_what_a_push_sends() {
     }
     assert!(found.is_empty(), "a remote is added or a push is widened:\n{}", found.join("\n"));
     // `gitops/cli.rs` is the word `merge` of `cursio git pr merge`, which calls the one in `gh.rs`; `vendors/cursor.rs` reads the parameter of an agent's tool.
+    // `gitops/stash.rs` says `push` for `git stash push` (MENDED to the new fact): it puts changes aside in the repository's own `refs/stash` and sends nothing anywhere.
     mergers.sort();
     assert_eq!(mergers, ["gitops/cli.rs", "gitops/gh.rs", "vendors/cursor.rs"], "a new place says `merge`: read it, a merge is the pull request's squash only");
     pushers.sort();
-    assert_eq!(pushers, ["completions.rs", "gitops.rs", "gitops/cli.rs", "mcp.rs", "workspace/ship.rs"], "a new place says `push`: read what it sends, then add it here");
+    assert_eq!(pushers, ["completions.rs", "gitops.rs", "gitops/cli.rs", "gitops/stash.rs", "mcp.rs", "workspace/ship.rs"], "a new place says `push`: read what it sends, then add it here");
 }
 
 // ---- a task's name and its removal ---------------------------------------------------------------------------------------
