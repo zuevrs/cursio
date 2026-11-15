@@ -1,0 +1,45 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 6: what `cursio hooks install claude` does to an agent's settings file on Windows, and that `uninstall` puts them back. The settings file is the scratch world's own
+# (%USERPROFILE%\.claude\settings.json, under C:\cp\wintest_home), and it has two settings of a person's in it before: they must be there after the install, with the hook lines
+# beside them, and after the uninstall the file must have what it had. The pane's own shell writes the file and copies it to the run's folder at each step (a step of the harness
+# runs a program, it does not read a file); a word that the shell prints only when the command has ended is what the script waits for.
+wait 1500
+wait_for dump 20000 project>
+chatstart New-Item -Force -ItemType Directory "$env:USERPROFILE\.claude" | Out-Null; [System.IO.File]::WriteAllText("$env:USERPROFILE\.claude\settings.json", '{"theme":"dark","model":"sonnet"}'); Write-Host "OK$(0+1)"
+wait_for dump 30000 OK1
+cli {{OUT}}\h1_look_before.txt hooks look claude
+chatstart Copy-Item "$env:USERPROFILE\.claude\settings.json" "$env:PROOF_LOG\settings_0_before.json"; Write-Host "OK$(0+2)"
+wait_for dump 30000 OK2
+cli {{OUT}}\h2_install.txt hooks install claude
+chatstart Copy-Item "$env:USERPROFILE\.claude\settings.json" "$env:PROOF_LOG\settings_1_installed.json"; Write-Host "OK$(0+3)"
+wait_for dump 30000 OK3
+cli {{OUT}}\h3_look_installed.txt hooks look claude
+cli {{OUT}}\h4_status.txt hooks status claude
+cli {{OUT}}\h5_uninstall.txt hooks uninstall claude
+chatstart Copy-Item "$env:USERPROFILE\.claude\settings.json" "$env:PROOF_LOG\settings_2_uninstalled.json"; Write-Host "OK$(0+4)"
+wait_for dump 30000 OK4
+cli {{OUT}}\h6_look_after.txt hooks look claude
+cli {{OUT}}\h7_install_again.txt hooks install claude
+cli {{OUT}}\h8_install_third.txt hooks install claude
+chatstart Copy-Item "$env:USERPROFILE\.claude\settings.json" "$env:PROOF_LOG\settings_3_installed_twice.json"; Write-Host "OK$(0+5)"
+wait_for dump 30000 OK5
+render {{OUT}}\1_pane.png
+scale {{OUT}}\scale.txt
+quit
+#? has h1_look_before.txt exit 0
+#? match h1_look_before.txt ^claude\topen\t
+#? has h2_install.txt exit 0
+#? match h3_look_installed.txt ^claude\tdone\t
+#? has h5_uninstall.txt exit 0
+#? match h6_look_after.txt ^claude\topen\t
+#? has settings_0_before.json "theme":"dark"
+#? has settings_1_installed.json "theme": "dark"
+#? has settings_1_installed.json "model": "sonnet"
+#? match settings_1_installed.json cursio
+#? has settings_2_uninstalled.json "theme": "dark"
+#? has settings_2_uninstalled.json "model": "sonnet"
+#? nomatch settings_2_uninstalled.json cursio
+#? same settings_1_installed.json settings_3_installed_twice.json
