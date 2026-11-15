@@ -471,6 +471,40 @@ impl SurfaceNode {
     }
 }
 
+/// One surface the program opened: the tree of nodes it has described, by id.
+pub(crate) struct Surface {
+    pub(crate) id: String,
+    pub(crate) mode: Mode,
+    /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
+    pub(crate) listen: bool,
+    /// Which of the features that only a program applying the protocol's own events lists (`events::APPLIES`) the program listed in its
+    /// query before it opened this surface.
+    pub(crate) applies: Vec<String>,
+    pub(crate) nodes: HashMap<String, SurfaceNode>,
+    /// Counts the operations that were done (one for each), for `SurfaceNode::rev`.
+    clock: u64,
+    /// The deepest level that a node has been at (the root is level 0): never less than the deepest that there is, so that a move that cannot go past
+    /// `MAX_DEPTH` is found so without a look through all that is under the node.
+    deepest: usize,
+}
+
+/// Where `child` stands in `children`, looked for from both ends at once: a row that is near either end of a long list is found in the time of its distance
+/// from that end, where a look from the head took all that came before it, for each row that was put in before the last one or taken out from the first.
+fn place_of(children: &[String], child: &str) -> Option<usize> {
+    let (mut low, mut high) = (0, children.len());
+    while low < high {
+        if children[low] == child {
+            return Some(low);
+        }
+        if children[high - 1] == child {
+            return Some(high - 1);
+        }
+        low += 1;
+        high -= 1;
+    }
+    None
+}
+
 /// Where a cut of a text is, as bytes of it, when both ends of it are on the edge of a letter. The offsets of the protocol are in 16-bit units, and a letter of
 /// four bytes is two of them, so an end that falls between its halves is none: the cut is then made on the units (`None`). Only as much of the text is looked
 /// at as lies before the end of the cut, and a text that is all of one-byte letters is not walked at all.
@@ -508,24 +542,23 @@ fn bytes_of_cut(held: &str, at: usize, del: usize) -> Option<(usize, usize)> {
     (from.1 && to.1).then_some((from.0, to.0))
 }
 
-/// One surface the program opened: the tree of nodes it has described, by id.
-pub(crate) struct Surface {
-    pub(crate) id: String,
-    pub(crate) mode: Mode,
-    /// Whether the program reads what is said to it. One that does not gets no acknowledgements.
-    pub(crate) listen: bool,
-    /// Which of the features that only a program applying the protocol's own events lists (`events::APPLIES`) the program listed in its
-    /// query before it opened this surface.
-    pub(crate) applies: Vec<String>,
-    pub(crate) nodes: HashMap<String, SurfaceNode>,
-    /// Counts the operations that were done (one for each), for `SurfaceNode::rev`.
-    clock: u64,
-}
-
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
         let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None, rev: 0 };
-        Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0 }
+        Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0, deepest: 0 }
+    }
+
+    /// The level that a node is at: how many nodes are above it.
+    fn level_of(&self, id: &str) -> usize {
+        let (mut level, mut here) = (0, self.nodes.get(id).and_then(|node| node.parent.as_deref()));
+        while let Some(above) = here {
+            level += 1;
+            if level > MAX_DEPTH {
+                break;
+            }
+            here = self.nodes.get(above).and_then(|node| node.parent.as_deref());
+        }
+        level
     }
 
     /// Says that a node, and so everything it is under, changed just now.
@@ -599,15 +632,28 @@ impl Surface {
                 let text = op.get(4).and_then(Value::as_str).ok_or("splice without text")?;
                 let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
                 let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
-                let size = if how == "append" { held.len().saturating_add(text.len()) } else { text.len() };
-                if size > MAX_TEXT {
+                if held.len().saturating_add(text.len()) > MAX_TEXT {
                     return Err(format!("a text of more than {MAX_TEXT} bytes"));
                 }
-                // An append is made where the text is: a program that streams a long answer a word at a time is not made to copy all of it for each word.
-                match node.props.get_mut("text") {
-                    Some(Value::String(kept)) if how == "append" => kept.push_str(text),
-                    _ => {
-                        node.props.insert("text".into(), Value::String(text.to_string()));
+                match bytes_of_cut(held, at, del) {
+                    // The cut is made where the text is, as an append is: the text is not made a list of 16-bit units and a text again, with all of it copied
+                    // three times for each edit.
+                    Some((from, to)) => match node.props.get_mut("text") {
+                        Some(Value::String(kept)) => kept.replace_range(from..to, text),
+                        _ => {
+                            node.props.insert("text".into(), Value::String(text.to_string()));
+                        }
+                    },
+                    // An end that falls between the two halves of a letter of four bytes: the half that is left is the replacement letter, and it is the units
+                    // that are cut and joined.
+                    None => {
+                        let units: Vec<u16> = held.encode_utf16().collect();
+                        let from = at.min(units.len());
+                        let to = from.saturating_add(del).min(units.len());
+                        let mut next = units[..from].to_vec();
+                        next.extend(text.encode_utf16());
+                        next.extend_from_slice(&units[to..]);
+                        node.props.insert("text".into(), Value::String(String::from_utf16_lossy(&next)));
                     }
                 }
                 self.touch(id);
@@ -620,8 +666,18 @@ impl Surface {
                 if !self.nodes.contains_key(id) || !self.nodes.contains_key(parent) {
                     return Err(format!("move of an unknown node {id}"));
                 }
-                if self.depth_under(parent, id)? + self.span(id) > MAX_DEPTH {
-                    return Err(format!("deeper than {MAX_DEPTH} levels"));
+                let level = self.depth_under(parent, id)?;
+                // What is under the node is no deeper than the deepest that any node has been: where that fits, it is not looked through for its own height,
+                // which was the whole of it for each move, however flat.
+                let below = self.deepest.saturating_sub(self.level_of(id));
+                if level + below > MAX_DEPTH {
+                    let span = self.span(id);
+                    if level + span > MAX_DEPTH {
+                        return Err(format!("deeper than {MAX_DEPTH} levels"));
+                    }
+                    self.deepest = self.deepest.max(level + span);
+                } else {
+                    self.deepest = self.deepest.max(level + below);
                 }
                 self.touch(id);
                 self.unlink(id);
@@ -670,7 +726,8 @@ impl Surface {
             return Err(format!("unknown parent {parent}"));
         }
         let id = node.get("id").and_then(Value::as_str).ok_or("a node without an id")?;
-        if depth > MAX_DEPTH || self.depth_under(parent, id)? > MAX_DEPTH {
+        let level = self.depth_under(parent, id)?;
+        if depth > MAX_DEPTH || level > MAX_DEPTH {
             return Err(format!("deeper than {MAX_DEPTH} levels"));
         }
         if self.nodes.len() >= MAX_NODES && !self.nodes.contains_key(id) {
@@ -680,6 +737,7 @@ impl Surface {
         let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
         let rev = self.clock;
+        self.deepest = self.deepest.max(level);
         self.nodes.insert(id.to_string(), SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()), rev });
         self.link(parent, before, id);
         for child in node.get("c").and_then(Value::as_array).into_iter().flatten() {
@@ -690,7 +748,7 @@ impl Surface {
 
     fn link(&mut self, parent: &str, before: Option<&str>, id: &str) {
         if let Some(parent) = self.nodes.get_mut(parent) {
-            match before.and_then(|before| parent.children.iter().position(|child| child == before)) {
+            match before.and_then(|before| place_of(&parent.children, before)) {
                 Some(at) => parent.children.insert(at, id.to_string()),
                 None => parent.children.push(id.to_string()),
             }
@@ -699,8 +757,10 @@ impl Surface {
 
     fn unlink(&mut self, id: &str) {
         let parent = self.nodes.get(id).and_then(|node| node.parent.clone());
-        if let Some(parent) = parent.and_then(|parent| self.nodes.get_mut(&parent)) {
-            parent.children.retain(|child| child != id);
+        if let Some(parent) = parent.and_then(|parent| self.nodes.get_mut(&parent))
+            && let Some(at) = place_of(&parent.children, id)
+        {
+            parent.children.remove(at);
         }
     }
 
