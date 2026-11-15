@@ -567,8 +567,10 @@ fn the_pages_that_are_read_are_there_and_say_something() {
         assert!(text.lines().count() > 5, "{rel} is nearly empty");
         assert!(blocks(&text).len() > 3, "{rel}: no prose was found in it: the lint would pass on a page that it cannot read");
     }
-    // The reading finds the sentences of a real page: the README has more than a hundred.
+    // The reading finds the sentences of a real page: the README has more than thirty. Mended to the new fact (A881): the README is a calm first page of
+    // one sentence, one picture and four short parts (43 sentences by this reading), and the floor was a hundred for the long page it replaced; the floor
+    // still says that the reading finds sentences and does not pass on a page that it cannot read, and the guide, which is long, is held by the one above.
     let readme = page("README.md");
     let count: usize = blocks(&readme).iter().map(|(_, block)| sentences(&plain(block)).len()).sum();
-    assert!(count > 100, "{count} sentences in the README");
+    assert!(count > 30, "{count} sentences in the README");
 }

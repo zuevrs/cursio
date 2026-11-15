@@ -1,8 +1,35 @@
 # Cursio on Windows: what to know when you write the code
 
-This page is for whoever adds or mends code for Windows. Cursio runs on Windows 10 and 11 now, as a first build that is not signed, and the part of `README.md` called [On Windows](../README.md#on-windows) says what does not work yet. A change should keep it building. The [reference](REFERENCE.md) says how the code is put together.
+This page is for whoever adds or mends code for Windows. Cursio runs on Windows 10 and 11 now, as a first build that is not signed, and the part below, [What does not work yet](#what-does-not-work-yet), lists what is missing. A change should keep it building. The [reference](REFERENCE.md) says how the code is put together.
 
 You need no Windows machine to know whether the code compiles for Windows.
+
+## What does not work yet
+
+There is a first build for 64-bit Windows 11. It is unsigned and it is a rough first look: what does not work yet is listed below. It has been run on Windows 11 and on no other Windows. The program asks for Windows 10 version 1809 or newer, the first with the pseudo-console that a pane runs its shell on, and `cursio doctor` says so when that is missing. Nobody has run it on Windows 10, so 1809 is the lowest version the code allows and not a promise that it works there. A release has a Windows build only when `cursio-<version>-windows-x64.zip` is on its page (the Windows files are put there by hand, after the Mac ones).
+
+1. Take the zip from the [Releases page](https://github.com/zuevrs/cursio/releases) and check it against its `.sha256` file: in PowerShell, `(Get-FileHash .\cursio-<version>-windows-x64.zip).Hash` is the number that the file holds. Unpack it.
+2. Double-click `cursio-launch.exe` (in a terminal, `cursio.cmd` starts it too). The first time, Windows stops it with "Windows protected your PC" (SmartScreen), because the build is not signed: click **More info**, then **Run anyway**. It asks once for each build.
+3. Install [Git for Windows](https://git-scm.com/download/win) if you have not: Worktrees and Changes need it, and Cursio says so, with this address, when it starts without it. A Thread of Claude Code, Codex or pi needs [Node.js](https://nodejs.org) too, because it starts the adapter with `node`: when one of them is offered and `node` is not found, the first screen says so, with this address. Nothing else has to be installed to start Cursio (no Visual C++ redistributable, no WebView2). The coding agents are not in the app, as on a Mac.
+
+Cursio keeps its logs in `%LOCALAPPDATA%\cursio\logs`: `window.log` (when the window started, ended or panicked) and `server.log`, and for a crash one file, `crash-<date>-<time>-<number>.txt`, with the version and the first words of the panic and never a path of yours. Nothing is sent anywhere. `cursio doctor` says where they are and what is missing; [release/windows/README.md](../release/windows/README.md) says how the zip is made, what a clean PC needs and what was measured.
+
+A Stop that you press ends the commands that the turn started, and a closed pane ends the programs under it. A command that an agent runs for itself ends with Cursio, however Cursio ends. This was tried on one PC with omp, pi, OpenCode and Claude Code, where the command was gone within a second, and otherwise only with stand-in programs. No person has seen it in a real window.
+
+What does not work on Windows yet:
+
+- No person has looked at the window on a PC yet. The caption buttons, dragging, the Windows keys (Ctrl-C and Ctrl-V in a pane), the font of a pane, the taskbar and the picture at 125, 150 and 200 percent are written and tested without a screen, not seen.
+- `cursio screen`, `cursio rail`, `cursio --voice` and the shared Codex server (`app-server`) are not there. A shell other than PowerShell, cmd, Git Bash and bash in WSL gets no command blocks, and a picture sent through shared memory is refused.
+- The browser of the agents (`cursio browser`, and the browser tools of `cursio mcp`) runs in the Chrome, Edge, Brave, Chromium or Vivaldi that the PC has, with no window of its own unless you ask (`--headed`). It was run on one PC with Edge and with Chrome, from the command line and through MCP: a page opened and read, a picture of it, tabs, and a browser that ended when its host was ended by force. The Browser pane that shows the page in the window has not been seen by a person (it is written and tested without a screen), `--headed` was not tried, and Settings does not list the browsers by name there yet.
+- On the one PC that was tried, with the agents installed by npm and a model behind a router of ours, a Thread of omp, pi, OpenCode and Claude Code answered and stopped, and Codex's Thread started and stopped with a made-up model. The cards of Claude Code, Codex, Gemini CLI and OpenCode offer their `npm` line there, and Cursor Agent's card names its page and no line, since no line for it is known to work on Windows. Cursor Agent, Grok and dsh are not set up there, and of Gemini CLI the card knows its `npm` line and nothing else for a PC. The line that an agent's hooks run, the line that starts an agent in a pane, and the `npx.cmd` that npm makes are written for Windows and tested with stand-in programs, not with the agents. The files that tell the state of pi and OpenCode send it through standard output on Windows, and on that PC the two showed no state yet.
+- No `cursio` is put on your PATH: run `cursio.cmd`, or add its folder to your PATH. The installer for one person, `release/windows/cursio.iss`, is written and has not been built.
+- Updates: when a newer build is out, a card says so. **Update** on it downloads the zip, checks it against the release's checksum and opens it in a folder beside the one that runs; **Restart to update** then opens the new build and closes the window, and nothing restarts by itself. This is written and tested against a stand-in release on the same computer, and has not been tried on a real release. The page of the releases has to be open to Cursio for the card to come, and the steps by hand are in [docs/INSTALL.md](INSTALL.md#7-update).
+- Reveal, Open and Open in Editor are written for Windows and tested without a screen, not seen on a PC. Reveal shows the file selected in Explorer. Open gives a file that does not run to the app that Windows has for it, and shows a program, a script or a shortcut as text in Notepad. Open in Editor starts Cursor, Zed or VS Code, found on your PATH.
+- Some words still say "this Mac" where a PC is meant (the Changes view, the Computers page, Tailscale's).
+- Where Cursio makes a symbolic link, Windows allows it only with Developer Mode on; the tests of those places were not run there.
+- PowerShell, cmd, Git Bash and bash in WSL mark their prompts, but cmd cannot say where a command starts or ends. The marks of Git Bash and of WSL are written and tested without those shells, not seen. A line can be lost at the top of a pane that is resized while it prints.
+- Taking a custom look away puts its file in the Recycle Bin: written and tested without the Recycle Bin, not seen.
+- Nothing on GitHub checks Windows (the Windows job waits for a machine), and the whole test suite has never run to the end on Windows: some tests need Unix and fail there.
 
 ## Ask the compiler from your Mac
 

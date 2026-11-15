@@ -56,8 +56,14 @@ fn the_texts_say_the_update_from_the_window_in_the_words_of_its_card_and_hold_to
     // Section 6 and the pages that said that Windows downloads nothing or that Cursio never replaces itself say what the card does now.
     let leaves = flat(section(&install, "6. What leaves your Mac"));
     assert!(leaves.contains("On Windows it is the same with the zip of the release") && leaves.contains("cursio-<version>-windows-x64.zip.sha256"), "section 6 does not say what Windows asks for");
+    // Mended to the new place (A881): what the card does on Windows is said in `docs/WINDOWS.md` (the README's old `## On Windows`, moved word for word), and
+    // the README, which keeps one sentence about Windows, must still not say that Windows downloads nothing.
+    let windows_page = flat(&read("docs/WINDOWS.md"));
     let readme = flat(&read("README.md"));
-    assert!(readme.contains("**Restart to update**") && !readme.contains("it downloads nothing on Windows"), "the README says that Windows downloads nothing, or does not say what the card does");
+    assert!(
+        windows_page.contains("**Restart to update**") && !windows_page.contains("it downloads nothing on Windows") && !readme.contains("it downloads nothing on Windows"),
+        "a page says that Windows downloads nothing, or `docs/WINDOWS.md` does not say what the card does"
+    );
     assert!(!read("src/config/windows_template.txt").contains("leave key download_updates"), "the settings file of Windows leaves out the key of the download, which runs there now");
     let about = read("src/settings_ui/about_page.rs");
     assert!(

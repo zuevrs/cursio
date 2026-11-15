@@ -69,7 +69,8 @@ fn the_zip_and_the_pages_that_say_how_to_start_it_name_the_stub() {
     assert!(package.contains(&format!("Copy-Item -LiteralPath $Stub -Destination (Join-Path $Stage '{STUB}')")), "package.ps1 does not put {STUB} at the root of the zip");
     // What a person reads to start it: the text in the zip, the page of the repository and the steps of an update by hand.
     assert!(read("release/windows/Read me first.txt").contains(&format!("double-click {STUB}")));
-    assert!(unix(&read("README.md")).contains(&format!("Double-click `{STUB}`")));
+    // Mended to the new place (A881): the steps for a PC moved from the README to `docs/WINDOWS.md`, word for word.
+    assert!(unix(&read("docs/WINDOWS.md")).contains(&format!("Double-click `{STUB}`")));
     assert!(unix(&read("docs/INSTALL.md")).contains(&format!("Start `{STUB}`")));
     // The page of the folder says what it is, and that a verb never goes through it.
     let page = unix(&read("release/windows/README.md"));
