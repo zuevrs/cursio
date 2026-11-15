@@ -1,7 +1,8 @@
 //! The doors that moved into the list of tabs have no button in the vertical layout (`build297_sessions_in_the_list`, his A857, the study `research95`, R5): the Sessions are the
 //! list's own group `Earlier` and a project is its heading, so while the list stands in the layout, at either edge, neither the bar nor the list's head has the Sessions button
-//! or the project's chip. The strip (the tabs along the top, or a window under 480 points), a list that is put away and the drawer of a list that hides itself keep both, as they
-//! were, and a button that a person hid is still a line of the one menu there and none where the list holds the door. The keys, the commands and the palette's lines are the
+//! or the project's chip. The strip (the tabs along the top, or a window under 480 points), a list that is put away (the window in one row, whose first head wears the Sessions
+//! button) and the drawer of a list that hides itself keep both doors where they were, and a button that a person hid is still a line of the one menu there and none where the
+//! list holds the door. The keys, the commands and the palette's lines are the
 //! same everywhere. The plan itself is data (`chrome_buttons::plan`, its own tests); these are the windows that draw it. GPUI's test platform; nothing is saved anywhere.
 
 use super::door_tests::{quiet_workspace, tab_of};
@@ -123,14 +124,18 @@ fn a_vertical_window_under_480_points_has_the_strip_and_keeps_both_doors(cx: &mu
     assert!(bar_holds(&seen, &lines, "projects-chip"), "and the project is the bar's (its chip is the first to give way to the room, and then it is a line of the menu): {lines:?}");
 }
 
+/// A list that is put away is the window in one row (`one_row.rs`): no bar is drawn, and the first head wears the way back for the list and the Sessions button, which is why the
+/// list's own rows are no home for the Sessions then. The plan still gives both doors to the bar, and that window has no bar to draw the chip in, as it had none before the
+/// Sessions moved (the folder and the branch are in the head's words).
 #[gpui_kit::test]
-fn a_list_that_is_put_away_leaves_both_doors_to_the_bar(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_leaves_the_sessions_button_to_the_first_head_and_the_chip_to_the_bar_that_is_not_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |ws| ws.sidebar.away = true);
     let seen = boxes(cx, handle, &workspace);
-    let lines = away(cx, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Away);
     assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the way back for the list, and the Sessions button after it: {:?}", names(&seen));
-    assert!(bar_holds(&seen, &lines, "projects-chip"), "the bar holds the project's door: {lines:?}");
+    let plan = chrome_buttons::plan(chrome_buttons::Facts { column: Column::Away, hidden: &chrome_buttons::Hidden::default(), update: false, waits: false });
+    assert_eq!((plan.sessions, plan.projects), (chrome_buttons::Home::Bar, chrome_buttons::Home::Bar), "the plan leaves both doors to the bar");
+    assert!(!seen.contains_key("projects-chip"), "a window in one row has no bar, so no chip: {:?}", names(&seen));
 }
 
 #[gpui_kit::test]
@@ -165,8 +170,17 @@ fn the_key_the_command_and_the_palette_line_of_each_door_stay_where_the_buttons_
         let offered = cx.update(|cx| workspace.read(cx).palette_entries(cx).iter().any(|entry| entry.choice == Choice::Command(command)));
         assert!(offered, "{command:?} is a line of the palette");
     }
+    // The key is heard where the keyboard is: in the pane in front, as a person's hands are while they work.
     cx.update(|cx| crate::app::bind_keys(cx));
-    cx.update_window(handle, |_, window, cx| window.press("cmd-alt-s", cx)).expect("the window is open");
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.focus_current(window, cx));
+        window.render_frame(cx);
+        window.press("cmd-alt-s", cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
     settle(cx);
     assert!(cx.update(|cx| workspace.read(cx).files.sessions.open), "the key opens the sessions where there is no button for them");
 }
