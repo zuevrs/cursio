@@ -51,8 +51,15 @@ pub const TOP_DARK: f32 = 0.16;
 /// The same on a LIGHT look: white at this alpha (there is nothing lighter than the paper to lay on a light control but white).
 pub const TOP_LIGHT: f32 = 0.90;
 
-/// How much more of the desktop the clear glass lets through than the calm one, on every surface: one step of 8 per cent.
+/// How much more of the desktop the clear glass lets through than the calm one, on every surface: one step of 8 per cent. The one surface that takes less is the sidebar of a dark look on a Mac
+/// (`CLEAR_SIDE_DARK`).
 pub const CLEAR_STEP: f32 = 0.08;
+
+/// The sidebar of a DARK look at the clear glass on a Mac: 67 per cent, one point under the calm one (`SIDE_DARK`, 68) and not a whole step (`CLEAR_STEP`), which would take it to 60. Over a white desktop the lightest of
+/// the dark looks (Nord, Everforest Dark) read white words on a sidebar that keeps 67 of its colour and do not on one that keeps 66, so this is the clearest sidebar that no look of the catalogue reads under its number
+/// (`theme::glass_contrast_tests`: at 60 twelve dark looks read under it, 102 pairs; at 66, two looks, 10 pairs; at 67, none; the 4.5 to 1 asked of words is the rule and it is not loosened). The pane, the panel and
+/// the well of the clear glass keep the plain step, and they read at it.
+pub const CLEAR_SIDE_DARK: f32 = 0.67;
 
 /// How much of the look's own colour the system's glass behind the whole window is tinted with, on a DARK look: 34 per cent. This is the ONE
 /// place that says it (build119, t4): `Theme::tint` (the window's own glass, and the miniature in the settings, which lays the same tint over a
@@ -225,7 +232,7 @@ pub fn picture_tint() -> Option<[f32; 4]> {
     *PICTURE_TINT.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// How see-through the glass is. Calm is the one that ships. Clear is every alpha one step lower (`CLEAR_STEP`): it is drawn into pictures
+/// How see-through the glass is. Calm is the one that ships. Clear is every alpha one step lower (`CLEAR_STEP`, but the sidebar of a dark look on a Mac, `CLEAR_SIDE_DARK`): it is drawn into pictures
 /// for the owner to look at beside the calm one (`CURSIO_GLASS_STRENGTH=clear` in the offscreen build, nothing else reads it) and is not a
 /// setting.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
@@ -267,7 +274,12 @@ impl Strength {
             Strength::Calm => 0.0,
             Strength::Clear => CLEAR_STEP,
         };
-        Alphas { pane: pane - less, side: side - less, panel: panel - less, well: well - less }
+        let side = match (self, platform, dark) {
+            // The sidebar of a dark look is the surface the lightest looks stop reading on, so its clear glass is the number that still reads, not a whole step (`CLEAR_SIDE_DARK`).
+            (Strength::Clear, Platform::Mac, true) => CLEAR_SIDE_DARK,
+            _ => side - less,
+        };
+        Alphas { pane: pane - less, side, panel: panel - less, well: well - less }
     }
 }
 
@@ -297,10 +309,17 @@ mod tests {
         // pins of the words stop them where they are (the sidebar: `glass_contrast_tests`; the pane: the pill of the picked tab, `theme::tests`). A light look is what it always was.
         assert_eq!((GLASS_DARK, SIDE_DARK, PANEL_DARK, WELL_DARK), (0.82, 0.68, 0.80, 0.60));
         assert_eq!((GLASS_LIGHT, SIDE_LIGHT, PANEL_LIGHT, WELL_LIGHT), (0.72, 0.62, 0.68, 0.50));
+        // The clear glass of a dark look on a Mac is the calm one a step under on the pane, the panel and the well, and the sidebar one point under (`CLEAR_SIDE_DARK`): a whole step would
+        // take twelve dark looks under the 4.5 to 1 of their words over a white desktop. A light look's, and Windows', are the plain step.
+        assert_eq!(CLEAR_SIDE_DARK, 0.67);
+        let clear = Strength::Clear.alphas_on(Platform::Mac, true);
+        assert!((clear.pane - 0.74).abs() < 1e-6 && (clear.side - 0.67).abs() < 1e-6 && (clear.panel - 0.72).abs() < 1e-6 && (clear.well - 0.52).abs() < 1e-6, "{clear:?}");
+        let windows = Strength::Clear.alphas_on(Platform::Windows, true);
+        assert!((windows.side - (WIN_SIDE_DARK - CLEAR_STEP)).abs() < 1e-6, "Windows keeps the plain step on its sidebar: {windows:?}");
     }
 
     #[test]
-    fn the_calm_glass_keeps_the_pane_the_most_of_itself_and_the_clear_one_is_one_step_under_it_everywhere() {
+    fn the_calm_glass_keeps_the_pane_the_most_of_itself_and_the_clear_one_is_one_step_under_it_but_on_the_sidebar_of_a_dark_look() {
         for dark in [true, false] {
             let calm = Strength::Calm.alphas(dark);
             let clear = Strength::Clear.alphas(dark);
@@ -309,7 +328,9 @@ mod tests {
             for (name, calm, clear) in
                 [("pane", calm.pane, clear.pane), ("side", calm.side, clear.side), ("panel", calm.panel, clear.panel), ("well", calm.well, clear.well)]
             {
-                assert!((calm - clear - CLEAR_STEP).abs() < 1e-6, "{name}: clear is one step under calm ({calm} and {clear})");
+                // One step under the calm glass on every surface but one: the sidebar of a dark look, where the clear glass is the point that the lightest looks still read on (`CLEAR_SIDE_DARK`).
+                let step = if dark && name == "side" { SIDE_DARK - CLEAR_SIDE_DARK } else { CLEAR_STEP };
+                assert!((calm - clear - step).abs() < 1e-6, "{name}: clear is {step} under calm ({calm} and {clear})");
                 assert!(clear > 0.3, "{name}: no surface is all but gone ({clear})");
             }
         }
