@@ -1,0 +1,48 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{PATH}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 11: the Sessions panel lists what an agent kept. A Thread of "Claude Code" (the stand-in agent behind claude-agent-acp.cmd, which files its session where Claude Code files its own,
+# under the home's .claude\projects, one file for the session whose first line is the first thing the person said) has one turn; the panel at the left is opened and must list that session
+# with what was said first (the session is listed once its Thread is closed: while it is open it is a running one). A click on the row asks for the session back through the npm adapter
+# (--resume), and with no npx on the PATH, as here, that does not start: what the Thread then says and shows is read.
+wait 1500
+wait_for dump 20000 project>
+chatstart "$CURSIO_BIN" acp --name "Claude Code" -- claude-agent-acp
+wait_for chat 40000 ready: yes
+type remember the word blueberry
+key enter
+wait_for chat 40000 footer fine: done
+ctl new-tab
+wait 1500
+ctl tab-close-0
+wait 2000
+describe {{OUT}}\describe_closed.txt
+ctl sessions
+wait 2500
+frame
+frame
+controls {{OUT}}\controls_sessions.txt
+describe {{OUT}}\describe_sessions.txt
+dump {{OUT}}\dump_sessions.txt
+render {{OUT}}\1_sessions.png
+ctl session-row-0
+wait 6000
+frame
+frame
+describe {{OUT}}\describe_resumed.txt
+chat {{OUT}}\chat_resumed.txt
+dump {{OUT}}\dump_resumed.txt
+render {{OUT}}\2_resumed.png
+scale {{OUT}}\scale.txt
+quit
+#? match describe_closed.txt ^closed tabs: 1: Claude Code .* goes back to its session
+#? has describe_sessions.txt sessions listed: 1 (0 pinned, 0 more archived)
+#? has describe_sessions.txt session 0:  "remember the word blueberry" (Claude Code, project)
+#? has describe_sessions.txt sessions earlier: 1: [Claude Code] remember the word blueberry
+#? has chat_resumed.txt state: ended: Claude Code is not installed
+#? has chat_resumed.txt cursio: acp: cannot run npx: it is not there
+#? has dump_resumed.txt acp --name "Claude Code" --resume standin-1 --tools
+#? has dump_resumed.txt panes -- npx -y @agentclientprotocol/claude-agent-acp@0.102.0
+#? exists 1_sessions@*x.png
+#? exists 2_resumed@*x.png
