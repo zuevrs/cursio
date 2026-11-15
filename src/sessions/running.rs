@@ -31,9 +31,6 @@ const SKEW: Duration = Duration::from_secs(5);
 /// ends, and a pid file stays when its program was killed or the computer went down: a program that began later than that is another.
 const REUSED_AFTER: Duration = Duration::from_secs(120);
 
-/// The most pid files that are looked into: a folder that holds thousands of them is not one that Claude Code made.
-const MOST_MARKERS: usize = 256;
-
 /// How long a window may go without reading before it has forgotten what it saw (`Memory`): the panel was shut, and what it saw is not what is there now.
 pub const FORGET_AFTER: Duration = Duration::from_secs(30);
 
@@ -488,16 +485,16 @@ pub fn roots_of(root: &Path) -> Vec<PathBuf> {
 /// an agent that was never run here, the second is a list that cannot be read.
 fn markers_in(dir: &Path) -> std::io::Result<Vec<Marker>> {
     let entries = std::fs::read_dir(dir)?;
-    // The newest `MOST_MARKERS` of the `.json` files, and not the first that the folder lists: a folder that holds more than that has pid files
+    // The newest `MOST_PID_FILES` of the `.json` files, and not the first that the folder lists: a folder that holds more than that has pid files
     // that nobody cleared (a program that was killed leaves its own), and the programs that run now are the newer ones. What is not a `.json` file
-    // takes no place of one that is.
+    // takes no place of one that is, and a folder that holds thousands of them is not one that Claude Code made.
     let mut files: Vec<(Option<SystemTime>, PathBuf)> = entries
         .flatten()
         .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
         .map(|entry| (entry.metadata().ok().and_then(|meta| meta.modified().ok()), entry.path()))
         .collect();
     files.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
-    files.truncate(MOST_MARKERS);
+    files.truncate(crate::vendors::claude::MOST_PID_FILES);
     Ok(files.into_iter().filter_map(|(written, path)| read_small(&path).and_then(|text| marker_of(&text, written))).collect())
 }
 

@@ -517,3 +517,6 @@ fn the_list_of_pi_has_the_good_sessions_whatever_file_lies_beside_them() {
 // What the pass left (b1591 to b1593), written after it and in its lab: a last line that is longer than what is read.
 #[path = "hostile_leftovers_tests.rs"]
 mod leftovers;
+
+#[path = "hostile_markers_tests.rs"]
+mod markers;
