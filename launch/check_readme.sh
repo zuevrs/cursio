@@ -70,5 +70,18 @@ grep -qF 'docs/WINDOWS.md#what-does-not-work-yet' "$readme" || say "README.md ha
 # The GIFs are kept.
 [ "$(find docs/img/gif -name '*.gif' | wc -l)" -ge 6 ] || say "a GIF of docs/img/gif is gone (they stay)"
 
+# The About box of the repository says what the README says: its description is the README's sentence (the first
+# line after the headline), and GitHub takes at most 350 characters.
+settings=launch/GITHUB_SETTINGS.md
+if [ -f "$settings" ]; then
+  sentence=$(awk 'found && NF { print; exit } /^\*\*Run every coding agent side by side\.\*\*$/ { found = 1 }' "$readme")
+  description=$(awk '/^\*\*Description\*\*/ { want = 1; next } want && /^```/ { if (inside) exit; inside = 1; next } want && inside { print }' "$settings")
+  [ -n "$description" ] || say "$settings has no description block under '**Description**'"
+  [ "$description" = "$sentence" ] || say "$settings: the description is not the README's sentence"
+  [ "${#description}" -le 350 ] || say "$settings: the description is longer than the 350 characters that GitHub allows"
+else
+  say "$settings is not there"
+fi
+
 [ "$fail" = 0 ] && echo "check_readme: PASS"
 exit "$fail"
