@@ -5,7 +5,6 @@
 
 use super::agent_switch::model_goes_along;
 use super::limit_continue_window_tests::{PANE, Scene, THREE, at_its_limit, no_accounts, settle, thread_now};
-use super::*;
 use crate::chat::Item;
 use crate::chat_ui::ChatEvent;
 use gpui_kit::TestAppContext;
