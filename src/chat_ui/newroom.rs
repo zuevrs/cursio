@@ -213,6 +213,9 @@ pub(super) struct Placing {
     /// Whether the first menu of the model has its row of tabs, as the list of agents said when the button of the chip last asked, and when (`menu_tabbed`). The button writes
     /// it from its own draw, which runs after the Thread's has returned; the Thread's own draw cannot ask the list itself (it reads every Thread of the window, this one too).
     pub(super) tabbed: Rc<Cell<Option<(std::time::Instant, bool)>>>,
+    /// Whether the first menu of the model is to open by itself for this Thread (`agent_tabs::Wish`): the window asks after it switched the Thread with a row of the tabs that
+    /// carried no model, and the button of the chip does it when it is drawn.
+    pub(super) wish: Rc<Cell<super::agent_tabs::Wish>>,
     /// Where the tiles of the new tab's page come from (`start_page`): the same list in an order that stays, none where the Thread is not to be switched;
     /// none until the window has said, and then there is no page.
     start: Option<super::agent_list::AgentsSource>,
@@ -368,6 +371,18 @@ impl ChatView {
     /// was drawn last: the plan of the menu's height uses it, one frame late at the first draw, and the button asks for a new draw when the answer changes.
     pub(super) fn menu_tabbed(&self) -> bool {
         self.placing.tabbed.get().is_some_and(|(_, tabbed)| tabbed)
+    }
+
+    /// The window switched this Thread to another agent with a row of the first menu's tabs and carried no model: the first menu opens by itself, once, when the chip is drawn
+    /// (and the person has not begun to write), so that the model of the new agent is chosen where the person was.
+    pub(crate) fn want_model_menu(&self) {
+        self.placing.wish.set(super::agent_tabs::Wish::Asked(std::time::Instant::now()));
+    }
+
+    /// What is wished of the first menu, for a test to read.
+    #[cfg(test)]
+    pub(crate) fn model_menu_wish(&self) -> super::agent_tabs::Wish {
+        self.placing.wish.get()
     }
 
     /// The window tells where the tiles of the new tab's page come from (`start_page`): the agents that are here in an order that does not follow the

@@ -125,11 +125,11 @@ impl Workspace {
                     this.note_focus(id, cx);
                     this.pick_agent(id, agent, *alt, window, cx);
                 }
-                // A model of another agent in the first menu's row of tabs: the Thread goes on with that agent as a row of the list of agents does, started with the model
-                // where the agent's card can start with one.
+                // A row of another agent's tab in the first menu: the Thread goes on with that agent as a row of the list of agents does, started with the model where the
+                // agent's card can start with one, and with its first menu open where none goes along.
                 ChatEvent::PickAgentModel { id: agent, model, alt } => {
                     this.note_focus(id, cx);
-                    this.pick_agent_with(id, agent, Some(model), *alt, window, cx);
+                    this.pick_agent_with(id, agent, model.as_deref(), true, *alt, window, cx);
                 }
                 // A tile of the new tab's page, other than the agent that the tab is with already (`chat_ui::start_page`): this tab becomes that agent's Thread, or a Terminal,
                 // in the same pane; with the alt key a new tab is made for it and the page stays.

@@ -14,6 +14,7 @@ use super::model_menu::{self, Part};
 use super::{model_search, model_stars};
 use crate::chat_options::{ModelControl, ModelRow};
 use model_search::Line;
+use std::time::{Duration, Instant};
 
 /// What a tab of an agent that has told no models says on its one row, before the agent's name.
 pub(super) const CONTINUE_WITH: &str = "Continue with";
@@ -269,6 +270,39 @@ pub(super) fn list_rows(control: &ModelControl) -> usize {
 /// How tall the head is when its list shows `rows` rows: the row of tabs, a hairline, the field's well and the list (a row and its gap each, less the gap after the last).
 pub(super) fn head_height(rows: usize) -> f32 {
     TAB_BOX + 1.0 + WELL + rows as f32 * ROW_PITCH - 2.0
+}
+
+/// How long a Thread that a row of the tabs switched waits for its model chip to be drawn before the window stops wanting its first menu opened: the agent takes a moment to
+/// say what it has (the chip is drawn from that), and a person who went to another tab meanwhile is not met by a menu that opens by itself much later.
+pub const WISH_FOR: Duration = Duration::from_secs(20);
+
+/// Whether the first menu of the model opens by itself, once, for a Thread that a row of the tabs switched to another agent and that carried no model: the person is to choose the
+/// model of the new agent, and the menu is where they were. `Idle` is the usual; `Asked` is the window's word, and when it was said; `Open` is a menu that was let open and that
+/// the chip holds open until it is dismissed.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wish {
+    #[default]
+    Idle,
+    Asked(Instant),
+    Open,
+}
+
+impl Wish {
+    /// What the wish is after the chip was drawn at `now`, and whether this is the draw that lets the menu open. A wish opens the menu at the first draw of the chip, unless the person
+    /// has begun to write in the field (a menu that took the keyboard would take what they type) or the wish is old (`WISH_FOR`).
+    pub fn at_draw(self, now: Instant, typing: bool) -> (Wish, bool) {
+        match self {
+            Wish::Idle => (Wish::Idle, false),
+            Wish::Open => (Wish::Open, false),
+            Wish::Asked(at) if typing || now.saturating_duration_since(at) > WISH_FOR => (Wish::Idle, false),
+            Wish::Asked(_) => (Wish::Open, true),
+        }
+    }
+
+    /// Whether the chip holds the menu open while it is drawn.
+    pub fn held(self) -> bool {
+        self == Wish::Open
+    }
 }
 
 #[cfg(test)]

@@ -964,10 +964,10 @@ pub enum ChatEvent {
     /// `Done anyway` in the row under the last row of a Thread whose turn a plugin that checks turns holds (`turn_hold`): the window asks the server to let the
     /// turn count done (`Request::TurnRelease`), the one way a hold is let go.
     TurnRelease,
-    /// A model of another agent was chosen in the first menu's row of tabs (`agent_tabs`): the agent's catalogue id, the model's value as that agent listed it, and
-    /// whether the alt key was held (a new tab, as `PickAgent` has it). The window switches the Thread as `PickAgent` does and starts the agent with the model where the
-    /// agent's card has a flag for one (`Workspace::pick_agent_with`).
-    PickAgentModel { id: String, model: String, alt: bool },
+    /// A row of another agent's tab was chosen in the first menu (`agent_tabs`): the agent's catalogue id, the model's value as that agent listed it (none for the row that goes on
+    /// with an agent that listed none), and whether the alt key was held (a new tab, as `PickAgent` has it). The window switches the Thread as `PickAgent` does and starts the agent
+    /// with the model where the agent's card has a flag for one; where none goes along, the first menu of the new Thread opens by itself (`Workspace::pick_agent_with`).
+    PickAgentModel { id: String, model: Option<String>, alt: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

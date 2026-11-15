@@ -47,6 +47,8 @@ fn codex_lists() {
 /// The chip of the model pressed in a window `width` wide, and what is drawn.
 fn opened_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, width: f32) -> Boxes {
     let items = settings();
+    // A menu that is open is shut in an update of its own: the press that opens the next one is then the first of the update, as a hand's is.
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(760.0)));
         window.bounds_changed(cx);
@@ -61,6 +63,13 @@ fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Te
 
 fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
+}
+
+/// What is drawn once what eases in (about 200 ms of the wall clock) has come to rest.
+fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+    cx.executor().advance_clock(std::time::Duration::from_millis(400));
+    crate::widgets::advance_clock(std::time::Duration::from_millis(400));
+    seen(cx, handle)
 }
 
 /// What is starred, by agent: the config's own words for it, which the Thread's book is told (`Book::take`); an agent that is not named has none.
@@ -105,7 +114,8 @@ fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<
     let listening = cx.update(|cx| {
         cx.subscribe(view, move |_, event: &ChatEvent, _| match event {
             ChatEvent::PickAgent { id, alt } => kept.borrow_mut().push(format!("agent {id} alt={alt}")),
-            ChatEvent::PickAgentModel { id, model, alt } => kept.borrow_mut().push(format!("agent {id} model {model} alt={alt}")),
+            ChatEvent::PickAgentModel { id, model: Some(model), alt } => kept.borrow_mut().push(format!("agent {id} model {model} alt={alt}")),
+            ChatEvent::PickAgentModel { id, model: None, alt } => kept.borrow_mut().push(format!("agent {id} alt={alt}")),
             _ => {}
         })
     });
@@ -297,8 +307,9 @@ fn the_head_stays_inside_the_pane_at_every_width_a_menu_is_made_for(cx: &mut Tes
             let Some(at) = boxes.get(name) else { continue };
             assert!(at.0 >= -0.5 && at.0 + at.2 <= width + 0.5, "{width} pt: {name} stays inside the window: {at:?}");
         }
-        let tabs = boxes["chat-model-tabs"];
-        let last = boxes["chat-model-tab-gemini-cli"];
+        let drawn = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{width} pt: {name} is drawn: {:?}", boxes.keys().filter(|key| key.starts_with("chat-model")).collect::<Vec<_>>()));
+        let tabs = drawn("chat-model-tabs");
+        let last = drawn("chat-model-tab-gemini-cli");
         assert!(last.0 + last.2 <= tabs.0 + tabs.2 + 0.5, "{width} pt: the last tab is inside the row: {tabs:?} {last:?}");
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     }
@@ -359,7 +370,8 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
         cx.update_window(handle, |_, window, cx| click_named(window, cx, "chat-setting-model")).unwrap();
         cx.run_until_parked();
         let Some((_, tall)) = cx.update_window(handle, |_, _, cx| view.read(cx).open_menu()).unwrap() else { continue };
-        let open = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0, 1100.0)).unwrap();
+        cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 860.0, 1100.0)).unwrap();
+        let open = settled(cx, handle);
         if !open.contains_key("chat-model-tabs") {
             // The chip of an agent with one row opens that row's list at once, and the list has no tabs.
             cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
@@ -369,14 +381,62 @@ fn the_plan_of_the_tabbed_menu_is_never_shorter_than_the_menu_that_is_drawn_and_
         assert!(foot - top <= tall + 0.5, "{who}: the plan says {tall} points, the menu is {} tall", foot - top);
         assert!(tall - (foot - top) <= 40.0, "{who}: the plan does not leave a wide gap under the menu: {tall} against {}", foot - top);
         // Every tab is as tall as the first one: the menu opens upward from its chip, and one that grew or shrank would move under the pointer.
-        for step in 0..3 {
-            let walked = press(cx, handle, "right");
-            let (_, walked_foot) = reach(&walked);
-            let (walked_top, _) = reach(&walked);
-            assert!((walked_top - top).abs() <= 0.5 && (walked_foot - foot).abs() <= 0.5, "{who}: tab {} is as tall as the first: {top} {foot} against {walked_top} {walked_foot}", step + 1);
+        let tabs: Vec<String> = names_with(&open, "chat-model-tab-").into_iter().filter(|name| !name.ends_with("-lit")).collect();
+        assert!(tabs.len() >= 3, "{who}: the star and two agents at least: {tabs:?}");
+        for name in &tabs {
+            click(cx, handle, name);
+            let walked = settled(cx, handle);
+            assert_eq!(lit_tab(&walked), [name["chat-model-tab-".len()..].to_string()], "{who}: the tab that was pressed is lit: {walked:?}");
+            let (walked_top, walked_foot) = reach(&walked);
+            assert!((walked_top - top).abs() <= 0.5 && (walked_foot - foot).abs() <= 0.5, "{who}: {name} is as tall as the first: {top} {foot} against {walked_top} {walked_foot}");
         }
         measured += 1;
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     }
     assert!(measured >= 5, "a tabbed menu of each agent was held to its plan: {measured}");
+}
+
+/// The chip drawn with what the agent says of its settings, and no menu open.
+fn chip_drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
+    let items = settings();
+    cx.update_window(handle, |_, window, cx| {
+        close_menu(window, cx);
+        terminal.update(cx, |terminal, cx| {
+            let hello = Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) };
+            terminal.hears(&[hello, Event::Settings { items }], cx);
+        });
+        view.update(cx, |_, cx| cx.notify());
+        drawn_again(window, cx)
+    })
+    .unwrap()
+}
+
+#[gpui_kit::test]
+fn a_menu_that_the_window_wished_open_opens_once_at_the_first_draw_and_stays_shut_once_it_is_shut(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    tell(cx, &view, three_ready);
+    let before = chip_drawn(cx, handle, &terminal, &view);
+    assert!(!before.contains_key("chat-model-menu"), "the chip is drawn and no menu is open: {before:?}");
+    view.update(cx, |view, _| view.want_model_menu());
+    let after = seen(cx, handle);
+    assert!(after.contains_key("chat-model-menu"), "the first draw after the wish opens the menu: {after:?}");
+    assert!(after.contains_key("chat-model-tabs"), "it is the first menu, with its row of tabs: {after:?}");
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    let shut = seen(cx, handle);
+    assert!(!shut.contains_key("chat-model-menu"), "Escape shuts it: {shut:?}");
+    let later = seen(cx, handle);
+    assert!(!later.contains_key("chat-model-menu"), "the wish was served once: the menu does not open again: {later:?}");
+    assert_eq!(view.read_with(cx, |view, _| view.model_menu_wish()), crate::chat_ui::agent_tabs::Wish::Idle, "nothing is wished of the menu any more");
+}
+
+#[gpui_kit::test]
+fn a_menu_that_the_window_wished_open_does_not_open_over_words_that_are_being_written(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
+    tell(cx, &view, three_ready);
+    chip_drawn(cx, handle, &terminal, &view);
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("fix the tests", window, cx)))).unwrap();
+    view.update(cx, |view, _| view.want_model_menu());
+    let boxes = seen(cx, handle);
+    assert!(!boxes.contains_key("chat-model-menu"), "words in the field: the menu does not open and take them: {boxes:?}");
+    assert_eq!(view.read_with(cx, |view, _| view.model_menu_wish()), crate::chat_ui::agent_tabs::Wish::Idle, "...and the wish is gone, so that it does not come when the words are sent");
 }

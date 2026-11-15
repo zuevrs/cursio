@@ -645,15 +645,16 @@ impl Workspace {
     /// pane; one that has said something goes on with it in the same pane too, with a brief of what was said (`continue_in_place`), or in a new tab
     /// as a hand-off always did where `alt` says so.
     pub(super) fn pick_agent(&mut self, pane: PaneId, agent: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
-        self.pick_agent_with(pane, agent, None, alt, window, cx);
+        self.pick_agent_with(pane, agent, None, false, alt, window, cx);
     }
 
-    /// `pick_agent` for a row of the first menu's tab of another agent (`chat_ui::agent_tabs`): `model` is the value the row gave, which goes along only where the
+    /// `pick_agent` for a row of the first menu's tab of another agent (`chat_ui::agent_tabs`, `from_tabs`): `model` is the value the row gave, which goes along only where the
     /// agent's card names a flag that starts it with a model and the window saw the agent list that value (`agent_tabs::carries`); otherwise the agent is started at
-    /// its own default and the person chooses a model from the chip of the new Thread (the menu does not open by itself: it would take the keyboard from the field).
+    /// its own default and the first menu of the new Thread opens by itself, once, when its chip is drawn (`ChatView::want_model_menu`; not where the person has begun to write by then).
     /// A hand-off to a new tab (`alt`, where the pane has a session to carry) starts from that session and carries no model; where `alt` cannot be done the
     /// switch is in place and the model goes along as it does for a press with no key.
-    pub(super) fn pick_agent_with(&mut self, pane: PaneId, agent: &str, model: Option<&str>, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn pick_agent_with(&mut self, pane: PaneId, agent: &str, model: Option<&str>, from_tabs: bool, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
         // The last line of the list is no agent: the Agents page of Settings, where the whole catalogue is (nothing is installed or run, and the Thread is as it was).
         if agent == agent_list::ADD_AGENT {
             cx.emit(WorkspaceEvent::AgentCatalogue);
@@ -702,16 +703,28 @@ impl Workspace {
             Some(model) => entry.start_line_with_model(model),
             None => entry.start_line(),
         };
+        // A row of the tabs that carried no model leaves the choice of it to the person, in the first menu of the new Thread.
+        let wish = from_tabs && carried.is_none() && hand_off.is_none();
         if !said {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &[], String::new(), None, None, window, cx);
+            if wish && let Some(new_pane) = new_pane {
+                self.want_model_menu(new_pane, cx);
+            }
             return;
         }
         if let Some(to) = hand_off {
             self.hand_off_pane(pane, to, window, cx);
             return;
         }
-        self.continue_in_place(pane, entry, line, cwd, window, cx);
+        self.continue_in_place(pane, entry, line, cwd, wish, window, cx);
+    }
+
+    /// The first menu of the model of the Thread in `pane` is to open by itself when its chip is drawn (`ChatView::want_model_menu`).
+    fn want_model_menu(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone()) {
+            chat.read(cx).want_model_menu();
+        }
     }
 
     /// The row `Terminal` of the list was chosen for the Thread in `pane`: this tab becomes a plain shell, in the same pane and the same folder
@@ -793,7 +806,8 @@ impl Workspace {
     /// as it is, and it stays in the list of sessions), the new agent starts in the same folder, the old messages stay above a quiet note
     /// (`Continued with Codex \u{b7} Summary`), and the new agent's first message is the pointer to the brief that a hand-off writes, exactly as it
     /// writes it (`handoff::first_prompt`), which the Thread shows as a small folded card. The brief is made from what the switch of what goes along says.
-    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    #[allow(clippy::too_many_arguments)]
+    fn continue_in_place(&mut self, pane: PaneId, entry: catalogue::Entry, line: String, cwd: Option<PathBuf>, wish: bool, window: &mut Window, cx: &mut Context<Self>) {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
@@ -820,7 +834,10 @@ impl Workspace {
         // Nothing was asked that a brief could carry (only a thing the agent did): the old messages stay and the new agent starts with nothing to read.
         if brief.asks == 0 && brief.last.is_empty() {
             self.note_agent_used(cwd.as_deref(), &entry.id, cx);
-            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            let new_pane = self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, String::new(), None, None, window, cx);
+            if wish && let Some(new_pane) = new_pane {
+                self.want_model_menu(new_pane, cx);
+            }
             return;
         }
         let (branch_dir, handoffs_dir, to_name, from_for_file) = (cwd.clone(), crate::config::data_dir().join("handoffs"), entry.name.clone(), from_name.clone());
@@ -835,7 +852,7 @@ impl Workspace {
                     (markdown, saved)
                 })
                 .await;
-            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), markdown, saved, window, cx));
+            let _ = this.update_in(cx, |this, window, cx| this.finish_continue(pane, entry, line, cwd, kept, mode, (from_name, folder), markdown, saved, wish, window, cx));
         })
         .detach();
     }
@@ -853,6 +870,7 @@ impl Workspace {
         (from_name, folder): (String, String),
         markdown: String,
         saved: Option<PathBuf>,
+        wish: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -874,13 +892,16 @@ impl Workspace {
         self.note_agent_used(cwd.as_deref(), &entry.id, cx);
         // Where the last turn ended well and nothing waits in the field, the new agent has nothing to answer yet: the pointer goes as the first part of
         // the person's next message, and the field is ready at once (`quiet_switch`).
-        if self.switch_is_quiet(pane, cx) {
+        let new_pane = if self.switch_is_quiet(pane, cx) {
             let prelude = handoff::quiet_prelude(&prompt);
-            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx);
-            return;
+            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, Some(prelude), None, window, cx)
+        } else {
+            let unsent = unsent_brief_words(saved.as_deref());
+            self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx)
+        };
+        if wish && let Some(new_pane) = new_pane {
+            self.want_model_menu(new_pane, cx);
         }
-        let unsent = unsent_brief_words(saved.as_deref());
-        self.replace_chat_in_pane(pane, &line, cwd, entry.name.clone(), &kept, note, None, Some((prompt, Vec::new(), unsent)), window, cx);
     }
 }
 
