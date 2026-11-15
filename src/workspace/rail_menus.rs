@@ -199,7 +199,7 @@ impl Workspace {
                                         .items_center()
                                         .rounded(px(crate::design::R_SMALL))
                                         .border_1()
-                                        .border_color(theme.card_border)
+                                        .border_color(crate::design::edge_on(&theme, crate::theme::over(theme.chip, theme.overlay)))
                                         .bg(theme.chip)
                                         .child(name_field),
                                     || "mark-name".to_string(),

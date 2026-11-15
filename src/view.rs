@@ -1642,7 +1642,7 @@ impl TerminalView {
                 .rounded(px(10.0))
                 .bg(theme.overlay)
                 .border_1()
-                .border_color(theme.overlay_border)
+                .border_color(design::edge(&theme, design::Tone::Floating))
                 .shadow(vec![BoxShadow {
                     color: gpui_kit::black().opacity(0.16),
                     offset: point(px(0.0), px(6.0)),

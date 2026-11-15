@@ -255,7 +255,7 @@ impl Workspace {
             .rounded(px(CARD_RADIUS))
             .bg(float_fill(&theme))
             .border_1()
-            .border_color(if has_it { theme.pane_focus } else { theme.card_border })
+            .border_color(if has_it { theme.pane_focus } else { design::edge_on(&theme, float_fill(&theme)) })
             .shadow(design::shadow(&theme, Tone::Floating))
             .when(!carried, |frame| frame.occlude())
             .when(clear < 1.0, |frame| frame.opacity(clear))

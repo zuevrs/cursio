@@ -831,7 +831,7 @@ impl Render for FactsCard {
                     .overflow_hidden()
                     .bg(crate::theme::to_hsla(theme.term.bg))
                     .border_1()
-                    .border_color(theme.card_border)
+                    .border_color(crate::design::edge_on(&theme, crate::theme::to_hsla(theme.term.bg)))
                     .child(super::overview::hover_thumbnail(arts, theme)),
                 || "tab-hover-thumb".to_string(),
             )

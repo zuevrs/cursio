@@ -923,7 +923,7 @@ impl PickerSheet {
             return named(div().p(px(controls::LG)), move || name.clone()).into_any_element();
         };
         let Some(glance) = self.glance() else {
-            let bar = |width: f32| div().h(px(8.0)).w(px(width)).rounded(px(design::R_SMALL)).bg(design::fill(&theme, Tone::Sunken));
+            let bar = |width: f32| div().h(px(8.0)).w(px(width)).rounded_full().bg(design::fill(&theme, Tone::Sunken));
             return named(
                 div().p(px(controls::LG)).flex().flex_col().gap(px(controls::SM)).child(bar(160.0)).child(bar(240.0)).child(bar(120.0)),
                 move || name.clone(),
