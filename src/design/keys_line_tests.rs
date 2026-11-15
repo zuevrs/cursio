@@ -6,7 +6,7 @@ use std::path::Path;
 #[test]
 fn an_act_is_its_key_then_its_word_and_the_acts_are_parted_by_a_point() {
     assert_eq!(words(&[CHOOSE, TAKE, CLOSE]), "\u{2191}\u{2193} choose \u{b7} \u{21b5} take \u{b7} esc close");
-    assert_eq!(words(&[REPLY]), "r reply");
+    assert_eq!(words(&[TAKE_BACK]), "esc take it back");
     assert_eq!(words(&[]), "");
 }
 
@@ -18,7 +18,7 @@ fn each_list_says_its_keys_from_the_one_table() {
 }
 
 /// Every act of the table, to read it as a whole.
-const ACTS: [Key; 14] = [CHOOSE, TAKE, TAKE_WITH_TAB, CLOSE, BACK, ADD_TO_PROMPT, REPLY, SEEN, TAKE_BACK, DISMISS, YES_NO, ANSWER_ONE, TYPE_IT, OPTIONS];
+const ACTS: [Key; 8] = [CHOOSE, TAKE, TAKE_WITH_TAB, CLOSE, BACK, ADD_TO_PROMPT, TAKE_BACK, DISMISS];
 
 #[test]
 fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
@@ -32,10 +32,8 @@ fn one_act_has_one_word_and_it_is_not_one_of_the_old_ones() {
         assert_eq!(act.word, act.word.to_lowercase());
         assert!(act.word.chars().count() <= 14, "`{}` is not a word to read at a glance", act.word);
     }
-    // The acts that the rail's card and the files' picking share with the lists are the same words: `back` and `close` are the table's.
-    assert_eq!((OPTIONS.word, BACK.word), ("back", "back"));
-    assert_eq!(answer_among(4), "1\u{2013}4 answer");
-    assert_eq!(answer_among(30), "1\u{2013}9 answer", "a number has one key: no more than nine");
+    // The files' picking says `back` and the lists `close`: the table's words.
+    assert_eq!((BACK.word, CLOSE.word), ("back", "close"));
 }
 
 #[test]
@@ -50,7 +48,7 @@ const PLACES: [(&str, &str); 5] = [
     ("src/chat_ui/view_offers.rs", "keys_line::OFFERS"),
     ("src/workspace/files_view.rs", "keys_line::FILES"),
     ("src/palette.rs", "keys_line::CHOOSE"),
-    ("src/rail_ui.rs", "keys_line::REPLY"),
+    ("src/rail_ui.rs", "keys_line::TAKE_BACK"),
 ];
 
 /// What those places said by hand before: a place that has one of these again has a line of its own.
