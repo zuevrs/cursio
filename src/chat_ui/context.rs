@@ -7,12 +7,13 @@
 //! or a program is at the end.
 
 use crate::assets;
-use crate::chat_offer::{Skill, Symbol};
+use crate::chat_offer::{GitKind, GitRef, Skill, Symbol};
 use crate::gitops::{self, Scope};
 use gpui_kit::App;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// What a pill stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -31,11 +32,13 @@ pub enum Kind {
     /// An element that was picked on a page with the Annotate button of the browser (`annotation_chip`): the browser puts it there, numbered, and the
     /// agent is told it as data in one block after the person's words.
     Annotation,
+    /// A commit or a branch of the clone (`@git:`): what git says of it goes along as a file, and its name stays in the field.
+    Git,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 9] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation];
+    pub const ALL: [Kind; 10] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -50,6 +53,7 @@ impl Kind {
             Kind::Paste => "paste",
             Kind::Thread => "thread",
             Kind::Annotation => "annotation",
+            Kind::Git => "git",
         }
     }
 
@@ -61,7 +65,7 @@ impl Kind {
             Kind::Paste => "The pasted text".to_string(),
             Kind::Thread => "The earlier Thread".to_string(),
             Kind::Annotation => "The annotation".to_string(),
-            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => format!("@{}", self.word()),
+            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => format!("@{}", self.word()),
         }
     }
 
@@ -77,6 +81,7 @@ impl Kind {
             Kind::Paste => "Pasted text",
             Kind::Thread => "Earlier Thread",
             Kind::Annotation => "Annotation",
+            Kind::Git => "Git",
         }
     }
 
@@ -95,13 +100,14 @@ impl Kind {
             Kind::Thread => assets::CHAT,
             // The glyph that the Annotate button wears in the card of the browser: the chip is what that button picked.
             Kind::Annotation => assets::ANNOTATE,
+            Kind::Git => assets::GIT_BRANCH,
         }
     }
 
     /// What the file that it is kept in ends with.
     pub fn extension(self) -> &'static str {
         match self {
-            Kind::Diff => "diff",
+            Kind::Diff | Kind::Git => "diff",
             Kind::Url | Kind::Element | Kind::Thread => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
             // The element as data: `browser::annotate::Annotation` written as JSON, which the agent is given as one block of words.
@@ -117,7 +123,7 @@ impl Kind {
             Kind::Paste => super::paste_chip::tip(words),
             Kind::Thread => super::thread_refs::tip_in(words),
             Kind::Annotation => super::annotation_chip::tip(words),
-            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol => None,
+            Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => None,
         }
     }
 }
@@ -141,6 +147,8 @@ pub enum Want {
     Symbol(Symbol),
     /// An earlier Thread of the project, and whether the Thread in front has Cursio's tools (the block names `thread_read` only then).
     Thread(Box<super::thread_refs::Thread>, bool),
+    /// A commit or a branch of the clone (`@git:`).
+    Git(GitRef),
 }
 
 impl Want {
@@ -151,6 +159,7 @@ impl Want {
             Want::Url(_) => Kind::Url,
             Want::Symbol(_) => Kind::Symbol,
             Want::Thread(..) => Kind::Thread,
+            Want::Git(_) => Kind::Git,
         }
     }
 
@@ -163,6 +172,8 @@ impl Want {
             Want::Url(url) => url.clone(),
             Want::Symbol(symbol) => symbol.name.clone(),
             Want::Thread(thread, _) => thread.id.clone(),
+            // A commit by its whole hash, a branch by its name: told apart from the others of its kind.
+            Want::Git(git) => git.rev.clone(),
         }
     }
 }
@@ -211,10 +222,19 @@ pub struct Mentions {
     pub threading: bool,
     /// Where the earlier Threads are read from, when it is not the agents' own folders: a test gives it.
     pub threads_source: Option<ThreadsSource>,
+    /// The commits and the branches of the clone, as they were read, for which folder, and when; whether they are being read now.
+    pub history: Option<(PathBuf, Arc<Vec<GitRef>>)>,
+    pub history_at: Option<std::time::Instant>,
+    pub historying: bool,
+    /// Where they are read from, when it is not git: a test gives it.
+    pub history_source: Option<HistorySource>,
 }
 
 /// What a test gives in place of the agents' folders: the sessions of a project, by its root.
 pub type ThreadsSource = Arc<dyn Fn(&Path) -> Vec<crate::sessions::Past> + Send + Sync>;
+
+/// What a test gives in place of git: the commits and the branches of a project, by its root.
+pub type HistorySource = Arc<dyn Fn(&Path) -> Vec<GitRef> + Send + Sync>;
 
 // ---- the terminal ----------------------------------------------------------------------------------------------------------
 
@@ -840,6 +860,113 @@ pub fn url_snapshot(url: &str, body: &[u8]) -> Result<Snapshot, String> {
     Ok(Snapshot { kind: Kind::Url, label: name, text: out })
 }
 
+// ---- git: a commit or a branch ---------------------------------------------------------------------------------------------
+
+/// How many commits and how many branches the list of `@git:` is made from.
+const MOST_COMMITS_READ: usize = 30;
+const MOST_BRANCHES_READ: usize = 20;
+
+/// The longest that a subject or a name is kept in a row of the list.
+const MOST_ROW_CHARS: usize = 120;
+
+/// What git said, as one line of a row: the whitespace runs are one space, and what no line can show (control characters, the marks that turn the direction of
+/// the text round) is left out; cut at the end of a whole grapheme.
+fn row_line(text: &str) -> String {
+    let clean: String = text.chars().map(|ch| if ch.is_whitespace() { ' ' } else { ch }).filter(|ch| !ch.is_control() && !matches!(ch, '\u{200e}' | '\u{200f}' | '\u{61c}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{feff}')).collect();
+    crate::graphemes::head(clean.split_whitespace().collect::<Vec<_>>().join(" ").as_str(), MOST_ROW_CHARS).to_string()
+}
+
+/// The rows of `@git:` from what git said: the commits as they came (the newest first), then the branches, the one that the clone is on first. A branch whose name
+/// has a space or a control character in it is not a name that can be typed, so it is no row. `now` is the moment that "how long ago" is told at.
+pub fn git_refs_of(commits: &[gitops::Commit], branches: &[gitops::BranchRef], now: SystemTime) -> Vec<GitRef> {
+    let ago = |time: i64| (time > 0).then(|| crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(time as u64)));
+    let mut out: Vec<GitRef> = commits
+        .iter()
+        .filter(|commit| !commit.oid.is_empty() && !commit.short.is_empty())
+        .take(MOST_COMMITS_READ)
+        .map(|commit| {
+            let who = row_line(&commit.author);
+            let about = match ago(commit.time) {
+                Some(ago) if !who.is_empty() => format!("{who} \u{b7} {ago}"),
+                Some(ago) => ago,
+                None => who,
+            };
+            GitRef { kind: GitKind::Commit, rev: commit.oid.clone(), name: commit.short.clone(), subject: row_line(&commit.subject), about, current: false }
+        })
+        .collect();
+    let mut named: Vec<&gitops::BranchRef> = branches.iter().filter(|branch| !branch.name.is_empty() && !branch.name.chars().any(|ch| ch.is_whitespace() || ch.is_control())).collect();
+    // Stable: the others stay in the order that git gave them (the project's own, newest first, then the remote's).
+    named.sort_by_key(|branch| !branch.current);
+    out.extend(named.into_iter().take(MOST_BRANCHES_READ).map(|branch| GitRef {
+        kind: GitKind::Branch,
+        rev: branch.name.clone(),
+        name: branch.name.clone(),
+        subject: row_line(&branch.subject),
+        about: ago(branch.time).unwrap_or_default(),
+        current: branch.current,
+    }));
+    out
+}
+
+/// The rows of `@git:` for a clone: read away from the keys, where git may be waited for. A clone that git cannot read has none.
+pub fn history_of(root: &Path, now: SystemTime) -> Vec<GitRef> {
+    let commits = gitops::log(root, MOST_COMMITS_READ).unwrap_or_default();
+    let branches = gitops::branches(root).unwrap_or_default();
+    git_refs_of(&commits, &branches, now)
+}
+
+/// `1 file` or `3 files`.
+fn files_said(files: usize) -> String {
+    if files == 1 { "1 file".to_string() } else { format!("{files} files") }
+}
+
+/// A commit as the words that go along: what `git show` said of it, under a line that names it and one that counts what it changed.
+pub fn commit_snapshot(git: &GitRef, shown: &str) -> Result<Snapshot, String> {
+    if shown.trim().is_empty() {
+        return Err(format!("the commit {} has nothing to show", git.name));
+    }
+    let (files, added, removed) = diff_counts(shown);
+    let text = format!("# Commit {}: {}\n# {}, +{added} -{removed}\n\n{}", git.name, git.subject, files_said(files), clip_patch(shown, MOST_PATCH));
+    Ok(Snapshot { kind: Kind::Git, label: git.name.clone(), text })
+}
+
+/// A branch as the words that go along: the commits that it has beyond the trunk, and the change that they make. Where the project has no trunk of the usual
+/// names, or the branch is the trunk, the newest of its commits and no change.
+pub fn branch_snapshot(git: &GitRef, beyond: &gitops::Beyond) -> Result<Snapshot, String> {
+    let name = &git.name;
+    let changes = !beyond.patch.trim().is_empty();
+    let mut text = match &beyond.base {
+        Some(base) if beyond.commits.is_empty() && !changes => return Err(format!("the branch {name} has nothing that {base} has not")),
+        Some(base) => format!("# Branch {name}: what it has that {base} has not\n"),
+        None if beyond.commits.is_empty() => return Err(format!("the branch {name} has no commits")),
+        None => format!("# Branch {name}: its newest commits\n"),
+    };
+    if changes {
+        let (files, added, removed) = diff_counts(&beyond.patch);
+        text.push_str(&format!("# {}, +{added} -{removed}\n", files_said(files)));
+    }
+    text.push_str("\n## Commits, newest first\n\n");
+    for line in &beyond.commits {
+        text.push_str(line);
+        text.push('\n');
+    }
+    if beyond.commits.len() >= gitops::MOST_BRANCH_COMMITS {
+        text.push_str("... and perhaps more: only the newest are listed\n");
+    }
+    if changes {
+        text.push_str("\n## Changes\n\n");
+        text.push_str(&clip_patch(&beyond.patch, MOST_PATCH));
+    }
+    Ok(Snapshot { kind: Kind::Git, label: name.clone(), text })
+}
+
+fn read_git(root: &Path, git: &GitRef) -> Result<Snapshot, String> {
+    match git.kind {
+        GitKind::Commit => commit_snapshot(git, &gitops::commit_text(root, &git.rev).map_err(|why| why.to_string())?),
+        GitKind::Branch => branch_snapshot(git, &gitops::branch_beyond(root, &git.name).map_err(|why| why.to_string())?),
+    }
+}
+
 // ---- reading ---------------------------------------------------------------------------------------------------------------
 
 /// How many source files are read for symbols, how big one can be, and how many symbols are kept.
@@ -877,6 +1004,7 @@ pub fn read(root: &Path, want: &Want, files: &[String]) -> Result<Snapshot, Stri
             Ok(Snapshot { kind: Kind::Symbol, label: symbol.name.clone(), text })
         }
         Want::Thread(thread, tools) => Ok(Snapshot { kind: Kind::Thread, label: super::thread_refs::label_of(thread), text: super::thread_refs::read(thread, root, *tools)? }),
+        Want::Git(git) => read_git(root, git),
     }
 }
 

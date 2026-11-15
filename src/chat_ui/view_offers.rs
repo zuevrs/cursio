@@ -12,6 +12,9 @@ fn chip_place(place: usize) -> String {
 /// How long the earlier Threads that were read stay as they are, before the next `@` reads them again.
 const THREADS_FRESH: Duration = Duration::from_secs(30);
 
+/// How long the commits and the branches that were read stay as they are, before the next `@git:` reads them again.
+const HISTORY_FRESH: Duration = Duration::from_secs(10);
+
 /// How much harder than the name of a Thread the agent's word shrinks when the row is too narrow: flex shrinks the parts in proportion to
 /// `shrink * width`, so a factor this large leaves the name of the row less than a thousandth of a point of what the word gives up, and the
 /// word is gone (it has no width left to give) before the name is cut at all.
@@ -224,6 +227,10 @@ impl ChatView {
                     self.want_symbols(&root, cx);
                 }
                 let git = self.is_repo(&root);
+                // The commits and the branches are read once, when the first `@git:` is typed, as the symbols are.
+                if git && chat_offer::git_asked(&word.typed) {
+                    self.want_history(&root, cx);
+                }
                 let terminal = (lowered.is_empty() || "terminal".starts_with(&lowered)) && self.mentions.terminal.as_ref().is_some_and(|source| source(cx, 1).is_some());
                 let ready = self.indexed_for.as_ref() == Some(&root);
                 let files: &[String] = match &self.index {
@@ -238,12 +245,16 @@ impl ChatView {
                     Some(list) if self.mentions.symbols_for.as_ref() == Some(&root) => list.as_slice(),
                     _ => &[],
                 };
+                let history: &[chat_offer::GitRef] = match &self.mentions.history {
+                    Some((was, list)) if was == &root => list.as_slice(),
+                    _ => &[],
+                };
                 // `@thread:` asks for the earlier Threads alone, as `folder:` does for the folders.
                 let alone = thread_refs::named_alone(&word.typed).is_some();
                 let mut rows = if alone {
                     Vec::new()
                 } else {
-                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal }, &word.typed, OFFERS_MOST)
+                    chat_offer::mentions(&chat_offer::Sources { files, folders, symbols, git, terminal, history }, &word.typed, OFFERS_MOST)
                 };
                 // The earlier Threads of the project stand under the files, read once as the files are (see `thread_rows`). Seven rows are
                 // shown, so an empty `@` would show files only: where the project has Threads a row among the hints says they are there.
@@ -252,7 +263,10 @@ impl ChatView {
                     let at = rows.iter().rposition(|row| matches!(row, Offer::Hint(_) | Offer::Context(_))).map_or(0, |at| at + 1);
                     rows.insert(at, Offer::Hint(chat_offer::THREAD_HINT));
                 }
-                rows.extend(self.thread_rows(&root, &word.typed, cx));
+                // What `@git:` asks for is the commits and the branches: no Thread is named by the word of it.
+                if !chat_offer::git_asked(&word.typed) {
+                    rows.extend(self.thread_rows(&root, &word.typed, cx));
+                }
                 rows
             }
             _ => Vec::new(),
@@ -413,6 +427,46 @@ impl ChatView {
         .detach();
     }
 
+    /// Where the commits and the branches are read from, in place of git: a test gives it, and the window leaves it.
+    #[cfg(all(test, feature = "offscreen"))]
+    pub fn set_history_source(&mut self, source: context::HistorySource) {
+        self.mentions.history_source = Some(source);
+    }
+
+    /// The commits and the branches of the clone are read away from the keys when `@git:` is typed: once, and again when what was read is older than `HISTORY_FRESH` (a commit that was made
+    /// since is then in the list). Where the agent is on another computer they are not this one's: none are offered. The offers are made again when they are read.
+    pub(super) fn want_history(&mut self, root: &Path, cx: &mut Context<Self>) {
+        if !self.local || self.mentions.historying {
+            return;
+        }
+        let fresh = self.mentions.history.as_ref().is_some_and(|(was, _)| was == root) && self.mentions.history_at.is_some_and(|at| at.elapsed() < HISTORY_FRESH);
+        if fresh {
+            return;
+        }
+        self.mentions.historying = true;
+        let (root, source) = (root.to_path_buf(), self.mentions.history_source.clone());
+        cx.spawn(async move |this, cx| {
+            let looked = root.clone();
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    match source {
+                        Some(source) => source(&looked),
+                        None => context::history_of(&looked, std::time::SystemTime::now()),
+                    }
+                })
+                .await;
+            this.update(cx, |this, cx| {
+                this.mentions.history = Some((root, Arc::new(found)));
+                this.mentions.history_at = Some(Instant::now());
+                this.mentions.historying = false;
+                this.offer(cx);
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// The earlier Threads that were read for `root`, newest first, without the one this Thread is in (the session of its own pane): none
     /// before they are read or for another folder than the one they were read for.
     fn earlier_threads(&self, root: &Path, cx: &App) -> Vec<thread_refs::Thread> {
@@ -565,6 +619,7 @@ impl ChatView {
             Offer::Context(chat_offer::Context::Terminal) => self.read_terminal(cx),
             Offer::Url(url) => self.read_context(context::Want::Url(url.clone()), cx),
             Offer::Symbol(symbol) => self.read_context(context::Want::Symbol(symbol.clone()), cx),
+            Offer::Git(git) => self.read_context(context::Want::Git(git.clone()), cx),
             Offer::Skill(skill) if skill.foreign => self.attach(std::slice::from_ref(&skill.path), cx),
             Offer::Skill(_) | Offer::Command(_) | Offer::Hint(_) | Offer::Builtin(_) | Offer::Pick(_) | Offer::TerminalOnly(_) | Offer::Window(_) => {}
             Offer::Settings(_) => self.open_settings(window, cx),
@@ -638,9 +693,11 @@ impl ChatView {
             // other row gives way to the words before it; that of a Thread is two parts, and the agent's word gives way first, then the name
             // (`thread_tail`), so that the name is as wide as its words up to where the pane is too narrow for them without the word.
             let thread = matches!(offer, Offer::Thread(_));
+            // What a commit said can be as long as a Thread's name: it gives way to the width of the pane, and the note after it gives way first.
+            let cut = thread || matches!(offer, Offer::Git(_));
             let name_box = div()
-                .when(thread, |this| this.min_w_0().truncate())
-                .when(!thread, |this| this.flex_none())
+                .when(cut, |this| this.min_w_0().truncate())
+                .when(!cut, |this| this.flex_none())
                 .text_size(px(ROW))
                 .font_weight(FontWeight::SEMIBOLD)
                 .when(

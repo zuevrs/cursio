@@ -654,11 +654,13 @@ fn offer_icon(offer: &Offer) -> &'static str {
         Offer::Context(_) => assets::GIT_BRANCH,
         Offer::Url(_) => assets::GLOBE,
         Offer::Symbol(_) => assets::FILE_CODE,
+        Offer::Git(_) => assets::GIT_BRANCH,
         Offer::Hint(hint) => match hint.word {
             "folder:" => assets::FOLDER,
             "symbol:" => assets::FILE_CODE,
             // The picture of a Thread's own chip, so the row that lists the Threads is not taken for a web page.
             "thread:" => assets::CHAT,
+            "git:" => assets::GIT_BRANCH,
             _ => assets::GLOBE,
         },
         Offer::Builtin(_) | Offer::Pick(_) => assets::COMMAND,
