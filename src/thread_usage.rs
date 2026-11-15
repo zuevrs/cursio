@@ -129,9 +129,12 @@ pub fn parse_usage_update(update: &Value) -> Option<(Usage, u64)> {
         let write = report.cache_write_tokens;
         let out = report.output_tokens;
         let cached = report.cache_read_tokens;
-        if input + write + out + cached > 0 {
+        // A count that fills the counter stops at the most it holds: a report that says more is no report that adds up, and a sum that does not
+        // fit is a panic in a test build and a small number in a release one.
+        let fresh = input.saturating_add(write);
+        if fresh.saturating_add(out).saturating_add(cached) > 0 {
             // One count of what was written to the cache and no word of how long it is kept: priced as a write of five minutes, as omp's own is.
-            Usage { fresh: input + write, out, cached, wrote_5m: write, ..Default::default() }
+            Usage { fresh, out, cached, wrote_5m: write, ..Default::default() }
         } else {
             Usage { fresh: report.used_tokens(), out: 0, cached: 0, ..Default::default() }
         }
@@ -424,6 +427,8 @@ fn same_root(a: &Path, b: &Path) -> bool {
 mod epoch_tests;
 #[cfg(test)]
 mod files_tests;
+#[cfg(test)]
+mod hostile_leftovers_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
