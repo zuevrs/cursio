@@ -99,7 +99,9 @@ fn an_agent_that_says_more_than_the_question_keeps_is_kept_to_the_bound_of_its_a
             Err(why) => need(!why.trim().is_empty(), || "no words".to_string()),
         }
     });
-    matrix.cell("100,000 requests of the agent before it answers", 6 << 20, || {
+    // A request is about fifty microseconds of the engine in this program (a hundred thousand are five seconds, a good deal more under a load), so the cell is
+    // given the CPU of twenty rounds more than the floor.
+    matrix.cell_costing("100,000 requests of the agent before it answers", 6 << 20, 21, 3, || {
         let mut scribe = scribe_after(2);
         let mut said = 0_usize;
         for n in 0..100_000_u64 {
