@@ -339,7 +339,9 @@ pub fn load(dir: &Path, machine: Option<&str>, agent: &str, root: &Path) -> Opti
     let mut bytes = Vec::new();
     std::fs::File::open(cache_file(dir, machine, agent, root)).ok()?.take(MOST_KEPT).read_to_end(&mut bytes).ok()?;
     let mut cache: Cache = serde_json::from_slice(&bytes).ok()?;
-    if cache.agent != agent || Path::new(&cache.root) != root || cache.machine.as_deref() != machine {
+    // A folder whose name is not text was kept as its lossy form (`keep`), which is not that folder as a path: the two are the same project.
+    let same_root = Path::new(&cache.root) == root || cache.root == root.to_string_lossy();
+    if cache.agent != agent || !same_root || cache.machine.as_deref() != machine {
         return None;
     }
     for session in &mut cache.sessions {
@@ -1080,6 +1082,8 @@ mod hostile_more_tests;
 mod hostile_night2_tests;
 #[cfg(test)]
 mod hostile_leftovers_tests;
+#[cfg(test)]
+mod hostile_root_tests;
 #[cfg(test)]
 mod link_tests;
 #[cfg(test)]
