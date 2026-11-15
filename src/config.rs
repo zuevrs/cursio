@@ -6068,8 +6068,9 @@ pub struct State {
     /// older build, never used and never written by the window.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub sessions_folded: bool,
-    /// Whether the last group of the list of the tabs, `Earlier`, is open (the word was pressed): the newest sessions of the project and
-    /// `All sessions` stand under it. Closed, which is how it begins, it is one row.
+    /// Whether the last group of the list of the tabs, `Earlier`, was open in a layout of an older build. Gone with that group's own open
+    /// (`build297_sessions_in_the_list`: the group is the Sessions panel's body, and `sessions` is its one flag), like `sidebar_split`: read, never
+    /// used and never written by the window.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub earlier_open: bool,
     /// Which pane started which (`child -> parent`): when the server is restarted and makes new panes for the saved

@@ -194,6 +194,14 @@ pub(super) fn arrange(items: &[Item], marks: &Marks, filter: &Filter, home: Opti
     arrange_noted(items, marks, &Notes::default(), None, filter, home)
 }
 
+/// What of a list is on the window, in design points: how far it is scrolled and how tall its box is. The rows that are built are the ones that this shows
+/// (`seen_of_section`); the panel reads it from its own scroll area and the group `Earlier` of the list of tabs tells it from the list's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Sight {
+    pub scroll_top: f32,
+    pub viewport_h: f32,
+}
+
 /// The part of the section of the earlier sessions that is seen, as the top and the bottom of it counted from the top of the section, in
 /// design points. The list is ONE scroll area and the rows that are at work stand over this section in it, so what the list was scrolled to
 /// (`scroll_top`) is `above` too much: how far down the list the section begins. `viewport` is the height of what is seen and `overscan` is the room that
@@ -815,7 +823,7 @@ impl Workspace {
     }
 
     /// The list is of this project, or of all folders.
-    fn set_session_scope(&mut self, all: bool, cx: &mut Context<Self>) {
+    pub(super) fn set_session_scope(&mut self, all: bool, cx: &mut Context<Self>) {
         if self.files.card.all_folders == all {
             return;
         }
@@ -1072,7 +1080,7 @@ impl Workspace {
 
     /// The place the list is of, for the funnel's menu: the word of this place (a project where a repository is, a folder where there is
     /// none) and whether the list is of all folders. None on another computer, whose list is of its project.
-    fn funnel_place(&self) -> Option<(&'static str, bool)> {
+    pub(super) fn funnel_place(&self) -> Option<(&'static str, bool)> {
         self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()))
     }
 
@@ -1154,6 +1162,9 @@ impl Workspace {
     /// The sessions that are over, as the list shows them: one list with no word over a part of it, the pinned ones first and then the
     /// others, the newest first, and at the foot the archived ones, and what the agents that are asked have to say. The rows are what
     /// was read (`earlier_all`) arranged by the marks and the filter.
+    ///
+    /// `sight` is what the list shows when the section is not the panel's own scroll area (the group `Earlier` of the list of tabs, `list_earlier.rs`), and
+    /// `scope` a row of its own that stands above the foot's `Archived (N)` (`All folders`, which only that group has).
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
@@ -1163,6 +1174,8 @@ impl Workspace {
         running_len: usize,
         above: Option<f32>,
         ringed: bool,
+        sight: Option<Sight>,
+        scope: Option<gpui_kit::AnyElement>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> (Stateful<gpui_kit::Div>, std::rc::Rc<Vec<Item>>) {
@@ -1217,13 +1230,20 @@ impl Workspace {
         }
         let now = sessions::wall_now();
         let row_h = calm::session_row_height();
-        // What the window says (the scroll, the box of the list) is in real points; the rows are counted in design points.
-        let scroll_top = crate::scale::design((-f32::from(card.scroll_sessions.offset().y)).max(0.0));
-        let bound_h = f32::from(card.scroll_sessions.bounds().size.height);
-        let viewport_h = if bound_h > 0.0 {
-            crate::scale::design(bound_h)
-        } else {
-            rect.h.max(crate::scale::design(f32::from(window.viewport_size().height))).max(400.0)
+        // What the window says (the scroll, the box of the list) is in real points; the rows are counted in design points. The list of tabs says its own
+        // (`Sight`): the section is a part of its scroll area there, and the panel's scroll area is not drawn.
+        let (scroll_top, viewport_h) = match sight {
+            Some(sight) => (sight.scroll_top, sight.viewport_h),
+            None => {
+                let scroll_top = crate::scale::design((-f32::from(card.scroll_sessions.offset().y)).max(0.0));
+                let bound_h = f32::from(card.scroll_sessions.bounds().size.height);
+                let viewport_h = if bound_h > 0.0 {
+                    crate::scale::design(bound_h)
+                } else {
+                    rect.h.max(crate::scale::design(f32::from(window.viewport_size().height))).max(400.0)
+                };
+                (scroll_top, viewport_h)
+            }
         };
         let overscan = 2.0 * row_h;
         // The list is ONE scroll area and the rows that are at work stand over this section in it, so the part that is seen is `above` less
@@ -1283,6 +1303,7 @@ impl Workspace {
         if arranged.untitled > 0 {
             list = list.child(self.untitled_row(arranged.untitled, filter.untitled, ring_on(&Tail::Untitled), cx));
         }
+        list = list.children(scope);
         if arranged.archived > 0 {
             list = list.child(self.archived_row(arranged.archived, filter.archived, ring_on(&Tail::Archived), cx));
         }
@@ -1675,6 +1696,8 @@ impl Workspace {
     /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick.
     pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Sessions, window, cx);
+        // Where the sessions are the open group of the list of tabs, the list is scrolled to them once (`ask_to_see_the_sessions`).
+        self.ask_to_see_the_sessions(window);
         if let Some(root) = self.sessions_root() {
             let running = self.running_shown(&root, cx);
             let earlier = self.shown_earlier_rows(&root, cx);
@@ -1724,7 +1747,12 @@ impl Workspace {
             self.files.card.session_pick = next;
             // The foot is under what the list is scrolled to, as far as it goes: a stop there is brought into view.
             if next >= sessions {
-                self.files.card.scroll_sessions.scroll_to_bottom();
+                // The panel's own scroll area, or the list of tabs' where the sessions are its open group: the foot is the end of either.
+                if self.files.card.in_list.get() {
+                    self.sidebar.scroll.scroll_to_bottom();
+                } else {
+                    self.files.card.scroll_sessions.scroll_to_bottom();
+                }
             }
             cx.notify();
             return;
@@ -1980,7 +2008,7 @@ impl Workspace {
 
     /// What the list of sessions is, in words, for the harness: how it is asked to be (scope, words, agents), how many rows
     /// are listed, pinned and archived, and a line for each row with what was done to it.
-    pub(super) fn sessions_describe(&self, out: &mut String, cx: &gpui_kit::App) {
+    pub(in crate::workspace) fn sessions_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let Some(root) = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf()) else { return };
         let card = &self.files.card;
         let filter = self.session_filter(cx);

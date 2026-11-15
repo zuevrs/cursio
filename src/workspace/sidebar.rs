@@ -46,15 +46,6 @@ pub(super) const NO_AGENT_FILLS: &str = "Agents you start show up here";
 /// What the head of the list keeps clear at its right: its last button is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
 
-/// Whether the head of a column `column` wide, with `left` kept clear for the traffic lights, has room for the buttons that it counts: the one that puts the list away,
-/// Sessions, the layout button and one place more at the far end (`ICON_BUTTON` each, a gap between them, and `HEAD_RIGHT` kept clear at the right). The place at the far
-/// end was the filter's eye until the funnel went to the foot of the list (design36, his A762: Rex has it there); the sum is kept as it was, so that the head is the one
-/// it was without its last button. A narrower column drops the Sessions button, which is also a line of the bar's menu, of the View menu and of the palette, and keeps
-/// the other two.
-pub(super) fn head_has_sessions(column: f32, left: f32) -> bool {
-    column >= left + 4.0 * crate::design::rhythm::CONTROL + 3.0 * crate::design::rhythm::BETWEEN_THINGS + HEAD_RIGHT
-}
-
 /// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
 /// list is drawn, so the line is for the places where that foot is not on the screen. One is a list that is put away (`put_away`: its button, the palette's command or a
 /// swipe), the other the drawer of a list that hides itself (`hides`), which is not on the screen until it is opened. Tabs along the top have no list and no line: the
@@ -173,7 +164,8 @@ pub(super) struct SidebarState {
     pub(super) menu: Option<TabMenu>,
     /// Where the keyboard was put while the menu was open, to be taken out of it if the menu goes without being closed.
     menu_focus: Option<FocusHandle>,
-    scroll: ScrollHandle,
+    /// The scroll area of the list: the tabs and the group `Earlier` after them are laid in it, and the body of that group (`card::list_earlier`) reads how far it is scrolled.
+    pub(super) scroll: ScrollHandle,
     /// The tab that was in front when the list last showed its row, to know when another comes to the front: the list is scrolled to
     /// the open row then, and not at the frames between (a person who scrolled it away keeps it where it was left).
     shown_front: Cell<Option<u64>>,
@@ -188,9 +180,9 @@ pub(super) struct SidebarState {
     swayed: u64,
     /// Asks for the last frame of a sway, which no animation would ask for once it is over.
     end: Option<Task<()>>,
-    /// Whether the last group of the list, `Earlier`, is open: a press on its word opens it and closes it. Kept in the layout
-    /// (`State::earlier_open`); it begins closed.
-    pub(super) earlier_open: bool,
+    /// A key opened the last group of the list, `Earlier`, or its fold of the archived sessions, and asked for it to be seen: the list is scrolled once to the word and
+    /// the first rows of the body (`reveal_earlier_body`). A press of the pointer on the word never asks, and the list stays where it was left. In memory, never saved.
+    pub(super) reveal_body: Cell<bool>,
     /// The tab that is carried over the list, and where the pointer rests on it (`tab_hook`): only while a tab is carried.
     pub(super) carry: Option<tab_hook::Carry>,
     /// The add that the list of the tabs asked the server for and waits to hear of (`tab_hook::Asked`).
@@ -303,7 +295,7 @@ impl SidebarState {
             laid: None,
             swayed: 0,
             end: None,
-            earlier_open: false,
+            reveal_body: Cell::new(false),
             carry: None,
             asked: None,
             says: Default::default(),
@@ -320,12 +312,6 @@ impl SidebarState {
             chrome: super::chrome_pill::Chrome::new(),
             plate: PlateMemory::default(),
         }
-    }
-
-    /// With the last group of the list as a layout kept it, open or closed.
-    pub(super) fn with_earlier(mut self, open: bool) -> Self {
-        self.earlier_open = open;
-        self
     }
 
     /// With the width the list was given at the right, as the layout kept it.
@@ -1686,6 +1672,21 @@ impl Workspace {
         }
     }
 
+    /// Scrolls the list once so that the word of the open group `Earlier`, its filter and its first rows are in view, when a key opened the group or its fold of the archived
+    /// sessions and asked for it (`SidebarState::reveal_body`; the press of the pointer on the word does not, and the list keeps its scroll). The flag is taken in every
+    /// frame, so a request that no group answered is not kept for a later one. `at` is where the group stands from the top of the list and how tall the part to show is.
+    fn reveal_earlier_body(&self, at: Option<(f32, f32)>, view: f32) {
+        if !self.sidebar.reveal_body.replace(false) {
+            return;
+        }
+        let Some((top, height)) = at else { return };
+        let offset = self.sidebar.scroll.offset();
+        let current = crate::scale::design(f32::from(offset.y));
+        if let Some(to) = tabs::scroll_to_show(top + current, height, 0.0, view, current) {
+            self.sidebar.scroll.set_offset(point(offset.x, crate::scale::px(to)));
+        }
+    }
+
     /// The sidebar: the head over a list of the machines and their tabs, and under it the foot with the filter's funnel and the way to a new tab. It takes the
     /// left of the window from top to bottom, so that the traffic lights are on it.
     pub(super) fn render_sidebar(&self, width: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
@@ -1712,8 +1713,9 @@ impl Workspace {
         let draw_rows = bar::sidebar_rows_drawn(true, overview_open, self.gallery);
         let activity = self.sidebar.activity;
         let viewport = crate::scale::viewport(window);
-        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`).
-        let earlier = if draw_rows { self.earlier_list(cx) } else { None };
+        // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer of a hidden list has none: the sessions
+        // are the panel's there (`Workspace::sessions_in_list`), and a drawer that is gone when the pointer leaves it is no place for a filter.
+        let earlier = if draw_rows && !in_drawer { self.earlier_list(cx) } else { None };
         let column = (f32::from(viewport.height) - bar_row() - FOOT).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
@@ -1816,18 +1818,17 @@ impl Workspace {
                 }
             }
 
-            // The group `Earlier` is the last of the list: the row of its word and, open, the sessions and `All sessions` under it.
+            // The group `Earlier` is the last of the list: the row of its word and, open, the body of the Sessions panel under it (`list_earlier.rs`). Counted along the list
+            // is the word only: the body's rows are built for what the scroll area shows, and its height is what the layout makes of it.
             let mut earlier_at: Option<(f32, f32)> = None;
+            let mut earlier_body_at: Option<(f32, f32)> = None;
+            let earlier_top = want - LIST_END;
             if let Some(earlier) = &earlier {
-                let rows = earlier.rows();
-                let picked_row = self.areas.earlier();
-                let mut top = want - LIST_END;
-                for (place, row) in rows.iter().enumerate() {
-                    let height = earlier.row_height(*row);
-                    if Some(place) == picked_row {
-                        earlier_at = Some((top, height));
-                    }
-                    top += height;
+                if self.areas.earlier().is_some() {
+                    earlier_at = Some((earlier_top, earlier.row_height(model::EarlierRow::Head)));
+                }
+                if earlier.is_open() {
+                    earlier_body_at = Some((earlier_top, earlier.first_look()));
                 }
                 want += earlier.height();
             }
@@ -1837,6 +1838,7 @@ impl Workspace {
             self.reveal_front_row(&rows, front_at, view_height);
             self.reveal_pick_row(pick_at, view_height);
             self.reveal_earlier_row(earlier_at, view_height);
+            self.reveal_earlier_body(earlier_body_at, view_height);
             let max_scroll = (want - view_height).max(0.0);
             let view_top = (-crate::scale::design(f32::from(self.sidebar.scroll.offset().y))).clamp(0.0, max_scroll);
 
@@ -1968,7 +1970,7 @@ impl Workspace {
             }
             flush_spacer(&mut list, &mut spacer);
             if let Some(earlier) = &earlier {
-                list.push(self.side_earlier(earlier, width, window, cx));
+                list.push(self.side_earlier(earlier, width, y, view_height, window, cx));
             }
             list
         } else {
@@ -2019,17 +2021,18 @@ impl Workspace {
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
-        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions. A column too narrow for the
-        // room that the head counts (`head_has_sessions`) drops the Sessions button, which the bar, the menus and the palette have too.
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first.
         // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
-        let sessions_button = (!at_right && (in_drawer || head_has_sessions(width, head_left))).then(|| self.sessions_toggle(cx));
+        // Sessions has no button in the column that is in the layout: its group `Earlier` is where the sessions open, in place (`build297_sessions_in_the_list`, his A857, R3).
+        // The drawer of a hidden list has the panel, and its button stands where the bar's own would (the drawer covers the bar there).
+        let sessions_button = (!at_right && in_drawer).then(|| self.sessions_toggle(cx));
         let door_button = if in_drawer {
             (!at_right).then(|| self.list_toggle(cx).into_any_element())
         } else {
             None
         };
-        // The place at the far end that the head counted for the eye (`head_has_sessions`) is the search's now.
+        // The place at the far end of the head is the search's.
         let search = (doors.search == chrome_buttons::Home::Head).then(|| self.search_button("side-search", cx));
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's

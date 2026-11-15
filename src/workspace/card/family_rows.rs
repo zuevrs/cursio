@@ -376,6 +376,10 @@ impl Workspace {
     /// nothing typed and no agent chosen it is `running_lines`. Every place that counts or walks the rows asks for this list, so that
     /// the numbers of the rows agree.
     pub(super) fn running_shown(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Line> {
+        // The sessions stand in the list of tabs (`Card::in_list`): the tabs above the group are the rows of the agents at work, so the body has none and no key counts one.
+        if self.files.card.in_list.get() {
+            return Vec::new();
+        }
         let lines = self.running_lines(root, cx);
         let filter = self.session_filter(cx);
         if !filter.narrows() {

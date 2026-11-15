@@ -232,10 +232,12 @@ impl Workspace {
         let avail = window_width - self.list_edges(window_width).list();
         let wanted = |side: Side, open: bool, made, begins| open.then(|| wanted_width(made, begins, avail, side));
         let margins = self.margins(window_width);
+        // A list of tabs on the screen holds the sessions itself (its group `Earlier`, opened in place), so no panel stands beside the panes for them.
+        let panel = self.files.sessions.open && !self.sessions_in_list(window_width);
         fit_docks_for(
             avail,
             margins,
-            wanted(Side::Left, self.files.sessions.open, self.files.sessions.width, SESSIONS_WIDTH),
+            wanted(Side::Left, panel, self.files.sessions.width, SESSIONS_WIDTH),
             wanted(Side::Right, self.files.open, self.files.width, FILES_WIDTH),
             self.panes_least(window_width, avail, margins),
         )
@@ -284,7 +286,7 @@ impl Workspace {
     }
 
     /// What the two panels were in the last frame, as text for a scripted run: each as wide as it was drawn, or that it
-    /// is shut, or that it is open and has no room.
+    /// is shut, or that it is open and has no room; the sessions as the group `Earlier` of the list of tabs, when that is where they are.
     pub(super) fn describe_panels(&self) -> String {
         let (sessions, files) = self.files.drawn.get();
         let say = |open: bool, drawn: f32| match (open, drawn > 0.0) {
@@ -292,7 +294,7 @@ impl Workspace {
             (true, false) => "no room".to_string(),
             (true, true) => format!("{drawn:.0} wide"),
         };
-        let sessions = say(self.files.sessions.open, sessions);
+        let sessions = if self.files.sessions.open && self.files.card.in_list.get() { "in the list".to_string() } else { say(self.files.sessions.open, sessions) };
         format!("panels: sessions {sessions} | files {}\n{}", say(self.files.open, files), self.describe_place())
     }
 
@@ -301,11 +303,18 @@ impl Workspace {
         self.files.open || self.files.sessions.open
     }
 
-    /// Whether a panel is open and is drawn, in the window as it is now.
+    /// Whether the sessions stand in the list of tabs, as the body of its group `Earlier`, and no panel beside the panes shows them: the list is the chrome's column
+    /// that is on the screen (`chrome_buttons::Column::Shown`). A strip, a list that is put away or hides itself and a window too narrow for the list have the panel.
+    pub(super) fn sessions_in_list(&self, window_width: f32) -> bool {
+        self.door_column(window_width) == crate::chrome_buttons::Column::Shown
+    }
+
+    /// Whether a panel is open and is drawn, in the window as it is now: the sessions are drawn too where they are the body of the list's group.
     pub(super) fn dock_drawn(&self, side: Side, window: &Window) -> bool {
-        let (sessions, files) = self.docks(f32::from(crate::scale::viewport(window).width));
+        let width = f32::from(crate::scale::viewport(window).width);
+        let (sessions, files) = self.docks(width);
         match side {
-            Side::Left => sessions > 0.0,
+            Side::Left => sessions > 0.0 || (self.files.sessions.open && self.sessions_in_list(width)),
             Side::Right => files > 0.0,
         }
     }

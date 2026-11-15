@@ -13,9 +13,9 @@
 //!
 //! The list of the tabs keeps ONE stop of the Tab key, the row of the tab in front (it had it before F6); the arrow keys move a PICK over the
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
-//! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the rows of the list's last group, `Earlier`
-//! (`Areas::earlier`): Return on its word opens or closes it, on a session goes back to it, on `All sessions` opens the Sessions panel (and, with the panel open,
-//! puts the keyboard in its filter). With the panel open the group lists no session: its rows are the word, `All sessions` and `Archived (N)`.
+//! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the word of the list's last group, `Earlier`
+//! (`Areas::earlier`): Return on it opens or closes the group, and Down on the open word puts the keyboard in the rows of its body, the Sessions list with the keys of
+//! its own (`sessions_list_key`; ⌥⌘S goes there too). The body is a part of the list's area for F6: the keyboard in it is in the Rail.
 
 use super::*;
 use crate::design;
@@ -182,7 +182,10 @@ impl Workspace {
     /// section) and the stop of the list; anything else, the Thread's field and the program of a Terminal among it, is the panes.
     pub(super) fn area_with_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> Area {
         let stack = window.context_stack();
-        if stack.iter().any(|context| context.contains("SessionsPanel")) {
+        if stack.iter().any(|context| context.contains("SessionsBody")) {
+            // The rows of the open group `Earlier` stand in the list of the tabs: F6 goes on from the list.
+            Area::Rail
+        } else if stack.iter().any(|context| context.contains("SessionsPanel")) {
             Area::Sessions
         } else if stack.iter().any(|context| context.contains("FilesPanel")) {
             Area::Files
@@ -378,6 +381,11 @@ impl Workspace {
         match key {
             "up" | "down" | "home" | "end" => {
                 cx.stop_propagation();
+                // Down from the word of the open group goes into its rows: they are a list with keys of their own, not rows of this walk.
+                if key == "down" && self.files.sessions.open && self.areas.earlier.is_some_and(|place| place < earlier.len()) {
+                    self.enter_earlier_body(window, cx);
+                    return;
+                }
                 let at = match self.areas.earlier.filter(|place| *place < earlier.len()) {
                     Some(place) => order.len() + place,
                     None => order.iter().position(|stop| *stop == here).unwrap_or(0),

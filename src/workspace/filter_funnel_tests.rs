@@ -132,7 +132,7 @@ fn assert_the_foot(seen: &BTreeMap<String, [f32; 4]>, asked: f32, column: f32) {
 
 /// The widths of the foot: a list is never narrower than its least or wider than its most, whatever was dragged, so 160 and 420 are asked and the column that comes is the bound.
 /// At each of the four the funnel stands at the left of the foot row and the plus at the right, inside the column, under the last row of the tabs and far from the head, which has the
-/// buttons that put the list away, open Sessions and flip the layout, and no funnel.
+/// button that puts the list away and no Sessions button (`build297_sessions_in_the_list`: Sessions open inside the list), no layout button and no funnel.
 #[gpui_kit::test]
 fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_width_of_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, |_| {});
@@ -148,12 +148,13 @@ fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_
         let funnel = seen["side-eye"];
         let last_row = seen["side-tab-2"];
         assert!(funnel[1] >= last_row[1] + last_row[3], "the foot is under the last row of the tabs: {funnel:?} {last_row:?}");
-        let head = ["side-hide", "sessions"].iter().filter_map(|name| seen.get(*name).copied()).collect::<Vec<[f32; 4]>>();
-        assert!(!head.is_empty(), "the head keeps the hide button at every width, Sessions where there is room: {:?}", seen.keys().collect::<Vec<_>>());
+        let head = ["side-hide"].iter().filter_map(|name| seen.get(*name).copied()).collect::<Vec<[f32; 4]>>();
+        assert!(!head.is_empty(), "the head keeps the hide button at every width: {:?}", seen.keys().collect::<Vec<_>>());
         assert!(!seen.contains_key("tabs-layout"), "the layout button is no button (fix417)");
         assert!(head.iter().all(|at| at[1] + at[3] <= funnel[1]), "the head is over the funnel and has no funnel of its own: {head:?} {funnel:?}");
-        // Sessions is the one that gives way when the column is too narrow for the room the head counts; the funnel never does.
-        assert_eq!(seen.contains_key("sessions"), column >= 236.0, "Sessions at {column}");
+        // Mended to the new fact by `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, as its group `Earlier`, so the head has no Sessions button
+        // at any width; the funnel never gives way either.
+        assert!(!seen.contains_key("sessions"), "no Sessions button in the head at {column}");
     }
 }
 
@@ -170,16 +171,17 @@ fn the_foot_of_a_list_at_the_right_edge_is_not_mirrored(cx: &mut TestAppContext)
     assert_the_foot(&seen, 300.0, 300.0);
 }
 
-/// The calm set does not hide the funnel (it is no choice), and the layout button is no button (fix417): the head is the hide button and Sessions, and the foot has the funnel and the plus.
+/// The calm set does not hide the funnel (it is no choice), and the layout button is no button (fix417): the head is the hide button alone (Sessions open inside the list since
+/// `build297_sessions_in_the_list`), and the foot has the funnel and the plus.
 #[gpui_kit::test]
-fn the_calm_list_has_the_funnel_in_the_foot_and_two_buttons_in_the_head(cx: &mut TestAppContext) {
+fn the_calm_list_has_the_funnel_in_the_foot_and_one_button_in_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, |ws| {
         ws.config.bar_buttons_hidden = Some(chrome_buttons::calm_ids(Place::Bar));
         ws.sidebar.width = Some(crate::sidebar::LEAST);
     });
     let seen = boxes(cx, handle);
     let drawn: Vec<&str> = ["side-hide", "sessions", "tabs-layout", "side-eye", "new-tab"].into_iter().filter(|name| seen.contains_key(*name)).collect();
-    assert_eq!(drawn, ["side-hide", "side-eye", "new-tab"], "at the least column Sessions gives way and there is no layout button: {:?}", seen.keys().collect::<Vec<_>>());
+    assert_eq!(drawn, ["side-hide", "side-eye", "new-tab"], "no Sessions button and no layout button in the head: {:?}", seen.keys().collect::<Vec<_>>());
     assert_the_foot(&seen, crate::sidebar::LEAST, crate::sidebar::LEAST);
 }
 
