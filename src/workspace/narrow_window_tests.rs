@@ -4,8 +4,9 @@
 //! the field of a Thread, the place it is read at, a menu that is open and the Thread of a tab that is not in front are the same things
 //! after 1280 -> 860 -> 600 -> 420 -> 1280 points as they were before, with the list of tabs at the left and both panels open (the three rules of
 //! width that move things: the list of tabs goes under 480, the panels give way for 320 points of panes, and a pane's head gives up its chips).
-//! The list is ONE list since `build130_tab_list_one_list`: the Sessions panel is never in the column, it stands beside it, so the walk has one more
-//! step than it had (at 860 the files have given way already, and at 600 the sessions have).
+//! The list is ONE list since `build130_tab_list_one_list`, and since `build297_sessions_in_the_list` (his A857) the Sessions are its last group, opened in place: while the column is
+//! on the screen no panel of theirs stands beside it and none gives way (the files give way at 600, and the Sessions are still in the list), and under 480 points, where the list is
+//! gone, they are the panel again and have no room.
 //!
 //! GPUI's test window holds a workspace whose panes are stand-ins (a closed session, nothing is spawned): the agent is told by the test.
 
@@ -31,8 +32,8 @@ const OTHER_WORDS: &str = "and this one when you are back";
 
 /// The widths that the window is taken through, and the one it comes back to. MENDED to the new fact (`b868`: the files' panel began at 244 and
 /// begins at 280): at 1200 the column and both panels left the two panes of the scene 396 points between them, 196 each, and a Thread under 200
-/// gives up (`narrow::SMALL_FROM`), so there was no list to read back; 1280 leaves each 236, and 860, 600 and 420 are where they were (the
-/// files give way at 860 as before: 560 points of room take the sessions and not the files).
+/// gives up (`narrow::SMALL_FROM`), so there was no list to read back; 1280 leaves each 236, and 860, 600 and 420 are where they were. The room that the Sessions panel took beside the
+/// column is the panes' since `build297_sessions_in_the_list` (his A857), so the files give way at 600 now and not at 860.
 const WIDTHS: [f32; 5] = [1280.0, 860.0, 600.0, 420.0, 1280.0];
 
 /// A stand-in for a Thread's agent: a program that is there, and never run.
@@ -198,12 +199,14 @@ fn a_window_made_narrow_and_wide_again_keeps_the_panes_their_drafts_their_places
         panels.push(drawn_panels(cx, &ws));
     }
     // The rules did act on the way, or the run above proves nothing: the window said what it drew at each width.
-    // the one list (build130_tab_list_one_list): the Sessions panel is beside the column and not in it, so the panels give way one at a time, the one at
-    // the right first, and the column is told by its own width.
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the Sessions panel was beside the column and gave way at 600; the Sessions are the list's last group now
+    // (`in the list`), which is not a panel and has no room to want, so only the files give way while the column is on the screen, the one at the right first, and the column is
+    // told by its own width. Under 480 points there is no column, and the Sessions are the panel again with no room.
     let column = |cx: &mut TestAppContext, width: f32| cx.update(|cx| ws.read(cx).side_width(width));
     assert!(!panels[0].contains("no room") && column(cx, WIDTHS[0]) > 0.0, "1280: the column and both panels are drawn: {panels:?}");
-    assert!(panels[1].contains("files no room") && !panels[1].contains("sessions no room") && column(cx, WIDTHS[1]) > 0.0, "860: the files gave way: {panels:?}");
-    assert!(panels[2].contains("sessions no room") && panels[2].contains("files no room") && column(cx, WIDTHS[2]) > 0.0, "600: the sessions gave way, the column stays: {panels:?}");
+    assert!(panels[0].contains("sessions in the list"), "1280: the Sessions are in the list, no panel beside the panes: {panels:?}");
+    assert!(!panels[1].contains("no room") && panels[1].contains("sessions in the list") && column(cx, WIDTHS[1]) > 0.0, "860: the column and the files fit now that no Sessions panel takes room: {panels:?}");
+    assert!(panels[2].contains("sessions in the list") && panels[2].contains("files no room") && column(cx, WIDTHS[2]) > 0.0, "600: the files gave way, the Sessions are still in the list and the column stays: {panels:?}");
     assert!(panels[3].contains("sessions no room") && panels[3].contains("files no room") && column(cx, WIDTHS[3]) == 0.0, "420: the column and both panels are gone: {panels:?}");
     assert_eq!(panels[4], panels[0], "1280 again: all that was put away is back");
 }

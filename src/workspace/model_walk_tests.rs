@@ -2272,7 +2272,8 @@ pub(super) fn docks(ws: &Workspace, (width, _): (f32, f32)) -> Vec<String> {
     let avail = width - left;
     let (sessions, files) = ws.docks(width);
     let margins = ws.margins(width);
-    let wants_left = ws.files.sessions.open;
+    // With the tab list in the layout the Sessions are the list's own group `Earlier` and no card stands at the left (`sessions_in_list`): the panel is "open" and has no width.
+    let wants_left = ws.files.sessions.open && !ws.sessions_in_list(width);
     let wants_right = ws.files.open;
     if !wants_left && sessions != 0.0 {
         faults.push(format!("the panel at the left is not open and is drawn {sessions} wide"));

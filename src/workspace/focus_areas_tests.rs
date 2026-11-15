@@ -23,7 +23,8 @@ fn temp_folder(tag: &str) -> PathBuf {
 }
 
 /// A window of `tabs` tabs (their panes are 1, 2, ...), the first in front, the keyboard in its pane. With `vertical` the tabs are the list at
-/// the left; `sessions` and `files` open those panels. The lock of the registry of controls comes with it.
+/// the left; `sessions` and `files` open those panels (with the list at the left the Sessions are its last group, opened in place: `build297_sessions_in_the_list`). The lock of the
+/// registry of controls comes with it.
 fn scene(cx: &mut TestAppContext, tabs: PaneId, vertical: bool, sessions: bool, files: bool) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     let guard = crate::probe::lock_window();
     let (handle, view) = scene_in_app(cx, tabs, vertical, sessions, files, true);
@@ -129,20 +130,22 @@ fn f6_goes_round_the_areas_from_left_to_right_and_shift_f6_goes_back(cx: &mut Te
     let mut walked = Vec::new();
     press(cx, handle, "alt-f6");
     walked.push(keyboard(cx, handle, &view));
-    for _ in 0..3 {
+    for _ in 0..2 {
         press(cx, handle, "f6");
         walked.push(keyboard(cx, handle, &view));
     }
-    assert_eq!(walked, ["files", "rail", "sessions", "panes"], "from the panes: the files, then round the end to the list of the tabs, the sessions, and the panes again");
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the Sessions were an area between the list and the panes; with the list on the screen they are its last
+    // group, so the round is the list, the panes and the files.
+    assert_eq!(walked, ["files", "rail", "panes"], "from the panes: the files, then round the end to the list of the tabs (the sessions are its last group), and the panes again");
     // And the other way, with Shift: Shift-Alt-F6 out of the pane, Shift-F6 elsewhere.
     let mut back = Vec::new();
     press(cx, handle, "alt-shift-f6");
     back.push(keyboard(cx, handle, &view));
-    for _ in 0..3 {
+    for _ in 0..2 {
         press(cx, handle, "shift-f6");
         back.push(keyboard(cx, handle, &view));
     }
-    assert_eq!(back, ["sessions", "rail", "files", "panes"], "the same round, backwards");
+    assert_eq!(back, ["rail", "files", "panes"], "the same round, backwards");
 }
 
 #[gpui_kit::test]
@@ -167,7 +170,7 @@ fn the_area_that_got_the_keyboard_has_a_ring_and_a_key_or_the_pointer_takes_it_a
     assert!(ring[2] > 100.0 && ring[3] > 100.0, "it has the size of the panel: {ring:?}");
     press(cx, handle, "f6");
     assert_eq!(rings(cx, handle), ["focus-ring-rail"], "the next move has the ring, and the one before has none: {:?}", rings(cx, handle));
-    press(cx, handle, "f6");
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the list holds the Sessions, so the next area after it is the panes at once.
     press(cx, handle, "f6");
     assert_eq!(keyboard(cx, handle, &view), "panes");
     assert_eq!(rings(cx, handle), ["focus-ring-panes"]);
@@ -187,8 +190,9 @@ fn an_area_that_is_not_drawn_is_passed_over_and_a_window_with_no_panel_has_two(c
     let (_guard, handle, view) = scene(cx, 2, true, true, false);
     press(cx, handle, "alt-f6");
     assert_eq!(keyboard(cx, handle, &view), "rail", "the panel at the right is shut: it is passed over");
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): the Sessions are opened, and they are the list's last group, so after the list the next is the pane.
     press(cx, handle, "f6");
-    assert_eq!(keyboard(cx, handle, &view), "sessions");
+    assert_eq!(keyboard(cx, handle, &view), "panes");
     // Tabs in the strip, no panel at all: the panes are the one area, and F6 has nowhere to go (a second window of the same app).
     let (handle, view) = scene_in_app(cx, 2, false, false, false, false);
     press(cx, handle, "alt-f6");
@@ -209,6 +213,22 @@ fn with_the_tabs_in_the_strip_the_areas_are_the_panels_and_the_panes(cx: &mut Te
     assert_eq!(walked, ["files", "sessions", "panes"], "no list of the tabs is there to go to");
 }
 
+/// The body of the group `Earlier`, opened in place, is part of the list for F6 (`build297_sessions_in_the_list`, his A857, R3): the Sessions are no area between the list and the
+/// panes, so F6 from the rows of the body goes on as it does from a tab, to the panes, and Shift-F6 goes back to the area before the list.
+#[gpui_kit::test]
+fn the_body_of_the_group_is_the_list_for_f6(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = scene(cx, 3, true, false, true);
+    press(cx, handle, "alt-cmd-s");
+    assert_eq!(keyboard(cx, handle, &view), "sessions", "the key took the keyboard to the rows of the body");
+    press(cx, handle, "f6");
+    assert_eq!(keyboard(cx, handle, &view), "panes", "F6 from the body goes on to the panes, as from a tab");
+    assert_eq!(rings(cx, handle), ["focus-ring-panes"]);
+    press(cx, handle, "alt-cmd-s");
+    assert_eq!(keyboard(cx, handle, &view), "sessions", "and the key brings the keyboard back to the rows");
+    press(cx, handle, "shift-f6");
+    assert_eq!(keyboard(cx, handle, &view), "files", "Shift-F6 from the body goes back round the end, to the files");
+}
+
 #[gpui_kit::test]
 fn a_panel_with_no_folder_to_show_is_passed_over_and_the_keyboard_is_never_left_on_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, view) = scene(cx, 2, true, true, true);
@@ -222,7 +242,7 @@ fn a_panel_with_no_folder_to_show_is_passed_over_and_the_keyboard_is_never_left_
     press(cx, handle, "alt-f6");
     assert_eq!(keyboard(cx, handle, &view), "rail", "the files are passed over: the way on from the pane is round the end to the list of the tabs");
     press(cx, handle, "f6");
-    assert_eq!(keyboard(cx, handle, &view), "panes", "and the sessions are passed over: after the list of the tabs the next is the pane");
+    assert_eq!(keyboard(cx, handle, &view), "panes", "and the sessions are no area of their own (the list's last group): after the list of the tabs the next is the pane");
     // The changes hold the keyboard by the body of the card, whatever it says, so they are there to go to.
     view.update(cx, |ws, cx| {
         ws.files.card.view = card::View::Changes;
@@ -255,7 +275,7 @@ fn f6_many_times_over_keeps_to_the_round_and_never_loses_the_keyboard(cx: &mut T
     for _ in 0..60 {
         press(cx, handle, "f6");
         let at = keyboard(cx, handle, &view);
-        assert!(["rail", "sessions", "files", "panes"].contains(&at.as_str()), "{at}");
+        assert!(["rail", "files", "panes"].contains(&at.as_str()), "the Sessions are in the list, no stop of theirs: {at}");
         if at == "panes" {
             press(cx, handle, "alt-f6");
         }

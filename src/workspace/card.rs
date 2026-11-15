@@ -255,6 +255,10 @@ pub(super) struct Card {
     arrived: std::cell::Cell<Option<(usize, Instant)>>,
     /// The row that has the keyboard in the Sessions panel (running rows first, then earlier rows).
     pub(super) session_pick: usize,
+    /// The sessions are drawn as the body of the group `Earlier` in the list of tabs and not as the panel at the left, as this frame has it (`Workspace::render` sets it before anything
+    /// else reads it): that body has no rows for the agents at work and no group `Running` (the tabs above are those rows, and `Join a session` is the door to the rest), so the keys
+    /// count none, nothing reads for them and the sessions that run are listed among the earlier ones.
+    pub(super) in_list: std::cell::Cell<bool>,
     /// The row that has the keyboard in the Changes panel (in visual order across groups).
     pub(super) change_pick: usize,
     /// Reusable `FocusHandle`s for controls and lists in the side panels, keyed by stop name.
@@ -823,6 +827,12 @@ fn failed_tip_body(failed: &[(&str, &String)]) -> String {
 /// press, and what builds it gives it one (`more_row`, `only_in_archived_row`, `untitled_row`, `archived_row`): a line that only SAYS something about
 /// what is left out is no such row, and is `said` (`cut_words`).
 fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
+    fold_row_with(assets::MORE, text, theme)
+}
+
+/// A row of the foot of the list with a mark of its own in the room of the three dots: `All folders` of the open group `Earlier` (`list_earlier.rs`) has the sign of the
+/// history, as the other places that are not the list's rows have theirs.
+fn fold_row_with(mark: &'static str, text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
         .w_full()
         .flex_none()
@@ -832,7 +842,7 @@ fn fold_row(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
         .flex()
         .items_center()
         .gap(px(10.0))
-        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
+        .child(div().size(px(22.0)).flex_none().flex().items_center().justify_center().child(glyph(mark, crate::controls::ICON_SMALL, theme.text_faint)))
         .child(div().min_w_0().truncate().text_size(px(12.0)).text_color(theme.text_faint).child(text.into()))
 }
 
@@ -1048,7 +1058,10 @@ impl Workspace {
             self.card_read_marks(cx);
             self.card_read_earlier(&sessions_root, cx);
             self.card_hear_agents(&sessions_root, cx);
-            self.card_read_running(&sessions_root, cx);
+            // The group `Running` is the panel's: the body in the list of tabs has none (`Card::in_list`), so nothing is read for it.
+            if !self.files.card.in_list.get() {
+                self.card_read_running(&sessions_root, cx);
+            }
         }
         if self.files.open && self.files.card.view == View::Changes {
             self.card_count_changes(&root, false, cx);
@@ -1804,6 +1817,16 @@ impl Workspace {
         Some(rows)
     }
 
+    /// What the sessions' list says where there is no folder to list the sessions of: one sentence and the way to a project. The panel's and the open group's of the
+    /// list of tabs (`list_earlier.rs`) say the same.
+    pub(super) fn sessions_nofolder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &self.theme)
+            .icon(assets::FOLDER)
+            .action("sessions-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
+            .named("state-sessions-nofolder")
+            .into_any_element()
+    }
+
     /// The sessions panel's body: the head (the filter, the scope) and the list under it. `rect` is where the panel is, which says how much
     /// room a title has before it is cut short.
     ///
@@ -1814,11 +1837,7 @@ impl Workspace {
     pub(super) fn card_sessions(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let Some(root) = self.sessions_root() else {
-            return state_block(Phase::Empty, Room::Panel, "Open a folder to see its sessions", &theme)
-                .icon(assets::FOLDER)
-                .action("sessions-go-to-project", GO_TO_PROJECT, cx.listener(|this, _: &ClickEvent, window, cx| this.open_projects(window, cx)))
-                .named("state-sessions-nofolder")
-                .into_any_element();
+            return self.sessions_nofolder(cx);
         };
         let scroll = &self.files.card.scroll_sessions;
         let bound_h = f32::from(scroll.bounds().size.height);
@@ -1893,7 +1912,7 @@ impl Workspace {
             let machine = self.machine.clone().unwrap_or_default();
             list = list.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx));
         } else {
-            (list, items) = self.earlier_section(list, &root, rect, running_len, above, ringed, window, cx);
+            (list, items) = self.earlier_section(list, &root, rect, running_len, above, ringed, None, None, window, cx);
         }
         // The way to a new session is the plus in the head of the panel (`render_sessions`): the list has nothing under it.
         let head = self.sessions_head(&items, window, cx);

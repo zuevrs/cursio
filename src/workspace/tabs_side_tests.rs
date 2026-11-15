@@ -124,6 +124,8 @@ fn nothing_overlaps_and_nothing_leaves_the_window_at_410_700_and_1440_points_wit
 fn the_files_panel_gives_way_before_the_sessions_panel_and_the_list_never_does_at_either_side() {
     // The same rule at either edge (`fit_docks` is given the window less the list and knows no side): at 960 with the list there are 720 points for the panes and the
     // panels; the panes' least is 320, so the right panel goes, and the left one stays. At 700 neither has room, and at 1440 both do. At 410 there is no list at all.
+    // This is the rule for a Sessions panel that IS wanted: where the list is on the screen the Sessions are its last group and no panel is wanted
+    // (the window test below says what a window with the list draws).
     for side in [TabsSide::Left, TabsSide::Right] {
         for (width, want) in [(410.0, (false, false)), (700.0, (false, false)), (960.0, (true, false)), (1440.0, (true, true))] {
             let taken = model::edges(model::width(width, true, None), side);
@@ -467,9 +469,11 @@ fn a_list_at_the_left_is_where_it_always_was(cx: &mut TestAppContext) {
     let pane = first_pane(cx, &workspace);
     // Mended to the new fact by design34 (rule 8; see the test above): the card touches the list's edge and keeps the gutter of 8 at the right (it was the rim of 12 at both).
     assert_eq!((pane.x, pane.right()), (list, 860.0 - GUTTER));
-    let (hide, sessions) = (seen["side-hide"], seen["sessions"]);
-    assert!(hide[0] < sessions[0], "the hide button is the first of the head: {hide:?} {sessions:?}");
-    assert!(sessions[0] < list, "and Sessions is in the head, as it was: {sessions:?}");
+    // Mended to the new fact by build297_sessions_in_the_list (his A857, rule 8): the Sessions are the list's last group (`Earlier`, opened in place), no button of its head, so
+    // the head keeps the hide button and has no Sessions button.
+    let hide = seen["side-hide"];
+    assert!(hide[0] < list, "the hide button is in the head of the list: {hide:?}");
+    assert!(!seen.contains_key("sessions"), "and the head has no Sessions button: {:?}", names(&seen));
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide, 0 unread\n"), "a list at the left reads as it always did: {said}");
 }
@@ -591,23 +595,26 @@ fn a_swipe_across_a_list_at_the_right_puts_it_away_and_one_from_its_edge_brings_
 }
 
 #[gpui_kit::test]
-fn the_files_panel_stands_between_the_panes_and_a_list_at_the_right_and_gives_way_before_the_sessions_panel(cx: &mut TestAppContext) {
+fn the_files_panel_stands_between_the_panes_and_a_list_at_the_right_and_the_sessions_are_in_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, Setup { width: 1440.0, layout: TabsLayout::Vertical, hide: TabsHide::Never, side: TabsSide::Right, panels: true });
     draw(cx, handle);
     let (sessions, files) = read(cx, &workspace, |ws| ws.files.drawn.get());
-    assert!(sessions > 0.0 && files > 0.0, "both panels have room at 1440 with the list: {sessions} {files}");
+    // Mended to the new fact by build297_sessions_in_the_list (his A857, rule 8): a list that is on the screen holds the Sessions as the body of its last group, so no panel of
+    // them stands at the left of the panes (it was 244 wide), and the panes begin at the window's own gutter.
+    assert!(sessions == 0.0 && files > 0.0, "the Sessions have no panel with the list, and the Files panel has room at 1440: {sessions} {files}");
+    assert!(read(cx, &workspace, |ws| ws.files.card.in_list.get()), "the Sessions are the body of the list's group");
     let pane = first_pane(cx, &workspace);
     // Mended to the new fact by design34 (rule 8): the gutter of 8 at the window's left edge, and the Files panel touches the list (it was the rim of 12 at both).
-    assert_eq!(pane.x, GUTTER + sessions + GAP, "the Sessions panel is the first thing at the window's left edge");
+    assert_eq!(pane.x, GUTTER, "the panes are the first thing at the window's left edge");
     assert_eq!(pane.right(), 1440.0 - model::WIDTH - files - GAP, "and the Files panel stands between the panes and the list, from the list in");
     let area = cx.update_window(handle, |_, window, cx| workspace.read(cx).panes_area(window)).expect("the window is open");
     assert_eq!((area.x, area.right()), (pane.x, pane.right()), "what a pane that is to join the tab is told is the room of the panes, from the same place");
-    // At 960 the panes have 720 points for them and the panels: the Files panel goes first, the Sessions panel stays.
+    // At 960 the panes have 720 points for them and the Files panel: it has its room, as no panel of the Sessions shares it.
     resize_to(cx, handle, 960.0);
     let (sessions, files) = read(cx, &workspace, |ws| ws.files.drawn.get());
-    assert!(sessions > 0.0 && files == 0.0, "at 960 the panel at the right gives way first: {sessions} {files}");
-    assert_eq!(read(cx, &workspace, |ws| ws.side_width(960.0)), model::WIDTH, "and the list does not");
-    // At 700 neither has room, and the list is still there.
+    assert!(sessions == 0.0 && files > 0.0, "at 960 the panel at the right still has room: {sessions} {files}");
+    assert_eq!(read(cx, &workspace, |ws| ws.side_width(960.0)), model::WIDTH, "and the list does not give way");
+    // At 700 the Files panel has no room, and the list is still there.
     resize_to(cx, handle, 700.0);
     assert_eq!(read(cx, &workspace, |ws| ws.files.drawn.get()), (0.0, 0.0));
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(700.0)), model::WIDTH);

@@ -264,8 +264,8 @@ fn over(id: &str, title: &str, minutes: u64) -> crate::sessions::Past {
     }
 }
 
-/// `open`, with the Sessions panel at the left and the group `Earlier` of the list open, both of the folder `WORK`, where every pane works; `list` are the
-/// sessions that are over.
+/// `open`, with the Sessions open (the group `Earlier` of the list in the vertical layout, the panel at the left in the strip) in the folder `WORK`, where every pane works;
+/// `list` are the sessions that are over.
 fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, Vec<PaneId>)>, list: Vec<crate::sessions::Past>) -> Opened {
     let opened = open(cx, rows, false, tabs);
     let view = opened.2.clone();
@@ -279,7 +279,6 @@ fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, 
             ws.files.tree = Some(crate::files::Tree::far(root.clone()));
             ws.files.sessions.open = true;
             ws.files.sessions.width = Some(244.0);
-            ws.sidebar.earlier_open = true;
             ws.files.card.set_test_earlier(root, list);
             cx.notify();
         })
@@ -288,11 +287,11 @@ fn with_panel(cx: &mut TestAppContext, rows: ListRows, tabs: Vec<(&'static str, 
     opened
 }
 
-/// The panel is put away or brought back. `design26_sessions_door` s1 (A682): the group `Earlier` lists its sessions only while the Sessions panel is SHUT (the
-/// panel lists them when it is open, and a session is never drawn twice), and the rows at work are the panel's, so a test that reads both takes the panel away for the
-/// group and brings it back for the rows (it used to read the two together, with the panel open beside the group).
-fn panel_open(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, open: bool) {
-    cx.update(|cx| workspace.update(cx, |ws, cx| { ws.files.sessions.open = open; cx.notify() }));
+/// The tabs are laid out in a strip or in the list. Mended by `build297_sessions_in_the_list` (his A857, rule 8): the Sessions are the body of the list's group `Earlier` while the
+/// list is on the screen, and the panel beside the panes only where it is not (the strip). The rows at work are the panel's (the tabs are the running ones in the list), so a test
+/// that reads both takes the layout of the one it reads (it used to read the group and the panel side by side).
+fn layout(cx: &mut TestAppContext, workspace: &gpui_kit::Entity<Workspace>, layout: crate::config::TabsLayout) {
+    cx.update(|cx| workspace.update(cx, |ws, cx| { ws.config.tabs = layout; cx.notify() }));
     cx.run_until_parked();
 }
 
@@ -321,7 +320,9 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
     cx.run_until_parked();
     let room = crate::model_line::session_room();
     let short = crate::scale::row_height(crate::scale::Row::Session);
-    // At work in the panel: the two Threads say their agent and model under their names, and are taller by the room of the line; the third is as it was.
+    // At work in the panel (the strip's layout, where the panel stands beside the panes): the two Threads say their agent and model under their names, and are taller by
+    // the room of the line; the third is as it was.
+    layout(cx, &workspace, crate::config::TabsLayout::Horizontal);
     let said = cx.update(|cx| {
         let ws = workspace.read(cx);
         ws.agents(cx).iter().map(|agent| (agent.name.clone(), ws.running_model_words(agent, cx))).collect::<Vec<_>>()
@@ -347,29 +348,37 @@ fn the_rows_at_work_and_the_group_earlier_have_the_line_where_they_know_the_mode
         let (line, row) = (boxes[&format!("session-running-model-{ix}")], boxes[&format!("session-running-{ix}")]);
         assert!(line[1] >= row[1] && line[1] + line[3] <= row[1] + row[3], "the line {line:?} is inside its row {row:?}");
     }
-    // In the group `Earlier` of the list: every session has the line (the agent alone where its file was not read), and is a tab's row and the room of it.
-    // The panel is put away first: with it open the group lists no session (mended by `design26_sessions_door` s1, the group is the panel's door).
-    panel_open(cx, &workspace, false);
-    let tab = crate::scale::row_height(crate::scale::Row::Tab);
-    let group = spots(cx, handle, "side-earlier-");
+    // In the group `Earlier` of the list, the body of the panel in place: every session has the line (the agent alone where its file was not read) and is a session's row and the
+    // room of it. The tabs are the running ones there: the body has no group of the rows at work.
+    layout(cx, &workspace, crate::config::TabsLayout::Vertical);
+    let group = spots(cx, handle, "session-");
+    assert!(!group.keys().any(|name| name.starts_with("session-running-")), "no rows at work beside the tabs: {:?}", group.keys().collect::<Vec<_>>());
     for place in 0..2 {
-        assert_eq!(group[&format!("side-earlier-row-{place}")][3], tab + room, "session {place} of the group");
-        assert!(group.contains_key(&format!("side-earlier-model-{place}")), "and it has its line: {:?}", group.keys().collect::<Vec<_>>());
+        assert_eq!(group[&format!("session-earlier-{place}")][3], short + room, "session {place} of the group");
+        assert!(group.contains_key(&format!("session-model-{place}")), "and it has its line: {:?}", group.keys().collect::<Vec<_>>());
     }
-    assert_eq!(group["side-earlier-all"][3], tab, "`All sessions` is a row of a tab, as it was");
-    let report = cx.update(|cx| workspace.read(cx).describe_earlier(cx));
-    assert!(report.contains("earlier 0: Claude Code | Refactor the parser |") && report.contains("[model line: Claude Code]"), "{report}");
+    let report = cx.update(|cx| {
+        let mut out = String::new();
+        workspace.read(cx).sessions_describe(&mut out, cx);
+        out
+    });
+    assert!(report.contains("\"Refactor the parser\" (Claude Code,") && report.contains("[model line: Claude Code]"), "{report}");
     // The default choice draws what it always drew: no line, the old heights, and a report that says nothing of a line.
     cx.update(|cx| workspace.update(cx, |ws, cx| { ws.config.list_rows = ListRows::Title; cx.notify() }));
-    panel_open(cx, &workspace, true);
+    layout(cx, &workspace, crate::config::TabsLayout::Horizontal);
     let boxes = spots(cx, handle, "session-running-");
     assert!(!boxes.keys().any(|name| name.starts_with("session-running-model-")), "no line at work: {:?}", boxes.keys().collect::<Vec<_>>());
     assert!(rows.iter().all(|ix| boxes[&format!("session-running-{ix}")][3] == short), "the rows at work are what they were");
-    panel_open(cx, &workspace, false);
-    let group = spots(cx, handle, "side-earlier-");
-    assert!(!group.keys().any(|name| name.starts_with("side-earlier-model-")), "no line in the group: {:?}", group.keys().collect::<Vec<_>>());
-    assert!((0..2).all(|place| group[&format!("side-earlier-row-{place}")][3] == tab), "the sessions of the group are a tab's row");
-    assert!(!cx.update(|cx| workspace.read(cx).describe_earlier(cx)).contains("[model line"));
+    layout(cx, &workspace, crate::config::TabsLayout::Vertical);
+    let group = spots(cx, handle, "session-");
+    assert!(!group.keys().any(|name| name.starts_with("session-model-")), "no line in the group: {:?}", group.keys().collect::<Vec<_>>());
+    assert!((0..2).all(|place| group[&format!("session-earlier-{place}")][3] == short), "the sessions of the group are a session's row");
+    let report = cx.update(|cx| {
+        let mut out = String::new();
+        workspace.read(cx).sessions_describe(&mut out, cx);
+        out
+    });
+    assert!(!report.contains("[model line"), "{report}");
 }
 
 #[gpui_kit::test]

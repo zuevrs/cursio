@@ -7,7 +7,6 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
-use super::sidebar::head_has_sessions;
 use super::*;
 use crate::config::{TabsHide, TabsLayout};
 use crate::controls;
@@ -139,14 +138,13 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     let listed = boxes(cx, handle);
     let wide = column(cx, &workspace, 1000.0);
     assert!(wide > 0.0 && listed.contains_key("side-list") && !listed.contains_key("side-show"), "{:?}", names(&listed));
-    // The head: the buttons on one line a gap apart, the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
-    // the funnel of the filter is in the foot of the list now (at the left of the plus). Mended again by fix417 (his A852, rule 8): the layout button is gone, so the head ends
-    // with the Sessions button, inside the column.
-    let (hide, sessions, eye) = (listed["side-hide"], listed["sessions"], listed["side-eye"]);
-    assert!(near(hide[1], sessions[1]), "one row: {hide:?} {sessions:?}");
-    assert!(near(sessions[0], hide[0] + hide[2] + controls::SM), "the Sessions button is one gap after the hide button: {hide:?} {sessions:?}");
-    assert!(!listed.contains_key("tabs-layout"), "and no layout button after it: {:?}", names(&listed));
-    assert!(sessions[0] + sessions[2] <= wide, "the last button of the head is inside the column: {sessions:?}");
+    // The head: the hide button first. Mended to the new fact by design36 (his A762, rule 8): the eye stood at the far end of the head;
+    // the funnel of the filter is in the foot of the list now (at the left of the plus). Mended again by fix417 (his A852, rule 8): the layout button is gone; and by
+    // `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, so the head has no Sessions button after the hide button.
+    let (hide, eye) = (listed["side-hide"], listed["side-eye"]);
+    assert!(!listed.contains_key("sessions"), "no Sessions button in the head: {:?}", names(&listed));
+    assert!(!listed.contains_key("tabs-layout"), "and no layout button: {:?}", names(&listed));
+    assert!(hide[0] + hide[2] <= wide, "the hide button is inside the column: {hide:?}");
     assert!(eye[1] >= hide[1] + hide[3], "and the funnel is not in the head's row: it is the foot's, under the tabs: {hide:?} {eye:?}");
 
     press(cx, handle, "side-hide");
@@ -163,20 +161,21 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
     }
     // Mended to the new fact by `build149` t2 (rule 8): a list that is put away leaves ONE row and no bar (his A570, `one_row.rs`), so the same button is in the
     // first head of the panes, at the same distance from the window's left edge as the head's was and a row of the head's height down (the bar's was 44), Sessions
-    // is after it, and the bar's `side-front-name-0` (the tab in front named) and `tabs-all` (the door to the other tabs) are gone with the bar: the head names
+    // is after it (the list is not in the layout then: its group `Earlier` is not on the screen, so the button stands where the bar's own would, `build297`), and the bar's
+    // `side-front-name-0` (the tab in front named) and `tabs-all` (the door to the other tabs) are gone with the bar: the head names
     // the pane, and the other tabs are the list that this button brings back, the search and the overview.
     let (show, kept) = (gone["side-show"], gone["sessions"]);
     assert!(near(show[0], hide[0]), "the way back is where the way away was, across: {show:?} {hide:?}");
     let head = gone["pane-head-100"];
     assert!(near(show[1] + show[3] / 2.0, head[1] + head[3] / 2.0), "and in the middle of the first head, which is the row now: {show:?} {head:?}");
-    assert!(near(kept[0], sessions[0]), "and Sessions did not move across: {kept:?} {sessions:?}");
+    assert!(near(kept[0], show[0] + show[2] + controls::SM), "and Sessions is one gap after it: {kept:?} {show:?}");
     assert!(!gone.contains_key("side-front-name-0") && !gone.contains_key("tabs-all"), "the bar is not drawn, so neither is what it had: {:?}", names(&gone));
 
     press(cx, handle, "side-show");
     let back = boxes(cx, handle);
     assert!(!away(cx, &workspace) && column(cx, &workspace, 1000.0) == wide, "the list is back as wide as it was");
     assert!(back.contains_key("side-list") && back.contains_key("side-hide") && !back.contains_key("side-show"), "{:?}", names(&back));
-    assert!(near(back["side-hide"][0], hide[0]) && near(back["sessions"][0], sessions[0]), "the buttons are where they were");
+    assert!(near(back["side-hide"][0], hide[0]) && !back.contains_key("sessions"), "the hide button is where it was, and the list has no Sessions button to bring back");
 }
 
 #[gpui_kit::test]
@@ -250,21 +249,22 @@ fn the_view_menus_line_does_what_the_buttons_do_and_asks_for_the_list_where_the_
     assert_eq!(*picks.borrow(), [Pick::Tabs(TabsLayout::Vertical)], "with the tabs along the top there is no list to show: the line asks for the vertical tabs");
 }
 
-// Mended to the new fact by design36 (his A762, rule 8): the head counted four buttons (the eye was the fourth, at the far end) and now has three, the funnel of the filter being the
-// foot's; the room that it counts is kept as it was, so the Sessions button still gives way at the least column, and the funnel, in the foot, never does.
+// Mended to the new fact by design36 (his A762, rule 8): the head counted four buttons (the eye was the fourth, at the far end) and had three, the funnel of the filter being the
+// foot's. Mended again by `build297_sessions_in_the_list` (his A857, rule 8): Sessions open inside the list, so the head has no Sessions button at any column, and the hide
+// button and the funnel in the foot stay inside the least one.
 #[gpui_kit::test]
-fn a_column_too_narrow_for_the_head_drops_the_sessions_button_first(cx: &mut TestAppContext) {
+fn the_head_has_no_sessions_button_at_any_width_of_the_column(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, |_| {});
     let rest = boxes(cx, handle);
-    assert!(["side-hide", "sessions", "side-eye"].iter().all(|name| rest.contains_key(*name)), "{:?}", names(&rest));
-    assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["sessions"][1] + rest["sessions"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
-    // The least column (200): the traffic lights' room and the head's four places are more than it has, and Sessions is the one that gives way.
+    assert!(["side-hide", "side-eye"].iter().all(|name| rest.contains_key(*name)) && !rest.contains_key("sessions"), "{:?}", names(&rest));
+    assert!(near(rest["side-eye"][0], 14.0) && rest["side-eye"][1] >= rest["side-hide"][1] + rest["side-hide"][3], "the funnel stands in the foot, 14 in from the column's edge at 240: {:?}", rest["side-eye"]);
+    // The least column (200): the hide button and the funnel in the foot are inside it, and there is still no Sessions button.
     cx.update(|cx| workspace.update(cx, |ws, cx| {
         ws.sidebar.width = Some(crate::sidebar::LEAST);
         cx.notify();
     }));
     let narrow = boxes(cx, handle);
-    assert!(!narrow.contains_key("sessions"), "the Sessions button gives way at {}: {:?}", crate::sidebar::LEAST, names(&narrow));
+    assert!(!narrow.contains_key("sessions"), "no Sessions button at {}: {:?}", crate::sidebar::LEAST, names(&narrow));
     assert!(["side-hide", "side-eye"].iter().all(|name| narrow.contains_key(*name)), "the hide button stays, and the funnel in the foot: {:?}", names(&narrow));
     let (hide, eye) = (narrow["side-hide"], narrow["side-eye"]);
     assert!(hide[0] + hide[2] <= crate::sidebar::LEAST - 12.0 + 0.5, "the head's last button is inside the column: {hide:?}");
@@ -278,20 +278,6 @@ fn a_window_under_the_least_for_a_column_keeps_its_strip_and_has_no_way_back_to_
     let (_guard, handle, _workspace) = open(cx, 479.0, |ws| ws.sidebar.away = true);
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("tab-strip") && !seen.contains_key("side-show") && !seen.contains_key("side-hide"), "{:?}", names(&seen));
-}
-
-#[test]
-fn the_head_has_room_for_the_sessions_button_from_236_points_beside_the_traffic_lights_and_from_164_in_full_screen() {
-    // A Mac's window (a Windows window keeps no room for traffic lights: `left_room_for`).
-    let (windowed, full) = (left_room_for(false, false, 1.0), left_room_for(false, true, 1.0));
-    assert_eq!((windowed, full), (88.0, controls::LG));
-    // Four 28-point buttons (the bar's one height, `design::rhythm::CONTROL`), three gaps of 8 and the 12 points kept clear at the right: 148 from the
-    // edge of the traffic lights. Mended to the new fact by `build133` t3 (rule 8): the buttons were 24 points, and it was 220 and 148 in all.
-    assert!(!head_has_sessions(235.9, windowed) && head_has_sessions(236.0, windowed));
-    assert!(!head_has_sessions(163.9, full) && head_has_sessions(164.0, full));
-    // The column at rest has it, the least column has not, and in full screen the least column has.
-    assert!(head_has_sessions(crate::sidebar::WIDTH, windowed) && !head_has_sessions(crate::sidebar::LEAST, windowed));
-    assert!(head_has_sessions(crate::sidebar::LEAST, full));
 }
 
 // Mended to the new fact by design36 (his A762, rule 8): the eye gave way in the head of a list at the right edge where a Windows window's three buttons (138 points over the right end

@@ -436,7 +436,7 @@ impl Workspace {
     pub(super) fn running_now(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Running> {
         // A closed panel has no group, and what it read when it was last open is never told to the other lists (the earlier sessions of the tab list
         // are what they were while the panel is shut).
-        if self.machine.is_some() || !self.files.sessions.open {
+        if self.machine.is_some() || !self.files.sessions.open || self.files.card.in_list.get() {
             return Vec::new();
         }
         let all = self.session_all();
@@ -452,7 +452,7 @@ impl Workspace {
     /// The agents that have not answered yet (`Reading…`) and those whose list could not be read, with why, for the project and scope that are open.
     /// Nothing of either on another computer or in a panel that is shut.
     pub(super) fn running_states(&self, root: &Path) -> (Vec<Product>, Vec<(Product, String)>) {
-        if self.machine.is_some() || !self.files.sessions.open {
+        if self.machine.is_some() || !self.files.sessions.open || self.files.card.in_list.get() {
             return (Vec::new(), Vec::new());
         }
         let lists = &self.files.card.running.lists;

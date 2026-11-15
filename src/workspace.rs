@@ -2339,6 +2339,8 @@ impl Render for Workspace {
         // The chrome is laid out in design points: what the window says is divided by the scale, and `px` multiplies it back.
         crate::scale::apply(window);
         let viewport = crate::scale::viewport(window);
+        // Where the sessions are drawn in this frame (the body of the list's group `Earlier`, or the panel), before anything reads or follows them.
+        self.files.card.in_list.set(self.sessions_in_list(f32::from(viewport.width)));
         self.overview_settle((f32::from(viewport.width), f32::from(viewport.height)), window, cx);
         // The lines of the files that were there are not, perhaps.
         probe::forget_named("file-");

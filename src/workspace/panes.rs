@@ -168,9 +168,7 @@ impl Workspace {
                     ..FilesPanel::default()
                 }
             },
-            sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity)
-                .with_earlier(state.earlier_open)
-                .with_right_width(state.sidebar_width_right),
+            sidebar: sidebar::SidebarState::new(state.sidebar_width, persist && state.sidebar_activity).with_right_width(state.sidebar_width_right),
             projects: Projects {
                 recents: Recents::new(&state.projects),
                 agents: agent_switch::LastAgents::from_saved(&state.project_agents),

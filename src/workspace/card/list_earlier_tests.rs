@@ -1,12 +1,13 @@
-//! The last group of the list of tabs, `Earlier` (`build130_tab_list_one_list`, group 4): the Sessions section that shared the column with the
-//! tabs is gone and the list is ONE list, which ends with the project's earlier sessions. Closed it is one row (the word); open it adds the five
-//! newest sessions and `All sessions`, six rows more. A press on a session goes back to it as the panel's row does, a right press has the panel's
-//! menu, and the keys walk on from the last tab into the rows. The panel at the left is not touched and stands beside the column.
+//! The last group of the list of tabs, `Earlier` (`build130_tab_list_one_list`, group 4; `build297_sessions_in_the_list`, his A857, the study `research95`, R3): the list is ONE
+//! list, and its last group is where the Sessions open. Closed it is one row (the word); open it is the BODY of the Sessions panel in place, the filter and its funnel, the
+//! rows, `All folders` and `Archived (N)`, and the list scrolls as one. No panel stands at the left beside a list that is on the screen, and a layout that has no list (the strip,
+//! a list that is put away, a window too narrow for it) keeps the button and the panel it always had.
 
 use super::session_archive_tests::{described as panel_says, key, past, settle, ROOT};
 use super::*;
+use crate::config::TabsLayout;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{click, spots, window};
+use crate::workspace::popover_kit::{click, spots};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, Entity, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, TestAppContext};
 
@@ -22,48 +23,72 @@ pub(super) fn sessions_of(tag: &str, count: usize) -> Vec<sessions::Past> {
     (0..count).map(|n| session(&format!("{tag}-{n}"), &format!("Session {tag} {n}"), 5 * (n as u64 + 1))).collect()
 }
 
-/// A window of vertical tabs, three Terminals, whose project has the sessions `list`; no panel is open. The group is open or closed as it was
-/// kept (`State::earlier_open`).
-pub(super) fn column(cx: &mut TestAppContext, width: f32, open: bool, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    column_and_panel(cx, width, open, false, list)
+/// A window of `tabs` Terminals laid out as `layout` says, whose project has the sessions `list`, with the Sessions flag as `open` says and no panel asked for by hand.
+fn window_of(cx: &mut TestAppContext, layout: TabsLayout, open: bool, tabs: u32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    window_at(cx, 1280.0, layout, open, tabs, list)
 }
 
-/// The same, with the Sessions panel open at the left of the panes as well when `panel` says so.
-fn column_and_panel(cx: &mut TestAppContext, width: f32, open: bool, panel: bool, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
-    let (guard, handle, view) = window(cx, move |window, cx| {
-        crate::app::bind_keys(cx);
-        let mut ws = quiet_workspace(window, cx);
-        for pane in 1..=3u32 {
-            tab_of(&mut ws, &[pane], &format!("shell {pane}"), window, cx);
-        }
-        ws.config.tabs = crate::config::TabsLayout::Vertical;
-        ws.sidebar.width = Some(width);
-        ws.sidebar.earlier_open = open;
-        ws.files.sessions.open = panel;
-        ws.files.following = ws.current_directory(cx);
-        let root = PathBuf::from(ROOT);
-        ws.files.tree = Some(files::Tree::far(root.clone()));
-        ws.files.card.set_test_earlier(root, list);
-        ws
+/// The same in a window `width` points wide, opened at that width (a window that is resized under `sidebar::WINDOW_LEAST` after it is open keeps the least of its platform).
+fn window_at(cx: &mut TestAppContext, width: f32, layout: TabsLayout, open: bool, tabs: u32, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let guard = crate::probe::lock_window();
+    let options = gpui_kit::WindowOptions {
+        window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
+            gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(0.0)),
+            gpui_kit::size(gpui_kit::px(width), gpui_kit::px(800.0)),
+        ))),
+        ..Default::default()
+    };
+    let (handle, view) = cx.update(|cx| {
+        gpui_kit::init(cx);
+        gpui_kit::open_window(options, cx, |window, cx| {
+            cx.new(|cx| {
+                crate::app::bind_keys(cx);
+                let mut ws = quiet_workspace(window, cx);
+                for pane in 1..=tabs {
+                    tab_of(&mut ws, &[pane], &format!("shell {pane}"), window, cx);
+                }
+                ws.config.tabs = layout;
+                ws.sidebar.width = Some(240.0);
+                ws.files.sessions.open = open;
+                ws.files.following = ws.current_directory(cx);
+                let root = PathBuf::from(ROOT);
+                ws.files.tree = Some(files::Tree::far(root.clone()));
+                ws.files.card.set_test_earlier(root, list);
+                ws
+            })
+        })
+        .expect("a window")
     });
-    cx.update_window(handle, |_, window, _| window.resize(gpui_kit::size(gpui_kit::px(1280.0), gpui_kit::px(800.0)))).expect("the window is open");
     (guard, handle, view)
 }
 
-/// The rows of the group that a frame draws, by their names: the word, the sessions, `All sessions`.
-pub(super) fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
-    spots(cx, handle, "side-earlier-")
-        .into_keys()
-        .filter(|name| name == "side-earlier-head" || name.starts_with("side-earlier-row-") || name == "side-earlier-all")
-        .collect()
+/// A window of vertical tabs, three Terminals, whose project has the sessions `list`; the group is open or shut as `open` says.
+pub(super) fn column(cx: &mut TestAppContext, open: bool, list: Vec<sessions::Past>) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    window_of(cx, TabsLayout::Vertical, open, 3, list)
 }
 
+/// The rows of the group that a frame draws, by their names: the word and the sessions of its body.
+pub(super) fn rows(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    let mut seen: Vec<String> = spots(cx, handle, "")
+        .into_keys()
+        .filter(|name| name == "side-earlier-head" || (name.starts_with("session-earlier-") && name["session-earlier-".len()..].chars().all(|letter| letter.is_ascii_digit())))
+        .collect();
+    seen.sort_by_key(|name| (name != "side-earlier-head", name.len(), name.clone()));
+    seen
+}
+
+/// What the group says of itself as text (`describe_earlier`).
 pub(super) fn described(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| view.read(cx).describe_earlier(cx))
 }
 
+/// The Sessions flag, the one that the word, the key and the panel's button turn.
+fn sessions_open(cx: &mut TestAppContext, view: &Entity<Workspace>) -> bool {
+    cx.update(|cx| view.read(cx).files.sessions.open)
+}
+
 fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
-    spots(cx, handle, "side-earlier-");
+    spots(cx, handle, "session-");
     let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is not drawn"));
     let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
     cx.update_window(handle, |_, window, cx| {
@@ -80,51 +105,119 @@ fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     .expect("the window is open");
 }
 
+/// A key pressed where the keyboard is, and the frames after it.
+fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
+    cx.update_window(handle, |_, window, cx| {
+        window.press(keystroke, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+}
+
+/// Where the keyboard is: the stop of a row of the list of the tabs, the sessions' list, or none (a pane has it).
+fn stop(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<String> {
+    cx.update_window(handle, |_, window, _| controls::stop_here(window)).expect("the window is open")
+}
+
+/// The keyboard is in the pane in front, where a person's hands are while they work.
+fn keyboard_in_the_pane(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| {
+        view.update(cx, |ws, cx| ws.focus_current(window, cx));
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// How far the list of the tabs is scrolled, in points down (0 at the top).
+fn scrolled(cx: &mut TestAppContext, view: &Entity<Workspace>) -> f32 {
+    view.read_with(cx, |ws, _| -f32::from(ws.sidebar.scroll.offset().y))
+}
+
+/// The window of the list that the eye sees, as the box of its scroll area `[x, y, w, h]`: the `side-list` probe is the CONTENT, which moves with the scroll and is as tall as the
+/// tabs and the group together, so what is in sight is measured against this.
+fn seen(cx: &mut TestAppContext, view: &Entity<Workspace>) -> [f32; 4] {
+    view.read_with(cx, |ws, _| {
+        let bounds = ws.sidebar.scroll.bounds();
+        [f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)]
+    })
+}
+
+/// The box of what a frame drew by this name.
+fn at(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) -> [f32; 4] {
+    *spots(cx, handle, "").get(name).unwrap_or_else(|| panic!("{name} is not drawn"))
+}
+
 #[gpui_kit::test]
-fn closed_the_group_is_one_row_and_open_it_adds_six_more(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, 240.0, false, sessions_of("six", 8));
+fn shut_the_group_is_one_row_and_a_press_on_the_word_opens_the_sessions_in_place(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column(cx, false, sessions_of("place", 8));
     settle(cx, handle);
-    // Closed: the word, and nothing under it.
-    assert_eq!(rows(cx, handle), ["side-earlier-head"], "closed, the group is one row");
-    assert!(described(cx, &view).contains("earlier: closed | 8 sessions | 1 rows"), "{}", described(cx, &view));
-    // A press on the word opens it: the five newest sessions and `All sessions`, six rows more.
+    // Shut: the word, and nothing under it.
+    assert_eq!(rows(cx, handle), ["side-earlier-head"], "shut, the group is one row");
+    assert!(described(cx, &view).contains("earlier: closed | 8 sessions | 0 archived | 1 rows"), "{}", described(cx, &view));
+    // A press on the word opens the body of the Sessions panel under it, in the column of the list.
     click(cx, handle, "side-earlier-", "side-earlier-head");
-    let open = rows(cx, handle);
-    assert_eq!(open.len(), 1 + 6, "open, the group is the word and six rows: {open:?}");
-    for name in ["side-earlier-head", "side-earlier-row-0", "side-earlier-row-1", "side-earlier-row-2", "side-earlier-row-3", "side-earlier-row-4", "side-earlier-all"] {
-        assert!(open.iter().any(|row| row == name), "{name} is drawn: {open:?}");
-    }
-    assert!(!open.iter().any(|row| row == "side-earlier-row-5"), "five sessions and not a sixth: {open:?}");
-    // They are in the order of the list, the newest first, and the last row stands under them.
-    let text = described(cx, &view);
-    assert!(text.contains("earlier: open | 8 sessions | 7 rows"), "{text}");
-    assert!(text.find("Session six 0").unwrap() < text.find("Session six 4").unwrap(), "{text}");
-    assert!(!text.contains("Session six 5"), "{text}");
-    let at = spots(cx, handle, "side-earlier-");
-    let (head, first, last, all) = (at["side-earlier-head"], at["side-earlier-row-0"], at["side-earlier-row-4"], at["side-earlier-all"]);
-    assert!(first[1] >= head[1] + head[3] - 0.5, "the sessions are under the word: {head:?} {first:?}");
-    assert!(all[1] >= last[1] + last[3] - 0.5, "`All sessions` is under the last session: {last:?} {all:?}");
-    assert!((first[3] - crate::scale::row_height(crate::scale::Row::Tab)).abs() < 0.5, "a session is a row of a tab: {first:?}");
-    // And a press on the word shuts it again.
+    settle(cx, handle);
+    assert!(sessions_open(cx, &view), "the one flag of the Sessions is on");
+    let all = spots(cx, handle, "");
+    let (side, head, body) = (all["side-list"], all["side-earlier-head"], all["side-earlier-body"]);
+    assert!(body[1] >= head[1] + head[3] - 0.5, "the body is under the word: {head:?} {body:?}");
+    assert!(body[0] >= side[0] - 0.5 && body[0] + body[2] <= side[0] + side[2] + 0.5, "and inside the column of the list: {side:?} {body:?}");
+    let drawn = rows(cx, handle);
+    assert_eq!(drawn.len(), 1 + 8, "the word and the eight sessions: {drawn:?}");
+    let (first, last) = (all["session-earlier-0"], all["session-earlier-7"]);
+    assert!(first[1] >= body[1] && last[1] + last[3] <= body[1] + body[3] + 0.5, "the rows are in the body: {body:?} {first:?} {last:?}");
+    assert!(first[0] >= side[0] && last[0] + last[2] <= side[0] + side[2] + 0.5, "and in the column, not at the left of it: {side:?} {first:?}");
+    // The panel's own head (the project and its `+`) is not drawn: no card stands beside the panes for the sessions.
+    assert!(!all.contains_key("sessions-project") && !all.contains_key("session-new"), "no panel at the left: {:?}", all.keys().collect::<Vec<_>>());
+    let panels = view.read_with(cx, |ws, _| ws.describe_panels());
+    assert!(panels.contains("sessions in the list"), "{panels}");
+    assert!(described(cx, &view).contains("earlier: open | 8 sessions"), "{}", described(cx, &view));
+    // And a press on the word shuts it again, and the Sessions flag with it.
     click(cx, handle, "side-earlier-", "side-earlier-head");
+    settle(cx, handle);
     assert_eq!(rows(cx, handle), ["side-earlier-head"]);
+    assert!(!sessions_open(cx, &view));
 }
 
+/// The body is the panel's own (`earlier_section` and `sessions_head`, not a copy): the filter, the funnel that says which folders the list is of, the rows with their
+/// age, and `All folders` after the sessions. A press on `All folders` does what the funnel's second place does, and the row says the project's own word then.
 #[gpui_kit::test]
-fn a_project_with_two_sessions_lists_both_and_the_last_row(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = column(cx, 240.0, true, sessions_of("few", 2));
+fn the_body_has_the_filter_the_funnel_the_rows_and_all_folders_of_the_panel(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column(cx, true, sessions_of("body", 5));
     settle(cx, handle);
-    assert_eq!(rows(cx, handle), ["side-earlier-all", "side-earlier-head", "side-earlier-row-0", "side-earlier-row-1"], "the two, and the last row");
+    let all = spots(cx, handle, "");
+    let (body, filter, funnel, first, scope) = (all["side-earlier-body"], all["session-filter"], all["sessions-filter"], all["session-earlier-0"], all["session-scope"]);
+    assert!(filter[1] < first[1] && funnel[1] < first[1], "the filter and its funnel are over the rows: {filter:?} {funnel:?} {first:?}");
+    assert!(filter[1] >= body[1] && funnel[0] + funnel[2] <= body[0] + body[2] + 0.5, "inside the body: {body:?} {filter:?} {funnel:?}");
+    let last = all["session-earlier-4"];
+    assert!(scope[1] >= last[1] + last[3] - 0.5, "`All folders` stands under the last session: {last:?} {scope:?}");
+    assert!(!view.read_with(cx, |ws, _| ws.session_all()), "the list is of this project");
+    click(cx, handle, "session-", "session-scope");
+    settle(cx, handle);
+    assert!(view.read_with(cx, |ws, _| ws.session_all()), "a press on `All folders` makes the list of every folder");
+    click(cx, handle, "session-", "session-scope");
+    settle(cx, handle);
+    assert!(!view.read_with(cx, |ws, _| ws.session_all()), "and the same row, now saying the project's own word, brings it back");
 }
 
 #[gpui_kit::test]
-fn the_earlier_group_lists_what_agents_said_before_the_panel_was_opened(cx: &mut TestAppContext) {
-    // An agent that keeps no file of its own said of a session the last time it was asked (the answer is kept on disk), and no panel has been
-    // open since: the group of the tab list shows it with the sessions that the files tell of, and asks nobody.
+fn a_project_with_two_sessions_lists_both_in_the_body(cx: &mut TestAppContext) {
+    let (_guard, handle, _view) = column(cx, true, sessions_of("few", 2));
+    settle(cx, handle);
+    assert_eq!(rows(cx, handle), ["side-earlier-head", "session-earlier-0", "session-earlier-1"], "the word and the two");
+}
+
+#[gpui_kit::test]
+fn the_earlier_group_counts_what_agents_said_before_the_sessions_were_opened(cx: &mut TestAppContext) {
+    // An agent that keeps no file of its own said of a session the last time it was asked (the answer is kept on disk), and nothing was open since: the shut group counts it
+    // with the sessions that the files tell of, and asks nobody.
     let told = asked::Said { agent: String::new(), id: "told-1".to_string(), cwd: ROOT.to_string(), title: Some("Said by the agent".to_string()), at: Some(asked::unix_now() - 120) };
     let kept = asked::Cache { agent: "Kept agent".to_string(), root: ROOT.to_string(), machine: None, when: asked::unix_now(), sessions: vec![told] };
     asked::save(&crate::config::data_dir(), &kept).expect("the answer is kept");
-    let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("kept", 2));
+    let (_guard, handle, view) = column(cx, false, sessions_of("kept", 2));
     cx.update(|cx| {
         view.update(cx, |ws, cx| {
             ws.candidates = vec![crate::agents::Agent {
@@ -134,7 +227,7 @@ fn the_earlier_group_lists_what_agents_said_before_the_panel_was_opened(cx: &mut
                 twin: None,
             }];
             ws.found = ["kept-agent".to_string()].into_iter().collect();
-            // What an open panel heard is not here: no panel was open.
+            // What an open panel heard is not here: nothing was open.
             ws.files.card.heard = None;
             cx.notify();
         })
@@ -144,37 +237,49 @@ fn the_earlier_group_lists_what_agents_said_before_the_panel_was_opened(cx: &mut
     cx.run_until_parked();
     settle(cx, handle);
     let text = described(cx, &view);
-    assert!(text.contains("earlier: open | 3 sessions |"), "the two of the files and the one the agent said: {text}");
-    assert!(text.contains("Said by the agent"), "{text}");
+    assert!(text.contains("earlier: closed | 3 sessions |"), "the two of the files and the one the agent said: {text}");
     assert_eq!(view.read_with(cx, |ws, _| ws.files.card.asking.len()), 0, "and no agent was asked for it");
+    // Open, the body lists the one that was said among the others.
+    click(cx, handle, "side-earlier-", "side-earlier-head");
+    settle(cx, handle);
+    assert!(panel_says(cx, &view).contains("Said by the agent"), "{}", panel_says(cx, &view));
 }
 
 #[gpui_kit::test]
-fn a_project_with_no_session_has_no_group_not_even_the_word(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = column(cx, 240.0, true, Vec::new());
+fn a_project_with_no_session_has_no_group_while_shut_and_an_open_group_says_so(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column(cx, false, Vec::new());
     settle(cx, handle);
     assert!(spots(cx, handle, "side-earlier").is_empty(), "no session, no group: not even the word");
+    // A key opens it all the same (the Sessions flag is one for every layout), and the body says there is none.
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.files.sessions.open = true; cx.notify(); }));
+    settle(cx, handle);
+    let all = spots(cx, handle, "");
+    assert!(all.contains_key("side-earlier-head") && all.contains_key("side-earlier-body"), "open, the group is there to say it: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(all.contains_key("state-sessions-empty"), "and it says that there is none: {:?}", all.keys().collect::<Vec<_>>());
 }
 
 #[gpui_kit::test]
 fn the_group_is_the_last_thing_in_the_list_and_the_section_that_was_under_the_tabs_is_gone(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = column(cx, 240.0, true, sessions_of("last", 3));
+    let (_guard, handle, _view) = column(cx, true, sessions_of("last", 3));
     settle(cx, handle);
-    let at = spots(cx, handle, "side-");
-    let last_tab = (0..3).map(|n| at[&format!("side-tab-{n}")]).next_back().unwrap();
-    assert!(at["side-earlier-head"][1] >= last_tab[1] + last_tab[3] - 0.5, "the word is under the last tab: {last_tab:?} {:?}", at["side-earlier-head"]);
-    for gone in ["side-sessions-head", "side-sessions-fold", "side-sessions-split", "session-filter"] {
-        assert!(!at.contains_key(gone), "{gone} is not in the column any more: {:?}", at.keys().collect::<Vec<_>>());
+    let all = spots(cx, handle, "side-");
+    let last_tab = (0..3).map(|n| all[&format!("side-tab-{n}")]).next_back().unwrap();
+    assert!(all["side-earlier-head"][1] >= last_tab[1] + last_tab[3] - 0.5, "the word is under the last tab: {last_tab:?} {:?}", all["side-earlier-head"]);
+    for gone in ["side-sessions-head", "side-sessions-fold", "side-sessions-split"] {
+        assert!(!all.contains_key(gone), "{gone} is not in the column any more: {:?}", all.keys().collect::<Vec<_>>());
     }
 }
 
 #[gpui_kit::test]
 fn a_press_on_a_session_goes_back_to_it_in_a_new_tab(cx: &mut TestAppContext) {
     let list = sessions_of("press", 3);
-    let (_guard, handle, view) = column(cx, 240.0, true, list.clone());
+    let (_guard, handle, view) = column(cx, true, list.clone());
     settle(cx, handle);
     let tabs = cx.update(|cx| view.read(cx).tabs.len());
-    click(cx, handle, "side-earlier-", "side-earlier-row-1");
+    click(cx, handle, "session-earlier-", "session-earlier-1");
+    // The row waits for a second click that would name it, and goes back when none comes (`session_go_soon`).
+    cx.executor().advance_clock(Duration::from_millis(400));
+    cx.run_until_parked();
     let (now, typed) = cx.update(|cx| {
         let ws = view.read(cx);
         let pane = ws.tabs[ws.active].focused;
@@ -190,128 +295,176 @@ fn a_press_on_a_session_goes_back_to_it_in_a_new_tab(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_right_press_on_a_session_has_the_panels_menu_for_that_session(cx: &mut TestAppContext) {
     let list = sessions_of("menu", 3);
-    let (_guard, handle, view) = column(cx, 240.0, true, list.clone());
+    let (_guard, handle, view) = column(cx, true, list.clone());
     settle(cx, handle);
-    right_press(cx, handle, "side-earlier-row-2");
+    right_press(cx, handle, "session-earlier-2");
     let menu = spots(cx, handle, "session-menu-");
     for line in ["session-menu-resume", "session-menu-rename", "session-menu-pin", "session-menu-hide"] {
         assert!(menu.contains_key(line), "{line} is in the menu: {:?}", menu.keys().collect::<Vec<_>>());
     }
-    // A line of it is done to the session that was pressed: the pin goes to the third and it comes to the top of the group.
+    // A line of it is done to the session that was pressed: the pin goes to the third and it comes to the top of the body.
     click(cx, handle, "session-menu-", "session-menu-pin");
     assert!(cx.update(|cx| view.read(cx).files.card.marks.pinned(&key(&list[2]))), "the third session is pinned");
-    assert!(described(cx, &view).contains("earlier 0: Claude Code | Session menu 2"), "and it is the first of the group: {}", described(cx, &view));
+    let report = panel_says(cx, &view);
+    let first = report.lines().find(|line| line.starts_with("session 0:")).unwrap_or_default();
+    assert!(first.contains("pinned") && first.contains("\"Session menu 2\""), "and it is the first of the body: {report}");
 }
 
-/// Mended to the new fact by `design26_sessions_door` s1 (A682; it was `all_sessions_opens_the_one_search_in_its_sessions_mode`): `All sessions` is the door to the
-/// Sessions panel, it no longer opens the one search (⇧⌘S is that), and a press on it again, with the panel open, puts the keyboard in the panel's filter.
+/// A session that a pane of this window is in is the Running list's row and no earlier one (fix216, A596): the file of a Thread that has been quiet for `sessions::LIVE` is listed
+/// as an earlier session of its own, and a press on that row started a second program on the same file. The body leaves it out while the pane has not ended, and has it again when
+/// the pane has. (The Running group itself is not drawn beside the tabs: the tabs are the running ones.)
 #[gpui_kit::test]
-fn all_sessions_opens_the_sessions_panel_and_a_press_on_it_again_puts_the_keyboard_in_its_filter(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("all", 8));
+fn a_session_that_a_pane_is_in_is_no_earlier_row_until_the_pane_has_ended(cx: &mut TestAppContext) {
+    let list = sessions_of("held", 3);
+    let (_guard, handle, view) = column(cx, true, list.clone());
     settle(cx, handle);
-    assert!(cx.update(|cx| view.read(cx).palette.is_none() && !view.read(cx).files.sessions.open));
-    click(cx, handle, "side-earlier-", "side-earlier-all");
-    settle(cx, handle);
-    let first = cx.update(|cx| (view.read(cx).palette.is_some(), view.read(cx).files.sessions.open));
-    assert_eq!(first, (false, true), "the door opens the Sessions panel and not the one search");
-    let in_filter = |cx: &mut TestAppContext| {
-        cx.update_window(handle, |_, window, cx| view.read(cx).files.card.filter.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window))).expect("the window is open")
-    };
-    assert!(!in_filter(cx), "one press opens the panel and leaves the keyboard where it was");
-    click(cx, handle, "side-earlier-", "side-earlier-all");
-    settle(cx, handle);
-    assert!(in_filter(cx), "a press on it again, with the panel open, puts the keyboard in the panel's filter");
-}
-
-#[gpui_kit::test]
-fn the_group_is_kept_open_for_the_next_window_and_a_state_that_never_had_it_begins_closed(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, 240.0, false, sessions_of("kept", 4));
-    settle(cx, handle);
-    let state = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).state(cx));
-    assert!(!state(cx).earlier_open);
-    assert!(!serde_json::to_string(&state(cx)).unwrap().contains("earlier_open"), "a closed group writes no key");
-    click(cx, handle, "side-earlier-", "side-earlier-head");
-    let kept = state(cx);
-    assert!(kept.earlier_open, "the open group is in the state");
-    let json = serde_json::to_string(&kept).unwrap();
-    assert!(json.contains("\"earlier_open\":true"), "{json}");
-    let back: crate::config::State = serde_json::from_str(&json).unwrap();
-    assert!(back.earlier_open, "and it is read back");
-    let old: crate::config::State = serde_json::from_str("{\"sidebar_split\":0.4,\"sessions_folded\":true}").unwrap();
-    assert!(!old.earlier_open, "a state of the old section reads, and the group begins closed");
-}
-
-/// A key pressed where the keyboard is, and the frames after it.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keystroke: &str) {
-    cx.update_window(handle, |_, window, cx| {
-        window.press(keystroke, cx);
-        window.render_frame(cx);
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
+    let body = |cx: &mut TestAppContext| panel_says(cx, &view);
+    let text = body(cx);
+    assert!(text.contains("Session held 0") && text.contains("Session held 1") && text.contains("Session held 2"), "{text}");
+    // A Thread that was begun in this window and has been quiet since: the pane says which session it is in.
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&2].terminal.clone();
+        let hello = crate::chat::Event::Hello { who: "Claude Code".into(), cwd: ROOT.into(), ready: true, session: Some(list[1].id.clone()) };
+        terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
+    });
     cx.run_until_parked();
-    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
+    settle(cx, handle);
+    let text = body(cx);
+    assert!(text.contains("sessions listed: 2 ") && !text.contains("Session held 1"), "the body lists the two the pane is not in: {text}");
+    assert!(text.contains("Session held 0") && text.contains("Session held 2"), "{text}");
+    // The program of the pane is over: nothing is in the session, and its row is back.
+    cx.update(|cx| {
+        let terminal = view.read(cx).panes[&2].terminal.clone();
+        terminal.update(cx, |terminal, cx| {
+            terminal.exited = Some(0);
+            cx.notify();
+        });
+    });
+    cx.run_until_parked();
+    settle(cx, handle);
+    let text = body(cx);
+    assert!(text.contains("sessions listed: 3 ") && text.contains("Session held 1"), "{text}");
 }
 
-/// The place in the group that the keys have picked (0 is the word), none while a tab is.
-fn picked(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Option<usize> {
-    cx.update(|cx| view.read(cx).areas.earlier())
+// ---- the list scrolls as one --------------------------------------------------------------------------------------------------------------
+
+/// A press on the word opens the group where it stands and the list KEEPS its scroll (a press never scrolls: the pointer is where the person looks); the body is part of the list's
+/// own scroll area, so the list goes on to scroll through the rows to the foot of the body, and builds only the rows that are in view.
+#[gpui_kit::test]
+fn the_word_opens_in_place_and_keeps_the_scroll_and_the_list_scrolls_as_one(cx: &mut TestAppContext) {
+    // Thirty tabs, so that the list scrolls, and forty sessions under them.
+    let (_guard, handle, view) = window_of(cx, TabsLayout::Vertical, false, 30, sessions_of("scroll", 40));
+    settle(cx, handle);
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.scroll.scroll_to_bottom(); cx.notify(); }));
+    settle(cx, handle);
+    let before = scrolled(cx, &view);
+    assert!(before > 1.0, "thirty tabs do not fit, and the list was taken to its end: {before}");
+    assert_eq!(rows(cx, handle), ["side-earlier-head"], "the word is the last row of the list");
+    click(cx, handle, "side-earlier-", "side-earlier-head");
+    settle(cx, handle);
+    assert!(sessions_open(cx, &view));
+    assert!((scrolled(cx, &view) - before).abs() < 0.5, "the press opened the group where it stood and the list kept its scroll: {before} {}", scrolled(cx, &view));
+    // The rows are under the word, out of sight: the list builds none of them.
+    let side = seen(cx, &view);
+    let head = at(cx, handle, "side-earlier-head");
+    assert!(head[1] >= side[1] - 0.5 && head[1] + head[3] <= side[1] + side[3] + 0.5, "the word is where it was, in view: {side:?} {head:?}");
+    // The list scrolls on, through the body, to its foot, as one list.
+    cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.scroll.scroll_to_bottom(); cx.notify(); }));
+    settle(cx, handle);
+    assert!(scrolled(cx, &view) > before + 50.0, "the body made the list longer: {before} {}", scrolled(cx, &view));
+    let all = spots(cx, handle, "");
+    let side = seen(cx, &view);
+    let built: Vec<&String> = all.keys().filter(|name| name.starts_with("session-earlier-")).collect();
+    assert!(!built.is_empty() && built.len() < 40, "only the rows that are in view are built: {built:?}");
+    for name in built {
+        let row = all[name];
+        assert!(row[1] + row[3] >= side[1] - 80.0 && row[1] <= side[1] + side[3] + 80.0, "{name} is in view or within the overscan: {side:?} {row:?}");
+    }
+    assert!(all.contains_key("session-more") || all.contains_key("session-scope"), "the foot of the body is reached by scrolling the list: {:?}", all.keys().collect::<Vec<_>>());
 }
 
-/// Where the keyboard is: the stop of a row of the list of the tabs, or none (a pane has it).
-fn stop(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Option<String> {
-    cx.update_window(handle, |_, window, _| controls::stop_here(window)).expect("the window is open")
+// ---- the keys -------------------------------------------------------------------------------------------------------------------------------
+
+/// ⌥⌘S opens the group and takes the keyboard to its rows, and the list is scrolled once to them when they were far under the tabs; Escape gives the keyboard back to the pane
+/// and the group stays open.
+#[gpui_kit::test]
+fn the_key_opens_the_group_and_reaches_its_rows_and_escape_gives_the_keyboard_back(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window_of(cx, TabsLayout::Vertical, false, 30, sessions_of("key", 40));
+    settle(cx, handle);
+    keyboard_in_the_pane(cx, handle, &view);
+    assert_eq!(scrolled(cx, &view), 0.0, "the list is at its top, and the group is far under it");
+    let (side, head) = (seen(cx, &view), at(cx, handle, "side-earlier-head"));
+    assert!(head[1] >= side[1] + side[3] - 0.5, "the word is out of sight, under the window of the list: {side:?} {head:?}");
+    press(cx, handle, "cmd-alt-s");
+    settle(cx, handle);
+    assert!(sessions_open(cx, &view), "the key opened the group");
+    assert_eq!(stop(cx, handle).as_deref(), Some("sessions-list"), "and took the keyboard to its rows");
+    assert!(scrolled(cx, &view) > 1.0, "the list was scrolled to the word: {}", scrolled(cx, &view));
+    let all = spots(cx, handle, "");
+    let (side, head) = (seen(cx, &view), all["side-earlier-head"]);
+    assert!(head[1] >= side[1] - 0.5 && head[1] + head[3] <= side[1] + side[3] + 0.5, "the word is in view: {side:?} {head:?}");
+    assert!(all.contains_key("session-earlier-0"), "and so is the first row: {:?}", all.keys().collect::<Vec<_>>());
+    press(cx, handle, "down");
+    assert_eq!(cx.update(|cx| view.read(cx).files.card.session_pick), 1, "the arrows walk the rows");
+    press(cx, handle, "escape");
+    assert_ne!(stop(cx, handle).as_deref(), Some("sessions-list"), "Escape gave the keyboard back to the pane");
+    assert!(sessions_open(cx, &view), "and the group stays open");
 }
 
-/// The keyboard goes from the pane to the list of the tabs (a Terminal keeps F6: its key is Alt-F6).
-fn to_the_list(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Workspace>) {
-    cx.update_window(handle, |_, window, cx| {
-        view.update(cx, |ws, cx| ws.focus_current(window, cx));
-        window.render_frame(cx);
-    })
-    .expect("the window is open");
+/// ⇧⌘S is the one search at its Sessions kind: it lists the sessions and goes back to one with no card at the left and no group needed.
+#[gpui_kit::test]
+fn the_one_search_has_its_sessions_kind_beside_a_list_with_no_panel(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = column(cx, false, sessions_of("search", 3));
+    settle(cx, handle);
+    keyboard_in_the_pane(cx, handle, &view);
+    press(cx, handle, "cmd-shift-s");
+    assert!(cx.update(|cx| view.read(cx).palette.is_some()), "the one search is open");
+    assert!(!sessions_open(cx, &view), "and no group or panel was opened for it");
+    let all = spots(cx, handle, "");
+    assert!(!all.contains_key("sessions-project") && !all.contains_key("session-earlier-0"), "no card at the left: {:?}", all.keys().collect::<Vec<_>>());
+}
+
+/// The keys of the list: from the last tab the walk goes on to the word, Return on it opens the group, Down on the open word goes into the rows (the sessions' own keys are
+/// heard there), and Return on a row goes back to its session. The one rule of the arrows is `controls::walk`.
+#[gpui_kit::test]
+fn the_keys_walk_from_the_last_tab_to_the_word_and_down_into_the_body_and_return_goes_back_to_a_session(cx: &mut TestAppContext) {
+    let list = sessions_of("keys", 8);
+    let (_guard, handle, view) = column(cx, false, list.clone());
+    settle(cx, handle);
+    let picked = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).areas.earlier());
+    // The keyboard goes from the pane to the list of the tabs (a Terminal keeps F6: its key is Alt-F6).
+    keyboard_in_the_pane(cx, handle, &view);
     for _ in 0..4 {
         if stop(cx, handle).is_some_and(|name| name.starts_with("side-tab-")) {
-            return;
+            break;
         }
         press(cx, handle, "alt-f6");
     }
-    panic!("the list of the tabs did not get the keyboard: {:?}", stop(cx, handle));
-}
-
-#[gpui_kit::test]
-fn the_keys_walk_from_the_last_tab_into_the_group_and_return_opens_it_and_goes_back_to_a_session(cx: &mut TestAppContext) {
-    let list = sessions_of("keys", 8);
-    let (_guard, handle, view) = column(cx, 240.0, false, list.clone());
-    settle(cx, handle);
-    to_the_list(cx, handle, &view);
-    assert_eq!(picked(cx, &view), None, "a tab has the keyboard, nothing of the group is picked yet");
-    // End is the last stop of the whole walk: the word of the closed group, under the last tab.
+    assert!(stop(cx, handle).is_some_and(|name| name.starts_with("side-tab-")), "the list of the tabs has the keyboard: {:?}", stop(cx, handle));
+    assert_eq!(picked(cx), None, "a tab has the keyboard, nothing of the group is picked yet");
+    // End is the last stop of the whole walk: the word of the shut group, under the last tab.
     press(cx, handle, "end");
-    assert_eq!(picked(cx, &view), Some(0));
+    assert_eq!(picked(cx), Some(0));
     press(cx, handle, "up");
-    assert_eq!(picked(cx, &view), None, "Up goes back to the last tab");
+    assert_eq!(picked(cx), None, "Up goes back to the last tab");
     press(cx, handle, "down");
-    assert_eq!(picked(cx, &view), Some(0), "and Down to the word");
-    // The one rule of the arrows (`controls::walk`): from the last place Down comes round to the first, which is a tab.
+    assert_eq!(picked(cx), Some(0), "and Down to the word");
     press(cx, handle, "down");
-    assert_eq!(picked(cx, &view), None, "a closed group has nothing under its word: Down comes round to the first tab");
-    assert!(cx.update(|cx| view.read(cx).areas.pick().is_some()), "and that tab is the one picked");
+    assert_eq!(picked(cx), None, "a shut group has nothing under its word: Down comes round to the first tab");
     press(cx, handle, "end");
-    assert_eq!(picked(cx, &view), Some(0), "End is the word again");
-    // Return on the word opens the group, and the walk goes on into its rows.
+    assert_eq!(picked(cx), Some(0), "End is the word again");
+    // Return on the word opens the group; the word is still picked.
     press(cx, handle, "enter");
-    assert!(cx.update(|cx| view.read(cx).sidebar.earlier_open), "Return opened the group");
-    assert_eq!(picked(cx, &view), Some(0), "the word is still picked");
+    assert!(sessions_open(cx, &view), "Return opened the group");
+    assert_eq!(picked(cx), Some(0), "the word is still picked");
+    // Down on the open word goes into the rows, at the first.
+    press(cx, handle, "down");
+    assert_eq!(stop(cx, handle).as_deref(), Some("sessions-list"), "the keyboard is in the body's rows");
+    assert_eq!(picked(cx), None, "and the word is no longer the pick");
+    assert_eq!(cx.update(|cx| view.read(cx).files.card.session_pick), 0, "at the first session");
     press(cx, handle, "down");
     press(cx, handle, "down");
-    assert_eq!(picked(cx, &view), Some(2), "the second session");
-    press(cx, handle, "end");
-    assert_eq!(picked(cx, &view), Some(6), "End is `All sessions`");
-    press(cx, handle, "up");
-    press(cx, handle, "up");
-    press(cx, handle, "up");
-    assert_eq!(picked(cx, &view), Some(3));
+    assert_eq!(cx.update(|cx| view.read(cx).files.card.session_pick), 2, "the third session");
     // Return on a session goes back to it.
     let tabs = cx.update(|cx| view.read(cx).tabs.len());
     press(cx, handle, "enter");
@@ -324,126 +477,50 @@ fn the_keys_walk_from_the_last_tab_into_the_group_and_return_opens_it_and_goes_b
     // Mended to the new fact of fix419: Return on a session row opens the Thread, as a click does (with the tools of a Thread that the window starts, as the click's test says).
     let thread = crate::agents::with_chat_tools(&sessions::Product::Claude.resume_as_chat(&list[2].id).unwrap(), crate::config::ChatTools::Panes);
     assert!(typed.contains(&thread), "for the third session, as a Thread: {typed}");
-    assert_eq!(picked(cx, &view), None, "and the pick is let go");
 }
 
+// ---- the layouts that have no list ---------------------------------------------------------------------------------------------------------
+
+/// The strip keeps what it had: the Sessions button in the bar and the panel at the left of the panes, and no group.
 #[gpui_kit::test]
-fn return_on_all_sessions_opens_the_panel_and_escape_gives_the_keyboard_back_without_doing_anything(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column(cx, 240.0, true, sessions_of("esc", 8));
+fn the_horizontal_layout_keeps_its_sessions_button_and_its_panel_and_has_no_group(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = window_of(cx, TabsLayout::Horizontal, false, 3, sessions_of("strip", 8));
     settle(cx, handle);
-    to_the_list(cx, handle, &view);
-    press(cx, handle, "end");
-    assert_eq!(picked(cx, &view), Some(6));
-    let tabs = cx.update(|cx| view.read(cx).tabs.len());
-    press(cx, handle, "escape");
-    assert_eq!(picked(cx, &view), None, "Escape lets the pick go");
-    assert_eq!(cx.update(|cx| view.read(cx).tabs.len()), tabs, "and opened nothing");
-    to_the_list(cx, handle, &view);
-    press(cx, handle, "end");
-    press(cx, handle, "enter");
-    // Mended to the new fact by `design26_sessions_door` s1: `All sessions` opens the Sessions panel, no longer the one search.
-    assert!(cx.update(|cx| view.read(cx).palette.is_none() && view.read(cx).files.sessions.open), "Return on `All sessions` opens the Sessions panel");
+    let all = spots(cx, handle, "");
+    assert!(all.contains_key("sessions"), "the bar has its Sessions button: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(!all.contains_key("side-earlier-head") && !all.contains_key("side-list"), "no list and no group");
+    click(cx, handle, "", "sessions");
+    settle(cx, handle);
+    let all = spots(cx, handle, "");
+    assert!(sessions_open(cx, &view), "the button opens the Sessions");
+    assert!(all.contains_key("sessions-project") && all.contains_key("session-earlier-0"), "as a panel beside the panes: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(!all.contains_key("side-earlier-head"), "and not as a group");
+    let panels = view.read_with(cx, |ws, _| ws.describe_panels());
+    assert!(panels.contains("sessions") && panels.contains(" wide"), "{panels}");
+    assert!(!panels.contains("in the list"), "{panels}");
 }
 
+/// A list that is put away, or a window under 480 points, has no column in the layout: the Sessions are the panel and its button, as they were (a window of 470 points has the
+/// button, and the panel that it opens has no room beside 320 points of panes, as ever).
 #[gpui_kit::test]
-fn the_panel_at_the_left_stands_beside_the_column_and_lists_all_the_sessions(cx: &mut TestAppContext) {
-    let list = sessions_of("panel", 8);
-    let (_guard, handle, _view) = column_and_panel(cx, 240.0, true, true, list);
-    settle(cx, handle);
-    let at = spots(cx, handle, "");
-    assert!(at.contains_key("side-earlier-head"), "the column keeps its group");
-    let rows: Vec<&String> = at.keys().filter(|name| name.starts_with("session-earlier-")).collect();
-    assert_eq!(rows.len(), 8, "the panel lists all eight: {rows:?}");
-    let (column_box, panel_row) = (at["side-earlier-head"], at["session-earlier-0"]);
-    assert!(panel_row[0] >= column_box[0] + column_box[2] - 0.5, "the panel stands to the right of the column: {column_box:?} {panel_row:?}");
-}
-
-/// A session that a pane of this window is in is the Running list's row and no earlier one (fix216, A596): the file of a Thread that has been quiet for
-/// `sessions::LIVE` is listed as an earlier session of its own, and a press on that row started a second program on the same file. The group in the column
-/// and the Sessions panel at the left both leave it out while the pane has not ended, and have it again when the pane has.
-#[gpui_kit::test]
-fn a_session_that_a_pane_is_in_is_no_earlier_row_until_the_pane_has_ended(cx: &mut TestAppContext) {
-    let list = sessions_of("held", 3);
-    let (_guard, handle, view) = column_and_panel(cx, 240.0, true, true, list.clone());
-    settle(cx, handle);
-    // Mended by `design26_sessions_door` s1 (A682): the group lists its sessions only while the panel is shut, so it is read with the panel put away and the panel with
-    // it open (the two used to be read together, side by side).
-    let panel_open = |cx: &mut TestAppContext, open: bool| {
-        cx.update(|cx| view.update(cx, |ws, cx| { ws.files.sessions.open = open; cx.notify(); }));
+fn a_list_that_is_put_away_and_a_window_under_480_points_keep_the_panel_and_the_button(cx: &mut TestAppContext) {
+    for (name, away, width) in [("put away", true, 1280.0), ("narrow", false, 470.0)] {
+        let (_guard, handle, view) = window_at(cx, width, TabsLayout::Vertical, false, 3, sessions_of("away", 8));
+        cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.away = away; cx.notify(); }));
         settle(cx, handle);
-    };
-    let says = |cx: &mut TestAppContext| {
-        panel_open(cx, false);
-        let column = described(cx, &view);
-        panel_open(cx, true);
-        (column, panel_says(cx, &view))
-    };
-    let (column, panel) = says(cx);
-    assert!(column.contains("earlier: open | 3 sessions"), "{column}");
-    assert!(column.contains("Session held 1") && panel.contains("Session held 1"), "{column}{panel}");
-
-    // A Thread that was begun in this window and has been quiet since: the pane says which session it is in.
-    cx.update(|cx| {
-        let terminal = view.read(cx).panes[&2].terminal.clone();
-        let hello = crate::chat::Event::Hello { who: "Claude Code".into(), cwd: ROOT.into(), ready: true, session: Some(list[1].id.clone()) };
-        terminal.update(cx, |terminal, cx| terminal.hears(&[crate::chat::Event::Reset, hello], cx));
-    });
-    cx.run_until_parked();
-    settle(cx, handle);
-    let (column, panel) = says(cx);
-    assert!(column.contains("earlier: open | 2 sessions"), "the group lists the two the pane is not in: {column}");
-    assert!(!column.contains("Session held 1"), "{column}");
-    assert!(panel.contains("sessions listed: 2 ") && !panel.contains("Session held 1"), "the panel's list is the same: {panel}");
-    assert!(column.contains("Session held 0") && column.contains("Session held 2") && panel.contains("Session held 0") && panel.contains("Session held 2"));
-
-    // The program of the pane is over: nothing is in the session, and its row is back.
-    cx.update(|cx| {
-        let terminal = view.read(cx).panes[&2].terminal.clone();
-        terminal.update(cx, |terminal, cx| {
-            terminal.exited = Some(0);
-            cx.notify();
-        });
-    });
-    cx.run_until_parked();
-    settle(cx, handle);
-    let (column, panel) = says(cx);
-    assert!(column.contains("earlier: open | 3 sessions") && column.contains("Session held 1"), "{column}");
-    assert!(panel.contains("sessions listed: 3 ") && panel.contains("Session held 1"), "{panel}");
-}
-
-/// `design26_sessions_door` s1 (his A668 and A682, shot10: the group and the Sessions panel listed the same five sessions side by side): the group is the
-/// panel's DOOR, not a copy of it. With the panel open the sessions are in the panel and a session is never drawn twice on the screen, so the open group keeps
-/// its word (with how many there are), `All sessions` and `Archived (N)`, and no session row.
-#[gpui_kit::test]
-fn with_the_panel_open_the_open_group_lists_no_session_and_its_word_says_how_many_there_are(cx: &mut TestAppContext) {
-    let (_guard, handle, view) = column_and_panel(cx, 240.0, true, true, sessions_of("door", 8));
-    settle(cx, handle);
-    assert_eq!(rows(cx, handle), ["side-earlier-all", "side-earlier-head"], "no session row in the group while the panel lists them");
-    let at = spots(cx, handle, "");
-    assert_eq!(at.keys().filter(|name| name.starts_with("session-earlier-")).count(), 8, "the panel lists all eight, once");
-    assert!(at.contains_key("side-earlier-count"), "the word says how many there are: {:?}", at.keys().filter(|name| name.starts_with("side-earlier")).collect::<Vec<_>>());
-    let text = described(cx, &view);
-    assert!(text.contains("earlier: open | 8 sessions | 2 rows"), "the word and `All sessions`: {text}");
-    assert!(!text.contains("earlier 0:"), "and the report lists no session of the group: {text}");
-
-    // The panel is put away: the group lists its five again, and the count is not drawn (the rows say it).
-    cx.update(|cx| view.update(cx, |ws, cx| { ws.files.sessions.open = false; cx.notify(); }));
-    settle(cx, handle);
-    assert_eq!(rows(cx, handle).len(), 1 + 5 + 1, "the word, five sessions and `All sessions`: {:?}", rows(cx, handle));
-    assert!(!spots(cx, handle, "side-earlier-").contains_key("side-earlier-count"), "no count while the sessions are listed under the word");
-}
-
-/// The age that a session of the group says is read on the clock that the Sessions panel's rows read (`sessions::wall_now`), which a scripted run freezes, and
-/// not on the real one: with the real clock the picture of a session pointed at (`golden_tabs_vertical_earlier_pointed`) said `2w` on the day it was drawn and
-/// another age a week later, and the golden check failed on a picture that nobody had changed. A session three hours before the frozen noon says `3h`.
-#[gpui_kit::test]
-fn the_age_of_a_session_is_read_on_the_clock_of_the_sessions_panel(cx: &mut TestAppContext) {
-    let noon = sessions::test_noon();
-    let _wall = sessions::pin_wall_in_test(noon);
-    let mut one = session("clock-0", "Session clock", 0);
-    one.at = noon - Duration::from_secs(3 * 3600);
-    let (_guard, handle, view) = column(cx, 240.0, true, vec![one]);
-    settle(cx, handle);
-    let text = described(cx, &view);
-    assert!(text.contains("| Session clock | 3h\n"), "{text}");
+        let all = spots(cx, handle, "");
+        assert!(all.contains_key("sessions"), "{name}: the Sessions button is drawn: {:?}", all.keys().collect::<Vec<_>>());
+        assert!(!all.contains_key("side-earlier-head"), "{name}: no group");
+        click(cx, handle, "", "sessions");
+        settle(cx, handle);
+        let all = spots(cx, handle, "");
+        let panels = view.read_with(cx, |ws, _| ws.describe_panels());
+        assert!(sessions_open(cx, &view) && !panels.contains("in the list"), "{name}: the button opened the panel and not a group: {panels}");
+        assert!(!all.contains_key("side-earlier-head"), "{name}: no group: {:?}", all.keys().collect::<Vec<_>>());
+        if away {
+            assert!(all.contains_key("sessions-project") && panels.contains(" wide"), "{name}: the panel is drawn beside the panes: {panels} {:?}", all.keys().collect::<Vec<_>>());
+        } else {
+            assert!(panels.contains("sessions no room"), "{name}: the panel has no room beside the panes of a window this narrow: {panels}");
+        }
+    }
 }

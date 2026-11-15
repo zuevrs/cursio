@@ -125,7 +125,7 @@ impl Workspace {
             closed_tabs: self.closed.clone(),
             sidebar_split: None,
             sessions_folded: false,
-            earlier_open: self.sidebar.earlier_open,
+            earlier_open: false,
             parents: self
                 .panes
                 .keys()

@@ -72,8 +72,10 @@ pub(super) const SCENES: &[Scene] = &[
     scene("one pane, tabs along the top", List::Top, Panes::One, false, None, false),
     scene("one pane, Files dock at right", List::Left, Panes::One, false, Some(card::View::Files), false),
     scene("one pane, Changes dock at right", List::Left, Panes::One, false, Some(card::View::Changes), false),
-    scene("one pane, Sessions panel at left", List::Left, Panes::One, true, None, false),
-    scene("one pane, Sessions panel and Files dock", List::Left, Panes::One, true, Some(card::View::Files), false),
+    // Mended to the new fact (`build297_sessions_in_the_list`, his A857, rule 8): a list at the left holds the Sessions as its last group, opened in place, so no panel of theirs stands
+    // between it and the panes. The two scenes that read that panel now read it where it still stands, with the tabs along the top (the list put away keeps its own scene below).
+    scene("one pane, Sessions panel at left, tabs along the top", List::Top, Panes::One, true, None, false),
+    scene("one pane, Sessions panel and Files dock, tabs along the top", List::Top, Panes::One, true, Some(card::View::Files), false),
     scene("list put away, Files dock at right", List::Away, Panes::One, false, Some(card::View::Files), false),
     scene("list put away, Sessions panel at left", List::Away, Panes::One, true, None, false),
     scene("list at right, Files dock at right", List::Right, Panes::One, false, Some(card::View::Files), false),
