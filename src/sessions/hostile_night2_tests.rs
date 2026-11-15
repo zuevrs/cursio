@@ -110,13 +110,13 @@ fn the_last_exchanges_of_each_agent_are_read_from_a_file_with_any_damage_that_a_
                 if got == expected { Ok(()) } else { Err(format!("read {got:?}, wanted {expected:?}")) }
             });
         }
-        // The last line is longer than all that is read from the end: what is there is no words, and the answer is none (the end of the file is
-        // the part that is read, `TAIL_BYTES`), not a stop.
+        // The last line is longer than all that is read from the end. The end of the file said nothing, and this cell only looked that the answer
+        // is not a stop; since b1591 the windows before the end are read as well (`tail::before_the_end`), and the exchanges before the line are found.
         let long_end = [first.clone(), second.clone(), b"x".repeat(20 << 20)].concat();
         matrix.cell("one line of 20 MB with no end, the last", long_end.len() as u64, || {
             let (_scratch, path) = written(&long_end);
-            let _ = last_exchanges(product, &path, EXCHANGES);
-            Ok(())
+            let got = said_by(&last_exchanges(product, &path, EXCHANGES));
+            if got == both { Ok(()) } else { Err(format!("read {got:?}, wanted {both:?}")) }
         });
         matrix.cell("a folder where the file is", 0, || {
             let scratch = Scratch::new("night2-tail");
@@ -513,3 +513,7 @@ fn the_list_of_omp_has_the_good_sessions_whatever_file_lies_beside_them() {
 fn the_list_of_pi_has_the_good_sessions_whatever_file_lies_beside_them() {
     list_row(Product::Pi);
 }
+
+// What the pass left (b1591 to b1593), written after it and in its lab: a last line that is longer than what is read.
+#[path = "hostile_leftovers_tests.rs"]
+mod leftovers;

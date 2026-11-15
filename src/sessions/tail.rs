@@ -25,6 +25,11 @@ const TAIL_BYTES: u64 = 8 << 20;
 /// A line that is longer than this is let go of (a tool's output, a picture): it is no one's words.
 const MOST_LINE: usize = 4 << 20;
 
+/// How many windows of `TAIL_BYTES` are read from the end at the most, where the end of a file has no words in it (a last line longer than a window,
+/// a tool that printed tens of megabytes and was the last to write, an end that is only the lines of tools): the first is what `tail_of` reads,
+/// and each of the others goes back over what the one before it had nothing in. A file that says nothing in all of them says none.
+const WINDOWS: u32 = 8;
+
 /// One row is cut here, in characters (a whole answer is rarely more); the cut keeps whole letters (`graphemes::head`).
 const MOST_ROW: usize = 6_000;
 
@@ -256,7 +261,43 @@ pub fn last_of(rows: Vec<PreviewRow>, exchanges: usize) -> Vec<PreviewRow> {
 /// The last exchanges of the session in `path`, the oldest first; none where the file cannot be read or has nothing said in it.
 pub fn last_exchanges(product: Product, path: &Path, exchanges: usize) -> Vec<PreviewRow> {
     let Some((bytes, whole_start)) = tail_of(path) else { return Vec::new() };
-    last_of(rows_in(product, &bytes, whole_start), exchanges)
+    let shown = last_of(rows_in(product, &bytes, whole_start), exchanges);
+    if !shown.is_empty() || whole_start {
+        return shown;
+    }
+    before_the_end(product, path, bytes.len() as u64, exchanges)
+}
+
+/// The last exchanges of a file whose end, as `tail_of` read it (`read` bytes), has none in it: the windows before it, each as long as the first and
+/// reaching `MOST_LINE` past where the one after it began, so that a line of that length that lies across the join is whole in one of the two.
+/// The first window that has exchanges in it is the answer, and none is read past `WINDOWS`. A rollout that Codex packed is read through all of it by
+/// `tail_of` and has no end to go back from.
+fn before_the_end(product: Product, path: &Path, read: u64, exchanges: usize) -> Vec<PreviewRow> {
+    if super::codex::is_packed(path) {
+        return Vec::new();
+    }
+    let Some(mut file) = open_regular(path) else { return Vec::new() };
+    let Some(len) = file.metadata().ok().map(|meta| meta.len()) else { return Vec::new() };
+    // Where the first window began: a file that has grown since is a little later, and then the windows overlap and none is skipped.
+    let mut end = len.saturating_sub(read);
+    for _ in 1..WINDOWS {
+        if end == 0 {
+            break;
+        }
+        let start = end.saturating_sub(TAIL_BYTES);
+        let stop = end.saturating_add(MOST_LINE as u64).min(len);
+        let mut window = Vec::with_capacity((stop - start).min(TAIL_BYTES + MOST_LINE as u64) as usize);
+        if file.seek(SeekFrom::Start(start)).is_err() || (&mut file).take(stop - start).read_to_end(&mut window).is_err() {
+            break;
+        }
+        // A last line that is cut where the window ends is no JSON and is let go of, as one that an agent is still writing is.
+        let shown = last_of(rows_in(product, &window, start == 0), exchanges);
+        if !shown.is_empty() {
+            return shown;
+        }
+        end = start;
+    }
+    Vec::new()
 }
 
 #[cfg(test)]
