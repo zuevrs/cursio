@@ -1104,11 +1104,12 @@ fn report_when_it_comes(source: impl std::io::Read + Send + 'static, wait: std::
 
 /// What an agent's hook is told on standard input, as text: no more than 1 MiB of it (a report that is longer is cut, and a cut report is
 /// no JSON, so it says nothing), and a byte in it that is not UTF-8 is the replacement letter and not the loss of the whole report
-/// (`read_to_string` gives nothing at all when one byte is not text, and the pane was then never told what the agent did).
+/// (`read_to_string` gives nothing at all when one byte is not text, and the pane was then never told what the agent did). A report that a
+/// Windows program wrote begins with the mark of a UTF-8 file, which is no JSON: it is taken off (`os_fs::without_mark`; a Unix keeps every byte).
 fn read_report(from: impl std::io::Read) -> String {
     let mut bytes = Vec::new();
     let _ = from.take(1 << 20).read_to_end(&mut bytes);
-    String::from_utf8_lossy(&bytes).into_owned()
+    String::from_utf8_lossy(crate::os_fs::without_mark(&bytes)).into_owned()
 }
 
 /// The options of `cursio hooks look`: `--usage`. Another one is said, as `install` and `uninstall` say it, and nothing is read.
@@ -1247,6 +1248,9 @@ mod hostile_tests;
 mod doors_tests;
 #[cfg(test)]
 mod hostile_more_tests;
+/// A report that begins with the mark of a UTF-8 file (b1592).
+#[cfg(test)]
+mod hostile_leftovers_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;
