@@ -259,8 +259,10 @@ fn the_host_pins_the_program_of_an_old_approval_at_its_first_look_and_that_of_a_
     };
     let (tx, rx) = mpsc::channel();
     let tx_loop = tx.clone();
-    let thread = std::thread::spawn(move || run_supervisor(setup, rx, tx_loop));
-    let host = Handle { tx };
+    let checkers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counting = Arc::clone(&checkers);
+    let thread = std::thread::spawn(move || run_supervisor(setup, rx, tx_loop, counting));
+    let host = Handle { tx, checkers };
 
     // The host answers `list` after its first look. One that is slow to start (a disk that scans what is written) is asked again: `list` gives up after 3 s and says nothing.
     let asked = Instant::now();

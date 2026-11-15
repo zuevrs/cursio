@@ -28,6 +28,15 @@
 //! - `cli` (`{ name, args: [..], caller: "cli" }`, 2000 ms `call_timeout` budget):
 //!   runs a declared `[[cli]]` subcommand (`cursio plugin run <id> <name> [args...]`) and answers with
 //!   `{ stdout, stderr?, code }`.
+//! - `turn.check` (`{ pane, ts, agent, cwd, summary, changed }`, 2000 ms budget, only for a plugin whose manifest says
+//!   `checks_turns = true`): an agent's turn ended and the plugin may hold Done. `summary` is what the agent said last (at most 2,000
+//!   characters), `changed` the files the turn changed as far as the checkpoints know them (at most 200). The plugin answers
+//!   `{ verdict: "pass" | "hold" | "ask", reason? }` (`reason` at most 200 characters): `hold` puts the pane in `Needs you` with
+//!   `Held by <plugin>: <reason>`, `ask` is a hold that also asks `Done?` in the Thread. Every other shape, a late answer, a crash, a
+//!   plugin that is off and a plugin with no such key are a `pass` and show nothing. All the plugins that check are asked together and the
+//!   strictest answer stands; a plugin that held three turn ends of one pane in a row is not asked about that pane any more (it is ignored for
+//!   it, from the fourth turn end, until it is turned off or reloaded). A plugin allows nothing here: only the person's `Done anyway`
+//!   lets a held turn go.
 //! - `shutdown` (`{}`): asks the plugin to exit cleanly before its process group is killed.
 //! - `event` (notification, `{ kind, pane?, ts, ... }`): sent for subscribed event kinds (`pane_started`,
 //!   `pane_exited`, `agent_state`, `subagent_wake`, `command_started`, `command_finished`, `cwd_changed`),
@@ -156,6 +165,7 @@ use crate::tsp;
 mod run_files;
 pub mod needs;
 pub mod remove;
+mod turn_asks;
 
 const KNOWN_TOP_KEYS: &[&str] = &[
     "id",
@@ -174,6 +184,7 @@ const KNOWN_TOP_KEYS: &[&str] = &[
     "openers",
     "capabilities",
     "engines",
+    "checks_turns",
     "settings",
     "plugin",
     "tools",
@@ -1189,6 +1200,12 @@ pub enum EngineEffect {
         pane: u32,
         text: String,
     },
+    /// The plugins that check turns have been asked about a turn that ended (`Engine::check_turn`), and this is what they come to: the strictest
+    /// answer, or a pass where nobody was asked, nobody answered in time, or all of them failed. `token` is what the server gave the ask.
+    TurnChecked {
+        token: u64,
+        outcome: crate::turn_check::Outcome,
+    },
 }
 
 /// How long the host waits for a plugin to draw a fence.
@@ -1257,6 +1274,10 @@ pub struct PluginSlot {
     pub update_watch: Option<UpdateWatch>,
     /// `rpc_id -> (token, deadline)` of the `open` requests that wait for this plugin's answer.
     pub opens: BTreeMap<u64, (u64, Instant)>,
+    /// `rpc_id ->` the `turn.check` requests that wait for this plugin's answer (`turn_asks`).
+    pub turn_checks: BTreeMap<u64, turn_asks::TurnWait>,
+    /// How many turn ends of each pane this plugin held in a row: it is not asked for the fourth (`turn_check::Strikes`).
+    pub strikes: crate::turn_check::Strikes,
 }
 
 /// Active 20-second post-update health watch on a restarted plugin.
@@ -1322,6 +1343,8 @@ impl PluginSlot {
             source_info: None,
             update_watch: None,
             opens: BTreeMap::new(),
+            turn_checks: BTreeMap::new(),
+            strikes: crate::turn_check::Strikes::default(),
         }
     }
 
@@ -1499,6 +1522,7 @@ impl PluginSlot {
                     capabilities: needs::declared(m),
                     // A plugin that is on has been through the turn-on, so only one that is off is looked at.
                     cannot_turn_on: if self.enabled { None } else { needs::turn_on_refusal(m, &self.dir, needs::RUNNING) },
+                    checks_turns: m.checks_turns,
                 }
             }
             Err(reason) => PluginSummary {
@@ -1530,6 +1554,7 @@ impl PluginSlot {
                 came_from: None,
                 capabilities: Vec::new(),
                 cannot_turn_on: None,
+                checks_turns: false,
             },
         }
     }
@@ -1544,6 +1569,8 @@ pub struct Engine {
     pub safe_mode: bool,
     pub slots: BTreeMap<String, PluginSlot>,
     next_run_id: u64,
+    /// The turn ends that the plugins that check turns are being asked about, by the token the server gave them (`turn_asks`).
+    turn_rounds: BTreeMap<u64, turn_asks::Round>,
 }
 
 impl Engine {
@@ -1555,6 +1582,7 @@ impl Engine {
             safe_mode,
             slots: BTreeMap::new(),
             next_run_id: 1,
+            turn_rounds: BTreeMap::new(),
         }
     }
 
@@ -1619,6 +1647,8 @@ impl Engine {
                 Self::stop_slot(slot, &mut effects);
                 slot.failure_times.clear();
                 slot.restart_at = None;
+                // Turned off, it starts afresh when it is turned on: the loop guard asks about every pane again (`turn_check::Strikes`).
+                slot.strikes.forget();
                 slot.status = PluginStatus::Off;
                 continue;
             }
@@ -1727,6 +1757,8 @@ impl Engine {
         for (_, (token, _)) in std::mem::take(&mut slot.opens) {
             effects.push(EngineEffect::OpenDone { token, result: Err("plugin stopped".to_string()) });
         }
+        // The asks of a turn's end that waited for it: the engine's next look finds them gone and counts the plugin as a pass (`turn_tick`).
+        slot.turn_checks.clear();
         let pending = std::mem::take(&mut slot.pending_commands);
         for (_, (req_token, _, _)) in pending {
             effects.push(EngineEffect::CommandDone {
@@ -1911,6 +1943,8 @@ impl Engine {
         Self::stop_slot(slot, &mut effects);
         slot.failure_times.clear();
         slot.restart_at = None;
+        // A plugin that the person reloads starts afresh: the loop guard asks it about every pane again (`turn_check::Strikes`).
+        slot.strikes.forget();
         if let Some(ref mut lb) = slot.last_build
             && !lb.ok
         {
@@ -2454,6 +2488,12 @@ impl Engine {
                         }
                     };
                     effects.push(EngineEffect::OpenDone { token, result });
+                } else if let Some(rpc_id) = resp.id.as_u64()
+                    && let Some(wait) = slot.turn_checks.remove(&rpc_id)
+                {
+                    // The answer to a turn's check: its verdict is read by `turn_check::answer_of`, and a response that is an error says none.
+                    let said = resp.result.unwrap_or(Value::Null);
+                    effects.extend(self.turn_answered(id, &wait, resp.error.is_none().then_some(&said)));
                 }
                 (effects, None)
             }
@@ -2929,6 +2969,8 @@ impl Engine {
                 }
             }
         }
+        // 7. The asks of a turn's end whose plugin is gone or late.
+        effects.extend(self.turn_tick(now));
         effects
     }
 
@@ -2963,6 +3005,7 @@ impl Engine {
                 note(watch.deadline);
             }
         }
+        self.turn_due().into_iter().for_each(&mut note);
         first
     }
 
@@ -3196,6 +3239,9 @@ pub trait HostBackend: Send + Sync + 'static {
     fn open_done(&self, _token: u64, _result: Result<tsp::Native, String>) {}
     /// Tells every window that a plugin put words on the composer line of the chat in `pane`.
     fn compose_insert(&self, _plugin: String, _pane: u32, _text: String) {}
+    /// What the plugins that check turns said of the turn end that was asked about as `token` (`Handle::check_turn`): the strictest answer, or a
+    /// pass. It comes once for each ask, from the host's own thread, and a backend must not wait on anything there.
+    fn turn_checked(&self, _token: u64, _outcome: crate::turn_check::Outcome) {}
 }
 
 /// Configuration for starting a live plugin host supervisor thread.
@@ -3286,6 +3332,10 @@ enum ControlMsg {
         from_pane: bool,
         reply: Sender<Result<Vec<PluginSummary>, String>>,
     },
+    CheckTurn {
+        token: u64,
+        params: TurnCheckParams,
+    },
 }
 
 struct LiveProcess {
@@ -3301,6 +3351,8 @@ struct LiveProcess {
 #[derive(Clone)]
 pub struct Handle {
     tx: Sender<ControlMsg>,
+    /// How many plugins check turns, as the supervisor last counted (`Engine::checkers`): read without a round trip.
+    checkers: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 impl Handle {
@@ -3471,6 +3523,44 @@ impl Handle {
     pub fn open(&self, id: &str, opener: &str, path: &str, pane: Option<u32>, token: u64) -> bool {
         self.tx.send(ControlMsg::Open { id: id.to_string(), opener: opener.to_string(), path: path.to_string(), pane, token }).is_ok()
     }
+
+    /// How many plugins check a turn at its end now: a server that finds none ends the turn as it always did, with no waiting.
+    pub fn checkers(&self) -> usize {
+        self.checkers.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Asks the plugins that check turns about a turn that ended: all of them at once, two seconds at most; the strictest answer is
+    /// `HostBackend::turn_checked(token, ..)`, once, whatever happens (a pass where nobody answers). False when the host is not running, which is the
+    /// one case where nothing will be said.
+    pub fn check_turn(&self, token: u64, params: TurnCheckParams) -> bool {
+        self.tx.send(ControlMsg::CheckTurn { token, params }).is_ok()
+    }
+}
+
+/// What a test of the server plays the plugin host with: a handle with no supervisor behind it, which says that `checkers` plugins check turns and lets
+/// the test read what the server asked of them, in the order it asked. The test answers by calling `Server::turn_check_done`.
+#[cfg(test)]
+pub(crate) struct StandIn {
+    asked: Receiver<ControlMsg>,
+}
+
+#[cfg(test)]
+impl StandIn {
+    pub(crate) fn new(checkers: usize) -> (Handle, StandIn) {
+        let (tx, asked) = mpsc::channel();
+        (Handle { tx, checkers: Arc::new(std::sync::atomic::AtomicUsize::new(checkers)) }, StandIn { asked })
+    }
+
+    /// The turn ends that the server asked about since the last look: the token it gave and what the plugins would be asked.
+    pub(crate) fn asked(&self) -> Vec<(u64, TurnCheckParams)> {
+        self.asked
+            .try_iter()
+            .filter_map(|message| match message {
+                ControlMsg::CheckTurn { token, params } => Some((token, params)),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 static SAFE_MODE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -3500,11 +3590,13 @@ pub fn now_ms() -> u64 {
 pub fn start(setup: Setup) -> Handle {
     let (tx, rx) = mpsc::channel();
     let tx_loop = tx.clone();
+    let checkers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counted = checkers.clone();
     std::thread::Builder::new()
         .name("cursio-plugin-host".to_string())
-        .spawn(move || run_supervisor(setup, rx, tx_loop))
+        .spawn(move || run_supervisor(setup, rx, tx_loop, counted))
         .expect("spawn cursio-plugin-host thread");
-    Handle { tx }
+    Handle { tx, checkers }
 }
 
 #[derive(Default)]
@@ -3589,7 +3681,7 @@ fn first_look(engine: &Engine, approvals: &mut ApprovalStore, discovered: &[Disc
     wrote
 }
 
-fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>) {
+fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<ControlMsg>, checkers: Arc<std::sync::atomic::AtomicUsize>) {
     let mut engine = Engine::new(
         setup.budgets.clone(),
         setup.data_dir.clone(),
@@ -4046,6 +4138,10 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                     .unwrap_or_else(|why| vec![EngineEffect::OpenDone { token, result: Err(why) }]);
                 apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
             }
+            Ok(ControlMsg::CheckTurn { token, params }) => {
+                let effects = engine.check_turn(token, &params, now);
+                apply_effects(effects, &mut engine, &mut procs, &mut pending_cmd_replies, &setup, &self_tx, now);
+            }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
         }
@@ -4133,6 +4229,7 @@ fn run_supervisor(setup: Setup, rx: Receiver<ControlMsg>, self_tx: Sender<Contro
                 now,
             );
         }
+        checkers.store(engine.checkers(), std::sync::atomic::Ordering::Relaxed);
 
         // Per-plugin `[plugin.<id>] watch = true` watchers (off by default).
         struct WatchedSpec {
@@ -4450,6 +4547,7 @@ fn apply_effects(
             EngineEffect::FenceDone { token, result } => setup.backend.fence_done(token, result),
             EngineEffect::OpenDone { token, result } => setup.backend.open_done(token, result),
             EngineEffect::ComposeInsert { plugin, pane, text } => setup.backend.compose_insert(plugin, pane, text),
+            EngineEffect::TurnChecked { token, outcome } => setup.backend.turn_checked(token, outcome),
             EngineEffect::BuildAndStart {
                 id,
                 dir,
@@ -4558,6 +4656,8 @@ mod remove_tests;
 mod declares_tests;
 #[cfg(test)]
 mod engines_tests;
+#[cfg(test)]
+mod turn_asks_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

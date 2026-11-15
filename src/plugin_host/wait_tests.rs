@@ -391,12 +391,14 @@ fn run_host_resyncing(name: &str, plugins: &[(&str, &str)], budgets: Budgets, re
     let (tx, rx) = mpsc::channel();
     let (rounds, tx_loop) = (Arc::new(AtomicUsize::new(0)), tx.clone());
     let counted = Arc::clone(&rounds);
+    let checkers = Arc::new(AtomicUsize::new(0));
+    let counting = Arc::clone(&checkers);
     let thread = std::thread::spawn(move || {
         ROUNDS.with(|slot| *slot.borrow_mut() = Some(counted));
         RESYNC.with(|slot| slot.set(resync));
-        run_supervisor(setup, rx, tx_loop);
+        run_supervisor(setup, rx, tx_loop, counting);
     });
-    Running { host: Handle { tx }, rounds, probe, dir, thread }
+    Running { host: Handle { tx, checkers }, rounds, probe, dir, thread }
 }
 
 impl Running {

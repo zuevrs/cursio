@@ -616,6 +616,11 @@ pub struct PluginManifest {
     /// What the plugin asks of the Cursio that runs it (`[engines] cursio = "0.2.0"`: the lowest build it runs on).
     #[serde(default, skip_serializing_if = "PluginEngines::is_empty")]
     pub engines: PluginEngines,
+    /// The plugin looks at a turn when it ends (`checks_turns = true`): the host asks it `turn.check` and it may hold Done with a reason,
+    /// and may allow nothing. The card that turns the plugin on says so, and a plugin that adds the key is turned on again, for the approval is
+    /// of the manifest's bytes.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checks_turns: bool,
     /// Names of unknown top-level keys or tables in `plugin.toml` that were ignored.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unknown: Vec<String>,
@@ -699,6 +704,32 @@ pub struct OpenParams {
     pub path: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane: Option<u32>,
+}
+
+/// The method of the request that asks a plugin that declared `checks_turns` to look at a turn that ended (`turn.check`).
+pub const METHOD_TURN_CHECK: &str = "turn.check";
+
+/// `turn.check` request parameters sent from host to plugin when an agent's turn ends: what the turn was and what it changed, as far as the host
+/// knows. The answer is `{ verdict: "pass" | "hold" | "ask", reason? }` (`turn_check::answer_of`); any other shape, a late answer and no answer are
+/// `pass`. The words are the agent's and a plugin reads them as it reads any text: they are cut here (`turn_check::params_of`), never trusted.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TurnCheckParams {
+    /// The pane whose turn ended.
+    pub pane: u32,
+    /// When the turn ended, in milliseconds since the epoch.
+    pub ts: u64,
+    /// The agent that ran the turn, by the name it said (empty where it said none).
+    #[serde(default)]
+    pub agent: String,
+    /// The folder the pane is in (empty where the server does not know it).
+    #[serde(default)]
+    pub cwd: String,
+    /// The agent's closing words, cut to 2,000 chars.
+    #[serde(default)]
+    pub summary: String,
+    /// The files that the turn changed, where the checkpoint of the pane knows them, at most 200.
+    #[serde(default)]
+    pub changed: Vec<String>,
 }
 
 /// `command` response from plugin.
@@ -1427,6 +1458,10 @@ pub struct PluginSummary {
     /// has no switch to press. None where the plugin can be turned on, where it is on already, and for a server that does not say.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cannot_turn_on: Option<String>,
+    /// The plugin says in its manifest that it checks a turn at its end (`checks_turns`): the card that turns it on says that it can hold Done and
+    /// allows nothing. False for a plugin that says nothing, and for a server that does not say.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub checks_turns: bool,
 }
 
 /// Provenance written to `<data_dir>/plugins/<id>/source.json` by `install`, `update`, and `rollback`.

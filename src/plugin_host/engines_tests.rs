@@ -164,8 +164,10 @@ fn the_host_refuses_to_turn_on_a_plugin_that_needs_a_newer_cursio_and_writes_no_
     };
     let (tx, rx) = mpsc::channel();
     let tx_loop = tx.clone();
-    let thread = std::thread::spawn(move || run_supervisor(setup, rx, tx_loop));
-    let host = Handle { tx };
+    let checkers = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let counting = Arc::clone(&checkers);
+    let thread = std::thread::spawn(move || run_supervisor(setup, rx, tx_loop, counting));
+    let host = Handle { tx, checkers };
     let asked = Instant::now();
     while host.list().is_empty() && asked.elapsed() < crate::testkit::slack_for(Duration::from_secs(60)) {}
 

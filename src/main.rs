@@ -1137,6 +1137,9 @@ mod line_end_tests;
 #[cfg(test)]
 mod docs_voice_tests;
 
+// What a plugin that checks a turn at its end says, and what the host makes of it (`b1508`): the rules that need no server and no process.
+mod turn_check;
+
 #[cfg(test)]
 mod tests {
     use super::*;
