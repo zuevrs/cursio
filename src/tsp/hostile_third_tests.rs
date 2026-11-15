@@ -346,22 +346,61 @@ fn what_a_surface_holds_in_all_is_bounded_and_not_only_each_part_of_it() {
 #[test]
 fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
     let mut matrix = Matrix::new("tsp frame cost");
-    // A frame of a quarter of a million operations (about 5 MB): the host reads it to a list of values and clones the list to tell the windows. The figures
-    // are for the report; the bound is the one that a cell of the matrix has, with the size of what was said as its size.
-    matrix.cell_costing("a frame of 250,000 set operations", 5_500_000, 1, 80, || {
+    // A frame of a quarter of a million operations (about 5 MB, five parts each) has more parts than a frame is read with (`MOST_PARTS`): it is refused whole,
+    // before it is read, and the program is told. It was read, to a list of values that held half a gigabyte, and cloned to tell the windows.
+    matrix.cell("a frame of 250,000 set operations is refused whole", 5_500_000, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
         let ops: Vec<Value> = (0..250_000).map(|n| json!(["set", "main", { "k": n }])).collect();
         let body = json!({ "sf": "s:1", "s": 2, "ops": ops }).to_string();
+        let mut told = Vec::new();
         let mut sent = 0;
         let took = cpu_of(|| {
             for (at, part) in body.as_bytes().chunks(200_000).enumerate() {
-                sent += tsp.feed(&piece('f', "many", (at + 1) * 200_000 < body.len(), part)).native.len();
+                let fed = tsp.feed(&piece('f', "many", (at + 1) * 200_000 < body.len(), part));
+                told.extend(errors_told(&fed.reply));
+                sent += fed.native.len();
             }
             tsp.paint();
         });
-        eprintln!("MEASURE tsp frame | a frame of 250,000 set operations ({} bytes) | {} ms of CPU for feed and paint", body.len(), took.as_millis());
-        need(sent == 1, || format!("{sent} pieces of news for a frame"))
+        eprintln!("MEASURE tsp frame | a frame of 250,000 set operations ({} bytes) | {} ms of CPU for feed and paint, {told:?}", body.len(), took.as_millis());
+        need(told.len() == 1 && told[0].contains("parts"), || format!("the program was told {told:?}"))?;
+        need(sent == 0 && tsp.doc.surface_mut("s:1").is_some_and(|surface| !surface.nodes["main"].props.contains_key("k")), || "a frame that was refused was done in part".to_string())
+    });
+    // A frame within it is read and done, and the figures are for the report: what it holds while it is read is about a hundred times what it has on the wire,
+    // which is why the parts are bounded and not only the bytes.
+    matrix.cell_costing("a frame of 35,000 set operations", 950_000, 1, 120, || {
+        let mut tsp = Tsp::new(SIZE, true);
+        open_regions(&mut tsp);
+        let ops: Vec<Value> = (0..35_000).map(|n| json!(["set", "main", { "k": n }])).collect();
+        let body = json!({ "sf": "s:1", "s": 2, "ops": ops }).to_string();
+        let mut sent = 0;
+        let mut told = Vec::new();
+        let took = cpu_of(|| {
+            for (at, part) in body.as_bytes().chunks(200_000).enumerate() {
+                let fed = tsp.feed(&piece('f', "many", (at + 1) * 200_000 < body.len(), part));
+                told.extend(errors_told(&fed.reply));
+                sent += fed.native.len();
+            }
+            tsp.paint();
+        });
+        eprintln!("MEASURE tsp frame | a frame of 35,000 set operations ({} bytes) | {} ms of CPU for feed and paint", body.len(), took.as_millis());
+        need(told.is_empty() && sent == 1, || format!("{sent} pieces of news for a frame, and {told:?} told"))
+    });
+    // The operations of a frame are charged for what they copy and look through, and a frame may cost four gigabytes of that (`FRAME_WORK`, about a second of the
+    // host's time while the pane's lock is held). The first of a hundred thousand rows is moved to the end, which moves the places of all the rest, two and a half
+    // thousand times in one frame: what is left of the frame after the operation that went over is not done, and the program is told.
+    matrix.cell("a frame of 2,500 moves of the first of 100,000 rows to the end is cut short and told", 40_000_000, || {
+        let mut tsp = with_rows(100_000);
+        let ops: Vec<Value> = (0..2_500).map(|at| json!(["move", format!("r{at}"), "main", null])).collect();
+        let mut told = Vec::new();
+        let took = cpu_of(|| {
+            told = errors_told(&feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 900_000, "ops": ops })).reply);
+        });
+        eprintln!("MEASURE tsp frame | a frame of 2,500 moves of the first of 100,000 rows to the end | {} ms of CPU, told {} lines", took.as_millis(), told.len());
+        need(told.iter().any(|line| line.contains("of work")), || format!("the frame was done whole, and the program was told {told:?}"))?;
+        let children = &tsp.doc.surface_mut("s:1").unwrap().nodes["main"].children;
+        need(children.last().map(String::as_str) != Some("r2499") && children.len() == 100_000, || "the frame was done whole".to_string())
     });
     // A surface of a hundred thousand nodes and frames of one operation each: what the screen is made of is made again for each, and is the pane's lock held for it.
     matrix.cell("200 frames of one operation on a surface of 100,000 nodes", 40_000_000, || {

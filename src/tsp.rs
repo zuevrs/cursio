@@ -63,6 +63,11 @@ pub(crate) const MAX_SURFACE: usize = 128 << 20;
 /// Four gigabytes is about a second of looking through the memory. It is far more than a surface may hold, so that the frame that makes a surface again from
 /// what it holds (`rebuild`) is always taken in, and more than a frame that is said as it is meant to be.
 const FRAME_WORK: usize = 4 << 30;
+/// The most parts that the body of one message may be made of: each `[`, `{` and `,` that is not in a text is one. The body is read to values that hold about
+/// thirty bytes for each part (a hundred for each member of an object), and are copied once more to be told to the windows, while the pane's lock is held: a
+/// frame of a quarter of a million operations of five parts each was five megabytes that held half a gigabyte. A frame of a real program has a few hundred
+/// parts, and the first frame of a large screen a few tens of thousands.
+const MOST_PARTS: usize = 200_000;
 /// What a node costs besides its words: the node, its place in the table and in its parent's list.
 const NODE_WEIGHT: usize = 200;
 /// The least that any operation costs: it is read, and its way up to the root is walked.
@@ -78,6 +83,38 @@ const MAX_NEST: usize = 100;
 /// How many of the operations of one frame that fail are told to the program one by one, with the rest counted in one more message: a frame of a hundred
 /// thousand that are not lists was nine megabytes of replies, to a program that may not read them.
 const MOST_ERRORS_TOLD: usize = 50;
+
+/// Whether `body` has no more than `most` parts, counted in one pass that knows where a text begins and ends. A body cannot have more parts than bytes, so one
+/// that is no longer than `most` is not looked at.
+fn parts_within(body: &[u8], most: usize) -> bool {
+    if body.len() <= most {
+        return true;
+    }
+    let (mut parts, mut in_text, mut escaped) = (0_usize, false, false);
+    for byte in body {
+        if in_text {
+            if escaped {
+                escaped = false;
+            } else if *byte == b'\\' {
+                escaped = true;
+            } else if *byte == b'"' {
+                in_text = false;
+            }
+            continue;
+        }
+        match byte {
+            b'"' => in_text = true,
+            b'[' | b'{' | b',' => {
+                parts += 1;
+                if parts > most {
+                    return false;
+                }
+            }
+            _ => {}
+        }
+    }
+    true
+}
 
 /// How deep `value` nests, found without recursion, so that no depth stops it.
 fn nesting_of(value: &Value) -> usize {
@@ -1306,6 +1343,10 @@ impl Tsp {
         let verb = message.verb;
         // What is not read is dropped and the program is not told so, as the protocol says of what a terminal does not know.
         if !READ_VERBS.contains(&verb) {
+            return;
+        }
+        if !parts_within(&message.body, MOST_PARTS) {
+            reply.extend(error_event(None, None, None, &format!("malformed {verb} body: more than {MOST_PARTS} parts")));
             return;
         }
         let body: Value = match serde_json::from_slice(&message.body) {
