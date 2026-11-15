@@ -252,6 +252,7 @@ impl Workspace {
         self.park.pocket = None;
         // A row of an earlier session that was carried over the panes (`session_drop`) is put down with the rest.
         let row = std::mem::take(&mut self.files.card.carrying_session);
+        self.files.card.session_over = None;
         was || looked || row
     }
 
