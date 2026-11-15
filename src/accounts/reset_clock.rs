@@ -1,6 +1,7 @@
 //! Claude words the end of some limits as a clock and the zone it is read in, and not as a span or a time stamp: `resets 6:20pm
 //! (Asia/Calcutta)`, `resets tomorrow 9am (Europe/Moscow)`, `resets Nov 14, 5am (Asia/Calcutta)`. `clock_reset` reads such words as the
-//! instant they mean, for `parse_reset_at`.
+//! instant they mean, for `parse_reset_at` and for the wait of the window (`workspace/limit_resume.rs`), which reads this one reader and keeps
+//! to itself how far off a reset may be believed (this reader has no bound, and a build with no window needs none).
 //!
 //! Nothing is guessed. A clock alone says no place, so with no zone, a zone that this computer has not got, no am or pm (a 24-hour clock is
 //! not told from a number of something else), or a clock or a date that is not one, the words say nothing and the profile that said them
@@ -178,3 +179,6 @@ pub(crate) fn clock_reset(words: &str, lower: &str, now: i64) -> Option<i64> {
     }
     None
 }
+
+#[cfg(test)]
+mod reader_tests;
