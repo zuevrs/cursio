@@ -751,6 +751,10 @@ impl Workspace {
                 items.push(item("View at HEAD", "view-head", FilesDo::ViewAtHead));
             }
         }
+        // The commits that touched it, renames followed: a file of this Mac only (the git of another computer is not asked from here).
+        if !dir && !far {
+            items.push(item("File history", "file-history", FilesDo::History));
+        }
         if far {
             // What is on another computer is not for the Finder or the apps of this Mac: a file of it is brought here first.
             if dir {
@@ -807,6 +811,7 @@ impl Workspace {
             }
             FilesDo::PreviewEdit => self.preview_edit(window, cx),
             FilesDo::ViewAtHead => self.preview_open_at(&path, "HEAD", window, cx),
+            FilesDo::History => self.history_open(&path, window, cx),
             FilesDo::CopyPath | FilesDo::CopyRelative => {
                 let root = self.files.tree.as_ref().map(|tree| tree.root()).or_else(|| self.preview_project_root());
                 let text = match (what, root) {

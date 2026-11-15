@@ -1761,6 +1761,8 @@ enum FilesDo {
     PreviewEdit,
     /// The file as the last commit has it, read only in the viewer (`build100_g3`, t5): the line `View at HEAD` of a file that git says has changed.
     ViewAtHead,
+    /// The commits that touched the file, listed in the foot of the Changes panel (`ship_history`): a file of this Mac.
+    History,
 }
 
 pub struct Workspace {

@@ -152,6 +152,11 @@ pub mod tags;
 #[cfg(test)]
 mod tags_tests;
 pub use tags::{Tag, tags};
+/// The history of one file: the commits that touched it, renames followed (`cursio git log FILE`; the line `File history` of the menu of a file).
+pub mod history;
+#[cfg(test)]
+mod history_tests;
+pub use history::{FileCommit, file_log};
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
