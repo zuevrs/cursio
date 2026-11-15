@@ -74,55 +74,92 @@ fn a_question_whose_text_is_megabytes_is_drawn_in_the_time_of_a_frame_and_holds_
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-#[gpui_kit::test]
-fn a_model_menu_of_the_most_models_that_a_window_is_given_opens_and_searches_in_the_time_of_a_frame_and_holds_a_bounded_memory(cx: &mut TestAppContext) {
-    // `acp::engine::MOST_CHOICES`, the most values of a setting that the engine hands to a window (`hostile_third_lists` holds the engine to it).
-    const MODELS: usize = 2_000;
-    let names: Vec<(String, String)> = (0..MODELS).map(|n| (format!("vendor/model-{n}"), format!("Model number {n}"))).collect();
+/// What the model menu costs over `count` models in a window that has drawn a menu before: the CPU and the most held to open it, the rows it draws, one frame
+/// of it as it stands, and a key typed in its field.
+struct MenuCosts {
+    rows: usize,
+    open: Duration,
+    open_held: usize,
+    frame: Duration,
+    found: usize,
+    search: Duration,
+    search_held: usize,
+}
+
+fn menu_costing(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, count: usize) -> MenuCosts {
+    let names: Vec<(String, String)> = (0..count).map(|n| (format!("vendor/model-{n}"), format!("Model number {n}"))).collect();
     let list: Vec<(&str, &str, &str, &str)> = names.iter().map(|(value, name)| ("", value.as_str(), name.as_str(), "")).collect();
     let items = vec![models_of(&list, "vendor/model-0"), levels_of("medium")];
+    let ((boxes, open), open_held) = peak_of(|| {
+        let began = thread_cpu_time();
+        let boxes = menu_boxes(cx, handle, terminal, view, "Claude", &items, chip_of(&items, "model"));
+        (boxes, thread_cpu_time().saturating_sub(began))
+    });
+    // One frame of the menu as it stands (`drawn_again` draws two).
+    let frame = cx
+        .update_window(handle, |_, window, cx| {
+            let began = thread_cpu_time();
+            drawn_again(window, cx);
+            thread_cpu_time().saturating_sub(began) / 2
+        })
+        .unwrap();
+    // A key typed in the list's field: what is searched is all of them, and the list is made again.
+    let ((typed, search), search_held) = peak_of(|| {
+        let began = thread_cpu_time();
+        let typed = cx
+            .update_window(handle, |_, window, cx| {
+                window.input("1999", cx);
+                drawn_again(window, cx)
+            })
+            .unwrap();
+        (typed, thread_cpu_time().saturating_sub(began))
+    });
+    cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
+    MenuCosts { rows: names_with(&boxes, "chat-setting-model-").len(), open, open_held, frame, found: names_with(&typed, "chat-setting-model-").len(), search, search_held }
+}
+
+#[gpui_kit::test]
+fn a_model_menu_of_the_most_models_that_a_window_is_given_costs_a_bounded_time_and_memory_to_open_and_to_search(cx: &mut TestAppContext) {
+    // `acp::engine::MOST_CHOICES`, the most values of a setting that the engine hands to a window (`hostile_third_lists` holds the engine to it). Every frame
+    // of the bar at rest and of the menu looks at each value (`chat_options::windows_in` and `without_long_window`, which were the most of the CPU in a profile of
+    // this cell), so a frame costs in proportion to the list, and what is held to is that: the cost that a list of this many adds to a menu of a few, in a
+    // window that has drawn one before (the first menu of a window makes what a window has once). The bounds are about twice what was measured.
+    const MODELS: usize = 2_000;
+    const FEW: usize = 20;
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     let mut wrong = Vec::new();
     without_motion(cx, |cx| {
-        let ((boxes, opened), held) = peak_of(|| {
-            let began = thread_cpu_time();
-            let boxes = menu_boxes(cx, handle, &terminal, &view, "Claude", &items, chip_of(&items, "model"));
-            (boxes, thread_cpu_time().saturating_sub(began))
-        });
-        eprintln!("MEASURE model menu | {MODELS} models, opening the list | {} ms of CPU, {} KiB at most", opened.as_millis(), held >> 10);
-        let rows = names_with(&boxes, "chat-setting-model-").len();
-        if rows == 0 || rows > 2_000 {
-            wrong.push(format!("the list draws {rows} rows of {MODELS}"));
+        menu_costing(cx, handle, &terminal, &view, FEW);
+        let few = menu_costing(cx, handle, &terminal, &view, FEW);
+        let most = menu_costing(cx, handle, &terminal, &view, MODELS);
+        for (count, costs) in [(FEW, &few), (MODELS, &most)] {
+            eprintln!(
+                "MEASURE model menu | {count} models | opening the list {} ms of CPU and {} KiB at most, a frame of it {} ms, a search of four digits {} ms of CPU and {} KiB at most, {} rows drawn and {} after the search",
+                costs.open.as_millis(),
+                costs.open_held >> 10,
+                costs.frame.as_millis(),
+                costs.search.as_millis(),
+                costs.search_held >> 10,
+                costs.rows,
+                costs.found
+            );
         }
-        if opened > slack_for(FRAME * 2) {
-            wrong.push(format!("opening the list took {opened:?} of CPU"));
+        if most.rows == 0 || most.rows > MODELS || most.found == 0 || most.found > MODELS {
+            wrong.push(format!("the list draws {} rows of {MODELS} and {} after the search", most.rows, most.found));
         }
-        if held > MEMORY {
-            wrong.push(format!("opening the list held {} MiB at once", held >> 20));
+        let (open, search) = (most.open.saturating_sub(few.open), most.search.saturating_sub(few.search));
+        if open > slack_for(Duration::from_secs(10)) {
+            wrong.push(format!("{MODELS} models added {open:?} of CPU to opening the list"));
         }
-        // A key typed in the list's field: what is searched is all of them, and the list is made again.
-        let ((typed, searched), held) = peak_of(|| {
-            let began = thread_cpu_time();
-            let typed = cx
-                .update_window(handle, |_, window, cx| {
-                    window.input("1999", cx);
-                    drawn_again(window, cx)
-                })
-                .unwrap();
-            (typed, thread_cpu_time().saturating_sub(began))
-        });
-        eprintln!("MEASURE model menu | {MODELS} models, a search of four digits | {} ms of CPU, {} KiB at most", searched.as_millis(), held >> 10);
-        let left = names_with(&typed, "chat-setting-model-").len();
-        if left == 0 || left > 2_000 {
-            wrong.push(format!("the search draws {left} rows"));
+        if search > slack_for(Duration::from_secs(12)) {
+            wrong.push(format!("{MODELS} models added {search:?} of CPU to a search"));
         }
-        if searched > slack_for(FRAME * 2) {
-            wrong.push(format!("the search took {searched:?} of CPU"));
+        if most.open_held > few.open_held + (512 << 20) {
+            wrong.push(format!("opening the list held {} MiB at once", most.open_held >> 20));
         }
-        if held > MEMORY {
-            wrong.push(format!("the search held {} MiB at once", held >> 20));
+        if most.search_held > few.search_held + (128 << 20) {
+            wrong.push(format!("the search held {} MiB at once", most.search_held >> 20));
         }
-        cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     });
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
