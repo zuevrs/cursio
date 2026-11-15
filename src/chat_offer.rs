@@ -547,12 +547,15 @@ pub enum Sheet {
     Jobs,
     /// `/hotkeys`: omp's keys are the keys of omp's own composer, so the window says where they are. omp does not answer the command in a Thread.
     Hotkeys,
+    /// `/login`: the providers that omp can sign in to, to pick one (omp's RPC mode signs in to it: `login`). The page and the code that follow are a note and a
+    /// question of the Thread.
+    Login,
 }
 
 impl Sheet {
     /// Every window there is.
-    pub const ALL: [Sheet; 8] =
-        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys];
+    pub const ALL: [Sheet; 9] =
+        [Sheet::Resume, Sheet::History, Sheet::Tree, Sheet::Branch, Sheet::Session, Sheet::Usage, Sheet::Jobs, Sheet::Hotkeys, Sheet::Login];
 
     /// The window only tells: a table of what the Thread knows, and no list to pick from.
     pub fn tells(self) -> bool {
@@ -587,6 +590,7 @@ impl Sheet {
             Sheet::Usage => "usage",
             Sheet::Jobs => "jobs",
             Sheet::Hotkeys => "hotkeys",
+            Sheet::Login => "login",
         }
     }
 
@@ -602,6 +606,7 @@ impl Sheet {
             Sheet::Usage => "Show how full the context is and what it cost",
             Sheet::Jobs => "Show what omp runs besides this Thread",
             Sheet::Hotkeys => "Say where omp's keys are",
+            Sheet::Login => "Sign in to a provider",
         }
     }
 }
@@ -1814,7 +1819,10 @@ mod tests {
     fn a_command_of_the_agents_screen_that_is_typed_is_never_said_to_the_model() {
         // `/settings` was a command of this kind until omp's settings became a sheet of the window (b289, build66 o6): it opens that sheet now.
         assert_eq!(said(&omp(), &[], "/settings"), Said::Sheet(Sheet::Settings, String::new()));
-        assert_eq!(said(&omp(), &[], "/Login now"), Said::Away("login"));
+        // Mended to the new fact: `/login` was a command of this kind until omp's RPC could sign in (`login`, `get_login_providers`). In a Thread of omp it opens the window of
+        // the providers now, and the words after it are what that window is searched for; another agent's `/login` is still the screen of its terminal.
+        assert_eq!(said(&omp(), &[], "/Login now"), Said::Sheet(Sheet::Login, "now".to_string()));
+        assert_eq!(said(&dsh(), &[], "/login"), Said::Away("login"));
         assert_eq!(said(&dsh(), &[], "/theme"), Said::Away("theme"));
         // What the agent says it has is its own, and so is a skill of that name: it is the user's.
         assert_eq!(said(&omp(), &[], "/mcp list"), Said::Agent);
@@ -1927,7 +1935,9 @@ mod tests {
     fn every_command_of_the_agents_screen_goes_to_its_terminal_today() {
         for product in [Some(Product::Omp), Some(Product::Claude), None] {
             assert_eq!(tier3_action(product, "settings"), Tier3Action::OpenTerminal);
-            assert_eq!(tier3_action(product, "login"), Tier3Action::OpenTerminal);
+            // Mended to the new fact: omp's RPC signs in, so the row of `/login` in a Thread of omp is the window of the providers; every other agent's is its terminal's.
+            let login = if product == Some(Product::Omp) { Tier3Action::Sheet(Sheet::Login) } else { Tier3Action::OpenTerminal };
+            assert_eq!(tier3_action(product, "login"), login);
         }
     }
 

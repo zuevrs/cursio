@@ -27,6 +27,7 @@ mod model_wait;
 pub(super) mod tree;
 mod command_end;
 mod paragraph;
+mod login;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1324,6 +1325,8 @@ impl Engine {
             // The tree is read when a window asks and is told to it that asked: a window that comes later asks for itself, and is not
             // told a tree that the session has moved on from.
             chat::Event::Tree { .. } => {}
+            // The providers are read when a window asks and are told to it that asked, as the tree is.
+            chat::Event::LoginProviders { .. } => {}
             chat::Event::ModelFacts { append, .. } => {
                 if !*append {
                     self.chat.models.clear();
@@ -1685,6 +1688,8 @@ impl Engine {
                     out.push(Out::Agent(notice("omp/read_helper", json!({"subagentId": id, "card": card}))));
                 }
             }
+            chat::Input::ReadLoginProviders => self.read_login_providers(out),
+            chat::Input::SignIn { provider, name } => self.sign_in_to_provider(provider, name, out),
             chat::Input::Attach { ask, files } => self.keep_answer_files(ask, &files, out),
             chat::Input::Sleep => self.sleep(out),
             chat::Input::Wake => self.wake(out),
