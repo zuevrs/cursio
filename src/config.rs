@@ -4504,12 +4504,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # list_rows = "title"
 
 # The buttons of the bar over the panes, and of the head of a pane, that you hid: lists of ids (Settings, Appearance, Buttons and Customize
-# View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "tabs-layout" (the
-# button that flips the tabs between the strip and the list), "bar-new-task" and "bar-board"
-# (the board comes back with its number while something waits) and the head hides "pane-zoom", "pane-split-right",
+# View in the View menu write them). A hidden button is a line, with its key, in the `...` menu. Not written, the bar hides "bar-board"
+# (the board comes back with its number while something waits; "tabs-layout" and "bar-new-task" are no buttons now, and an id of either in the list is kept and does nothing) and the head hides "pane-zoom", "pane-split-right",
 # "pane-split-down", "pane-float" and "pane-switch" (the switch between a Thread and a Terminal: its key stays). [] shows every button.
 # The funnel in the foot of the list ("side-eye", only what the agents do) is not a choice: it is drawn whenever the list is.
-# bar_buttons_hidden = ["tabs-layout", "bar-new-task", "bar-board"]
+# bar_buttons_hidden = ["bar-board"]
 # pane_buttons_hidden = ["pane-zoom", "pane-split-right", "pane-split-down", "pane-float", "pane-switch"]
 
 # "always" or "hover": what the window's top buttons do while the list of the vertical tabs is put away. "always" keeps the room of the window's

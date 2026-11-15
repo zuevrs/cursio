@@ -321,49 +321,48 @@ fn with_nothing_hidden_the_bar_draws_what_it_always_drew_at_every_room() {
     let nothing = Hidden::saved(&[]);
     for room in (-60..800).map(|room| room as f32) {
         let (old, now) = (bar_keeps(room), bar_draws(room, &nothing, false, true));
-        assert_eq!((now.project, now.new_task, now.board, now.files), (old.project, old.tasks, old.tasks, old.files), "at a room of {room}");
+        assert_eq!((now.project, now.board, now.files), (old.project, old.board, old.files), "at a room of {room}");
         assert!(now.palette, "the search is never taken away ({room})");
         let without_project = bar_draws(room, &nothing, false, false);
-        assert!(!without_project.project && (without_project.new_task, without_project.files) == (old.tasks, old.files), "at a room of {room}");
+        assert!(!without_project.project && (without_project.board, without_project.files) == (old.board, old.files), "at a room of {room}");
     }
 }
 
-/// The calm bar has no new task and no board, and they are lines of the one menu; its project gives way 80 points of room later (72 before the
-/// buttons were 28 points, `build133` t3), because a new task and the board are not in front of it.
+/// The calm bar has no board, and it is a line of the one menu; its project gives way 48 points of room later (80 with the new task, which is no button
+/// of the bar since fix417, his A852, rule 8: the new fact), because the board is not in front of it.
 #[test]
-fn the_calm_bar_leaves_the_new_task_and_the_board_to_the_menu_and_gives_up_the_project_then_the_files() {
+fn the_calm_bar_leaves_the_board_to_the_menu_and_gives_up_the_project_then_the_files() {
     let (nothing, calm) = (Hidden::saved(&[]), Hidden::calm(Place::Bar));
     for room in (-60..800).map(|room| room as f32) {
         let now = bar_draws(room, &calm, false, true);
-        assert!(!now.new_task && !now.board, "hidden by the person: not drawn at {room}");
-        assert!(now.away.contains(&"bar-new-task") && now.away.contains(&"bar-board"), "each has its line in the one menu: {:?}", now.away);
+        assert!(!now.board, "hidden by the person: not drawn at {room}");
+        assert!(now.away.contains(&"bar-board") && !now.away.contains(&"bar-new-task"), "it has its line in the one menu, and a new task has none: {:?}", now.away);
         assert!(now.palette);
         assert!(!now.project || now.files, "the project goes before the files at {room}: {now:?}");
     }
     let first_with_project = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).project).expect("a room that holds it");
-    // A new task and the board take 80 points (two buttons of 28, their gaps and the room of the number).
-    assert_eq!(first_with_project(&nothing) - first_with_project(&calm), 80.0);
+    // The board takes 48 points (a button of 28, its gap and the room of the number).
+    assert_eq!(first_with_project(&nothing) - first_with_project(&calm), 48.0);
     let first_with_files = |hidden: &Hidden| (0..900).map(|room| room as f32).find(|room| bar_draws(*room, hidden, false, true).files).expect("a room that holds it");
     assert_eq!(first_with_files(&nothing), first_with_files(&calm), "the files' button goes at the room it went at");
 }
 
-/// The board comes back, with its number, while something waits for the person, though the button is hidden; the new task does not.
+/// The board comes back, with its number, while something waits for the person, though the button is hidden.
 #[test]
 fn the_board_comes_back_while_something_waits_and_goes_again() {
     let calm = Hidden::calm(Place::Bar);
     let waiting = bar_draws(700.0, &calm, true, true);
-    assert!(waiting.board && !waiting.new_task, "{waiting:?}");
-    assert!(!waiting.away.contains(&"bar-board") && waiting.away.contains(&"bar-new-task"), "{:?}", waiting.away);
+    assert!(waiting.board, "{waiting:?}");
+    assert!(!waiting.away.contains(&"bar-board"), "{:?}", waiting.away);
     let quiet = bar_draws(700.0, &calm, false, true);
     assert!(!quiet.board, "{quiet:?}");
 }
 
 /// The buttons of the bar, by their names: none of them may lie over another, or outside the window, at any width, with nothing hidden or with
-/// the calm set; and each width draws what the old rule drew (the new task and the board down to a window of 408, the files down to 328; they were 380 and 308 while the
-/// buttons were 24 points, `build133` t3).
+/// the calm set; and each width draws what the old rule drew (the board down to a window of 376, the files down to 328; the new task and the layout button are no buttons since fix417).
 #[gpui_kit::test]
 fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
-    const NAMES: [&str; 10] = ["sessions", "tabs-layout", "tabs-all", "new-tab", "projects-chip", "palette", "files", "bar-new-task", "bar-board", "bar-more"];
+    const NAMES: [&str; 8] = ["sessions", "tabs-all", "new-tab", "projects-chip", "palette", "files", "bar-board", "bar-more"];
     let calm = Hidden::calm(Place::Bar);
     let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
     for (set, hidden) in [("nothing hidden", Some(&[][..])), ("the calm set", Some(&calm[..]))] {
@@ -373,8 +372,8 @@ fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
             let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
             let has = |name: &str| there.iter().any(|(there, _)| *there == name);
             assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
-            assert_eq!(has("bar-new-task"), set == "nothing hidden" && width >= 408.0, "{set} at {width}: {there:?}");
-            assert_eq!(has("bar-board"), has("bar-new-task"), "{set} at {width}: the board goes and comes with the new task: {there:?}");
+            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= 376.0, "{set} at {width}: {there:?}");
+            assert!(!boxes.contains_key("bar-new-task") && !boxes.contains_key("tabs-layout"), "{set} at {width}: a new task and the layout button are no buttons of the bar: {:?}", boxes.keys().collect::<Vec<_>>());
             for (n, (name, at)) in there.iter().enumerate() {
                 assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");
                 for (other, over) in &there[n + 1..] {
@@ -424,16 +423,18 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
     let bar = drawn(cx, handle, "customize-");
     for line in [
         "customize-button-sessions",
-        "customize-button-tabs-layout",
         "customize-button-new-tab",
         "customize-button-projects-chip",
         "customize-button-palette",
-        "customize-button-bar-new-task",
         "customize-button-bar-board",
         "customize-button-files",
         "customize-reset-bar",
     ] {
         assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
+    }
+    // fix417 (his A852, rule 8): a new task and the layout button are no buttons, so the list has no line for them.
+    for line in ["customize-button-bar-new-task", "customize-button-tabs-layout"] {
+        assert!(!bar.contains(&line.to_string()), "{line} is no button now: {bar:?}");
     }
     assert!(!bar.contains(&"customize-button-bar-more".to_string()), "the one menu cannot be hidden, so it has no line: {bar:?}");
     // Mended to the new fact (design36, his A735, rule 8): `build149` gave the eye of the list a line here; the funnel of the filter is drawn whenever the list is, so no.
@@ -457,17 +458,38 @@ fn a_press_on_a_line_hides_or_shows_that_one_button_and_reset_takes_the_key_out(
     let (heard, _listening) = listen(cx, &workspace);
     open_customize(cx, handle, &workspace);
     click(cx, handle, "customize-", "customize-tab-buttons");
-    click(cx, handle, "customize-", "customize-button-bar-new-task");
-    assert_eq!(*heard.borrow(), [Pick::BarButtons(Some(vec!["bar-new-task".to_string()]))], "one button hidden, the list is the file's own");
-    assert!(drawn(cx, handle, "customize-").contains(&"customize-button-bar-new-task".to_string()), "the menu stays open");
+    click(cx, handle, "customize-", "customize-button-bar-board");
+    assert_eq!(*heard.borrow(), [Pick::BarButtons(Some(vec!["bar-board".to_string()]))], "one button hidden, the list is the file's own");
+    assert!(drawn(cx, handle, "customize-").contains(&"customize-button-bar-board".to_string()), "the menu stays open");
     // The shell has not written it in a test, so the window is told what the file now says.
-    workspace.update(cx, |ws, _| ws.config.bar_buttons_hidden = Some(vec!["bar-new-task".to_string()]));
+    workspace.update(cx, |ws, _| ws.config.bar_buttons_hidden = Some(vec!["bar-board".to_string()]));
     let names = drawn(cx, handle, "");
-    assert!(!names.contains(&"bar-new-task".to_string()), "the new task is gone from the bar: {names:?}");
-    click(cx, handle, "customize-", "customize-button-bar-new-task");
+    assert!(!names.contains(&"bar-board".to_string()), "the board is gone from the bar: {names:?}");
+    click(cx, handle, "customize-", "customize-button-bar-board");
     assert_eq!(heard.borrow().last(), Some(&Pick::BarButtons(Some(Vec::new()))), "a second press shows it again");
     click(cx, handle, "customize-", "customize-reset-bar");
     assert_eq!(heard.borrow().last(), Some(&Pick::BarButtons(None)), "Reset is no list at all: the file has no key, which is the calm set");
+}
+
+/// fix417 (his A852, item 5): a check in Tab buttons or in Pane buttons does not close Customize view, press after press, so a person ticks and unticks several in one go; the menu
+/// leaves with a press beside it, not with a check. (`Do::Toggle` is `closes: false`; the real window's popover is the same layer, which this window test draws.)
+#[gpui_kit::test]
+fn a_check_in_tab_buttons_or_pane_buttons_keeps_customize_view_open_press_after_press(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
+    let (heard, _listening) = listen(cx, &workspace);
+    open_customize(cx, handle, &workspace);
+    click(cx, handle, "customize-", "customize-tab-buttons");
+    for line in ["customize-button-bar-board", "customize-button-files", "customize-button-sessions", "customize-button-bar-board"] {
+        click(cx, handle, "customize-", line);
+        assert!(drawn(cx, handle, "customize-").contains(&"customize-reset-bar".to_string()), "the list of the bar is still open after {line}");
+    }
+    click(cx, handle, "customize-", "customize-back");
+    click(cx, handle, "customize-", "customize-pane-buttons");
+    for line in ["customize-button-pane-zoom", "customize-button-chat-find-open", "customize-button-pane-float"] {
+        click(cx, handle, "customize-", line);
+        assert!(drawn(cx, handle, "customize-").contains(&"customize-reset-pane".to_string()), "the list of the head is still open after {line}");
+    }
+    assert_eq!(heard.borrow().len(), 7, "and each press was heard: {:?}", heard.borrow());
 }
 
 /// The palette and the View menu reach the same menu, and so does the row of Settings, for each list.
@@ -486,10 +508,10 @@ fn the_palette_row_opens_customize_view_and_the_board_has_a_row_of_its_own(cx: &
 
 // ---- Customize View from a tab -------------------------------------------------------------------------------------------------------------
 
-/// build127 t5, "a right press on a tab": the menu of a tab ends with a line under a hairline, `Customize view...`, and a press on it puts that
-/// menu away and opens Customize View where the tab's menu was, as the right press on the bar's free part does.
+/// build127 t5 gave the menu of a tab a foot, `Customize view...`; fix417 (his A852: Customize view "seems redundant, it is all in the settings") takes it out of the menu
+/// of a tab (rule 8: the new fact): the menu ends with its closing lines, and the right press on the bar's free part, the View menu and the palette still open Customize View.
 #[gpui_kit::test]
-fn the_menu_of_a_tab_ends_with_customize_view_and_the_line_opens_it(cx: &mut TestAppContext) {
+fn the_menu_of_a_tab_ends_with_its_closing_lines_and_has_no_customize_view_line(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = scene(cx, 900.0, &[1], Some(&[]), Some(&[]));
     handle
         .update(cx, |_, window, cx| {
@@ -502,10 +524,6 @@ fn the_menu_of_a_tab_ends_with_customize_view_and_the_line_opens_it(cx: &mut Tes
     cx.run_until_parked();
     let lines = spots(cx, handle, "tab-menu-");
     let lowest = lines.iter().filter(|(name, _)| !name.starts_with("tab-menu-color")).max_by(|a, b| a.1[1].total_cmp(&b.1[1])).map(|(name, _)| name.clone());
-    assert_eq!(lowest.as_deref(), Some("tab-menu-customize"), "the line is the foot of the menu; drawn: {:?}", lines.keys().collect::<Vec<_>>());
-    click(cx, handle, "tab-menu-", "tab-menu-customize");
-    cx.run_until_parked();
-    let now = drawn(cx, handle, "");
-    assert!(!now.iter().any(|name| name.starts_with("tab-menu-")), "the menu of the tab is put away: {now:?}");
-    assert!(now.contains(&"customize-tab-buttons".to_string()), "Customize View is open in its place: {now:?}");
+    assert_eq!(lowest.as_deref(), Some("tab-menu-close-after"), "the closing lines are the foot of the menu; drawn: {:?}", lines.keys().collect::<Vec<_>>());
+    assert!(!lines.contains_key("tab-menu-customize"), "no Customize view line: {:?}", lines.keys().collect::<Vec<_>>());
 }

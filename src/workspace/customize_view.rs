@@ -240,9 +240,8 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             let hidden = if place == Place::Bar { &facts.bar } else { &facts.pane };
             let mut lines = vec![back(), Line::said("customize-title", level.words())];
             for button in chrome_buttons::buttons(place).filter(|button| button.hideable) {
-                let words = if button.id == "tabs-layout" { "Tab layout" } else { button.words };
                 lines.push(
-                    Line::new(format!("customize-button-{}", button.id), words, Do::Toggle(place, button.id.to_string()))
+                    Line::new(format!("customize-button-{}", button.id), button.words, Do::Toggle(place, button.id.to_string()))
                         .ticked(!hidden.has(button.id))
                         .with_keys(button.key),
                 );
@@ -551,8 +550,8 @@ mod tests {
         let notes: Vec<Option<&str>> = top.iter().map(|line| line.note.as_deref()).collect();
         // The head's calm set hides five since `build133` t5 (zoom, the two splits, picture in picture and the switch), and the bar's three since design36 (his A735: the new
         // task, the Board and the tab layout button of the list's head; the eye of the list is a funnel that is drawn whenever the list is, `build149` had hid it too): mended
-        // to the new fact (rule 8).
-        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("3 hidden"), Some("5 hidden")]);
+        // to the new fact (rule 8). Mended again by fix417 (his A852): a new task and the layout button are no buttons, so the calm bar hides the board alone.
+        assert_eq!(notes, [None, Some("Cursio Dark"), Some("Horizontal"), Some("Comfortable"), Some("Classic"), Some("1 hidden"), Some("5 hidden")]);
         assert!(top.iter().skip(1).all(|line| line.opens && matches!(line.what, Do::Open(_))));
         assert_eq!(top.iter().filter(|line| line.rule).map(|line| line.key.as_str()).collect::<Vec<_>>(), ["customize-tab-buttons"], "a line sets the two lists of buttons apart");
         assert!(!top[0].enabled, "the caption is words, not a row");
@@ -638,16 +637,15 @@ mod tests {
         let list = lines(Level::TabButtons, &facts());
         let toggles: Vec<&str> = list.iter().filter(|line| matches!(line.what, Do::Toggle(..))).map(|line| line.key.as_str()).collect();
         // Mended to the new fact (design36, his A735, rule 8): the eye of the list that `build149` made a line here (`side-eye`, after the layout button) is a funnel that
-        // is drawn whenever the list is, no choice, so it has no line; the calm bar hides the layout button, a new task and the board, which are lines that are not ticked.
+        // is drawn whenever the list is, no choice, so it has no line; the calm bar hides the board, which is a line that is not ticked. Mended again by fix417 (his A852,
+        // rule 8): the layout button and a new task are no buttons, so they have no line.
         assert_eq!(
             toggles,
             [
                 "customize-button-sessions",
-                "customize-button-tabs-layout",
                 "customize-button-new-tab",
                 "customize-button-projects-chip",
                 "customize-button-palette",
-                "customize-button-bar-new-task",
                 "customize-button-bar-board",
                 "customize-button-files"
             ]
@@ -661,10 +659,10 @@ mod tests {
                 "customize-button-palette",
                 "customize-button-files"
             ],
-            "the calm bar hides the layout button, a new task and the board"
+            "the calm bar hides the board"
         );
         let none = Facts { bar: Hidden::default(), ..facts() };
-        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 8);
+        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 6);
         let pane = lines(Level::PaneButtons, &facts());
         assert_eq!(ticked(&pane), ["customize-button-chat-find-open"], "the calm head keeps its find and hides what arranges panes");
     }

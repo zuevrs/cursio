@@ -10,7 +10,7 @@ use gpui_kit::TestAppContext;
 const WIDTHS: [f32; 4] = [410.0, 700.0, 1100.0, 1600.0];
 
 /// What the bar can draw that is pressed, by the names the scripts know; a name that a width does not draw (the room took it, or the window has no use for it) is not there.
-const PRESSED: [&str; 12] = ["tab-0", "tab-1", "new-tab", "tabs-all", "sessions", "tabs-layout", "palette", "bar-new-task", "bar-board", "files", "bar-more", "projects-chip"];
+const PRESSED: [&str; 10] = ["tab-0", "tab-1", "new-tab", "tabs-all", "sessions", "palette", "bar-board", "files", "bar-more", "projects-chip"];
 
 fn bar(cx: &mut TestAppContext, scene: &Scene) -> std::collections::BTreeMap<&'static str, [f32; 4]> {
     let all = spots(cx, scene.handle, "");
@@ -50,10 +50,8 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
         let near = |value: f32, want: f32| (value - want).abs() <= 0.5;
         for (left, right, want, what) in [
             ("tab-0", "tab-1", rhythm::BETWEEN_TABS, "two tabs"),
-            ("palette", "bar-new-task", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
-            ("bar-new-task", "bar-board", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
+            ("palette", "bar-board", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
             ("files", "bar-more", rhythm::BETWEEN_BUTTONS, "two buttons of a group"),
-            ("sessions", "tabs-layout", rhythm::BETWEEN_THINGS, "two things at the left of the bar"),
             ("bar-board", "files", rhythm::BETWEEN_GROUPS, "the two groups of the right side"),
         ] {
             if let Some(found) = gap(&drawn, left, right) {
@@ -62,5 +60,5 @@ fn the_gaps_of_the_bar_are_the_tables(cx: &mut TestAppContext) {
             }
         }
     }
-    assert!(seen >= 6, "the test looked at {seen} gaps only");
+    assert!(seen >= 5, "the test looked at {seen} gaps only");
 }

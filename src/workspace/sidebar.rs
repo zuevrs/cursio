@@ -132,8 +132,6 @@ pub(super) enum TabDo {
     Fold,
     /// Add the tab's agent under a Manager: the list of the Managers opens (the way of the keyboard to what a drop on a Manager's row does).
     Hook,
-    /// Open Customize view where the menu was asked for: a tab is one of the places that the window is dressed from (build127).
-    Customize,
     /// Mute the tab, or let it speak again: its banners, sounds and Dock number stop, its dot stays (`tab_mute.rs`, build129).
     Mute,
     Unmute,
@@ -315,7 +313,6 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Keep | TabDo::LetGo | TabDo::Fold => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
-        TabDo::Customize => assets::EYE,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
         TabDo::Beside => assets::SPLIT_RIGHT,
     }
@@ -417,8 +414,6 @@ pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertica
     items.push(("Close other tabs", "close-others", TabDo::CloseOthers));
     let after = if vertical { "Close tabs below" } else { "Close tabs to the right" };
     items.push((after, "close-after", TabDo::CloseAfter));
-    // The menu that dresses the window is reached from a tab too, as from the bar's free part; it is the foot of the menu, under a hairline.
-    items.push(("Customize view\u{2026}", "customize", TabDo::Customize));
     items
 }
 
@@ -1833,11 +1828,9 @@ impl Workspace {
             Vec::new()
         };
 
-        // The head asks the table of the chrome's buttons as the bar does (`chrome_buttons`, build149): the layout button is hidden by the calm set and by a person
-        // (Customize View); it has a line in the bar's one menu then (`bar_away`), and its doors in the palette and the View menu. The filter is no choice (design36,
+        // The layout button is gone from the head (fix417, his A852; its doors are the palette, the View menu and the `tabs` setting). The filter is no choice (design36,
         // his A735 and A762): its funnel is the first button of the foot, drawn whenever the list is (the drawer of a list that hides itself has the same foot), and a
         // list that is put away or hides itself leaves it to a line of the bar's one menu (`funnel_has_a_line`). There is no news dot on it: the rows carry the news.
-        let bar_hidden = self.config.bar_buttons();
         // The funnel of the filter (`side-eye`), as Rex has it at the left of the foot row: the same 28 point round-rect as the head's buttons, lit with the neutral fill
         // of the list while the list is only what the agents do (the accent is for the press, not for a state). A left press turns the filter, a right press opens the
         // menu of the order and of what the list keeps.
@@ -1866,17 +1859,15 @@ impl Workspace {
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
         let head_right = HEAD_RIGHT + if at_right { crate::caption::room(window) } else { 0.0 };
-        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions and the layout button. A column too narrow for the
+        // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first, then Sessions. A column too narrow for the
         // room that the head counts (`head_has_sessions`) drops the Sessions button, which the bar, the menus and the palette have too.
-        // The calm set hides the layout button (build149): the hide button and Sessions are never in it, so the head of a person who never opened Customize View has
-        // two buttons.
         // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
         let sessions_button = (!at_right && (in_drawer || head_has_sessions(width, head_left))).then(|| self.sessions_toggle(cx));
         let door_button = if in_drawer {
             (!at_right).then(|| self.list_toggle(cx).into_any_element())
         } else {
-            (!bar_hidden.has("tabs-layout")).then(|| self.layout_toggle(cx).into_any_element())
+            None
         };
         // The list's first row is the window's top row, the bar's: as tall as the bar in the look now (`design::top_row`). In the Glass of a Mac, where the cards have no row over them
         // (`head_row.rs`), it is the one row that the window has left, and its buttons stand on the middle of the heads of the cards: the gutter and half a head below the window's
@@ -1895,10 +1886,9 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left, the button of the sessions after it and the layout button after that
-            // (the way back to the tabs along the top, in the place where the strip has the way here), so that the bar over the panes has none of them. In the
+            // Rex's first row: the button that puts the list away at the left and the button of the sessions after it, so that the bar over the panes has neither. In the
             // drawer of a hidden list the second button is the one that puts the drawer away: it stands where the bar's own button for the drawer is (the drawer
-            // covers the bar there), so a press in that place never flips the layout by mistake.
+            // covers the bar there).
             .child(
                 div()
                     .flex()
@@ -2124,7 +2114,7 @@ impl Workspace {
                 );
             }
             for (label, key, what) in items {
-                if what == TabDo::Close || what == TabDo::Customize {
+                if what == TabDo::Close {
                     menu = menu.separator();
                 }
                 let line_this = this.clone();
@@ -2429,10 +2419,6 @@ impl Workspace {
             TabDo::Close => self.request_close_tab(ix, window, cx),
             TabDo::CloseOthers => self.close_tabs_but(tab, false, window, cx),
             TabDo::CloseAfter => self.close_tabs_but(tab, true, window, cx),
-            TabDo::Customize => {
-                let (x, y) = asked.unwrap_or_default();
-                self.open_customize_view(gpui_kit::point(px(x), px(y)), window, cx);
-            }
             TabDo::Beside => {
                 if let Some((helper, _)) = self.helper_of_tab(ix) {
                     self.bring_beside(helper, window, cx);
@@ -2581,8 +2567,9 @@ mod tests {
         let keys = |pinned, kept, in_project| -> Vec<&'static str> {
             tab_menu_items(pinned, kept, in_project, false).into_iter().map(|(_, key, _)| key).collect()
         };
-        // Since build127 the menu ends with Customize view, under a hairline, after the three lines of closing.
-        let tail = ["close", "close-others", "close-after", "customize"];
+        // Mended to the new fact (fix417, his A852, rule 8): the menu ends with the three lines of closing; the line `Customize view...` that build127 put under a hairline
+        // after them is gone (the View menu and the palette open it).
+        let tail = ["close", "close-others", "close-after"];
         let with = |head: &[&'static str]| -> Vec<&'static str> { head.iter().chain(tail.iter()).copied().collect() };
         // A tab can be pinned, and kept with the project it is in.
         assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep", "fold"]));
@@ -2595,9 +2582,9 @@ mod tests {
         let words = |pinned, vertical| -> Vec<&'static str> {
             tab_menu_items(pinned, false, false, vertical).into_iter().map(|(label, _, _)| label).collect()
         };
-        assert_eq!(words(false, true).iter().rev().nth(1), Some(&"Close tabs below"));
-        assert_eq!(words(false, false).iter().rev().nth(1), Some(&"Close tabs to the right"));
-        assert_eq!(words(false, false).last(), Some(&"Customize view\u{2026}"));
+        assert_eq!(words(false, true).last(), Some(&"Close tabs below"));
+        assert_eq!(words(false, false).last(), Some(&"Close tabs to the right"), "no Customize view line at the foot");
+        assert!(!words(false, false).iter().any(|label| label.starts_with("Customize")));
         assert!(words(true, false).contains(&"Close pinned tab\u{2026}"));
         assert!(words(false, false).contains(&"Close tab"));
     }

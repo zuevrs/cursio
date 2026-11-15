@@ -1,8 +1,8 @@
 //! The head of the list at the side for a person who never opened Customize View (`build149_one_row_chrome`, his A570 «пока не понимаю удобства этих
-//! иконок. у рекса вообще ничего такого нет»): the layout button is in the calm set, so the head draws the buttons that no set hides, the one that puts the list
-//! away and Sessions. The filter's funnel is no choice and is not in the head at all since design36 (his A735 and A762: the filter button into the sidebar, at the foot,
-//! as Rex has it): it stands at the left of the foot row in every list, calm or not. What is not drawn loses nothing: the layout button has a line in the bar's one
-//! menu, a door in the palette, and a line of Customize View; the funnel has its palette command. The windows are GPUI's test platform. The calm set is written here
+//! иконок. у рекса вообще ничего такого нет»): the head draws the buttons that no set hides, the one that puts the list away and Sessions. The layout button is no button
+//! of the chrome since fix417 (his A852, rule 8: "the tab layout is not needed at all"): the head of every list, calm or not, is those two, and the way to the tabs along the
+//! top is the palette, the View menu and the `tabs` setting. The filter's funnel is no choice and is not in the head at all since design36 (his A735 and A762: the filter
+//! button into the sidebar, at the foot, as Rex has it): it stands at the left of the foot row in every list, calm or not; the funnel has its palette command. The windows are GPUI's test platform. The calm set is written here
 //! as the saved list it is (`chrome_buttons::calm_ids`), because the variable that asks for it in a test window (`CURSIO_CHROME=calm`) is a flag of the whole process
 //! that another test reads.
 
@@ -115,12 +115,13 @@ fn the_head_of_a_calm_list_has_the_two_buttons_that_no_set_hides_and_the_funnel_
 }
 
 // Mended to the new fact by design36: the eye stood at the far end of the head, and the funnel after the layout button; the head of a person who turned everything on
-// is the three buttons now, and the funnel is in the foot.
+// was the three buttons, and the funnel in the foot. Mended again by fix417 (his A852, rule 8): the layout button is gone, so it is the two.
 #[gpui_kit::test]
-fn the_head_of_a_person_who_turned_everything_on_has_the_three_buttons_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
+fn the_head_of_a_person_who_turned_everything_on_has_the_two_buttons_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(Vec::new()));
     let seen = boxes(cx, handle);
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions", "tabs-layout"], "a written empty list is a choice");
+    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"], "a written empty list is a choice, and the layout button is no button");
+    assert!(!seen.contains_key("tabs-layout"), "no layout button anywhere: {:?}", seen.keys().collect::<Vec<_>>());
     assert!(foot_of(&seen), "the funnel is in the foot: {:?}", seen.get("side-eye"));
 }
 
@@ -130,12 +131,12 @@ fn the_head_of_a_person_who_turned_everything_on_has_the_three_buttons_and_the_f
 fn a_saved_list_that_names_the_funnel_does_not_hide_it(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(vec!["side-eye".to_string()]));
     let seen = boxes(cx, handle);
-    assert_eq!(of_the_head(&seen), ["side-hide", "sessions", "tabs-layout"]);
+    assert_eq!(of_the_head(&seen), ["side-hide", "sessions"]);
     assert!(foot_of(&seen), "the funnel is drawn in the foot: {:?}", seen.get("side-eye"));
 }
 
 #[gpui_kit::test]
-fn a_person_who_hid_only_the_layout_button_has_the_funnel_in_the_foot(cx: &mut TestAppContext) {
+fn a_saved_list_that_names_the_layout_button_changes_nothing_and_the_funnel_is_in_the_foot(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, Some(vec!["tabs-layout".to_string()]));
     let seen = boxes(cx, handle);
     assert_eq!(of_the_head(&seen), ["side-hide", "sessions"]);
@@ -143,25 +144,27 @@ fn a_person_who_hid_only_the_layout_button_has_the_funnel_in_the_foot(cx: &mut T
 }
 
 #[gpui_kit::test]
-fn the_calm_bar_over_the_strip_has_no_layout_button_either_and_the_one_menu_has_its_line(cx: &mut TestAppContext) {
+fn the_calm_bar_over_the_strip_has_no_layout_button_and_the_one_menu_has_no_line_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, calm());
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("tabs-layout") && !seen.contains_key("side-eye"), "the strip's bar draws neither: {:?}", seen.keys().collect::<Vec<_>>());
     assert!(seen.contains_key("sessions") && seen.contains_key("new-tab"), "and keeps Sessions and the plus");
     let lines = away(cx, &workspace);
-    assert!(lines.contains(&"tabs-layout"), "the layout button is a line of the one menu: {lines:?}");
+    assert!(!lines.contains(&"tabs-layout"), "the layout button is no button, so it has no line of the one menu: {lines:?}");
     assert!(!lines.contains(&"side-eye"), "the strip has no list, so the eye has no line: {lines:?}");
 }
 
-// Mended to the new fact by design36 (his A735 and A762, rule 8): the calm set hid two buttons and each kept a door; it hides the layout button only. The funnel is
+// Mended to the new fact by design36 (his A735 and A762, rule 8): the calm set hid two buttons and each kept a door; it hid the layout button only. The funnel is
 // drawn in the foot, so the bar's one menu has no line for it while the list stands, and it keeps its palette command; nothing of it is a choice in Customize View.
+// Mended again by fix417 (his A852, rule 8): the layout button is no button, so the calm set does not hide it and no line, here or in Customize View, is its; its doors
+// are the palette, the View menu and the setting.
 #[gpui_kit::test]
-fn the_hidden_layout_button_keeps_its_doors_in_a_calm_window_and_the_funnel_is_drawn(cx: &mut TestAppContext) {
+fn the_layout_keeps_its_doors_in_a_calm_window_and_the_funnel_is_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, calm());
     boxes(cx, handle);
-    // The bar's one menu: a line for the layout button while the list stands, and none for the funnel, which is in the foot.
+    // The bar's one menu: no line for the layout, and none for the funnel, which is in the foot.
     let lines = away(cx, &workspace);
-    assert!(lines.contains(&"tabs-layout") && !lines.contains(&"side-eye"), "{lines:?}");
+    assert!(!lines.contains(&"tabs-layout") && !lines.contains(&"side-eye"), "{lines:?}");
     assert!(!lines.contains(&"sessions"), "Sessions is never hidden by the calm set: {lines:?}");
     // The palette: the layout is offered as the other one, and the eye has its command, which says where it goes and does what the button does.
     let titles = offered(cx, &workspace);
@@ -174,8 +177,8 @@ fn the_hidden_layout_button_keeps_its_doors_in_a_calm_window_and_the_funnel_is_d
     assert!(titles.iter().any(|title| title == "Show every tab in the tab list") && !titles.iter().any(|title| title == "Show only what the agents do in the tab list"), "{titles:?}");
     run(cx, handle, &workspace, Command::ToggleActivity);
     assert!(!cx.update(|cx| workspace.read(cx).sidebar.activity), "and the second one puts it out");
-    // Customize View: the layout button is a line of the list of the bar's buttons, so a person can bring it back; the funnel is no choice and has no line there.
-    assert!(chrome_buttons::can_hide("tabs-layout") && chrome_buttons::button("tabs-layout").is_some_and(|button| button.calm_hidden && button.place == Place::Bar));
+    // Customize View: the layout is no button of the list of the bar's buttons; the funnel is no choice and has no line there either.
+    assert!(!chrome_buttons::can_hide("tabs-layout") && chrome_buttons::button("tabs-layout").is_none());
     assert!(
         !chrome_buttons::can_hide("side-eye") && chrome_buttons::button("side-eye").is_some_and(|button| !button.calm_hidden && button.place == Place::Bar),
         "the funnel is drawn whenever the list is"
@@ -183,7 +186,7 @@ fn the_hidden_layout_button_keeps_its_doors_in_a_calm_window_and_the_funnel_is_d
 }
 
 // Mended to the new fact by design36 (his A762, rule 8): a list that is put away had no line for either button, as neither was missing from a list that is not drawn; the
-// funnel's foot is not on the screen then, so the funnel has its line and the layout button, which belongs to the list's head, has none.
+// funnel's foot is not on the screen then, so the funnel has its line (and the layout, which is no button since fix417, has none).
 #[gpui_kit::test]
 fn a_list_that_is_put_away_has_a_line_for_the_funnel_and_none_for_the_layout_button_and_the_eye_command_goes_with_the_tabs_along_the_top(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, calm());

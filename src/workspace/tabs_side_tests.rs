@@ -444,10 +444,11 @@ fn a_list_at_the_right_stands_at_the_windows_right_edge_and_the_panes_have_the_r
     // in the Classic, which kept it beside the list too), so the panes keep the gutter at the left and the card touches the list's edge.
     assert_eq!((pane.x, pane.right()), (GUTTER, 860.0 - list), "the panes keep the gutter at the left and touch the list's edge");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), list, "the layout's column is the list's width, as at the left");
-    // The head of the list is the same head in a mirror: the button that puts the list away stands at the window's edge, the layout button before it.
-    let (hide, layout) = (seen["side-hide"], seen["tabs-layout"]);
+    // The head of the list is the same head in a mirror: the button that puts the list away stands at the window's edge. (The layout button that stood before it, towards the panes,
+    // is gone: fix417, his A852, rule 8.)
+    let hide = seen["side-hide"];
     assert!(hide[0] >= 860.0 - list && hide[0] + hide[2] <= 860.0 + 0.01, "the hide button is in the list's head: {hide:?}");
-    assert!(layout[0] >= 860.0 - list && layout[0] < hide[0], "and the layout button is before it, towards the panes: {layout:?} {hide:?}");
+    assert!(!seen.contains_key("tabs-layout"), "and no layout button is drawn: {:?}", names(&seen));
     // The bar keeps the lights and the Sessions button at its left: both are left of the list.
     let sessions = seen["sessions"];
     assert!(sessions[0] >= left_room(false, 1.0) - 8.0 && sessions[0] + sessions[2] <= 860.0 - list, "the Sessions button is in the bar, after the lights: {sessions:?}");
@@ -466,8 +467,8 @@ fn a_list_at_the_left_is_where_it_always_was(cx: &mut TestAppContext) {
     let pane = first_pane(cx, &workspace);
     // Mended to the new fact by design34 (rule 8; see the test above): the card touches the list's edge and keeps the gutter of 8 at the right (it was the rim of 12 at both).
     assert_eq!((pane.x, pane.right()), (list, 860.0 - GUTTER));
-    let (hide, layout, sessions) = (seen["side-hide"], seen["tabs-layout"], seen["sessions"]);
-    assert!(hide[0] < layout[0], "the hide button is the first of the head: {hide:?} {layout:?}");
+    let (hide, sessions) = (seen["side-hide"], seen["sessions"]);
+    assert!(hide[0] < sessions[0], "the hide button is the first of the head: {hide:?} {sessions:?}");
     assert!(sessions[0] < list, "and Sessions is in the head, as it was: {sessions:?}");
     let said = cx.update(|cx| workspace.read(cx).describe_sidebar(cx));
     assert!(said.starts_with("sidebar: 240 wide, 0 unread\n"), "a list at the left reads as it always did: {said}");

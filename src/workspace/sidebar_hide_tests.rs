@@ -375,7 +375,7 @@ fn the_setting_takes_the_list_out_of_the_layout_and_the_bar_gives_a_button_for_t
     // With the setting off the layout is what it was: the list is in it, and the panes are pushed over by its width.
     set_config(cx, &workspace, TabsLayout::Vertical, TabsHide::Never);
     let seen = spots(cx, handle, "");
-    assert!(seen.contains_key("side-list") && seen.contains_key("tabs-layout") && !seen.contains_key("tabs-list"), "{:?}", names(&seen));
+    assert!(seen.contains_key("side-list") && !seen.contains_key("tabs-layout") && !seen.contains_key("tabs-list"), "{:?}", names(&seen));
     assert_eq!(panes_begin(cx, &workspace), model::WIDTH, "the card touches the list's edge: the column is the ground");
 }
 
@@ -393,7 +393,7 @@ fn the_pointer_at_the_left_edge_brings_the_drawer_over_panes_that_do_not_move(cx
     for here in ["sidebar", "side-list", "new-tab", "side-tab-0", "side-tab-1"] {
         assert!(seen.contains_key(here), "the column of the list is in it: {here} in {:?}", names(&seen));
     }
-    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "its first row has the button that puts it away where the layout button is");
+    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "its first row has the button that puts it away, and no layout button (fix417)");
     assert_eq!(panes_begin(cx, &workspace), begin, "the panes did not move for it");
     assert_eq!(read(cx, &workspace, |ws| ws.side_width(860.0)), 0.0, "and the layout still has no column");
 }
@@ -599,7 +599,7 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_the_same_place_puts_it_away_
     assert!(up(cx, &workspace), "the button brings the drawer");
     assert_eq!(cause(cx, &workspace), Some(Cause::Hand));
     let seen = spots(cx, handle, "");
-    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "the drawer's first row has the same button where the layout button is");
+    assert!(seen.contains_key("tabs-list") && !seen.contains_key("tabs-layout"), "the drawer's first row has the same button, and no layout button (fix417)");
     point_at(cx, handle, OVER_THE_PANES, MIDDLE);
     pass(cx, handle, 2000);
     assert!(up(cx, &workspace), "a drawer that a hand asked for does not go with the pointer");

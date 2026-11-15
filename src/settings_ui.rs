@@ -430,7 +430,8 @@ impl Page {
             // Cursio's own, as the lead of the page says: what each agent installs for itself is in Customize (`build172`, C7).
             Page::Plugins => "Cursio plugins",
             Page::Rail => "Rail",
-            Page::Subscriptions => "Subscriptions",
+            // What the page says, in the words of a person who has never met a plan's limit (fix417, his A852: he did not know what `Subscriptions` was for). Its name for scripts is still `subscriptions`.
+            Page::Subscriptions => "Usage and limits",
             Page::About => "About",
         }
     }
@@ -444,6 +445,8 @@ impl Page {
             Page::Shortcuts => "shortcuts".to_string(),
             // The Plugins page keeps its name too, now that its title says whose plugins they are: `page-plugins`, `page: plugins`.
             Page::Plugins => "plugins".to_string(),
+            // The Usage and limits page keeps the name it had as the Subscriptions page: `page-subscriptions`, `page: subscriptions`.
+            Page::Subscriptions => "subscriptions".to_string(),
             _ => self.title().to_lowercase(),
         }
     }

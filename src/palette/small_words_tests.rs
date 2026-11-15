@@ -31,3 +31,14 @@ fn the_commands_that_name_both_verbs_in_one_title_are_these_three_and_each_has_i
         assert!(command.title_while_on().is_none_or(|on| on != command.title()), "{command:?} says the same in both states");
     }
 }
+
+/// fix417 (his A852: "I did not understand Subscriptions"): the command that opens the page of the plans' limits is titled for what the page shows, and the old word is still
+/// one a person can type to find it.
+#[test]
+fn the_command_that_opens_the_plans_limits_is_titled_usage_and_limits_and_is_still_found_by_the_old_word() {
+    assert_eq!(Command::OpenSubscriptions.title(), "Usage and limits");
+    let words = Command::OpenSubscriptions.keywords();
+    for word in ["subscriptions", "subscription", "plan", "limits", "usage"] {
+        assert!(words.split_whitespace().any(|known| known == word), "{word} finds it: {words}");
+    }
+}

@@ -148,8 +148,9 @@ fn the_funnel_stands_at_the_left_of_the_foot_and_the_plus_at_the_right_at_every_
         let funnel = seen["side-eye"];
         let last_row = seen["side-tab-2"];
         assert!(funnel[1] >= last_row[1] + last_row[3], "the foot is under the last row of the tabs: {funnel:?} {last_row:?}");
-        let head = ["side-hide", "sessions", "tabs-layout"].iter().filter_map(|name| seen.get(*name).copied()).collect::<Vec<[f32; 4]>>();
-        assert!(head.len() >= 2, "the head keeps the hide button and the layout button at every width, Sessions where there is room: {:?}", seen.keys().collect::<Vec<_>>());
+        let head = ["side-hide", "sessions"].iter().filter_map(|name| seen.get(*name).copied()).collect::<Vec<[f32; 4]>>();
+        assert!(!head.is_empty(), "the head keeps the hide button at every width, Sessions where there is room: {:?}", seen.keys().collect::<Vec<_>>());
+        assert!(!seen.contains_key("tabs-layout"), "the layout button is no button (fix417)");
         assert!(head.iter().all(|at| at[1] + at[3] <= funnel[1]), "the head is over the funnel and has no funnel of its own: {head:?} {funnel:?}");
         // Sessions is the one that gives way when the column is too narrow for the room the head counts; the funnel never does.
         assert_eq!(seen.contains_key("sessions"), column >= 236.0, "Sessions at {column}");
@@ -169,7 +170,7 @@ fn the_foot_of_a_list_at_the_right_edge_is_not_mirrored(cx: &mut TestAppContext)
     assert_the_foot(&seen, 300.0, 300.0);
 }
 
-/// The calm set hides the layout button and not the funnel (it is no choice): the head is the hide button and Sessions, and the foot has the funnel and the plus.
+/// The calm set does not hide the funnel (it is no choice), and the layout button is no button (fix417): the head is the hide button and Sessions, and the foot has the funnel and the plus.
 #[gpui_kit::test]
 fn the_calm_list_has_the_funnel_in_the_foot_and_two_buttons_in_the_head(cx: &mut TestAppContext) {
     let (_guard, handle, _workspace) = open(cx, |ws| {
@@ -178,7 +179,7 @@ fn the_calm_list_has_the_funnel_in_the_foot_and_two_buttons_in_the_head(cx: &mut
     });
     let seen = boxes(cx, handle);
     let drawn: Vec<&str> = ["side-hide", "sessions", "tabs-layout", "side-eye", "new-tab"].into_iter().filter(|name| seen.contains_key(*name)).collect();
-    assert_eq!(drawn, ["side-hide", "side-eye", "new-tab"], "at the least column Sessions gives way and the layout button is the calm set's: {:?}", seen.keys().collect::<Vec<_>>());
+    assert_eq!(drawn, ["side-hide", "side-eye", "new-tab"], "at the least column Sessions gives way and there is no layout button: {:?}", seen.keys().collect::<Vec<_>>());
     assert_the_foot(&seen, crate::sidebar::LEAST, crate::sidebar::LEAST);
 }
 
@@ -208,7 +209,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
     let seen = boxes(cx, handle);
     assert!(seen.contains_key("side-eye"), "the list stands: its foot has the funnel");
     assert!(!away(cx, &workspace).contains(&"side-eye"), "so the menu has no line for it: {:?}", away(cx, &workspace));
-    // The calm set: the layout button goes to the menu, the funnel does not.
+    // The calm set: the funnel has no line, and the layout is no button, so it has none either (fix417).
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
             ws.config.bar_buttons_hidden = Some(chrome_buttons::calm_ids(Place::Bar));
@@ -216,7 +217,7 @@ fn the_bar_menu_has_a_line_for_the_funnel_only_where_the_foot_is_not_on_the_scre
         })
     });
     let seen = boxes(cx, handle);
-    assert!(seen.contains_key("side-eye") && away(cx, &workspace).contains(&"tabs-layout") && !away(cx, &workspace).contains(&"side-eye"), "{:?}", away(cx, &workspace));
+    assert!(seen.contains_key("side-eye") && !away(cx, &workspace).contains(&"tabs-layout") && !away(cx, &workspace).contains(&"side-eye"), "{:?}", away(cx, &workspace));
     // A list that is put away: no foot on the screen, and the line stands in for the funnel.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {

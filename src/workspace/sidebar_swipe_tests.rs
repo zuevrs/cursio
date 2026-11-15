@@ -438,8 +438,12 @@ fn the_button_brings_a_list_that_a_swipe_put_away_back_before_it_flips_anything(
     assert!(!away(cx, &workspace), "the list is back");
     assert_eq!(column(cx, &workspace, 860.0), model::WIDTH);
     assert!(picks.borrow().is_empty(), "the file's word was not changed to bring it back: {:?}", picks.borrow());
-    press_named(cx, handle, "tabs-layout");
-    assert_eq!(picks.borrow().len(), 1, "the next press is the button's own flip");
+    // Mended to the new fact (fix417, his A852, rule 8): the layout button is gone, so the next flip is the palette's (and the View menu's) command, the same handler.
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.run_command(Command::HorizontalTabs, window, cx));
+    })
+    .expect("the window is open");
+    assert_eq!(picks.borrow().len(), 1, "the next command is the flip");
     assert!(matches!(picks.borrow()[0], Pick::Tabs(TabsLayout::Horizontal)), "{:?}", picks.borrow());
 }
 

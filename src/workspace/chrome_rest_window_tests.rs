@@ -17,11 +17,9 @@ use std::time::Duration;
 /// dash is the name of a pane's button (`pane-close-91`).
 const OF_THE_FRAME: &[&str] = &[
     "sessions",
-    "tabs-layout",
     "tabs-list",
     "new-tab",
     "palette",
-    "bar-new-task",
     "files",
     "bar-more",
     "session-new",
@@ -118,12 +116,12 @@ fn the_bar_and_a_head_wear_the_rest_ink_and_no_other_button_of_the_window_does(c
     }
 }
 
-/// The names that a window of 1100 points with the tabs in the strip must have told, each at rest: the bar's (the sessions, the layout, the
+/// The names that a window of 1100 points with the tabs in the strip must have told, each at rest: the bar's (the sessions, the
 /// new tab, the search, Files and the `...`) and a head's (the `...` and the close button, which a head always draws).
 #[gpui_kit::test]
 fn the_buttons_that_every_window_draws_are_among_them(cx: &mut TestAppContext) {
     let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, false);
-    for name in ["tabs-layout", "new-tab", "palette", "files", "bar-more", "pane-move-91", "pane-close-91"] {
+    for name in ["new-tab", "palette", "files", "bar-more", "pane-move-91", "pane-close-91"] {
         assert_eq!(told.get(name).copied(), Some(at_rest(&theme)), "{name}: {:?}", told.keys().collect::<Vec<_>>());
     }
 }
