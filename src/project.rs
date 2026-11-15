@@ -15,7 +15,7 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
 
-mod command_words;
+pub(crate) mod command_words;
 pub use command_words::{command_words, is_agent_machinery, is_cursio_helper};
 pub mod threads;
 #[cfg(test)]

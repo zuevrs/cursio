@@ -192,8 +192,8 @@ fn shell_name(program: &str) -> &str {
 }
 
 /// Programs that an agent starts for its own tools and that a person does not run in a pane: language servers, by the name of the program.
-const LANGUAGE_SERVERS: &[&str] =
-    &["rust-analyzer", "gopls", "typescript-language-server", "pyright-langserver", "basedpyright-langserver", "pylsp", "clangd", "lua-language-server"];
+pub(crate) const LANGUAGE_SERVERS: &[&str] =
+    &["rust-analyzer", "gopls", "typescript-language-server", "pyright-langserver", "basedpyright-langserver", "pylsp", "clangd", "lua-language-server", "kavaten-langserver"];
 
 /// How many of the first arguments of a process are looked at for the name of a tool's server: the package, the module or the script come first.
 const MACHINERY_ARGS: usize = 12;

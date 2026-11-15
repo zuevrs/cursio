@@ -1147,6 +1147,9 @@ mod docs_voice_tests;
 mod turn_check;
 
 #[cfg(test)]
+mod pinned_strings_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};

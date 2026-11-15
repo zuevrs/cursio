@@ -26,7 +26,7 @@ pub const EVERY: Duration = Duration::from_secs(1);
 
 /// What a project keeps in these folders is not looked at, whatever its `.gitignore` says (or does not say yet, in a
 /// project that was just begun): a build writes thousands of files there in a moment.
-const NEVER: &[&str] = &["target", "node_modules"];
+pub(crate) const NEVER: &[&str] = &["target", "node_modules", ".vesibel-cache"];
 
 /// What of a git folder changes what git says of the project: the index (`git add`, a commit), the head (a checkout)
 /// and the refs (a commit, a branch). The objects and the logs only grow, and the rest is lock files and notes.

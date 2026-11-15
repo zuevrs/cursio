@@ -97,10 +97,13 @@ pub fn open<'a>(rest: &'a str, token: &Token) -> Option<&'a str> {
     token.is(said).then_some(json)
 }
 
+/// What is said if `Event::Over` is not JSON, which it always is.
+pub(crate) const OVER_IS_JSON: &str = "Event::Over is JSON (kogatif)";
+
 /// Whether the JSON of a frame is `Event::Over`, without parsing every frame that comes by.
 pub fn is_over(json: &str) -> bool {
     static OVER: std::sync::LazyLock<String> =
-        std::sync::LazyLock::new(|| serde_json::to_string(&Event::Over).expect("Event::Over is JSON"));
+        std::sync::LazyLock::new(|| serde_json::to_string(&Event::Over).expect(OVER_IS_JSON));
     json.len() == OVER.len() && json == OVER.as_str()
 }
 
