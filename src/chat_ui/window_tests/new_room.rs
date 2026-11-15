@@ -10,7 +10,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 /// The window at `width` by `height`, drawn until it settles, and the boxes of what is named in it.
-fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+pub(super) fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
     window.resize(gpui_kit::size(px(width), px(height)));
     window.bounds_changed(cx);
     for _ in 0..4 {
@@ -36,7 +36,7 @@ fn hello(cwd: &str) -> Event {
 }
 
 /// A window over the empty Thread of an agent that is up in `cwd` (and has said `said` after that).
-fn room_window(cx: &mut TestAppContext, cwd: &str, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn room_window(cx: &mut TestAppContext, cwd: &str, said: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let mut events = vec![hello(cwd)];
     events.extend(said);
     slash_window(cx, events)
@@ -72,7 +72,7 @@ fn names_of(boxes: &Boxes) -> Vec<&String> {
     boxes.keys().filter(|name| name.starts_with("chat-")).collect()
 }
 
-fn bottom(one: (f32, f32, f32, f32)) -> f32 {
+pub(super) fn bottom(one: (f32, f32, f32, f32)) -> f32 {
     one.1 + one.3
 }
 

@@ -290,6 +290,16 @@ const PART_MOST: f32 = 240.0;
 /// How wide the disc that is an agent's mark in the row is.
 const DISC: f32 = 16.0;
 
+/// How the block of the room gives way where the pane is lower than it is (b1893), as the flex factors of what gives. A part of the squeeze goes to each of them in
+/// proportion to its factor and its height, so the factors are so far apart that the first takes all of it until it has nothing left, and the next after it: the 8 points
+/// under the card first (they are padding), the 8 over the card then, and the row over the field last. The card is whole down to a pane as low as the row and the card are
+/// together, and the squeeze is not shared into half points, where every edge of the card would stand soft. None is under 1: a flex container whose unfrozen items have
+/// less than 1 of factor between them gives only that part of what it lacks (the rule of the flexbox's spec), so factors of a thousandth left the row and the 8 points
+/// over the card standing whole while the card's foot was past the pane's.
+const GIVES_FIRST: f32 = 1_000_000.0;
+const GIVES_THEN: f32 = 1_000.0;
+const GIVES_LAST: f32 = 1.0;
+
 /// How wide some words are in the row, in points of the design: set in the window's own font at the row's size, and rounded up to a whole point as the
 /// layout takes a line of text, so that a part that is said to fit by this measure is not cut by the layout (`narrow::one_line`).
 pub(super) fn row_words(window: &Window, text: &str) -> f32 {
@@ -655,8 +665,9 @@ impl ChatView {
     }
 
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
-    /// phone's the agent is on a second line), left under the edge of the field, and 8 points over it, or over the line that stands on the card's top
-    /// edge (the chips, fix206), where there is one: `lift` is how far that line reaches over the card, and the row keeps its 8 points clear of it.
+    /// phone's the agent is on a second line) and stands left under the edge of the field. The gap under it, 8 points over the field or over the line that stands
+    /// on the card's top edge (the chips, fix206), where there is one, is the block's own (`in_the_middle`): it gives way where the pane is too low for the block, and
+    /// the row itself gives way after it, last of what the block holds (`GIVES_LAST`, b1893).
     ///
     /// In a Small pane (a pane of 200 to 279 points, a Thread of 174 to 253) it is ONE line, the folder and the agent (the study's Q4, `build160_thread_narrow_rest`):
     /// the branch is left out, and the place is said only where it tells one place from another, that is where the Thread runs on another computer or the
@@ -667,7 +678,7 @@ impl ChatView {
     /// that stand cut their words to the line they are on (`plain_words`, `agent_door`) all the same, as they do in a pane as narrow as the phone's.
     /// The chip of `isolation` is in a Small pane only where a worktree is chosen or being made, and where it does not fit beside the agent the row wraps
     /// and it stands on a line of its own: a person has to see where the work will run before the first message.
-    fn room_row(&self, lift: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn room_row(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let facts = self.room_facts(cx);
         let theme = self.theme;
         let (ink, faint) = (dim(theme), theme.text_faint);
@@ -717,13 +728,13 @@ impl ChatView {
                 .when(!small || wraps, |row| row.flex_wrap())
                 .items_center()
                 .gap(px(S1))
-                .pb(px(S2 + lift))
                 .children(show_folder.then(|| plain_words("chat-new-folder", folder, ink)))
                 .children(chip)
                 .children(place)
                 .child(self.agent_door(&facts, cx)),
         )
-        .flex_none()
+        .flex_shrink(GIVES_LAST)
+        .min_h_0()
         .px(px(self.column_margin()))
         .into_any_element()
     }
@@ -743,14 +754,23 @@ impl ChatView {
         let margin = self.column_margin();
         let pad = pad_for(marks.height.get(), marks.padded.get());
         marks.padded.set(pad);
+        // The gaps of the block are children of their own that give way: in a pane lower than the block the block shrinks, and what it gives is, in this order, the 8 points
+        // under the card (they are the composer's padding, which no eye sees), the 8 over the card down to the `lift` of the line on its edge, and then the row over the field
+        // (`GIVES_FIRST`, `GIVES_THEN`, `GIVES_LAST`). Where the block fits nothing moves; where it did not, the foot of the card was drawn past the pane's foot, where the
+        // card of the Thread clips it (b1893: three Threads of one tab have a body of 103 points, and the row and the card alone are 104).
+        let gap_over = div().h(px(S2 + lift)).min_h(px(lift)).flex_shrink(GIVES_THEN);
+        let gap_under = div().h(px(S2)).min_h_0().flex_shrink(GIVES_FIRST);
         let block = named(
             div()
-                .flex_none()
+                .flex_initial()
+                .min_h_0()
                 .relative()
                 .flex()
                 .flex_col()
-                .child(self.room_row(lift, window, cx))
-                .child(composer)
+                .child(self.room_row(window, cx))
+                .child(gap_over)
+                .child(composer.pb(px(0.0)))
+                .child(gap_under)
                 .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(margin)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
         );

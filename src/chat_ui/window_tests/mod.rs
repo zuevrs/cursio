@@ -472,3 +472,4 @@ mod earlier_by_itself;
 mod keys_foot;
 mod binary_and_slash;
 mod dsh_rows_window;
+mod new_room_low;
