@@ -43,6 +43,9 @@ pub(super) struct Annotating {
     placed: Vec<Placed>,
     /// The Thread that the last pick went to.
     target: Option<PaneId>,
+    /// Where the page was (the browser's tab and the address) when the picker began or the last element was picked: a page that is
+    /// somewhere else is not the one the outlines are about, whoever took it there (a link, the address field, the agent).
+    page: Option<(usize, String)>,
     /// How many picks have been asked of the browser and not yet answered: an answer that nobody asked for is let go of.
     asked: usize,
     /// When the boxes of the outlines were last asked for (and whether the answer is still waited for).
@@ -74,18 +77,25 @@ impl Annotating {
 
     /// Everything is let go of: the page it was about is gone or is another.
     pub(super) fn forget(&mut self) {
-        self.end();
+        self.suspend();
         self.placed.clear();
+        self.target = None;
+        self.page = None;
+    }
+
+    /// The card is put away: the picker ends and nothing is asked of the browser, but what was picked keeps its outline for when the card is
+    /// shown again, if the page is still the same one then (the first picture after it says).
+    pub(super) fn suspend(&mut self) {
+        self.end();
         self.asked = 0;
         self.measured_at = None;
         self.measuring = None;
         self.later = None;
-        self.target = None;
     }
 
-    /// What is to be watched for a change of page: where the page is now, while there is anything to lose by it.
-    pub(super) fn watch(&self, at: &At) -> Option<(usize, String)> {
-        (self.on || !self.placed.is_empty() || self.asked > 0).then(|| (at.tab, at.url.clone()))
+    /// The page that the picker, and the outlines it keeps, are about.
+    pub(super) fn about(&mut self, at: &At) {
+        self.page = Some((at.tab, at.url.clone()));
     }
 
     /// The numbers of the outlines that are kept.
@@ -227,6 +237,7 @@ impl Workspace {
         annotate.on = true;
         annotate.hover = None;
         annotate.target = Some(pane);
+        annotate.about(&self.browser.at);
         let focus = self.browser.focus.clone();
         window.focus(&focus, cx);
         let (x, y) = self.browser.last_point;
@@ -320,6 +331,7 @@ impl Workspace {
         match chat.update(cx, |chat, cx| chat.add_annotation(&annotation, cx)) {
             Ok(n) => {
                 let annotate = &mut self.browser.annotate;
+                annotate.about(&self.browser.at);
                 annotate.placed.retain(|placed| placed.n != n);
                 annotate.placed.push(Placed { n, outline: outline.bounded() });
                 self.annotate_prune(cx);
@@ -415,11 +427,15 @@ impl Workspace {
         cx.notify();
     }
 
-    /// The page may have come to another address with the picture or the state that was just taken in: the picker ends and the outlines are
-    /// dropped (the chips stay on the message: they hold what was read). Else the outlines are measured again.
-    pub(super) fn annotate_followed(&mut self, was: Option<(usize, String)>, cx: &mut Context<Self>) {
-        let Some(was) = was else { return };
-        if (self.browser.at.tab, self.browser.at.url.as_str()) != (was.0, was.1.as_str()) {
+    /// The page may have come to another address (or another tab of the browser) with the picture or the state that was just taken in: the
+    /// picker ends and the outlines are dropped (the chips stay on the message: they hold what was read). Else the outlines are measured again.
+    /// It is the page that the picks were made on that is compared, not the one before this picture: the address field of the card writes
+    /// its address into the card's state at once, before any picture of the new page comes.
+    pub(super) fn annotate_followed(&mut self, cx: &mut Context<Self>) {
+        let Some(page) = self.browser.annotate.page.clone() else { return };
+        let at = &self.browser.at;
+        let somewhere = !at.url.is_empty() && at.url != "about:blank";
+        if somewhere && (at.tab, at.url.as_str()) != (page.0, page.1.as_str()) {
             self.browser.annotate.forget();
             cx.notify();
         } else {
@@ -552,7 +568,9 @@ enum Flag {
 fn outline_view(id: (&'static str, usize), at: (f32, f32, f32, f32), radius: f64, scale: f32, flag: Flag, area: (f32, f32), theme: &Theme) -> impl IntoElement {
     let off = GAP + LINE;
     let (left, top, width, height) = (at.0 - off, at.1 - off, at.2 + 2.0 * off, at.3 + 2.0 * off);
-    let round = outline_radius(radius, scale, (width, height));
+    // A corner of the window is a rung of the ladder (`design`): the element's own corner, with the stand-off, is taken to the nearest of them.
+    let rung = outline_radius(radius, scale, (width, height));
+    let round = if rung < 4.5 { 0.0 } else if rung < 8.0 { design::R_SMALL } else if rung < 12.0 { design::R_CONTROL } else { design::R_PANEL };
     // accent: transient — the outline of an element that is picked on the browser page, its line and its flag
     let accent = theme.accent;
     let flag_top = if top >= 24.0 { top - 22.0 } else { (top + height + 4.0).min((area.1 - 22.0).max(4.0)) };
@@ -655,16 +673,32 @@ mod tests {
     fn a_page_that_moved_on_forgets_what_was_picked_and_one_that_stayed_does_not() {
         let at = At { tab: 1, url: "https://example.com/a".into(), title: String::new(), loading: false };
         let mut annotate = Annotating::default();
-        assert_eq!(annotate.watch(&at), None, "nothing to lose, nothing to watch");
+        assert_eq!(annotate.page, None, "no page is watched until there is something to lose by it");
+        annotate.about(&at);
+        assert_eq!(annotate.page, Some((1, "https://example.com/a".to_string())));
         annotate.on = true;
-        assert_eq!(annotate.watch(&at), Some((1, "https://example.com/a".to_string())));
         annotate.placed.push(Placed { n: 2, outline: Outline::default() });
         annotate.asked = 1;
         annotate.target = Some(3);
         annotate.forget();
-        assert!(!annotate.is_on() && annotate.placed.is_empty() && annotate.asked == 0 && annotate.target.is_none());
+        assert!(!annotate.is_on() && annotate.placed.is_empty() && annotate.asked == 0 && annotate.target.is_none() && annotate.page.is_none());
         annotate.placed.push(Placed { n: 1, outline: Outline::default() });
         annotate.end();
         assert_eq!(annotate.numbers(), vec![1], "ending the mode keeps what was picked");
+    }
+
+    #[test]
+    fn a_card_that_is_put_away_ends_the_picker_and_keeps_the_outlines_and_the_page() {
+        let at = At { tab: 1, url: "https://example.com/a".into(), title: String::new(), loading: false };
+        let mut annotate = Annotating::default();
+        annotate.about(&at);
+        annotate.on = true;
+        annotate.placed.push(Placed { n: 1, outline: Outline::default() });
+        annotate.asked = 2;
+        annotate.measured_at = Some(Instant::now());
+        annotate.suspend();
+        assert!(!annotate.is_on() && annotate.asked == 0 && annotate.measured_at.is_none());
+        assert_eq!(annotate.numbers(), vec![1]);
+        assert_eq!(annotate.page, Some((1, "https://example.com/a".to_string())), "the page is still the one the outlines are about");
     }
 }

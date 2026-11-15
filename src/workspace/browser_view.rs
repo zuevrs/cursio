@@ -1206,7 +1206,7 @@ impl Workspace {
         browser.inspect_mode = false;
         browser.inspect_hover = None;
         browser.pick = Pick::Off;
-        browser.annotate.forget();
+        browser.annotate.suspend();
         browser.cursor = "default".to_string();
         browser.errors.clear();
         browser.held = 0;
@@ -1352,20 +1352,18 @@ impl Workspace {
         match event {
             Event::Frame { picture, tab, url, title, loading } => {
                 let seq = picture.seq;
-                let was = self.browser.annotate.watch(&self.browser.at);
                 if let Some(old) = self.browser.picture.replace(picture) {
                     cx.drop_image(old.image, None);
                 }
                 self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
-                self.annotate_followed(was, cx);
+                self.annotate_followed(cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
                 Header::State { tab, url, title, loading } => {
-                    let was = self.browser.annotate.watch(&self.browser.at);
                     self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
-                    self.annotate_followed(was, cx);
+                    self.annotate_followed(cx);
                 }
                 Header::Agent { busy, lines, ring, taken_over } => self.browser_agent_said(busy, lines, ring, taken_over, cx),
                 Header::Said { ok, text } => {

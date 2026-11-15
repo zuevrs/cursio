@@ -30,10 +30,9 @@ fn aim(ws: &mut Workspace) {
     ws.browser.area.set((0.0, 100.0, 900.0, 600.0));
 }
 
-/// A window with the card open on a live page and a tab of two panes: a shell in front (`base`) and `base + 1` beside it, which is a Thread of
-/// Claude's when `thread` says (the only pane that can take a chip) and a shell too when it does not.
+/// A live connection to a browser whose commands come out of a channel, and the other end of its socket.
 #[cfg(unix)]
-fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
+fn live() -> (Conn, mpsc::Receiver<Cmd>, std::os::unix::net::UnixStream) {
     let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (tx, rx) = mpsc::channel();
@@ -43,6 +42,14 @@ fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
         queued: Arc::new(Mutex::new(VecDeque::new())),
         _reading: Task::ready(()),
     });
+    (conn, rx, in_stream)
+}
+
+/// A window with the card open on a live page and a tab of two panes: a shell in front (`base`) and `base + 1` beside it, which is a Thread of
+/// Claude's when `thread` says (the only pane that can take a chip) and a shell too when it does not.
+#[cfg(unix)]
+fn open_page(cx: &mut TestAppContext, base: PaneId, thread: bool) -> Opened {
+    let (conn, rx, in_stream) = live();
     let (guard, handle, view) = kit::window(cx, |window, cx| {
         crate::app::bind_keys(cx);
         let mut ws = quiet_workspace(window, cx);
@@ -337,6 +344,43 @@ fn a_page_that_moves_on_ends_the_mode_and_drops_the_outlines_and_the_chips_stay_
         assert!(annotate.numbers().is_empty());
         assert_eq!(chat.read(cx).annotation_numbers(), [1]);
     });
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn an_address_that_the_cards_own_field_wrote_ahead_of_the_picture_still_drops_the_outlines(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _rx, _peer) = open_page(cx, 7700, true);
+    toggle(cx, handle, &view);
+    press(cx, handle, &view, (120.0, 220.0), false);
+    answer(cx, &view, 1);
+    // The address field puts the new address into the card's state at once; the first state of the browser then says the same address, and
+    // the page the pick was made on is the one to compare with, not the address before that state.
+    cx.update(|cx| view.update(cx, |ws, _| ws.browser.at.url = "http://127.0.0.1:3000/typed".into()));
+    tell(cx, &view, Header::State { tab: 1, url: "http://127.0.0.1:3000/typed".into(), title: "Typed".into(), loading: false });
+    cx.update(|cx| assert!(view.read(cx).browser.annotate.numbers().is_empty(), "the outlines were of another page"));
+}
+
+#[cfg(unix)]
+#[gpui_kit::test]
+fn a_card_put_away_and_shown_again_keeps_the_outlines_while_the_page_is_the_same_and_drops_them_when_it_is_not(cx: &mut TestAppContext) {
+    let (_guard, handle, view, _rx, _peer) = open_page(cx, 7710, true);
+    toggle(cx, handle, &view);
+    press(cx, handle, &view, (120.0, 220.0), false);
+    answer(cx, &view, 1);
+    cx.update(|cx| view.update(cx, |ws, cx| ws.browser_end(cx)));
+    cx.update(|cx| {
+        let annotate = &view.read(cx).browser.annotate;
+        assert!(!annotate.is_on(), "the picker does not outlive the card");
+        assert_eq!(annotate.numbers(), [1], "what was picked keeps its outline for when the card is shown again");
+    });
+    // The card is shown again (a new connection to the same browser) and its first state names the same page: nothing is lost.
+    let (conn, _rx2, _peer2) = live();
+    cx.update(|cx| view.update(cx, |ws, _| ws.browser.conn = conn));
+    tell(cx, &view, Header::State { tab: 1, url: "http://127.0.0.1:3000/".into(), title: "App".into(), loading: false });
+    cx.update(|cx| assert_eq!(view.read(cx).browser.annotate.numbers(), [1]));
+    // It names another one: the outlines were of the old page.
+    tell(cx, &view, Header::State { tab: 1, url: "http://127.0.0.1:3000/elsewhere".into(), title: "Elsewhere".into(), loading: false });
+    cx.update(|cx| assert!(view.read(cx).browser.annotate.numbers().is_empty()));
 }
 
 #[cfg(unix)]
