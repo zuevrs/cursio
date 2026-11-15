@@ -485,6 +485,8 @@ impl Git {
     }
 
     fn command(&self, program: &Path, args: &[&str], piped_in: bool) -> Command {
+        #[cfg(test)]
+        call_count_tests::note(args);
         let mut command = crate::os_exec::command(program);
         command
             .args(["-c", "core.quotepath=false", "-c", "core.fsmonitor=false", "-c", "core.splitIndex=false"])
@@ -683,6 +685,8 @@ pub struct Repo {
     limits: Limits,
     shadow: bool,
     recreated: bool,
+    /// The commit that HEAD was at when the repository was opened (it is asked with the rest, in one call of git: see `open`).
+    head: Option<String>,
 }
 
 impl Repo {
@@ -690,8 +694,14 @@ impl Repo {
         if !root.is_dir() {
             return Err(Error::NotARepo(format!("{} is not a folder", root.display())));
         }
-        let said = Git::new(root, limits.timeout).say(&["rev-parse", "--show-toplevel", "--absolute-git-dir"], None)?;
-        if said.code != 0 {
+        // Where HEAD is at is asked in the same call: a call of git is a third of a second to half a second on a PC, a snapshot is to be ready in `HOOK_WAIT`, and
+        // `--verify --quiet` ends with 1 and says nothing when HEAD has no commit yet, which leaves the two lines of the other answers and is no failure.
+        let said = Git::new(root, limits.timeout).say(&["rev-parse", "--show-toplevel", "--absolute-git-dir", "--verify", "--quiet", "HEAD^{commit}"], None)?;
+        let text = String::from_utf8_lossy(&said.out);
+        let mut lines = text.lines();
+        let (top, git_dir, head) = (lines.next(), lines.next(), lines.next());
+        let no_commit_yet = said.code == 1 && top.is_some() && git_dir.is_some() && head.is_none();
+        if said.code != 0 && !no_commit_yet {
             return Err(if said.err.contains("work tree") {
                 Error::NotARepo("a bare repository has no files to keep a checkpoint of".to_string())
             } else if said.err.contains("not a git repository") {
@@ -700,12 +710,15 @@ impl Repo {
                 Error::Git(said.err)
             });
         }
-        let text = String::from_utf8_lossy(&said.out);
-        let mut lines = text.lines();
-        match (lines.next(), lines.next()) {
-            (Some(top), Some(git_dir)) => {
-                Ok(Repo { top: crate::os_fs::git_path(top), git_dir: crate::os_fs::git_path(git_dir), limits: limits.clone(), shadow: false, recreated: false })
-            }
+        match (top, git_dir) {
+            (Some(top), Some(git_dir)) => Ok(Repo {
+                top: crate::os_fs::git_path(top),
+                git_dir: crate::os_fs::git_path(git_dir),
+                limits: limits.clone(),
+                shadow: false,
+                recreated: false,
+                head: head.map(str::trim).filter(|id| is_id(id)).map(str::to_string),
+            }),
             _ => Err(Error::Git("rev-parse said nothing".to_string())),
         }
     }
@@ -749,7 +762,7 @@ impl Repo {
             let _ = std::fs::write(&root_marker, top.as_os_str().as_bytes());
         }
         let was_known = known_shadows().lock().map(|mut set| !set.insert(git_dir.clone())).unwrap_or(false);
-        Ok(Repo { top, git_dir, limits: limits.clone(), shadow: true, recreated: fresh && was_known })
+        Ok(Repo { top, git_dir, limits: limits.clone(), shadow: true, recreated: fresh && was_known, head: None })
     }
 
     fn git(&self) -> Git {
@@ -760,13 +773,10 @@ impl Repo {
         }
     }
 
-    /// The commit that HEAD is at; none in a repository that has no commit yet.
+    /// The commit that HEAD was at when this was opened; none in a repository that has no commit yet. What a snapshot makes its commit a child of
+    /// is where HEAD was a moment ago, and a HEAD that moves meanwhile is no more than an older parent.
     fn head(&self) -> Option<String> {
-        if self.shadow {
-            return None;
-        }
-        let said = self.git().say(&["rev-parse", "--verify", "--quiet", "HEAD^{commit}"], None).ok()?;
-        (said.code == 0).then(|| String::from_utf8_lossy(&said.out).trim().to_string()).filter(|id| is_id(id))
+        self.head.clone()
     }
 }
 
@@ -870,9 +880,97 @@ impl Drop for TempIndex {
 /// many of them or too large and it is not made, and a file over the limit of a file is left out.
 struct Survey {
     left_out: Vec<Vec<u8>>,
-    /// What a shadow store kept from an earlier look and ignores now, as git printed it (`-z`), and nothing for a repository. `survey` asks for it, and `write_tree`
+    /// What a shadow store kept from an earlier look and ignores now, as git printed it (`-z`), and nothing for a repository. `survey` asks for it, and `make_tree`
     /// takes those names out of the index it works on with this: git is not asked twice for what no file of the folder could have changed between.
     ignored: Vec<u8>,
+    /// How the files looked (see `Looks`); none when they cannot be told apart from files that are written again.
+    looks: Option<u128>,
+}
+
+/// How the files of a snapshot looked when `survey` read them: their paths, sizes and times (and what the system has besides: the time of the file's own record and its
+/// number), which is what git's index keeps to tell a file that is as it was from one that is not. The same number a second time says that the files are the files of the
+/// first time, so that the tree that was made of them is the tree to be made again, and git is not asked to make it (`kept_trees`).
+struct Looks {
+    one: std::hash::DefaultHasher,
+    two: std::hash::DefaultHasher,
+    /// When the looking began. A file that was written within a tick of its file system's clock before that (a second or two where the times have no fraction) could be
+    /// written again, with as many bytes, and look the same: git reads such a file again, and so does a snapshot (there is no number for it).
+    began: SystemTime,
+    /// A file like that, a folder (a repository inside this one is listed as a folder, and kept as the commit it is at, which its folder's times do not tell), or one that
+    /// could not be looked at.
+    unsure: bool,
+}
+
+impl Looks {
+    fn new(repo: &Repo, own: &[PathBuf]) -> Looks {
+        use std::hash::Hasher as _;
+        let mut looks = Looks { one: std::hash::DefaultHasher::new(), two: std::hash::DefaultHasher::new(), began: SystemTime::now(), unsure: false };
+        looks.two.write_u8(0x5a);
+        // What decides the tree besides the files: the limit of a file (what is over it is left out), the places of the agents that are not kept, and the files that git reads
+        // its settings from (the line ends it writes into a blob, what it ignores): where one of them is not there it says that, and it is no reason to be unsure.
+        looks.bytes(&repo.limits.max_file.to_le_bytes());
+        for place in own {
+            looks.bytes(&git_spelling(place));
+        }
+        let home = crate::os_paths::home_dir();
+        let config = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from).unwrap_or_else(|| home.join(".config"));
+        for file in [
+            repo.git_dir.join("config"),
+            repo.git_dir.join("info").join("attributes"),
+            repo.git_dir.join("info").join("exclude"),
+            home.join(".gitconfig"),
+            config.join("git").join("config"),
+            config.join("git").join("attributes"),
+            config.join("git").join("ignore"),
+        ] {
+            let meta = std::fs::metadata(&file);
+            looks.add(&git_spelling(&file), meta.as_ref().ok(), false);
+        }
+        looks
+    }
+
+    fn bytes(&mut self, bytes: &[u8]) {
+        use std::hash::Hasher as _;
+        self.one.write(bytes);
+        self.two.write(bytes);
+    }
+
+    /// One path, as the system says it is: not there (`meta` is none) is an answer for a file of the settings and a reason to be unsure for a file of the folder.
+    fn add(&mut self, path: &[u8], meta: Option<&std::fs::Metadata>, listed: bool) {
+        use crate::os_fs::MetadataExt as _;
+        let mut record = path.to_vec();
+        record.push(0);
+        match meta {
+            Some(meta) => {
+                let created = meta.created().ok().and_then(|at| at.duration_since(UNIX_EPOCH).ok()).map_or(0, |since| since.as_nanos());
+                let numbers = [u64::from(meta.mode()), meta.size(), meta.mtime() as u64, meta.mtime_nsec() as u64, meta.ctime() as u64, meta.ctime_nsec() as u64, meta.ino()];
+                for number in numbers {
+                    record.extend_from_slice(&number.to_le_bytes());
+                }
+                record.extend_from_slice(&created.to_le_bytes());
+                let tick = if meta.mtime_nsec() == 0 { Duration::from_secs(2) } else { Duration::from_millis(100) };
+                match meta.modified() {
+                    Ok(at) if at.checked_add(tick).is_some_and(|later| later < self.began) => {}
+                    _ => self.unsure = true,
+                }
+                if listed && meta.is_dir() {
+                    self.unsure = true;
+                }
+            }
+            None => {
+                record.push(0xff);
+                if listed {
+                    self.unsure = true;
+                }
+            }
+        }
+        self.bytes(&record);
+    }
+
+    fn finish(self) -> Option<u128> {
+        use std::hash::Hasher as _;
+        (!self.unsure).then(|| (u128::from(self.one.finish()) << 64) | u128::from(self.two.finish()))
+    }
 }
 
 /// The folders of the project that are an agent's own home (`~/.claude` where the project is the home itself, b724), as paths under its top:
@@ -1007,11 +1105,14 @@ fn survey(repo: &Repo) -> Result<Survey> {
     if paths.len() > limits.max_files {
         return Err(Error::TooBig { what: too_many_files(limits), files: paths.len(), bytes: 0 });
     }
+    let mut looks = Looks::new(repo, &own);
     let mut bytes = 0u64;
     let mut left_out = Vec::new();
     for path in &paths {
         // A repository inside this one is listed as a folder, and kept as the commit it is at.
-        let Ok(meta) = std::fs::symlink_metadata(repo.top.join(crate::os_fs::os_str_from_bytes(path))) else { continue };
+        let meta = std::fs::symlink_metadata(repo.top.join(crate::os_fs::os_str_from_bytes(path)));
+        looks.add(path, meta.as_ref().ok(), true);
+        let Ok(meta) = meta else { continue };
         if meta.is_file() && meta.len() > limits.max_file {
             left_out.push(path.to_vec());
         } else if !meta.is_dir() {
@@ -1021,7 +1122,8 @@ fn survey(repo: &Repo) -> Result<Survey> {
     if bytes > limits.max_bytes {
         return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
     }
-    Ok(Survey { left_out, ignored })
+    drop(now_ignored);
+    Ok(Survey { left_out, ignored, looks: looks.finish() })
 }
 
 /// How a refusal words why, for these limits: the note that says it once is only about what is said here.
@@ -1046,7 +1148,49 @@ fn unread_file(note: &str) -> Option<&str> {
 
 /// The tree of the working tree as it is now. Nothing of the person's is touched: git works on a copy of the index.
 fn write_tree(repo: &Repo) -> Result<Tree> {
-    let mut seen = survey(repo)?;
+    make_tree(repo, survey(repo)?)
+}
+
+/// The trees that snapshots made of folders, by the folder's store (its git folder), with how the files looked then: a folder that looks as it did is the tree that was made of
+/// it, and neither `add` nor `write-tree` is asked of git a second time (two calls of its seven, at a third of a second to half a second each on a PC).
+struct Kept {
+    looks: u128,
+    tree: String,
+    left_out: Vec<String>,
+}
+
+fn kept_trees() -> &'static std::sync::Mutex<HashMap<PathBuf, Kept>> {
+    static KEPT: std::sync::OnceLock<std::sync::Mutex<HashMap<PathBuf, Kept>>> = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// The tree of the working tree for a snapshot, and whether it is one that was kept. A folder that looks as it did when a tree was made of it has that tree; any other is
+/// made by git, and kept when nothing was left unread of it. A store that was made again has none of what was kept of the old one.
+fn tree_for_snapshot(repo: &Repo) -> Result<(Tree, bool)> {
+    let seen = survey(repo)?;
+    let looks = seen.looks;
+    if let Some(looks) = looks.filter(|_| !repo.recreated) {
+        let kept = kept_trees().lock().ok().and_then(|map| map.get(&repo.git_dir).filter(|kept| kept.looks == looks).map(|kept| (kept.tree.clone(), kept.left_out.clone())));
+        if let Some((id, left_out)) = kept {
+            return Ok((Tree { id, left_out, notes: Vec::new() }, true));
+        }
+    }
+    let tree = make_tree(repo, seen)?;
+    if let (Some(looks), true, Ok(mut map)) = (looks, tree.notes.is_empty(), kept_trees().lock()) {
+        map.insert(repo.git_dir.clone(), Kept { looks, tree: tree.id.clone(), left_out: tree.left_out.clone() });
+    }
+    Ok((tree, false))
+}
+
+/// What was kept of a folder's trees is not to be trusted any more (a commit was not made of it).
+fn forget_tree(repo: &Repo) {
+    if let Ok(mut map) = kept_trees().lock() {
+        map.remove(&repo.git_dir);
+    }
+}
+
+/// The tree that git makes of the files that `survey` looked at.
+fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
     let index = TempIndex::new(repo)?;
     let git = repo.git().with_index(&index.path);
     // The index that git works on is a copy of the store's own, which `survey` has just been asked what it ignores: the same answer is taken, and no second `ls-files` is started for it.
@@ -1133,10 +1277,32 @@ fn next_after(text: &str) -> u32 {
     names.filter_map(|name| name.rsplit('/').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1
 }
 
-/// Makes the commit of a tree and the ref that keeps it. `head` is what HEAD was at (read by whoever was reading the tree, for none of them waits for the
-/// other). `first` is the number that the caller already knows to be the next, from the one `for-each-ref` it asked for the turns: the first try takes it
-/// and the ones after it (a ref made meanwhile, which `update-ref` does not overwrite) ask again, so that two makers never take one number.
-fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<String>, mut first: Option<u32>) -> Result<Checkpoint> {
+/// How the ref of a checkpoint is numbered.
+#[derive(Clone, Copy)]
+enum Number {
+    /// By asking git for the highest number there is in the scope.
+    Ask,
+    /// By this number first, which the caller has from the list of the scope that it read a moment ago (so that git is not asked for it again); when that one is taken, by asking.
+    Try(u32),
+    /// By this number, which the caller has from the checkpoint that this process made last in the scope, and by none else: a number that is taken says that the scope has been
+    /// worked in by another, and the caller is to read the list of it.
+    Only(u32),
+}
+
+/// The error of a number that was always taken.
+fn always_taken() -> Error {
+    Error::Git("update-ref: the number was always taken".to_string())
+}
+
+/// Makes the commit of a tree and the ref that keeps it. `head` is what HEAD was at (the repository has it from when it was opened: no question of git is asked for it). `first`
+/// is the number that the caller already knows to be the next, from the one `for-each-ref` it asked for the turns: the first try takes it and the ones after it (a ref made
+/// meanwhile, which `update-ref` does not overwrite) ask again, so that two makers never take one number.
+fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<String>, first: Option<u32>) -> Result<Checkpoint> {
+    numbered(repo, scope, label, tree, head, first.map_or(Number::Ask, Number::Try))?.ok_or_else(always_taken)
+}
+
+/// Makes the commit of a tree and the ref that keeps it, numbered as `number` says: none when the number of `Only` is taken.
+fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<String>, number: Number) -> Result<Option<Checkpoint>> {
     let git = repo.git();
     let mut args = vec!["-c", "commit.gpgsign=false", "commit-tree", tree.id.as_str()];
     if let Some(head) = &head {
@@ -1146,17 +1312,17 @@ fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Strin
     let commit = String::from_utf8_lossy(&git.ask_with(&args, Some(message_of(scope, label, tree).into_bytes()))?)
         .trim()
         .to_string();
-    for _ in 0..8 {
-        let n = match first.take() {
-            Some(n) => n,
-            None => next_number(repo, scope)?,
+    for attempt in 0..8 {
+        let n = match number {
+            Number::Try(n) | Number::Only(n) if attempt == 0 => n,
+            _ => next_number(repo, scope)?,
         };
         let name = format!("{NAMESPACE}{scope}/{n}");
         // An empty old value is "there is no such ref": two makers at once do not take one number.
         let said = git.say(&["update-ref", &name, &commit, ""], None)?;
         if said.code == 0 {
             let (turn, kind) = label_parts(label);
-            return Ok(Checkpoint {
+            let made = Checkpoint {
                 scope: scope.to_string(),
                 n,
                 label: label.to_string(),
@@ -1167,13 +1333,58 @@ fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Strin
                 at: now(),
                 left_out: tree.left_out.clone(),
                 notes: tree.notes.clone(),
-            });
+            };
+            noted(repo, scope, &made);
+            return Ok(Some(made));
         }
         if !said.err.contains("exists") && !said.err.contains("lock") {
             return Err(Error::Git(format!("update-ref: {}", said.err)));
         }
+        if matches!(number, Number::Only(_)) {
+            return Ok(None);
+        }
     }
-    Err(Error::Git("update-ref: the number was always taken".to_string()))
+    Err(always_taken())
+}
+
+/// What this process knows of the numbers in the scopes that it has made checkpoints in, by the store and the scope: the highest number of a ref, and the highest turn. A
+/// scope is the Thread's own, and the next turn of it goes on from where this process left it (`Number::Only`), so that its list is not read again.
+fn numbers() -> &'static std::sync::Mutex<HashMap<(PathBuf, String), (u32, u32)>> {
+    static NUMBERS: std::sync::OnceLock<std::sync::Mutex<HashMap<(PathBuf, String), (u32, u32)>>> = std::sync::OnceLock::new();
+    NUMBERS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
+}
+
+/// What a list of a scope says of its numbers: kept as what is known (`noted` goes on from it).
+fn listed(repo: &Repo, scope: &str, list: &[Checkpoint]) -> (u32, u32) {
+    let known = (list.iter().map(|one| one.n).max().unwrap_or(0), list.iter().filter_map(|one| one.turn).max().unwrap_or(0));
+    if let Ok(mut map) = numbers().lock() {
+        map.insert((repo.git_dir.clone(), scope.to_string()), known);
+    }
+    known
+}
+
+/// A checkpoint was made: the numbers of its scope, where they are known, are at least its own.
+fn noted(repo: &Repo, scope: &str, made: &Checkpoint) {
+    if let Ok(mut map) = numbers().lock()
+        && let Some(known) = map.get_mut(&(repo.git_dir.clone(), scope.to_string()))
+    {
+        *known = (known.0.max(made.n), known.1.max(made.turn.unwrap_or(0)));
+    }
+}
+
+/// The numbers of a scope as this process left them; none for a scope that it did not make a checkpoint in, and for a store that was made again.
+fn recalled(repo: &Repo, scope: &str) -> Option<(u32, u32)> {
+    if repo.recreated {
+        return None;
+    }
+    numbers().lock().ok()?.get(&(repo.git_dir.clone(), scope.to_string())).copied()
+}
+
+/// What this process knows of a scope is not to be relied on any more.
+fn forgotten(repo: &Repo, scope: &str) {
+    if let Ok(mut map) = numbers().lock() {
+        map.remove(&(repo.git_dir.clone(), scope.to_string()));
+    }
 }
 
 /// The turn and the kind that a label says: `3-end` is the end of turn 3.
@@ -1189,30 +1400,29 @@ fn label_parts(label: &str) -> (Option<u32>, Kind) {
     }
 }
 
-/// The tree of the working tree and the commit that HEAD is at, read at once: two questions of git that do not wait for each other (the second is
-/// no question in a shadow store, which has no HEAD). Its folder is read on this thread, so that what a thread of its own cannot be made for is
-/// still read.
-fn tree_and_head(repo: &Repo) -> (Result<Tree>, Option<String>) {
-    std::thread::scope(|scope| {
-        let head = if repo.shadow { None } else { std::thread::Builder::new().name(HEAD_READER.into()).spawn_scoped(scope, || repo.head()).ok() };
-        let tree = write_tree(repo);
-        let head = match head {
-            Some(reading) => reading.join().unwrap_or(None),
-            None if repo.shadow => None,
-            None => repo.head(),
-        };
-        (tree, head)
-    })
+fn snapshot_in(repo: &Repo, scope: &str, label: &str) -> Result<Checkpoint> {
+    snapshot_numbered(repo, scope, label, Number::Ask)?.ok_or_else(always_taken)
 }
 
-/// The name of the thread that asks git for HEAD while the tree is being written.
-const HEAD_READER: &str = "checkpoint head";
-
-fn snapshot_in(repo: &Repo, scope: &str, label: &str) -> Result<Checkpoint> {
+/// A snapshot of the folder, numbered as `number` says (none when the number of `Only` is taken). HEAD is what `repo` was opened at: no question of git, so none is
+/// asked beside the tree. The tree of a folder that looks as it did is not made again (`tree_for_snapshot`).
+fn snapshot_numbered(repo: &Repo, scope: &str, label: &str, number: Number) -> Result<Option<Checkpoint>> {
     word(scope)?;
     word(label)?;
-    let (tree, head) = tree_and_head(repo);
-    commit(repo, scope, label, &tree?, head, None)
+    commit_made(repo, scope, label, tree_for_snapshot(repo)?, number)
+}
+
+/// The commit of a tree that `tree_for_snapshot` gave, numbered as `number` says (none when the number of `Only` is taken). Where a commit cannot be made of a tree that was
+/// kept (git no longer has it: the store was cleaned, or made again) the folder is looked at and made a tree of anew.
+fn commit_made(repo: &Repo, scope: &str, label: &str, (tree, kept): (Tree, bool), number: Number) -> Result<Option<Checkpoint>> {
+    let head = repo.head();
+    match numbered(repo, scope, label, &tree, head.clone(), number) {
+        Err(_) if kept => {
+            forget_tree(repo);
+            numbered(repo, scope, label, &write_tree(repo)?, head, number)
+        }
+        made => made,
+    }
 }
 
 /// Takes a checkpoint of the project that `root` is in (the whole of it, from the top of its working tree), with
@@ -2371,16 +2581,24 @@ pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<O
     test_pause();
     wait_for_warm(root, limits);
     automatically(root, limits, |repo| {
+        // What this process made last in the scope is where the numbers go on from, and the list of the scope is not asked of git for it (a call is a third of a second to half a
+        // second on a PC, and a later turn has `HOOK_WAIT`). A number that is taken says that another has been in the scope: its list is read then.
+        if let Some((top, turn)) = recalled(repo, scope)
+            && let Some(made) = snapshot_numbered(repo, scope, &format!("{}-start", turn + 1), Number::Only(top + 1))?
+        {
+            return Ok(Some(made));
+        }
+        forgotten(repo, scope);
         // What the scope has already (for the number of the turn and the number of the ref) is asked while the folder is read: neither waits for the other,
         // and one `for-each-ref` serves both. Where the list cannot be had its words come first, as they did when it was asked before the folder was read.
-        let (ledger, (tree, head)) = std::thread::scope(|threads| {
+        let (ledger, made) = std::thread::scope(|threads| {
             let asking = std::thread::Builder::new().name(LEDGER_READER.into()).spawn_scoped(threads, || ledger_in(repo, scope)).ok();
-            let made = tree_and_head(repo);
+            let made = tree_for_snapshot(repo);
             (asking.map_or_else(|| ledger_in(repo, scope), |asking| asking.join().unwrap_or_else(|_| ledger_in(repo, scope))), made)
         });
         let ledger = ledger?;
-        let next = ledger.all.iter().filter_map(|one| one.turn).max().unwrap_or(0) + 1;
-        commit(repo, scope, &format!("{next}-start"), &tree?, head, Some(ledger.next)).map(Some)
+        let (_, turn) = listed(repo, scope, &ledger.all);
+        commit_made(repo, scope, &format!("{}-start", turn + 1), made?, Number::Try(ledger.next))?.ok_or_else(always_taken).map(Some)
     })
 }
 
@@ -2482,6 +2700,8 @@ pub fn discard(root: &Path, checkpoint: &Checkpoint) {
     if let Ok(repo) = Repo::open_or_shadow(root, &Limits::default()) {
         let name = format!("{NAMESPACE}{}/{}", checkpoint.scope, checkpoint.n);
         let _ = repo.git().say(&["update-ref", "-d", &name, &checkpoint.commit], None);
+        // The numbers of its scope that this process has are of a scope that has it.
+        forgotten(&repo, &checkpoint.scope);
     }
 }
 
@@ -2529,12 +2749,13 @@ fn end_in(repo: &Repo, scope: &str) -> Result<Option<Checkpoint>> {
         return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
     }
     let ledger = ledger_in(repo, scope)?;
+    // What this process knows of the numbers of the scope goes on from this list, so that the next turn does not ask for it again.
+    listed(repo, scope, &ledger.all);
     let turns = turns_of(&ledger.all);
     let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
     match open {
         Some(turn) => {
-            let (tree, head) = tree_and_head(repo);
-            let made = commit(repo, scope, &format!("{}-end", turn.n), &tree?, head, Some(ledger.next))?;
+            let made = commit_made(repo, scope, &format!("{}-end", turn.n), tree_for_snapshot(repo)?, Number::Try(ledger.next))?.ok_or_else(always_taken)?;
             tidy(repo, &Policy::default(), turns.len(), now());
             Ok(Some(made))
         }
@@ -2965,3 +3186,5 @@ mod gate_starts_tests;
 mod warm_tests;
 #[cfg(test)]
 mod line_ends_kept_tests;
+#[cfg(test)]
+mod call_count_tests;
