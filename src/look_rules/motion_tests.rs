@@ -48,7 +48,7 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/design/gallery.rs", "spinner 1", "-", "the page of the design shows the loader beside the other marks of a state"),
     ("src/machines.rs", "breathing 2", "-", "a computer that connects or reconnects: a link, not an agent's work"),
     ("src/mark.rs", "-", "elsewhere 1, tab 1", "the tile of a mark asks for a helper, a card or a chip, and the lone mark of a line asks for a tab"),
-    ("src/rail_ui.rs", "-", "rail 3", "the rail's tile, its open tile and the mark of its notch turn the same dots as the tab's mark"),
+    ("src/rail_ui.rs", "-", "rail 2", "the rail's tile and its open tile turn the same dots as the tab's mark; the sliver it rests as has no mark of an agent and draws nothing that moves"),
     ("src/shell.rs", "breathing 1", "-", "the dot of a computer that is connecting: a link, not an agent's work"),
     ("src/tsp_view.rs", "breathing 1", "-", "the dot that omp's own screen draws for a document it shows: the program tells its work there, in its own surface"),
     ("src/widgets.rs", "repeat 2", "-", "the beat of the arc and of the breathing dot, and the cycle of the dotted loader: what every mover above is made of"),

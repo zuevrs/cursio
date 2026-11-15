@@ -1,7 +1,7 @@
 //! The Rail page of the settings: the rail that shows the agents at an edge of the window, and the eight things to say about it
 //! (when it shows, which edge, where along the edge, how long an answer can be taken back, whether the agents that were not
 //! started in Cursio are on it, whether Ctrl-Opt-1 to 9 open the cards of the tiles, whether the trackpad taps for a pull of the rail,
-//! and whether a small plate peeks out of the rail when an agent finishes). They were the first section of the Agents page; that page is for the agents themselves, and the
+//! and whether a small plate peeks out of the rail when an agent finishes or asks). They were the first section of the Agents page; that page is for the agents themselves, and the
 //! rail has a page of its own.
 
 use super::*;
@@ -23,8 +23,8 @@ pub(super) const HAPTICS_ROW: (&str, &str, &str) = (
 /// The row of the peeks (`rail::peek`): the small plate that comes out of the rail's rest for a few seconds when an agent finishes or asks.
 pub(super) const PEEKS_ROW: (&str, &str, &str) = (
     "Peeks",
-    "A small plate with the agent\u{2019}s tile and name comes out of the rail for a few seconds when it finishes",
-    "peeks peek plate pop out finished finishes briefly glance tile name rail rest",
+    "A small plate with the agent\u{2019}s tile and name comes out of the rail for a few seconds when it finishes or asks",
+    "peeks peek plate pop out finished finishes asks asked question needs you briefly glance tile name rail rest sliver dot",
 );
 pub(super) const IDLE_ROW: (&str, &str, &str) = (
     "Idle processes in activity",

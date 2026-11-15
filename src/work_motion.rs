@@ -30,7 +30,7 @@ pub enum Place {
     Pill,
     /// The word of the live line at the end of the Thread: the one thing that moves for the Thread in front.
     Line,
-    /// The tile of an agent in the rail beside the window, and the mark of the notch it shrinks to.
+    /// The tile of an agent in the rail beside the window. The sliver the rail rests as has no mark of an agent and draws nothing that moves.
     Rail,
     /// The mark of an agent that is not the Thread in front: a helper in the family bar, a card of the pile of parked panes, the chip of a floating pane.
     Elsewhere,

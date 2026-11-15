@@ -3275,6 +3275,17 @@ impl Shell {
             if self.rail.pinned() { "yes" } else { "no" },
             if self.rail_taps.is_empty() { "-".to_string() } else { self.rail_taps.iter().map(|tap| tap.word()).collect::<Vec<_>>().join(",") }
         );
+        // What peeks out of the rest, and the one dot on the sliver. `notch` above says that the rail is at rest, as the sliver or as the plate that peeks out of it.
+        let peek = state.peek.as_ref().and_then(|peek| {
+            let agent = state.agents.iter().find(|agent| agent.key == peek.key)?;
+            let said = rail::peek::words(peek, agent);
+            Some(format!("{} | {}", said.first, said.second))
+        });
+        out.push_str(&format!(
+            "peek: {}\ndot: {}\n",
+            peek.as_deref().unwrap_or("-"),
+            rail::sliver_dot(&rail::Tally::of(&state.agents)).map_or("-", |look| look.word()),
+        ));
         let dash = |text: &Option<String>| text.clone().unwrap_or_else(|| "-".to_string());
         let chips = rail::host_chips(&state.agents);
         for (ix, agent) in state.agents.iter().enumerate() {
