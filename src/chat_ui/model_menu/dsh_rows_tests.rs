@@ -1,10 +1,10 @@
 //! The model list of dsh as its router worded it (fix370): six models of ONE group whose values are JSON text, `[provider, model]`, and three of them under one name.
 //! The owner's picture showed the second text of those rows as the raw value, which took the room of the name (`DeepSe…`, `De…`, `…`). These tests read the very
-//! options, copied here word for word (no wire is read), through the way the window reads them: what each row says after its name, how the room is shared
-//! between the name and that text, and what the row's tooltip holds. Pure: no window and no agent.
+//! options, copied here word for word (no wire is read), through the way the window reads them: what each row says under its name, how the room is cut for the
+//! name and for that text, and what the row's tooltip holds. Pure: no window and no agent. What the window DRAWS of them is `window_tests/dsh_rows_window.rs`.
 
 use super::name_room;
-use super::repeats::{BETWEEN, Told, id_note, repeating, second_ink, second_of, told};
+use super::repeats::{Told, id_note, repeating, second_ink, second_of, told};
 use crate::chat_ui::MODEL_MENU_MAX;
 use crate::theme::Theme;
 use crate::vendors::{self, VendorAcpQuirks};
@@ -121,7 +121,7 @@ fn a_model_part_that_is_the_name_says_nothing_and_a_value_that_is_not_json_is_sa
     assert_eq!(said(&plain), [some("openai/gpt-5"), some("azure/gpt-5")]);
 }
 
-// ---- the room the name and the second text share (fix370, change 2) ----
+// ---- the room of the name and of the second text (fix370, change 2; b1889: each has a line of its own) ----
 
 /// A stand-in for the width of a text in the face of the name (12.5 points): six points for each `char`.
 fn six(text: &str) -> f32 {
@@ -148,29 +148,38 @@ fn told_of(at: usize, room: f32) -> Told {
 
 const WHOLE: &str = "DeepSeek-V4.1-Flash (official API)";
 
+// Mended to the new fact in b1889: the second text has a line of its own under the name, so it is cut to the room of the row and not to what the name leaves of
+// it (the name that took the row left it nothing, and the three rows of one long name had nothing to tell them apart). The two tests below were "the second text
+// takes only what the name leaves" and "the second text gives way where the name only just fits"; the second one now says the opposite of its old name.
 #[test]
-fn in_the_room_the_real_list_has_the_three_names_are_whole_and_the_second_text_takes_only_what_the_name_leaves() {
+fn in_the_room_the_real_list_has_the_three_names_are_whole_and_each_second_text_is_whole_on_the_line_under_its_name() {
     let room = the_room();
     for at in 1..=3 {
         let told = told_of(at, room);
         assert_eq!((told.name.text.as_str(), told.name.whole), (WHOLE, true), "row {at}: the name is whole");
         let second = told.second.as_deref().expect("the row has a second text");
-        assert!(six(&told.name.text) + BETWEEN + five(second) <= room, "row {at}: the name and the second text fit the room together: {second:?}");
+        assert!(five(second) <= room, "row {at}: the second text fits the room of its own line: {second:?}");
     }
-    // The shorter two are whole, the longest is cut at its END with the ellipsis (a head of the whole text) and never at its start.
+    // All three are whole: none of them is cut for the name that is over it.
     assert_eq!(told_of(1, room).second.as_deref(), Some("deepseek"));
     assert_eq!(told_of(2, room).second.as_deref(), Some("deepseek-flash"));
-    let longest = told_of(3, room).second.expect("a second text");
-    assert!(longest.ends_with('\u{2026}') && "deepseek-official".starts_with(longest.trim_end_matches('\u{2026}')), "cut at its end: {longest:?}");
+    assert_eq!(told_of(3, room).second.as_deref(), Some("deepseek-official"));
 }
 
 #[test]
-fn the_name_has_its_room_first_and_the_second_text_gives_way_where_the_name_only_just_fits() {
-    // The name is 34 chars, 204 points. Where little more than that is left the second text gets almost nothing, and a stub of a letter or two is not drawn
-    // (it was a name cut to a few letters and a raw value).
+fn a_name_that_only_just_fits_leaves_the_second_text_its_own_line_and_a_stub_of_it_is_still_not_drawn() {
+    // The name is 34 chars, 204 points. Where little more than that is left the second text still has all of it, on a line of its own.
     for room in [205.0, 210.0, 230.0] {
         let told = told_of(2, room);
         assert_eq!((told.name.text.as_str(), told.name.whole), (WHOLE, true), "{room}: the name is whole");
+        assert_eq!(told.second.as_deref(), Some("deepseek-flash"), "{room}: the second text is said whole under the name");
+    }
+    // It is cut at its END with the ellipsis where the room is less than its own, and a stub of a letter or two (it was a name cut to a few letters and a raw
+    // value) is not drawn: the tooltip holds the value that was not.
+    let cut = told_of(2, 30.0).second.expect("six chars of it fit");
+    assert!(cut.ends_with('\u{2026}') && "deepseek-flash".starts_with(cut.trim_end_matches('\u{2026}')), "cut at its end: {cut:?}");
+    for room in [0.0, 10.0, 15.0] {
+        let told = told_of(2, room);
         assert_eq!(told.second, None, "{room}: a second text with no room is not drawn as a stub");
         let tip = told.tip.expect("a row that has a second text has a tooltip");
         assert!(tip.contains("[\"deepseek-official\",\"deepseek-flash\"]"), "{room}: the value that was not drawn is in the tooltip: {tip:?}");
@@ -187,7 +196,7 @@ fn a_name_is_cut_only_when_it_alone_is_wider_than_the_row_and_then_in_its_middle
     assert!(WHOLE.starts_with(start) && WHOLE.ends_with(end) && !start.is_empty() && !end.is_empty(), "both ends of the name stay: {cut:?}");
     assert!(end.ends_with("API)"), "the end is what tells the routes apart: {cut:?}");
     assert!(six(cut) <= 120.0 && six(cut) > 108.0, "the most that fits: {cut:?}");
-    assert_eq!(told.second, None, "the name took the row");
+    assert_eq!(told.second.as_deref(), Some("deepseek-flash"), "the name took the row and the second text has its own line (b1889)");
     // However small the room, a cut leaves some of both ends and never a letter or two: the row clips at its own edge instead.
     for room in [0.0, 12.0, 30.0, 50.0] {
         let cut = told_of(2, room).name.text;

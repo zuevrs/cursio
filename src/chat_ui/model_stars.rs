@@ -139,9 +139,9 @@ impl Book {
 }
 
 /// The star of a row of a model, drawn after its name: a filled star where the model is starred, and where it is not an outline that shows when the
-/// row is pointed at. The place is there for every row of a list that has stars, so that a row never moves for it. `after_id` is whether the row has the
-/// id of the model at its right (`repeats`), which keeps the free room for itself and has the star right after it.
-pub(super) fn with_star(row: gpui::Stateful<Div>, stars: &StarList, value: &str, title: &str, after_id: bool, view: &WeakEntity<ChatView>, theme: Theme) -> gpui::Stateful<Div> {
+/// row is pointed at. The place is there for every row of a list that has stars, so that a row never moves for it: at the right edge of the row, whatever the row
+/// says (the second text of a row whose name repeats is on a line of its own under the name, `repeats`, and takes no room from the star).
+pub(super) fn with_star(row: gpui::Stateful<Div>, stars: &StarList, value: &str, title: &str, view: &WeakEntity<ChatView>, theme: Theme) -> gpui::Stateful<Div> {
     let slug = crate::probe::slug(value, || "value".to_string());
     let on = stars.has(value);
     let group = SharedString::from(format!("model-row-{slug}"));
@@ -158,8 +158,7 @@ pub(super) fn with_star(row: gpui::Stateful<Div>, stars: &StarList, value: &str,
         .items_center()
         .justify_center()
         .rounded(px(crate::controls::RADIUS))
-        .when(after_id, |this| this.ml(px(S1)))
-        .when(!after_id, |this| this.ml_auto())
+        .ml_auto()
         .when(!on, |this| this.opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)))
         .role(gpui_kit::Role::Button)
         .aria_label(SharedString::from(words.clone()))

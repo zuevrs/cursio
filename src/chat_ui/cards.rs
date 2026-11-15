@@ -1242,13 +1242,25 @@ pub(super) fn choice_row_element(
     thinks: bool,
     live: LiveTheme,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
-    choice_row_marked(id, value, title, tip, thinks, model_marks::Lead::Nothing, live)
+    choice_row_marked(id, value, title, tip, thinks, model_marks::Lead::Nothing, None, live)
+}
+
+/// What a row says on a line of its own under its name where another row of its list has the same name (`model_menu::repeats`): the words that tell it from
+/// that row, the name that a script reads them by (`chat-menu-{id}-{value}-id`) and their ink. The line has the whole width of the row, so a name that takes the
+/// row as far as it goes leaves the second text its own line to be said on (b1889: three rows of one long name were three rows with nothing to tell them apart).
+#[derive(Clone)]
+pub(super) struct SecondLine {
+    pub(super) words: SharedString,
+    pub(super) probe: String,
+    pub(super) ink: gpui::Hsla,
 }
 
 /// The same row with the mark of the company that made the model (`model_marks`) before its name, where there is one: a logo of the one-colour
 /// set, drawn in the dim ink of the window so that it follows the theme as a glyph does, and named `chat-menu-{id}-{value}-mark-{company}` (and
 /// `chat-model-mark-{company}` for a script that only wants to know the company is there). A row of a list that has marks and has none of its own
-/// keeps the empty place of one, so that the names stand in one column; a row of a list with no marks is the row as it was.
+/// keeps the empty place of one, so that the names stand in one column; a row of a list with no marks is the row as it was. A row that has a `second` text is
+/// two lines, the name and under it that text, with the mark at the left and the brain after the name; every other row is the one line it always was.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn choice_row_marked(
     id: &str,
     value: &str,
@@ -1256,6 +1268,7 @@ pub(super) fn choice_row_marked(
     tip: Option<&str>,
     thinks: bool,
     lead: model_marks::Lead,
+    second: Option<SecondLine>,
     live: LiveTheme,
 ) -> impl Fn(&mut Window, &mut App) -> gpui::Stateful<Div> + 'static {
     let slug = crate::probe::slug(value, || "value".to_string());
@@ -1297,10 +1310,16 @@ pub(super) fn choice_row_marked(
             .items_center()
             .gap(px(S2 - 2.0))
             .text_color(theme.text)
-            .children(lead)
-            .child(words)
-            .when(thinks, |this| this.child(brain))
-            .when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
+            .children(lead);
+        let row = match second.clone() {
+            Some(SecondLine { words: said, probe, ink }) => {
+                let first = div().min_w_0().flex().items_center().gap(px(S2 - 2.0)).child(words).when(thinks, |this| this.child(brain));
+                let under = named(div().min_w_0().truncate().text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(ink).child(said), move || probe.clone());
+                row.child(div().min_w_0().flex().flex_col().py(px(S1 / 2.0)).child(first).child(under))
+            }
+            None => row.child(words).when(thinks, |this| this.child(brain)),
+        };
+        let row = row.when_some(tip.clone(), |this, tip| this.tooltip(widgets::tip_of(tip, None, theme)));
         named(row, {
             let key = key.clone();
             move || key.clone()

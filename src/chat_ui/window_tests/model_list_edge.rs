@@ -54,7 +54,7 @@ impl Render for Whole {
 }
 
 /// A window with Claude's Thread in it and nothing beside the Thread (`model_menu_narrow_lists::in_a_pane` has margins; here there are none).
-fn in_a_window(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn in_a_window(cx: &mut TestAppContext) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let (guard, first, _terminal, view) = chat_window(cx, true, vec![]);
     let theme = Theme::new(Appearance::Dark);
     let terminal = view.read_with(cx, |view, _| view.terminal.clone());
