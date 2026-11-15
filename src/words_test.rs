@@ -1443,13 +1443,15 @@ mod translations {
     /// has been converted so far.
     /// r286 raised five rows at the merge, by what fifteen workers wrote in the same round before the layer was there (Workspace +15, Settings +36, Thread +58, Other +2,
     /// Rail +7: 118 texts, `b1898` brings them through `tr!` and lowers the rows to 2567, 1883, 1227, 918 and 353 again).
+    /// r287 raised two rows at the merge by what the workers of that round wrote in the same way (Workspace +3, Thread +22: `b1898` takes them too) and a text of the
+    /// Rail, Manager and Board that was wrapped lowers its row by 8, to 352.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2582),
+        ("Workspace", 2585),
         ("Settings", 1919),
-        ("Thread", 1285),
+        ("Thread", 1307),
         ("Other window files", 920),
         ("Palette", 24),
-        ("Rail, Manager, Board", 360),
+        ("Rail, Manager, Board", 352),
         ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 282),
     ];
     const WORKSPACE: usize = 0;
