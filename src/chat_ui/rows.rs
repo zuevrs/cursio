@@ -1381,6 +1381,9 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
         .items_center()
         .gap(px(S2))
         .px(px(S2))
+        // The words stand where the words of a tool's line do: the line of a tool has its 16 point picture and the gap after it before them (`rich::frame`), and
+        // the thought has no picture, so its words were under the pictures of the tools above and below it, not under their words (b1809).
+        .pl(px(16.0 + 2.0 * S2))
         .ml(px(-S2))
         .rounded(px(design::R_SMALL))
         .text_size(px(THREAD_ROW))
@@ -1450,6 +1453,8 @@ pub(super) fn thought_row(text: &str, ix: usize, theme: Theme, view: &WeakEntity
             };
             let content = div()
                 .pt(px(S1))
+                // The words of the body stand where the words of the line above them do, as the second line of a tool does (`rich::frame`).
+                .pl(px(16.0 + S2))
                 .text_size(px(CODE))
                 .text_color(dim)
                 .line_height(relative(PROSE_LINE))
