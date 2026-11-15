@@ -8,7 +8,7 @@ use crate::disk::Change;
 use crate::gitops::{Branch, File, Kind, Status, Tag};
 use crate::workspace::card::scene_tests::press;
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-use crate::workspace::popover_kit::{click, spots, window};
+use crate::workspace::popover_kit::{arrived, click, spots, window};
 use gpui_kit::TestAppContext;
 
 const ROOT: &str = "/tmp/ship-depth-window";
@@ -55,6 +55,7 @@ fn asking(cx: &mut TestAppContext, view: &gpui_kit::Entity<Workspace>) -> bool {
 #[gpui_kit::test]
 fn the_row_of_the_stashes_says_how_many_there_are_and_a_press_lists_them_and_a_second_puts_them_away(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = window(cx, with_stashes(Ok(vec![stash(0, "login"), stash(1, "wip")])));
+    arrived(cx, handle, "ship-");
     let names = spots(cx, handle, "ship-stash");
     assert!(names.contains_key("ship-stashes"), "the quiet row is drawn: {names:?}");
     assert!(!names.keys().any(|name| name.starts_with("ship-stash-")), "it is closed, so no stash is listed yet: {names:?}");
@@ -82,9 +83,11 @@ fn a_project_with_no_stash_has_no_row_and_neither_has_one_whose_list_could_not_b
 #[gpui_kit::test]
 fn drop_asks_once_and_escape_or_keep_it_leaves_the_stash_in_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, with_stashes(Ok(vec![stash(0, "login")])));
+    arrived(cx, handle, "ship-");
     click(cx, handle, "ship-stash", "ship-stashes");
     // A press on a stash opens its menu: Apply, and Drop with its three dots, which asks.
     click(cx, handle, "ship-stash", "ship-stash-0");
+    arrived(cx, handle, "ship-stash");
     let names = spots(cx, handle, "ship-stash");
     assert!(names.contains_key("ship-stash-apply") && names.contains_key("ship-stash-drop"), "the menu of the stash: {names:?}");
     click(cx, handle, "ship-stash", "ship-stash-drop");
@@ -98,6 +101,7 @@ fn drop_asks_once_and_escape_or_keep_it_leaves_the_stash_in_the_list(cx: &mut Te
     assert!(spots(cx, handle, "ship-stash-drop-").is_empty());
     // Asked again, and this time answered by Keep it.
     click(cx, handle, "ship-stash", "ship-stash-0");
+    arrived(cx, handle, "ship-stash");
     click(cx, handle, "ship-stash", "ship-stash-drop");
     assert!(asking(cx, &view));
     click(cx, handle, "ship-stash", "ship-stash-drop-no");
@@ -108,7 +112,9 @@ fn drop_asks_once_and_escape_or_keep_it_leaves_the_stash_in_the_list(cx: &mut Te
 #[gpui_kit::test]
 fn the_menu_behind_the_three_dots_has_the_line_that_puts_the_changes_aside(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = window(cx, with_stashes(Ok(Vec::new())));
+    arrived(cx, handle, "ship-");
     click(cx, handle, "ship-more", "ship-more");
+    arrived(cx, handle, "ship-");
     let names = spots(cx, handle, "ship-");
     assert!(names.contains_key("ship-stash-save"), "the line is in the menu while files have changed: {names:?}");
     // It stands with the other things that are done to the commits, before the one that asks twice.
@@ -133,8 +139,10 @@ fn with_tags(said: Result<Vec<Tag>, gitops::Error>) -> impl FnOnce(&mut Window, 
 #[gpui_kit::test]
 fn the_line_tags_of_the_menu_opens_the_section_with_its_field_and_the_tags_and_the_line_again_puts_it_away(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, with_tags(Ok(vec![tag("v2", true), tag("v1", false)])));
+    arrived(cx, handle, "ship-");
     assert!(spots(cx, handle, "ship-tag").is_empty(), "closed, nothing of the tags is drawn");
     click(cx, handle, "ship-more", "ship-more");
+    arrived(cx, handle, "ship-");
     let names = spots(cx, handle, "ship-tags");
     assert!(names.contains_key("ship-tags"), "the line is in the menu: {names:?}");
     click(cx, handle, "ship-tags", "ship-tags");
@@ -144,6 +152,7 @@ fn the_line_tags_of_the_menu_opens_the_section_with_its_field_and_the_tags_and_t
     assert!(view.read_with(cx, |ws, _| ws.files.card.ship.depth.tags.open));
     // The line again puts the section away.
     click(cx, handle, "ship-more", "ship-more");
+    arrived(cx, handle, "ship-");
     click(cx, handle, "ship-tags", "ship-tags");
     assert!(spots(cx, handle, "ship-tag").is_empty(), "the section is put away");
 }
@@ -163,10 +172,13 @@ fn a_project_with_no_tag_lists_none_and_neither_does_one_whose_list_could_not_be
 #[gpui_kit::test]
 fn delete_asks_once_and_escape_or_keep_it_leaves_the_tag_in_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window(cx, with_tags(Ok(vec![tag("v1", true)])));
+    arrived(cx, handle, "ship-");
     click(cx, handle, "ship-more", "ship-more");
+    arrived(cx, handle, "ship-");
     click(cx, handle, "ship-tags", "ship-tags");
     // A press on a tag opens its menu: its name can be copied, and Delete asks.
     click(cx, handle, "ship-tag", "ship-tag-0");
+    arrived(cx, handle, "ship-tag");
     let names = spots(cx, handle, "ship-tag");
     assert!(names.contains_key("ship-tag-copy") && names.contains_key("ship-tag-delete"), "the menu of the tag: {names:?}");
     click(cx, handle, "ship-tag", "ship-tag-delete");
@@ -179,6 +191,7 @@ fn delete_asks_once_and_escape_or_keep_it_leaves_the_tag_in_the_list(cx: &mut Te
     assert!(spots(cx, handle, "ship-tag-delete-").is_empty());
     // Asked again, and this time answered by Keep it.
     click(cx, handle, "ship-tag", "ship-tag-0");
+    arrived(cx, handle, "ship-tag");
     click(cx, handle, "ship-tag", "ship-tag-delete");
     assert!(asking(cx, &view));
     click(cx, handle, "ship-tag", "ship-tag-delete-no");
