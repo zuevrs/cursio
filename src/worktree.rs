@@ -54,6 +54,8 @@ pub mod clean;
 mod windows_paths_tests;
 #[cfg(test)]
 mod hostile_names_tests;
+#[cfg(test)]
+mod sandbox_note_tests;
 
 use crate::config::Config;
 use crate::disk;
@@ -700,6 +702,22 @@ pub struct Created {
     pub branch: String,
 }
 
+/// What a Worktree that could not be made is told as: the line git gave, and, for a refusal that reads as the disk being read-only or the write not allowed, when
+/// the command runs under Claude Code (it sets `CLAUDECODE` in the shell of its tools), what a sandbox that the person turned on there does and the two ways round it. The
+/// sandbox makes the project's own `.git` read-only to the commands that Claude runs, and `git worktree add` writes into it (as a helper's commit does, in its own
+/// Worktree); `worktree_new` is a tool, which is no command of Claude's shell, and `sandbox.excludedCommands` is Claude's own list of the commands it does not fence.
+/// Under any other agent, and for any other refusal, the line is git's alone.
+fn cannot_make(complaint: &str, under_claude: bool) -> String {
+    let lower = complaint.to_lowercase();
+    let refused_to_write = lower.contains("read-only file system") || lower.contains("operation not permitted");
+    let note = if under_claude && refused_to_write {
+        " (if Claude's sandbox is on, it makes the project read-only to this command: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`)"
+    } else {
+        ""
+    };
+    format!("cannot make a worktree of the project: {complaint}{note}")
+}
+
 /// `git worktree add -b`: the folder, on a branch of its own that begins where the base is. No network: the base is
 /// what the repository has. The task is marked as Cursio's. A folder that git could not complete is left by git as
 /// it found it.
@@ -713,7 +731,7 @@ pub fn create(plan: &Plan) -> Result<Created, String> {
         GIT_PATIENCE,
     )?;
     if !said.ok {
-        return Err(format!("cannot make a worktree of the project: {}", said.complaint()));
+        return Err(cannot_make(&said.complaint(), std::env::var_os("CLAUDECODE").is_some_and(|set| !set.is_empty())));
     }
     // The path git made, however the system names it, and the mark.
     let made = crate::os_fs::canonical(&plan.path).unwrap_or_else(|_| plan.path.clone());

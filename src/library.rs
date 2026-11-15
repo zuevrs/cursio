@@ -610,7 +610,7 @@ pub const BUILTIN_CURSIO_SKILL_BODY: &str = concat!(
 - `cursio whoami [--json]` — your pane id, parent, helpers, depth and what is left of the cap on agents each.\n\
 - `cursio ps [--json]` — list all panes and each agent's state (`working`, `waiting`, `done`, `error`).\n\
 - `cursio actions --json` — every verb and MCP tool Cursio has, with its flags and whether it takes `--json` or `--machine`, as one list.\n\
-- `cursio agent start --name N --cwd DIR --idem KEY --prompt \"...\" -- claude` (or `cursio worktree new --agent claude --prompt \"...\" NAME` for a Task that you name) — a helper that may write files gets a Worktree of its own when you start it (a Task on the Board, with its own diff; `--same-folder` keeps it in your Folder); one that only reads shares the Folder. `--notify stuck` wakes you only when it asks or fails, `--notify off` never (the person sees every end either way).\n\
+- `cursio agent start --name N --cwd DIR --idem KEY --prompt \"...\" -- claude` (or `cursio worktree new --agent claude --prompt \"...\" NAME` for a Task that you name) — a helper that may write files gets a Worktree of its own when you start it (a Task on the Board, with its own diff; `--same-folder` keeps it in your Folder); one that only reads shares the Folder. `--notify stuck` wakes you only when it asks or fails, `--notify off` never (the person sees every end either way). If the person turned on Claude's sandbox, `git worktree add` and a helper's commit fail read-only: use the `worktree_new` tool, or put `cursio` in `sandbox.excludedCommands`.\n\
 - `cursio wait --any A B` — wait until a helper finishes or needs input (or keep working until `[cursio] pane N (name) finished ...` arrives).\n\
 - `cursio read -n 80 N` — read the last lines of pane `N`.\n\
 - `cursio agent prompt N \"...\"` / `cursio answer N [CHOICE]` — send follow-up work or answer a prompt.\n\
@@ -1854,6 +1854,8 @@ mod helper_words_tests;
 mod name_tabs_tests;
 #[cfg(test)]
 mod older_skill_tests;
+#[cfg(test)]
+mod sandbox_note_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
