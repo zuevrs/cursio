@@ -12,18 +12,19 @@ fn a_list_that_has_room_over_it_leaves_the_field_in_the_middle() {
     assert_eq!(stand(&mut dropped, true, None, Some(300.0), 0.0), Stand::Middle, "no list, no drop, at any height");
 }
 
-/// The list of seven rows is 262 points and stands 8 points over the card of the field: it needs 270 points between the top of the pane and
+/// The list of seven rows is 266 points and stands 8 points over the card of the field: it needs 274 points between the top of the pane and
 /// the card to clear the head, and a card that is one point nearer the top brings the field down.
 #[test]
 fn a_list_that_reaches_over_the_head_brings_the_field_down() {
     let list = list_height(OFFERS_SHOWN, 0);
-    assert_eq!(list, 262.0, "seven rows of {OFFER_ROW} and the line at the foot");
-    assert!(!covers_head(270.0, 0.0, list), "270 points: the list begins at the very top, and clears it");
-    assert!(covers_head(269.0, 0.0, list), "one point less and it is over the head");
+    // Mended to the new fact in b1663: the list was 262 with a line of 23 at its foot (4 + 1 + 18); the foot is the one line of keys of the design now, 27 points.
+    assert_eq!(list, 266.0, "seven rows of {OFFER_ROW} and the line of keys at the foot");
+    assert!(!covers_head(274.0, 0.0, list), "274 points: the list begins at the very top, and clears it");
+    assert!(covers_head(273.0, 0.0, list), "one point less and it is over the head");
     let mut dropped = false;
     assert_eq!(stand(&mut dropped, true, Some(list), Some(250.0), 0.0), Stand::Foot);
     assert!(dropped, "and the latch says so");
-    assert!(covers_head(270.0, 0.0, list + 1.0), "a list that is a point taller is over it again");
+    assert!(covers_head(274.0, 0.0, list + 1.0), "a list that is a point taller is over it again");
 }
 
 /// The working line that is over the card's edge lifts the list, and the list has that much less room.
@@ -68,7 +69,8 @@ fn a_thread_with_something_in_it_is_at_the_foot_and_forgets_the_latch() {
 /// The list's height is the one that the list is drawn at: a window test (`new_room.rs` of the window tests) draws one and compares.
 #[test]
 fn the_height_of_a_list_is_its_rows_and_its_heads() {
-    assert_eq!(list_height(1, 0), 2.0 * S1 + OFFER_ROW + (S1 + 1.0 + 18.0) + 1.0);
+    // Mended to the new fact in b1663: the line at the foot is the one line of keys of the design (`keys_line::HEIGHT`), not a line of 4 + 1 + 18.
+    assert_eq!(list_height(1, 0), 2.0 * S1 + OFFER_ROW + crate::design::keys_line::HEIGHT + 1.0);
     // A head over each part is a line and the point between: two parts of three rows each.
     assert_eq!(list_height(6, 2) - list_height(6, 0), 2.0 * (S1 + 1.0 + 18.0) + 2.0);
 }

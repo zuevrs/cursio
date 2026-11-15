@@ -424,6 +424,13 @@ impl Workspace {
                         .child(widgets::scrolling(list, &self.files.results))
                         .into_any_element()
                 };
+                // The keys are the table's (`design::keys_line`, and the act has the one name here too: `card::ADD_TO_PROMPT`); on another computer the computer is
+                // the first thing the line says.
+                let keys = design::keys_line::words(design::keys_line::FILES);
+                let keys = match &self.machine {
+                    Some(machine) => format!("{machine} \u{b7} {keys}"),
+                    None => keys,
+                };
                 div()
                     .flex_1()
                     .min_h_0()
@@ -431,8 +438,7 @@ impl Workspace {
                     .flex_col()
                     .child(list)
                     .children(self.choice_bar(cx))
-                    // The act has the one name here too (`card::ADD_TO_PROMPT`).
-                    .child(footer("\u{2191}\u{2193} pick \u{b7} \u{21b5} add to prompt \u{b7} esc back"))
+                    .child(design::keys_line::foot(&theme, Tone::Panel, |line| line.child(SharedString::from(keys))))
                     .into_any_element()
             }
             Some(tree) => match self.files.list.clone() {

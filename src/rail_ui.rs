@@ -1364,23 +1364,24 @@ impl CardView {
 /// mark seen, or what answers an ask) and, once the keyboard is in the card (`keyed`: a key opened it, or one was pressed in it), `esc close`. A person who
 /// opened the card with the pointer has the keyboard somewhere else, and a line of keys is no use to them: it said four things, `j/k` with no word, always.
 fn hint_of(card: &Card, keyed: bool) -> String {
+    use crate::design::keys_line;
     let mut parts: Vec<String> = Vec::new();
     match &card.menu {
         Some(menu) => parts.push(match (menu.kind, menu.options.len()) {
-            (MenuKind::Text, _) => "r type it \u{b7} 1 back".to_string(),
-            (MenuKind::YesNo, _) => "y/n answer".to_string(),
-            (_, 1) => "1 answer".to_string(),
-            (_, many) => format!("1\u{2013}{} answer", many.min(9)),
+            (MenuKind::Text, _) => keys_line::words(&[keys_line::TYPE_IT, keys_line::OPTIONS]),
+            (MenuKind::YesNo, _) => keys_line::words(&[keys_line::YES_NO]),
+            (_, 1) => keys_line::words(&[keys_line::ANSWER_ONE]),
+            (_, many) => keys_line::answer_among(many),
         }),
-        None => parts.push("r reply".to_string()),
+        None => parts.push(keys_line::words(&[keys_line::REPLY])),
     }
     if matches!(card.agent.look, Look::Done | Look::Error) {
-        parts.push("e seen".to_string());
+        parts.push(keys_line::words(&[keys_line::SEEN]));
     }
     if keyed {
-        parts.push("esc close".to_string());
+        parts.push(keys_line::words(&[keys_line::CLOSE]));
     }
-    parts.join(" \u{b7} ")
+    parts.join(keys_line::SEPARATOR)
 }
 
 fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
@@ -2574,8 +2575,8 @@ impl CardView {
         };
         // What the keys are, while nothing is in flight; what the one that matters does, while something is.
         let keys = match &card.pending {
-            Some(held) if matches!(held.stage, rail::Stage::Held | rail::Stage::Kept(_)) => "esc take it back".to_string(),
-            Some(held) if matches!(held.stage, rail::Stage::Failed(_)) => "esc dismiss".to_string(),
+            Some(held) if matches!(held.stage, rail::Stage::Held | rail::Stage::Kept(_)) => crate::design::keys_line::words(&[crate::design::keys_line::TAKE_BACK]),
+            Some(held) if matches!(held.stage, rail::Stage::Failed(_)) => crate::design::keys_line::words(&[crate::design::keys_line::DISMISS]),
             Some(_) => String::new(),
             None => hint_of(card, self.keyed),
         };

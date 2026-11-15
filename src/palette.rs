@@ -4330,7 +4330,7 @@ impl Render for Palette {
         let foot_hints: Vec<foot::Hint> = {
             let mut hints = Vec::new();
             if !empty {
-                hints.push(foot::Hint { keys: "\u{2191}\u{2193}", what: "select", worth: 2 });
+                hints.push(foot::Hint { keys: crate::design::keys_line::CHOOSE.keys, what: crate::design::keys_line::CHOOSE.word, worth: 2 });
                 // The keys of the row that is chosen are said here and nowhere else. The scheme picker has the one key.
                 let row_keys = if themes {
                     let mut keep = vec![("\u{21b5}", "keep")];
@@ -4344,7 +4344,7 @@ impl Render for Palette {
                 };
                 hints.extend(row_keys.into_iter().enumerate().map(|(at, (keys, what))| foot::Hint { keys, what, worth: if at == 0 { 1 } else { 2 + at as foot::Worth } }));
             }
-            hints.push(foot::Hint { keys: "esc", what: if themes { "put it back" } else { "close" }, worth: 0 });
+            hints.push(foot::Hint { keys: crate::design::keys_line::CLOSE.keys, what: if themes { "put it back" } else { crate::design::keys_line::CLOSE.word }, worth: 0 });
             hints
         };
         let foot_count: Option<String> = (!empty).then(|| match self.rows.len() {
@@ -4522,9 +4522,12 @@ fn prefix_about(narrow: Narrow) -> &'static str {
 /// A key and what it does, at the foot of the palette, where keys are caps because a key is the thing being told. A script finds it as
 /// `palette-foot-WHAT` (`palette-foot-close`).
 fn foot_hint(keys: &'static str, what: &'static str, theme: Theme) -> impl IntoElement {
+    // The act of moving the pick is `choose` in the table of the keys' words (`design::keys_line`), and its control keeps the name it had when the word was
+    // `select`: a script names it.
+    let named = if what == crate::design::keys_line::CHOOSE.word { "select" } else { what };
     probe::named(
         div().flex().items_center().gap(px(controls::SM)).child(controls::key_cap(keys, &theme)).child(what),
-        move || format!("palette-foot-{}", probe::slug(what, || "key".to_string())),
+        move || format!("palette-foot-{}", probe::slug(named, || "key".to_string())),
     )
 }
 
