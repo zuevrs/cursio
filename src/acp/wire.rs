@@ -70,7 +70,14 @@ impl Failure {
 /// question that waits for an answer. The sequences are found by the grammar of `escapes`, which the other places that clean a stranger's
 /// text read by too: a cut-off one ends where it is cut and never takes the words after it.
 pub(super) fn inert(text: &str) -> std::borrow::Cow<'_, str> {
-    let acts = |ch: char| ch.is_control() && ch != '\n' && ch != '\t';
+    inert_with(text, false)
+}
+
+/// `inert`, where a carriage return that stands alone is kept when `returns` says so. What a command streams as it prints is made so (`put_streams`): a bar is
+/// drawn over itself across the pieces of what it sends, `10%\r` and then `40%\r`, and the return that ends a piece or begins the next is the one that writes over the
+/// end of the line before it, so a piece that lost it would lay its bar end to end with the last. What an agent says in a message of its own is not.
+fn inert_with(text: &str, returns: bool) -> std::borrow::Cow<'_, str> {
+    let acts = |ch: char| ch.is_control() && ch != '\n' && ch != '\t' && !(returns && ch == '\r');
     if !text.chars().any(acts) {
         return std::borrow::Cow::Borrowed(text);
     }
@@ -79,7 +86,7 @@ pub(super) fn inert(text: &str) -> std::borrow::Cow<'_, str> {
     let mut chars = without.chars().peekable();
     while let Some(ch) = chars.next() {
         match ch {
-            '\r' if chars.peek() == Some(&'\n') => kept.push(ch),
+            '\r' if returns || chars.peek() == Some(&'\n') => kept.push(ch),
             _ if acts(ch) => {}
             _ => kept.push(ch),
         }
@@ -89,15 +96,116 @@ pub(super) fn inert(text: &str) -> std::borrow::Cow<'_, str> {
 
 /// Every string of what the agent said made inert.
 fn inert_in(value: &mut Value) {
+    inert_in_with(value, false);
+}
+
+/// `inert_in`, keeping the returns that stand alone where `returns` says so (`inert_with`).
+fn inert_in_with(value: &mut Value, returns: bool) {
     match value {
         Value::String(text) => {
-            if let std::borrow::Cow::Owned(clean) = inert(text) {
+            if let std::borrow::Cow::Owned(clean) = inert_with(text, returns) {
                 *text = clean;
             }
         }
-        Value::Array(items) => items.iter_mut().for_each(inert_in),
-        Value::Object(fields) => fields.values_mut().for_each(inert_in),
+        Value::Array(items) => items.iter_mut().for_each(|item| inert_in_with(item, returns)),
+        Value::Object(fields) => fields.values_mut().for_each(|field| inert_in_with(field, returns)),
         _ => {}
+    }
+}
+
+// ---- what a tool printed ----------------------------------------------------------------------------------------------------
+
+/// The last thing that was written on a line that was written over. A program that draws a bar sends each state of it after a carriage return (`10%\r40%\r100%`), and a screen
+/// shows the state that stands. A state of nothing but blanks, or of marks that a screen does not draw (`\r   \r`: a bar that is wiped out by writing spaces over it), is no state
+/// worth keeping, and the last one before it is the line.
+fn last_state(line: &str) -> &str {
+    line.rsplit('\r').find(|state| !inert(state).trim().is_empty()).unwrap_or("")
+}
+
+/// `text`, where each line is the last thing that was written on it (`last_state`). The line is cut after that state and not before it: a row keeps no more than 160 letters of a
+/// line, and a bar that was drawn a hundred times is longer than that in states that were written over. A return that is the first half of a break (`\r\n`) is the break's own and
+/// stays, a return at the very end of the words writes over none of them, and a line with no return in it is as it was, blanks and all.
+fn written_over(text: &str) -> std::borrow::Cow<'_, str> {
+    if !text.contains('\r') {
+        return std::borrow::Cow::Borrowed(text);
+    }
+    let mut over = String::with_capacity(text.len());
+    let mut lines = text.split('\n').peekable();
+    while let Some(line) = lines.next() {
+        let breaks = lines.peek().is_some();
+        let (body, crlf) = match line.strip_suffix('\r') {
+            Some(body) => (body, breaks),
+            None => (line, false),
+        };
+        over.push_str(if body.contains('\r') { last_state(body) } else { body });
+        if crlf {
+            over.push('\r');
+        }
+        if breaks {
+            over.push('\n');
+        }
+    }
+    std::borrow::Cow::Owned(over)
+}
+
+/// The update of a session that tells of a call of a tool, as an object: its beginning, and what it says as it goes on and when it ends.
+fn tool_update(object: &mut serde_json::Map<String, Value>) -> Option<&mut serde_json::Map<String, Value>> {
+    let update = object.get_mut("params")?.get_mut("update")?.as_object_mut()?;
+    matches!(update.get("sessionUpdate").and_then(Value::as_str), Some("tool_call" | "tool_call_update")).then_some(update)
+}
+
+/// Every string of `value` that was written over, as it comes to (`written_over`).
+fn written_over_in_strings(value: &mut Value) {
+    match value {
+        Value::String(text) => {
+            if let std::borrow::Cow::Owned(over) = written_over(text) {
+                *text = over;
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(written_over_in_strings),
+        Value::Object(fields) => fields.values_mut().for_each(written_over_in_strings),
+        _ => {}
+    }
+}
+
+/// What a call printed, each line of it as the last thing written on it: the text blocks of its content, and what it returned (`rawOutput`, where agents word what a command
+/// printed). The other words of the update (its title, its input, a diff of a file) are not read by their returns.
+fn written_over_in(update: &mut serde_json::Map<String, Value>) {
+    if let Some(blocks) = update.get_mut("content").and_then(Value::as_array_mut) {
+        for block in blocks {
+            let words = block.get_mut("content").filter(|inner| inner.get("type").and_then(Value::as_str) == Some("text")).and_then(|inner| inner.get_mut("text"));
+            if let Some(words) = words {
+                written_over_in_strings(words);
+            }
+        }
+    }
+    if let Some(output) = update.get_mut("rawOutput") {
+        written_over_in_strings(output);
+    }
+}
+
+/// The keys of an update's `_meta` under which a call says, as it goes, what it has printed so far (the pieces that the reader of the call joins).
+const STREAMS: [&str; 3] = ["terminal_output_delta", "terminal_output", "mcp_output_delta"];
+
+/// What a call streams, taken out of the update so that it is not made inert like the rest; `put_streams` puts it back.
+fn take_streams(object: &mut serde_json::Map<String, Value>) -> Vec<(&'static str, Value)> {
+    let Some(meta) = tool_update(object).and_then(|update| update.get_mut("_meta")).and_then(Value::as_object_mut) else {
+        return Vec::new();
+    };
+    STREAMS.iter().filter_map(|key| meta.remove(*key).map(|stream| (*key, stream))).collect()
+}
+
+/// What a call streamed, back in the update, made inert with its returns kept (`inert_with`).
+fn put_streams(object: &mut serde_json::Map<String, Value>, streams: Vec<(&'static str, Value)>) {
+    if streams.is_empty() {
+        return;
+    }
+    let Some(meta) = tool_update(object).and_then(|update| update.get_mut("_meta")).and_then(Value::as_object_mut) else {
+        return;
+    };
+    for (key, mut stream) in streams {
+        inert_in_with(&mut stream, true);
+        meta.insert(key.to_string(), stream);
     }
 }
 
@@ -188,8 +296,14 @@ pub fn parse(line: &str) -> Option<Message> {
     }
     let mut value: Value = serde_json::from_str(line.trim()).ok()?;
     let object = value.as_object_mut()?;
+    // What a command printed is read by its returns first: a line that it drew over is the last thing written on it (`written_over_in`).
+    if let Some(update) = tool_update(object) {
+        written_over_in(update);
+    }
     // What a command printed in colour is read before the words are made inert, and told beside them (`put_inks`).
     let inks = inks_of(object);
+    // What it streams as it prints keeps its returns (`inert_with`): the row reads the last state of the line that the pieces make.
+    let streams = take_streams(object);
     // Its words are made inert; its id is answered as it said it.
     for (key, part) in object.iter_mut() {
         if key != "id" {
@@ -197,6 +311,7 @@ pub fn parse(line: &str) -> Option<Message> {
         }
     }
     put_inks(object, inks);
+    put_streams(object, streams);
     if let Some(method) = object.get("method").and_then(Value::as_str) {
         let method = method.to_string();
         let params = object.get("params").cloned().unwrap_or(Value::Null);
