@@ -41,6 +41,8 @@ mod no_browser_tests;
 mod annotating_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod seat_tests;
 use area::Pick;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 
@@ -2089,6 +2091,10 @@ impl Workspace {
         // above the line of how things stand, and has its words in the middle of it.
         let block = |phase: Phase, title: String| state_block(phase, Room::Page, title, &theme);
         let page = |block: controls::StateBlock| div().flex_1().min_h_0().flex().flex_col().child(block);
+        // The keyboard of a pane of the Browser is on the page's handle from the moment the pane is made (`make_browser`), and only the live page draws that handle. Where there is
+        // no page the block that says why holds it instead: a handle that no element of the frame has leaves the path of the keyboard through the window empty, and every key of the
+        // window (Cmd D, Cmd T, Cmd W) is heard by nothing until a click puts the keyboard somewhere else (`seat_tests`).
+        let seat = || div().flex_1().min_h_0().flex().flex_col().track_focus(&self.browser.focus);
         // A failure of the browser always has the line that says why under its sentence, and the button that asks again.
         let again = |start: bool, cx: &mut Context<Self>| {
             Way::retry("browser-try-again", cx.listener(move |this, _: &ClickEvent, _, cx| this.browser_begin(start, cx)))
@@ -2097,19 +2103,11 @@ impl Workspace {
         let driving = self.browser.agent.busy
             || self.browser.agent.lines.last().is_some_and(|(_, at)| at.elapsed() < DRIVING_FOR);
         match &self.browser.conn {
-            Conn::NoBrowser(standing) => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
+            Conn::NoBrowser(standing) => seat()
                 .child(page(self.no_browser_block(standing, cx)))
                 .child(self.browser_status(cx))
                 .into_any_element(),
-            Conn::Failed(why) => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
+            Conn::Failed(why) => seat()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
                 .child(page(
@@ -2118,11 +2116,7 @@ impl Workspace {
                 ))
                 .child(self.browser_status(cx))
                 .into_any_element(),
-            Conn::Disconnected => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
+            Conn::Disconnected => seat()
                 .children(self.browser_remote_ports_bar(cx))
                 .children(self.browser_local_ports_bar(cx))
                 .child(page(
@@ -2131,11 +2125,7 @@ impl Workspace {
                 ))
                 .child(self.browser_status(cx))
                 .into_any_element(),
-            Conn::Starting => div()
-                .flex_1()
-                .min_h_0()
-                .flex()
-                .flex_col()
+            Conn::Starting => seat()
                 .child(page(block(Phase::Loading, "Looking for the browser\u{2026}".to_string())))
                 .child(self.browser_status(cx))
                 .into_any_element(),
@@ -2148,11 +2138,7 @@ impl Workspace {
                 } else {
                     "Type an address above, or let an agent open one"
                 };
-                div()
-                    .flex_1()
-                    .min_h_0()
-                    .flex()
-                    .flex_col()
+                seat()
                     .children(self.browser_remote_ports_bar(cx))
                     .children(self.browser_local_ports_bar(cx))
                     .child(page(block(Phase::Empty, "Open a page".to_string()).icon(assets::GLOBE).hint(how).named("state-browser-idle")))
