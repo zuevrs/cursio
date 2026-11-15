@@ -215,7 +215,11 @@ impl ChatView {
                 let button = self.chip_button(cx, at, id, parts, bare, theme.pill_hover);
                 let told = view.clone();
                 // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`).
-                let tall = newroom::menus::first(control, extras.len(), agents.is_some());
+                let tall = if agents.is_some() && self.menu_tabbed(cx) {
+                    newroom::menus::first_tabbed(control, extras.len(), self.is_omp_thread(cx))
+                } else {
+                    newroom::menus::first(control, extras.len(), agents.is_some())
+                };
                 let way = self.menu_way(at, tall);
                 let menu = model_menu::ModelMenuButton::new(("model-menu", at), button, way.anchor(), control, extras.clone(), live.clone(), view)
                     .agents(agents)

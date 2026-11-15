@@ -7,23 +7,15 @@
 //! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
-use crate::chat_ui::agent_tabs::{self, Entry, Facts, Tab, Tabs, Who};
+use crate::chat_ui::agent_tabs::{self, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, Tab, Tabs, Who};
 use gpui_kit::ScrollHandle;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
-/// A tab's width and height: a mark of a compact size, with room for the pointer.
-const TAB_BOX: f32 = 32.0;
 /// The mark an agent's tab is drawn with, and the agent's mark in front of a row of the star tab.
 const TAB_MARK: f32 = 16.0;
 const ROW_MARK: f32 = 14.0;
-/// How tall a row of the list is with the gap that follows it: the list's own height is this many times the rows it shows.
-const ROW_PITCH: f32 = MENU_ROW + 2.0;
 /// What the rest of the menu and the window's bar take of the height, so that the list is made shorter in a window that is not tall (`list_rows`).
 const REST_OF_MENU: f32 = 420.0;
-/// The fewest rows the list shows, in a window that is as short as it can be.
-const LEAST_ROWS: usize = 3;
-/// How far from the pane's edge the field's well stands inside the menu: the library's menu padding, read from the panel round the rows.
-const WELL_AIR: f32 = 0.0;
 
 /// What the head tells the menu it sits in.
 pub(in crate::chat_ui) enum TabsEvent {
@@ -267,11 +259,12 @@ impl AgentTabs {
         }
     }
 
-    /// How many rows the list shows before it scrolls: all it may, in a window that is tall, and fewer in one that is not, so that the menu, which opens upward from its
-    /// chip, stays inside the window.
-    fn list_rows(window: &Window) -> usize {
+    /// How many rows tall the list is, for every tab: as many as the Thread's own agent lists up to the most that a menu shows (`agent_tabs::list_rows`), and fewer in a window that
+    /// is not tall, so that the menu, which opens upward from its chip, stays inside the window. The menu's plan counts the first (`newroom::menus::first_tabbed`), which is never less.
+    fn list_rows(window: &Window, control: &chat_options::ModelControl) -> usize {
         let room = f32::from(window.bounds().size.height) - REST_OF_MENU;
-        ((room / ROW_PITCH).floor().max(0.0) as usize).clamp(LEAST_ROWS, agent_tabs::LIST_ROWS)
+        let by_window = ((room / ROW_PITCH).floor().max(0.0) as usize).max(LEAST_ROWS);
+        agent_tabs::list_rows(control).min(by_window)
     }
 
     /// The row of tabs.
@@ -365,7 +358,7 @@ impl Render for AgentTabs {
                 }
             }))
             .child(tabs)
-            .child(named(design::divider(&theme, Tone::Floating).mb(px(WELL_AIR)), || "chat-model-tabs-rule".to_string()))
+            .child(named(design::divider(&theme, Tone::Floating), || "chat-model-tabs-rule".to_string()))
             .child(well)
             .child(list)
     }
@@ -430,10 +423,8 @@ impl AgentTabs {
                     } else {
                         (format!("{}-{}", self.control.id, pick.who.slug()), model_marks::Lead::Nothing, None)
                     };
-                    let lead_room = star_tab || !matches!(lead, model_marks::Lead::Nothing);
                     let most = most - if star_tab { ROW_MARK + S2 - 2.0 } else { 0.0 };
                     let row = side_row(&self.view, &id, &pick.value, &pick.title, pick.tip.as_deref(), pick.thinks, lead, second, self.live.clone(), place - 1, stars.as_ref(), most)(window, cx);
-                    let _ = lead_room;
                     // In the star tab the agent's own mark stands before the name, so that a starred model says whose it is.
                     let row = if star_tab {
                         let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&pick.who.name), agent_list::face_of(&pick.who.name), None, *theme);
@@ -495,8 +486,9 @@ impl AgentTabs {
                 .child(div().flex_1().min_w_0().child(content));
             lines.push(line.into_any_element());
         }
-        let shown = Self::list_rows(window) as f32;
-        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).max_h(px(shown * ROW_PITCH)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
+        // The list is as tall for every tab (a tab with fewer rows leaves room): the menu keeps its height while the tabs are walked.
+        let shown = Self::list_rows(window, &self.control) as f32;
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
         named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
     }
 }
