@@ -138,6 +138,14 @@ const NONE: Case = Case {
 /// Shift and Enter pressed and let go of, as the win32 input mode writes keys: `Vk ; Sc ; Uc ; Kd ; Cs ; Rc _`. The state is 0x10 while Shift is down.
 const SHIFT_ENTER_WIN32: &str = "\x1b[16;42;0;1;16;1_\x1b[13;28;13;1;16;1_\x1b[13;28;13;0;16;1_\x1b[16;42;0;0;0;1_";
 
+/// A picture of one dot in each of the ways a program prints one: the kitty graphics protocol (an APC `G` with a PNG), the inline image of iTerm2 (an OSC 1337 with the
+/// same file), and a sixel (a DCS `q` with one red column of 4 by 6 dots), and the question that the programs which print pictures ask first (is the kitty protocol here). Only
+/// whether they come whole is looked at here: what a pane draws of them is `term_images`.
+const KITTY_PICTURE: &str = "\x1b_Ga=T,f=100,i=7;iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\x1b\\";
+const ITERM_PICTURE: &str = "\x1b]1337;File=inline=1;width=1;height=1:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==\x07";
+const SIXEL_PICTURE: &str = "\x1bPq#0;2;100;0;0#0!4~\x1b\\";
+const KITTY_QUERY: &str = "\x1b_Gi=31,s=1,v=1,a=q,t=d,f=24;AAAA\x1b\\";
+
 const CASES: &[Case] = &[
     // What the console says at its start and at its end, and in answer to nothing: taken off the rows that follow.
     Case { name: "nothing is written or typed", ..NONE },
@@ -181,6 +189,13 @@ const CASES: &[Case] = &[
         passes: &["\x1b[?1000h", "\x1b[?1006h"],
         ..NONE
     },
+    // The pictures that `icat` and `chafa` print and the question that they ask first (A875 item 4): which of them the console hands to the terminal. Measured on build 26200 with the
+    // flags of `CreatePseudoConsole` at 0, and again with 8 (passthrough): the same. The console drops the APC of the kitty protocol and the DCS of a sixel, so a program that prints
+    // either shows nothing in a pane, and its question never gets to the terminal that could answer it (the answer, typed, does reach the program). The OSC 1337 of iTerm2 comes whole.
+    Case { name: "picture: kitty graphics, a PNG (APC G)", expect: ("filtered", "-"), writes: KITTY_PICTURE, passes: &[KITTY_PICTURE], ..NONE },
+    Case { name: "picture: inline image of iTerm2 (OSC 1337)", expect: ("works", "-"), writes: ITERM_PICTURE, passes: &[ITERM_PICTURE], ..NONE },
+    Case { name: "picture: sixel (DCS q)", expect: ("filtered", "-"), writes: SIXEL_PICTURE, passes: &[SIXEL_PICTURE], ..NONE },
+    Case { name: "picture: kitty graphics, the query and the terminal's OK", expect: ("filtered", "works"), writes: KITTY_QUERY, types: "\x1b_Gi=31;OK\x1b\\", passes: &[KITTY_QUERY], ..NONE },
 ];
 
 fn hex(bytes: &[u8]) -> String {
