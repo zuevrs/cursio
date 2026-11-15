@@ -1445,7 +1445,7 @@ impl ApcParser {
 
     /// The bytes that move the cursor past the picture that the sequence just read put on the screen, as a terminal that shows pictures does
     /// (Kitty's protocol, which pictures of iTerm2 follow where both are taken): down by the rows that the picture covers less one, and right
-    /// by the columns that it covers, so that what the program prints next, a newline and the prompt, is under the picture and not behind it.
+    /// by the columns that it covers (on Windows not by the columns: the console host does not know them), so that what the program prints next, a newline and the prompt, is under the picture and not behind it.
     /// None for a picture that the program asked to leave the cursor alone (`C=1`), and for a cell whose size the window has not said: the
     /// picture then covers what is printed after it, as it did (b569). The size of the picture in cells is what the window draws
     /// (`Placement::layout_size`, as `images_view` takes it), and never more than the screen, whose rows the program can scroll but not outgrow.
@@ -1465,7 +1465,14 @@ impl ApcParser {
         let (width, height) = landing.placement.layout_size(stored, cell_w, cell_h, columns);
         let rows = ((height / cell_h).ceil().max(1.0) as usize).min(term.screen_lines().max(1));
         let covered = (width / cell_w).ceil().max(1.0) as usize;
-        let column = (landing.placement.col as usize).saturating_add(covered).min(columns.saturating_sub(1));
+        // Not on Windows: the console host between the program and the pane keeps a screen of its own and does not know that a picture took columns. Its cursor stays in the column where the picture began, so
+        // for the line that follows it sends a line feed and no carriage return, and with the cursor moved right that line began at the picture's right edge (looked at, A875 item 4). The rows it can
+        // not be told either, but they are right where the program is at the foot of the screen, which is where a pane in use is (a picture printed higher is out of step with it: the notes of `os_conpty`).
+        let column = if cfg!(windows) {
+            landing.placement.col as usize
+        } else {
+            (landing.placement.col as usize).saturating_add(covered).min(columns.saturating_sub(1))
+        };
         let mut bytes = vec![b'\n'; rows - 1];
         bytes.extend_from_slice(format!("\x1b[{}G", column + 1).as_bytes());
         Some(bytes)
@@ -1855,3 +1862,8 @@ mod shared_tests;
 #[cfg(test)]
 #[path = "term_images_kitty_media_tests.rs"]
 mod kitty_media_tests;
+
+/// Where the cursor is after a picture on Windows, where a console host sits in front of the pane.
+#[cfg(test)]
+#[path = "term_images_console_tests.rs"]
+mod console_tests;
