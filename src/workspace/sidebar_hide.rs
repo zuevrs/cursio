@@ -533,10 +533,12 @@ impl Workspace {
         )
     }
 
-    /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was.
-    pub(super) fn show_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    /// The same button in the bar while the list is away, first, in the place where the head's was: it brings the list back, as wide as it was. It is a disc where it stands in
+    /// the plate of the pill (`in_plate`) and the bar's own button where it does not.
+    pub(super) fn show_toggle(&self, in_plate: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::bar_button("side-show", self.panel_sign(), self.theme)
+                .in_plate(in_plate)
                 .tooltip(widgets::tip("Show the tab list", None, None, self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     this.bring_back_the_list(cx);

@@ -521,6 +521,17 @@ impl IconButton {
         self
     }
 
+    /// Whether it stands in a plate (`design::Surface::plate`, a capsule as high as the bar's button and its room): its corner is then the plate's less the room, which for the
+    /// bar's button is half its height, a disc (`design::inner_radius`), so the fill of its states runs round in the plate. Say it after `boxed`.
+    pub fn in_plate(mut self, yes: bool) -> Self {
+        if yes {
+            let radius = design::inner_radius(design::capsule_corner(design::rhythm::PLATE), design::rhythm::PLATE_ROOM);
+            self.el = self.el.rounded(px(radius));
+            self.radius = radius;
+        }
+        self
+    }
+
     /// What it says when it is rested on: its name, and the key that does the same (`widgets::tip_for_icon`). It has no words of
     /// its own, so its name is all the words there are.
     pub fn tip(self, label: &'static str, shortcut: Option<&str>) -> Self {

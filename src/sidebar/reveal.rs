@@ -63,11 +63,12 @@ impl LightsSize {
     }
 }
 
-/// How tall a capsule is, in design points: a button of the bar (`design::rhythm::CONTROL`, 28) and `INSIDE` of room above and below it.
-pub const CAPSULE: f32 = 32.0;
+/// How tall a capsule is, in design points: a button of the bar (`design::rhythm::CONTROL`, 28) and `INSIDE` of room above and below it. It is the height of every plate
+/// (`design::rhythm::PLATE`).
+pub const CAPSULE: f32 = crate::design::rhythm::PLATE;
 
 /// The room round the buttons inside their capsule, and between two of them, in design points.
-pub const INSIDE: f32 = 2.0;
+pub const INSIDE: f32 = crate::design::rhythm::PLATE_ROOM;
 
 /// The space between two capsules, in design points.
 pub const BETWEEN: f32 = 6.0;

@@ -41,6 +41,8 @@ mod baseline_tests;
 mod motion_tests;
 #[path = "look_rules/frame_tests.rs"]
 mod frame_tests;
+// It reads `design`, which is the window's.
+#[cfg(feature = "gui")]
 #[path = "look_rules/one_rounding_tests.rs"]
 mod one_rounding_tests;
 
@@ -634,6 +636,14 @@ fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Opti
     // `mark::stack` and by `Place::square` of every caller: the same two rungs.
     if e == "place.radius" {
         return Some(vec![6.0, 10.0]);
+    }
+    // The corner of a plate is half its height, which is what a pill is (`design::capsule_corner`), and the corner of what stands in a padded frame is a rung of the ladder
+    // (`design::inner_radius`): each is read as what it comes to, as the two above are, and `look_rules/one_rounding_tests.rs` holds the numbers.
+    if e.starts_with("capsule_corner(") || e.starts_with("design::capsule_corner(") {
+        return Some(vec![999.0]);
+    }
+    if e.starts_with("inner_radius(") || e.starts_with("design::inner_radius(") {
+        return Some(vec![6.0, 10.0, 14.0]);
     }
     // The corner of a step of what floats (`design::Elevation`, drawn by `Surface::elevated`) is handed in from the step: `POP`'s is a control's, `CARD`'s and `SHEET`'s are a
     // panel's, and `small` takes the small rung. `design/elevation_tests.rs` holds every step to one of the three, so the grep reads it as the three and leaves no corner handed.
