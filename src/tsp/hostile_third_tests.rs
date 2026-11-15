@@ -130,7 +130,9 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
     let mut matrix = Matrix::new("tsp splice");
     // A text of six million letters, edited at its end two hundred times: one letter is put in and one is taken out each time. The splice made the text a
     // list of 16-bit units and a list again and a text again, three copies of it for each edit.
-    matrix.cell("200 splices of a text of 6,000,000 letters", 6_000_000, || {
+    // What the cells hold at most is the text put in (the pieces, the joined body, the value that is read, the node's copy and the copy that tells the window
+    // each have it once, and the cell has its own), so the bound of memory is nine times the text: the edits themselves hold nothing, which the time shows.
+    matrix.cell_costing("200 splices of a text of 6,000,000 letters", 6_000_000, 1, 9, || {
         let mut tsp = with_text(6_000_000);
         let took = cpu_of(|| {
             for at in 0..200 {
@@ -146,7 +148,7 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
         need(text.len() == 6_000_000 && text.contains('b'), || format!("the text is {} letters", text.len()))
     });
     // The same in ONE frame: a hundred splices said together, which the pane's lock is held for as one piece of work.
-    matrix.cell("a frame of 100 splices of a text of 6,000,000 letters", 6_000_000, || {
+    matrix.cell_costing("a frame of 100 splices of a text of 6,000,000 letters", 6_000_000, 1, 9, || {
         let mut tsp = with_text(6_000_000);
         let ops: Vec<Value> = (0..100).map(|at| json!(["splice", "t", 5_999_990 + (at % 5), 1, "b"])).collect();
         let took = cpu_of(|| {
@@ -156,8 +158,10 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
         eprintln!("MEASURE tsp splice | a frame of 100 splices of a text of 6,000,000 letters | {} ms of CPU", took.as_millis());
         need(took < slack_for(Duration::from_secs(1)), || format!("a frame of 100 splices took {took:?} of CPU"))
     });
-    // The same with letters of two bytes: the offsets are in 16-bit units and a letter of two bytes is one.
-    matrix.cell("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, || {
+    // The same with letters of two bytes: the offsets are in 16-bit units and a letter of two bytes is one. The text is walked up to the place of the edit (the
+    // first byte of each letter says how long it is) and is never copied: that walk is what is left, about 17 ms for each edit of six megabytes in this program,
+    // where this crate is not optimised, against 100 ms and more that the copies cost; six seconds for the two hundred is the bound, a third of what they cost.
+    matrix.cell_costing("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, 1, 9, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
         let node = json!({ "id": "t", "k": "text", "p": { "text": "\u{e9}".repeat(3_000_000) } });
@@ -168,7 +172,7 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
             }
         });
         eprintln!("MEASURE tsp splice | 200 splices of a text of 3,000,000 letters of two bytes | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(2)), || format!("200 splices took {took:?} of CPU"))?;
+        need(took < slack_for(Duration::from_secs(6)), || format!("200 splices took {took:?} of CPU"))?;
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let text = surface.nodes["t"].props["text"].as_str().unwrap_or_default();
         need(text.chars().count() == 3_000_000 && text.contains('b'), || format!("the text is {} letters", text.chars().count()))
@@ -343,16 +347,29 @@ fn what_a_surface_holds_in_all_is_bounded_and_not_only_each_part_of_it() {
 
 // ---- a frame's cost: the work that the pane's lock is held for
 
+/// The text of a frame of `count` operations that each set one property of the node `main`, written as a program writes it. The cells that measure what the
+/// host holds for a frame do not build it as a tree of values: that tree is a hundred times the text and would be counted as the host's.
+fn set_frame(count: usize) -> String {
+    let mut body = String::from(r#"{"sf":"s:1","s":2,"ops":["#);
+    for n in 0..count {
+        if n > 0 {
+            body.push(',');
+        }
+        body.push_str(&format!(r#"["set","main",{{"k":{n}}}]"#));
+    }
+    body.push_str("]}");
+    body
+}
+
 #[test]
 fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
     let mut matrix = Matrix::new("tsp frame cost");
-    // A frame of a quarter of a million operations (about 5 MB, five parts each) has more parts than a frame is read with (`MOST_PARTS`): it is refused whole,
+    // A frame of a quarter of a million operations (about 7 MB, five parts each) has more parts than a frame is read with (`MOST_PARTS`): it is refused whole,
     // before it is read, and the program is told. It was read, to a list of values that held half a gigabyte, and cloned to tell the windows.
     matrix.cell("a frame of 250,000 set operations is refused whole", 5_500_000, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
-        let ops: Vec<Value> = (0..250_000).map(|n| json!(["set", "main", { "k": n }])).collect();
-        let body = json!({ "sf": "s:1", "s": 2, "ops": ops }).to_string();
+        let body = set_frame(250_000);
         let mut told = Vec::new();
         let mut sent = 0;
         let took = cpu_of(|| {
@@ -367,13 +384,12 @@ fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
         need(told.len() == 1 && told[0].contains("parts"), || format!("the program was told {told:?}"))?;
         need(sent == 0 && tsp.doc.surface_mut("s:1").is_some_and(|surface| !surface.nodes["main"].props.contains_key("k")), || "a frame that was refused was done in part".to_string())
     });
-    // A frame within it is read and done, and the figures are for the report: what it holds while it is read is about a hundred times what it has on the wire,
-    // which is why the parts are bounded and not only the bytes.
+    // A frame within it is read and done, and the figures are for the report: what it holds while it is read is many times what it has on the wire, which is
+    // why the parts are bounded and not only the bytes.
     matrix.cell_costing("a frame of 35,000 set operations", 950_000, 1, 120, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
-        let ops: Vec<Value> = (0..35_000).map(|n| json!(["set", "main", { "k": n }])).collect();
-        let body = json!({ "sf": "s:1", "s": 2, "ops": ops }).to_string();
+        let body = set_frame(35_000);
         let mut sent = 0;
         let mut told = Vec::new();
         let took = cpu_of(|| {
