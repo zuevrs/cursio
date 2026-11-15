@@ -4,7 +4,7 @@
 
 ## What it does, once it is published
 
-`brew install cursio-dev/tap/cursio` would have Homebrew download the release's own `Cursio-VERSION-arm64.dmg` with its own curl (which puts no
+`brew install zuevrs/tap/cursio` would have Homebrew download the release's own `Cursio-VERSION-arm64.dmg` with its own curl (which puts no
 quarantine mark on what it writes), check it against `sha256`, open the image and put `Cursio.app` in its folders. `caveats` then prints the
 command that opens it and the command that links it into `~/Applications`. It is the same file that `release/install.sh` and the update check read.
 
@@ -13,7 +13,7 @@ Apple Developer ID yet.
 
 ## What is NOT done
 
-- **No tap.** A tap is a repository of its own (for example `cursio-dev/homebrew-tap`) and Homebrew reads it over the network, so in practice
+- **No tap.** A tap is a repository of its own (for example `zuevrs/homebrew-tap`) and Homebrew reads it over the network, so in practice
   it is public. Creating it is the owner's decision. Until then `brew audit` and `brew install` have nothing to take the file from.
 - **No release to download.** Cursio's repository is private, so the address in `url` answers 404 for everyone without access. Opening the
   repository is the owner's decision too.
