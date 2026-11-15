@@ -42,13 +42,6 @@ fn with_option(mut said: Value, id: &str, value: Value) -> Value {
     said
 }
 
-/// What Gemini says, with its mode set to `id` (it tells its modes in the old way, not as an option).
-fn gemini_in(id: &str) -> Value {
-    let mut said = fixtures::gemini();
-    said["modes"]["currentModeId"] = json!(id);
-    said
-}
-
 /// The agent as the fixtures name it, set to the mode `value`: the option of its mode where it has one, its `modes` where it has those.
 fn said_in(label: &str, value: &str) -> Value {
     let (_, _, said) = agents().into_iter().find(|(name, ..)| *name == label).unwrap_or_else(|| panic!("an agent `{label}`"));
@@ -79,7 +72,7 @@ fn every_agent_of_the_fixtures_has_its_chip_made_from_what_it_told() {
         ("Codex, the newest presets", Some(("Auto review", None, vec!["read-only", "workspace-write", "agent-full-access"], Some(("collaboration_mode", false))))),
         ("Cursor Agent, a select of how much it thinks", Some(("Agent", None, vec![], None))),
         ("Cursor Agent, a switch of thinking", Some(("Agent", None, vec![], None))),
-        ("OpenCode", Some(("Build", None, vec![], None))),
+        ("OpenCode", Some(("build", None, vec![], None))),
         ("Pi", None),
         ("dsh", Some(("Agent", None, vec![], None))),
         ("Gemini CLI", Some(("Supervised", Some(Level::Supervised), vec!["default", "autoEdit", "yolo"], Some(("mode", false))))),

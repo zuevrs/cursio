@@ -59,15 +59,6 @@ impl Level {
             Level::Full => assets::LOCK_OPEN,
         }
     }
-
-    /// What a script calls the level.
-    pub(super) fn slug(self) -> &'static str {
-        match self {
-            Level::Supervised => "supervised",
-            Level::AutoEdits => "auto-edits",
-            Level::Full => "full",
-        }
-    }
 }
 
 /// What the switch of the plan says it does.
@@ -174,18 +165,6 @@ pub(super) struct Plan {
     pub(super) own: Option<ModeControl>,
 }
 
-impl Plan {
-    /// Whether the chip opens a menu of this file's own (the levels and the plan), and not the agent's own list of its modes.
-    pub(super) fn has_menu(&self) -> bool {
-        self.own.is_none()
-    }
-
-    /// The rows of the menu, as the number of things it holds: for a test that counts them, and for the height of the menu.
-    pub(super) fn count(&self) -> usize {
-        self.rows.len() + usize::from(self.plan.is_some())
-    }
-}
-
 /// What a value is worded as in the chip when the table has no level for it: the agent's own title of it, else the agent's own name of the mode that is on.
 fn own_words(control: &ModeControl, choices: &[Choice]) -> String {
     choices.iter().find(|choice| choice.current).map_or_else(|| control.chip.clone(), |choice| choice.title.clone())
@@ -286,9 +265,12 @@ pub(super) fn tall(plan: &Plan, room: Option<f32>) -> f32 {
     if let Some(control) = &plan.own {
         return newroom::menus::mode(control, room);
     }
-    let mut rows: Vec<f32> = plan.rows.iter().map(|_| card_kit::row_height(1.0, false)).collect();
+    // A note is counted in the lines it comes to in the width the menu has, taken high as the other menus take it (a pane under 340 points makes the notes wrap), so that the plan is never
+    // short of the menu that is drawn; the note of the plan has the switch beside it.
+    let note = model_menu::within(MENU_MAX, room) - MENU_ROW_AROUND;
+    let mut rows: Vec<f32> = plan.rows.iter().map(|row| card_kit::row_height(newroom::menus::lines(row.level.allows(), note), false)).collect();
     if plan.plan.is_some() {
-        rows.push(card_kit::row_height(2.0, false));
+        rows.push(card_kit::row_height(newroom::menus::lines(PLAN_WORDS, note - SWITCH_W - S2), false));
     }
     let rule = if plan.rows.is_empty() || plan.plan.is_none() { 0.0 } else { 5.0 };
     (10.0 + rows.iter().sum::<f32>() + 2.0 * rows.len().saturating_sub(1) as f32 + rule + 4.0).min(newroom::MENU_HIGH)

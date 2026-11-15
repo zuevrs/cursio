@@ -414,14 +414,14 @@ mod tests {
         let two = Facts { running: 2, ..Facts::default() };
         assert_eq!(chips(&two), vec![Chip { kind: Kind::Running, text: "Running 2".into(), dot: None, lead: false }], "alone it is a row of one chip, with no dot");
         assert!(chips(&Facts { running: 0, ..Facts::default() }).is_empty(), "nothing left running, no chip");
-        // Mended to the new fact (fix227): `Undo off` stood before this chip in the row (the other eight, `+1`), and does not now, so the row has seven others and the count is the same `+1`.
+        // The row has six chips before the one of what runs (the branch's chip is the chain at the left of the bar's foot, and `Undo off` has none), and the count is `+1`.
         let all = Facts { running: 3, ..all_facts() };
         let got = chips(&all);
-        assert_eq!(got.len(), 8);
+        assert_eq!(got.len(), 7);
         assert_eq!(got.last().map(|chip| (chip.kind, chip.text.as_str())), Some((Kind::Running, "Running 3")), "after the server's, the very last");
-        // A room that holds the other seven and `+1` and no more: what runs is what goes behind the count.
-        let seven = got[..7].iter().map(Chip::width).sum::<f32>() + GAP * 6.0;
-        let room = seven + GAP + More { count: 1, dot: None }.width() + 0.5;
+        // A room that holds the other six and `+1` and no more: what runs is what goes behind the count.
+        let six = got[..6].iter().map(Chip::width).sum::<f32>() + GAP * 5.0;
+        let room = six + GAP + More { count: 1, dot: None }.width() + 0.5;
         let row = plan(&all, room, None);
         assert_eq!(kinds(&row.folded), [Kind::Running], "{row:?}");
         assert_eq!(row.more, Some(More { count: 1, dot: None }), "what runs is no call on the person: the count has no dot for it");
@@ -574,8 +574,9 @@ mod tests {
     #[test]
     fn the_working_line_takes_its_room_out_of_the_row() {
         let rest = Facts { plan: None, agents: AgentsFacts::default(), queued: 0, ..all_facts() };
-        let alone = plan(&rest, 700.0, None);
-        let with_pill = plan(&rest, 700.0, Some(PILL_LEAST + 200.0));
+        // 500 points hold the three chips of a Thread at rest (281) and do not hold them beside a wide line (the chip of the branch was a fourth, and 700 was the room that mattered).
+        let alone = plan(&rest, 500.0, None);
+        let with_pill = plan(&rest, 500.0, Some(PILL_LEAST + 200.0));
         assert!(with_pill.folded.len() > alone.folded.len(), "a wide working line leaves less of the row: {alone:?} / {with_pill:?}");
     }
 
