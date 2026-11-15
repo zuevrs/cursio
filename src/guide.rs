@@ -5,8 +5,8 @@
 use std::path::{Path, PathBuf};
 
 /// The repository the guide's page is in when the build does not name another one (`update_check::release_repo`): the one repository of
-/// Cursio, `cursio-dev/cursio`.
-const REPO: &str = "cursio-dev/cursio";
+/// Cursio, `zuevrs/cursio`.
+const REPO: &str = "zuevrs/cursio";
 
 /// Where the guide is in the repository and in the docs that the app carries, and the branch its page is read at.
 const FILE: &str = "docs/GUIDE.md";
@@ -63,7 +63,7 @@ mod tests {
 
     #[test]
     fn the_page_is_the_guide_in_the_repository_on_the_main_branch() {
-        assert_eq!(page("cursio-dev/cursio"), "https://github.com/cursio-dev/cursio/blob/main/docs/GUIDE.md");
+        assert_eq!(page("zuevrs/cursio"), "https://github.com/zuevrs/cursio/blob/main/docs/GUIDE.md");
         assert_eq!(page("someone/fork"), "https://github.com/someone/fork/blob/main/docs/GUIDE.md");
     }
 
@@ -100,7 +100,7 @@ mod tests {
     fn what_is_opened_is_the_file_when_the_app_has_it_and_else_the_page() {
         let root = crate::testkit::scratch::fresh("guide-target");
         let program = root.join("cursio");
-        assert_eq!(target(Some(&program), None), Target::Page("https://github.com/cursio-dev/cursio/blob/main/docs/GUIDE.md".to_string()));
+        assert_eq!(target(Some(&program), None), Target::Page("https://github.com/zuevrs/cursio/blob/main/docs/GUIDE.md".to_string()));
         assert_eq!(target(None, Some("someone/fork")), Target::Page(page("someone/fork")), "the build's own repository");
         assert_eq!(target(None, None), Target::Page(page(REPO)));
         touch(&root.join(FILE));
