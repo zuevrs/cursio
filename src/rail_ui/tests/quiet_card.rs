@@ -1,9 +1,11 @@
 //! The quiet column (`design21_rail_card_calm`, the owner's «дизайн карточек рейла стремный» of 2026-11-07 14:16, way A): the head is ONE line with a bare mark and the
 //! state in one word, under it ONE line of facts with the cost last, the answer has no bar unless the card waits for the person, the reply is the Thread's field with
 //! the send inside it and two quiet buttons after it, and the line of keys has two hints and says `esc` only once a key was pressed in the card. One test for each.
+//! MENDED to the new fact (design58_rail_modern_look, his A885): the state is ONE small pill in the same line, the facts are ONE row of chips, the two buttons are
+//! buttons with words in a foot under the field, and the line of keys is the caps of the keys on the things they press; each of them still stands in ONE line, ONE row
+//! or ONE foot, and the tests below say so for each.
 
 use super::*;
-use crate::design::card as anatomy;
 use crate::theme::Appearance;
 use gpui_kit::{AbsoluteLength, Fill, StyleRefinement};
 
@@ -71,19 +73,20 @@ fn the_head_is_one_line_a_bare_mark_the_title_and_the_state_in_one_word(cx: &mut
             assert!(part[1] >= surface[1] + INSET as f32 - 1.0 && bottom(part) <= surface[1] + (INSET + rail::HEAD_ROW) as f32 + 1.0, "{name} is in the head's row: {part:?}");
         }
         assert!(mark[0] < title[0] && right(title) <= state[0] + 0.5 && right(state) <= close[0] + 0.5, "in this order: {mark:?} {title:?} {state:?} {close:?}");
-        // The state is a line of the quiet size (a dot and a word), not a phrase on two lines.
-        assert!(state[3] <= anatomy::SUB_LINE + 0.5, "{state:?}");
+        // MENDED to the new fact (design58_rail_modern_look): the state is ONE pill (a dot and a word on a ground of its colour), as tall as a chip's row and no taller,
+        // not a phrase on two lines.
+        assert!(is(state[3], f64::from(head::PILL)), "the pill is {} high: {state:?}", head::PILL);
     })
     .unwrap();
     rail::clear_slot_controls();
 }
 
 #[gpui_kit::test]
-fn the_facts_are_one_line_with_the_cost_last_and_no_label(cx: &mut gpui_kit::TestAppContext) {
+fn the_facts_are_one_row_of_chips_with_the_cost_last_and_no_label(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(done_thread());
-    // The words: where, for how long, what it runs on, and the cost LAST, joined by middle dots; a label (`Model`, `Cost`) is not part of it.
+    // The words: where, for how long, what it runs on, and the cost LAST, in the order of the line; a label (`Model`, `Cost`) is not part of it. A chip says each part.
     let line = rail::facts_line(&card.agent).expect("a line of facts");
     assert_eq!(line.text(), "alpha \u{b7} 39s \u{b7} deepseek-official \u{b7} high \u{b7} $0.22");
     assert_eq!(line.cost.as_deref(), Some("$0.22"));
@@ -93,13 +96,23 @@ fn the_facts_are_one_line_with_the_cost_last_and_no_label(cx: &mut gpui_kit::Tes
         window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&card) as f32)));
         window.bounds_changed(cx);
         crate::probe::forget_named("rail-");
-        let seen = drawn(window, cx, &["rail-card", "rail-card-title", "rail-card-facts", "rail-card-facts-cost"]);
+        let seen = drawn(
+            window,
+            cx,
+            &["rail-card", "rail-card-title", "rail-card-facts", "rail-card-chip-0", "rail-card-chip-1", "rail-card-chip-2", "rail-card-facts-cost"],
+        );
         let (title, facts, cost) = (seen.of("rail-card-title"), seen.of("rail-card-facts"), seen.of("rail-card-facts-cost"));
-        // ONE line of the quiet size under the head, and the cost is the last thing in it, at its end and inside it.
-        assert!(is(facts[3], rail::FACTS), "one line: {facts:?}");
+        // MENDED to the new fact (design58_rail_modern_look): ONE row of `CHIPS` under the head, a chip for each part (the model with its effort is ONE chip), and the cost is the
+        // last of them, a chip as tall as the others, inside the row.
+        assert!(is(facts[3], rail::CHIPS), "one row: {facts:?}");
         assert!(facts[1] >= bottom(title) - 1.0, "under the head: {title:?} then {facts:?}");
-        assert!(cost[0] > facts[0] + facts[2] / 2.0 && right(cost) <= right(facts) + 0.5, "the cost is last: {cost:?} in {facts:?}");
-        assert!(f64::from(cost[3]) <= rail::FACTS, "{cost:?}");
+        assert!(is(cost[3], rail::CHIPS - 2.0), "a chip of the row's height less its two points of air: {cost:?}");
+        let chips: Vec<[f32; 4]> = (0..3).map(|ix| seen.of(&format!("rail-card-chip-{ix}"))).collect();
+        assert!(!seen.has("rail-card-chip-3"), "the cost is its own name and not a fourth of the others: {:?}", seen.0.keys().collect::<Vec<_>>());
+        for pair in chips.windows(2) {
+            assert!(pair[0][0] < pair[1][0] && right(pair[0]) <= pair[1][0] + 0.5, "the chips are in the order of the line: {chips:?}");
+        }
+        assert!(right(chips[2]) <= cost[0] + 0.5 && right(cost) <= right(facts) + 0.5, "the cost is last: {chips:?} then {cost:?} in {facts:?}");
     })
     .unwrap();
     rail::clear_slot_controls();
@@ -145,7 +158,7 @@ fn the_field_of_the_reply_is_the_threads_field_with_the_radius_of_a_control() {
 }
 
 #[gpui_kit::test]
-fn the_send_is_inside_the_field_and_the_arrow_and_the_check_are_two_quiet_buttons_after_it(cx: &mut gpui_kit::TestAppContext) {
+fn the_send_is_inside_the_field_and_open_and_seen_are_buttons_with_words_in_the_foot_under_it(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let card = plain_card(done_thread());
@@ -157,10 +170,13 @@ fn the_send_is_inside_the_field_and_the_arrow_and_the_check_are_two_quiet_button
         let seen = drawn(window, cx, &["rail-card", "rail-reply", "rail-send", "rail-open", "rail-seen"]);
         let (reply, send, open, check) = (seen.of("rail-reply"), seen.of("rail-send"), seen.of("rail-open"), seen.of("rail-seen"));
         assert!(send[0] >= reply[0] && right(send) <= right(reply) + 0.5 && send[1] >= reply[1] && bottom(send) <= bottom(reply) + 0.5, "the send is in the field: {send:?} in {reply:?}");
-        assert!(open[0] >= right(reply) - 0.5 && check[0] >= right(open) - 0.5, "the arrow, then the check, after the field: {reply:?} {open:?} {check:?}");
-        // Quiet: two buttons of the size of an icon button, no taller than the field.
+        // MENDED to the new fact (design58_rail_modern_look): two buttons with words (`Open`, `Seen`), `FOOTER` high, in the foot UNDER the field a gap of `FOOT_GAP` from it, the one
+        // after the other; a picture alone in a box of an icon's size said nothing until the pointer rested on it.
+        assert!(open[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0 && check[1] >= bottom(reply) + FOOT_GAP as f32 - 1.0, "under the field: {reply:?} {open:?} {check:?}");
+        assert!(check[0] >= right(open) - 0.5, "Open, then Seen: {open:?} {check:?}");
         for (name, part) in [("open", open), ("seen", check)] {
-            assert!(is(part[2], f64::from(crate::controls::ICON_BUTTON)) && is(part[3], f64::from(crate::controls::ICON_BUTTON)), "{name}: {part:?}");
+            assert!(is(part[3], FOOTER), "{name} is a button of the foot's height: {part:?}");
+            assert!(part[2] > crate::controls::ICON_BUTTON, "{name} has a word and is wider than a square: {part:?}");
         }
     })
     .unwrap();
@@ -168,27 +184,42 @@ fn the_send_is_inside_the_field_and_the_arrow_and_the_check_are_two_quiet_button
 }
 
 #[gpui_kit::test]
-fn the_line_of_keys_has_two_hints_and_esc_is_there_only_once_a_key_was_pressed_in_the_card(cx: &mut gpui_kit::TestAppContext) {
+fn the_keys_are_caps_on_what_they_press_and_esc_is_there_only_once_a_key_was_pressed_in_the_card(cx: &mut gpui_kit::TestAppContext) {
     let _turn = one_at_a_time();
     rail::clear_slot_controls();
     let done = plain_card(done_thread());
     let working = plain_card(agent(3, Look::Working));
-    // Two hints at most (what to do, and what marks it seen), and `j/k` is no hint of the card.
-    assert_eq!(hint_of(&done, false), "r reply \u{b7} e seen");
-    assert_eq!(hint_of(&working, false), "r reply");
+    // MENDED to the new fact (design58_rail_modern_look): the line of two hints is gone and each key is a cap on the thing it presses (which card has which: `key_caps.rs`).
+    let caps = |card: &Card, keyed: bool| keycaps::caps_of(card, keyed);
+    assert_eq!((caps(&done, false).reply, caps(&done, false).seen), (Some("R"), Some("E")));
+    assert_eq!((caps(&working, false).reply, caps(&working, false).seen), (Some("R"), None));
     for card in [&done, &working] {
-        for keyed in [false, true] {
-            assert!(!hint_of(card, keyed).contains("j/k"), "{keyed}: {}", hint_of(card, keyed));
-        }
-        assert!(hint_of(card, true).ends_with("esc close") && !hint_of(card, false).contains("esc"), "esc only once a key was pressed");
+        assert!(!caps(card, false).esc && caps(card, true).esc, "esc only once a key was pressed");
     }
     // The keyboard comes into the card by a key (the shell's `open_card` asks for it without typing), and a pointer opens it without.
     let (handle, view) = open_card(cx, &done);
     assert!(!view.read_with(cx, |view, _| view.keyed), "a card that a pointer opened has no keys yet");
     cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(CARD_WIDTH as f32), px(rail::card_height(&done) as f32)));
+        window.bounds_changed(cx);
+        crate::probe::forget_named("rail-");
+        let seen = drawn(window, cx, &["rail-card", "rail-reply", "rail-reply-key", "rail-send", "rail-seen"]);
+        assert!(seen.has("rail-reply-key"), "R is a cap in the field while it is empty: {:?}", seen.0.keys().collect::<Vec<_>>());
+        let (reply, key, send) = (seen.of("rail-reply"), seen.of("rail-reply-key"), seen.of("rail-send"));
+        assert!(key[0] >= reply[0] && right(key) <= send[0] + 0.5 && key[1] >= reply[1] && bottom(key) <= bottom(reply) + 0.5, "the cap is in the field, before the send: {key:?} {send:?} in {reply:?}");
+        assert!(!seen.has("rail-card-esc"), "no Esc at the foot yet: {:?}", seen.0.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.take_keyboard(false, window, cx));
     })
     .unwrap();
     assert!(view.read_with(cx, |view, _| view.keyed), "a card that a key opened says `esc`");
+    cx.update_window(handle, |_, window, cx| {
+        crate::probe::forget_named("rail-");
+        let seen = drawn(window, cx, &["rail-card", "rail-card-esc"]);
+        assert!(seen.has("rail-card-esc"), "Esc is at the foot once a key was pressed: {:?}", seen.0.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
     rail::clear_slot_controls();
 }

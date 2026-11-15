@@ -1805,18 +1805,18 @@ pub const BLOCK: f64 = 8.0;
 pub const HEADER: f64 = 38.0;
 /// The head of an agent's card: ONE line, the mark, the name, how it stands and the way out.
 pub const HEAD_ROW: f64 = 28.0;
-/// Between that line and the line of facts under it: the ladder's 4 (`design::XS`).
+/// Between that line and the row of chips under it: the ladder's 4 (`design::XS`).
 pub const HEAD_GAP: f64 = 4.0;
 /// The field the reply is written in, with the send inside it: as tall as the Thread's field is at the card's scale, on the 4-point grid.
 pub const REPLY: f64 = 36.0;
 /// The row of buttons of a card that has no pane to answer in (an agent outside Cursio, a computer that cannot be
 /// reached), and the one under the list of the Schedules card.
 pub const FOOTER: f64 = 28.0;
-/// The keys the card answers to, as a quiet line under the field, and the gap before it (the ladder's 4).
-pub const CAPTION: f64 = 14.0;
-pub const CAPTION_GAP: f64 = 4.0;
-/// The whole of the composer: the field, and the keys under it.
-pub const COMPOSER: f64 = REPLY + CAPTION_GAP + CAPTION;
+/// The gap between the field and the foot under it (the ladder's 8, `design::SM`). The foot is a row of `FOOTER`: at its right the buttons that are words
+/// (Open, Stop, Seen, each with its key as a cap), at its left what Escape does. It stands where the line of keys stood.
+pub const FOOT_GAP: f64 = 8.0;
+/// The whole of the composer: the field, and the foot under it.
+pub const COMPOSER: f64 = REPLY + FOOT_GAP + FOOTER;
 /// A few points over what the body counts: the layout rounds, and what is cut off at the bottom of the body would show.
 pub const BODY_SLACK: f64 = 2.0;
 /// The least and the most a card is tall.
@@ -1828,9 +1828,12 @@ pub const LABEL: f64 = 16.0;
 /// Between a title (`ASKED`) and what it is over.
 pub const LABEL_GAP: f64 = 4.0;
 pub const ACTIVITY: f64 = 18.0;
-/// The one quiet line of facts that closes what the agent said: what its Thread runs on and what the session cost, in the size of a label
-/// (11 on 14: `anatomy::LABEL`).
-pub const FACTS: f64 = 14.0;
+/// The ONE row of chips under the head's line: where the agent is, for how long, what its Thread runs on and, last, what the session cost. A chip is 18 points
+/// tall (`rail_ui::chips`) in a row of 20, so that the row is a line of the head's own family and the pill above it.
+pub const CHIPS: f64 = 20.0;
+/// Between the head (its line, and the chips when it has them) and the rule that closes it, and the rule's thickness (`design::divider`).
+pub const RULE_GAP: f64 = 10.0;
+pub const RULE: f64 = 1.0;
 /// What is used of the limits of the agent (see `limits`), with its bars, when it has told.
 pub const LIMITS: f64 = 26.0;
 pub const OPTION: f64 = 36.0;
@@ -1946,28 +1949,49 @@ pub fn limits_told(agent: &Agent) -> bool {
 
 /// Where an agent is and for how long: the computer when it is not this one, the folder, the name of the seat it is, how long it has been in the
 /// state it is in (not for an idle agent that has been so for under a minute), and that its state is a guess from its screen. It was the line under
-/// the name in the head of the card (`tmp \u{b7} 4h 39m`); it is the first part of the line of facts now (`facts_line`).
-pub fn about_of(agent: &Agent) -> Vec<String> {
-    let mut parts: Vec<String> = Vec::new();
+/// the name in the head of the card (`tmp \u{b7} 4h 39m`); it is the first part of the line of facts now (`facts_line`). Each part says what it is, which is
+/// how the chips of the card give way when it is narrow (`rail_ui::chips`).
+pub fn about_of(agent: &Agent) -> Vec<(Fact, String)> {
+    let mut parts: Vec<(Fact, String)> = Vec::new();
     if let Some(machine) = crate::tabs::non_empty(agent.machine()) {
-        parts.push(machine.to_string());
+        parts.push((Fact::Machine, machine.to_string()));
     }
     if let Some(place) = crate::tabs::non_empty(agent.place.as_deref()) {
-        parts.push(folder_words(place));
+        parts.push((Fact::Folder, folder_words(place)));
     }
     // A seat is what it is called; what it is goes in the line under.
     if crate::tabs::non_empty(agent.seat.as_deref()).is_some()
         && let Some(name) = crate::tabs::non_empty(Some(agent.name.as_str()))
     {
-        parts.push(name.to_string());
+        parts.push((Fact::Seat, name.to_string()));
     }
     if agent.look != Look::Idle || agent.for_secs >= 60 {
-        parts.push(crate::elapsed::span(agent.for_secs));
+        parts.push((Fact::Age, crate::elapsed::span(agent.for_secs)));
     }
     if agent.guessed {
-        parts.push("from its screen".to_string());
+        parts.push((Fact::Guess, "from its screen".to_string()));
     }
     parts
+}
+
+/// What a part of the line of facts is. It says how the part gives way when the card is narrow: the effort of the model first, then the guess, the seat, the
+/// computer and the folder, then the model; the age and the cost never.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fact {
+    /// The computer the agent is on, when that is not this one.
+    Machine,
+    /// The folder it is in.
+    Folder,
+    /// The name of the seat it is.
+    Seat,
+    /// For how long it has been in the state it is in.
+    Age,
+    /// That its state is a guess from its screen.
+    Guess,
+    /// What its Thread runs on: the model, and its effort after a middle dot.
+    Model,
+    /// What the session cost.
+    Cost,
 }
 
 /// The ONE quiet line under the head of an agent's card, as the parts of it in the order it is read.
@@ -1975,6 +1999,8 @@ pub fn about_of(agent: &Agent) -> Vec<String> {
 pub struct FactsLine {
     /// Where the agent is, for how long, and what its Thread runs on (`~`, `39s`, `deepseek-official \u{b7} high`).
     pub parts: Vec<String>,
+    /// What each of the `parts` is, one for one.
+    pub facts: Vec<Fact>,
     /// What the session cost: the last of the line, told apart because it has a word of its own, `Session cost`, as its tip.
     pub cost: Option<String>,
 }
@@ -1991,15 +2017,16 @@ impl FactsLine {
 /// The one line of facts under the head: `about_of`, what the Thread runs on (a Terminal says no model) and, last, what the session cost (a cost
 /// that was not told in dollars is never written as dollars, `cost_words`). Nothing where there is none of them.
 pub fn facts_line(agent: &Agent) -> Option<FactsLine> {
-    let mut parts = about_of(agent);
-    parts.extend(agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()).map(str::to_string));
+    let mut about = about_of(agent);
+    about.extend(agent.how.as_deref().map(str::trim).filter(|how| !how.is_empty()).map(|how| (Fact::Model, how.to_string())));
     let cost = agent.cost_words();
-    (!parts.is_empty() || cost.is_some()).then_some(FactsLine { parts, cost })
+    let (facts, parts): (Vec<Fact>, Vec<String>) = about.into_iter().unzip();
+    (!parts.is_empty() || cost.is_some()).then_some(FactsLine { parts, facts, cost })
 }
 
-/// How tall the head of an agent's card is: its line, and the line of facts under it when it has one.
+/// How tall the head of an agent's card is: its line, the row of chips under it when it has facts, and the rule that closes it.
 pub fn head_height(agent: &Agent) -> f64 {
-    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + FACTS)
+    HEAD_ROW + facts_line(agent).map_or(0.0, |_| HEAD_GAP + CHIPS) + RULE_GAP + RULE
 }
 
 /// One thing the body of a card says. The card is drawn from these and is as tall as they add up to, so that what is
@@ -2911,9 +2938,10 @@ mod tests {
         assert_eq!(facts_line(&nobody), None);
         // It is no limit: an agent with only a cost has no strip of limits. The line is counted by the head, with the gap that goes with it.
         assert!(!limits_told(&terminal));
-        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + FACTS);
-        assert_eq!(head_height(&nobody), HEAD_ROW, "no line of facts, no room for one");
-        assert_eq!(FACTS, 14.0, "a label's line (11 on 14)");
+        // MENDED to the new fact (design58_rail_modern_look): the line of facts is a row of chips (`CHIPS`, 20) and the head ends in a rule, `RULE_GAP` under the last of its rows.
+        assert_eq!(head_height(&terminal), HEAD_ROW + HEAD_GAP + CHIPS + RULE_GAP + RULE);
+        assert_eq!(head_height(&nobody), HEAD_ROW + RULE_GAP + RULE, "no row of chips, no room for one, and the rule under the line");
+        assert_eq!(CHIPS, 20.0, "a chip is 18 in a row of 20, the pill of the head's line is 20");
     }
 
     #[test]
@@ -3904,7 +3932,7 @@ The folder is /tmp \u{b7} not a banner
         // `PART` (12) apart with no hairline, and the head is its line and the line of facts (`head_height`).
         let mut said = screen_card(agent(1, Look::Done), &[]);
         let head = head_height(&said.agent);
-        assert_eq!(head, HEAD_ROW + HEAD_GAP + FACTS, "the place and the time are facts, so there is a line");
+        assert_eq!(head, HEAD_ROW + HEAD_GAP + CHIPS + RULE_GAP + RULE, "the place and the time are facts, so there is a row of chips, and the rule closes the head");
         assert_eq!(card_height_with(&said, false), frame + head + COMPOSER + PART);
         // Something to say: the body, and a gap more.
         said.agent.message = Some("All green.".into());
@@ -3920,8 +3948,9 @@ The folder is /tmp \u{b7} not a banner
         outside.agent.outside = Some(Outside { host: "iTerm".into(), cwd: None, resume: None, quiet_secs: None });
         assert_eq!(card_height_with(&outside, false), frame + head_height(&outside.agent) + FOOTER + PART);
         assert!(composer_height(&outside.agent) < composer_height(&said.agent));
-        // The composer is the capsule, a gap and the keys under it.
-        assert_eq!(COMPOSER, REPLY + CAPTION_GAP + CAPTION);
+        // The composer is the capsule, a gap and the foot under it (the buttons that are words, and what Escape does). MENDED to the new fact (design58_rail_modern_look):
+        // the foot is a row of buttons, `FOOTER` high, where a line of keys 14 high stood.
+        assert_eq!(COMPOSER, REPLY + FOOT_GAP + FOOTER);
     }
 
     #[test]

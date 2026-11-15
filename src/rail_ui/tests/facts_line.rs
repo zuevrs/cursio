@@ -3,6 +3,7 @@
 //! $0.20`). The black `Session cost` chip that stood between the head and the words is gone, and the arrow in the reply field says what it opens.
 //! MENDED to the new fact (design21_rail_card_calm): the line of facts stands UNDER THE HEAD, before the words, and begins with where the agent is and for
 //! how long (`rail::facts_line`), which used to be the line under the name.
+//! MENDED to the new fact (design58_rail_modern_look, his A885): the line is a row of chips (`rail::CHIPS` high, `rail_ui::chips`), and the arrow is `Open`, a button with its word in the foot.
 
 use super::*;
 
@@ -62,26 +63,26 @@ fn the_card_reads_head_then_one_line_of_facts_then_the_words_then_the_reply_and_
         );
         // The chip is gone, and so is the old line of the model that stood over what it was asked.
         assert!(!seen.has("rail-card-cost") && !seen.has("rail-card-how"), "drawn: {:?}", seen.0.keys().collect::<Vec<_>>());
-        // The cost is the text that ends the line of facts, as small as its words (it is no box of a chip's height).
-        assert!(f64::from(seen.of("rail-card-facts-cost")[3]) <= rail::FACTS, "{:?}", seen.of("rail-card-facts-cost"));
+        // The cost is the chip that ends the row of facts (MENDED to the new fact, design58_rail_modern_look: it was the text that ended the line, as small as its words).
+        assert!(f64::from(seen.of("rail-card-facts-cost")[3]) <= rail::CHIPS, "{:?}", seen.of("rail-card-facts-cost"));
         // The order from the top: the head, the facts, the words, the reply field.
         assert_eq!(
             y_order(&seen, &["rail-reply", "rail-card-facts", "rail-card-title", "rail-card-last-reply"]),
             ["rail-card-title", "rail-card-facts", "rail-card-last-reply", "rail-reply"]
         );
-        // The line of facts is one line of a label's height, a gap under the head's line, as wide as the card's inside.
+        // The facts are one row of chips (MENDED to the new fact, design58_rail_modern_look: one line of a label's height), a gap under the head's line, as wide as the card's inside.
         let (said, facts, reply, surface) = (seen.of("rail-card-last-reply"), seen.of("rail-card-facts"), seen.of("rail-reply"), seen.of("rail-card"));
-        assert!(is(facts[3], rail::FACTS), "{facts:?}");
+        assert!(is(facts[3], rail::CHIPS), "{facts:?}");
         assert!(is(facts[1] - surface[1], INSET + rail::HEAD_ROW + rail::HEAD_GAP), "{surface:?} then {facts:?}");
         assert!(is(facts[2], f64::from(surface[2]) - INSET * 2.0), "{facts:?}");
         assert!(bottom(facts) <= said[1] + 1.0 && bottom(said) <= reply[1] + 1.0, "{facts:?} over {said:?} over {reply:?}");
         // The answer takes the rows it was counted for and no more, though its text was cut once already.
         assert!(is(said[3], rail::LINE * rail::lines_of(&card.agent.last_reply_lines().join("\n"), rail::SAID_LINES) as f64), "{said:?}");
-        // The arrow is named for what it opens. MENDED to the new fact (design21_rail_card_calm): the field has ONE thing inside it, the send, and the arrow is
-        // a quiet button that stands AFTER the field, in the row of the field and as high as it is not.
+        // The button is named for what it opens. MENDED to the new fact (design21_rail_card_calm, then design58_rail_modern_look): the field has ONE thing inside it, the send, and
+        // `Open` is a button with its word that stands in the foot UNDER the field, `FOOTER` high.
         let (open, named) = (seen.of("rail-open"), seen.of("rail-open-thread"));
-        assert_eq!(open, named, "the second name is the arrow's own box");
-        assert!(open[0] >= right(reply) - 0.5 && open[1] >= reply[1] - 1.0 && bottom(open) <= bottom(reply) + 1.0, "{open:?} after {reply:?}");
+        assert_eq!(open, named, "the second name is the button's own box");
+        assert!(open[1] >= bottom(reply) + rail::FOOT_GAP as f32 - 1.0 && is(open[3], rail::FOOTER), "{open:?} under {reply:?}");
     })
     .unwrap();
     rail::clear_slot_controls();
