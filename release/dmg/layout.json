@@ -1,10 +1,11 @@
 {
-  "about": "The one table of places, in points, y down, measured in the window's content (under the title bar). The window's width and height are the content's; Finder's frame adds the title bar (28 points since macOS 11). An item's x and y are the centre of its icon. make_background.py draws the picture around these places and write_look.py writes the same places into the image's .DS_Store. The readme sits at 300 and not lower: Finder writes its name under the icon's box, and at 335 the name would fall outside a 400 point window.",
+  "about": "The one table of places, in points, y down, measured in the window's content (under the title bar). The window's width and height are the content's; Finder's frame adds the title bar (28 points since macOS 11). An item's x and y are the centre of its icon. make_background.py draws the picture around these places and write_look.py writes the same places into the image's .DS_Store. The readme carries an icon of its own (icons: a file of this folder), a small dim page, because Finder's own icon for a text file is a large white sheet. The readme sits at 300 and not lower: Finder writes its name under the icon's box, and at 335 the name would fall outside a 400 point window.",
   "volume": "Cursio",
   "background": ".background/background.png",
   "window": {"x": 200, "y": 120, "width": 660, "height": 400, "title_bar": 28},
   "icon_size": 128,
   "text_size": 13,
+  "icons": {"Read me first.txt": "readme_icon.icns"},
   "items": {
     "Cursio.app": {"x": 170, "y": 190},
     "Applications": {"x": 490, "y": 190},

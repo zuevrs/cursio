@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Draws the picture behind the icons of the disk image, and a preview of the window that Finder makes of it.
 
-    python3 release/dmg/make_background.py             writes background.png (660 x 400) and background@2x.png (1320 x 800) beside this file
+    python3 release/dmg/make_background.py             writes background.png (660 x 400), background@2x.png (1320 x 800) and readme_icon.icns beside this file
     python3 release/dmg/make_background.py --preview   also writes preview.png: a Finder window with the picture, the icons and their labels
     python3 release/dmg/make_background.py --preview-only   draws only the preview, from the background@2x.png that is there
 
@@ -28,6 +28,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, HERE)
 
+import fileicon  # noqa: E402
 import pngio  # noqa: E402
 import raster  # noqa: E402
 from raster import Canvas, hex_colour, mix  # noqa: E402
@@ -234,16 +235,32 @@ def folder_icon(cv, cx, cy, size):
     cv.segment(bx + 5 * k, by - 5 * k, bx - 1 * k, by - 5 * k, 3.2 * k, (0.1, 0.1, 0.1))
 
 
-def page_icon(cv, cx, cy, size):
-    """A plain text file: a white page with a folded corner and a few grey lines."""
+def readme_glyph(cv, cx, cy, size):
+    """The readme as a quiet little page: Finder shows a text file as a large white sheet, which would be the loudest thing in this window, so
+    the readme carries an icon of its own (readme_icon.icns): a small dim page with a few lines on the transparent box of an icon of `size`."""
     k = size / 128.0
-    x0, y0 = cx - 38 * k, cy - 50 * k
-    w, h, fold = 76 * k, 100 * k, 22 * k
-    cv.shadow(x0, y0 + 4 * k, w, h, 6 * k, 8 * k, (0, 0, 0), 0.40)
-    cv.polygon([(x0, y0), (x0 + w - fold, y0), (x0 + w, y0 + fold), (x0 + w, y0 + h), (x0, y0 + h)], (0.95, 0.95, 0.96))
-    cv.polygon([(x0 + w - fold, y0), (x0 + w, y0 + fold), (x0 + w - fold, y0 + fold)], (0.78, 0.79, 0.82))
-    for i in range(6):
-        cv.segment(x0 + 12 * k, y0 + (40 + i * 10) * k, x0 + w - (14 if i < 5 else 34) * k, y0 + (40 + i * 10) * k, 2.4 * k, (0.62, 0.64, 0.68))
+    w, h, fold = 50 * k, 64 * k, 15 * k
+    x0, y0 = cx - w / 2.0, cy - h / 2.0 - 2 * k
+    page, edge, shade = hex_colour("2a2a2e"), (1.0, 1.0, 1.0), hex_colour("45454b")
+    outline = [(x0, y0), (x0 + w - fold, y0), (x0 + w, y0 + fold), (x0 + w, y0 + h), (x0, y0 + h)]
+    cv.polygon(outline, page)
+    cv.polygon([(x0 + w - fold, y0), (x0 + w, y0 + fold), (x0 + w - fold, y0 + fold)], shade)
+    for (ax, ay), (bx, by) in zip(outline, outline[1:] + outline[:1]):
+        cv.segment(ax, ay, bx, by, 1.2 * k, edge, 0.15)
+    # A title line in the accent, then lines of text as dim as the rest of the window's furniture.
+    for i, (length, colour, opacity) in enumerate(((20, ACCENT, 0.85), (32, TEXT, 0.34), (28, TEXT, 0.34), (32, TEXT, 0.34), (16, TEXT, 0.34))):
+        y = y0 + (24 + 8.6 * i) * k
+        cv.segment(x0 + 9 * k, y, x0 + (9 + length) * k, y, 2.6 * k, colour, opacity)
+
+
+def readme_icon():
+    """The bytes of readme_icon.icns: the glyph at 128, 256 and 512 pixels on a transparent ground, for a 128 point icon at 1x and 2x."""
+    sizes = {}
+    for pixels in (128, 256, 512):
+        cv = Canvas(pixels, pixels, (0.0, 0.0, 0.0), alpha=True)
+        readme_glyph(cv, pixels / 2.0, pixels / 2.0, pixels)
+        sizes[pixels] = cv.png(dpi=72 if pixels == 128 else 144)
+    return fileicon.icns([("ic07", sizes[128]), ("ic13", sizes[256]), ("ic08", sizes[256]), ("ic14", sizes[512]), ("ic09", sizes[512])])
 
 
 def preview(f, art_small=None):
@@ -308,7 +325,7 @@ def preview(f, art_small=None):
         elif name == "Applications":
             folder_icon(cv, cx, cy, size_px)
         else:
-            page_icon(cv, cx, cy, size_px)
+            readme_glyph(cv, cx, cy, size_px)
         # Finder shows an app without its .app.
         shown = name[:-4] if name.endswith(".app") else name
         text_w = f.measure(shown, label)
@@ -325,6 +342,10 @@ def main(argv):
             cv = background(scale, art, f)
             cv.save(os.path.join(HERE, name), dpi=72 * scale)
             print("make_background.py: wrote %s (%d x %d)" % (name, cv.w, cv.h))
+        icon = readme_icon()
+        with open(os.path.join(HERE, "readme_icon.icns"), "wb") as handle:
+            handle.write(icon)
+        print("make_background.py: wrote readme_icon.icns (%d bytes)" % len(icon))
     if want_preview:
         cv = preview(f)
         cv.save(os.path.join(HERE, "preview.png"), dpi=144)

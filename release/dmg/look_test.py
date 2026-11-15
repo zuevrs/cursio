@@ -20,7 +20,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
 import dsstore  # noqa: E402
+import fileicon  # noqa: E402
 import macalias  # noqa: E402
+import pngio  # noqa: E402
 import write_look  # noqa: E402
 
 
@@ -89,6 +91,52 @@ class Store(unittest.TestCase):
         self.assertEqual(again, records)
 
 
+class Icon(unittest.TestCase):
+    def test_the_fork_holds_the_icon_and_is_read_back(self):
+        data = fileicon.icns([("ic07", b"x" * 33)])
+        fork = fileicon.resource_fork(data)
+        self.assertEqual(fileicon.resources(fork), {(b"icns", -16455): data})
+        self.assertEqual(struct.unpack(">I", fork[:4])[0], 256, "the data begins after the 256 byte head")
+
+    def test_the_icns_says_its_own_length_and_its_parts(self):
+        data = fileicon.icns([("ic07", b"a" * 10), ("ic08", b"b" * 20)])
+        self.assertEqual(data[:4], b"icns")
+        self.assertEqual(struct.unpack(">I", data[4:8])[0], len(data))
+        self.assertEqual(data[8:12], b"ic07")
+        self.assertEqual(struct.unpack(">I", data[12:16])[0], 18)
+
+    def test_the_finder_info_has_the_flag_and_is_32_bytes(self):
+        info = fileicon.finder_info()
+        self.assertEqual(len(info), 32)
+        self.assertEqual(struct.unpack(">H", info[8:10])[0], 0x0400)
+
+    def test_the_icon_that_is_kept_in_the_repository_is_a_picture_to_macos(self):
+        path = os.path.join(HERE, "readme_icon.icns")
+        with open(path, "rb") as handle:
+            data = handle.read()
+        self.assertEqual(data[:4], b"icns")
+        self.assertEqual(struct.unpack(">I", data[4:8])[0], len(data))
+        if shutil.which("sips"):
+            import subprocess
+            said = subprocess.run(["sips", "-g", "pixelWidth", path], capture_output=True, text=True).stdout
+            self.assertIn("pixelWidth: 512", said)
+
+    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
+    def test_a_file_gets_the_icon_and_says_so(self):
+        folder = tempfile.mkdtemp(prefix="cursio-icon-test.")
+        try:
+            path = os.path.join(folder, "a.txt")
+            with open(path, "w") as handle:
+                handle.write("x")
+            self.assertFalse(fileicon.has_custom_icon(path))
+            with open(os.path.join(HERE, "readme_icon.icns"), "rb") as handle:
+                fileicon.set_custom_icon(path, handle.read())
+            self.assertTrue(fileicon.has_custom_icon(path))
+            self.assertEqual(open(path).read(), "x", "the file's own bytes are not touched")
+        finally:
+            shutil.rmtree(folder)
+
+
 class Alias(unittest.TestCase):
     def setUp(self):
         self.root = tempfile.mkdtemp(prefix="cursio-alias-test.")
@@ -143,6 +191,7 @@ class Look(unittest.TestCase):
         layout = layout or self.layout
         with open(os.path.join(self.mount, ".DS_Store"), "wb") as handle:
             handle.write(dsstore.build(write_look.records(layout, self.mount, "Cursio", None)))
+        self.assertEqual(write_look.set_icons(layout, self.mount), [])
 
     def test_what_is_written_checks_out(self):
         self.write()
@@ -170,6 +219,7 @@ class Look(unittest.TestCase):
         os.rename(os.path.join(self.mount, "Cursio.app"), os.path.join(self.mount, "Cursio Trial.app"))
         with open(os.path.join(self.mount, ".DS_Store"), "wb") as handle:
             handle.write(dsstore.build(write_look.records(self.layout, self.mount, "Cursio", "Cursio Trial.app")))
+        self.assertEqual(write_look.set_icons(self.layout, self.mount), [])
         self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", "Cursio Trial.app"), [])
         self.assertTrue(write_look.problems(self.layout, self.mount, "Cursio", None), "under the layout's own name the app is missing")
 
@@ -220,6 +270,63 @@ class Look(unittest.TestCase):
         os.remove(os.path.join(self.mount, "Read me first.txt"))
         found = write_look.problems(self.layout, self.mount, "Cursio", None)
         self.assertTrue(any("Read me first.txt" in line and "not in the image" in line for line in found), found)
+
+    def test_something_else_in_the_image_is_found_visible_or_hidden(self):
+        self.write()
+        for name in ("notes.txt", ".secret"):
+            with open(os.path.join(self.mount, name), "w") as handle:
+                handle.write("x")
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("notes.txt is in the image" in line for line in found), found)
+        self.assertTrue(any(".secret is in the image" in line for line in found), found)
+
+    def test_the_image_that_is_made_may_hold_another_file_and_the_one_that_is_released_may_not(self):
+        self.write()
+        with open(os.path.join(self.mount, "notes.txt"), "w") as handle:
+            handle.write("x")
+        with open(os.path.join(self.mount, ".background", "extra.png"), "wb") as handle:
+            handle.write(b"x")
+        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
+        self.assertEqual(len(write_look.problems(self.layout, self.mount, "Cursio", None)), 2)
+
+    def test_what_a_volume_leaves_of_its_own_is_let_pass(self):
+        self.write()
+        os.mkdir(os.path.join(self.mount, ".fseventsd"))
+        os.mkdir(os.path.join(self.mount, ".Trashes"))
+        with open(os.path.join(self.mount, ".VolumeIcon.icns"), "wb") as handle:
+            handle.write(b"icns")
+        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None), [])
+
+    def test_the_pictures_files_are_looked_at(self):
+        self.write()
+        folder = os.path.join(self.mount, ".background")
+        pngio.write(os.path.join(folder, "background@2x.png"), 10, 10, [bytes(30)] * 10, 3, 144)
+        with open(os.path.join(folder, "extra.png"), "wb") as handle:
+            handle.write(b"x")
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("background@2x.png is 10 x 10 and the window needs 1320 x 800" in line for line in found), found)
+        self.assertTrue(any("extra.png is not one of the picture's files" in line for line in found), found)
+        with open(os.path.join(folder, "background.png"), "wb") as handle:
+            handle.write(b"not a png")
+        self.assertTrue(any("background.png is not a PNG" in line for line in write_look.problems(self.layout, self.mount, "Cursio", None)))
+
+    def test_the_one_sized_picture_is_needed_even_when_the_two_sized_one_is_named(self):
+        with open(os.path.join(self.mount, ".background", "background.tiff"), "wb") as handle:
+            handle.write(b"tiff")
+        self.write()
+        os.remove(os.path.join(self.mount, ".background", "background.png"))
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("the image has no .background/background.png" in line for line in found), found)
+
+    @unittest.skipUnless(fileicon.available(), "attributes are written on macOS")
+    def test_a_readme_with_no_icon_of_its_own_is_found_when_strict_only(self):
+        self.write()
+        os.remove(os.path.join(self.mount, "Read me first.txt"))
+        with open(os.path.join(self.mount, "Read me first.txt"), "w") as handle:
+            handle.write("read me")
+        found = write_look.problems(self.layout, self.mount, "Cursio", None)
+        self.assertTrue(any("Read me first.txt has no icon of its own" in line for line in found), found)
+        self.assertEqual(write_look.problems(self.layout, self.mount, "Cursio", None, lenient=True), [])
 
     def test_a_missing_app_or_link_is_found(self):
         self.write()

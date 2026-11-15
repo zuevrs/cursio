@@ -286,6 +286,10 @@ class Canvas:
     def save(self, path, dpi=72):
         pngio.write(path, self.w, self.h, self.rows(), 4 if self.a is not None else 3, dpi)
 
+    def png(self, dpi=72):
+        """The canvas as the bytes of a PNG."""
+        return pngio.encode(self.w, self.h, self.rows(), 4 if self.a is not None else 3, dpi)
+
 
 def _sample(rgba, iw, ih, u, v):
     """Bilinear sample of an RGBA image at (u, v) in pixels; colours are weighted by alpha so that an edge does not pick up the colour of nothing."""
