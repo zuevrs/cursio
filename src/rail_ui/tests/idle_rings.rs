@@ -107,3 +107,39 @@ fn agents_at_work_behind_the_more_chip_have_no_ring_to_turn(cx: &mut gpui_kit::T
     assert_eq!(notes.get(), 0, "no tile that is drawn has a ring, so nothing turns on the rail");
     rail::clear_slot_controls();
 }
+
+#[gpui_kit::test]
+fn a_rail_at_rest_asks_for_no_frames_whatever_work_is_going_on_and_turns_again_when_it_opens(cx: &mut gpui_kit::TestAppContext) {
+    let _turn = one_at_a_time();
+    rail::clear_slot_controls();
+    let (state, notes) = pill_over(vec![agent(1, Look::Working), agent(2, Look::Working)], cx);
+    let tuck = |state: &Entity<RailState>, tucked: bool, cx: &mut gpui_kit::TestAppContext| {
+        state.update(cx, |state, cx| {
+            state.tucked = tucked;
+            cx.notify();
+        });
+    };
+    // At rest the rail is the sliver, which draws nothing that turns: the beat that finds no ring on the screen is the last one.
+    tuck(&state, true, cx);
+    beats(cx, 2);
+    notes.set(0);
+    beats(cx, TWO_SECONDS);
+    assert_eq!(notes.get(), 0, "two agents at work and the rail at rest: {} frames in two seconds, and no ring to turn", notes.get());
+    // A plate that comes out of it is a tile that is done or asks, and no ring either: the work behind it is not drawn.
+    state.update(cx, |state, cx| {
+        state.agents[1].look = Look::Done;
+        state.peek = Some(rail::peek::Peek { key: (None, 2), kind: rail::peek::Kind::Done, count: 1, took: None });
+        cx.notify();
+    });
+    beats(cx, 2);
+    notes.set(0);
+    beats(cx, TWO_SECONDS);
+    assert_eq!(notes.get(), 0, "a plate is out and the other agent works: {} frames in two seconds", notes.get());
+    // The pointer comes and the rail is the pill: the ring of the agent at work turns again within a beat.
+    state.update(cx, |state, _| state.peek = None);
+    tuck(&state, false, cx);
+    notes.set(0);
+    beats(cx, 5);
+    assert!(notes.get() >= 4, "open, it turns: {} frames in five beats", notes.get());
+    rail::clear_slot_controls();
+}

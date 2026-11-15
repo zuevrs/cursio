@@ -76,7 +76,7 @@ pub enum RailEvent {
     Flip,
     Dismiss,
     /// The pointer is on the rail, or is not: the shell looks for it now and
-    /// then, and a test tells it. The notch the rail shrinks to opens for it.
+    /// then, and a test tells it. The sliver the rail shrinks to opens for it.
     Hover(bool),
     /// The button went down on the rail where nothing is to be clicked: it may
     /// be taken along the edge. The shell follows the pointer from here until
@@ -116,8 +116,8 @@ pub struct RailState {
     pub agents: Vec<Agent>,
     pub card: Option<Card>,
     pub side: Side,
-    /// The rail is the strip at the edge, not the pill: nothing wants the
-    /// user, and the pointer is elsewhere.
+    /// The rail is at rest, the sliver at the edge and not the pill: no card is open, and the pointer is elsewhere. What waits for the person is
+    /// the one dot on the sliver and a plate that peeks out of it.
     pub tucked: bool,
     /// What peeks out of the strip for a moment: an agent that finished or asks (`rail::peek`). The plate with its tile and words is drawn in
     /// place of the strip while there is one.
@@ -345,12 +345,17 @@ impl Pill {
 
     /// Whether any ring has something to show by moving: the tile of an agent at work, and only a tile that is drawn. An agent that waits
     /// for an answer is a dot that stays (`mark::Status::Needs`), one that is muted has no mark, and the agents that the `+N` chip counts or
-    /// that another pane began have no tile of their own, so a beat for any of them redraws a pill that looks as it did.
+    /// that another pane began have no tile of their own, so a beat for any of them redraws a pill that looks as it did. At rest the rail is the
+    /// sliver, which draws no ring (and a plate that peeks out of it is a tile that is done or asks), so no beat is wanted for the work behind it.
     fn moving(&self, cx: &App) -> bool {
         if !crate::widgets::moves() {
             return false;
         }
-        let heads = rail::heads(&self.state.read(cx).agents);
+        let state = self.state.read(cx);
+        if state.tucked {
+            return false;
+        }
+        let heads = rail::heads(&state.agents);
         let (shown, _) = rail::seats(heads.len());
         heads.iter().take(shown).any(|agent| matches!(status_of(agent), Some(crate::mark::Status::Working)))
     }
@@ -787,55 +792,33 @@ fn cursor_of(hand: rail::Hand) -> CursorStyle {
     }
 }
 
-/// The mark of an agent in the notch: a dot in the colour of how it stands (the ring that turns, a step at a time, for work), and a quiet
-/// one for an agent that has said nothing.
-fn mark(agent: &Agent, theme: Theme, clock: Duration) -> gpui_kit::Div {
-    use crate::mark::Status;
-    let slot = div().size(px(rail::MARK as f32)).flex_none().flex().items_center().justify_center();
-    match status_of(agent) {
-        Some(Status::Working) => slot.child(crate::work_motion::rail_dots(theme, clock)),
-        Some(status) => slot.child(widgets::dot(status.colour(theme), 8.0)),
-        None => slot.child(widgets::dot(theme.text_faint, 6.0)),
-    }
-}
-
-/// The notch the rail shrinks to when nothing wants the user: a tab against the edge with a mark for each agent, so that how many
-/// there are and how each is can be seen without the rail opening. The pointer on it opens it into the pill. The tab has the pill's
-/// corner, and half of it, at the edge, is not in the window: what is seen is flat against the screen, and round inward.
-fn notch(agents: &[Agent], side: Side, theme: Theme, clock: Duration) -> gpui_kit::Div {
-    let (shown, more) = rail::marks(agents.len());
-    let r = rail::NOTCH as f32 / 2.0;
+/// The sliver the rail rests as: a thin tab of glass against the edge, 8 points wide and 126 tall, with ONE dot on it while something waits for the person (an agent that
+/// asks, or one that failed and nobody has seen: `rail::sliver_dot`) and nothing on it otherwise. It says nothing of how many agents there are or of what they do: a finish
+/// is told by a peek (`rail::peek`), and the pointer on it opens the pill. The tab has the pill's corner, and the half of it that lies at the edge is not in the window: what
+/// is seen is flat against the screen, and round inward. It draws nothing that moves, so it asks for no frame.
+fn sliver(dot: Option<crate::mark::Status>, side: Side, theme: Theme) -> gpui_kit::Div {
+    let r = rail::SLIVER_WIDTH as f32 / 2.0;
     let tab = div()
         .absolute()
-        .top(px(PAD as f32))
-        .w(px(rail::NOTCH as f32 + r))
-        .h(px(rail::notch_height(agents.len()) as f32))
+        .top_0()
+        .w(px(rail::SLIVER_WIDTH as f32 + r))
+        .h_full()
         .flex()
-        .flex_col()
         .items_center()
         .justify_center()
-        .gap(px(rail::MARK_GAP as f32))
         .rounded(px(RADIUS as f32))
         .bg(design::fill(&theme, Tone::Floating));
-    // The room for the marks is what is seen: the half at the edge is not.
+    // The room for the dot is what is seen: the half at the edge is not.
     let tab = match side {
         Side::Left => tab.left(px(-r)).pl(px(r)),
         Side::Right => tab.right(px(-r)).pr(px(r)),
     };
-    tab.children(agents.iter().take(shown).map(|agent| mark(agent, theme, clock))).when(more > 0, |this| {
-        this.child(
-            div()
-                .size(px(rail::MARK as f32))
-                .flex_none()
-                .flex()
-                .items_center()
-                .justify_center()
-                .text_size(px(9.0))
-                .font_weight(FontWeight::BOLD)
-                .text_color(theme.text_dim)
-                .child(SharedString::from(format!("+{}", more.min(99)))),
-        )
-    })
+    let tab = tab.when_some(dot, |this, status| {
+        this.child(crate::probe::named(widgets::dot(status.colour(theme), rail::SLIVER_DOT as f32), || "rail-sliver-dot".into()))
+    });
+    // The glass is as big as the sliver's window less its margins; the part of the tab that is not seen is cut off. `Pill::render` puts it against the edge and in the middle of the window.
+    let seen = div().relative().flex_none().w(px(rail::SLIVER_WIDTH as f32)).h(px(rail::SLIVER_HEIGHT as f32)).overflow_hidden();
+    crate::probe::named(seen.child(tab), || "rail-sliver".into())
 }
 
 /// How far the words of a peek stand in from the corner of the plate that faces the screen, and from the column of the tile.
@@ -915,7 +898,7 @@ fn peek_view(
 }
 
 fn forget_pill_probes() {
-    for prefix in ["rail-slot-", "rail-more", "rail-lit", "rail-peek"] {
+    for prefix in ["rail-slot-", "rail-more", "rail-lit", "rail-peek", "rail-sliver"] {
         crate::probe::forget_named(prefix);
     }
 }
@@ -970,6 +953,8 @@ impl Render for Pill {
             let agent = state.agents.iter().find(|agent| agent.key == peek.key)?;
             Some((peek.clone(), agent.clone()))
         });
+        // The one dot of the sliver says that something waits: an ask first, then a failure that nobody has seen. It is drawn as the pill's own tile is.
+        let dot = rail::sliver_dot(&rail::Tally::of(&state.agents)).and_then(|look| crate::notify::marks::status_of(look, true));
         let (shown, more) = rail::seats(agents.len());
         let pill = self.state.clone();
         let clock = if crate::widgets::moves() { self.since.elapsed() } else { Duration::ZERO };
@@ -1025,7 +1010,7 @@ impl Render for Pill {
             if let Some((peek, agent)) = peeking {
                 return root.child(peek_view(&peek, &agent, self.parts(side, window), side, theme, clock, pill.clone()));
             }
-            return root.child(notch(&agents, side, theme, clock).cursor(cursor_of(rail::hand(false, carried))));
+            return root.child(sliver(dot, side, theme).cursor(cursor_of(rail::hand(false, carried))));
         }
 
         let chips = rail::host_chips(&agents);
@@ -2883,7 +2868,7 @@ pub fn should_close_card_on_press(
 }
 
 /// Where the rail's boxes are for the given agents and card, `at` along the
-/// edge: the pill's window (or the notch's, when `tucked`) and, when a card is
+/// edge: the pill's window (or the sliver's, when `tucked`) and, when a card is
 /// open, the card's, which touches the pill's column: the plate is made of the
 /// two (`plate_look`), and none of them has glass, because the floating tone
 /// is solid and no glass can be cut to the plate's shape (`rail::plate`).
@@ -2895,12 +2880,12 @@ pub fn looks(
     card: Option<&Card>,
     tucked: bool,
 ) -> (PanelLook, Option<PanelLook>) {
+    if tucked {
+        let sliver = PanelLook { frame: rail::sliver_frame(area, side, at), shapes: Vec::new(), parts: None };
+        return (sliver, None);
+    }
     // The pill has a slot for each pane that no other pane holds (see `rail::arrange`), and is as tall as that.
     let slots = rail::slot_count(agents);
-    if tucked {
-        let notch = PanelLook { frame: rail::notch_frame(area, side, slots, at), shapes: Vec::new(), parts: None };
-        return (notch, None);
-    }
     let size = rail::rail_size(slots);
     let frame = rail::rail_frame(area, size, side, at);
     let pill = PanelLook { frame, shapes: Vec::new(), parts: None };
@@ -2915,7 +2900,7 @@ pub fn looks(
 }
 
 /// The look of the plate's window: the pill's, widened to hold the card when one is open, with the parts that say where the column and the card are in
-/// it, and stretched, with a bell, while a hand pulls it. The notch has no parts and is its own look.
+/// it, and stretched, with a bell, while a hand pulls it. The sliver has no parts and is its own look.
 fn plate_look(pill: &PanelLook, card: Option<&PanelLook>, side: Side, tucked: bool, pull: Option<rail::pull::Pull>) -> PanelLook {
     if tucked {
         return pill.clone();
@@ -3072,12 +3057,12 @@ impl Host {
     }
 
     /// Where the column of tiles stands in the plate's window as it is now. With a card open the window is the card's too and the column is at the edge's side of it, not
-    /// at the corner, so whatever presses a tile asks; the notch has no column.
+    /// at the corner, so whatever presses a tile asks; the sliver has no column.
     pub fn column(&self) -> Option<rail::plate::Rect> {
         self.plate().and_then(|look| look.parts).map(|parts| parts.column)
     }
 
-    /// Whether the pointer is to be looked for: the notch that the rail
+    /// Whether the pointer is to be looked for: the sliver that the rail
     /// shrinks to opens for it, and whether it is on the rail is what a card
     /// that is open waits on to close.
     pub fn watches_the_pointer(&self) -> bool {
@@ -3207,16 +3192,11 @@ impl Host {
             // Away, the pointer is not on it.
             self.hovered = false;
         }
-        let mut tally = Tally::of(&agents);
-        if self.dismissed.holds(tally.urgent()) {
-            tally.waiting = 0;
-            tally.failed = 0;
-        }
         self.was_wanted = wanted;
         // What peeks out of the strip (`rail::peek`) is looked at every time, with nothing on the plate too: it is by how the agents were at the last
         // look that it knows what is news. A peek on the plate is HELD by the pointer on it, not turned into the pill.
         let showing = self.plan.is_showing();
-        let at_rest = rail::tucked(self.show, &tally, card.is_some(), self.forced, self.hovered && !showing, self.pinned);
+        let at_rest = rail::tucked(self.show, card.is_some(), self.forced, self.hovered && !showing, self.pinned);
         let peek = self.plan.step(rail::peek::Moment {
             at: self.clock(),
             agents: &agents,
@@ -3226,7 +3206,7 @@ impl Host {
             held: self.hovered && showing,
         });
         self.wake_peek(cx);
-        let tucked = rail::tucked(self.show, &tally, card.is_some(), self.forced, self.hovered && peek.is_none(), self.pinned);
+        let tucked = rail::tucked(self.show, card.is_some(), self.forced, self.hovered && peek.is_none(), self.pinned);
         let doings = std::mem::replace(&mut self.doings, rail::doings_version());
         let said_more = doings != self.doings;
         self.state.update(cx, |state, cx| {
@@ -3301,7 +3281,7 @@ impl Host {
 
     /// Makes the bubble that of the tile `shown`, or puts it away.
     fn tell(&mut self, shown: Option<usize>, cx: &mut Context<Shell>) {
-        // The card says all of it, and would lie under the bubble; the notch has no tiles to rest on.
+        // The card says all of it, and would lie under the bubble; the sliver has no tiles to rest on.
         let blocked = self.pill.is_none() || self.tucked || self.state.read(cx).card.is_some();
         // Files over a tile say what letting go does, whatever the pointer's rest says.
         let dropping = self.dropping;
@@ -3777,7 +3757,7 @@ impl Host {
         self.card_is_open().then(|| self.pill_number()).flatten()
     }
 
-    /// Where the pill's own window is going to be: the column's box with its margins (or the notch's window), which is the plate's window while no
+    /// Where the pill's own window is going to be: the column's box with its margins (or the sliver's window), which is the plate's window while no
     /// card is open.
     pub fn pill_frame(&self) -> Option<Frame> {
         self.boxes.filter(|_| self.pill.is_some()).map(|(pill, _)| pill)
@@ -3838,6 +3818,8 @@ mod tests {
     mod tip_key;
     #[cfg(feature = "offscreen")]
     mod peek_view;
+    #[cfg(feature = "offscreen")]
+    mod sliver_view;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
@@ -4018,35 +4000,38 @@ mod tests {
         }
     }
 
-    // Mended to the NEW fact (build275): the notch has no glass either, and no parts: it is drawn as it was, by its own view, and is its own look.
+    // Mended to the NEW fact (build276): the rail at rest is the sliver, 8 points wide and 126 tall whatever the agents are. It has no glass either, and no parts: it is drawn by its
+    // own view, and is its own look.
     #[test]
-    fn the_notch_has_no_glass_and_no_plate_and_its_window_has_no_margin_at_the_edge() {
-        let agents = [agent(1, Look::Working), agent(2, Look::Idle)];
-        for side in [Side::Left, Side::Right] {
-            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
-            assert!(notch.shapes.is_empty(), "{side:?}: {:?}", notch.shapes);
-            assert_eq!(plate_look(&notch, None, side, true, None), notch, "{side:?}: the notch is not drawn as a plate");
-            assert!(notch.parts.is_none(), "{side:?}");
-            assert_eq!((notch.frame.w, notch.frame.h), rail::notch_size(2), "{side:?}");
+    fn the_sliver_has_no_glass_and_no_plate_and_its_window_has_no_margin_at_the_edge() {
+        for agents in [vec![agent(1, Look::Working), agent(2, Look::Idle)], vec![agent(1, Look::Waiting)], Vec::new()] {
+            for side in [Side::Left, Side::Right] {
+                let (sliver, card) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+                assert!(card.is_none(), "{side:?}");
+                assert!(sliver.shapes.is_empty(), "{side:?}: {:?}", sliver.shapes);
+                assert_eq!(plate_look(&sliver, None, side, true, None), sliver, "{side:?}: the sliver is not drawn as a plate");
+                assert!(sliver.parts.is_none(), "{side:?}");
+                assert_eq!((sliver.frame.w, sliver.frame.h), rail::sliver_size(), "{side:?}");
+            }
         }
     }
 
-    // Mended to the NEW fact (build275): there are no shapes to run from one to the other (the glass ran from the pill to the notch shape to shape); what is left of it is that
+    // Mended to the NEW fact (build275): there are no shapes to run from one to the other (the glass ran from the pill to the sliver's shape, shape to shape); what is left of it is that
     // they stay level with each other in the middle of the edge, so that the window shrinks towards the middle.
     #[test]
-    fn the_pill_and_the_notch_are_level_with_each_other_in_the_middle_of_the_edge() {
+    fn the_pill_and_the_sliver_are_level_with_each_other_in_the_middle_of_the_edge() {
         let agents = [agent(1, Look::Working), agent(2, Look::Waiting), agent(3, Look::Idle)];
         for side in [Side::Left, Side::Right] {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
-            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
-            assert!((pill.frame.y + pill.frame.h / 2.0 - (notch.frame.y + notch.frame.h / 2.0)).abs() < 0.01, "{side:?}");
+            let (sliver, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+            assert!((pill.frame.y + pill.frame.h / 2.0 - (sliver.frame.y + sliver.frame.h / 2.0)).abs() < 0.01, "{side:?}");
         }
     }
 
     // build275, the pull: a plate that a hand pulls is stretched toward the screen and has its bell in the same window, which grows on its inner side to hold both while the column
-    // stays where it was on the screen; a notch is no plate, and a hand cannot pull it.
+    // stays where it was on the screen; a sliver is no plate, and a hand cannot pull it.
     #[test]
-    fn a_plate_that_is_pulled_has_a_window_that_holds_it_stretched_with_its_bell_and_the_notch_is_not_pulled() {
+    fn a_plate_that_is_pulled_has_a_window_that_holds_it_stretched_with_its_bell_and_the_sliver_is_not_pulled() {
         let agents = [agent(1, Look::Working), agent(2, Look::Idle)];
         for side in [Side::Left, Side::Right] {
             let (pill, _) = looks(screen(), side, rail::MIDDLE, &agents, None, false);
@@ -4062,8 +4047,8 @@ mod tests {
                 Side::Left => assert_eq!((pulled.frame.x, after.column.x), (rest.frame.x, before.column.x), "{side:?}"),
                 Side::Right => assert_eq!(pulled.frame.x + pulled.frame.w, rest.frame.x + rest.frame.w, "{side:?}"),
             }
-            let (notch, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
-            assert_eq!(plate_look(&notch, None, side, true, Some(pull)), notch, "{side:?}: the notch is not pulled");
+            let (sliver, _) = looks(screen(), side, rail::MIDDLE, &agents, None, true);
+            assert_eq!(plate_look(&sliver, None, side, true, Some(pull)), sliver, "{side:?}: the sliver is not pulled");
         }
     }
 

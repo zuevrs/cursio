@@ -1211,7 +1211,7 @@ pub fn heads(agents: &[Agent]) -> Vec<Agent> {
     (0..agents.len()).filter(|&at| head_index(agents, at) == at).map(|at| agents[at].clone()).collect()
 }
 
-/// How many slots the pill has. The pill and the notch are as tall as that, and not as the number of agents.
+/// How many slots the pill has. The pill is as tall as that, and not as the number of agents.
 pub fn slot_count(agents: &[Agent]) -> usize {
     (0..agents.len()).filter(|&at| head_index(agents, at) == at).count()
 }
@@ -2367,7 +2367,7 @@ fn fit(size: (f64, f64), area: Frame) -> (f64, f64) {
 pub const MIDDLE: f64 = 0.5;
 
 /// What the rail's place counts from: the least a rail is tall, halved. A
-/// place is where the middle of the rail is, so that the pill and the notch it
+/// place is where the middle of the rail is, so that the pill and the sliver it
 /// shrinks to stay level with each other wherever they are.
 const HALF: f64 = 30.0;
 
@@ -2404,7 +2404,7 @@ fn along(area: Frame, h: f64, at: f64) -> f64 {
 /// menu bar nor the Dock (and so never under the notch). `size` is the rail's
 /// window, margins and all: the pill stands against the edge of the screen,
 /// with no air between (the window has no margin on that side, as the
-/// notch's has none), and is `PAD` inside the window on the other three.
+/// sliver's has none), and is `PAD` inside the window on the other three.
 pub fn rail_frame(area: Frame, size: (f64, f64), side: Side, at: f64) -> Frame {
     let (w, h) = fit(size, area);
     let x = match side {
@@ -2434,58 +2434,44 @@ pub fn card_frame_with(area: Frame, rail: Frame, size: (f64, f64), side: Side, l
     Frame { x, y: (level - h / 2.0).clamp(lowest, highest), w, h }
 }
 
-// ---- the notch ------------------------------------------------------------
+// ---- the sliver -----------------------------------------------------------
 
-/// How wide the notch is that the rail shrinks to when nothing wants the
-/// user: a tab of glass against the edge of the screen, with a mark in it for
-/// each agent, as the pill has a tile for each.
-pub const NOTCH: f64 = 22.0;
-/// A mark in the notch, and the space between marks.
-pub const MARK: f64 = 12.0;
-pub const MARK_GAP: f64 = 8.0;
-/// The glass above the first mark and under the last.
-pub const NOTCH_PAD: f64 = 11.0;
-/// The most marks in the notch: the last of them says how many more there are.
-pub const MARKS: usize = 6;
+/// How wide the sliver is that the rail rests as: a thin tab of glass against the edge of the screen. It is a place to aim at, and says nothing of the agents but
+/// by its one dot; a hand has `NEAR` more.
+pub const SLIVER_WIDTH: f64 = 8.0;
+/// How tall it is, whatever the agents are: enough to be found at the edge, and no more.
+pub const SLIVER_HEIGHT: f64 = 126.0;
+/// The dot on it, while something waits for the person.
+pub const SLIVER_DOT: f64 = 6.0;
 
-/// How many marks show, and how many agents are left out of them.
-pub fn marks(agents: usize) -> (usize, usize) {
-    if agents <= MARKS {
-        (agents, 0)
+/// How the one dot on the sliver looks, if it has one. An agent that asks is told first, because the person can answer it, and one that failed second. What is
+/// done has no dot (it is a peek, `peek`), what works has none (nothing is asked of the person), and a slot that is muted counts as neither (`Tally::of`).
+pub fn sliver_dot(tally: &Tally) -> Option<Look> {
+    if tally.waiting > 0 {
+        Some(Look::Waiting)
+    } else if tally.failed > 0 {
+        Some(Look::Error)
     } else {
-        // The last mark says how many are not shown, and takes a place.
-        (MARKS - 1, agents - (MARKS - 1))
+        None
     }
 }
 
-/// How tall the notch's glass is: the marks, and some room round them. It
-/// is as tall as one mark with its room even when there is none to show.
-pub fn notch_height(agents: usize) -> f64 {
-    let (shown, more) = marks(agents);
-    let places = (shown + usize::from(more > 0)).max(1);
-    NOTCH_PAD * 2.0 + places as f64 * MARK + (places - 1) as f64 * MARK_GAP
+/// Whether the rail is at rest, as the sliver: no card is open, the user did not ask for the rail with the key, the pointer is not on it, and it is not pinned out (a
+/// pull let go of past the threshold keeps it as the pill, `pull`). What waits for the person does not open it: that is the dot on the sliver (`sliver_dot`) and a
+/// plate that comes out for a few seconds (`peek`), as what is done is.
+pub fn tucked(show: Show, card_open: bool, forced: bool, hovered: bool, pinned: bool) -> bool {
+    show != Show::Never && !card_open && !forced && !hovered && !pinned
 }
 
-/// Whether the rail is the notch: nothing asks the user, nothing has failed,
-/// no card is open, the user did not ask for the rail with the key, the
-/// pointer is not on it, and it is not pinned out (a pull let go of past the
-/// threshold keeps it as the pill, `pull`). What is done is told by a mark that turned green, not
-/// by the rail opening: it opens for what cannot wait.
-pub fn tucked(show: Show, tally: &Tally, card_open: bool, forced: bool, hovered: bool, pinned: bool) -> bool {
-    show != Show::Never && tally.urgent() == 0 && !card_open && !forced && !hovered && !pinned
+/// The sliver's window: a margin on the side that faces the screen, where its shadow falls, and none on the side at the edge, so that it does not reach into a
+/// neighbouring display.
+pub fn sliver_size() -> (f64, f64) {
+    (PAD + SLIVER_WIDTH, PAD * 2.0 + SLIVER_HEIGHT)
 }
 
-/// The notch's window: a margin on the side that faces the screen, where its
-/// shadow falls, and none on the side at the edge, so that it does not reach
-/// into a neighbouring display.
-pub fn notch_size(agents: usize) -> (f64, f64) {
-    (PAD + NOTCH, PAD * 2.0 + notch_height(agents))
-}
-
-/// Where the notch's window goes: against the edge of `area`, at `at` along
-/// it, as the pill is.
-pub fn notch_frame(area: Frame, side: Side, agents: usize, at: f64) -> Frame {
-    let (w, h) = notch_size(agents);
+/// Where the sliver's window goes: against the edge of `area`, at `at` along it, as the pill is.
+pub fn sliver_frame(area: Frame, side: Side, at: f64) -> Frame {
+    let (w, h) = sliver_size();
     let x = match side {
         Side::Left => area.x,
         Side::Right => area.x + area.w - w,
@@ -2493,13 +2479,13 @@ pub fn notch_frame(area: Frame, side: Side, agents: usize, at: f64) -> Frame {
     Frame { x, y: along(area, h, at), w, h }
 }
 
-/// How far from the plate the pointer is still taken to be on it. The notch
+/// How far from the plate the pointer is still taken to be on it. The sliver
 /// is slim, and a hand does not aim at points.
 const NEAR: f64 = 8.0;
 
 /// Whether the pointer, at `at` (in the system's coordinates), is on the rail
 /// whose window is `frame`: on the plate that stands against the edge (the
-/// pill, the notch it shrinks to, or the pill with its card), or within a
+/// pill, the sliver it shrinks to, or the pill with its card), or within a
 /// hand's reach of it. The window's margin on its inner side, above and below
 /// is not the plate. Past the edge of the screen there is nothing to be on:
 /// the plate is not reached from the display next to it.
@@ -3380,110 +3366,104 @@ mod tests {
         assert_eq!(tally.urgent(), 3);
     }
 
+    // Mended to the NEW fact (build276, his A807): the rail at rest is the sliver, and what waits for the person no longer opens the pill: `tucked` has no tally to look at
+    // (an ask or a failure is the dot on the sliver, `sliver_dot`, and a plate that peeks, `peek`).
     #[test]
-    fn the_rail_shrinks_to_the_notch_unless_something_cannot_wait() {
-        let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
+    fn the_rail_rests_as_the_sliver_whatever_the_agents_are_doing() {
         for show in [Show::Auto, Show::Always] {
-            assert!(tucked(show, &quiet, false, false, false, false), "{show:?}");
+            assert!(tucked(show, false, false, false, false), "{show:?}");
             // The pointer on it, a card open, or the inbox key: it is the pill.
-            assert!(!tucked(show, &quiet, false, false, true, false), "{show:?}");
-            assert!(!tucked(show, &quiet, true, false, false, false), "{show:?}");
-            assert!(!tucked(show, &quiet, false, true, false, false), "{show:?}");
-            // A question or a failure: the pill.
-            for look in [Look::Waiting, Look::Error] {
-                let tally = Tally::of(&[agent(1, Look::Working), agent(2, look)]);
-                assert!(!tucked(show, &tally, false, false, false, false), "{show:?} {look:?}");
-            }
+            assert!(!tucked(show, false, false, true, false), "{show:?}");
+            assert!(!tucked(show, true, false, false, false), "{show:?}");
+            assert!(!tucked(show, false, true, false, false), "{show:?}");
         }
-        // What is done is a mark that turned green, and the rail stays shut.
-        let done = Tally::of(&[agent(1, Look::Working), agent(2, Look::Done)]);
-        assert!(tucked(Show::Auto, &done, false, false, false, false));
-        // Turned off, there is no rail at all, and so no notch.
-        assert!(!tucked(Show::Never, &quiet, false, false, false, false));
+        // Turned off, there is no rail at all, and so nothing at rest.
+        assert!(!tucked(Show::Never, false, false, false, false));
     }
 
     #[test]
-    fn a_pinned_rail_stays_out_when_the_pointer_leaves_and_is_the_notch_again_when_it_is_given_back() {
-        let quiet = Tally::of(&[agent(1, Look::Working), agent(2, Look::Idle)]);
+    fn a_pinned_rail_stays_out_when_the_pointer_leaves_and_is_the_sliver_again_when_it_is_given_back() {
         for show in [Show::Auto, Show::Always] {
-            assert!(tucked(show, &quiet, false, false, false, false), "{show:?}: free, the pointer away: the notch");
-            assert!(!tucked(show, &quiet, false, false, false, true), "{show:?}: pinned, the pointer away: the pill");
-            assert!(!tucked(show, &quiet, false, false, true, true), "{show:?}: pinned, the pointer on it: the pill");
+            assert!(tucked(show, false, false, false, false), "{show:?}: free, the pointer away: the sliver");
+            assert!(!tucked(show, false, false, false, true), "{show:?}: pinned, the pointer away: the pill");
+            assert!(!tucked(show, false, false, true, true), "{show:?}: pinned, the pointer on it: the pill");
         }
-        // A rail that is turned off is not there to be pinned: no pill, and no notch either.
-        assert!(!tucked(Show::Never, &quiet, false, false, false, true));
+        // A rail that is turned off is not there to be pinned: no pill, and no sliver either.
+        assert!(!tucked(Show::Never, false, false, false, true));
     }
 
     #[test]
-    fn the_notch_lies_against_the_edge_in_the_middle_and_never_past_it() {
+    fn the_sliver_has_one_dot_while_something_waits_for_the_person_and_none_while_nothing_does() {
+        let dot = |agents: &[Agent]| sliver_dot(&Tally::of(agents));
+        assert_eq!(dot(&[]), None);
+        // Work, rest and a finish say nothing on the sliver: a finish is a peek, and work and rest are not news.
+        assert_eq!(dot(&[agent(1, Look::Working), agent(2, Look::Idle), agent(3, Look::Done)]), None);
+        assert_eq!(dot(&[agent(1, Look::Working), agent(2, Look::Waiting)]), Some(Look::Waiting));
+        assert_eq!(dot(&[agent(1, Look::Idle), agent(2, Look::Error)]), Some(Look::Error));
+        // Many that wait are one dot, and the ask is told before the failure: it is the one that the person can answer.
+        let many = [agent(1, Look::Error), agent(2, Look::Waiting), agent(3, Look::Error), agent(4, Look::Waiting)];
+        assert_eq!(dot(&many), Some(Look::Waiting));
+        // A muted slot is quiet: `Tally::of` counts it as idle, and so it is no dot.
+        assert_eq!(dot(&[agent(1, Look::Waiting).muted(true), agent(2, Look::Error).muted(true)]), None);
+        assert_eq!(dot(&[agent(1, Look::Waiting).muted(true), agent(2, Look::Error)]), Some(Look::Error));
+    }
+
+    #[test]
+    fn the_sliver_lies_against_the_edge_in_the_middle_and_never_past_it_and_is_as_big_for_any_agents() {
         let area = laptop();
+        let (w, h) = sliver_size();
+        // The window is the glass, 8 points wide and 126 tall, with the margin on three sides and none at the edge.
+        assert_eq!((w, h), (PAD + SLIVER_WIDTH, PAD * 2.0 + SLIVER_HEIGHT));
+        assert_eq!((SLIVER_WIDTH, SLIVER_HEIGHT), (8.0, 126.0));
+        assert!(w < rail_size(1).0 && SLIVER_WIDTH < PILL_WIDTH / 5.0);
         for side in [Side::Left, Side::Right] {
-            for agents in [1, 2, 4, 9] {
-                let frame = notch_frame(area, side, agents, MIDDLE);
-                assert!(inside(area, frame), "{side:?} {agents}");
-                assert!((frame.y + frame.h / 2.0 - (area.y + area.h / 2.0)).abs() < 0.01, "{side:?} {agents}");
-                // The tab is as tall as the window less its margins.
-                assert_eq!(frame.h, PAD * 2.0 + notch_height(agents));
+            let frame = sliver_frame(area, side, MIDDLE);
+            assert!(inside(area, frame), "{side:?}");
+            assert!((frame.y + frame.h / 2.0 - (area.y + area.h / 2.0)).abs() < 0.01, "{side:?}");
+            assert_eq!((frame.w, frame.h), (w, h), "{side:?}");
+            match side {
+                Side::Left => assert_eq!(frame.x, area.x, "{side:?}"),
+                Side::Right => assert_eq!(frame.x + frame.w, area.x + area.w, "{side:?}"),
             }
         }
     }
 
     #[test]
-    fn the_notch_has_a_mark_for_each_agent_up_to_a_few_and_is_smaller_than_the_pill() {
-        assert_eq!(marks(0), (0, 0));
-        assert_eq!(marks(1), (1, 0));
-        assert_eq!(marks(MARKS), (MARKS, 0));
-        // More than there are places: the last place says how many are left.
-        assert_eq!(marks(MARKS + 3), (MARKS - 1, 4));
-        let heights: Vec<f64> = (1..=MARKS + 4).map(notch_height).collect();
-        assert!(heights.windows(2).all(|pair| pair[1] >= pair[0]));
-        assert_eq!(notch_height(MARKS + 4), notch_height(MARKS));
-        // One mark and the room round it; none at all is as tall as one.
-        assert_eq!(notch_height(1), NOTCH_PAD * 2.0 + MARK);
-        assert_eq!(notch_height(0), notch_height(1));
-        // And it is much smaller than the pill, whatever the agents.
-        for agents in [1, 3, 8] {
-            let (w, h) = notch_size(agents);
-            // Mended to the NEW fact (build275): the pill's window is a margin narrower, so half of it is no longer more than the notch's; the plates are what is compared.
-            assert!(
-                NOTCH < PILL_WIDTH / 2.0 && w < rail_size(1).0 && h < rail_size(agents).1 && notch_height(agents) < pill_height(agents),
-                "{agents}"
-            );
-        }
-    }
-
-    #[test]
-    fn the_pointer_is_on_the_notch_at_the_edge_and_not_beyond_it() {
+    fn the_pointer_is_on_the_sliver_at_the_edge_and_a_hands_reach_in_from_it_and_not_beyond() {
         let area = laptop();
         for side in [Side::Left, Side::Right] {
-            let notch = notch_frame(area, side, 2, MIDDLE);
-            let middle = notch.y + notch.h / 2.0;
+            let sliver = sliver_frame(area, side, MIDDLE);
+            let middle = sliver.y + sliver.h / 2.0;
             let (edge, inward) = match side {
                 Side::Left => (area.x, 1.0),
                 Side::Right => (area.x + area.w, -1.0),
             };
-            // At the very edge, and a hand's width in from it.
-            assert!(on_the_rail(notch, side, (edge + inward * 0.5, middle)), "{side:?}");
-            assert!(on_the_rail(notch, side, (edge + inward * (NOTCH + 6.0), middle)), "{side:?}");
-            // Far from it, or above or below it.
-            assert!(!on_the_rail(notch, side, (edge + inward * 200.0, middle)), "{side:?}");
-            assert!(!on_the_rail(notch, side, (edge + inward * 2.0, middle + notch.h)), "{side:?}");
-            assert!(!on_the_rail(notch, side, (edge + inward * 2.0, middle - notch.h)), "{side:?}");
+            // At the very edge, and on the glass.
+            assert!(on_the_rail(sliver, side, (edge + inward * 0.5, middle)), "{side:?}");
+            assert!(on_the_rail(sliver, side, (edge + inward * (SLIVER_WIDTH - 1.0), middle)), "{side:?}");
+            // `NEAR` points in from the glass is still on its way to it, and a few more are not.
+            assert!(on_the_rail(sliver, side, (edge + inward * (SLIVER_WIDTH + NEAR - 1.0), middle)), "{side:?}");
+            assert!(!on_the_rail(sliver, side, (edge + inward * (SLIVER_WIDTH + NEAR + 4.0), middle)), "{side:?}");
+            assert!(!on_the_rail(sliver, side, (edge + inward * 200.0, middle)), "{side:?}");
+            // Along the edge the glass is 126 tall, with `NEAR` more at each end.
+            assert!(on_the_rail(sliver, side, (edge + inward * 2.0, middle + SLIVER_HEIGHT / 2.0 + NEAR - 1.0)), "{side:?}");
+            assert!(!on_the_rail(sliver, side, (edge + inward * 2.0, middle + SLIVER_HEIGHT / 2.0 + NEAR + 4.0)), "{side:?}");
+            assert!(!on_the_rail(sliver, side, (edge + inward * 2.0, middle - SLIVER_HEIGHT / 2.0 - NEAR - 4.0)), "{side:?}");
             // Past the edge there is another display, not the rail.
-            assert!(!on_the_rail(notch, side, (edge - inward * 3.0, middle)), "{side:?}");
+            assert!(!on_the_rail(sliver, side, (edge - inward * 3.0, middle)), "{side:?}");
         }
     }
 
     #[test]
-    fn the_rail_goes_along_the_edge_with_the_middle_of_the_pill_and_the_notch_together() {
+    fn the_rail_goes_along_the_edge_with_the_middle_of_the_pill_and_the_sliver_together() {
         let area = laptop();
         for side in [Side::Left, Side::Right] {
             for at in [0.0, 0.1, 0.25, MIDDLE, 0.8, 1.0] {
                 let pill = rail_frame(area, rail_size(3), side, at);
-                let notch = notch_frame(area, side, 3, at);
-                assert!(inside(area, pill) && inside(area, notch), "{side:?} {at}");
+                let sliver = sliver_frame(area, side, at);
+                assert!(inside(area, pill) && inside(area, sliver), "{side:?} {at}");
                 // Level with each other, unless the pill has no more room.
-                let (a, b) = (pill.y + pill.h / 2.0, notch.y + notch.h / 2.0);
+                let (a, b) = (pill.y + pill.h / 2.0, sliver.y + sliver.h / 2.0);
                 if at > 0.2 && at < 0.8 {
                     assert!((a - b).abs() < 0.01, "{side:?} {at}: {a} {b}");
                 }
@@ -3828,7 +3808,7 @@ The folder is /tmp \u{b7} not a banner
     fn the_window_is_the_pill_and_its_margins_and_nothing_else() {
         for agents in [0, 1, 5, SEATS, SEATS + 1, 100] {
             let (w, h) = rail_size(agents);
-            // Mended to the NEW fact (build275): the margins are on three sides, none at the edge (the notch's window is the same).
+            // Mended to the NEW fact (build275): the margins are on three sides, none at the edge (the sliver's window is the same).
             assert_eq!((w, h), (PILL_WIDTH + PAD, pill_height(agents) + 2.0 * PAD), "{agents}");
             // The pill is `PAD` in from every side of it: no button above, no room left for one.
             let rail = Frame { x: 40.0, y: 300.0, w, h };
@@ -4530,8 +4510,9 @@ The folder is /tmp \u{b7} not a banner
         let agents = [away.clone(), waited(1, Look::Waiting, 30)];
         assert_eq!(waiting_order(&agents), vec![(None, 1)]);
         assert_eq!(next_urgent(&agents, &(None, 9)), Some((None, 1)));
-        // Idle: it never turns the rail from the notch into the pill by itself.
-        assert_eq!(Tally::of(&[away]).urgent(), 0);
+        // Idle: it is no dot on the sliver and no ask.
+        assert_eq!(Tally::of(std::slice::from_ref(&away)).urgent(), 0);
+        assert_eq!(sliver_dot(&Tally::of(&[away])), None);
     }
 
     #[test]

@@ -1615,11 +1615,12 @@ impl Default for VoiceConfig {
     }
 }
 
-/// When the rail is on the screen. It is a notch against the edge with a
-/// mark for each agent; the pointer on it opens it into the pill with a quiet
-/// rounded mark and a dot for every agent; and it opens by itself for what
-/// cannot wait (an agent asks, or fails). An agent that is done is a mark that
-/// turned green: the rail does not open for it.
+/// When the rail is on the screen. At rest it is a thin sliver against the
+/// edge with one dot on it while an agent asks or has failed; the pointer on
+/// it opens it into the pill with a quiet rounded mark and a dot for every
+/// agent; and an agent that finishes or asks makes a small plate come out of
+/// it for a few seconds (`RailPeeks`). It does not open by itself for any of
+/// them.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum RailShow {
@@ -1633,7 +1634,7 @@ pub enum RailShow {
     Never,
 }
 
-/// Whether the rail comes out of its rest for a few seconds when an agent finishes (`rail::peek`): a small plate with the agent's tile, its
+/// Whether the rail comes out of its rest for a few seconds when an agent finishes or asks (`rail::peek`): a small plate with the agent's tile, its
 /// name and how it stands, which goes back by itself and is opened by a click.
 #[derive(Clone, Copy, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -1641,7 +1642,7 @@ pub enum RailPeeks {
     /// The plate comes for a few seconds, and goes back.
     #[default]
     Briefly,
-    /// The rail stays as it rests: what finished is a mark that turned green, what asks is the dot.
+    /// The rail stays as it rests: what asks is the dot on the sliver, and what finished is not told there (the tab and the card say it).
     Never,
 }
 
@@ -4905,9 +4906,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # first nine tiles, in the order they are drawn, from anywhere; `tile_keys` turns
 # them off. Pull the rail away from the edge and let go past the point where the
 # trackpad taps, and it stays out when the pointer leaves; pull it again and it
-# goes back. `haptics` turns the taps off. When an agent finishes, a small
-# plate with its tile and its name comes out of the rail for a few seconds and goes
-# back, and a click on it opens the card: `peeks` is "briefly" or "never".
+# goes back. `haptics` turns the taps off. At rest the rail is a thin sliver
+# with one dot on it while an agent asks or has failed. When an agent finishes
+# or asks, a small plate with its tile and its name comes out of it for a few
+# seconds and goes back, and a click on it opens the card: `peeks` is "briefly"
+# or "never".
 # [rail]
 # show = "auto"
 # side = "right"
