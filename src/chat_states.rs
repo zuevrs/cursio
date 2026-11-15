@@ -30,7 +30,7 @@ use gpui_kit::{
 mod ended;
 pub use ended::{
     DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of, install_probe_of, install_words_of,
-    is_ended_item, is_ended_note, not_brought_back_events, program_missing, state_buttons_of, who_of_command,
+    is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, state_buttons_of, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
 #[cfg(test)]
@@ -1910,7 +1910,8 @@ impl Render for States {
             State::Loading { waiting } => self.loading(&who, &cwd, waiting, loaded, total, cx),
             State::Failed { words, details } => self.failed(DeadEnd::DidNotOpen, &who, &words, &details, cx),
             State::Ended(Ended { why: Why::NotInstalled, code }) => {
-                let reason = ended_line(&who, code, Why::NotInstalled);
+                let command = self.terminal.read(cx).chat_command().map(str::to_string);
+                let reason = not_installed_reason(&who, code, command.as_deref());
                 let details = self.terminal.read(cx).chat().map(|log| failure_of(log).1).unwrap_or_default();
                 self.failed(DeadEnd::NotInstalled, &who, &reason, &details, cx)
             }
@@ -2690,3 +2691,5 @@ mod switch_account_here_tests;
 mod provider_said_tests;
 #[cfg(test)]
 mod restart_cards_tests;
+#[cfg(test)]
+mod node_words_tests;
