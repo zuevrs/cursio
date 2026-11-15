@@ -190,3 +190,45 @@ fn a_thread_on_another_computer_is_not_signed_in_from_here(cx: &mut TestAppConte
     assert!(is_shut(cx, handle, &view), "no window: its page would open on this computer, and omp runs on the other");
     assert!(said_so().is_empty(), "{:?}", said_so());
 }
+
+/// The page of a sign-in, as omp opens it for a provider that signs in by a code.
+const PAGE: &str = "https://github.com/login/device";
+
+/// The Thread's log is told that a page is to be opened, as the engine tells it (`Event::OpenUrl`), and the window has a frame to say it in.
+fn page_told(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, url: &str) {
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::OpenUrl { url: url.into() }], cx);
+            cx.notify();
+        })
+    });
+    cx.run_until_parked();
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+}
+
+#[gpui_kit::test]
+fn a_page_that_is_told_while_the_window_is_there_is_opened_in_the_browser_and_only_that_page(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, _view) = login_thread(cx, "omp");
+    assert_eq!(cx.opened_url(), None, "nothing is opened by the window coming");
+    page_told(cx, handle, &terminal, PAGE);
+    assert_eq!(cx.opened_url().as_deref(), Some(PAGE), "the page of the sign-in, and nothing else");
+    // A frame that comes later opens it no more, so a second page is the next thing the browser is given.
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+    page_told(cx, handle, &terminal, "https://claude.ai/oauth/authorize?code=true");
+    assert_eq!(cx.opened_url().as_deref(), Some("https://claude.ai/oauth/authorize?code=true"));
+}
+
+#[gpui_kit::test]
+fn an_address_that_the_door_of_the_thread_does_not_know_is_not_opened_even_if_the_log_says_so(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, _view) = login_thread(cx, "omp");
+    page_told(cx, handle, &terminal, "shortcuts://run-shortcut?name=x");
+    assert_eq!(cx.opened_url(), None, "the window opens the kinds of address that every link of the Thread may open, and no other");
+}
+
+#[gpui_kit::test]
+fn a_page_that_was_told_before_the_window_was_made_is_not_opened_by_a_window_that_only_catches_up(cx: &mut TestAppContext) {
+    let hello = Event::Hello { who: "omp".into(), cwd: "/w".into(), ready: true, session: Some("live-0001".into()) };
+    let (_guard, handle, _terminal, _view) = slash_window(cx, vec![hello, Event::OpenUrl { url: PAGE.into() }]);
+    cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+    assert_eq!(cx.opened_url(), None, "a link is opened by the window that was there when it was told");
+}
