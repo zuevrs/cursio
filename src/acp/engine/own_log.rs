@@ -212,7 +212,7 @@ pub(crate) struct LinesSeen {
 }
 
 /// The last `TAIL` bytes of a file, from the first whole line on; none for a file that cannot be read.
-fn tail_of(path: &Path) -> Option<String> {
+pub(in crate::acp) fn tail_of(path: &Path) -> Option<String> {
     let mut file = std::fs::File::open(path).ok()?;
     let len = file.metadata().ok()?.len();
     let from = len.saturating_sub(TAIL);

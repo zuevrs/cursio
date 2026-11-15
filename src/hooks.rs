@@ -1251,6 +1251,8 @@ mod hostile_more_tests;
 /// A report that begins with the mark of a UTF-8 file (b1592).
 #[cfg(test)]
 mod hostile_leftovers_tests;
+#[cfg(test)]
+mod hostile_third_tests;
 /// Reading a report from a pipe that cannot be polled, the way a Windows does (plain threads, so it is tried everywhere).
 #[cfg(test)]
 mod stdin_tests;
