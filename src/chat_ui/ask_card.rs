@@ -734,11 +734,22 @@ fn says_only_the_command(title: &str, command: &str) -> bool {
     front.is_empty() || is_tool_name(front)
 }
 
-/// The question of a card that is not a permission: the first paragraph of what the agent asked, in one line's worth of words.
+/// The most chars of what an agent asked that a card draws. A question is words that a person reads, and the card draws each line of them: a question of a
+/// hundred thousand lines held three hundred megabytes for a frame. A permission's command is not cut by this: what a person allows is the command, and it
+/// is said whole (`permission_question`).
+const MOST_QUESTION: usize = 20_000;
+
+/// The question of a card that is not a permission: the first paragraph of what the agent asked, in one line's worth of words, and the paragraphs after it.
+/// What is more than `MOST_QUESTION` chars is cut, and ends in an ellipsis.
 pub(crate) fn question_of(title: &str) -> (String, Vec<String>) {
-    let mut paragraphs = title.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
-    let question = paragraphs.next().unwrap_or_default().to_string();
-    (question, paragraphs.map(str::to_string).collect())
+    let head = crate::graphemes::head(title, MOST_QUESTION);
+    let mut paragraphs = head.split("\n\n").map(str::trim).filter(|part| !part.is_empty());
+    let mut question = paragraphs.next().unwrap_or_default().to_string();
+    let mut notes: Vec<String> = paragraphs.map(str::to_string).collect();
+    if head.len() < title.len() {
+        notes.last_mut().unwrap_or(&mut question).push('\u{2026}');
+    }
+    (question, notes)
 }
 
 /// What the line that is left says of an answer, in its words: `Allowed`, `Always allowed`, `Rejected`, `Skipped`, `Not answered`, or what the
