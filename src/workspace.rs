@@ -2463,6 +2463,10 @@ impl Render for Workspace {
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {
                 this.carry_over(event.event.position, cx);
             }))
+            // A row of an earlier session that is carried: the pane that the pointer is over shows the box that says what a drop does.
+            .on_drag_move::<card::DraggedSession>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<card::DraggedSession>, _, cx| {
+                this.session_over(event.event.position, cx);
+            }))
             // A key typed while a float is over the pane that has the keyboard: the float turns see-through over where the person types.
             .capture_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
                 this.float_key(cx);

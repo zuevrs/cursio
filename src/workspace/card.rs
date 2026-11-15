@@ -29,6 +29,7 @@ mod session_tail;
 mod list_earlier;
 // A row of an earlier session carried onto a pane: the session goes back there (b1662).
 mod session_drop;
+pub(in crate::workspace) use session_drop::DraggedSession;
 // The group `Running` over the earlier sessions: the sessions that run on this computer now, whoever started them (design41).
 mod running_group;
 // `Join a session...` (build273): the sessions that run, as a list of their own, and the agent's own screen joined to the one that is picked; and what it says.
@@ -201,6 +202,8 @@ pub(super) struct Card {
     pending: Option<Task<()>>,
     /// A row of an earlier session is carried: every pane takes a drop (`session_drop`). Put down with every other carry (`put_down_pane`).
     pub(super) carrying_session: bool,
+    /// The pane that the carried row is over now: the one that shows the box that says what a drop does (`Workspace::session_over`).
+    pub(super) session_over: Option<PaneId>,
     /// The Used block of the Subscriptions page is told for the last 30 days and not the last 7 (its switch): what it was left at is kept
     /// with the layout (the page asks the window to keep it: `Workspace::set_usage_month`).
     usage_month: bool,
