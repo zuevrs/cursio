@@ -1,6 +1,6 @@
 //! The plate as data: where the column and the card are in its window, and the line that goes round it.
 
-use super::plate::{self, ARC_STEPS, Bell, CORNER, FILLET, Parts, Rect};
+use super::plate::{self, ARC_STEPS, Bell, FILLET, PLATE_CORNER, Parts, Rect};
 use super::*;
 use crate::design::{self, Tone};
 use crate::panel::{self, Look};
@@ -192,23 +192,23 @@ fn the_corners_that_face_the_screen_are_the_panels() {
     let right = body().right();
     // The flat top runs to where the corner begins and the side to where it ends, and the same below.
     for want in [
-        (right - CORNER, body().y),
-        (right, body().y + CORNER),
-        (right, body().bottom() - CORNER),
-        (right - CORNER, body().bottom()),
+        (right - PLATE_CORNER, body().y),
+        (right, body().y + PLATE_CORNER),
+        (right, body().bottom() - PLATE_CORNER),
+        (right - PLATE_CORNER, body().bottom()),
     ] {
         assert!(line.iter().any(|point| near(*point, want)), "no point at {want:?}");
     }
     for (centre, from, to) in [
-        ((right - CORNER, body().y + CORNER), (right - CORNER, body().y), (right, body().y + CORNER)),
-        ((right - CORNER, body().bottom() - CORNER), (right, body().bottom() - CORNER), (right - CORNER, body().bottom())),
+        ((right - PLATE_CORNER, body().y + PLATE_CORNER), (right - PLATE_CORNER, body().y), (right, body().y + PLATE_CORNER)),
+        ((right - PLATE_CORNER, body().bottom() - PLATE_CORNER), (right, body().bottom() - PLATE_CORNER), (right - PLATE_CORNER, body().bottom())),
     ] {
         let begin = line.iter().position(|point| near(*point, from)).unwrap();
         let end = line.iter().position(|point| near(*point, to)).unwrap();
         assert_eq!(end - begin, ARC_STEPS, "a corner is {ARC_STEPS} pieces");
         for point in &line[begin..=end] {
             let apart = (point.0 - centre.0).hypot(point.1 - centre.1);
-            assert!((apart - CORNER).abs() < 1e-9, "{point:?} is {apart} from {centre:?}");
+            assert!((apart - PLATE_CORNER).abs() < 1e-9, "{point:?} is {apart} from {centre:?}");
         }
     }
 }
@@ -240,7 +240,7 @@ fn the_area_inside_is_the_rectangle_less_two_corners_and_plus_two_fillets() {
     let square_less_quarter = |r: f64| r * r * (1.0 - std::f64::consts::PI / 4.0);
     let body = body();
     // What the straight pieces of the arcs leave of a true quarter circle is under one part in a hundred of the corner.
-    let want = body.w * body.h - 2.0 * square_less_quarter(CORNER) + 2.0 * square_less_quarter(FILLET);
+    let want = body.w * body.h - 2.0 * square_less_quarter(PLATE_CORNER) + 2.0 * square_less_quarter(FILLET);
     for side in BOTH {
         let got = area_inside(&plate::outline(body, side, None));
         assert!((got - want).abs() < 2.0, "{side:?}: {got} for {want}");
@@ -308,7 +308,7 @@ fn a_bell_that_does_not_reach_out_is_no_bell_and_one_near_the_corner_is_kept_on_
             Side::Right => body().x - point.0,
         };
         let feet: Vec<f64> = high.iter().filter(|point| beyond(point) > 1e-9).map(|point| point.1).collect();
-        assert!(feet.iter().all(|y| *y >= body().y + CORNER - 1e-9), "{side:?}: {feet:?}");
+        assert!(feet.iter().all(|y| *y >= body().y + PLATE_CORNER - 1e-9), "{side:?}: {feet:?}");
     }
 }
 

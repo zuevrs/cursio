@@ -73,6 +73,7 @@ const SLASH_LAST: Table = Table {
     why: "a path on Windows has `\\` between its names; take the last name with `os_paths::last_part` or `os_paths::name_of`, and for text that has `/` on every system (a URL, what git prints, a computer far away) keep the cut and say so in the row",
     places: |line, code| count(line, code, ".rsplit('/')", false),
     rows: &[
+        ("src/acp/plan.rs", 1, "`facts_words` takes the model out of `provider/model`, which is not a place"),
         ("src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
         ("src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
         ("src/chat_ui/pictures.rs", 1, "`address_tail` takes the last name of an address on the web (`https://example.com/docs/arch.png`), which has `/` on every system"),

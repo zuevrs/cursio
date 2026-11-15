@@ -85,7 +85,8 @@ fn the_end_out_of_sight_for_a_blink_is_never_offered_and_for_300_ms_is_and_after
 fn where_a_page_owns_the_end_the_pill_waits_for_two_frames_and_for_settle_and_a_hand_has_it_at_once() {
     let t0 = Instant::now();
     let at = |ms: u64| t0 + Duration::from_millis(ms);
-    let owners: [(&str, fn() -> Page); 2] = [("a page that holds", holding), ("the room that a page left", room_left)];
+    type Owner = (&'static str, fn() -> Page);
+    let owners: [Owner; 2] = [("a page that holds", holding), ("the room that a page left", room_left)];
 
     for (owner, page_of) in owners {
         // The dock goes: the end is below the foot in two frames, and in plain view in the third. It is never offered, and the frames are asked for.
