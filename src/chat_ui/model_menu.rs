@@ -259,7 +259,7 @@ fn list_items(
 }
 
 /// A value of a list: the row of a setting's menu (`choice_row_element`), also known as the `place`th row that is chosen in the list. A row whose
-/// name another row has too (`repeats`) says after its name what tells it from the other, so that the two can be told apart.
+/// name another row has too (`repeats`) says on a line under its name what tells it from the other, so that the two can be told apart.
 #[allow(clippy::too_many_arguments)]
 fn side_item(
     view: &WeakEntity<ChatView>,
@@ -308,8 +308,8 @@ fn side_row(
     // Whether the card says that the row is only another spelling of a twin: its second text is in the quietest ink.
     let alias = id_note.as_ref().is_some_and(|second| second.quiet);
     let quiet = live;
-    // The row is made each time it is drawn: the name has the room first and the second text gets what is left, both measured in the window's own font
-    // (`repeats::told`, `name_width`, `meta_width`, b920).
+    // The row is made each time it is drawn: the name is cut to the room of the row and the second text, which stands on a line of its own under the name, is
+    // cut to the same room, both measured in the window's own font (`repeats::told`, `name_width`, `meta_width`, b920, b1889).
     let (title, tip) = (title.to_string(), tip.map(str::to_string));
     // The star of a row is a control of its own: its press is its own and never picks the model (`model_stars::with_star`).
     let star = stars.map(|stars| (stars.clone(), value.clone(), title.clone(), view.clone()));
@@ -317,13 +317,13 @@ fn side_row(
     move |window, cx| {
         let room = name_room(most, !matches!(lead, model_marks::Lead::Nothing), thinks, star.is_some());
         let told = repeats::told(&title, tip.as_deref(), &row_value, id_note.as_ref().map(|second| second.words.as_str()), room, &|text| name_width(window, text), &|text| meta_width(window, text));
-        let row = choice_row_marked(&row_id, &row_value, &told.name.text, told.tip.as_deref(), thinks, lead, quiet.clone())(window, cx);
-        let row = match (&told.second, &probe) {
-            (Some(words), Some(name)) => row.child(repeats::quiet_id(SharedString::from(words.clone()), name.clone(), repeats::second_ink(&quiet.get(), alias))),
-            _ => row,
+        let under = match (&told.second, &probe) {
+            (Some(words), Some(name)) => Some(SecondLine { words: SharedString::from(words.clone()), probe: name.clone(), ink: repeats::second_ink(&quiet.get(), alias) }),
+            _ => None,
         };
+        let row = choice_row_marked(&row_id, &row_value, &told.name.text, told.tip.as_deref(), thinks, lead, under, quiet.clone())(window, cx);
         let row = match &star {
-            Some((stars, value, title, view)) => model_stars::with_star(row, stars, value, title, told.second.is_some(), view, quiet.get()),
+            Some((stars, value, title, view)) => model_stars::with_star(row, stars, value, title, view, quiet.get()),
             None => row,
         };
         named(row, move || format!("chat-model-side-row-{place}"))
@@ -341,7 +341,7 @@ fn name_width(window: &Window, text: &str) -> f32 {
     words_width(window, text, MENU_WORDS)
 }
 
-/// How wide the second text of a row is in points (`META`, the small size of the ladder, the size that `repeats::quiet_id` draws it at).
+/// How wide the second text of a row is in points (`META`, the small size of the ladder, the size that `choice_row_marked` draws it at).
 fn meta_width(window: &Window, text: &str) -> f32 {
     words_width(window, text, META)
 }
@@ -370,7 +370,8 @@ fn squeezed(list: SideList, width: f32, room: Option<f32>) -> SideList {
 
 /// How many points the name has in a row of a list, at most (b920): a list is as wide as a list gets once a name is too long for it (`most`, `MODEL_MENU_MAX`, or the
 /// room of a pane under 300: `room_of`), less what stands round the name in the row: the library's padding of the list and of its item, the place of the check and
-/// the gap after it, the mark of the company, the brain and the star's place, each with the gap that follows it. The second text of a row is not taken off: it gets what the name leaves (`repeats::told`).
+/// the gap after it, the mark of the company, the brain and the star's place, each with the gap that follows it. The second text of a row is on a line of its own, so it is not
+/// taken off: it has the same room (`repeats::told`).
 fn name_room(most: f32, lead: bool, thinks: bool, star: bool) -> f32 {
     // The library's list edges (4 each side), its item's padding (8 each side), the check's place (12) and the gap after it (4).
     const LIBRARY: f32 = 2.0 * 4.0 + 2.0 * 8.0 + 12.0 + 4.0;

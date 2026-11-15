@@ -1,13 +1,13 @@
 //! A list of models that has two rows of ONE name (fix137 i6): omp's own list had it (two models of one provider under one name, told apart only by
 //! their ids, `src/acp/tests/wires/omp-18.13.3-rpc-pong.jsonl:13`), and a person could not tell which row was which. The id that the agent knows each
-//! one by (`provider/id`) tells them apart, so a row whose name repeats says its id at the right, in the quiet colour, and a row whose name is in the
-//! list ONCE says nothing more: a list without a repeat is drawn exactly as it was.
+//! one by (`provider/id`) tells them apart, so a row whose name repeats says its id on a line of its own under the name, in the quiet colour (b1889: at the
+//! right of a name that takes the whole row it had no room and was not said at all), and a row whose name is in the list ONCE says nothing more: a list
+//! without a repeat is drawn exactly as it was.
 //!
 //! What a row says is never a raw value (fix370): dsh words a model's value as JSON text, `["acme","fast"]`, the pair that its router knows the model by, and a
 //! person reads that as `provider / model`. So a value that is JSON text is read, and the row says the part that tells it apart from the other rows (`fast`);
 //! where every row of the list has the same provider the provider tells nothing and is not said at all.
 
-use super::*;
 use crate::chat_options::ModelRow;
 use crate::chat_ui::model_name::{self, Shown};
 use crate::graphemes;
@@ -15,10 +15,6 @@ use crate::theme::Theme;
 use crate::vendors::VendorAcpQuirks;
 use serde_json::Value;
 use std::collections::HashSet;
-
-/// The longest the id may be before it is cut with an ellipsis, with the room before it: the name keeps the room (it shrinks and cuts before the id
-/// does, so a long id must not take the row).
-const ID_MAX: f32 = 176.0;
 
 /// How a name is compared: without case and without the spaces around it, so `GPT-5` and `gpt-5 ` read as one name (they look alike to a person).
 fn name_key(title: &str) -> String {
@@ -124,9 +120,6 @@ const MIDDLE: &str = "\u{2026}";
 /// smaller than these take, the name keeps them and the row clips at its own edge, as every row does where its words are too wide.
 const NAME_LEAST: usize = 8;
 
-/// What stands between the name and the second text of a row: the gap that the children of a row are set apart by (`S2 - 2`) and the second text's own padding.
-pub(super) const BETWEEN: f32 = (S2 - 2.0) + S2;
-
 /// The fewest chars of a second text that is cut and still said, the ellipsis among them: a stub of a letter or two tells nothing, so the row says none of it
 /// (its tooltip says all).
 const SECOND_LEAST: usize = 4;
@@ -162,16 +155,17 @@ fn name_in(name: &str, room: f32, measure: &dyn Fn(&str) -> f32) -> Shown {
     Shown { text: without_middle(name, fits), whole: false }
 }
 
-/// What a row says in the room it has for its words: the name as `name_in` makes it, the second text after it where the row has one (cut at its end with the
-/// ellipsis to what the name leaves, and never past `ID_MAX`; none where not even a few letters of it fit), and the tooltip.
+/// What a row says in the room it has for its words: the name as `name_in` makes it, the second text under it where the row has one (cut at its end with the
+/// ellipsis to the room of the row; none where not even a few letters of it fit), and the tooltip.
 pub(super) struct Told {
     pub(super) name: Shown,
     pub(super) second: Option<String>,
     pub(super) tip: Option<String>,
 }
 
-/// What a row of the list says. The NAME has its room first (`room` is all that the row has for its name and its second text, with the mark, the brain and the
-/// star taken off): the second text gets what is left. `name_width` and `second_width` measure a text in the font of each, the window's own in a window.
+/// What a row of the list says. `room` is all that the row has for a line of words, with the mark, the brain and the star taken off: the name is cut to it, and the
+/// second text, which has a line of its own under the name, is cut to it too, whatever the name takes (it was given what the name left, and a name that took
+/// the row left it nothing, b1889). `name_width` and `second_width` measure a text in the font of each, the window's own in a window.
 pub(super) fn told(
     title: &str,
     description: Option<&str>,
@@ -183,8 +177,7 @@ pub(super) fn told(
 ) -> Told {
     let name = name_in(title, room, name_width);
     let said = second.and_then(|words| {
-        let left = (room - name_width(&name.text) - BETWEEN).min(ID_MAX - S2);
-        let cut = model_name::shown(words, left, second_width);
+        let cut = model_name::shown(words, room, second_width);
         (cut.whole || cut.text.chars().count() >= SECOND_LEAST).then_some(cut.text)
     });
     Told { tip: tip_of(&name, title, value, description, second.is_some()), name, second: said }
@@ -221,11 +214,4 @@ pub(super) fn second_of(repeats: &Repeats, row: &ModelRow, card: Option<&dyn Ven
 /// spelling of a twin is `text_faint`, the faintest ink that words may have (`FAINT_LEAST`): nothing is dimmer, and the row stays where it is.
 pub(super) fn second_ink(theme: &Theme, quiet: bool) -> gpui::Hsla {
     if quiet { theme.text_faint } else { theme.text_dim }
-}
-
-/// The id of a row, as it is drawn at the right of the row: small, in the ink that the caller gives it (`second_ink`), never wider than `ID_MAX` and never a part of the name, with
-/// the room of one step of the ladder before it so that it does not touch the name of the longest row. Named `name` (`chat-menu-{id}-{value}-id`),
-/// for a script to read that a row has one.
-pub(super) fn quiet_id(words: SharedString, name: String, ink: impl Into<gpui::Hsla>) -> impl IntoElement {
-    named(div().flex_none().ml_auto().pl(px(S2)).max_w(px(ID_MAX)).truncate().text_size(px(META)).text_color(ink).child(words), move || name.clone())
 }
