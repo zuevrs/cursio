@@ -1387,9 +1387,9 @@ mod on_windows {
     }
 
     /// What the person does next, when the program has let go: the task is archived by the same call. Git takes its registration away before it has deleted
-    /// the folder, so a folder that it could not delete is left with no task for Cursio to archive (an open fault of Windows, in the report under `For him`).
+    /// the folder, so a folder that it could not delete is left with no task for Cursio to archive: the archive that stops puts back what git keeps for the task
+    /// (`worktree::Registration`), and the task is the task that it was.
     #[test]
-    #[ignore = "an open fault of Windows, in the report under `For him`"]
     fn a_task_whose_archive_stopped_at_a_held_file_is_archived_when_the_file_is_let_go() {
         let Some(place) = Place::new("unhappy2-archive-held-again") else { return };
         let (repo, made, held) = task_with_a_file_held(&place);

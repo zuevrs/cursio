@@ -89,6 +89,9 @@ const CARRIED: [&str; 5] = [".env", ".env.local", ".envrc", ".npmrc", ".tool-ver
 pub const COW_CACHES: [&str; 4] = ["target", "node_modules", ".venv", ".next"];
 /// The most that is copied of one file: these are small files, and a big one in the list is a mistake.
 const MOST_COPIED: u64 = 1 << 20;
+/// The most of git's own files for a task that is taken before the task is archived (`Registration`): the index is most of them, and a task of a
+/// project that has a bigger one is archived as it always was.
+const MOST_REGISTERED: u64 = 16 << 20;
 /// The most files the project's file may list, and the most of what it says that is read.
 const MOST_LISTED: usize = 64;
 const MOST_SETTINGS: u64 = 64 * 1024;
@@ -196,10 +199,10 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
     // Its own group, so that a hook that never ends is ended with the git that was given up on, and not left running in the new folder.
     crate::gitops::lead_group(&mut command);
     let mut child = command.spawn().map_err(|error| format!("cannot run git: {}", crate::io_words::why(&error)))?;
+    let following = crate::gitops::follow_group(&child);
     let (out, err) = (drain(child.stdout.take()), drain(child.stderr.take()));
     let deadline = Instant::now() + patience;
     let status = loop {
-    let following = crate::gitops::follow_group(&child);
         match child.try_wait() {
             Ok(Some(status)) => break Some(status),
             Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(3)),
@@ -210,10 +213,10 @@ fn run(dir: &Path, args: &[&str], patience: Duration) -> Result<Said, String> {
         }
     };
     let status = status.ok_or_else(|| format!("git did not answer in {}: try again", crate::elapsed::span(patience.as_secs())))?;
+    following.stand_down();
     let until = Instant::now() + crate::gitops::GRACE;
     let (out, err) = (out.take(until), err.take(until));
     Ok(Said {
-    following.stand_down();
         ok: status.success(),
         out: String::from_utf8_lossy(&out.bytes).into_owned(),
         err: String::from_utf8_lossy(&err.bytes).into_owned(),
@@ -1663,6 +1666,81 @@ fn put_back_copies(aside: &[Aside]) {
     }
 }
 
+/// What git keeps of a task in its own folder for it (`git_dir_of`), and the file `.git` that ties the task's folder to that, taken before git is asked to
+/// remove the task. Git takes the task off its list before it has deleted the folder, so a folder that it could not finish deleting (a program holds a file
+/// in it, and Windows does not let a held file go) is left with no task: nothing lists it, and nothing can archive it once the program has let go. What was
+/// taken puts the task back, as git had it, where git says no and leaves the folder. A task with submodules is not taken: git's folder for it holds their
+/// repositories, which are not copied.
+struct Registration {
+    /// Git's folder for the task.
+    admin: PathBuf,
+    /// Each file in it, by its place in it, and what it held.
+    files: Vec<(PathBuf, Vec<u8>)>,
+    /// Each folder in it, by its place in it: some have no file of git's in them.
+    folders: Vec<PathBuf>,
+    /// What the file `.git` of the task's folder held.
+    link: Vec<u8>,
+}
+
+/// Reads the files and folders under `dir`, which is `place` in git's folder for a task, into `files` and `folders`, and says that it could not when
+/// there is more than `room` bytes of them, a folder of submodules, or anything that is not a file or a folder. A lock is a git at work now, and
+/// is not what the task is.
+fn read_registration(dir: &Path, place: &Path, files: &mut Vec<(PathBuf, Vec<u8>)>, folders: &mut Vec<PathBuf>, room: &mut u64) -> Option<()> {
+    for found in fs::read_dir(dir).ok()? {
+        let name = found.ok()?.file_name();
+        let (here, inside) = (dir.join(&name), place.join(&name));
+        let meta = fs::symlink_metadata(&here).ok()?;
+        if meta.is_dir() {
+            if place.as_os_str().is_empty() && name == "modules" {
+                return None;
+            }
+            folders.push(inside.clone());
+            read_registration(&here, &inside, files, folders, room)?;
+        } else if meta.is_file() {
+            if name.to_string_lossy().ends_with(".lock") {
+                continue;
+            }
+            *room = room.checked_sub(meta.len())?;
+            files.push((inside, fs::read(&here).ok()?));
+        } else {
+            return None;
+        }
+    }
+    Some(())
+}
+
+impl Registration {
+    /// What git keeps for `entry`, if it is a task that is there, with a folder of its own at git's and no more than `MOST_REGISTERED` of it.
+    fn take(entry: &Entry) -> Option<Registration> {
+        let admin = git_dir_of(&entry.path)?;
+        let link = fs::read(entry.path.join(".git")).ok().filter(|text| text.len() <= 4096)?;
+        let (mut files, mut folders, mut room) = (Vec::new(), Vec::new(), MOST_REGISTERED);
+        read_registration(&admin, Path::new(""), &mut files, &mut folders, &mut room)?;
+        Some(Registration { admin, files, folders, link })
+    }
+
+    /// Puts the task back where git has taken it off its list and left its folder: what git took is made again, nothing that is there is written over,
+    /// and the folder has its link to git's again. A folder that is gone is a task that was taken away, and is left so.
+    fn put_back(&self, folder: &Path) {
+        if !folder.is_dir() {
+            return;
+        }
+        for place in &self.folders {
+            let _ = fs::create_dir_all(self.admin.join(place));
+        }
+        for (place, bytes) in &self.files {
+            let path = self.admin.join(place);
+            if fs::symlink_metadata(&path).is_err() {
+                let _ = crate::atomic_file::write(&path, bytes, crate::atomic_file::Mode::Usual);
+            }
+        }
+        let link = folder.join(".git");
+        if fs::symlink_metadata(&link).is_err() {
+            let _ = crate::atomic_file::write(&link, &self.link, crate::atomic_file::Mode::Usual);
+        }
+    }
+}
+
 /// Archives a task: its state is looked at first, and what would be lost is never lost without `Mode::Force`. Only
 /// what Cursio made is taken away, and never the project itself. The branch goes with the folder when it is merged,
 /// and stays with its commits when it is not. `from` is a folder of the project that is there (the project's own, or
@@ -1707,11 +1785,17 @@ pub fn archive(from: &Path, path: &Path, mode: Mode) -> Result<Archived, String>
     // still what they were given are taken out first, and are put back if git says no for another reason: so that the task is archived
     // as it is when nothing of its own is in it, and not by force, which would not stop at the copies.
     let aside = if force { Vec::new() } else { set_aside_copies(entry) };
+    // Git takes the task off its list before it deletes the folder, and a folder that it cannot finish deleting (a program holds a file in it) is left
+    // with no task: what git keeps for the task is taken first, and is put back where git says no and leaves the folder.
+    let registration = Registration::take(entry);
     let args: Vec<&str> = if force { vec!["worktree", "remove", "--force", "--", &folder] } else { vec!["worktree", "remove", "--", &folder] };
     match run(&main.path, &args, GIT_PATIENCE) {
         Ok(said) if said.ok => {}
         failed => {
             put_back_copies(&aside);
+            if let Some(registration) = &registration {
+                registration.put_back(&entry.path);
+            }
             return match failed {
                 Ok(said) => kept(state, said.complaint()),
                 Err(error) => Err(error),
@@ -2900,6 +2984,33 @@ mod tests {
         assert!(done.removed && done.branch_deleted, "{done:?}");
         assert_eq!(list(&top).unwrap().len(), 1);
         assert!(git_ok(&top, &["branch", "--list", "cursio/lost"]).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// What git leaves when it stops at a file that a program holds: its folder for the task is gone, and so is the link in the task's folder, which is there.
+    /// What was taken before is what makes the task a task again, one that is listed and archived.
+    #[test]
+    fn a_task_that_git_let_go_of_with_its_folder_left_is_put_back_by_what_was_taken_of_it() {
+        let Some((dir, top)) = repository("put-back") else { return };
+        let made = make(&plan_with(&look(&top).unwrap(), "stuck", None).unwrap(), true).unwrap();
+        let entry = list(&top).unwrap().remove(1);
+        let taken = Registration::take(&entry).expect("a task that is there has its files at git's");
+        let admin = git_dir_of(&made.path).unwrap();
+        fs::write(made.path.join("notes.txt"), "mine").unwrap();
+        fs::remove_dir_all(&admin).unwrap();
+        fs::remove_file(made.path.join(".git")).unwrap();
+        assert_eq!(list(&top).unwrap().len(), 1, "git does not list it any more");
+
+        taken.put_back(&made.path);
+        let again = list(&top).unwrap();
+        assert_eq!((again.len(), again[1].origin, again[1].name.as_str(), again[1].prunable), (2, Origin::Task, "stuck", false), "{again:?}");
+        assert!(state_of(&again[1], &again[0]).files.contains(&"notes.txt".to_string()), "git reads the folder as the task's again");
+        let done = archive(&top, &made.path, Mode::Force).unwrap();
+        assert!(done.removed && !made.path.exists(), "{done:?}");
+
+        // A folder that is gone is a task that was taken away: nothing is made for it.
+        taken.put_back(&made.path);
+        assert!(!admin.exists() && !made.path.exists() && list(&top).unwrap().len() == 1);
         let _ = fs::remove_dir_all(&dir);
     }
 
