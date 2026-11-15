@@ -25,6 +25,7 @@
 use crate::remote_update::{Plan, There, build_of, file_of, is_build, plan_update};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime};
 
 pub mod beside;
 #[cfg(test)]
@@ -33,6 +34,8 @@ pub mod says;
 #[cfg(test)]
 mod says_tests;
 mod unzip;
+#[cfg(test)]
+mod stage_sweep_tests;
 #[cfg(test)]
 mod update_run_tests;
 #[cfg(test)]
@@ -62,6 +65,34 @@ const PART: &str = "cursio.exe.part";
 /// The beginning of the name of the folder that a zip is opened in, beside the folders of the builds, and the build after it: the scripts that put a build on another
 /// Windows computer make the same folder (`remote_windows`), and it is no build (`is_version` takes no name that begins with a dot), so nothing lists it or runs from it.
 const STAGE: &str = ".stage-";
+
+/// How old a folder of a try to open a zip (`STAGE`) must be before another try takes it away: a day. A try that was killed leaves its folder, with the build
+/// opened in it as far as it got, and a build that is never tried again leaves it for good, a few tens of MB each (`b1613`). A try that is going is never a day old
+/// (a zip opens in seconds), and a younger folder may be the try of a second window that puts another build in its own folder at this moment.
+const STAGE_STALE_AFTER: Duration = Duration::from_secs(24 * 60 * 60);
+
+/// Whether the entry `name` of the folder of the builds, which was last changed at `changed`, is the folder of a try that was killed long ago: its name begins with
+/// `STAGE` and it is more than a day older than `now`. A time that cannot be read, or that is after `now` (the clock was set back), leaves the folder alone.
+fn is_stale_stage(name: &str, changed: Option<SystemTime>, now: SystemTime) -> bool {
+    name.starts_with(STAGE) && changed.is_some_and(|at| now.duration_since(at).is_ok_and(|age| age > STAGE_STALE_AFTER))
+}
+
+/// Takes away the folders of old tries in `root`, the folder of the builds: the folders whose names begin with `STAGE` and that are stale (`is_stale_stage`), and no other entry,
+/// so that a younger try, a build's own folder, a pointer and the launcher are not looked at. A link is not followed. What cannot be removed is let go: the next try looks
+/// again. The names that went are what comes back.
+fn sweep_old_stages(root: &Path, now: SystemTime) -> Vec<String> {
+    let Ok(entries) = std::fs::read_dir(root) else { return Vec::new() };
+    let mut gone = Vec::new();
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        // `DirEntry::metadata` does not follow a link: a link that is named as a stage is no folder here, and is left alone.
+        let changed = entry.metadata().ok().filter(|meta| meta.is_dir()).and_then(|meta| meta.modified().ok());
+        if is_stale_stage(&name, changed, now) && std::fs::remove_dir_all(entry.path()).is_ok() {
+            gone.push(name);
+        }
+    }
+    gone
+}
 
 /// Whether `name` can be the name of a build's folder: a build as `remote_update` takes it (letters, digits and `. _ + -`, no more than a build is
 /// long, no name that is a place or an option), and what a Windows folder is not: a name that ends in a dot (the system drops it, and the
@@ -295,6 +326,8 @@ impl Install {
         let names = unzip::names_of(zip).map_err(io::Error::other)?;
         unzip::check_names(version, &names).map_err(io::Error::other)?;
         std::fs::create_dir_all(&self.root)?;
+        // The folders that killed tries of other builds left a day ago or more go; a younger one may be a second window's try, and stays.
+        sweep_old_stages(&self.root, SystemTime::now());
         let stage = self.root.join(format!("{STAGE}{version}"));
         // What a killed try left is of no use to this one.
         let _ = std::fs::remove_dir_all(&stage);
