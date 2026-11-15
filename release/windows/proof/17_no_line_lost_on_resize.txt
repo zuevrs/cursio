@@ -1,0 +1,508 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+#@ env PROOF_LOG={{OUT}}
+# Proof 17: a MEASURE of the lost line (check 5 of the review of what Windows does that the Mac never sees). ConPTY paints its screen again from the first row on a resize, and the note of
+# `src/os_conpty.rs` says that a pane resized while its program prints can lose a line at the top of its screen (12 of 50 runs of four resizes, 300 numbered lines). Here the window is the whole
+# app: a loop writes the numbers 1 to 250, 12 ms apart, and as soon as it has said GO the window is made 900x600, 1300x760, 700x500 and 1180x760 again, quickly, three times (12 resizes); eight
+# times over, after a control run with the window left alone. After each run the harness reads the screen and the history above it page by page (the wheel moves one row a step, a page is 38 rows,
+# each page is 30 rows above the one before, so that they overlap). `gaps` is not a check: it says how many of the 250 numbers are on no page, and which, for the reader. What is checked is that the
+# control has none missing (a page of it counts up by one), that each run came to its end, that the loop saw at least three of the four widths while it printed (its last line says which: WIDTHS,
+# so that the resizes were made DURING the output) and that the window is the size it started with.
+wait 1500
+wait_for dump 20000 project>
+chatstart $w = @{}; Write-Host "GO$('C')"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$('C')")
+wait_for dump 90000 FINC
+wait 300
+dump {{OUT}}\ctl_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\ctl_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+1)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+1)")
+wait_for dump 60000 GO1
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN1
+wait 300
+dump {{OUT}}\i01_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i01_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+2)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+2)")
+wait_for dump 60000 GO2
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN2
+wait 300
+dump {{OUT}}\i02_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i02_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+3)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+3)")
+wait_for dump 60000 GO3
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN3
+wait 300
+dump {{OUT}}\i03_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i03_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+4)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+4)")
+wait_for dump 60000 GO4
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN4
+wait 300
+dump {{OUT}}\i04_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i04_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+5)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+5)")
+wait_for dump 60000 GO5
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN5
+wait 300
+dump {{OUT}}\i05_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i05_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+6)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+6)")
+wait_for dump 60000 GO6
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN6
+wait 300
+dump {{OUT}}\i06_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i06_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+7)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+7)")
+wait_for dump 60000 GO7
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN7
+wait 300
+dump {{OUT}}\i07_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i07_p8.txt
+scroll 600 400 30
+wait 300
+chatstart $w = @{}; Write-Host "GO$(0+8)"; 1..250 | ForEach-Object { $w[[Console]::WindowWidth] = 1; "$_"; Start-Sleep -Milliseconds 12 }; Write-Host ("WIDTHS " + (($w.Keys | Sort-Object) -join ",") + " FIN$(0+8)")
+wait_for dump 60000 GO8
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+resize 900 600
+wait 100
+resize 1300 760
+wait 100
+resize 700 500
+wait 100
+resize 1180 760
+wait 200
+wait_for dump 90000 FIN8
+wait 300
+dump {{OUT}}\i08_p0.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p1.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p2.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p3.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p4.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p5.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p6.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p7.txt
+scroll 600 400 30
+wait 300
+dump {{OUT}}\i08_p8.txt
+scroll 600 400 30
+wait 300
+window {{OUT}}\win_end.txt
+render {{OUT}}\1_end.png
+scale {{OUT}}\scale.txt
+quit
+#? has win_end.txt 1180 760
+#? match ctl_p0.txt ^WIDTHS \d+ FINC\r?$
+#? seq ctl_p1.txt ^(\d+)\s*$
+#? seq ctl_p2.txt ^(\d+)\s*$
+#? match i01_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN1\r?$
+#? match i02_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN2\r?$
+#? match i03_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN3\r?$
+#? match i04_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN4\r?$
+#? match i05_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN5\r?$
+#? match i06_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN6\r?$
+#? match i07_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN7\r?$
+#? match i08_p0.txt ^WIDTHS (?:\d+,){2,}\d+ FIN8\r?$
+#? gaps ctl_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i01_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i02_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i03_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i04_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i05_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i06_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i07_p*.txt 1 250 ^(\d+)\s*$
+#? gaps i08_p*.txt 1 250 ^(\d+)\s*$
