@@ -2,7 +2,9 @@
 # The cases of the CPU that bundle.sh builds the app for (CURSIO_MAC_ARCH: arm64, x86_64, or nothing, which is the build of this Mac as it always was).
 # A stand-in `cargo` writes where cargo would put the program, a real Mach-O of the CPU it was asked for (clang makes one of each, so `lipo -archs` says
 # what it says on a real file), and a stand-in `rustc` says which Rust targets are installed. What is looked at is how bundle.sh calls cargo, which program
-# it puts into the app, and when it refuses. No real build is made, and the app is made in a folder of the test's own.
+# it puts into the app, and when it refuses. No real build is made, and the app is made in a folder of the test's own. The last cases are of a
+# RELEASE (CURSIO_RELEASE_REPO is set): the flag that writes the cargo home as /cargo, the symbols that the app's program does not keep, and the
+# folder of the builder, which the stand-in programs carry in their debug entries (clang -g), as a program that is built with debug information does.
 #
 #   sh release/bundle_arch_test.sh [BUNDLE]     prints one line for each case, and exits 1 when one went the wrong way
 #
@@ -25,10 +27,12 @@ fi
 
 # One program of each CPU, one of both, and a file that stands for a program for Linux.
 standin="$tmp/standin"
-mkdir -p "$standin" "$tmp/bin"
+builder="$tmp/builder"
+mkdir -p "$standin" "$tmp/bin" "$builder"
 printf 'int main(void) { return 0; }\n' > "$tmp/main.c"
-clang -arch arm64 -o "$standin/arm64" "$tmp/main.c"
-clang -arch x86_64 -o "$standin/x86_64" "$tmp/main.c"
+# -g, with the object file made in the builder's folder: the program keeps that folder's name in its debug entries until it is stripped.
+TMPDIR="$builder" clang -g -arch arm64 -o "$standin/arm64" "$tmp/main.c"
+TMPDIR="$builder" clang -g -arch x86_64 -o "$standin/x86_64" "$tmp/main.c"
 lipo -create "$standin/arm64" "$standin/x86_64" -output "$standin/universal"
 printf 'a program for Linux\n' > "$standin/linux"
 
@@ -37,6 +41,7 @@ printf 'a program for Linux\n' > "$standin/linux"
 cat > "$tmp/bin/cargo" <<'CARGO'
 #!/bin/sh
 echo "$*" >> "$CALLS"
+echo "RUSTFLAGS=${RUSTFLAGS-unset} STRIP=${CARGO_PROFILE_RELEASE_STRIP-unset}" >> "$ENVS"
 triple=""
 dir="$CARGO_TARGET_DIR"
 while [ $# -gt 0 ]; do
@@ -70,18 +75,23 @@ RUSTC
 chmod +x "$tmp/bin/cargo" "$tmp/bin/rustc"
 
 # run [VAR=value ...]: bundle.sh with a target folder that is new (an old build of the other CPU lies where a plain cargo writes), the stand-ins first
-# on the PATH and no CURSIO_MAC_ARCH unless it is given. Sets rc, said, target and calls (the lines cargo was started with).
+# on the PATH and no CURSIO_MAC_ARCH unless it is given, and none of the words that make a release or a flag (the shell that runs this may have them).
+# Sets rc, said, target, calls (the lines cargo was started with) and envs (for each start, what it found of RUSTFLAGS and of the strip).
 run() {
     runs=$((runs + 1))
     target="$tmp/target-$runs"
     calls="$tmp/calls-$runs"
+    envs="$tmp/envs-$runs"
     : > "$calls"
+    : > "$envs"
     mkdir -p "$target/release"
     cp "$standin/arm64" "$target/release/cursio"
     rc=0
-    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
+    said=$(env -u CURSIO_MAC_ARCH -u CURSIO_LINUX -u CURSIO_RELEASE_REPO -u RUSTFLAGS -u CARGO_ENCODED_RUSTFLAGS -u CARGO_PROFILE_RELEASE_STRIP -u CARGO_HOME \
+        PATH="$tmp/bin:$PATH" CARGO_TARGET_DIR="$target" CALLS="$calls" ENVS="$envs" STANDIN="$standin" LIBS="$tmp/libs-$runs" \
         INSTALLED="x86_64-apple-darwin" CURSIO_DEV_KEYCHAIN="$tmp/no-keychain" CURSIO_LINUX=0 "$@" sh "$bundle" 2>&1) || rc=$?
     calls=$(cat "$calls")
+    envs=$(cat "$envs")
 }
 
 # expect NAME GOT WANT
@@ -155,6 +165,49 @@ expect "both apps carry both programs for Linux" "$(ls "$intel_app/Contents/Reso
 expect "Resources are the same in both apps" "$(diff -r "$intel_app/Contents/Resources" "$arm_app/Contents/Resources" >/dev/null && echo same || echo different)" same
 expect "Info.plist is the same in both apps" "$(cmp -s "$intel_app/Contents/Info.plist" "$arm_app/Contents/Info.plist" && echo same || echo different)" same
 expect "the app of each CPU is signed" "$(codesign --verify --deep --strict "$arm_app" 2>&1 && codesign --verify --deep --strict "$intel_app" 2>&1 && echo signed)" signed
+
+# A release: the cargo home is written as /cargo, the program in the app has no symbols and names no folder of the builder, and the program that cargo made
+# is as it was. What anyone builds for themselves is built as it always was.
+# named FILE: how many lines of the file name the builder's folder (grep -a reads a program as text; the `strings` of a Mac skips its symbol table).
+named() { LC_ALL=C grep -a -c -F "$builder" "$1" || true; }
+app_program() { echo "$target/Cursio.app/Contents/MacOS/cursio"; }
+cargo_made() { echo "$target/release/cursio"; }
+says() { if [ "$(named "$1")" -gt 0 ]; then echo "names the builder's folder"; else echo "names no folder"; fi; }
+home_flag="RUSTFLAGS=--remap-path-prefix=${HOME}/.cargo=/cargo"
+
+run
+expect "no release: cargo is given no flag and no strip" "$envs" "RUSTFLAGS=unset STRIP=unset"
+expect "no release: the program in the app is the one that cargo made, symbols and all" "$(says "$(app_program)")" "names the builder's folder"
+expect "no release: the program in the app keeps every symbol of the program of cargo" "$(nm -a "$(app_program)" | wc -l | tr -d ' ')" "$(nm -a "$(cargo_made)" | wc -l | tr -d ' ')"
+run CURSIO_RELEASE_REPO=
+expect "an empty CURSIO_RELEASE_REPO is no release: no flag, no strip" "$envs $(says "$(app_program)")" "RUSTFLAGS=unset STRIP=unset names the builder's folder"
+
+run CURSIO_RELEASE_REPO=owner/name
+expect "a release: cargo is given the remap of the cargo home, one flag" "$rc $envs" "0 $home_flag STRIP=unset"
+expect "a release: cargo is started as it was (the same words)" "$calls" "build --release"
+expect "a release: the program in the app names no folder of the builder" "$(says "$(app_program)")" "names no folder"
+expect "a release: the program that cargo made is as it was, which is how the check above can fail" "$(says "$(cargo_made)")" "names the builder's folder"
+expect "a release: the program in the app is still arm64" "$(app_cpu)" arm64
+expect "a release: the app is signed after the strip" "$(codesign --verify --deep --strict "$target/Cursio.app" 2>&1 && echo signed)" signed
+run CURSIO_RELEASE_REPO=owner/name CURSIO_MAC_ARCH=x86_64
+expect "a release for Intel: the flag, the Intel target, and an Intel program with no folder of the builder" "$rc $envs $calls $(app_cpu) $(says "$(app_program)")" \
+    "0 $home_flag STRIP=unset build --release --target x86_64-apple-darwin x86_64 names no folder"
+run CURSIO_RELEASE_REPO=owner/name CARGO_HOME=/somewhere/cargo
+expect "a release: the flag names the cargo home that the build uses" "$envs" "RUSTFLAGS=--remap-path-prefix=/somewhere/cargo=/cargo STRIP=unset"
+
+run CURSIO_RELEASE_REPO=owner/name RUSTFLAGS="--cfg a_flag_of_the_caller"
+expect "a release with a RUSTFLAGS of the caller (the workflow is one): left as it is, nothing added" "$envs" "RUSTFLAGS=--cfg a_flag_of_the_caller STRIP=unset"
+run CURSIO_RELEASE_REPO=owner/name CARGO_ENCODED_RUSTFLAGS="--cfg=a_flag_of_the_caller"
+expect "a release with a CARGO_ENCODED_RUSTFLAGS of the caller: no RUSTFLAGS is added over it" "$envs" "RUSTFLAGS=unset STRIP=unset"
+expect "a release with flags of the caller: the program in the app is stripped all the same" "$(says "$(app_program)")" "names no folder"
+
+# The programs for Linux are stripped by cargo for a release, and only for one; the Mac's own program is never given that word.
+linux_libs="x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin"
+run CURSIO_RELEASE_REPO=owner/name CURSIO_LINUX=1 INSTALLED="$linux_libs"
+expect "a release: cargo strips the two programs for Linux, and not the Mac's" "$(printf '%s\n' "$envs" | sed 's|^RUSTFLAGS=[^ ]* ||' | tr '\n' ' ')" "STRIP=unset STRIP=symbols STRIP=symbols "
+expect "a release: both programs for Linux are in the app" "$(ls "$target/Cursio.app/Contents/Resources/remote" | tr '\n' ' ')" "cursio-linux-aarch64 cursio-linux-x86_64 "
+run CURSIO_LINUX=1 INSTALLED="$linux_libs"
+expect "no release: no program for Linux is stripped by cargo" "$(printf '%s\n' "$envs" | tr '\n' ' ')" "RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset RUSTFLAGS=unset STRIP=unset "
 
 echo
 echo "$((total - bad)) of $total cases went as they should"

@@ -79,8 +79,10 @@ fn the_build_step_remaps_the_cargo_home_for_all_three_programs_and_names_no_othe
     // Every other place that could set a flag: none, in the whole workflow and in the two scripts that it runs.
     for (file, body) in [(RELEASE, text.as_str()), ("bundle.sh", &read("bundle.sh"))] {
         let mentions: Vec<&str> = code(body).into_iter().filter(|line| ["RUSTFLAGS", "rustflags", "RUSTDOCFLAGS", "remap-path-prefix", "trim-paths"].iter().any(|word| line.contains(word))).collect();
-        // The three lines of the Build step: the value, the export, the line to GITHUB_ENV.
-        let want = if file == RELEASE { 3 } else { 0 };
+        // The three lines of the Build step: the value, the export, the line to GITHUB_ENV. bundle.sh has two since a release built by hand is
+        // remapped too (the new fact, said where it is pinned: release_strip.rs): the line that guards the flag (a release, and no flags of the caller's)
+        // and the line that exports it.
+        let want = if file == RELEASE { 3 } else { 2 };
         assert_eq!(mentions.len(), want, "{file} names a flag of the compiler in {} lines, not {want}: {mentions:?}", mentions.len());
     }
 }
