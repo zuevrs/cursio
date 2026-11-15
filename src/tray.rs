@@ -521,7 +521,7 @@ mod native {
             // The system's own message for a click on the icon: the low word of `lparam` is `NIN_SELECT`.
             // SAFETY: the window is the thread's own, and the message is a number.
             assert_ne!(unsafe { PostMessageW(hwnd, WM_TRAY, 0, NIN_SELECT as isize) }, 0);
-            let until = Instant::now() + Duration::from_secs(3);
+            let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
             while asked.lock().unwrap().is_empty() && Instant::now() < until {
                 std::thread::sleep(Duration::from_millis(10));
             }

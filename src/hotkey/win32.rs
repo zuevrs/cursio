@@ -200,7 +200,7 @@ mod system {
         let thread = worker().expect("the thread is there once a key was registered").thread;
         // SAFETY: the call takes numbers only; the thread has its queue.
         assert_ne!(unsafe { PostThreadMessageW(thread, WM_HOTKEY, slot as usize, 0) }, 0);
-        let until = Instant::now() + Duration::from_secs(3);
+        let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(3));
         while Instant::now() < until {
             if PRESSES.load(Ordering::SeqCst) > before {
                 return true;

@@ -49,18 +49,9 @@ pub const CLOSE: Key = Key { keys: ESC, word: "close" };
 pub const BACK: Key = Key { keys: ESC, word: "back" };
 /// What Enter does while files are picked for the next message: it is not `take`, it puts the file's name in the field.
 pub const ADD_TO_PROMPT: Key = Key { keys: ENTER, word: "add to prompt" };
-/// The rail's card: `r` answers it, `e` takes it off the rail, and what Escape does while a send is in flight.
-pub const REPLY: Key = Key { keys: "r", word: "reply" };
-pub const SEEN: Key = Key { keys: "e", word: "seen" };
+/// What Escape does on the rail's card: it takes back an answer that is held, and dismisses a send that failed (the card's other keys are caps on the things they press, `rail_ui/keycaps.rs`).
 pub const TAKE_BACK: Key = Key { keys: ESC, word: "take it back" };
 pub const DISMISS: Key = Key { keys: ESC, word: "dismiss" };
-/// What a question that the agent asked is answered with on the rail's card: `y/n` for a yes or no, a number for a choice among options, or the
-/// words of the person's own (`r`), and `1` goes back from them to the options.
-pub const ANSWER: &str = "answer";
-pub const YES_NO: Key = Key { keys: "y/n", word: ANSWER };
-pub const ANSWER_ONE: Key = Key { keys: "1", word: ANSWER };
-pub const TYPE_IT: Key = Key { keys: "r", word: "type it" };
-pub const OPTIONS: Key = Key { keys: "1", word: BACK.word };
 
 /// The keys of the completions under a terminal's cursor.
 pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];
@@ -68,11 +59,6 @@ pub const COMPLETIONS: &[Key] = &[CHOOSE, TAKE, CLOSE];
 pub const OFFERS: &[Key] = &[CHOOSE, TAKE_WITH_TAB, CLOSE];
 /// The keys of the file picking that stands over the tree of the Files panel.
 pub const FILES: &[Key] = &[CHOOSE, ADD_TO_PROMPT, BACK];
-
-/// The keys of an answer among `options` choices: `1–4 answer` (no more than nine, one key each).
-pub fn answer_among(options: usize) -> String {
-    format!("1\u{2013}{} {ANSWER}", options.min(9))
-}
 
 /// The words of a line: each act as its key and its word, parted by a point.
 pub fn words(acts: &[Key]) -> String {
