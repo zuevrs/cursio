@@ -121,10 +121,12 @@ fn menu_costing(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Ent
 #[gpui_kit::test]
 fn a_model_menu_of_the_most_models_that_a_window_is_given_costs_a_bounded_time_and_memory_to_open_and_to_search(cx: &mut TestAppContext) {
     // `acp::engine::MOST_CHOICES`, the most values of a setting that the engine hands to a window (`hostile_third_lists` holds the engine to it). Every frame
-    // of the bar at rest and of the menu asks `chat_options::windows_in` for the models that are listed twice, which looks through the whole list for each value
-    // (it was most of the CPU in a profile of this cell): the square of the list, so a list ten times as long is a hundred times the time. What is held to is
-    // the cost that a list of this many adds to a menu of a few, in a window that has drawn one before (the first menu of a window makes what a window has
-    // once): the bounds are three times the worst of the runs, and a cap that is raised shows here. The measured cost is in the report.
+    // of the bar at rest and of the menu asks `chat_options::windows_in` for the models that are listed twice, which makes the same look at the value of a
+    // choice again for every other choice (it was most of the CPU in a profile of this cell): the square of the list in this program, where this crate is not
+    // optimised and a list ten times as long is a hundred times the time. The shipped build takes the repeated look out of the loop (a copy of the function took
+    // 110 ms for 2,040 values at opt-level 0 and 68 us at opt-level 3), so what a person meets there is not measured here; the menu draws every row either way.
+    // What is held to is the cost that a list of this many adds to a menu of a few, in a window that has drawn one before (the first menu of a window makes what
+    // a window has once): the bounds are three times the worst of the runs, and a cap that is raised shows here. The measured cost is in the report.
     const MODELS: usize = 2_000;
     const FEW: usize = 20;
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
