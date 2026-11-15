@@ -127,7 +127,7 @@ fn a_burst_of_finishes_is_one_peek_with_a_count() {
 #[test]
 fn finishes_that_keep_coming_do_not_keep_one_plate_up_for_ever() {
     let mut plan = Plan::default();
-    let mut looks = vec![Working; 8];
+    let mut looks = [Working; 8];
     assert_eq!(plan.step(at(0, &row(&looks))), None);
     // A finish every three seconds: the plate is the same peek and its count grows.
     for n in 1..=4usize {

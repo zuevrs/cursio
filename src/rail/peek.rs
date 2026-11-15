@@ -7,7 +7,9 @@
 
 use std::collections::HashMap;
 
-use super::{Agent, Key, Look, PILL_WIDTH};
+use super::{Agent, Key, Look};
+#[cfg(test)]
+use super::PILL_WIDTH;
 
 /// How long a peek stays when nothing keeps it, in milliseconds.
 pub const BRIEFLY: u64 = 4_000;
@@ -23,7 +25,9 @@ pub const FRESH: u64 = 10;
 pub const TIME_FROM: u64 = 60;
 /// How wide the room for the words is, beside the column that holds the tile.
 pub const WORDS: f64 = 98.0;
-/// How wide the plate is: the column and the room for the words (150).
+/// How wide the plate is: the column and the room for the words (150). The window builds the plate from the two, so the sum is what the
+/// tests hold its frame to.
+#[cfg(test)]
 pub const WIDTH: f64 = PILL_WIDTH + WORDS;
 
 /// What the plate is about.
