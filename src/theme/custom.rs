@@ -13,6 +13,7 @@ use super::{Appearance, Chrome, Scheme, TermPalette, builtin, to_hsla};
 use crate::import::SchemeFile;
 use alacritty_terminal::vte::ansi::Rgb;
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Mutex, RwLock};
 
 mod by_hand;
@@ -37,6 +38,44 @@ static NAMES: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 /// How many different names are kept. A person who saves a file at every letter of a name makes a name for each; past the end the
 /// look is called by a name of its own words, and not by the new one.
 const MOST_NAMES: usize = 4096;
+
+/// How many different lists of looks a run takes. A list is kept for as long as the program runs (`Scheme` holds words that live for ever, so the list that was
+/// replaced is not given back), and a different one is made at every change of the folder that the window hears: a look saved from the editor, a file written by hand.
+/// A window that stays open for weeks while looks are made over and over grew by a list at each change (`b1611`). A list of the built-in looks and the few that a person
+/// made is some 10 KB, so 256 are a few MB at most; past that the list stays as it was, and the log says so once.
+const MOST_LISTS: usize = 256;
+
+/// How many readings of the folder found a list unlike the one the program held, in this run, the ones that were not taken included.
+static LISTS_FOUND: AtomicUsize = AtomicUsize::new(0);
+
+/// What a reading of the folder comes to for the list that the program holds.
+#[derive(Debug, PartialEq, Eq)]
+enum Verdict {
+    /// The list is the one that the program holds already: nothing changes and nothing is counted.
+    Same,
+    /// A list unlike the one held, within the bound: it becomes the program's, and is kept.
+    Take,
+    /// The first one past the bound: the list stays as it was, and the log is told once.
+    RefuseAndSay,
+    /// Every one after that: the list stays as it was.
+    Refuse,
+}
+
+/// Makes `list`, which a reading of the folder found, the one that `current` holds, unless it is the one held already, or the run has found `most` lists unlike
+/// the one before it and this is one more: then `current` stays as it is. `found` counts the lists that were unlike the one held, the ones that were not taken included.
+fn adopt(current: &mut Option<&'static [Scheme]>, list: Vec<Scheme>, found: &AtomicUsize, most: usize) -> Verdict {
+    if current.is_some_and(|old| old == list.as_slice()) {
+        return Verdict::Same;
+    }
+    match found.fetch_add(1, Ordering::Relaxed).cmp(&most) {
+        std::cmp::Ordering::Less => {
+            *current = Some(Box::leak(list.into_boxed_slice()));
+            Verdict::Take
+        }
+        std::cmp::Ordering::Equal => Verdict::RefuseAndSay,
+        std::cmp::Ordering::Greater => Verdict::Refuse,
+    }
+}
 
 /// The list, the mistakes and what each look written by hand was when it was last good.
 #[cfg(test)]
@@ -176,7 +215,7 @@ fn read_folder(dir: &Path, good: &[(String, Scheme)]) -> Reading {
 
 /// Reads the looks in `dir` and makes them the ones after the built-in ones. What could not be read is returned, one
 /// line each. Called when the window opens, after an import, and when a file of the folder changes: a reading that finds the same
-/// looks as the one before changes nothing and keeps nothing new.
+/// looks as the one before changes nothing and keeps nothing new, and a run takes at most `MOST_LISTS` different lists (`adopt`).
 pub fn reload(dir: &Path) -> Vec<String> {
     // A test that has its own list reads into it, so that what the window does (a look deleted, a file saved) is seen by the test and by nobody else.
     #[cfg(test)]
@@ -187,11 +226,13 @@ pub fn reload(dir: &Path) -> Vec<String> {
     let reading = read_folder(dir, &good);
     *good = reading.hand.looks.iter().map(|look| (look.id.to_string(), *look)).collect();
     drop(good);
-    {
+    let verdict = {
         let mut current = LIST.write().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if !current.is_some_and(|old| old == reading.list.as_slice()) {
-            *current = Some(Box::leak(reading.list.into_boxed_slice()));
-        }
+        adopt(&mut current, reading.list, &LISTS_FOUND, MOST_LISTS)
+    };
+    // Told once the lock is let go: a line of the log is a write to a file.
+    if verdict == Verdict::RefuseAndSay {
+        crate::window_log::note(&format!("looks: the folder of looks changed more than {MOST_LISTS} times in this run; the looks stay as they are until Cursio is started again"));
     }
     *MISTAKES.write().unwrap_or_else(|poisoned| poisoned.into_inner()) = reading.hand.mistakes;
     reading.broken
@@ -277,5 +318,34 @@ mod tests {
         assert_eq!(builtin::all().len(), 25);
         assert_eq!(all().len(), 25, "nothing is added until the program says to read the folder");
         assert!(find("imported-test-one").is_none());
+    }
+
+    /// A list of `len` looks: the built-in ones, round again as many times as it takes. Lists of two lengths are two different lists.
+    fn list_of(len: usize) -> Vec<Scheme> {
+        builtin::all().iter().cycle().take(len).cloned().collect()
+    }
+
+    #[test]
+    fn a_run_takes_256_different_lists_keeps_the_last_of_them_and_says_once_that_it_refuses_the_rest() {
+        assert_eq!(MOST_LISTS, 256);
+        // The counter and the list are this test's own: the program's list is not touched, for the tests that run beside this read it.
+        let (found, mut current) = (AtomicUsize::new(0), None);
+        assert_eq!(adopt(&mut current, list_of(1), &found, MOST_LISTS), Verdict::Take, "the first list");
+        assert_eq!(adopt(&mut current, list_of(1), &found, MOST_LISTS), Verdict::Same, "the same list again changes nothing");
+        assert_eq!(found.load(Ordering::Relaxed), 1, "and is not counted");
+        // A folder that changes three hundred times in a run: each reading is unlike the one before it.
+        let (mut taken, mut said) = (1, 0);
+        for len in 2..=300 {
+            match adopt(&mut current, list_of(len), &found, MOST_LISTS) {
+                Verdict::Take => taken += 1,
+                Verdict::RefuseAndSay => said += 1,
+                Verdict::Refuse => {}
+                Verdict::Same => panic!("a list of {len} looks is not the list of {} that is held", current.map_or(0, <[Scheme]>::len)),
+            }
+        }
+        assert_eq!((taken, said), (MOST_LISTS, 1), "256 lists are taken and the log is told ONE time");
+        assert_eq!(current.map(<[Scheme]>::len), Some(MOST_LISTS), "the program holds the last list that was taken, and the readings after it were refused");
+        assert_eq!(adopt(&mut current, list_of(MOST_LISTS), &found, MOST_LISTS), Verdict::Same, "the list that is held is no change, past the bound too");
+        assert_eq!(adopt(&mut current, list_of(301), &found, MOST_LISTS), Verdict::Refuse, "a different one is refused without another word");
     }
 }
