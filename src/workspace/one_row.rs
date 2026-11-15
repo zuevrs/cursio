@@ -247,9 +247,9 @@ impl Workspace {
     /// The way back for the list and the new tab's plus (unless the person hid it): what the corner holds, and what the second capsule of the pill holds. The Sessions button was the
     /// second one until `build311_horizontal_project_chip` (his A914c): the older sessions are ⇧⌘S, the palette, a line of the `...` menu and the list's group `Earlier`.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
-        let mut buttons = vec![self.show_toggle(cx).into_any_element()];
+        let mut buttons = vec![self.show_toggle(true, cx).into_any_element()];
         if !self.config.bar_buttons().has("new-tab") {
-            buttons.push(self.capsule_new_tab(cx));
+            buttons.push(self.capsule_new_tab(true, cx));
         }
         buttons
     }

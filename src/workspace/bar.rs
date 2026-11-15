@@ -308,11 +308,13 @@ impl Workspace {
 
     /// The new tab's plus in the capsule beside the traffic lights, where the Sessions button stood (`build311_horizontal_project_chip`, his A914c): the strip's plus without the drag
     /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A new tab opens a Thread or
-    /// a Terminal as `⌘T` says (`open_new_tab`); there is only ever one plus on the screen (`capsule_plus`).
-    pub(super) fn capsule_new_tab(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// a Terminal as `⌘T` says (`open_new_tab`); there is only ever one plus on the screen (`capsule_plus`). It is a disc where it stands in the plate of the pill
+    /// (`in_plate`, `one_row.rs`) and the bar's own button where it does not.
+    pub(super) fn capsule_new_tab(&self, in_plate: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
+                .in_plate(in_plate)
                 .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |button| {
                     button.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
                 })
@@ -366,8 +368,8 @@ impl Workspace {
         // new tab's plus. There is ONE plus on the screen at any time: the strip has its own, the list's foot has one, and the drawer of a list that hides itself has it in the drawer.
         let capsule_plus = put_away && !draw_strip && !bar_hidden.has("new-tab");
         let list_toggle = hides.then(|| self.list_toggle(cx));
-        let show_toggle = put_away.then(|| self.show_toggle(cx));
-        let capsule_plus_button = capsule_plus.then(|| self.capsule_new_tab(cx));
+        let show_toggle = put_away.then(|| self.show_toggle(false, cx));
+        let capsule_plus_button = capsule_plus.then(|| self.capsule_new_tab(false, cx));
         // The button of the files and changes follows its panel (build314, his A914e): where the panel stands at the left of the panes, because the list is at the right, the button stands at
         // the left end of the bar, after the lights and the capsule, and wears the sign of a panel at the left. A person who hid it has its line in the one menu (`away` below).
         let files_left = self.files.at.get().left();

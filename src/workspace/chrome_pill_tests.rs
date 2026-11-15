@@ -375,6 +375,33 @@ fn the_pointer_in_the_strip_brings_the_pill_with_its_buttons_over_the_head(cx: &
     assert!(said.contains("pill up (1.00)") && said.contains("lights 1.00"), "{said}");
 }
 
+/// design60 (the owner's A900d, from the window's lights): the plates of the top row are one family. Each capsule of the pill is as tall as a plate
+/// (`design::rhythm::PLATE`), its middle is the middle of the mark in the head of the first card (the tile stands on the same line), and the two buttons in the second one are
+/// the bar's own height with the plate's room above and below them, so they are discs that run round in it (`IconButton::in_plate`).
+#[gpui_kit::test]
+fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_their_line(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    names(cx, handle);
+    let seen = bring(cx, handle);
+    let tile = seen["pane-head-tile-100"];
+    let middle = tile[1] + tile[3] / 2.0;
+    let plates: Vec<&str> = ["chrome-pill-lights", "chrome-pill-buttons"].into_iter().filter(|name| seen.contains_key(*name)).collect();
+    assert!(plates.contains(&"chrome-pill-buttons"), "the plate of the buttons is drawn: {seen:?}");
+    for name in plates {
+        let [_, top, _, height] = seen[name];
+        // (A probe's box is read to whole points, and is the box inside the plate's rim, a point at each side.)
+        let inside = crate::design::rhythm::PLATE - 2.0 * crate::design::EDGE_WIDTH;
+        assert!((height - inside).abs() < 1.5, "{name} is as tall as a plate (less its rim): {height}, not {inside}");
+        assert!((top + height / 2.0 - middle).abs() < 1.5, "{name}: its middle {} is the middle of the mark of the head, {middle}", top + height / 2.0);
+    }
+    let [_, plate_top, _, plate_height] = seen["chrome-pill-buttons"];
+    for name in ["side-show", "sessions"] {
+        let [_, top, _, height] = seen[name];
+        assert!((height - crate::design::rhythm::CONTROL).abs() < 1.5, "{name} is the bar's height: {height}");
+        assert!((top + height / 2.0 - (plate_top + plate_height / 2.0)).abs() < 1.5, "{name} stands in the middle of its plate");
+    }
+}
+
 #[gpui_kit::test]
 fn only_the_strip_at_the_top_left_brings_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);

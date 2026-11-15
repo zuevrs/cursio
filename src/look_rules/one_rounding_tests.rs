@@ -4,9 +4,9 @@
 //! `design.rs` says the rule in three parts and this file holds the code to it:
 //!
 //! - by height, on the ladder only: a frame under 8 points is a dot, a pill that says a state or a count is a capsule, a PLATE (the frame that holds a group of round things)
-//!   is a capsule of one height with one rim and one fill, and what holds words or a control is a rectangle by its height (`design::corner_by_height`);
+//!   is a capsule of one height with one rim and one fill (`design::Surface::plate`), and what holds words or a control is a rectangle by its height (6 up to 26 points tall, 10 from 28);
 //! - a frame inside a padded frame is concentric with it (`design::inner_radius`);
-//! - one rim: a neutral edge is the token (`design::edge`, `design::edge_on`) in one point, never an alpha laid over the box (`Theme::card_border`, `overlay_border`).
+//! - one rim: a neutral edge is the token (`design::edge`, `design::edge_on`, `Theme::outline_of`) in one point, never an alpha laid over the box (`Theme::card_border`, `overlay_border`).
 //!
 //! What a grep can see is held by tables that only get shorter, as `capsule_tests.rs` and `frame_tests.rs` hold theirs: a frame that draws its neutral rim as a border in an alpha colour,
 //! a frame whose corner is half its height or more with no `R_FULL` to say it (a capsule in disguise, so that `capsule_tests.rs` never counted it), and a frame inside a padded frame
@@ -18,6 +18,13 @@
 use super::*;
 use crate::design;
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Under this many points on its smaller side a frame is a dot, a bar or a track, and a pill whatever it holds.
+const DOT_UNDER: f32 = 8.0;
+
+/// How far apart the edges of two frames may stand for the eye to read their corners as a pair: the 8 that a card keeps in its tray. Frames farther apart than this (a field in a pane,
+/// with 16 round it) are read apart and each takes the corner of what it is.
+const REACH: f32 = 8.0;
 
 /// A call of a builder chain: its name, and where its brackets stand (`open == close` for a name with none, a field or a variable that the chain begins with).
 #[derive(Debug, Clone)]
@@ -301,13 +308,13 @@ fn ident_end(c: char) -> bool {
 /// The colours of a rim that is an alpha laid over the box, and no edge: the two fields of `Theme` that are `opacity` of white or of black, and the component library's own.
 const ALPHA_RIMS: &[&str] = &["card_border", "overlay_border", "colors.border", "theme.border"];
 
-/// Every frame of the program that draws its rim as a border of all four sides in an alpha colour, as (path, line): not a dot or a ring under `design::DOT_UNDER` points, and not a
+/// Every frame of the program that draws its rim as a border of all four sides in an alpha colour, as (path, line): not a dot or a ring under `DOT_UNDER` points, and not a
 /// state's colour (`warn`, `accent`, `danger`, `focus`, a hover or a drop), which says what it says and is no neutral rim.
 fn alpha_rims(programs: &[(String, String)], reading: &Reading) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for (path, text) in programs {
         for frame in frames_of(path, text, reading) {
-            let small = frame.height.as_ref().is_some_and(|height| height.iter().all(|h| *h < design::DOT_UNDER));
+            let small = frame.height.as_ref().is_some_and(|height| height.iter().all(|h| *h < DOT_UNDER));
             if !small && !frame.chain.has("border_dashed") && frame.border.as_deref().is_some_and(|colour| ALPHA_RIMS.iter().any(|rim| colour.contains(rim))) {
                 found.push((path.clone(), frame.line));
             }
@@ -326,14 +333,14 @@ fn doubled_rims(programs: &[(String, String)], reading: &Reading) -> Vec<(String
 }
 
 /// Every frame whose corner is half its height or more and that does not say `R_FULL`: a capsule that the table of capsules never counted. A frame is read where its height is
-/// written as a number the grep can work out; a square (`size(..)`) under `design::DOT_UNDER` is a dot and a mark's tile takes `widgets::tile_corner`.
+/// written as a number the grep can work out; a square (`size(..)`) under `DOT_UNDER` is a dot and a mark's tile takes `widgets::tile_corner`.
 fn hidden_capsules(programs: &[(String, String)], reading: &Reading) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for (path, text) in programs {
         for frame in frames_of(path, text, reading) {
             let (Some(corner), Some(height)) = (&frame.corner, &frame.height) else { continue };
             let (corner, height) = (corner.iter().cloned().fold(0.0, f32::max), height.iter().cloned().fold(f32::MAX, f32::min));
-            if corner < design::R_FULL && height >= design::DOT_UNDER && corner >= height / 2.0 {
+            if corner < design::R_FULL && height >= DOT_UNDER && corner >= height / 2.0 {
                 found.push((path.clone(), frame.line));
             }
         }
@@ -342,7 +349,7 @@ fn hidden_capsules(programs: &[(String, String)], reading: &Reading) -> Vec<(Str
 }
 
 /// Every frame inside a padded frame whose corner is not the one `design::inner_radius` gives: where the room between them is known, is more than none and no more than
-/// `design::CONCENTRIC_REACH`, and the outer frame does not clip what is in it.
+/// `REACH`, and the outer frame does not clip what is in it.
 fn not_concentric(programs: &[(String, String)], reading: &Reading) -> Vec<(String, usize)> {
     let mut found = Vec::new();
     for (path, text) in programs {
@@ -352,7 +359,7 @@ fn not_concentric(programs: &[(String, String)], reading: &Reading) -> Vec<(Stri
             let (Some(outer), Some(inner), Some(pad)) = (&parent.corner, &frame.corner, parent.pad) else { continue };
             let room = pad.into_iter().fold(f32::MAX, f32::min);
             let capsule = |corners: &Vec<f32>| corners.iter().any(|corner| *corner >= design::R_FULL);
-            if parent.clips || capsule(outer) || capsule(inner) || room <= 0.0 || room > design::CONCENTRIC_REACH {
+            if parent.clips || capsule(outer) || capsule(inner) || room <= 0.0 || room > REACH {
                 continue;
             }
             if !outer.iter().any(|outer| inner.iter().all(|inner| *inner == design::inner_radius(*outer, room))) {
@@ -458,7 +465,7 @@ fn a_capsule_is_said_with_r_full_and_the_table_of_those_that_are_not_only_gets_s
     let all = programs_with(true);
     let reading = Reading::of(&all);
     let found = by_file(&hidden_capsules(&all, &reading));
-    let faults = faults(&found, DISGUISED_CAPSULES, "say `R_FULL` and give the file a row in `capsule_tests.rs`, or take the corner of its height (`design::corner_by_height`)");
+    let faults = faults(&found, DISGUISED_CAPSULES, "say `R_FULL` and give the file a row in `capsule_tests.rs`, or take the corner of its height (6 up to 26 points tall, 10 from 28)");
     assert!(faults.is_empty(), "the capsules that no table counts are not as the table says:\n{}", faults.join("\n"));
 }
 
@@ -551,13 +558,31 @@ fn the_corner_inside_a_padded_frame_is_the_corner_of_the_frame_less_the_room_and
     }
 }
 
+/// The files that draw a plate: each takes it from `Surface::plate` and says no corner, rim or shadow of its own beside it.
+const PLATE_FILES: &[&str] = &["src/workspace/chrome_pill.rs"];
+
 #[test]
-fn a_corner_by_height_is_a_dot_under_eight_the_small_rung_to_26_and_a_controls_from_28() {
-    assert_eq!(design::corner_by_height(6.0), design::R_FULL);
-    assert_eq!(design::corner_by_height(design::DOT_UNDER), design::R_SMALL);
-    assert_eq!(design::corner_by_height(20.0), design::R_SMALL);
-    assert_eq!(design::corner_by_height(26.0), design::R_SMALL);
-    assert_eq!(design::corner_by_height(design::rhythm::CONTROL), design::R_CONTROL);
-    assert_eq!(design::corner_by_height(44.0), design::R_CONTROL);
-    assert_eq!(design::capsule_corner(32.0), 16.0);
+fn a_plate_is_a_capsule_of_one_height_and_what_stands_in_it_is_a_disc_that_runs_round_in_it() {
+    use design::rhythm::{CONTROL, PLATE, PLATE_ROOM};
+    // The plate is a button of the bar and its room above and below it, and every capsule of the pill has that height.
+    assert_eq!(PLATE, CONTROL + 2.0 * PLATE_ROOM);
+    assert_eq!(crate::sidebar::reveal::CAPSULE, PLATE);
+    assert_eq!(crate::sidebar::reveal::INSIDE, PLATE_ROOM);
+    // Its corner is half its height, and the corner of the button in it is that less the room: half the button's own height, a disc.
+    assert_eq!(design::capsule_corner(PLATE), 16.0);
+    assert_eq!(design::inner_radius(design::capsule_corner(PLATE), PLATE_ROOM), design::R_PANEL);
+    assert_eq!(design::inner_radius(design::capsule_corner(PLATE), PLATE_ROOM), design::capsule_corner(CONTROL));
+}
+
+#[test]
+fn the_files_that_draw_a_plate_take_it_from_the_one_function_and_say_no_corner_rim_or_shadow_beside_it() {
+    let all = programs();
+    for path in PLATE_FILES {
+        let (_, text) = all.iter().find(|(name, _)| name == path).unwrap_or_else(|| panic!("{path} is read"));
+        let code = masked(text);
+        assert!(code.contains(".plate("), "{path} draws its plates with `Surface::plate`");
+        for own in [".rounded", ".border_1(", ".border_color(", ".shadow(", ".bg("] {
+            assert!(!code.contains(own), "{path} says `{own}` beside its plate: the plate has the one corner, rim, shadow and fill");
+        }
+    }
 }

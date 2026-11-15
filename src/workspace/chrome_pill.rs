@@ -17,7 +17,7 @@
 
 use super::*;
 use crate::config::ChromeWhenListAway;
-use crate::design::{self, Tone};
+use crate::design::{self, Surface};
 use crate::sidebar::reveal::{self, Glide, Moment, Pill, Shape, Zone};
 use gpui_kit::{AnyElement, MouseExitEvent, Pixels, Point};
 
@@ -390,12 +390,7 @@ impl Workspace {
                 .top(px(top))
                 .left(px(left))
                 .w(px(width))
-                .h(px(reveal::CAPSULE))
-                .rounded(px(design::R_PANEL))
-                .bg(Hsla { a: 1.0, ..design::fill(&theme, Tone::Floating) })
-                .border_1()
-                .border_color(design::edge(&theme, Tone::Floating))
-                .shadow(design::shadow(&theme, Tone::Floating))
+                .plate(&theme)
                 .when(up, |this| this.occlude())
         };
         Some(
