@@ -254,8 +254,9 @@ fn put_inks(object: &mut serde_json::Map<String, Value>, inks: Vec<Inked>) {
 /// The most parts that one message of an agent may be made of: each `[`, `{` and `,` that is not in a text is one. A message that is read holds about thirty
 /// bytes for each part (a hundred for each member of an object) and is copied once more for the engine, so a line of ten megabytes of `[0,0,0` is several hundred
 /// megabytes of values, where the line has two bytes for each part. The line with the most parts among the recordings of the agents that this tree keeps
-/// (`acp/tests/wires`, `vendors/traces`) has 44: a line past this number is not read as a message.
-pub const MOST_PARTS: usize = 1 << 20;
+/// (`acp/tests/wires`, `vendors/traces`) has 44, so a quarter of a million (about a hundred megabytes of values at the most, and as many again for the engine's copy;
+/// it was a million, four times that) costs no real message anything: a line past this number is not read as a message.
+pub const MOST_PARTS: usize = 1 << 18;
 
 /// Whether `line` has no more than `most` parts, counted in one pass that knows where a text begins and ends. A line cannot have more parts than bytes, so one
 /// that is no longer than `most` is not looked at.

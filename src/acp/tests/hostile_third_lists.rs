@@ -27,16 +27,19 @@ fn setting_of<'a>(window: &'a Window, id: &str) -> Result<&'a chat::Setting, Str
     window.log.settings.iter().find(|setting| setting.id == id).ok_or_else(|| format!("the window has no setting {id}"))
 }
 
+// Mended to the new fact in b1784: a message of more than `wire::MOST_PARTS` (a quarter of a million) parts is not read at all, so the longest list that one
+// message can bring is some sixty thousand models (four parts each), forty thousand modes and as many models of the older way (three each), or twenty-five
+// thousand settings (nine each); the lists of the cells below are that long, where they were a hundred thousand each, and the bounds they judge are the same.
 #[test]
-fn a_list_of_a_hundred_thousand_values_is_given_to_the_window_as_the_first_that_were_listed_and_the_one_that_is_held() {
+fn a_list_of_sixty_thousand_values_is_given_to_the_window_as_the_first_that_were_listed_and_the_one_that_is_held() {
     // The cells hold their own copies of a list that is tens of megabytes as a value (`up_saying` and `hears` copy it, as the cell does), so each may hold forty
     // times the bytes that the list has on the wire: what is held by the engine and the window is the bound of the first cell's check, which is the length.
     let mut matrix = Matrix::new("model lists");
     let most = super::engine::MOST_CHOICES;
-    let options = |current: &str| json!([{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current, "options": models(100_000)}]);
+    let options = |current: &str| json!([{"id": "model", "name": "Model", "category": "model", "type": "select", "currentValue": current, "options": models(60_000)}]);
     // The value that is held is among the first: they are the first that were listed.
     let early = options("vendor/model-5");
-    matrix.cell_costing("100,000 models in a choice, the one that is held among the first", 10_000_000, 1, 40, || {
+    matrix.cell_costing("60,000 models in a choice, the one that is held among the first", 6_000_000, 1, 40, || {
         let window = told(json!({"configOptions": early}));
         let model = setting_of(&window, "model")?;
         need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
@@ -44,22 +47,22 @@ fn a_list_of_a_hundred_thousand_values_is_given_to_the_window_as_the_first_that_
         need(model.current == "vendor/model-5", || format!("the setting holds {:?}", model.current))
     });
     // The value that is held is last in the list: it is kept, and takes the place of the last of the first.
-    let late = options("vendor/model-99999");
-    matrix.cell_costing("100,000 models in a choice, the one that is held the last", 10_000_000, 1, 40, || {
+    let late = options("vendor/model-59999");
+    matrix.cell_costing("60,000 models in a choice, the one that is held the last", 6_000_000, 1, 40, || {
         let window = told(json!({"configOptions": late}));
         let model = setting_of(&window, "model")?;
         need(model.choices.len() == most, || format!("{} values, not {most}", model.choices.len()))?;
-        need(model.choices.last().map(|choice| choice.value.as_str()) == Some("vendor/model-99999"), || "the value that is held is not in the list".to_string())?;
+        need(model.choices.last().map(|choice| choice.value.as_str()) == Some("vendor/model-59999"), || "the value that is held is not in the list".to_string())?;
         need(model.choices[most - 2].value == format!("vendor/model-{}", most - 2), || "the values before it are not the first that were listed".to_string())
     });
     // The older way of saying the models and the modes, which an agent that has no options uses.
     let older = json!({
-        "modes": {"availableModes": (0..100_000).map(|n| json!({"id": format!("mode-{n}"), "name": format!("Mode {n}")})).collect::<Vec<_>>(), "currentModeId": "mode-99999"},
-        "models": {"availableModels": (0..100_000).map(|n| json!({"modelId": format!("m{n}"), "name": format!("Model {n}")})).collect::<Vec<_>>(), "currentModelId": "m99999"},
+        "modes": {"availableModes": (0..40_000).map(|n| json!({"id": format!("mode-{n}"), "name": format!("Mode {n}")})).collect::<Vec<_>>(), "currentModeId": "mode-39999"},
+        "models": {"availableModels": (0..40_000).map(|n| json!({"modelId": format!("m{n}"), "name": format!("Model {n}")})).collect::<Vec<_>>(), "currentModelId": "m39999"},
     });
-    matrix.cell_costing("100,000 models and 100,000 modes in the older way", 12_000_000, 1, 40, || {
+    matrix.cell_costing("40,000 models and 40,000 modes in the older way", 4_800_000, 1, 40, || {
         let window = told(older.clone());
-        for (id, last) in [("model", "m99999"), ("mode", "mode-99999")] {
+        for (id, last) in [("model", "m39999"), ("mode", "mode-39999")] {
             let setting = setting_of(&window, id)?;
             need(setting.choices.len() == most, || format!("{id}: {} values, not {most}", setting.choices.len()))?;
             need(setting.choices.last().map(|choice| choice.value.as_str()) == Some(last), || format!("{id}: the value that is held is not in the list"))?;
@@ -76,14 +79,14 @@ fn a_list_of_a_hundred_thousand_values_is_given_to_the_window_as_the_first_that_
 }
 
 #[test]
-fn a_hundred_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_window_within_what_it_draws() {
+fn twenty_five_thousand_settings_and_a_name_of_a_megabyte_are_given_to_the_window_within_what_it_draws() {
     let mut matrix = Matrix::new("setting lists");
-    let many = json!((0..100_000)
+    let many = json!((0..25_000)
         .map(|n| json!({"id": format!("s{n}"), "name": format!("Setting {n}"), "type": "select", "currentValue": "a", "options": [{"value": "a", "name": "A"}]}))
         .collect::<Vec<_>>());
-    // A setting with one value is a tree of about eight parts, which is some two kilobytes as values for a hundred bytes on the wire, and the cell holds three
+    // A setting with one value is a tree of about nine parts, which is some two kilobytes as values for a hundred bytes on the wire, and the cell holds three
     // such trees (its own, the copy that `json!` makes of it and the one that the engine reads), so it may hold eighty times what was said.
-    matrix.cell_costing("100,000 settings of one value each", 10_000_000, 1, 80, || {
+    matrix.cell_costing("25,000 settings of one value each", 2_500_000, 1, 80, || {
         let window = told(json!({"configOptions": many}));
         let held = window.log.settings.len();
         need(held > 0 && held <= 100, || format!("{held} settings are given to the window"))
