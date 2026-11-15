@@ -150,9 +150,11 @@ impl Workspace {
         1 + usize::from(!self.config.bar_buttons().has("sessions"))
     }
 
-    /// Where the capsules stand, at the interface scale there is now.
+    /// Where the capsules stand, at the interface scale there is now. The capsule of the window's own buttons is as wide as the size the system draws them (`lights_fit`), so that they
+    /// stand in the middle of it: what a window that has not read that size yet (the first frame, before `chrome_frame`) says is the usual one.
     pub(super) fn chrome_shape(&self) -> Shape {
-        reveal::shape(crate::scale::factor(), self.pill_button_count(), cfg!(target_os = "macos"))
+        let lights = cfg!(target_os = "macos").then(|| self.sidebar.one_row.lights_size().capsule());
+        reveal::shape(crate::scale::factor(), self.pill_button_count(), lights)
     }
 
     /// The strip that brings the pill: the row of the window's buttons, as far to the right as the pill goes and a margin, and down to the foot of the capsules if they stand lower than
@@ -302,8 +304,10 @@ impl Workspace {
     // ---- the frame ---------------------------------------------------------------------------------------------------------------------------
 
     /// Looked at in each frame before the cards are laid out: whether the window hides its buttons at rest (`one_row.rs` asks), what the rule says for this frame, the glide of the
-    /// pill and how clear the window's own buttons are. It gives what draws the pill; None where the buttons are not hidden.
+    /// pill and how clear the window's own buttons are. It gives what draws the pill; None where the buttons are not hidden. The system's own size of those buttons is read here first
+    /// (once), because the pill's width, which the head of the first card keeps clear of, is made for it.
     pub(super) fn chrome_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Frame> {
+        self.sidebar.one_row.read_the_lights(window);
         let width = f32::from(crate::scale::viewport(window).width);
         let active = crate::notify::window_active(window);
         self.sidebar.chrome.view = View { active };

@@ -728,3 +728,47 @@ fn the_buttons_shown_again_are_put_where_they_belong_once_more() {
     assert!(state.note_lights(1.0), "all the way in");
     assert!(state.one_row.lights_need_placing(middle), "and on the last frame of the glide too");
 }
+
+/// fix422, A865 (his picture of the window with the pill up, at 2x): the system draws its three buttons 14 points across on a pitch of 23, and the numbers took 12 and 20, so the circles stood
+/// a point below the middle of their capsule, 7 points from its left edge and 1 from its right (the green one touched it). The place and the capsule are made for the size the system says, and
+/// the buttons are centred in the capsule both ways at any size. No window: the function that both the first placing and every later one take. Red while the top was the middle less
+/// six and the capsule a constant 70 wide.
+#[test]
+fn lights_are_centred_in_their_capsule_both_ways_by_the_size_the_system_draws_them() {
+    use crate::sidebar::reveal::LightsSize;
+    // The usual size (12 on 20: the top is the middle less six, as it always was) and the one of this Mac (14 on 23: less seven, a capsule of 76).
+    for (diameter, pitch, above, width) in [(12.0, 20.0, 6.0, 68.0), (14.0, 23.0, 7.0, 76.0)] {
+        for middle in [22.0, 27.0, 33.5] {
+            let (first, top, capsule) = lights_fit(middle, LightsSize { diameter, pitch });
+            let what = format!("buttons of {diameter} on {pitch} in a row whose middle is {middle}");
+            // Down the capsule: the system puts a button's centre half its height below the top it is told.
+            assert!((top + diameter / 2.0 - middle).abs() < 0.01, "{what}: their centre is {} down and the capsule's middle {middle}", top + diameter / 2.0);
+            assert_eq!((top, capsule), (middle - above, width), "{what}");
+            // Along it: from the first one's left edge, two pitches and a diameter reach the last one's right edge, and the room before the first is the room after the last.
+            let (before, after) = (first - reveal::EDGE, reveal::EDGE + capsule - (first + 2.0 * pitch + diameter));
+            assert!((before - after).abs() < 0.01, "{what}: {before} points of room before the first button and {after} after the last");
+            assert_eq!((first, before), (reveal::EDGE + reveal::PAD, reveal::PAD), "{what}");
+        }
+    }
+}
+
+/// fix422: the pill's first capsule is as wide as the buttons need, whatever size the window has read the system's to be (the test platform has none to ask, so it keeps the usual one),
+/// and the second capsule and the strip that brings the pill follow it. On a window of another system there is no capsule of the window's own buttons at all.
+#[gpui_kit::test]
+fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut TestAppContext) {
+    use crate::sidebar::reveal::LightsSize;
+    let (_guard, _handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
+    let usual = read(cx, &workspace, |ws| ws.chrome_shape());
+    edit(cx, &workspace, |ws, _| ws.sidebar.one_row.lights_size.set(Some(LightsSize { diameter: 14.0, pitch: 23.0 })));
+    let drawn = read(cx, &workspace, |ws| ws.chrome_shape());
+    if cfg!(target_os = "macos") {
+        let scale = crate::scale::factor();
+        let (usual_lights, drawn_lights) = (usual.lights.expect("a Mac's window has its own buttons"), drawn.lights.expect("a Mac's window has its own buttons"));
+        assert!((usual_lights.1 * scale - 68.0).abs() < 0.01 && (drawn_lights.1 * scale - 76.0).abs() < 0.01, "68 wide for the usual size, 76 for 14 on 23: {usual_lights:?} {drawn_lights:?}");
+        assert_eq!(usual_lights.0, drawn_lights.0, "the capsule begins where it did");
+        assert!((drawn.right - usual.right - 8.0 / scale).abs() < 0.01, "the second capsule moves by what the first one grew: {} then {}", usual.right, drawn.right);
+        assert_eq!(read(cx, &workspace, |ws| ws.chrome_zone()).width, reveal::ZONE_WIDTH.max(drawn.right + reveal::ZONE_MARGIN), "the strip reaches what the pill reaches and a margin");
+    } else {
+        assert!(usual.lights.is_none() && drawn.lights.is_none(), "a window that is not a Mac's has no buttons of its own to make a capsule for");
+    }
+}

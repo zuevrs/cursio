@@ -224,13 +224,14 @@ pub fn run() {
             titlebar: Some(TitlebarOptions {
                 title: Some("Cursio".into()),
                 appears_transparent: true,
-                // The lights keep their place in the bar: their top is `LIGHTS_ABOVE_MIDDLE`, six points, above its middle (it was five and on a
-                // Retina picture the three circles stood a point low), so it follows the bar's height; `lights_top` is the rule one row shares. The system does not scale them
-                // and the bar does (`BAR_HEIGHT` is design points), so the middle is told in real points at the scale that the config names (b1010).
-                traffic_light_position: Some(point(
-                    px(18.0),
-                    px(crate::workspace::lights_top(crate::scale::lens_for(crate::workspace::BAR_HEIGHT / 2.0, config.ui_scale))),
-                )),
+                // The lights keep their place in the bar: they are centred on its middle, so it follows the bar's height; `lights_fit` is the rule one row shares. The system does not scale
+                // them and the bar does (`BAR_HEIGHT` is design points), so the middle is told in real points at the scale that the config names (b1010). The window does not exist
+                // yet to say how big the system draws the buttons, so this is for the usual size: the first frame reads the real one and puts them again (`put_the_lights`).
+                traffic_light_position: Some({
+                    let middle = crate::scale::lens_for(crate::workspace::BAR_HEIGHT / 2.0, config.ui_scale);
+                    let (left, top, _) = crate::workspace::lights_fit(middle, crate::sidebar::reveal::LightsSize::USUAL);
+                    point(px(left), px(top))
+                }),
             }),
             focus: !scripted,
             show: true,
@@ -1127,14 +1128,18 @@ mod tests {
     }
 
     #[test]
-    fn the_windows_buttons_have_their_top_six_points_above_the_middle_of_the_bar_and_of_the_one_row() {
-        use crate::workspace::{BAR_HEIGHT, LIGHTS_ABOVE_MIDDLE, lights_top};
-        // What was measured (the owner's A611, a Retina picture of the bar): with 5.0 the middle of the three circles stood two pixels, one point, below the
-        // middle of the glyphs beside them. A change of this number is a new measurement and is written as one here, never a loosening of the pin.
-        assert_eq!(LIGHTS_ABOVE_MIDDLE, 6.0);
-        // The window's first placing (`run`) asks `lights_top` for the bar's middle, and the move to one row (`put_the_lights`) for the row's own: one rule.
-        assert_eq!(lights_top(BAR_HEIGHT / 2.0), BAR_HEIGHT / 2.0 - 6.0, "the bar's lights");
-        assert_eq!(lights_top(30.0), 24.0, "the lights of a row whose middle is lower stand as much lower");
+    fn the_windows_buttons_have_their_middle_on_the_middle_of_the_bar_and_of_the_one_row_by_the_size_the_system_draws_them() {
+        use crate::sidebar::reveal::LightsSize;
+        use crate::workspace::{BAR_HEIGHT, lights_fit};
+        // Mended to the new fact by fix422 (rule 8): the pin said "six points above the middle" (`LIGHTS_ABOVE_MIDDLE` 6.0, measured by the owner's A611 on a Retina picture: with 5.0 the three
+        // circles stood one point low), which holds only for a button 12 across. This Mac's system draws them 14 across, so the six is half of the button's size and no constant any more: the top
+        // is the middle less half of it. `chrome_pill_tests` pins both ways (room before and after, the middle of the circles) for both sizes.
+        // The window's first placing (`run`) asks `lights_fit` for the bar's middle, and the move to one row (`put_the_lights`) for the row's own: one rule.
+        for (diameter, pitch, above) in [(12.0, 20.0, 6.0), (14.0, 23.0, 7.0)] {
+            let size = LightsSize { diameter, pitch };
+            assert_eq!(lights_fit(BAR_HEIGHT / 2.0, size).1, BAR_HEIGHT / 2.0 - above, "the bar's lights, {diameter} across");
+            assert_eq!(lights_fit(30.0, size).1, 30.0 - above, "the lights of a row whose middle is lower stand as much lower, {diameter} across");
+        }
     }
 
     #[gpui_kit::test]

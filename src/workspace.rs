@@ -906,16 +906,15 @@ pub(crate) const BAR_HEIGHT: f32 = 44.0;
 pub(crate) fn bar_row() -> f32 {
     crate::design::top_row().bar
 }
-/// How far above the middle of the bar (in one row, of its first head) the top of the window's three buttons is put. The system draws them, does not scale them
-/// and puts their top where it is told, so the number is a real length that is found by looking, not by halving their size: measured on a Retina picture of the
-/// bar (the owner's A611), with 5.0 the middle of the three circles stood two pixels, one point, lower than the middle of the glyphs beside them, so it is 6.0.
-/// The window's first placing (`app.rs`) and each move of the buttons to one row and back (`one_row.rs`) take it through `lights_top`, so that the two cannot part.
-pub(crate) const LIGHTS_ABOVE_MIDDLE: f32 = 6.0;
-
-/// Where the top of the window's three buttons goes, in real points from the window's top edge, for a row whose middle is `middle` real points down: the one
-/// rule of the first placing and of every placing in one row.
-pub(crate) fn lights_top(middle: f32) -> f32 {
-    middle - LIGHTS_ABOVE_MIDDLE
+/// Where the window's three buttons go and how wide the capsule behind them is (the pill of `chrome_pill.rs`), as `(first button's left edge, top of the buttons, capsule's width)`, all in real
+/// points, for a row whose middle is `middle` real points down from the window's top edge and buttons of the system's own `size`. The system draws them, does not scale them, puts a
+/// button's centre half its height below the top it is told (GPUI's `move_traffic_light`) and keeps the pitch it already has, so the top is the middle less half a button, and the
+/// first button stands `PAD` inside the capsule's left edge, which is `EDGE` from the window's: the three are centred in the capsule both ways at any size. The size is the system's to
+/// say (`macos::lights_size`) and not a number to halve by eye: 12 across was assumed and the buttons are 14 here, so they stood a point low, 7 points from the capsule's left edge and
+/// 1 from its right (the owner's A865, measured on his picture). The window's first placing (`app.rs`) and each move of the buttons to one row and back (`one_row.rs`) take it
+/// through here, so that the two cannot part.
+pub(crate) fn lights_fit(middle: f32, size: crate::sidebar::reveal::LightsSize) -> (f32, f32, f32) {
+    (crate::sidebar::reveal::EDGE + crate::sidebar::reveal::PAD, middle - size.diameter / 2.0, size.capsule())
 }
 /// Space between the window edge and the panes.
 const INSET: f32 = 12.0;

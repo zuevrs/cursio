@@ -40,8 +40,28 @@ pub const NARROW: f32 = 700.0;
 /// How far the first capsule stands from the window's edge, in REAL points (the window's own buttons are the system's: they are not scaled and neither is where they stand).
 pub const EDGE: f32 = 10.0;
 
-/// How far the window's own buttons reach, in real points from the window's edge: the system puts the first at 18 and the last ends at 72 (`TRAFFIC_LIGHT_ROOM` is 78).
-pub const LIGHTS_END: f32 = 80.0;
+/// The room between the capsule's edge and the window's own buttons at each end of it, in real points: the first button's left edge stands `PAD` inside the capsule's left edge
+/// (the window puts it at `EDGE + PAD`) and the last button's right edge `PAD` inside its right edge, so that the three are centred in their capsule along it.
+pub const PAD: f32 = 8.0;
+
+/// How big the system draws the window's own three buttons, in real points (`macos::lights_size` asks the window): one button is `diameter` across and the left edge of each is
+/// `pitch` from the left edge of the one before it. It is what the capsule behind them is made for, so that it fits whatever the system draws.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LightsSize {
+    pub diameter: f32,
+    pub pitch: f32,
+}
+
+impl LightsSize {
+    /// 12 across on a pitch of 20: the numbers the code took for the system's before it asked. They stand where there is no window to ask (the offscreen app, a window of another
+    /// system) and for the window's first placing, which is made before the window exists.
+    pub const USUAL: LightsSize = LightsSize { diameter: 12.0, pitch: 20.0 };
+
+    /// How wide the capsule behind the three buttons is, in real points: the buttons themselves (two pitches and a diameter) and `PAD` at each end.
+    pub fn capsule(self) -> f32 {
+        2.0 * self.pitch + self.diameter + 2.0 * PAD
+    }
+}
 
 /// How tall a capsule is, in design points: a button of the bar (`design::rhythm::CONTROL`, 28) and `INSIDE` of room above and below it.
 pub const CAPSULE: f32 = 32.0;
@@ -205,13 +225,14 @@ pub struct Shape {
     pub right: f32,
 }
 
-/// The shape for `buttons` buttons of the corner, at the interface scale `scale` (design points are real points over it), with the window's own buttons where `lights` says.
-pub fn shape(scale: f32, buttons: usize, lights: bool) -> Shape {
+/// The shape for `buttons` buttons of the corner, at the interface scale `scale` (design points are real points over it), with a capsule for the window's own buttons where `lights`
+/// gives its width in real points (`LightsSize::capsule`: the system's buttons are not scaled and neither is the room they need), none where it is `None`.
+pub fn shape(scale: f32, buttons: usize, lights: Option<f32>) -> Shape {
     let scale = scale.max(0.5);
     let edge = EDGE / scale;
     let mut right = edge;
-    let first = lights.then(|| {
-        let width = (LIGHTS_END - EDGE) / scale;
+    let first = lights.map(|real| {
+        let width = real / scale;
         right += width;
         (edge, width)
     });

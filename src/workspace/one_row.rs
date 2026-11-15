@@ -12,6 +12,7 @@
 use super::bar_menu::{MoreLine, more_lines};
 use super::menus::{LineDo, MenuLine};
 use super::*;
+use crate::sidebar::reveal::LightsSize;
 use crate::{chrome_buttons, design};
 
 /// What one frame decided about a window in one row (`Workspace::note_one_row`): written when the window is laid out, read by what draws the heads and by the menu of
@@ -50,6 +51,8 @@ pub(super) struct OneRowState {
     /// bar's, until the first time they are moved. It is the place and not the row's height that is remembered, so that a switch between the bar and one row moves them,
     /// and in real points so that a change of the interface scale, which moves the middle with the same design points, moves them too (`put_the_lights`, b1010).
     pub(super) lights: Cell<f32>,
+    /// How big the system draws the window's buttons, read from the window once (`read_the_lights`): none until it has been, and for a window that cannot say.
+    pub(super) lights_size: Cell<Option<LightsSize>>,
     /// The heads that stand in the bar's row this frame while the list is at the left (`head_row.rs`): None while every head is inside its card.
     pub(super) head_row: std::cell::RefCell<Option<super::head_row::HeadRow>>,
     /// Where the bar's own buttons began at the right of the row in the last frame that painted them, in design points from the window's left edge: the heads stop short of it.
@@ -69,6 +72,26 @@ impl OneRowState {
     pub(super) fn forget_the_lights(&self) {
         self.lights.set(f32::NAN);
     }
+
+    /// What the window's buttons measure: the system's own size once it has been read, and until then the usual one that the window's first placing (`app.rs`) was made for.
+    pub(super) fn lights_size(&self) -> LightsSize {
+        self.lights_size.get().unwrap_or(LightsSize::USUAL)
+    }
+
+    /// Asks the window how big the system draws its buttons, once. The first placing was made before the window existed, for the usual size, so when the real one is read the place
+    /// they were last given is forgotten and the same frame's `put_the_lights` gives it again for the size they have. A window that cannot say (the test platform, a window of another
+    /// system) is asked again at the next frame and keeps the usual size, which costs a failed lookup.
+    pub(super) fn read_the_lights(&self, window: &Window) {
+        #[cfg(target_os = "macos")]
+        if self.lights_size.get().is_none()
+            && let Some(size) = crate::macos::lights_size(window)
+        {
+            self.lights_size.set(Some(size));
+            self.forget_the_lights();
+        }
+        #[cfg(not(target_os = "macos"))]
+        let _ = window;
+    }
 }
 
 impl Default for OneRowState {
@@ -78,6 +101,7 @@ impl Default for OneRowState {
         OneRowState {
             frame: Default::default(),
             lights: Cell::new(crate::scale::lens(BAR_HEIGHT / 2.0)),
+            lights_size: Cell::new(None),
             head_row: Default::default(),
             measured: Default::default(),
             group_left: Default::default(),
@@ -259,16 +283,21 @@ impl Workspace {
     /// buttons, and a scale that changes moves the middle of the same design points: b1010), so a window that never goes to one row and never changes its scale never
     /// asks. The place is what is kept and not the row's height, so that a switch between the bar and one row moves them whatever the two heights are.
     fn put_the_lights(&self, middle: f32, window: &Window) {
+        // The system's own size of the buttons first: where they go depends on it, and reading it forgets the place that the window's first placing gave them for the usual size.
+        self.sidebar.one_row.read_the_lights(window);
         let real = crate::scale::lens(middle);
         if !self.sidebar.one_row.lights_need_placing(real) {
             return;
         }
         self.sidebar.one_row.lights.set(real);
-        // The same rule as the window's first placing (`app.rs`, `lights_top`: their top is `LIGHTS_ABOVE_MIDDLE`, six points, above the row's middle; it was five
-        // and on a Retina picture the three circles stood a point low), in the real points the row has now.
+        // The same rule as the window's first placing (`app.rs`, `lights_fit`: the buttons are centred on the row's middle, half the size the system draws them above it), in the real
+        // points the row has now.
         // The buttons are the macOS window's own (GPUI has this call there only): a window of another system has none to put anywhere.
         #[cfg(target_os = "macos")]
-        window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(18.0), crate::scale::raw(lights_top(real))));
+        {
+            let (left, top, _) = lights_fit(real, self.sidebar.one_row.lights_size());
+            window.set_traffic_light_position(gpui_kit::point(crate::scale::raw(left), crate::scale::raw(top)));
+        }
         #[cfg(not(target_os = "macos"))]
         let _ = window;
     }
