@@ -1937,6 +1937,10 @@ const TIP_LINES: usize = 6;
 const TIP_CHARS: usize = 420;
 /// How near the edge of the window a tooltip may come.
 const TIP_MARGIN: f32 = 8.0;
+/// How much room a card beside an element needs above and below the element's middle to be centred on it: more than half of the tallest card there is (a card of six lines is about 116
+/// points, the update mark's rows about the same), so a centred card never runs out of the window. An element whose middle is nearer the window's foot or top than this has the card line up
+/// with its own edge instead (his shot01, A899a).
+const TIP_ROOM: f32 = 120.0;
 /// What a tooltip takes round its words: the padding on both sides.
 const TIP_AROUND: f32 = 2.0 * TIP_PAD_X;
 /// The room a key cap and the gap before it are given when it is not known how wide the cap is. It was 70 while a card's padding was 10 across; at 12 (build168, s8) it is 66, so that
@@ -2076,7 +2080,8 @@ struct Spot {
 /// it (the first `top_zone` points of the window) the card hangs below the element and does not cover the tabs; a row of a list is
 /// covered by a card above or below it, so in a panel at either side the card stands beside the element, toward the panes;
 /// anywhere else it is above. `most` is how wide a card can be: along its side the card is centred on the element, unless one as
-/// wide as that would run out of the window, and then it lines up with the element's near edge.
+/// wide as that would run out of the window, and then it lines up with the element's near edge. Beside the element the same is said of its
+/// height (`TIP_ROOM`): the card grows up from the bottom edge of an element near the foot of the window, and down from the top edge of one near the top.
 fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, top_zone: f32) -> Spot {
     let (left, top, width, height) = on;
     let (right, bottom) = (left + width, top + height);
@@ -2100,11 +2105,21 @@ fn tip_spot(on: (f32, f32, f32, f32), window: (f32, f32), gap: f32, most: f32, t
             Along::Middle(across)
         }
     };
+    // Beside the element the card lines up along its height.
+    let beside = || {
+        if down + TIP_ROOM > window.1 {
+            Along::End(bottom)
+        } else if down - TIP_ROOM < 0.0 {
+            Along::Start(top)
+        } else {
+            Along::Middle(down)
+        }
+    };
     match side {
         TipSide::Above => Spot { side, line: top - gap, along: along() },
         TipSide::Below => Spot { side, line: bottom + gap, along: along() },
-        TipSide::Right => Spot { side, line: right + gap, along: Along::Middle(down) },
-        TipSide::Left => Spot { side, line: left - gap, along: Along::Middle(down) },
+        TipSide::Right => Spot { side, line: right + gap, along: beside() },
+        TipSide::Left => Spot { side, line: left - gap, along: beside() },
     }
 }
 
@@ -2996,6 +3011,25 @@ mod tests {
         assert_eq!(spot((170.0, 8.0, 24.0, 24.0)).along, Along::Middle(182.0));
     }
 
+    #[test]
+    fn a_tooltip_beside_an_element_near_the_foot_or_the_top_of_the_window_lines_up_with_the_elements_edge() {
+        // His shot01 (A899a): the update mark at the foot of the tab column has a card of several rows, and the card is taller than the mark is from the window's foot: centred on the mark, the
+        // foot of the card ran out of the window. A card grows away from the window's edge: up from the bottom edge of an element near the foot, down from the top edge of one near the top.
+        let window = (1800.0, 700.0);
+        let spot = |on: (f32, f32, f32, f32)| tip_spot(on, window, 12.0, 320.0, 96.0);
+        let at = |side, line, along| Spot { side, line, along };
+        // 20 points from the foot of the window, in a panel at the left and in one at the right.
+        assert_eq!(spot((20.0, 656.0, 24.0, 24.0)), at(TipSide::Right, 56.0, Along::End(680.0)));
+        assert_eq!(spot((1700.0, 656.0, 24.0, 24.0)), at(TipSide::Left, 1688.0, Along::End(680.0)));
+        // Just under the bar's zone, which is as near the top as an element beside a panel's rows gets.
+        assert_eq!(spot((20.0, 100.0, 24.0, 24.0)), at(TipSide::Right, 56.0, Along::Start(100.0)));
+        // In the middle there is room for the tallest card above and below the element: it stays centred on it.
+        assert_eq!(spot((20.0, 340.0, 24.0, 24.0)), at(TipSide::Right, 56.0, Along::Middle(352.0)));
+        // The line is `TIP_ROOM` from the window's foot, measured to the element's middle: an element whose middle has that room is centred, and one a point nearer is not.
+        assert!(matches!(spot((20.0, 700.0 - TIP_ROOM - 12.0, 24.0, 24.0)).along, Along::Middle(_)));
+        assert!(matches!(spot((20.0, 700.0 - TIP_ROOM - 11.0, 24.0, 24.0)).along, Along::End(_)));
+    }
+
     /// The tooltip in GPUI's test context, laid out as the window lays one out: as a root that is given no width to go by.
     #[cfg(feature = "offscreen")]
     mod laid_out {
@@ -3085,6 +3119,11 @@ mod tests {
         /// of that, drawn from the corner GPUI sets a tooltip from (a point down and to the right of the pointer), and how big the
         /// window is.
         fn card_beside(cx: &mut TestAppContext, on: (f32, f32, f32, f32), label: &str) -> ((f32, f32, f32, f32), (f32, f32)) {
+            card_beside_saying(cx, on, label, None)
+        }
+
+        /// The same for a card that has a line `hint` under its label, which wraps at the card's width up to six lines.
+        fn card_beside_saying(cx: &mut TestAppContext, on: (f32, f32, f32, f32), label: &str, hint: Option<&str>) -> ((f32, f32, f32, f32), (f32, f32)) {
             let _turn = ONE_AT_A_TIME.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             cx.update(gpui_kit::init);
             let (_, cx) = cx.add_window_view(|_, _| Blank);
@@ -3097,7 +3136,7 @@ mod tests {
             };
             let tip = Tip {
                 label: label.to_string().into(),
-                hint: None,
+                hint: hint.map(|hint| hint.to_string().into()),
                 key: None,
                 more: Vec::new(),
                 theme: Theme::new(crate::theme::Appearance::Dark),
@@ -3141,6 +3180,21 @@ mod tests {
             let ((x, y, w, h), _) = card_beside(cx, (width - 44.0, 300.0, 24.0, 24.0), "Split right");
             assert!(is(x + w, width - 44.0 - TIP_BESIDE), "the right of the card is {}", x + w);
             assert!(is(y + h / 2.0, 312.0), "its middle is {}", y + h / 2.0);
+        }
+
+        /// His shot01 (A899a): the card of the update mark at the foot of the tab column is a card of rows and is taller than the mark is from the window's foot; centred on the mark it ran out of the
+        /// window and its last rows were cut. Beside an element near the foot of a panel the card is as high as it is, and its foot is the element's.
+        #[gpui_kit::test]
+        fn a_tooltip_beside_an_element_at_the_foot_of_a_panel_stays_inside_the_window(cx: &mut TestAppContext) {
+            // A tall card: a label of one line and under it a line of words that wraps to its six lines.
+            let words = "word ".repeat(60);
+            let (_, (_, height)) = card_beside_saying(cx, (20.0, 300.0, 24.0, 24.0), "Update", Some(&words));
+            // 20 points from the foot of the window.
+            let ((x, y, _, h), _) = card_beside_saying(cx, (20.0, height - 44.0, 24.0, 24.0), "Update", Some(&words));
+            assert!(h > 60.0, "the card is a tall one: {h}");
+            assert!(y + h <= height + 0.5, "the foot of the card, {}, is inside the window, which is {height} high", y + h);
+            assert!(is(y + h, height - 20.0), "and it is the foot of the element: {}", y + h);
+            assert!(is(x, 20.0 + 24.0 + TIP_BESIDE), "it is still beside the element: {x}");
         }
 
         #[gpui_kit::test]
