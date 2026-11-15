@@ -103,7 +103,9 @@ impl ChatView {
     /// what it was drawn at to what the new shape is (`field_glide`). A change that the pane made (its width, the chips: the card at rest is
     /// the other shape) is passed on at once, as a window dragged is, and so is the first frame of a card.
     pub(super) fn settle_shape(&mut self, attached: bool, window: &Window, cx: &App) -> Shape {
-        let room = self.row_room();
+        // Where the Thread works is the first thing of the stacked card's bar (`branch_chip`): the one row has no room for it beside the text, so a card that has the chain is
+        // the stacked one, whatever the room.
+        let room = if self.where_chain(cx).is_some() { None } else { self.row_room() };
         let one_line = room.is_some_and(|room| field::fits_one_line(self.composer.read(cx).value().as_ref(), room, |text| width_of(window, text)));
         let rows = if one_line { field::REST_ROWS } else { field::REST_ROWS + 1 };
         let (was, rest_was) = (self.row.shape, self.row.rest);

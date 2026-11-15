@@ -39,6 +39,9 @@ pub(super) const MORE: f32 = HEIGHT;
 /// The least that the chip of the model is cut to where the room is short: its disc, the first letters of its name with an ellipsis,
 /// and the caret. A bar that cannot give it this much has a second row.
 pub(super) const MODEL_LEAST: f32 = 96.0;
+/// The least that the chain of where the Thread works is cut to where the room is short: its folder, its picture and a few letters. Under it the chain is not drawn, so
+/// it never takes the room of a control that the bar had before it.
+pub(super) const WHERE_LEAST: f32 = 72.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
 /// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).
@@ -78,6 +81,10 @@ pub(super) enum Slot {
     /// room that the `+` and the controls at the right leave it, so it is the one control that has no width of its own, is never planned and never
     /// goes behind the overflow. A stacked bar has none.
     Text,
+    /// Where the Thread works, `folder > branch`: the least of the bar's controls (`design50a_composer_row_where_access_context`). It stands after the `+`, in the room that
+    /// every other control leaves and no more, cut from the right (the branch first) and not drawn under `WHERE_LEAST`; it is never behind the overflow and never makes
+    /// the overflow needed, as the chip of what is left of the plan. (At the end of the list: the order of the bar is `bar_order`.)
+    Where,
 }
 
 impl Ord for Slot {
@@ -98,6 +105,7 @@ impl Slot {
         match self {
             Slot::Attach => (0, 0),
             Slot::Text => (0, 1),
+            Slot::Where => (0, 2),
             Slot::Model => (1, 0),
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
@@ -125,8 +133,8 @@ impl Slot {
         match self {
             Slot::Send | Slot::More | Slot::Text => 0,
             Slot::Model => 1,
-            // Never kept by this order: it has what is over, and no more (see `plan`).
-            Slot::Left => usize::MAX / 4,
+            // Never kept by this order: they have what is over, and no more (see `plan`).
+            Slot::Left | Slot::Where => usize::MAX / 4,
             Slot::Attach => 2,
             Slot::Mode => 3,
             Slot::Voice => 4,
@@ -159,6 +167,8 @@ pub(super) struct Plan {
     /// Whether the chip of the model is drawn without the word of how much it thinks: that word is the first thing the chip gives up where
     /// the room is short, and only then is the name cut.
     pub bare: bool,
+    /// How wide the chain of where the Thread works is made, where the room that is left is shorter than its words; none where it is as wide as they are, or is not there.
+    pub chain: Option<f32>,
 }
 
 impl Plan {
@@ -204,10 +214,13 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
     // bar has room for everything else and for it, and is not there where it has not, and neither stands behind the overflow nor makes
     // the overflow needed. So it never takes the room of a control that the bar had before it.
     let left = of(Slot::Left);
+    // The chain of where the Thread works is the least of the controls: it stands where there is room for everything else, the chip of the plan that is left included,
+    // and it is cut to what is left (not under `WHERE_LEAST`). It neither stands behind the overflow nor makes the overflow needed.
+    let place = of(Slot::Where);
     let menus: Vec<Slot> = items.iter().map(|item| item.slot).filter(|slot| matches!(slot, Slot::Menu(_))).collect();
     let mut rest: Vec<Item> = items
         .iter()
-        .filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More | Slot::Left | Slot::Menu(_)))
+        .filter(|item| !matches!(item.slot, Slot::Send | Slot::Model | Slot::More | Slot::Left | Slot::Where | Slot::Menu(_)))
         .copied()
         .collect();
     rest.sort_by_key(|item| item.slot.keeping());
@@ -225,7 +238,7 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
         let without = bare.is_some_and(|bare| model.is_some_and(|model| model > width + EPS) && bare <= width + EPS);
         let cut = model.filter(|&model| model > width + EPS && !without).map(|_| width.max(0.0));
         let behind = in_order(rest.iter().map(|item| item.slot).chain(menus.iter().copied()).collect());
-        return Plan { rows: vec![vec![Slot::Model], second], behind, model: cut, bare: without };
+        return Plan { rows: vec![vec![Slot::Model], second], behind, model: cut, bare: without, chain: None };
     }
 
     let whole = model.unwrap_or(0.0);
@@ -262,7 +275,21 @@ pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> P
     {
         shown.push(Slot::Left);
     }
-    Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without }
+    let mut chain = None;
+    if let Some(wide) = place
+        && kept == rest.len()
+        && cut.is_none()
+        && !without
+    {
+        // What the others leave, the gap before the chain taken: it has all of it, cut to it where its words are longer.
+        let used = held(kept, model_width) + if shown.contains(&Slot::Left) { GAP + left.unwrap_or(0.0) } else { 0.0 };
+        let room = width - used - GAP;
+        if room + EPS >= WHERE_LEAST.min(wide) {
+            shown.push(Slot::Where);
+            chain = (wide > room + EPS).then(|| room.max(0.0));
+        }
+    }
+    Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without, chain }
 }
 
 // ---- the one row ----------------------------------------------------------------------------------------------------------------
@@ -509,6 +536,11 @@ impl Element for Bar {
             let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
             sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
         }
+        // The chain that is wider than the room it was left is made as wide as the room: its parts give up their letters, the branch first.
+        if let (Some(cut), Some(ix)) = (plan.chain, at(Slot::Where)) {
+            let room = size(AvailableSpace::Definite(gpui_kit::px(cut * factor)), AvailableSpace::MaxContent);
+            sizes[ix] = self.entries[ix].element.layout_as_root(room, window, cx);
+        }
         if self.one_row {
             return self.place_one_row(&plan, bounds, &mut sizes, &slots, window, cx);
         }
@@ -665,7 +697,7 @@ impl ChatView {
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
         // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-"] {
+        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch"] {
             forget_named(name);
         }
         let setup = self.setup(cx);
@@ -676,6 +708,10 @@ impl ChatView {
         if let Some(clip) = clip {
             let view = view.clone();
             entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
+        }
+        // Where the Thread works stands after the `+` in the stacked card's bar; the one row has no room for it (`settle_shape` makes the card stacked where it stands).
+        if text.is_none() {
+            entries.extend(self.where_entry(cx));
         }
         entries.extend(self.settings_entries(cx, &setup, &calm, extras).unwrap_or_default());
         entries.extend(self.plugin_entries(&calm, cx));

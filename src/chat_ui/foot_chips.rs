@@ -75,13 +75,11 @@ fn pill_slot(pill: AnyElement) -> Div {
     div().flex().min_w_0().child(pill)
 }
 
-/// The colour of a dot on a chip: the tokens for dots, as the branch chip has them.
+/// The colour of a dot on a chip: the tokens for dots.
 fn dot_ink(dot: Dot, theme: Theme) -> gpui_kit::Hsla {
     match dot {
         Dot::Waiting => theme.waiting,
-        Dot::Done => theme.done,
         Dot::Danger => theme.danger,
-        Dot::Quiet => theme.text_faint,
     }
 }
 
@@ -151,7 +149,6 @@ impl ChatView {
             files: files.len(),
             error: error.is_some(),
             changes: acts.changes.as_ref().map(|(words, _)| words.clone()),
-            branch: acts.branch.as_ref().map(|(words, dot, _)| (words.clone(), *dot)),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
             running: self.running_count(cx),
             asking,
@@ -245,7 +242,6 @@ impl ChatView {
         match kind {
             Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Running => self.count_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
-            Kind::Branch => named(piece(acts.branch.take().map(|(_, _, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }
     }

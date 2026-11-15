@@ -1,6 +1,6 @@
 //! The one row over the field (build125, `foot_stack_calm`; the owner's words of 2026-11-02: the place by the message field "fills up fast with offers,
 //! agents, plans and the rest"). What stood over the card as strips and pills, one above the other (the roster of the agents, the panes the Thread
-//! started, the offered files, the pills of the changes, the branch and the server, the plan, the queued lines), is ONE row of chips here: each chip says
+//! started, the offered files, the pills of the changes and the server, the plan, the queued lines), is ONE row of chips here: each chip says
 //! in two words what it holds (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`) and is there only while it has something to say, and a press on a chip
 //! opens its card over it, which holds what the strip held. The row is one row at every width: what does not fit is folded into one chip, `+2`, whose card
 //! lists the rest.
@@ -10,7 +10,8 @@
 //! `foot_chips.rs`.
 
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
-/// to the message, and then the state of the folder (its changes, its branch, the server that the session started), and last what the agent left running. A kind
+/// to the message, and then the state of the folder (its changes, the server that the session started), and last what the agent left running. The branch is no kind of
+/// it since `design50a_composer_row_where_access_context`: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
 /// that has nothing to say has no chip, and the order of the others does not move. What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
 /// a state that calls for nothing, and a Thread with no way back has no `Undo All`; the engine still tells the word (`chat::QuietKey::Undo`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -20,7 +21,6 @@ pub(super) enum Kind {
     Queue,
     Files,
     Changes,
-    Branch,
     Ports,
     Running,
 }
@@ -28,7 +28,7 @@ pub(super) enum Kind {
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports, Kind::Running];
+    pub(super) const ALL: [Kind; 7] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -38,21 +38,17 @@ impl Kind {
             Kind::Queue => "chat-foot-chip-queue",
             Kind::Files => "chat-foot-chip-files",
             Kind::Changes => "chat-foot-chip-changes",
-            Kind::Branch => "chat-foot-chip-branch",
             Kind::Ports => "chat-foot-chip-ports",
             Kind::Running => "chat-foot-chip-running",
         }
     }
 }
 
-/// The colour of a dot on a chip. A chip has a dot only where the thing needs the person (`Waiting`: a pane that was started asks), or where the
-/// window says how a branch stands (`Done`, `Danger`, `Quiet` are the branch's own).
+/// The colour of a dot on a chip. A chip has a dot only where the thing needs the person (`Waiting`: a pane that was started asks; `Danger`: one that failed).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Dot {
     Waiting,
-    Done,
     Danger,
-    Quiet,
 }
 
 /// How far a plan has come, where it has steps to take.
@@ -104,8 +100,6 @@ pub(super) struct Facts {
     pub error: bool,
     /// What the chip of the changes says (the commit that is offered, or the next step of git), where one is offered.
     pub changes: Option<String>,
-    /// What the chip of the branch says, and its dot, where the window has something to say.
-    pub branch: Option<(String, Option<Dot>)>,
     /// What the server's chip says (`127.0.0.1:3000`), where the session started one.
     pub ports: Option<String>,
     /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` is the last of the row and the first to be folded, and
@@ -133,7 +127,7 @@ impl Chip {
     }
 }
 
-/// What the room round the words of a chip is (12 points at each side, as the chip of the branch has), how wide a letter is at the size of a chip's words
+/// What the room round the words of a chip is (12 points at each side), how wide a letter is at the size of a chip's words
 /// (a little over what the face has, so that a chip that the planner kept is never cut by the room it was kept in), and what a dot of 7 points or a glyph
 /// takes with the 8 points after it.
 const SIDE: f32 = 12.0;
@@ -231,9 +225,6 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if let Some(text) = &facts.changes {
         put(Kind::Changes, text.clone(), None, false);
     }
-    if let Some((text, dot)) = &facts.branch {
-        put(Kind::Branch, text.clone(), *dot, false);
-    }
     if let Some(text) = &facts.ports {
         put(Kind::Ports, text.clone(), None, true);
     }
@@ -268,7 +259,7 @@ pub(super) fn plan(facts: &Facts, room: f32, pill: Option<f32>) -> Row {
 }
 
 /// The chip that holds what was folded: how many, and a dot where a pane that the Thread started asks the person something (the one thing that a chip
-/// calls for: the branch's dot says how a branch stands and is not a call, so it is not carried over).
+/// calls for).
 fn more_of(folded: &[Chip]) -> More {
     let asks = folded.iter().any(|chip| chip.kind == Kind::Agents && chip.dot == Some(Dot::Waiting));
     More { count: folded.len(), dot: asks.then_some(Dot::Waiting) }
@@ -360,7 +351,6 @@ mod tests {
             files: 3,
             error: false,
             changes: Some("Commit".into()),
-            branch: Some(("#13 \u{b7} 2 checks running".into(), Some(Dot::Waiting))),
             ports: Some("127.0.0.1:3000".into()),
             running: 0,
             asking: false,
@@ -376,7 +366,6 @@ mod tests {
             queued: usize::from(has(Kind::Queue)),
             files: usize::from(has(Kind::Files)),
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
-            branch: has(Kind::Branch).then(|| ("main".to_string(), None)),
             ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
             running: usize::from(has(Kind::Running)),
             ..Facts::default()
@@ -390,7 +379,7 @@ mod tests {
     #[test]
     fn the_chips_say_what_they_hold_in_two_words() {
         let words: Vec<String> = chips(&all_facts()).into_iter().map(|chip| chip.text).collect();
-        assert_eq!(words, ["Plan 3/7", "Agents 2", "Queue 2", "Files 3", "Commit", "#13 \u{b7} 2 checks running", "127.0.0.1:3000"]);
+        assert_eq!(words, ["Plan 3/7", "Agents 2", "Queue 2", "Files 3", "Commit", "127.0.0.1:3000"]);
     }
 
     #[test]
@@ -509,13 +498,11 @@ mod tests {
     }
 
     #[test]
-    fn a_dot_is_only_where_the_thing_needs_the_person_or_the_branch_says_how_it_stands() {
+    fn a_dot_is_only_where_the_thing_needs_the_person() {
         let calm = chips(&Facts { agents: AgentsFacts { running: 2, asks: false, refused: false, listed: false }, plan: PlanFacts::at(1, 2), queued: 1, files: 1, ..Facts::default() });
         assert!(calm.iter().all(|chip| chip.dot.is_none()), "no dot on a count: {calm:?}");
         let asks = chips(&Facts { agents: AgentsFacts { running: 2, asks: true, refused: false, listed: false }, ..Facts::default() });
         assert_eq!(asks[0].dot, Some(Dot::Waiting), "a pane that asks puts the waiting dot on the agents");
-        let branch = chips(&all_facts()).into_iter().find(|chip| chip.kind == Kind::Branch).unwrap();
-        assert_eq!(branch.dot, Some(Dot::Waiting), "the branch keeps the dot that the window gave it");
     }
 
     #[test]
@@ -528,19 +515,19 @@ mod tests {
 
     #[test]
     fn what_fits_is_all_in_the_row_and_what_does_not_is_folded_into_one_chip_from_the_end() {
-        // The busiest of a Thread at rest: five chips, 380 points and more.
+        // The busiest of a Thread at rest: three chips, 281 points (the chip of the branch was a fourth, 170 points, before the chain took its place in the bar).
         let rest = Facts { plan: None, agents: AgentsFacts::default(), queued: 0, ..all_facts() };
         let wide = plan(&rest, 1100.0, None);
         assert!(wide.more.is_none() && wide.folded.is_empty(), "everything fits at 1100: {wide:?}");
-        assert_eq!(kinds(&wide.chips), [Kind::Files, Kind::Changes, Kind::Branch, Kind::Ports]);
-        let narrow = plan(&rest, 378.0, None);
-        assert!(narrow.more.is_some(), "not everything fits in 378 points: {narrow:?}");
+        assert_eq!(kinds(&wide.chips), [Kind::Files, Kind::Changes, Kind::Ports]);
+        let narrow = plan(&rest, 250.0, None);
+        assert!(narrow.more.is_some(), "not everything fits in 250 points: {narrow:?}");
         assert_eq!(narrow.more.as_ref().unwrap().text(), format!("+{}", narrow.folded.len()), "the chip says how many it holds");
         // What was folded is what comes last in the order, and nothing is lost or twice.
         let mut again = narrow.chips.clone();
         again.extend(narrow.folded.clone());
         assert_eq!(again, chips(&rest), "the row and what is behind `+N` are all of them, in order");
-        assert!(narrow.width() <= 378.0, "what is drawn fits the room: {} of 378", narrow.width());
+        assert!(narrow.width() <= 250.0, "what is drawn fits the room: {} of 250", narrow.width());
         assert!(narrow.chips.first().is_some_and(|chip| chip.kind == Kind::Files), "the first chips stay where they are");
     }
 
@@ -570,8 +557,8 @@ mod tests {
     fn a_room_that_holds_nothing_still_has_the_one_chip_that_says_how_many() {
         let row = plan(&all_facts(), 10.0, None);
         assert!(row.chips.is_empty(), "nothing fits");
-        assert_eq!(row.more.as_ref().map(More::text).as_deref(), Some("+7"));
-        assert_eq!(row.folded.len(), 7);
+        assert_eq!(row.more.as_ref().map(More::text).as_deref(), Some("+6"));
+        assert_eq!(row.folded.len(), 6);
     }
 
     #[test]
@@ -579,9 +566,9 @@ mod tests {
         let facts = Facts { agents: AgentsFacts { running: 1, asks: true, refused: false, listed: false }, ..all_facts() };
         let row = plan(&facts, 40.0, None);
         assert_eq!(row.more.as_ref().unwrap().dot, Some(Dot::Waiting), "a pane that asks is not lost behind `+N`");
-        // The branch's own dot says how it stands and is not a call: it does not go over to `+N`.
+        // A count that calls for nothing has no dot to carry over to `+N`.
         let calm = plan(&all_facts(), 40.0, None);
-        assert_eq!(calm.more.as_ref().unwrap().dot, None, "a branch that waits for its checks is not a pane that asks");
+        assert_eq!(calm.more.as_ref().unwrap().dot, None, "chips that call for nothing are not a pane that asks");
     }
 
     #[test]
