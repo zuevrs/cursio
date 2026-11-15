@@ -80,6 +80,8 @@
 //! chat /tmp/s.txt     the conversation of the agent in the pane in front, when it tells one
 //! window /tmp/w.txt      where the window is: x y width height
 //! scale /tmp/s.txt       the window's scale: how many pixels a point is (2 on a Retina Mac, 1.25 on a PC at 125 per cent), as a number on a line
+//! dpi 150             on Windows, tell the window that it is on a screen of 150 per cent, as it is when it is moved to one: the pictures that follow are
+//!                     drawn at that scale (`start@1.5x.png`) and the window keeps its size in points. Nothing of the display is set. A Mac says it has no such step
 //! resize 900 600      resize the window (points)
 //! hover 400 300       move the pointer without pressing (also takes `cmd`)
 //! mods cmd            press or release modifier keys: cmd, shift, alt, ctrl, none
@@ -2102,6 +2104,25 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         Err(error) => eprintln!("cursio: cannot read the scale: {error}"),
                     }
                 }
+                "dpi" => {
+                    let percent = rest.trim().trim_end_matches('%').parse::<f32>().unwrap_or(0.0);
+                    #[cfg(windows)]
+                    match (dpi::dpi_of(percent), window.update(cx, |_, window, _| (dpi::handle_of(window), window.scale_factor(), window.viewport_size()))) {
+                        (Some(dots), Ok((Some(handle), scale, size))) => match dpi::tell(handle, scale, dots) {
+                            Ok(()) => {
+                                settle(&window, cx).await;
+                                // The window is drawn at the new scale and is the same window: its size in points is the one it had.
+                                let _ = window.update(cx, |_, window, _| window.resize(size));
+                                settle(&window, cx).await;
+                            }
+                            Err(error) => eprintln!("cursio: dpi {percent}: {error}"),
+                        },
+                        (None, _) => eprintln!("cursio: dpi wants a number of per cent from 25 to 500, not {rest:?}"),
+                        _ => eprintln!("cursio: dpi: the window has no handle of Windows to tell"),
+                    }
+                    #[cfg(not(windows))]
+                    eprintln!("cursio: dpi is a step of Windows, where a window may be told its scale; a Mac's is its screen's ({percent})");
+                }
                 "resize" => {
                     let at = numbers(rest);
                     if at.len() >= 2 {
@@ -3768,6 +3789,7 @@ mod golden_run;
 #[cfg(test)]
 mod automation_step_tests;
 mod picture;
+mod dpi;
 #[cfg(test)]
 mod win_steps_tests;
 #[cfg(test)]

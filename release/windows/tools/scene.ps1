@@ -14,7 +14,9 @@
             world first (fixtures.ps1 lists them: tree, kinds, update, agents).
   -Tag      the name of the run: its results are in OutRoot\scene_TAG\.
   -Scale    1.0 (the default) asks Windows to give the app a screen of 96 dpi, so that a point is a pixel in every picture; 0 leaves it to the display
-            (the PC's own scale, 1.25 at 125 percent). What the app really had is in `scale.txt` and in the name of each picture (`name@1.25x.png`).
+            (the PC's own scale, 1.25 at 125 percent); a number from 1.25 to 4 (1.5, 2.0) leaves the app aware of the display and makes `dpi 150` the first
+            step of the scene: the window is told that it is on a screen of that scale, as it is when it is moved to one, and nothing of the display is set
+            (src\harness\dpi.rs). What the app really had is in `scale.txt` and in the name of each picture (`name@1.25x.png`).
   -At       where the window is put, in points: x,y. Windows puts a window whose middle is on no screen on the whole screen, so the default is the
             place that shows the least of it: the window's middle at the screen's top left corner, a quarter of it on the screen (a picture is
             drawn by the app itself and needs no screen, and the window is shown without taking the keyboard). `100,100` puts it where it can be watched.
@@ -60,7 +62,7 @@ function Folder-Of([string]$program) {
 if ($Tag -notmatch '^[A-Za-z0-9._-]+$') { Fail "the tag may have letters, digits, dot, dash and underscore only: $Tag" }
 if (-not (Test-Path -LiteralPath $Exe -PathType Leaf)) { Fail "the program is not there: $Exe" }
 if (-not (Test-Path -LiteralPath $Script -PathType Leaf)) { Fail "the scene is not there: $Script" }
-if ($Scale -ne 0 -and $Scale -ne 1.0) { Fail "-Scale is 1.0 or 0: Windows gives the app the display's own scale or none, and no other" }
+if ($Scale -ne 0 -and ($Scale -lt 1.0 -or $Scale -gt 4.0)) { Fail "-Scale is 0 (the display's own), 1.0 (none) or a number from 1.25 to 4 that the window is told: $Scale" }
 if ($At -and $At -notmatch '^-?\d+,-?\d+$') { Fail "-At is x,y in points: $At" }
 $Exe = (Resolve-Path -LiteralPath $Exe).Path
 $Script = (Resolve-Path -LiteralPath $Script).Path
@@ -131,6 +133,8 @@ try {
         if ($line -match '^#@\s+fixture\s+([a-z]+)\s*$') { $fixtures.Add($Matches[1]); continue }
         $lines.Add($line)
     }
+    # A scale that no setting of the display gives: the window is told it, as its first step (the percent as a whole number: 1.5 is `dpi 150`).
+    if ($Scale -ne 0 -and $Scale -ne 1.0) { $lines.Insert(0, "dpi $([int][math]::Round($Scale * 100))") }
     Write-Text (Join-Path $world 'script.txt') (($lines -join "`n") + "`n")
     Write-Text $config (($settings -join "`n") + "`n")
 
