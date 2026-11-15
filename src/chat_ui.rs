@@ -66,9 +66,17 @@ mod calm;
 mod calm_rows;
 // The rows of the mode menus as rows of the kit of cards: a picture of each mode's kind before its name (`design39`).
 mod mode_rows;
-// The chip over the field that says where the branch stands: the window gives the Thread a source for what it says (`set_branch_source`).
+// How freely the agent acts, as the chip of the bar that is always there for an agent with a mode, and its menu of three levels and the switch of the plan
+// (`design50a_composer_row_where_access_context`).
+mod access;
+// The chip in the foot of the card that says where the Thread works, `folder > branch`, and what the pull request of the branch is doing: the window gives the Thread a
+// source for each (`set_where_source`, `set_branch_source`).
 mod branch_chip;
-pub use branch_chip::{BranchChip, BranchTone, branch_dot};
+pub use branch_chip::{BranchChip, BranchTone, WhereNow, branch_dot};
+// The line over the field that says the folder is on another branch than the Thread.
+mod branch_notice;
+// What a Thread keeps between frames for the foot of its card (the plan's way back, its branch).
+mod composer_row;
 mod context;
 mod cursor;
 mod edit_box;
@@ -1217,6 +1225,8 @@ pub struct ChatView {
     behind: slots::Behind,
     /// What shape the card is (the one row or the stacked card) and what the bar measured for the next frame to decide it from (`field_row`).
     row: field_row::Kept,
+    /// What the foot of the card remembers: the mode before the plan, and the branch of the Thread (`composer_row`).
+    memory: composer_row::Memory,
     _subscriptions: Vec<Subscription>,
     /// Where the reader last watched the end of this conversation, or last spoke: news at or after this item gets the `"New"` line.
     read_mark: Option<usize>,
@@ -1788,6 +1798,7 @@ impl ChatView {
             render_summary,
             behind: Default::default(),
             row: Default::default(),
+            memory: Default::default(),
             _subscriptions: subscriptions,
             read_mark,
             plugin_actions: Vec::new(),

@@ -5,8 +5,12 @@
 //! The first menu of the model chip (`model_menu`) is the one place that has everything the agent is set to: the window, the effort and the
 //! model above its hairline, and below a second hairline the mode, every other option, how full the context is, how much of the plan is
 //! left, the door to the agent's own settings sheet and the buttons that plugins put here. The bar is only a mirror of what differs, and of
-//! what is in danger: it has the mode when it is not the usual, an option when it is not at its usual, the words of the plan when it is
-//! nearly gone, and the ring from `RING_FROM` per cent full.
+//! what is in danger: it has an option when it is not at its usual and the words of the plan when it is nearly gone. Three facts are the
+//! exception, since `design50a_composer_row_where_access_context` (the owner's words that where the work is done, how freely the agent acts
+//! and how full the context is should be seen at once): the access chip is there for every agent that has a mode (`access`), the ring of the
+//! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`),
+//! and the chain of where the Thread works stands after the `+` (`branch_chip`, which the bar plans after everything else: `slots`). The rows
+//! of the menu below its second hairline stay for all three, with the names they had.
 //!
 //! A bar that has no chip of the model (an agent that says nothing of itself) has no menu to hold the rest, and nothing is taken out of it:
 //! it is as it was before this rule, so that nothing is ever left with no way to it.
@@ -14,12 +18,35 @@
 use super::*;
 use slots::Slot;
 
-/// From how full the context is, in per cent, that the bar has the ring. The ring has had this number since it was made: it is the
-/// figure at which it begins to say the percentage in words beside it, and the figure under which it was only a quiet circle that a person
-/// reads as "plenty". Below it a person has nothing to do about the context, so the bar says nothing; above it the compaction is worth a
-/// thought and the ring is in the place where the eye ends (the next step of its colour is at 80, the red at 95). The context's own row
-/// in the menu of the model says how full it is at any figure.
+/// From how full the context is, in per cent, that the ring says so with the colour of a warning. Under it a person has nothing to do about the
+/// context and the ring is a quiet grey circle that reads as "plenty"; from it the compaction is worth a thought. The ring is in the bar at every
+/// figure where the agent says how big its window is (it was only from here until `design50a_composer_row_where_access_context`), and it draws
+/// no number: the tip says how much of how much, and the context's own row in the menu of the model says it too.
 pub(super) const RING_FROM: u64 = 75;
+/// From how full the context is, in per cent, that the ring is red: the agent has to sum it up now, or let go of some of it.
+pub(super) const RING_DANGER: u64 = 90;
+
+/// How the ring of the context is coloured.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum RingTone {
+    /// The quiet grey of every other control of the bar.
+    Calm,
+    /// The warning colour: the context is filling up.
+    Warn,
+    /// The red: it is nearly full.
+    Danger,
+}
+
+/// The colour of the ring for how full the context is, in whole per cent.
+pub(super) fn ring_tone(percent: u64) -> RingTone {
+    if percent >= RING_DANGER {
+        RingTone::Danger
+    } else if percent >= RING_FROM {
+        RingTone::Warn
+    } else {
+        RingTone::Calm
+    }
+}
 
 /// What the rule is given besides the settings that the agent told.
 pub(super) struct Facts<'a> {
@@ -80,10 +107,9 @@ pub(super) fn plan(facts: &Facts) -> Calm {
     if facts.left.is_some_and(|left| left.danger || !hosted) {
         bar.push(Slot::Left);
     }
-    if let Some(mode) = &footer.mode {
-        if !hosted || !mode.usual {
-            bar.push(Slot::Mode);
-        }
+    if access::is_in(footer) {
+        // How freely the agent acts is always in the bar for an agent that has a mode (`access`); its row in the menu of the model stays besides.
+        bar.push(Slot::Mode);
         if hosted {
             lower.push(Lower::Mode);
         }
@@ -104,8 +130,9 @@ pub(super) fn plan(facts: &Facts) -> Calm {
         bar.extend((0..facts.plugins.len()).map(Slot::Plugin));
     }
     let said = facts.usage.is_some_and(|usage| usage.words().is_some());
-    let full = facts.usage.and_then(chat::Usage::percent).is_some_and(|percent| percent >= RING_FROM);
-    if said && (full || !hosted) {
+    // The ring is always there where the agent says how big its window is; what an agent says of its cost and no more is words in the bar that has no menu to hold them.
+    let known = facts.usage.and_then(chat::Usage::percent).is_some();
+    if known || (said && !hosted) {
         bar.push(Slot::Ring);
     }
     if hosted {

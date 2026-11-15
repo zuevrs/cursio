@@ -58,7 +58,7 @@ impl ChatView {
     /// and, below a second hairline of that menu, everything else that the agent is set to (`calm`); then, only where the rule says the bar
     /// has them (`calm::plan`: at rest the bar shows what the person DOES, and what the agent is set to only when it is not the usual): how
     /// much of the agent's plan is left where it is nearly gone (`left_entry`, which is no setting and opens the card of the plan's limits: the bar drops it
-    /// first where the room is short), how freely the agent acts where that is not its usual, and any other setting that is not as it is by
+    /// first where the room is short), how freely the agent acts where it has a mode (`access`), and any other setting that is not as it is by
     /// default, one chip each. All chips are one family (`setting_chip`). What there is to show and in what words is
     /// `chat_options::footer`'s to say: this draws it. A chip opens the menu of its setting, and where the bar has no room for the chip, the
     /// overflow lists that same menu (the model is never left out, so it has no listing).
@@ -106,29 +106,14 @@ impl ChatView {
         {
             entries.push(self.left_entry(cx, settings.len() + 1, left, live.clone()));
         }
+        // How freely the agent acts is a chip of the bar for every agent that has a mode (`access`): the level on it, and a menu of three levels and the switch of the plan,
+        // or the agent's own list of modes where the table of levels has none of its values. It is the option of the mode, whatever it says.
         if let Some(control) = &footer.mode
             && calm.has(slots::Slot::Mode)
-            && let Some(setting) = settings.iter().find(|setting| setting.id == control.id)
+            && settings.iter().any(|setting| setting.id == control.id)
+            && let Some(entry) = self.access_entry(cx, setup, at_of(&control.id), live.clone(), &view, room)
         {
-            // A chip like the others, whatever the mode: plain words. What it says besides its words is how freely the agent acts there
-            // (`mode_lead`): a mode that edits without asking has a small quiet marker before them, and one that does what it likes has the
-            // colour of a warning and its shield, so that it is not missed.
-            let tone = mode_tone_of(&setting.current, setting.current_name());
-            let (ink, fill, hover) = mode_chip_look(tone, theme);
-            // Where the agent's card names the kind of the mode (`vendors::mode_look`) the chip wears the picture of that kind, as the rows of the mode's menu do; where it names
-            // none the chip is what it was (`mode_rows::chip_lead`).
-            let mut parts = Vec::new();
-            parts.extend(mode_rows::chip_lead(mode_rows::look_of(&setup.who), &setting.id, &setting.current, setting.current_name(), ink, theme));
-            parts.push(chip_words(control.bar.clone()).text_color(ink).into_any_element());
-            let chip = self.setting_chip(cx, at_of(&setting.id), &setting.id, parts, fill, hover, newroom::menus::mode(control, room), mode_menu(control, live.clone(), &view));
-            // The mode has no title in its menu (the chip says what it is), and in a list among others it needs one.
-            let rows = mode_menu(control, live.clone(), &view);
-            let listed_live = live.clone();
-            let listed = move |menu: PopupMenu, window: &mut Window, cx: &mut Context<PopupMenu>| {
-                rows(menu.item(quiet_label("Mode", "chat-more-mode".to_string(), listed_live.clone())), window, cx)
-            };
-            // And the mode is the option of the mode.
-            entries.push(slots::Entry::new(slots::Slot::Mode, named(chip, || "chat-opt-mode".to_string()).into_any_element()).listed(listed));
+            entries.push(entry);
         }
         for (place, control) in footer.others.iter().enumerate() {
             let Some(words) = &control.chip else {
