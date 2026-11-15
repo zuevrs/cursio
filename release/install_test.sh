@@ -701,6 +701,7 @@ expect "...after ONE request, a head" same "$(lines "$fake/log")" 1
 web 404 "" 404 "" 302 "https://elsewhere.example/NAME"
 inst_web sh "$install" --base "$folder" --version "$v9" --prefix "$p15x"
 expect "a folder that sends a file on to another address: exit 1" same "$rc" 1
+expect "...the sentence says that the folder sent it on, and does not blame GitHub" same "$(has "$err" "folder sent" && lacks "$err" GitHub && echo said)" said
 expect "...it was not followed: no request but heads" same "$(grep -vc -- '--head' "$fake/log")" 0
 expect "...and nothing was made" gone "$p15x"
 web 404 "" 404 "" 503 ""

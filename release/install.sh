@@ -3,8 +3,10 @@
 #
 #   curl -fsSL https://cursio.dev/install.sh | sh
 #   curl -fsSL https://cursio.dev/install.sh | sh -s -- --version 0.1.0-alpha.4
+#   curl -fsSL LINK/install.sh | sh -s -- --base LINK
 #
-# That address is where this file is meant to be served from; nothing serves it yet, and until something does it is run as `sh release/install.sh`.
+# The cursio.dev address is where this file is meant to be served from; nothing serves it yet, and until something does it is run as `sh release/install.sh`.
+# LINK is the address of a folder that holds the files of a release (--base, below), for a person who was given that folder and has no access to the repository.
 #
 # Why: Cursio has no Apple Developer ID yet, so a disk image that a browser saves carries the quarantine mark, and macOS will not open the app inside
 # it at the first try. A file that curl writes carries no mark. This script is that curl: it asks which release is the newest the way the update check
@@ -15,13 +17,19 @@
 # It reads the same two files of a release as the update check does, the image and the .sha256 beside it (src/update_check.rs, src/update_check/download.rs):
 # rename an asset and change release/install.sh and src/update_check.rs together. release/install_test.sh pins the two to each other.
 #
+# Where the release comes from: GitHub's page of the repository that CURSIO_INSTALL_REPO names (OWNER/NAME; the line below is the one place in this file that
+# names it), or, with --base (or CURSIO_INSTALL_BASE), a FLAT folder at an https:// or file:// address that holds Cursio-VERSION-arm64.dmg, its .sha256 and,
+# for the newest, a file called latest with the version on one line. Nothing after the fetch differs: the same sum is checked, the same copy is made.
+#
 # What it never does: ask for a password, write a file of your shell, send anything anywhere, or install an agent. It touches one Cursio.app in the
 # folder it was given and nothing else, and with --uninstall it removes that one. The last line calls main, so a download that is cut short runs nothing.
 #
 # Exit status: 0 done, 1 something failed, 2 the command line or this Mac is not one it can serve, 3 the release or one of its files is not there.
 set -eu
 
-REPO="cursio-dev/cursio"
+# The repository whose releases are fetched when there is no --base. This is the ONE line that names it, so a move of the repository is this line; the
+# test of this file pins it, and with it the two addresses and the tap of release/homebrew, which name the same repository.
+REPO="${CURSIO_INSTALL_REPO:-zuevrs/cursio}"
 APP="Cursio.app"
 BUNDLE_ID="dev.cursio.terminal"
 USER_AGENT="Cursio"
@@ -35,6 +43,8 @@ PAGE_SECONDS=10
 CONNECT_SECONDS=20
 
 work="" mnt="" attached="" stage=""
+# Whom the sentences name when the release is asked for: GitHub, or the host of the folder that was given with --base.
+site=github.com who=GitHub
 
 say() { printf '%s\n' "$*"; }
 
@@ -53,6 +63,7 @@ Installs Cursio on a Mac with Apple silicon and macOS 15 or newer.
 Usage: sh install.sh [options]
 
   --version VERSION   install this release (0.1.0-alpha.4 or v0.1.0-alpha.4) and not the newest
+  --base URL          take the files from this folder (https://... or file://...) and not from GitHub; the folder is described below
   --prefix DIR        put Cursio.app in DIR (default: /Applications, or ~/Applications when that is not writable)
   --dry-run           say what would be done, and do none of it
   --uninstall         remove the Cursio.app that is in the folder (settings and sessions are not touched)
@@ -62,8 +73,21 @@ It fetches the release's own disk image with curl, checks it against the release
 out of it and removes the quarantine mark from the copy. It never asks for a password, never changes a file of your
 shell, never sends anything anywhere and never installs an agent.
 
+The folder of --base is flat, and the address of the folder is all that anyone needs: whoever has it needs no access to
+the repository, and no account. For each release it holds (VERSION is like 0.1.0-alpha.4):
+
+  BASE/Cursio-VERSION-arm64.dmg          the disk image
+  BASE/Cursio-VERSION-arm64.dmg.sha256   one line, as `shasum -a 256 Cursio-VERSION-arm64.dmg` writes it
+  BASE/latest                            one line, the version of the newest release; read only when --version is not given
+
+An https:// folder is asked for each file at its own address, and a file that it sends on to another address is not
+followed. A file:// folder is copied from.
+
+Environment:
+  CURSIO_INSTALL_BASE   the same as --base (the option wins when both are given)
+  CURSIO_INSTALL_REPO   OWNER/NAME of the repository whose releases are fetched when there is no --base (Cursio's own by default)
+
 Test hooks (used by release/install_test.sh; not for everyday use):
-  CURSIO_INSTALL_BASE   a file:// folder in place of the release page: a file `latest` with the tag, and a folder vVERSION for each tag
   CURSIO_INSTALL_UNAME  the words of `uname -sm`, to try a Mac that this one is not
   CURSIO_INSTALL_OSVER  the words of `sw_vers -productVersion`
 EOF
@@ -98,6 +122,64 @@ valid_version() {
         "" | *[!0-9A-Za-z.-]* | [!0-9]* | *..*) return 1 ;;
     esac
     [ "${#1}" -le 64 ]
+}
+
+# A repository is OWNER/NAME: one slash, something on each side of it, GitHub's own letters (digits, letters, dot, dash and underscore), neither part a dot
+# or two, and no longer than GitHub lets one be. It becomes a part of an address, so nothing else gets in.
+valid_repo() {
+    case $1 in
+        "" | /* | */ | */*/* | *[!0-9A-Za-z._/-]*) return 1 ;;
+        */*) ;;
+        *) return 1 ;;
+    esac
+    [ "${#1}" -le 140 ] || return 1
+    case ${1%%/*} in . | ..) return 1 ;; esac
+    case ${1#*/} in . | ..) return 1 ;; esac
+    return 0
+}
+
+# read_base: $base is the address of a folder (--base, or CURSIO_INSTALL_BASE), https:// or file:// and nothing else; the slashes at its end are taken off. For a
+# file:// folder it sets $base_dir, the path. For an https:// one it sets $site and $who, the host that the sentences name. The address becomes a part of other
+# addresses (BASE/NAME), so what would end it early or be read as another word (a ? or #, a space, a quote, a backslash) is refused.
+read_base() {
+    case $base in
+        file://*)
+            base_dir=${base#file://}
+            while [ "$base_dir" != "/" ] && [ "${base_dir%/}" != "$base_dir" ]; do base_dir=${base_dir%/}; done
+            case $base_dir in
+                /?*) ;;
+                *) die 2 "--base: a file:// folder needs its whole path, like file:///Users/me/early; this one is '$base'" ;;
+            esac
+            base=file://$base_dir
+            ;;
+        https://*)
+            while [ "$base" != "https://" ] && [ "${base%/}" != "$base" ]; do base=${base%/}; done
+            case $base in
+                https://?*) ;;
+                *) die 2 "--base needs the address of a folder, and '$base' has no host in it" ;;
+            esac
+            case $base in
+                *[!0-9A-Za-z._~:/@%+,=-]*) die 2 "--base: the address of a folder holds only a path, and '$base' has a ? or #, a space or another mark that is not part of one" ;;
+            esac
+            site=${base#https://}
+            site=${site%%/*}
+            who=$site
+            ;;
+        *) die 2 "--base must be the address of a folder, https://... or file://...; it is '$base'" ;;
+    esac
+}
+
+# make_work: the temporary folder, made once, on the first file that is wanted (the cleanup at the end removes it).
+make_work() {
+    [ -n "$work" ] || work=$(mktemp -d "${TMPDIR:-/tmp}/cursio-install.XXXXXX") || die 1 "I could not make a temporary folder"
+}
+
+# not_in_folder NAME: the folder that was given with --base has no file called NAME. One sentence; for latest it says the two ways out.
+not_in_folder() {
+    case $1 in
+        latest) die 3 "the folder $base has no file called latest; give --version VERSION, or put a file called latest in it with the version on one line" ;;
+        *) die 3 "the folder $base has no $1" ;;
+    esac
 }
 
 # absolute DIR: the folder as it was given, from / when it was relative and with no slash at the end.
@@ -149,6 +231,7 @@ check_this_mac() {
 # us to ("" when it sent us nowhere). Only the head is asked, so a page or a file is never read here. -q comes first so that no .curlrc of
 # the person's changes what is asked. The words are those of the update check's own head (head_words in src/update_check/download.rs).
 peek() {
+    command -v curl > /dev/null 2>&1 || die 1 "curl is not here, and this installer needs it"
     code=000 where=""
     answer=$(curl -q --silent --head --max-time "$PAGE_SECONDS" --proto '=https' --proto-redir '=https' --max-redirs 0 --user-agent "$USER_AGENT" --output /dev/null --write-out '%{http_code} %{redirect_url}' -- "$1" 2> /dev/null) || answer=""
     case $answer in
@@ -175,28 +258,31 @@ allowed_host() {
     return 1
 }
 
-# latest_version: sets $version from the newest release, asked the way the update check asks.
+# latest_version: sets $version from the newest release, asked the way the update check asks. A folder that was given with --base has no page to ask: its file
+# called latest says it, one line with the version (a tag with its v in front is read too), and it is a file like the others, so it is asked for the same way.
 latest_version() {
-    if [ -n "$hook_dir" ]; then
-        [ -f "$hook_dir/latest" ] || die 3 "Cursio's repository is not public yet, so there is no release to fetch"
-        tag=""
-        read -r tag < "$hook_dir/latest" || true
-    else
-        command -v curl > /dev/null 2>&1 || die 1 "curl is not here, and this installer needs it"
-        page="https://github.com/$REPO/releases"
-        peek "$page/latest"
-        case $code in
-            301 | 302 | 303 | 307 | 308) ;;
-            404) die 3 "Cursio's repository is not public yet, so there is no release to fetch" ;;
-            000) die 1 "I could not reach github.com; is the network up?" ;;
-            *) die 1 "GitHub answered $code for the page of the latest release, and I did not expect that" ;;
-        esac
-        case $where in
-            "$page" | "$page/") die 3 "Cursio has no release yet: its page of releases has none that is published" ;;
-            "$page/tag/"?*) tag=${where#"$page/tag/"} ;;
-            *) die 1 "GitHub sent the page of the latest release to an address that I do not know, so I did not follow it" ;;
-        esac
+    if [ -n "$base" ]; then
+        make_work
+        obtain latest "$MAX_SUM_BYTES" "$SUM_SECONDS"
+        line=""
+        read -r line < "$work/latest" || true
+        version=${line#v}
+        valid_version "$version" || die 1 "the file latest in $base says '$line', which is not a version that I know"
+        return 0
     fi
+    page="https://github.com/$REPO/releases"
+    peek "$page/latest"
+    case $code in
+        301 | 302 | 303 | 307 | 308) ;;
+        404) die 3 "Cursio's repository is not public yet, so there is no release to fetch" ;;
+        000) die 1 "I could not reach $site; is the network up?" ;;
+        *) die 1 "$who answered $code for the page of the latest release, and I did not expect that" ;;
+    esac
+    case $where in
+        "$page" | "$page/") die 3 "Cursio has no release yet: its page of releases has none that is published" ;;
+        "$page/tag/"?*) tag=${where#"$page/tag/"} ;;
+        *) die 1 "GitHub sent the page of the latest release to an address that I do not know, so I did not follow it" ;;
+    esac
     case $tag in
         v*) version=${tag#v} ;;
         *) die 1 "the newest release is called '$tag', which is not a tag that I know" ;;
@@ -204,23 +290,30 @@ latest_version() {
     valid_version "$version" || die 1 "the newest release is called '$tag', which is not a tag that I know"
 }
 
-# obtain NAME MAX_BYTES SECONDS: the release's file called NAME, put in the temporary folder.
+# obtain NAME MAX_BYTES SECONDS: the file called NAME, put in the temporary folder. From a file:// folder it is copied. From an https:// folder it is asked for at the
+# folder's own address and nowhere else (a folder that sends it on to another address is told so, and not followed). From GitHub's page of the release it may be
+# sent on to GitHub's own file hosts and to no other.
 obtain() {
-    if [ -n "$hook_dir" ]; then
-        [ -f "$hook_dir/v$version/$1" ] || die 3 "release $version has no $1"
-        cp "$hook_dir/v$version/$1" "$work/$1" || die 1 "I could not copy $1"
+    if [ -n "$base_dir" ]; then
+        [ -f "$base_dir/$1" ] || not_in_folder "$1"
+        cp "$base_dir/$1" "$work/$1" || die 1 "I could not copy $1"
         return 0
     fi
-    peek "$release_url/$1"
+    if [ -n "$base" ]; then url="$base/$1"; else url="$release_url/$1"; fi
+    peek "$url"
     case $code in
-        200) from="$release_url/$1" ;;
+        200) from=$url ;;
         301 | 302 | 303 | 307 | 308)
+            [ -z "$base" ] || die 1 "the folder sent $1 on to another address, and I do not follow that; give --base the address that it sends you to"
             allowed_host "$where" || die 1 "GitHub sent $1 to an address that is not one of its own file hosts, so I did not follow it"
             from=$where
             ;;
-        404) die 3 "release $version has no $1" ;;
-        000) die 1 "I could not reach github.com; is the network up?" ;;
-        *) die 1 "GitHub answered $code for $1, and I did not expect that" ;;
+        404)
+            [ -z "$base" ] || not_in_folder "$1"
+            die 3 "release $version has no $1"
+            ;;
+        000) die 1 "I could not reach $site; is the network up?" ;;
+        *) die 1 "$who answered $code for $1, and I did not expect that" ;;
     esac
     fetch "$from" "$work/$1" "$2" "$3" || die 1 "the download of $1 failed"
 }
@@ -251,8 +344,8 @@ has_mark() { xattr -r "$1" 2> /dev/null | grep -qF "com.apple.quarantine"; }
 do_install() {
     dest="$prefix/$APP"
     dmg_name="Cursio-$version-arm64.dmg"
-    if [ -n "$hook_dir" ]; then
-        release_url="file://$hook_dir/v$version"
+    if [ -n "$base" ]; then
+        release_url=$base
     else
         release_url="https://github.com/$REPO/releases/download/v$version"
     fi
@@ -267,7 +360,7 @@ do_install() {
         say "  detach  hdiutil detach"
         return 0
     fi
-    work=$(mktemp -d "${TMPDIR:-/tmp}/cursio-install.XXXXXX") || die 1 "I could not make a temporary folder"
+    make_work
     obtain "$dmg_name.sha256" "$MAX_SUM_BYTES" "$SUM_SECONDS"
     obtain "$dmg_name" "$MAX_DMG_BYTES" "$DMG_SECONDS"
     verify "$dmg_name" || die 1 "the checksum of the download is not the one in the release's own checksum file, so nothing was installed"
@@ -336,7 +429,7 @@ main() {
     trap 'exit 129' HUP
     trap 'exit 130' INT
     trap 'exit 143' TERM
-    version="" version_given=0 prefix="" prefix_given=0 dry=0 uninstall=0 hook_dir=""
+    version="" version_given=0 prefix="" prefix_given=0 dry=0 uninstall=0 base="" base_given=0 base_dir=""
     while [ $# -gt 0 ]; do
         case $1 in
             --version)
@@ -348,6 +441,17 @@ main() {
             --version=*)
                 version=${1#--version=}
                 version_given=1
+                shift
+                ;;
+            --base)
+                [ $# -ge 2 ] || die 2 "--base needs the address of a folder, like --base https://example.com/early"
+                base=$2
+                base_given=1
+                shift 2
+                ;;
+            --base=*)
+                base=${1#--base=}
+                base_given=1
                 shift
                 ;;
             --prefix)
@@ -382,12 +486,12 @@ main() {
         if [ "$uninstall" = 1 ]; then die 2 "--uninstall takes no --version"; fi
     fi
     if [ "$prefix_given" = 1 ] && [ -z "$prefix" ]; then die 2 "--prefix needs a folder"; fi
-    if [ -n "${CURSIO_INSTALL_BASE:-}" ]; then
-        case $CURSIO_INSTALL_BASE in
-            file://*) hook_dir=${CURSIO_INSTALL_BASE#file://} ;;
-            *) die 2 "CURSIO_INSTALL_BASE must be a file:// folder; it is a hook for the tests of this script" ;;
-        esac
-        hook_dir=${hook_dir%/}
+    if [ "$base_given" = 1 ] && [ -z "$base" ]; then die 2 "--base needs the address of a folder"; fi
+    if [ "$base_given" = 0 ] && [ -n "${CURSIO_INSTALL_BASE:-}" ]; then base=$CURSIO_INSTALL_BASE; fi
+    if [ -n "$base" ]; then
+        read_base
+    else
+        valid_repo "$REPO" || die 2 "CURSIO_INSTALL_REPO must look like OWNER/NAME, with only letters, digits, dots, dashes and underscores; it is '$REPO'"
     fi
     check_this_mac
     if [ "$prefix_given" = 1 ]; then
