@@ -38,7 +38,7 @@ fn changes_are_put_aside_with_the_new_files_and_come_back_as_they_were_and_the_s
     assert_eq!(files_of(&repo), Vec::<String>::new());
     assert!(!repo.join("new.txt").exists());
     assert_eq!(std::fs::read_to_string(repo.join("a.txt")).unwrap(), "one\ntwo\nthree\n");
-    assert_eq!(stashes(&repo).unwrap(), [made.clone()]);
+    assert_eq!(stashes(&repo).unwrap(), std::slice::from_ref(&made));
 
     // Put back, by its hash: the change and the new file are there again, what was staged comes back unstaged, and the stash is still in the list.
     let applied = stash::apply(&repo, &made.oid).unwrap();
