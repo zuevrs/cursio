@@ -160,7 +160,9 @@ fn the_list_holds_the_frames_the_audit_counts() {
     let commands: Vec<&str> = list.iter().filter(|(group, _)| *group == "command").map(|(_, name)| *name).collect();
     let spoken = commands.iter().filter(|name| SPOKEN.contains(name)).count();
     let not_spoken = commands.iter().filter(|name| NOT_SPOKEN.iter().any(|(command, _)| command == *name)).count();
-    assert_eq!((spoken, not_spoken), (41, 19), "the 60 commands of the list are 41 that the bridge speaks and 19 that it does not (`omp_surface.rs`)");
+    // MENDED to the new fact: `get_subagent_messages` (a helper's Transcript chip reads its file) and `set_event_filter` (the bridge asks for the
+    // increment of an update at ready) are both spoken now, so 42 and 18 were 40 and 20.
+    assert_eq!((spoken, not_spoken), (42, 18), "the 60 commands of the list are 42 that the bridge speaks and 18 that it does not (`omp_surface.rs`)");
 }
 
 #[test]
@@ -211,7 +213,7 @@ fn the_cards_list_of_events_with_no_words_is_the_rows_that_say_so() {
 fn the_header_of_the_bridge_says_the_numbers_of_this_audit() {
     let source = include_str!("../omp_rpc.rs");
     let header: String = source.lines().take_while(|line| line.starts_with("//!")).collect::<Vec<_>>().join("\n");
-    for part in ["117 frame types", "29 of them", "src/acp/tests/omp_frames.rs"] {
+    for part in ["117 frame types", "28 of them", "src/acp/tests/omp_frames.rs"] {
         assert!(header.contains(part), "the header of omp_rpc.rs says `{part}`");
     }
 }

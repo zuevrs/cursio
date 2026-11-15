@@ -22,7 +22,7 @@
 //!
 //! The other frames, which omp writes besides its answers and which a host writes back, are audited the same way against the list that omp itself
 //! publishes (18.6.1, the only one that has been kept: `src/vendors/fixtures/omp_wire_frames.txt`), in `src/acp/tests/omp_frames.rs`: it lists 117 frame types
-//! and the bridge does not name 29 of them (the 20 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
+//! and the bridge does not name 28 of them (the 19 commands that are not spoken above, and 9 other frames, each with what becomes of a line of it).
 
 use super::*;
 use serde::{Deserialize, Serialize};
@@ -192,6 +192,16 @@ fn deserialize_subagent_subscription_level<'de, D: serde::Deserializer<'de>>(des
         },
         _ => Err(serde::de::Error::custom("expected string or boolean for subagent subscription level")),
     }
+}
+
+/// How much of a message each `message_update` carries (`messageUpdates` of `set_event_filter`, omp 18.4.5). `Full` is what omp writes unless it is
+/// asked: the message so far, twice (in `message` and in the `partial` of the event), so the bytes of an answer grow with the square of its length.
+/// `Delta` is the message as its role and the event as its increment (`type`, `contentIndex`, `delta`), which is all that the bridge reads of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MessageUpdates {
+    Full,
+    Delta,
 }
 
 /// Every command accepted by `omp --mode rpc` on stdin.
@@ -388,6 +398,15 @@ pub enum RpcCommand {
         #[serde(rename = "sessionIds")]
         session_ids: Vec<String>,
     },
+    /// `set_event_filter` (omp 18.4.5): which events a host wants (`events`, the `type` of each, or the word `null` for all of them: omp wants the key
+    /// there and not missing) and how much of a message each update carries (`message_updates`). The bridge sends it when omp says it is ready, with
+    /// every event and the increment only, because it reads an update by the `type` and the `delta` of its event and by nothing else. An omp that does
+    /// not know the command answers with a failure, which nothing looks at, and goes on as it was.
+    SetEventFilter {
+        events: Option<Vec<String>>,
+        #[serde(rename = "messageUpdates", default, skip_serializing_if = "Option::is_none")]
+        message_updates: Option<MessageUpdates>,
+    },
 }
 
 impl RpcCommand {
@@ -443,6 +462,7 @@ impl RpcCommand {
             RpcCommand::SetSlowMode { .. } => "set_slow_mode",
             RpcCommand::AbortAndRestoreQueue => "abort_and_restore_queue",
             RpcCommand::GetSessionLease { .. } => "get_session_lease",
+            RpcCommand::SetEventFilter { .. } => "set_event_filter",
         }
     }
 
@@ -4204,6 +4224,8 @@ impl OmpRpcBridge {
                 match &event {
                     RpcEvent::Ready { .. } => {
                         self.send_cmd(RpcCommand::SetAskDialog { enabled: true }, &mut to_rpc);
+                        // Every event, each update as its increment only (`MessageUpdates`): a long answer is not written again whole with each word.
+                        self.send_cmd(RpcCommand::SetEventFilter { events: None, message_updates: Some(MessageUpdates::Delta) }, &mut to_rpc);
                     }
                     RpcEvent::AgentStart => self.streaming = true,
                     RpcEvent::AgentEnd { messages } => {
@@ -6270,10 +6292,12 @@ mod tests {
     fn bridge_handles_ask_dialog_host_tools_uris_command_output_and_structured_errors() {
         let mut bridge = OmpRpcBridge::new();
 
-        // ready event automatically sends set_ask_dialog(true)
+        // ready event automatically sends set_ask_dialog(true), and then asks for the increment of each update (`set_event_filter`).
+        // MENDED to the new fact: the pin said that one line was all that the bridge writes at ready.
         let (to_rpc, _) = bridge.from_rpc(r#"{"type":"ready","protocolVersion":2}"#);
-        assert_eq!(to_rpc.len(), 1);
+        assert_eq!(to_rpc.len(), 2);
         assert!(to_rpc[0].contains(r#""type":"set_ask_dialog""#) && to_rpc[0].contains(r#""enabled":true"#));
+        assert!(to_rpc[1].contains(r#""type":"set_event_filter""#) && to_rpc[1].contains(r#""messageUpdates":"delta""#));
 
         // extension_ui_request: ask translates to elicitation/create and maps answers back
         let (_, to_eng) = bridge.from_rpc(
