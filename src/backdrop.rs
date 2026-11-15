@@ -143,21 +143,44 @@ pub fn chosen(style: InterfaceStyle) -> Asked {
     }
 }
 
+// The list of what windows were given is Windows' own; a test takes it too, on every system, so that the rule that keeps it short (`note_worn`) runs where this is built.
+// This type and the two items after it (`MOST_WORN`, `note_worn`) are cut in the same way.
+/// What a window was given: its handle, the material, the tone and the tint of the blur.
+#[cfg(any(windows, test))]
+type Given = (isize, Asked, bool, [u8; 4]);
+
+/// How many windows the list of what each was given holds: the newest 64. Nothing tells the list that a window was closed, so it kept a line for every window that was ever
+/// opened for as long as the program ran (`b1612`). 64 is more windows than a person has open at once, and a window that is asked again, which is what a live one is, goes to
+/// the end of the list and is the last to go.
+#[cfg(any(windows, test))]
+const MOST_WORN: usize = 64;
+
+/// Notes in `worn`, the list of what each window was last given (the window asked last at the end), that the window `handle` is given `asked`, `dark` and `tint` now, and says whether
+/// it wore exactly that already, in which case it is not given again: asking the system for the material that a window has already makes it draw that material afresh, which is seen
+/// as a blink. A window that is not in the list is said to wear nothing. Only the newest `MOST_WORN` windows are held: the one that was asked longest ago goes when another comes.
+/// It takes nothing of Windows, so that its rule runs and is tested on every system; the call that needs Windows is `worn::wear`.
+#[cfg(any(windows, test))]
+fn note_worn(worn: &mut Vec<Given>, handle: isize, asked: Asked, dark: bool, tint: [u8; 4]) -> bool {
+    let given = (handle, asked, dark, tint);
+    let already = worn.iter().position(|(known, ..)| *known == handle).map(|at| worn.remove(at)) == Some(given);
+    worn.push(given);
+    let extra = worn.len().saturating_sub(MOST_WORN);
+    worn.drain(..extra);
+    already
+}
+
 #[cfg(windows)]
 pub use worn::wear;
 
 #[cfg(windows)]
 mod worn {
-    use super::{Asked, win32};
+    use super::{Asked, Given, note_worn, win32};
     use gpui_kit::{Window, WindowBackgroundAppearance};
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
     use std::sync::Mutex;
 
-    /// What a window was given: its handle, the material, the tone and the tint of the blur.
-    type Given = (isize, Asked, bool, [u8; 4]);
-
-    /// What each window was last given, by its handle (the material, the tone, the tint of the blur): the same word again is not said again, since asking DWM for the material
-    /// that a window has already makes it draw that material afresh, which is seen as a blink.
+    /// What each window was last given, by its handle (the material, the tone, the tint of the blur), the newest `MOST_WORN` windows: the same word again is not said again,
+    /// since asking DWM for the material that a window has already makes it draw that material afresh, which is seen as a blink.
     static WORN: Mutex<Vec<Given>> = Mutex::new(Vec::new());
 
     /// The window's own handle, as the system has it.
@@ -176,13 +199,8 @@ mod worn {
     pub fn wear(window: &mut Window, asked: Asked, dark: bool, tint: [f32; 4]) {
         let Some(handle) = handle_of(window) else { return };
         let tint = tint.map(|part| (part.clamp(0.0, 1.0) * 255.0).round() as u8);
-        {
-            let mut worn = WORN.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-            match worn.iter_mut().find(|(known, ..)| *known == handle) {
-                Some(slot) if (slot.1, slot.2, slot.3) == (asked, dark, tint) => return,
-                Some(slot) => *slot = (handle, asked, dark, tint),
-                None => worn.push((handle, asked, dark, tint)),
-            }
+        if note_worn(&mut WORN.lock().unwrap_or_else(|poisoned| poisoned.into_inner()), handle, asked, dark, tint) {
+            return;
         }
         if asked != Asked::Solid {
             window.set_background_appearance(WindowBackgroundAppearance::Opaque);
@@ -326,5 +344,42 @@ mod tests {
         for style in InterfaceStyle::ALL {
             assert_eq!(windows_backdrop(build_number(), true, style), Backdrop::Solid);
         }
+    }
+
+    #[test]
+    fn the_list_of_what_windows_were_given_says_the_same_word_again_and_holds_the_newest_64_windows() {
+        let tint = [0, 0, 0, 0];
+        let mut worn: Vec<Given> = Vec::new();
+        assert!(!note_worn(&mut worn, 1, Asked::Mica, true, tint), "a window that was never asked wears nothing yet");
+        assert!(note_worn(&mut worn, 1, Asked::Mica, true, tint), "the same word again is not said again");
+        assert!(!note_worn(&mut worn, 1, Asked::Mica, false, tint), "another tone is");
+        assert!(!note_worn(&mut worn, 1, Asked::Acrylic, false, tint), "another material is");
+        assert!(!note_worn(&mut worn, 1, Asked::Acrylic, false, [1, 2, 3, 4]), "another tint is");
+        assert!(note_worn(&mut worn, 1, Asked::Acrylic, false, [1, 2, 3, 4]));
+        assert_eq!(worn.len(), 1, "one window, one line");
+        // A thousand windows that were opened and closed: the newest 64 are held, the newest at the end.
+        for handle in 2..=1_000 {
+            assert!(!note_worn(&mut worn, handle, Asked::Acrylic, true, tint), "window {handle} is new");
+        }
+        assert_eq!(worn.len(), MOST_WORN);
+        assert_eq!(worn.first().map(|given| given.0), Some(1_000 - MOST_WORN as isize + 1));
+        assert_eq!(worn.last().map(|given| given.0), Some(1_000));
+        assert!(note_worn(&mut worn, 1_000, Asked::Acrylic, true, tint), "a window that is held still wears what it was given");
+        assert!(!note_worn(&mut worn, 1, Asked::Acrylic, false, [1, 2, 3, 4]), "the first window went long ago: it is told again, and a blink is the most that costs");
+        assert_eq!(worn.len(), MOST_WORN);
+    }
+
+    #[test]
+    fn a_window_that_is_asked_again_is_the_last_to_go_from_the_list() {
+        let tint = [9, 9, 9, 255];
+        let mut worn: Vec<Given> = Vec::new();
+        for handle in 1..=MOST_WORN as isize {
+            note_worn(&mut worn, handle, Asked::Mica, true, tint);
+        }
+        // Window 1 is the oldest; it is asked again, and so window 2 is.
+        assert!(note_worn(&mut worn, 1, Asked::Mica, true, tint));
+        note_worn(&mut worn, 100, Asked::Mica, true, tint);
+        assert!(note_worn(&mut worn, 1, Asked::Mica, true, tint), "the window that was asked again is held");
+        assert!(!note_worn(&mut worn, 2, Asked::Mica, true, tint), "the one that was not is the one that went");
     }
 }
