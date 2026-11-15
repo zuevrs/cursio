@@ -91,7 +91,8 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
         // The line of the run of work is named by its first item: a thought before, the first call after.
         assert!(before.contains_key("chat-fold-1") && off.contains_key("chat-fold-2") && !off.contains_key("chat-fold-1"), "the run begins with the call now: {:?}", off.keys().collect::<Vec<_>>());
         // The head of the agent over the turn is named by the row it stands over, as the line of the run is: a thought before, the first call after.
-        let rest = |boxes: &Boxes| boxes.keys().filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
+        // The words of a thought's row are a box of their own (`chat-thinking-label-N`, which says where the line has no picture before them) and go with the row.
+        let rest = |boxes: &Boxes| boxes.keys().filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-thinking-label-") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
         assert_eq!(rest(&off), rest(&before), "everything else is still drawn: the words of the work, the answer and what is at the end of the list");
         let heads = |boxes: &Boxes| boxes.keys().filter(|name| name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
         // One agent said all of this turn, so no head stands over it (fix176, t3: a head tells the agents of a Thread apart). Where the head of a second

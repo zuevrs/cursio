@@ -5039,9 +5039,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Mac in it shows no heading. It is one line, cut at 40 letters. Empty is This Mac. An example is Studio.
 # this_mac_name = ""
 # Whether a thread shows what the agent thought, as one line for each thought (`Thinking` while it
-# is written, `Thought 4s` after; press the line to read the words). false shows none of it: the
-# thoughts are kept in the session, and true shows them again. (The settings, Agents, switch it
-# on or off.)
+# is written; after it, the title that the thought gave itself and how long it took, `Mapping the
+# loader 4s`, or `Thought 4s` where it had no title; press the line to read the words). false shows
+# none of it: the thoughts are kept in the session, and true shows them again. (The settings,
+# Agents, switch it on or off.)
 # show_thoughts = true
 # How a thread sets the work of a turn while the agent works. "grouped": a run of two or more
 # thoughts or calls with nothing said between them is one closed line that counts them (`Explored 4

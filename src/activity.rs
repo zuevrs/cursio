@@ -620,16 +620,16 @@ pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
 /// in the same quiet tone, and `turn::last_command_failed` says when.
 pub const LAST_COMMAND_FAILED: &str = "last command failed";
 
-/// What the fold header of a run of thoughts only says: `Thought {secs}s · {title}` (or `Thought {secs}s` when no thought had a title,
-/// or `Thought · {title}` when `< 1s`), matching how a single thought row words its header.
+/// What the fold header of a run of thoughts only says, as a single thought row words its header: the last title first and the seconds after it, `Mapping the loader 4s` (the
+/// title alone where there are no seconds), or `Thought 4s` when no thought had a title. The bare `Thought` is only for neither, and the caller (`fold_words_of_run`)
+/// says the count of the thoughts then.
 pub fn thought_fold_line(secs: Option<u64>, title: Option<&str>) -> String {
-    let head = match secs.filter(|&s| s > 0) {
-        Some(secs) => format!("Thought {}", crate::elapsed::took_secs(secs)),
-        None => "Thought".to_string(),
-    };
-    match title.map(str::trim).filter(|t| !t.is_empty()) {
-        Some(title) => format!("{head} \u{b7} {title}"),
-        None => head,
+    let time = secs.filter(|&s| s > 0).map(crate::elapsed::took_secs);
+    match (title.map(str::trim).filter(|t| !t.is_empty()), time) {
+        (Some(title), Some(time)) => format!("{title} {time}"),
+        (Some(title), None) => title.to_string(),
+        (None, Some(time)) => format!("Thought {time}"),
+        (None, None) => "Thought".to_string(),
     }
 }
 
@@ -2042,12 +2042,15 @@ mod fold_failures {
         assert_eq!(serde_json::from_str::<Tally>(r#"{"ran":1}"#).unwrap().failed, 0);
     }
 
+    /// Mended to the new fact (Cursor's thinking line): the last heading comes first and the seconds after it, as a single thought's line says them.
     #[test]
-    fn thought_fold_line_combines_seconds_and_last_heading_without_bare_thought() {
-        assert_eq!(thought_fold_line(Some(4), Some("Mapping the loader")), "Thought 4s \u{b7} Mapping the loader");
+    fn thought_fold_line_says_the_last_heading_first_and_the_seconds_after_it() {
+        assert_eq!(thought_fold_line(Some(4), Some("Mapping the loader")), "Mapping the loader 4s");
         assert_eq!(thought_fold_line(Some(4), None), "Thought 4s");
-        assert_eq!(thought_fold_line(None, Some("Mapping the loader")), "Thought \u{b7} Mapping the loader");
-        assert_eq!(thought_fold_line(Some(0), Some("Mapping the loader")), "Thought \u{b7} Mapping the loader");
+        assert_eq!(thought_fold_line(None, Some("Mapping the loader")), "Mapping the loader");
+        assert_eq!(thought_fold_line(Some(0), Some("Mapping the loader")), "Mapping the loader");
+        assert_eq!(thought_fold_line(Some(394), Some("  Mapping the loader ")), "Mapping the loader 6m 34s", "a heading is trimmed");
+        assert_eq!(thought_fold_line(None, Some("   ")), "Thought", "a heading of blanks is none");
         assert_eq!(thought_fold_line(None, None), "Thought");
     }
 

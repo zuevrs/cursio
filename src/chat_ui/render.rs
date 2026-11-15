@@ -68,6 +68,7 @@ impl ChatView {
         forget_named("chat-verb-");
         forget_named("chat-fold-");
         forget_named("chat-thought-");
+        forget_named("chat-thinking-label-");
         forget_named("chat-visual-");
         forget_named("chat-math-");
         forget_named("chat-earlier");

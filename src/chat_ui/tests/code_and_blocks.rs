@@ -771,8 +771,10 @@ use super::*;
         assert_eq!(took[&1].took, Some(fixed), "a completed thought keeps its recorded duration");
     }
 
+    /// Mended to the new fact (Cursor's thinking line): the title that a thought gave itself comes FIRST and the time after it (`Mapping the loader 3s`), and a thought is brief
+    /// when it took under half a second, not under two.
     #[test]
-    fn a_thought_says_thinking_while_it_thinks_and_how_long_it_took_after_in_cursors_words() {
+    fn a_thought_says_thinking_while_it_thinks_and_its_title_then_how_long_it_took_after_in_cursors_words() {
         let ms = widgets::ms;
         let secs = Duration::from_secs;
         // While it thinks: no seconds that run, no dots (study E4: "Thinking" in the frames, and "Thought 10s" the frame after).
@@ -780,15 +782,21 @@ use super::*;
         assert_eq!(thought_words(true, Some(Duration::ZERO), None), "Thinking");
         assert_eq!(thought_words(true, Some(secs(3)), None), "Thinking", "the seconds that run are not said");
         assert_eq!(thought_words(true, Some(secs(3)), Some("Mapping the loader")), "Thinking \u{b7} Mapping the loader");
-        // After it: briefly for a second or two, then the time as every time of the chat is said, with no "for".
+        // After it: briefly under half a second, then the time as every time of the chat is said, with no "for".
         assert_eq!(thought_words(false, Some(ms(120)), None), "Thought briefly");
-        assert_eq!(thought_words(false, Some(ms(940)), None), "Thought briefly");
-        assert_eq!(thought_words(false, Some(ms(1999)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(ms(499)), None), "Thought briefly");
+        assert_eq!(thought_words(false, Some(ms(500)), None), "Thought 1s", "half a second is no longer brief, and a second is the least that is said");
+        assert_eq!(thought_words(false, Some(ms(940)), None), "Thought 1s");
+        assert_eq!(thought_words(false, Some(ms(1999)), None), "Thought 1s");
         assert_eq!(thought_words(false, Some(secs(2)), None), "Thought 2s");
         assert_eq!(thought_words(false, Some(secs(10)), None), "Thought 10s");
         assert_eq!(thought_words(false, Some(secs(54)), None), "Thought 54s");
         assert_eq!(thought_words(false, Some(secs(394)), None), "Thought 6m 34s", "a long one is said as the line of work says it");
-        assert_eq!(thought_words(false, Some(secs(3)), Some("Mapping the loader")), "Thought 3s \u{b7} Mapping the loader");
+        // A thought that gave itself a title says it first and the time after it; under half a second, or when the time is not known, it is the title alone: the title says what it was.
+        assert_eq!(thought_words(false, Some(secs(3)), Some("Mapping the loader")), "Mapping the loader 3s");
+        assert_eq!(thought_words(false, Some(secs(394)), Some("Mapping the loader")), "Mapping the loader 6m 34s");
+        assert_eq!(thought_words(false, Some(ms(120)), Some("Mapping the loader")), "Mapping the loader");
+        assert_eq!(thought_words(false, None, Some("Mapping the loader")), "Mapping the loader");
         assert_eq!(thought_words(false, None, None), "Thought");
         let said = [thought_words(true, Some(secs(3)), None), thought_words(false, Some(secs(3)), None)].join(" ");
         assert!(!said.contains("for") && !said.contains('\u{2026}'), "no \"for\" and no dots: {said}");
