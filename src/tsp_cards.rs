@@ -1626,7 +1626,7 @@ mod gui {
                     .rounded(px(6.0))
                     .bg(theme.overlay)
                     .border_1()
-                    .border_color(theme.overlay_border)
+                    .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
                     .text_size(px(11.0))
                     .text_color(color)
                     .when(bold, |d| d.font_weight(FontWeight::SEMIBOLD))

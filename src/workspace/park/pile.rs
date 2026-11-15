@@ -192,7 +192,7 @@ impl Workspace {
                 .rounded(px(design::R_CONTROL))
                 .bg(fill)
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(design::edge_on(&theme, fill))
                 .shadow(design::shadow(&theme, design::Tone::Raised))
                 .when(hot, |face| face.bg(hover).top(px(-foot::RISE)))
                 .child(probe::named(
@@ -265,7 +265,7 @@ impl Workspace {
                 .rounded(px(design::R_CONTROL))
                 .bg(fill)
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(design::edge_on(&theme, fill))
                 .shadow(design::shadow(&theme, design::Tone::Raised))
                 .cursor_pointer()
                 .hover(move |style| style.bg(hover))

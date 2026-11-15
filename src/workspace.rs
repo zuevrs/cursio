@@ -1125,7 +1125,7 @@ fn pane_note(note: &PaneNote, theme: Theme, still: bool, foot: f32, room: f32) -
         .rounded(px(crate::controls::RADIUS))
         .bg(theme.overlay)
         .border_1()
-        .border_color(theme.overlay_border)
+        .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
         .max_w(px(room.min(NOTE_MAX)))
         .text_size(px(11.5))
         .text_color(theme.text_dim)

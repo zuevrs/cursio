@@ -409,27 +409,19 @@ fn faults(found: &BTreeMap<String, Vec<usize>>, table: &[(&str, usize, &str)], m
 }
 
 /// The frames that still draw a neutral rim as an alpha border: its path, how many, and why it stays. A frame that is mended takes a number off its row.
+/// The Thread, the top row and the floating things were mended in this pack; what is left is one of three kinds: a frame whose fill is not the
+/// frame's own (a swatch, the library's button), a frame of a dialog or a screen that is seldom shown (`later`, listed with the rest of the map).
 const OWN_RIMS: &[(&str, usize, &str)] = &[
-    ("src/chat_ui/scroller.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/findbar.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/import_ui.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/import_ui/keys_part.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/region_ui.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/tsp_cards.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/view.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/view/app_link.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace/float/frame.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace/float/strip.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace/park/pile.rs", 2, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace/rail_menus.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
-    ("src/workspace/tab_facts.rs", 1, "waits for its item of the one-rounding pack: the rim is still an alpha laid over the box"),
+    ("src/chat_ui/scroller.rs", 1, "the jump button is the component library's own Button, drawn with the tokens of the scroller it belongs to, so the Thread's outline is not known there"),
+    ("src/import_ui.rs", 1, "a swatch of a colour: the rim must read over any colour a person picks, where a mix into one fill cannot, so it stays the text's alpha"),
+    ("src/import_ui/keys_part.rs", 1, "later: the brief on the import page stands on the page's own ground, which the page and not the card knows"),
+    ("src/region_ui.rs", 2, "later: the hint card and the size label of the screen that is shown only while a region is dragged"),
+    ("src/view.rs", 1, "later: the secondary button of the multi-line paste dialog, to be mended with the two dialogs that share its shape"),
+    ("src/view/app_link.rs", 2, "later: the two buttons of the dialog that asks before a link opens another program, to be mended with the paste dialog's"),
 ];
 
 /// The frames that are capsules in disguise: a corner of half the height or more with no `R_FULL`.
-const DISGUISED_CAPSULES: &[(&str, usize, &str)] = &[
-    ("src/chat_ui/omp_sheets/view.rs", 1, "the loading bars of a glance are 8 points tall with the small rung, which is a capsule that no table counts"),
-];
+const DISGUISED_CAPSULES: &[(&str, usize, &str)] = &[];
 
 /// The frames inside a padded frame that are not concentric with it.
 const NOT_CONCENTRIC: &[(&str, usize, &str)] = &[];

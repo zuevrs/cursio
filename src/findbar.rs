@@ -310,7 +310,7 @@ impl Render for FindBar {
             .rounded(px(crate::design::R_CONTROL))
             .bg(theme.overlay)
             .border_1()
-            .border_color(theme.overlay_border)
+            .border_color(crate::design::edge(&theme, crate::design::Tone::Floating))
             .shadow(vec![BoxShadow {
                 color: gpui_kit::black().opacity(0.16),
                 offset: point(px(0.0), px(6.0)),
