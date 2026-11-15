@@ -86,7 +86,7 @@ fn behind(picture: &Picture, fade: &Quad) -> Hsla {
         .iter()
         .filter(|quad| quad.order < fade.order && holds(picture.within(quad.bounds)) && holds(picture.within(quad.content_mask.bounds)))
         .filter_map(|quad| quad.background.as_solid())
-        .last()
+        .next_back()
         .expect("something is painted behind the fade")
 }
 
