@@ -1195,6 +1195,10 @@ pub(crate) fn claude_session_exists(home: &Path, session_id: &str) -> bool {
     !any_files
 }
 
+/// How many of the files in `sessions` are read for the markers of running programs, the newest first: a person has a few running at once, and a
+/// folder of thousands of them is not one that Claude Code made (`sessions::running` reads no more either).
+pub(crate) const MOST_PID_FILES: usize = 256;
+
 /// The ids of the sessions that are going on right now: each of them is in a
 /// file of its own in `sessions`, while the program that has it is there.
 pub(crate) fn claude_live(home: &Path) -> HashSet<String> {
@@ -1202,11 +1206,16 @@ pub(crate) fn claude_live(home: &Path) -> HashSet<String> {
     let Ok(dir) = std::fs::read_dir(home.join("sessions")) else {
         return live;
     };
-    for entry in dir.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
-            continue;
-        }
+    // The newest `MOST_PID_FILES` of the `.json` files, and not the first that the folder lists (`sessions::running` reads them the same way): a folder
+    // that holds more has files that nobody cleared, and the programs that go on now wrote the newer ones. What is not a `.json` file takes no place.
+    let mut files: Vec<(Option<SystemTime>, PathBuf)> = dir
+        .flatten()
+        .filter(|entry| entry.path().extension().and_then(|ext| ext.to_str()) == Some("json"))
+        .map(|entry| (entry.metadata().ok().and_then(|meta| meta.modified().ok()), entry.path()))
+        .collect();
+    files.sort_by_key(|(written, _)| std::cmp::Reverse(*written));
+    files.truncate(MOST_PID_FILES);
+    for (_, path) in files {
         let Some(report) = read_small(&path).and_then(|text| serde_json::from_str::<Value>(&text).ok()) else {
             continue;
         };
