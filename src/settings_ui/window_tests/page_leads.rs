@@ -71,25 +71,35 @@ fn the_compact_card_has_no_lead_and_the_head_it_always_had(cx: &mut TestAppConte
     assert!(same(close.h, controls::ICON_BUTTON) && shape.head == 40.0, "the compact head is 40: {close:?}");
 }
 
-/// Where the controls that scripts press stand on four pages with the lead and the labels in them, as the numbers the pins that follow are made of.
+/// The first card of Appearance, Notifications and Shortcuts has the label that its page names it by (`FIRST_CARD` in each page's file): small, grey, outside the card and
+/// the room of a label over it, and the card is close under it.
 #[gpui_kit::test]
-fn numbers_of_the_pages_for_the_pins(cx: &mut TestAppContext) {
-    let mut said = String::new();
+fn the_first_card_of_three_pages_has_its_label_over_it_with_the_card_close_under_it(cx: &mut TestAppContext) {
     let (_guard, handle, _view) = settings_window(cx, Page::Appearance, &Config::default());
-    for page in [Page::Appearance, Page::General, Page::Notifications, Page::Shortcuts] {
+    for (page, label) in [(Page::Appearance, "theme-and-tabs"), (Page::Notifications, "banners-and-badge"), (Page::Shortcuts, "from-any-app")] {
         click(cx, handle, &format!("page-{}", page.name()));
-        let boxes = narrow(cx, handle, 1000.0, 700.0);
-        let body = boxes.at("settings-body");
-        said += &format!("\n{} body y {:.1} h {:.1}; lead {:?}", page.title(), body.y, body.h, boxes.0.get("settings-lead").map(|l| (l.y - body.y, l.h)));
-        for (name, spot) in boxes.0.iter() {
-            let wanted = name.starts_with("settings-header-")
-                || name.starts_with("settings-card-")
-                || ["theme-light", "theme-picker", "ui-scale-up", "density-compact", "density-comfortable", "pane-style-compact", "import-terminal", "settings-new-tab", "menubar-icon", "login-item", "keep-awake-off"]
-                    .contains(&name.as_str());
-            if wanted && spot.y >= body.y - 1.0 {
-                said += &format!("\n   {name}: y {:.1} bottom {:.1}", spot.y - body.y, spot.bottom() - body.y);
-            }
-        }
+        let boxes = drawn(cx, handle);
+        let (head, card) = (boxes.at(&format!("settings-header-{label}")), boxes.at("settings-card-0"));
+        assert!(same(head.h, rhythm::LABEL_LINE), "{}: the label is a line of {}: {head:?}", page.title(), rhythm::LABEL_LINE);
+        assert!(same(card.y, head.bottom() + rhythm::LABEL_TO_CARD), "{}: the card is close under its label: {head:?} {card:?}", page.title());
     }
-    panic!("NUMBERS {said}");
+}
+
+/// The three rows of Appearance that had no line under their title say what they are for, and the search reads the same words.
+#[gpui_kit::test]
+fn the_three_rows_of_appearance_that_had_no_line_say_what_they_are_for_and_the_search_reads_it(cx: &mut TestAppContext) {
+    let (_guard, handle, view) = settings_window(cx, Page::Appearance, &Config::default());
+    drawn(cx, handle);
+    for (title, said) in [
+        ("Color scheme", terminal_page::COLOR_SCHEME_ABOUT),
+        ("Tabs", terminal_page::TABS_ABOUT),
+        ("Interface size", terminal_page::INTERFACE_SIZE_ABOUT),
+    ] {
+        let found = cx.update(|cx| view.read(cx).found_rows(said));
+        assert!(
+            found.iter().any(|hit| hit.title == title && hit.detail.to_string() == said),
+            "{said:?} finds `{title}` with the line that the row says; what it finds: {:?}",
+            found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
+        );
+    }
 }
