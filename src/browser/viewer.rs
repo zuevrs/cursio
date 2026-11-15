@@ -185,22 +185,28 @@ impl AgentLog {
     }
 }
 
+/// The most bytes that `$TMPDIR/cursio.log` holds: 2 MiB. The picker of an element writes a line for every move of the pointer over a page, so the file
+/// grew without an end for as long as `CURSIO_LOG` stayed set (`b1609`); 2 MiB is some 20,000 lines of what the picker says, a long session of it.
+const LOG_MOST: usize = 2 << 20;
+
 /// Appends one diagnostic line to `$TMPDIR/cursio.log` when `CURSIO_LOG=1` is set.
 pub(crate) fn cursio_log(line: impl AsRef<str>) {
     if !std::env::var_os("CURSIO_LOG").is_some_and(|v| v == "1" || v == "true") {
         return;
     }
-    let clean = line.as_ref().replace(['\r', '\n'], " | ");
-    let path = std::env::temp_dir().join("cursio.log");
-    // For the person alone: a line may hold an address that was opened or a page's own words.
-    if let Ok(mut file) = crate::atomic_file::append_private(&path) {
-        use std::io::Write as _;
-        let ms = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_millis())
-            .unwrap_or(0);
-        let _ = writeln!(file, "[{ms}] {clean}");
-    }
+    let ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis())
+        .unwrap_or(0);
+    let _ = write_log_line(&std::env::temp_dir().join("cursio.log"), ms, line.as_ref(), LOG_MOST);
+}
+
+/// One diagnostic line, `[ms] words`, added to the log at `path`, which is kept within `most` bytes (`window_log::add_within`: the older half goes
+/// before a line that would pass the bound). The words are made one line. The file is for the person alone: a line may hold an address that was
+/// opened or a page's own words.
+fn write_log_line(path: &std::path::Path, ms: u128, line: &str, most: usize) -> std::io::Result<()> {
+    let clean = line.replace(['\r', '\n'], " | ");
+    crate::window_log::add_within(path, &format!("[{ms}] {clean}\n"), most)
 }
 
 /// Builds the JS expression that inspects the DOM element at `(x, y)` CSS pixels.
@@ -2692,3 +2698,6 @@ mod tests {
 
 #[cfg(test)]
 mod cluster_cut_tests;
+
+#[cfg(test)]
+mod log_tests;

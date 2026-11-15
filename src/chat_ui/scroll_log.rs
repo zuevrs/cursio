@@ -3,7 +3,7 @@
 //! `CURSIO_SCROLL_LOG=PATH` in the environment of the window the Thread appends to that file ONE line for each wheel event that falls on its
 //! list and ONE line for each frame in which the place of the list, whether it is scrolled up, the room under its end or the way back to the
 //! latest changed. Where the variable is not set (the way it is for everyone) nothing is opened, written or kept: the check is one branch on a
-//! value that is read once.
+//! value that is read once. Where it is set the file never holds more than `MOST` bytes: the older half goes before a line that would pass it.
 //!
 //! Lines are tab-separated (each tab is written `\t` here, so that the lines read the same in every editor) and begin with the milliseconds
 //! since the first line was asked for:
@@ -19,7 +19,6 @@
 //! the Thread draws from it.
 
 use gpui_kit::{Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase};
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Instant;
@@ -67,17 +66,21 @@ pub(super) fn frame_line(ms: u128, place: &Place) -> String {
     format!("{ms}\tframe\titem={}+{:.1}\tup={}\troom={:.1}\tpill={}", place.item, place.offset, place.up, place.room, place.pill)
 }
 
-/// A line that is added to the file. A log of a hand must never stop the window: a line that cannot be written is dropped.
-fn append(path: &Path, line: &str) {
-    if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{line}");
-    }
+/// The most bytes the log holds: 4 MiB. A pad gives about a hundred events a second to a hand that scrolls, at some 45 bytes a line, and the frames that
+/// follow add as many, so this is the last ten minutes or so of a hand that never rests, and far more than a recording of a bug needs. The variable is set
+/// for a session of looking at one thing, and a window that was started with it set and forgotten filled the disk without an end (`b1609`).
+const MOST: usize = 4 << 20;
+
+/// A line that is added to the file, which is kept within `most` bytes: the older half goes before a line that would pass it (`window_log::add_within`).
+/// A log of a hand must never stop the window: a line that cannot be written is dropped.
+fn append(path: &Path, line: &str, most: usize) {
+    let _ = crate::window_log::add_within(path, &format!("{line}\n"), most);
 }
 
 /// A wheel event that fell on the list is told to the log, where there is one.
 pub(super) fn wheel(path: Option<&Path>, event: &ScrollEvent) {
     if let Some(path) = path {
-        append(path, &wheel_line(now_ms(), event.delta, event.touch_phase, event.position));
+        append(path, &wheel_line(now_ms(), event.delta, event.touch_phase, event.position), MOST);
     }
 }
 
@@ -88,7 +91,7 @@ pub(super) fn frame(path: Option<&Path>, last: &mut Option<Place>, place: Place)
         return false;
     }
     *last = Some(place);
-    append(path, &frame_line(now_ms(), &place));
+    append(path, &frame_line(now_ms(), &place), MOST);
     true
 }
 
@@ -149,5 +152,52 @@ mod tests {
         assert_eq!(told.lines().count(), 5, "five lines: {told}");
         assert!(told.lines().all(|line| line.split('\t').nth(1) == Some("frame")), "each is a frame: {told}");
         let _ = std::fs::remove_file(&file);
+    }
+
+    #[test]
+    fn a_hand_that_never_rests_leaves_a_log_within_its_bound_and_the_newest_lines_whole() {
+        let file = crate::testkit::scratch::fresh("scroll-log-bound").join("hand.log");
+        // 8 KiB stands for the 4 MiB of the log: the same rule at a size that a test fills many times over.
+        let most = 8 << 10;
+        for n in 0..4_000u32 {
+            let line = wheel_line(u128::from(n), ScrollDelta::Pixels(point(px(0.0), px(8.0))), TouchPhase::Moved, point(px(412.0), px(300.5)));
+            append(&file, &line, most);
+            let len = std::fs::metadata(&file).unwrap().len();
+            assert!(len <= most as u64, "after line {n} the log is {len} bytes and the bound is {most}");
+        }
+        let told = std::fs::read_to_string(&file).unwrap();
+        let numbers: Vec<u32> = told
+            .lines()
+            .map(|line| {
+                assert_eq!(line.split('\t').nth(1), Some("wheel"), "a whole line: {line:?}");
+                line.split('\t').next().unwrap().parse().unwrap()
+            })
+            .collect();
+        assert_eq!(numbers.last(), Some(&3_999), "the newest line is the last");
+        assert!(numbers.windows(2).all(|pair| pair[1] == pair[0] + 1), "what is left is the end of the hand, with no gap");
+        assert!(numbers.len() > 50, "the older half goes and the newer stays: {} lines", numbers.len());
+    }
+
+    #[test]
+    fn both_writers_of_the_log_hold_it_to_its_bound_when_a_forgotten_variable_left_more() {
+        let folder = crate::testkit::scratch::fresh("scroll-log-wired");
+        // More than the bound, from an earlier run of a window that had the variable set and was never looked at again.
+        let old: String = (0..100_000).map(|n| format!("{n}\told\tpixels\t0.00,8.00\tmoved\t412.0,300.5\n")).collect();
+        assert!(old.len() > MOST, "{} bytes of an old log against a bound of {MOST}", old.len());
+        for (name, kind) in [("wheel.log", "wheel"), ("frame.log", "frame")] {
+            let file = folder.join(name);
+            std::fs::write(&file, &old).unwrap();
+            if kind == "wheel" {
+                wheel(Some(&file), &ScrollEvent::default());
+            } else {
+                let place = Place { item: 2, offset: 1.0, up: false, room: 0.0, pill: false };
+                assert!(frame(Some(&file), &mut None, place));
+            }
+            let len = std::fs::metadata(&file).unwrap().len();
+            assert!(len > 0 && len <= MOST as u64, "{kind}: the log is {len} bytes and the bound is {MOST}");
+            let told = std::fs::read_to_string(&file).unwrap();
+            assert_eq!(told.lines().last().and_then(|line| line.split('\t').nth(1)), Some(kind), "{kind}: the new line is the last");
+            assert_eq!(told.lines().next().and_then(|line| line.split('\t').nth(1)), Some("old"), "{kind}: the older half went from the start of a line");
+        }
     }
 }
