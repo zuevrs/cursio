@@ -430,13 +430,14 @@ mod system {
 /// The drawing on Windows, by `Windows.Data.Pdf`: the Windows Runtime class that the system gives its apps to draw a PDF with (it is in Windows 10 and 11, so no parser is
 /// added; like CoreGraphics it only renders). The tree has no crate that holds the Windows Runtime (`windows` is in it for GPUI alone), so the calls are written out by hand,
 /// as `windows.rs` does for the monitors: an interface is a pointer to a pointer to a table of functions and a call is the function at its place in the table (`com!`; the
-/// places and identifiers are those of `Windows.Data.Pdf.winmd`, in the order that the `windows` crate's `Windows/Data/Pdf/mod.rs` lists them). The file is held in a stream
-/// over memory, and a page is drawn as a BMP (the one format with no decoder to add) into another stream and read back.
+/// places and identifiers are those of `Windows.Data.Pdf.winmd`, in the order that the `windows` crate's `Windows/Data/Pdf/mod.rs` lists them). Each call makes the document of
+/// its own out of the file's bytes, in a stream over memory, and lets it go at its end (`Apartment` says why); a page is drawn as a BMP (the one format with no decoder to add)
+/// into another stream and read back.
 #[cfg(all(windows, any(feature = "gui", test)))]
 mod winrt {
     use super::{has_header, Bitmap, PageSize, Trouble, LETTER, MAX_EDGE, MAX_PIXELS, MOST_PAGES};
     use std::sync::atomic::{AtomicU32, Ordering};
-    use std::sync::{Arc, Mutex};
+    use std::sync::Arc;
     use std::{ffi::c_void, ptr::null_mut, time::{Duration, Instant}};
 
     type Hr = i32;
@@ -457,6 +458,7 @@ mod winrt {
     #[link(name = "runtimeobject")]
     unsafe extern "system" {
         fn RoInitialize(kind: i32) -> Hr;
+        fn RoUninitialize();
         fn RoGetActivationFactory(class: Ptr, iid: *const Guid, factory: *mut Ptr) -> Hr;
         fn RoActivateInstance(class: Ptr, instance: *mut Ptr) -> Hr;
         fn WindowsCreateString(source: *const u16, length: u32, string: *mut Ptr) -> Hr;
@@ -465,6 +467,7 @@ mod winrt {
     #[link(name = "ole32")]
     unsafe extern "system" {
         fn CreateStreamOnHGlobal(global: Ptr, delete_on_release: i32, stream: *mut Ptr) -> Hr;
+        fn CoFreeUnusedLibrariesEx(unload_delay: u32, reserved: u32) -> Hr;
     }
     #[link(name = "shcore")]
     unsafe extern "system" {
@@ -482,11 +485,8 @@ mod winrt {
         }};
     }
 
-    /// An interface pointer that this owns a reference to, let go of with it. What is held is agile (any thread may use it) and `Pdf` uses it one thread at a time.
-    #[derive(Debug)]
+    /// An interface pointer that this owns a reference to, let go of with it. It is made and let go of within one call, on the thread that makes it (see `Apartment`).
     struct Com(Ptr);
-
-    unsafe impl Send for Com {}
 
     impl Drop for Com {
         fn drop(&mut self) {
@@ -511,14 +511,41 @@ mod winrt {
         }
     }
 
-    /// The factory of the runtime class `name` for the interface `iid` or, given none, a new object of the class. The thread is made one that the Windows Runtime may be
-    /// used from first (it may be of the other kind already, as a window's is, which does as well, so what the call says is not read).
+    /// The Windows Runtime, entered for the length of one call on the thread that makes this (`RoInitialize` with `RO_INIT_MULTITHREADED`) and left when it is let go of
+    /// (`RoUninitialize`, then `CoFreeUnusedLibrariesEx`, which unloads the DLLs that nothing holds any more), so that the system's drawing is not in the process while no page
+    /// is being drawn. It matters at the end of the process: the drawing makes a Direct3D device that lives as long as its DLL is loaded, and a process that ends with the DLL
+    /// still loaded ends in the graphics driver, which waits for threads of its own that `ExitProcess` has already stopped. Measured with an Intel driver, on a window that
+    /// had drawn one page: the window was gone and the process stood at one core's worth of CPU for good (`Stop-Process` did not end it); letting go of every object and
+    /// leaving the Runtime did not change that, and unloading the DLL did: the window then ended in a tenth of a second, with code 0. On a thread that is of the other kind
+    /// already (a window's) `RoInitialize` fails, nothing is entered or left, and the call goes on in the apartment that the thread has. Made first in a function, so that it
+    /// is let go of last.
+    struct Apartment(bool);
+
+    impl Apartment {
+        fn enter() -> Apartment {
+            // SAFETY: `RoInitialize` is given `RO_INIT_MULTITHREADED`; S_OK and S_FALSE both count an entry that `RoUninitialize` leaves, a failure counts none.
+            Apartment(unsafe { RoInitialize(1) } >= 0)
+        }
+    }
+
+    impl Drop for Apartment {
+        fn drop(&mut self) {
+            if self.0 {
+                // SAFETY: leaves the entry that `enter` made, on the same thread, and asks the system to unload what nothing holds any more (it asks each DLL first).
+                unsafe {
+                    RoUninitialize();
+                    let _ = CoFreeUnusedLibrariesEx(0, 0);
+                }
+            }
+        }
+    }
+
+    /// The factory of the runtime class `name` for the interface `iid` or, given none, a new object of the class (in an `Apartment`).
     fn class(name: &str, iid: Option<&Guid>) -> Option<Com> {
         let name: Vec<u16> = name.encode_utf16().collect();
         let (mut string, mut out) = (null_mut(), null_mut());
-        // SAFETY: `RoInitialize` is given `RO_INIT_MULTITHREADED`; the string is made and let go of here, and the calls write only into `string` and `out`.
+        // SAFETY: the string is made and let go of here, and the calls write only into `string` and `out`.
         let hr = unsafe {
-            let _ = RoInitialize(1);
             if WindowsCreateString(name.as_ptr(), name.len() as u32, &mut string) < 0 {
                 return None;
             }
@@ -660,45 +687,66 @@ mod winrt {
         Some((Bitmap { width, height, bgrx }, made_w))
     }
 
-    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the way to draw one of them. `open` and `draw` wait for the system on the
-    /// thread that calls them, which is one of the background and never a window's: the system's streams need the messages of that one, which are not read meanwhile.
-    #[derive(Debug)]
+    /// A document of the system loaded from the bytes of a file, and the two streams that it reads from (let go of in this order): made for one call and let go of at its end.
+    struct Loaded {
+        document: Com,
+        _memory: Com,
+        _runtime: Com,
+    }
+
+    /// Loads a PDF held in `bytes`, with no password: `Damaged` for a file that the system cannot read, `Locked` for one that wants a password. `LoadFromStreamAsync`
+    /// (place 8 of IPdfDocumentStatics) takes a stream and writes the operation that loads the document, and `GetResults` (place 8 of IAsyncOperation) writes the
+    /// document of an operation that completed.
+    fn load(bytes: &[u8]) -> Result<Loaded, Trouble> {
+        let statics = class("Windows.Data.Pdf.PdfDocument", Some(&STATICS)).ok_or(Trouble::Damaged)?;
+        let (memory, runtime) = stream(bytes).ok_or(Trouble::Damaged)?;
+        let (mut operation, mut document) = (null_mut(), null_mut());
+        // SAFETY: as it says.
+        let document = unsafe {
+            if com!(statics.0, 8, runtime.0 => Ptr, &mut operation => *mut Ptr) < 0 {
+                return Err(Trouble::Damaged);
+            }
+            let operation = Com(operation);
+            if let Err(hr) = finish(&operation) {
+                return Err(if hr == INVALID_PASSWORD { Trouble::Locked } else { Trouble::Damaged });
+            }
+            Com::of(com!(operation.0, 8, &mut document => *mut Ptr), document).ok_or(Trouble::Damaged)?
+        };
+        Ok(Loaded { document, _memory: memory, _runtime: runtime })
+    }
+
+    /// An open PDF: how many pages it has, how big the first `MOST_PAGES` of them are, and the file, which each `draw` loads for itself: nothing of the system is held in
+    /// between (see `Apartment`). `open` and `draw` wait for the system on the thread that calls them, which is one of the background and never a window's: the system's
+    /// streams need the messages of that one, which are not read meanwhile.
     pub struct Pdf {
-        /// The system's document, and the two streams that it reads from, which stay as long as it does.
-        held: Mutex<[Com; 3]>,
+        bytes: Arc<Vec<u8>>,
         total: usize,
         sizes: Vec<PageSize>,
     }
 
+    impl std::fmt::Debug for Pdf {
+        fn fmt(&self, out: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            out.debug_struct("Pdf").field("bytes", &self.bytes.len()).field("total", &self.total).finish()
+        }
+    }
+
     impl Pdf {
         /// Opens a PDF held in `bytes`, with no password: `Damaged` for a file that is not one, has no page or cannot be read, `Locked` for one that wants a password.
-        /// `LoadFromStreamAsync` (place 8 of IPdfDocumentStatics) takes a stream and writes the operation that loads the document, `GetResults` (place 8 of IAsyncOperation)
-        /// writes the document of an operation that completed, and `PageCount` (place 7 of IPdfDocument) a number.
+        /// `PageCount` (place 7 of IPdfDocument) writes a number.
         pub fn open(bytes: Arc<Vec<u8>>) -> Result<Pdf, Trouble> {
             if !has_header(&bytes) {
                 return Err(Trouble::Damaged);
             }
-            let statics = class("Windows.Data.Pdf.PdfDocument", Some(&STATICS)).ok_or(Trouble::Damaged)?;
-            let (memory, runtime) = stream(&bytes).ok_or(Trouble::Damaged)?;
-            let (mut operation, mut document, mut total) = (null_mut(), null_mut(), 0u32);
+            let _apartment = Apartment::enter();
+            let loaded = load(&bytes)?;
+            let mut total = 0u32;
             // SAFETY: as it says.
-            let document = unsafe {
-                if com!(statics.0, 8, runtime.0 => Ptr, &mut operation => *mut Ptr) < 0 {
-                    return Err(Trouble::Damaged);
-                }
-                let operation = Com(operation);
-                if let Err(hr) = finish(&operation) {
-                    return Err(if hr == INVALID_PASSWORD { Trouble::Locked } else { Trouble::Damaged });
-                }
-                let document = Com::of(com!(operation.0, 8, &mut document => *mut Ptr), document).ok_or(Trouble::Damaged)?;
-                if com!(document.0, 7, &mut total => *mut u32) < 0 || total == 0 {
-                    return Err(Trouble::Damaged);
-                }
-                document
-            };
+            if unsafe { com!(loaded.document.0, 7, &mut total => *mut u32) } < 0 || total == 0 {
+                return Err(Trouble::Damaged);
+            }
             let total = total as usize;
-            let sizes = (0..total.min(MOST_PAGES)).map(|index| page(&document, index).map_or(LETTER, |page| size_of_page(&page))).collect();
-            Ok(Pdf { held: Mutex::new([document, memory, runtime]), total, sizes })
+            let sizes = (0..total.min(MOST_PAGES)).map(|index| page(&loaded.document, index).map_or(LETTER, |page| size_of_page(&page))).collect();
+            Ok(Pdf { bytes, total, sizes })
         }
 
         /// How many pages the file has (all of them, not only those that are shown).
@@ -717,9 +765,11 @@ mod winrt {
             if index >= self.sizes.len() || px_w == 0 || px_h == 0 || px_w > MAX_EDGE || px_h > MAX_EDGE || u64::from(px_w) * u64::from(px_h) > MAX_PIXELS {
                 return None;
             }
-            let held = self.held.lock().ok()?;
+            let _apartment = Apartment::enter();
+            let loaded = load(&self.bytes).ok()?;
+            let page = page(&loaded.document, index)?;
             let options = class("Windows.Data.Pdf.PdfPageRenderOptions", None)?.query(&OPTIONS)?;
-            render(&options, &page(&held[0], index)?, px_w, px_h)
+            render(&options, &page, px_w, px_h)
         }
     }
 
@@ -1084,5 +1134,20 @@ mod system_tests {
         let handle = std::thread::spawn(move || other.draw(0, 200, 100).map(|page| page.bgrx.len()));
         assert!(pdf.draw(0, 100, 50).is_some());
         assert_eq!(handle.join().unwrap(), Some(200 * 100 * 4));
+    }
+
+    #[test]
+    fn pages_are_drawn_by_several_threads_at_once_and_again_and_again() {
+        // The viewer draws the pages near the view in the background, each on its own; what one call lets go of at its end must not be what another is using.
+        let pdf = Arc::new(open(red_left()).unwrap());
+        let threads: Vec<_> = (0..4)
+            .map(|_| {
+                let pdf = pdf.clone();
+                std::thread::spawn(move || (0..3).all(|_| pdf.draw(0, 200, 100).is_some_and(|page| page.bgrx.len() == 200 * 100 * 4)))
+            })
+            .collect();
+        for thread in threads {
+            assert!(thread.join().unwrap(), "every page is drawn, on every thread, every time");
+        }
     }
 }
