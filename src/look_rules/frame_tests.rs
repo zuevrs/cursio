@@ -28,7 +28,8 @@ const CORNER_CALLS: &[&str] = &[".rounded(", ".rounded_t(", ".rounded_b(", ".rou
 const FRAMES: &[(&str, usize, &str)] = &[
     ("src/chat_ui.rs", 1, "the card that shows an attached picture beside the pointer is a tip of its own, with its gap and corner said by hand"),
     ("src/design/gallery.rs", 3, "the design gallery draws a sample rail, a sample menu and a sample popover by hand and does not ask the steps for them"),
-    ("src/rail_ui.rs", 3, "the rail's capsule, its card and the bubble of its tip say their corner from the rail's own anatomy and take no step"),
+    // Mended to the new fact of the rail's plate (build275 and build276): the capsule and the card are the plate's now, and only the bubble of the tip is made here.
+    ("src/rail_ui.rs", 1, "the bubble of the rail's tip says its corner from the rail's own anatomy and takes no step"),
     ("src/settings_ui/customize.rs", 1, "the menu of scopes in the customize sheet says its ring and its shadow by hand beside the tone"),
     ("src/tabs.rs", 1, "the chip that follows the pointer while a tab is carried has a height and a corner of its own"),
     ("src/tsp_view.rs", 3, "a sheet, a question and a toast that are drawn from the nodes a program's own screen sent, each with its own corner"),
@@ -36,6 +37,7 @@ const FRAMES: &[(&str, usize, &str)] = &[
     ("src/view/app_link.rs", 1, "the sheet that asks before a link opens another program says its corner and its room by hand"),
     ("src/widgets.rs", 1, "`card`, the plain floating card that the settings and the welcome ask for and that `card_of` takes a step on"),
     ("src/workspace/browser_view.rs", 2, "the two bars of the browser that float over the page, one at its top and one at its foot, each with a corner of its own"),
+    ("src/workspace/browser_view/annotating.rs", 1, "the one-line hint over the page while an element is picked says its corner and its room by hand, as the browser's two bars do"),
     ("src/workspace/card/ship_view.rs", 1, "the sheet that drops from the head of Ship has round lower corners only, which `elevated` does not say"),
     ("src/workspace/files_choice.rs", 1, "the bar over the files that sends the chosen ones to an agent says its corner and its room by hand"),
     ("src/workspace/panes.rs", 1, "the card of actions over a selection in a pane says its corner and its room by hand"),

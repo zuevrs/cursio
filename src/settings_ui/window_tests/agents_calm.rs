@@ -61,7 +61,9 @@ fn stands(said: &str) -> Vec<&str> {
 /// Since build150 t2 the card `Profiles` is under the list and its one button at rest, `agents-profile-add`, is one more control: 17 and 13.
 fn controls_of(boxes: &Drawn) -> Vec<&str> {
     // `agents-profiles-about` is the line under `Profiles` (build170, p2), named for the test that says it is one line: words, not a control.
-    const WORDS: [&str; 3] = ["agents-not-installed", "agents-other-computers", "agents-profiles-about"];
+    // MENDED to the new fact (design51, his A835): the head of every page names its title (`settings-title`) and its one sentence (`settings-lead`): words, as the other names here,
+    // and no control. The numbers that the doc above counts are what they were; no control is added.
+    const WORDS: [&str; 5] = ["agents-not-installed", "agents-other-computers", "agents-profiles-about", "settings-title", "settings-lead"];
     const WINDOW: [&str; 7] = ["search", "settings-search", "settings-close", "open-config", "settings-body", "settings-back", "settings-forward"];
     // MENDED to the new fact (build195, h4): `catalogue-heard-` is the quiet word `Heard 2m ago` / `Not heard yet` that every row that is here has, inside
     // the row that takes the press: words, as `catalogue-newer-` is. The numbers that the doc above counts are what they were; no control is added.

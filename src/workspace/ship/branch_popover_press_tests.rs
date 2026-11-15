@@ -1,5 +1,5 @@
 //! The Branch view as a popover from the chip over the field of a Thread, put away the three ways that a popover is (`fix150`, b471; the
-//! other popovers are in `popover_dismiss_tests.rs`). At 460 points the panel at the right has no room, so the chain opens the view as a popover
+//! other popovers are in `popover_dismiss_tests.rs`). At 480 points the panel at the right has no room, so the chain opens the view as a popover
 //! over the window: a press beside it puts it away, a second press on the chip puts it away and it stays away, and a wheel leaves it where it
 //! stands. It has the scene of `branch_window_tests.rs` (real git in a folder of the test's own, a stand-in for `gh`), which it reads as a child.
 
@@ -15,13 +15,13 @@ fn popover_is_open(cx: &mut TestAppContext, scene: &Scene) -> bool {
     cx.update(|cx| scene.workspace.read(cx).files.card.ship.popover.is_some())
 }
 
-/// A Thread in a folder with a pull request, in a window of 460 points, and its chain pressed: the popover stands over it. The stand-in for
+/// A Thread in a folder with a pull request, in a window of 480 points (a pane of 438: the chain stands from 420), and its chain pressed: the popover stands over it. The stand-in for
 /// `gh` and the folder are given back, since they are taken away when they are dropped.
 #[cfg(unix)]
 fn with_the_popover_open(cx: &mut TestAppContext, name: &str) -> (StandIn, PathBuf, Scene) {
     let (gh, repo) = (StandIn::new(name), project(name, false));
     gh.view(&view_of(13, "feature", "MERGEABLE", &[run_of("build", "COMPLETED", "SUCCESS"), run_of("test", "IN_PROGRESS", "")]));
-    let scene = scene(cx, (460.0, 700.0), &repo, &[PANE], true);
+    let scene = scene(cx, (480.0, 700.0), &repo, &[PANE], true);
     until(cx, &scene, "the chip never came", |ws| ws.branch_chip_of(PANE).is_some());
     show(cx, &scene, "chat-above-", "chat-above-branch");
     press_chip(cx, &scene);

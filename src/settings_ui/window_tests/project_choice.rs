@@ -3,9 +3,13 @@
 //! `Reset to general` of what the project says, the dim of what it cannot say), and where a pick goes: into the project's table, or into the
 //! general settings. Nothing is written: what a click chooses is heard from the window, as in the other tests of the settings.
 
+use super::tools_calm::press_on;
 use super::*;
 use crate::config::project::Key;
 use std::path::PathBuf;
+
+// Mended to the new fact (design51, his A835): the head of a page has its lead and the choice of the project stands under it, so the first rows of a page of this choice
+// stand lower and the bell's switch is under the fold of the first screen: the tests of a press on a row take the page down to it first (`press_on`, as a script would).
 
 /// The project that the front tab is in: a folder that is no folder of this Mac, for a table speaks for it by its name alone. On Windows a folder is a whole path
 /// with a drive (`config::project` looks for no table of one that has none), so the one of the test has `C:`, and `/` between its parts as the file may write it.
@@ -94,7 +98,7 @@ fn a_tab_in_no_project_has_no_choice_and_no_dimmed_row_and_no_dot(cx: &mut TestA
     assert!(names.is_empty(), "nothing of the choice where no project is: {names:?}");
     // The table that is in the file speaks for a folder that no tab is in: it changes nothing here.
     let (heard, _listening) = hear(cx, &view);
-    click(cx, handle, "told-bell");
+    press_on(cx, handle, &view, "told-bell");
     assert_eq!(*heard.borrow(), [Heard::General(Pick::NotifyBell(false))]);
 }
 
@@ -106,7 +110,7 @@ fn this_project_shows_what_the_project_says_with_a_dot_and_a_way_back_and_all_pr
     // All projects is what the page always was: no dot, no way back, and the bell is on, so a press turns it off, for everyone.
     let boxes = drawn(cx, handle);
     assert!(boxes.has("settings-scope-all") && !boxes.has("settings-reset-notifications-bell"));
-    click(cx, handle, "told-bell");
+    press_on(cx, handle, &view, "told-bell");
     assert_eq!(*heard.borrow(), [Heard::General(Pick::NotifyBell(false))], "all projects: the general setting");
     // This project: the bell is the project's own, off, and so a press turns it on, for the project; the dot and the way back are there
     // for it and for no other row.
@@ -116,7 +120,7 @@ fn this_project_shows_what_the_project_says_with_a_dot_and_a_way_back_and_all_pr
     for other in ["programs", "finished-after", "agent-idle", "enabled"] {
         assert!(!boxes.has(&format!("settings-reset-notifications-{other}")), "{other} is the general one");
     }
-    click(cx, handle, "told-bell");
+    press_on(cx, handle, &view, "told-bell");
     assert_eq!(heard.borrow().last(), Some(&Heard::Project(FOLDER.to_string(), Pick::NotifyBell(true))), "this project: the project's table");
     // And back: the choice is a choice of what the page shows, and All projects shows the general rows again.
     click(cx, handle, "settings-scope-all");
@@ -143,7 +147,7 @@ fn reset_to_general_asks_for_the_key_of_the_row_to_come_out_of_the_table_of_the_
     let (heard, _listening) = hear(cx, &view);
     click(cx, handle, "settings-scope-this");
     drawn(cx, handle);
-    click(cx, handle, "settings-reset-notifications-bell");
+    press_on(cx, handle, &view, "settings-reset-notifications-bell");
     assert_eq!(*heard.borrow(), [Heard::Reset(FOLDER.to_string(), Key::NotifyBell)], "the key is taken out, the switch is not flipped by the press on its row");
     // The file is read again without the key: the dot and the way back are gone and the bell is the general one.
     show(cx, handle, &view, &notified("[notifications]\nenabled = true\nbell = true\n", ""));
@@ -181,12 +185,12 @@ fn the_table_that_speaks_for_the_project_is_the_one_that_is_written_whatever_fol
     let (heard, _listening) = hear(cx, &view);
     click(cx, handle, "settings-scope-this");
     drawn(cx, handle);
-    click(cx, handle, "told-bell");
+    press_on(cx, handle, &view, "told-bell");
     assert_eq!(*heard.borrow(), [Heard::Project(ABOVE.to_string(), Pick::NotifyBell(true))]);
     // No table speaks for it: the pick is written under the project's own folder.
     show(cx, handle, &view, &Config::parse("[notifications]\nenabled = true\nbell = true\n").expect("a config"));
     drawn(cx, handle);
-    click(cx, handle, "told-bell");
+    press_on(cx, handle, &view, "told-bell");
     assert_eq!(heard.borrow().last(), Some(&Heard::Project(FOLDER.to_string(), Pick::NotifyBell(false))));
 }
 

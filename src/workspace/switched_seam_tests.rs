@@ -29,9 +29,17 @@ fn told_by_the_session() -> Vec<Said> {
     ]
 }
 
-/// The layout that a window saved with one Thread in it, whose agent is Beta; `extra` is what else its record says.
+/// The layout that a window saved with one Thread in it, whose agent is Beta; `extra` is what else its record says. It is a Thread that can be brought back: the session it
+/// was in and the line of its own program, which is there. (A record with neither, as these tests had it, is since `build288_restart_tells_the_truth` the card of a Thread that
+/// could not be opened, and no session is told for it.)
 fn saved(extra: serde_json::Value) -> State {
-    let mut agent = serde_json::json!({ "agent": "Beta", "chat": true, "seen_at": 5 });
+    let mut agent = serde_json::json!({
+        "agent": "Beta",
+        "chat": true,
+        "seen_at": 5,
+        "session": "seam-session-1",
+        "command": "\"$CURSIO_BIN\" acp --name \"Beta\" -- /bin/sh"
+    });
     if let (Some(into), Some(more)) = (agent.as_object_mut(), extra.as_object()) {
         into.extend(more.clone());
     }

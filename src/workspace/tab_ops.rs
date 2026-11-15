@@ -1181,7 +1181,21 @@ mod tests {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     ) {
-        let info = test_pane_info(id, "cursio");
+        attach_tab_running(ws, id, "cursio", pinned, events, window, cx);
+    }
+
+    /// A tab whose pane has `process` in front: a program (`cursio`, which counts since build288 as a session that Opt-Cmd-Q would end) or a shell at its prompt (`zsh`, which holds nothing).
+    #[cfg(feature = "offscreen")]
+    fn attach_tab_running(
+        ws: &mut Workspace,
+        id: PaneId,
+        process: &str,
+        pinned: bool,
+        events: &[crate::chat::Event],
+        window: &mut Window,
+        cx: &mut Context<Workspace>,
+    ) {
+        let info = test_pane_info(id, process);
         let attached = ws.attach_pane(&info, window, cx);
         ws.session.unregister(attached);
         if !events.is_empty() {
@@ -1274,8 +1288,9 @@ mod tests {
             );
             // Tab 3: pinned idle tab
             attach_tab(&mut ws, 4, true, &[], window, cx);
-            // Tab 4: anchor tab so closing all others does not empty the window
-            attach_tab(&mut ws, 5, false, &[], window, cx);
+            // Tab 4: anchor tab so closing all others does not empty the window; its shell is at the prompt (mended to the new fact of build288: a program in front is
+            // a session that Opt-Cmd-Q ends, so the anchor that is to be "an idle shell" says zsh and not `cursio`)
+            attach_tab_running(&mut ws, 5, "zsh", false, &[], window, cx);
             ws.active = 0;
             ws
         });

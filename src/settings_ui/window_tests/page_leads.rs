@@ -97,7 +97,7 @@ fn the_three_rows_of_appearance_that_had_no_line_say_what_they_are_for_and_the_s
     ] {
         let found = cx.update(|cx| view.read(cx).found_rows(said));
         assert!(
-            found.iter().any(|hit| hit.title == title && hit.detail.to_string() == said),
+            found.iter().any(|hit| hit.title == title && hit.detail == said),
             "{said:?} finds `{title}` with the line that the row says; what it finds: {:?}",
             found.iter().map(|hit| format!("{}/{}", hit.page.name(), hit.title)).collect::<Vec<_>>()
         );

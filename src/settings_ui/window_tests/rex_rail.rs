@@ -26,8 +26,10 @@ fn rows_under_the_heading(cx: &mut TestAppContext, handle: AnyWindowHandle, view
 fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(cx: &mut TestAppContext) {
     let (_guard, handle, view) = settings_window(cx, Page::Rail, &Config::default());
     let (picked, _listening) = listen(cx, &view);
-    let body = drawn(cx, handle).at("settings-body");
-    let switch = drawn(cx, handle).at("activity-idle");
+    // Mended to the new fact (design51, his A835): the head of the page has its lead now and the switch stands just under the first screen of the page, so the page is taken down as a
+    // script would do it before the press, and the switch is then in the page's window.
+    let boxes = into_view(cx, handle, &view, "activity-idle");
+    let (body, switch) = (boxes.at("settings-body"), boxes.at("activity-idle"));
     assert!(switch.y >= body.y && switch.bottom() <= body.bottom(), "the switch is in the page's window: {body:?} {switch:?}");
     assert!(said(cx, &view).contains("activity idle: off"), "{}", said(cx, &view));
     // A press turns it on and says only its own key.
@@ -38,6 +40,7 @@ fn the_switch_for_idle_processes_is_off_to_begin_with_and_a_press_picks_its_key(
     cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.show(&on, ThemeChoice::Auto, cx))).unwrap();
     drawn(cx, handle);
     assert!(said(cx, &view).contains("activity idle: on"), "{}", said(cx, &view));
+    into_view(cx, handle, &view, "activity-idle");
     click(cx, handle, "activity-idle");
     assert_eq!(*picked.borrow(), [Pick::ActivityIdle(true), Pick::ActivityIdle(false)]);
 }

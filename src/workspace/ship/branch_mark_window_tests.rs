@@ -44,7 +44,7 @@ fn the_verdict_row_of_the_panel_has_one_mark_in_the_column_of_the_lanes(cx: &mut
 fn the_verdict_row_of_the_popover_has_the_same_mark_and_conflicts_have_a_disc_with_a_bang(cx: &mut TestAppContext) {
     let (gh, repo) = (StandIn::new("mark-popover"), project("mark-popover", true));
     gh.view(&view_of(15, "feature", "CONFLICTING", &passed()));
-    let scene = scene(cx, (460.0, 700.0), &repo, &[PANE], true);
+    let scene = scene(cx, (480.0, 700.0), &repo, &[PANE], true);
     until(cx, &scene, "the chip never came", |ws| ws.branch_chip_of(PANE).is_some());
     press_chip(cx, &scene);
 

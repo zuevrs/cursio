@@ -2,6 +2,7 @@
 //! are the tests of `usage_card_tests` that still have something to say, put to the page: the lists of the models and of the folders that show four rows and open to every row, the money line and
 //! how sure it is, the words that `describe` says for a script, a computer that cannot tell, and the hits of at least 24 points. What was used is a fixture put into the view (no folder is read).
 
+use super::cursor_rows::into_view;
 use super::*;
 use crate::limits::{self, Pace, Part, Said};
 use crate::sessions::{self, ByModel, Kinds, Usage};
@@ -77,6 +78,8 @@ fn the_models_and_the_folders_show_four_rows_and_the_rest_are_one_press_away_and
     assert_eq!(rows(cx, handle, "card-usage-model-").len(), 4, "and the same line shuts the list again");
     // The folders: eight, four and one line, and the line has its own state.
     assert_eq!(rows(cx, handle, "card-usage-folder-").len(), 4);
+    // Mended to the new fact (design51, his A835): the head of the page has its lead, so the line of the folders stands under the first screen; the page is taken down as a script would before the press.
+    into_view(cx, handle, &view, "card-usage-folders-more");
     click(cx, handle, "card-usage-folders-more");
     drawn(cx, handle);
     assert_eq!(rows(cx, handle, "card-usage-folder-").len(), 8);

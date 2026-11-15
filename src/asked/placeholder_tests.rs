@@ -21,7 +21,7 @@ fn a_stored_list_with_a_placeholder_and_a_real_session_lists_the_real_one() {
     let roots = vec![PathBuf::from("/work/app")];
     let none: HashSet<&str> = HashSet::new();
     let ids = |rows: Vec<Said>| rows.into_iter().map(|said| said.id).collect::<Vec<_>>();
-    assert_eq!(ids(shown(&[kept.clone()], &roots, &none, 12).rows), ["ses_real"], "the panel");
+    assert_eq!(ids(shown(std::slice::from_ref(&kept), &roots, &none, 12).rows), ["ses_real"], "the panel");
 
     let dir = std::env::temp_dir().join(format!("cursio-asked-placeholder-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);

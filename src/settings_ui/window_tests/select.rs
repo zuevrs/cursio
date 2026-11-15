@@ -5,6 +5,7 @@
 //! row the keys are on, and Escape puts it away and does not take the sheet with it. (The arithmetic of which side it opens on is in
 //! `controls/select_tests.rs`.)
 
+use super::cursor_rows::into_view;
 use super::row_kit::Probing;
 use super::rows_keyboard::{keyboard_is, tap};
 use super::*;
@@ -62,7 +63,9 @@ fn a_choice_of_five_words_is_one_chip_of_at_most_160_points_and_its_row_keeps_th
 
 #[gpui_kit::test]
 fn the_list_has_a_row_for_each_word_with_the_chosen_one_ticked_and_stays_inside_the_page(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = terminal(cx);
+    let (_guard, handle, view) = terminal(cx);
+    // Mended to the new fact (design51, his A835): the head of the page has its lead, so the Option row stands under the first screen; the page is taken down as a script would before the press.
+    into_view(cx, handle, &view, "select-option-as-meta");
     click(cx, handle, "select-option-as-meta");
     let boxes = drawn(cx, handle);
     let (chip, list, body) = (boxes.at("select-option-as-meta"), boxes.at("select-option-as-meta-list"), boxes.at("settings-body"));
@@ -88,6 +91,8 @@ fn the_list_has_a_row_for_each_word_with_the_chosen_one_ticked_and_stays_inside_
 fn down_and_return_take_the_next_word_and_escape_puts_the_list_away_and_leaves_the_sheet(cx: &mut TestAppContext) {
     let (_guard, handle, view) = terminal(cx);
     let (picked, closed, _listening) = heard(cx, &view);
+    // Mended to the new fact (design51, his A835): the Option row stands under the first screen of the page, so the page is taken down as a script would before the press.
+    into_view(cx, handle, &view, "select-option-as-meta");
     click(cx, handle, "select-option-as-meta");
     assert!(drawn(cx, handle).has("option-as-meta-alt"), "a press opens the list");
     tap(cx, handle, "down");

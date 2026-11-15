@@ -399,6 +399,9 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
     for name in ["copy-on-select", "paste-confirm", "terminal-min-contrast", "select-option-as-meta"] {
         assert!(boxes.has(name), "{name} must be on the Terminal page");
     }
+    // Mended to the new fact (design51, his A835): the head of a page is taller now (it has its lead), so the Option row stands under the first screen of the page; it is brought
+    // into the body as a script would do it before the press, and the same goes for the row of the paste below.
+    into_view(cx, handle, &view, "select-option-as-meta");
     click(cx, handle, "select-option-as-meta");
     let list = drawn(cx, handle);
     for name in ["option-as-meta-alt", "option-as-meta-special", "option-as-meta-left", "option-as-meta-right", "option-as-meta-auto"] {
@@ -412,6 +415,7 @@ fn terminal_page_lists_the_option_key_choices_paste_confirm_and_min_contrast_and
     click(cx, handle, "option-as-meta-special");
     choose(cx, handle, "select-option-as-meta", "option-as-meta-left");
     choose(cx, handle, "select-option-as-meta", "option-as-meta-alt");
+    into_view(cx, handle, &view, "paste-confirm");
     click(cx, handle, "paste-confirm");
     // Mended to the new fact (`build170`, p5): the first card of thirteen rows is three cards under heads now, so `Make hard-to-read colours readable`
     // stands under the first screen of the page; it is brought into the body as a script would do it before the press, as the other Terminal rows' tests do.

@@ -245,9 +245,14 @@ fn a_thread_nobody_spoke_in_begins_anew_with_no_note_and_no_session_to_go_back_t
     let line = started_with(cx, &scene, pane).expect("a Thread that nobody spoke in is begun anew, and not left a shell");
     assert!(line.contains(" acp ") && line.contains("\"Codex\""), "it is the Thread of Codex: {line}");
     assert!(!line.contains("--resume"), "and it is not sent to a session that was never written: {line}");
-    assert_eq!(thread_state(cx, &scene, pane), None, "nothing is said in the pane before the program speaks: no card, no note");
-    let kept = cx.update(|cx| scene.ws.read(cx).pending_carry_on.get(&pane).cloned()).expect("the record is kept until the agent says its session");
+    // Mended to the new fact (a Thread is shown from its first frame, `Terminal::begin_thread_view`): the pane holds the Thread of the agent that is being started, and it
+    // says nothing yet: not over, not ready, no session, and not the card of a Thread that did not open.
+    assert_eq!(thread_state(cx, &scene, pane), Some((false, false, None, false)), "nothing is said in the pane before the program speaks: no card, no note");
+    // Mended to the new fact as well: the carry-on of a restart takes the pane's record when it starts the pane (`start_pending_carry_on_stagger`), and the Thread is up from its first
+    // frame, so what the next layout says about the pane is what the Thread itself says: begun anew, under no session, and not spoken in.
+    let kept = cx.update(|cx| scene.ws.read(cx).saved_agent_for(pane, cx)).expect("the Thread that is being begun anew is in the next layout until the agent says its session");
     assert_eq!(kept.session, None, "under no session: the id it held was never filed");
+    assert!(kept.chat && !kept.spoken, "a Thread that nobody has spoken in: {kept:?}");
 }
 
 // ---- a turn that the restart cut ----
