@@ -113,7 +113,7 @@ pub const HINTS: [Hint; 3] = [
 
 /// The word of `@` that names an earlier Thread of the project and lists only those. It is not among `HINTS`: the window offers it only where
 /// the project has earlier Threads, which this module cannot know, and an empty `@` shows the files first and the Threads behind them, out of
-/// sight of the seven rows, unless a row says they are there.
+/// sight of the eight rows that are shown, unless a row says they are there.
 pub const THREAD_HINT: Hint = Hint { word: "thread:", about: "An earlier Thread of this project: type its name" };
 
 /// The word of `@` that names a commit or a branch of the clone and lists those. Like `THREAD_HINT` it is not among `HINTS`: `mentions` offers it only where the folder is a clone.

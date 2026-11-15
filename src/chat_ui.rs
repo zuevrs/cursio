@@ -432,7 +432,9 @@ const NOT_SENT_SIGNING_IN: &str = "not sent: signing in";
 const NOT_SENT_TOO_LONG: &str = "not sent: too long";
 /// The most commands or files that are offered while a message is written, and how many of them are in sight.
 const OFFERS_MOST: usize = 40;
-const OFFERS_SHOWN: usize = 7;
+/// Eight, so that the empty `@` of a folder that has a terminal and earlier Threads shows all of the ways to name something it has (the diff, the branch, the terminal,
+/// the folder, a symbol, a link, the git and the Threads: seven rows left the last of them under the edge, b1808).
+const OFFERS_SHOWN: usize = 8;
 /// How tall a row of the offers is: as tall as every row of a list.
 const OFFER_ROW: f32 = crate::controls::ROW;
 
