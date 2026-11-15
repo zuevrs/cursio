@@ -1304,7 +1304,7 @@ impl CardView {
     }
 
     /// Which agent's card was drawn last and how much of it showed, where cards are handed over: for a test to read.
-    #[cfg(test)]
+    #[cfg(all(test, feature = "offscreen"))]
     fn drawn(&self) -> Option<(Key, f32)> {
         self.shown.as_ref().map(|(card, shows)| (card.agent.key.clone(), *shows))
     }
