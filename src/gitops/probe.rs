@@ -18,8 +18,22 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 /// How long the whole question has, whatever the number of calls to git: a merge of thousands of changed files takes seconds in a cold
-/// object folder, and a card does not wait for that.
+/// object folder, and a card does not wait for that. A machine where one call of git takes long (0.45 s on a Windows laptop, a few milliseconds
+/// on a Mac) is given more for the calls that are still to be made, by what its first call took (`Asking::allow_for`).
 pub const DEADLINE: Duration = Duration::from_secs(2);
+
+/// The most that one call counts for when the time of a question is scaled by the first one: a git that takes longer is stuck and not slow, and a question given what it makes of
+/// that would wait for it.
+const MOST_ONE_CALL: Duration = Duration::from_secs(1);
+
+/// The most that a question is ever given, however slow its calls: a card does not wait longer than that for an answer, and says `cannot tell` instead.
+const CEILING: Duration = Duration::from_secs(10);
+
+/// The calls after the one for the version that a probe makes when the merge goes through: the branches of the base's name, the commits, the merge.
+const USUAL_CALLS: u32 = 3;
+
+/// What a call that is still to be made is given, in times what the first took: the merge is more work than a version, and none of them is as quick as the first was every time.
+const MARGIN: u32 = 2;
 
 /// How many conflicted files are read, for their hunks and for who touched them last. A merge with more files than that is `many`.
 pub const MOST_CLASHES: usize = 20;
@@ -132,11 +146,22 @@ enum Stop {
 struct Asking<'a> {
     program: &'a Path,
     root: &'a Path,
+    /// When the question began.
+    began: Instant,
     until: Instant,
     patience: Duration,
 }
 
 impl Asking<'_> {
+    /// Gives the `calls` that are still to be made, from now, what one call has been seen to take (`unit`, `MARGIN` times over), where that is more than the question has left. A
+    /// machine where every call of git is slow is not one where the branch cannot be told: on a Windows laptop (0.45 s a call, with an anti-virus) the 2 s that four calls were given
+    /// were gone in one run of three, and the card said `cannot tell whether it conflicts with main` of a branch with nothing wrong. A machine where a call takes a few milliseconds is
+    /// given what it was. A call that took longer than `MOST_ONE_CALL` counts for that much, and the whole question is never given more than `CEILING` (nor less than it had).
+    fn allow_for(&mut self, unit: Duration, calls: u32) {
+        let wanted = (Instant::now() + unit.min(MOST_ONE_CALL) * (calls * MARGIN)).min(self.began + CEILING.max(self.patience));
+        self.until = self.until.max(wanted);
+    }
+
     /// One call, in what is left of the time (a call that is not done by then is ended, and nothing is known). Nothing of it asks for a
     /// lock, starts a daemon or reads the person's own way of writing a conflict.
     fn git(&self, args: &[&str], envs: &[(&str, &str)]) -> Result<Ran, Stop> {
@@ -376,12 +401,15 @@ fn last_touched(said: &[u8], wanted: &[String]) -> HashMap<String, Commit> {
 fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Probe, Stop> {
     // The first thing of a probe, before its clock starts: what an earlier one left when it was killed is cleared away.
     sweep(&std::env::temp_dir(), std::time::SystemTime::now(), &crate::outside::is_alive);
-    let asking = Asking { program, root, until: Instant::now() + patience, patience };
-    // Whether this git can do it at all comes first, and with an older one that is all that is asked of it.
+    let began = Instant::now();
+    let mut asking = Asking { program, root, began, until: began + patience, patience };
+    // Whether this git can do it at all comes first, and with an older one that is all that is asked of it. How long it takes is how long the calls after it are given.
     let version = asking.git(&["--version"], &[])?;
+    let unit = began.elapsed();
     if !version.ok() || !has_write_tree(&version.out()) {
         return Err(Stop::Unknown);
     }
+    asking.allow_for(unit, USUAL_CALLS);
     // The base is a branch, so git is given the branch's whole name: a tag of the same name would be read first for a short one (`base_ref`).
     let whole = base_ref::Branches::find(&[base], |args| asking.git(args, &[]).ok().filter(Ran::ok).map(|ran| ran.out())).full(base);
     // Where the repository keeps its objects (the shared folder, for a linked worktree), the top of the project, and the two commits as
@@ -405,7 +433,7 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
         return Err(Stop::Unknown);
     }
     let top = crate::os_fs::git_path(top);
-    let asking = Asking { root: &top, ..asking };
+    let mut asking = Asking { root: &top, ..asking };
     let quarantine = Quarantine::make().ok_or(Stop::Unknown)?;
     let folder = quarantine.0.to_str().ok_or(Stop::Unknown)?;
     let alternates = alternate(objects);
@@ -425,7 +453,8 @@ fn ask(program: &Path, root: &Path, base: &str, patience: Duration) -> Result<Pr
     let many = paths.len() > MOST_CLASHES;
     let read = &paths[..paths.len().min(MOST_CLASHES)];
     // The hunks are what the count is made of: a card that said two when there are three would be wrong, and so a call that does not
-    // end in time is an `Unknown` and not a smaller number.
+    // end in time is an `Unknown` and not a smaller number. Each file is a call of its own, and the log after them is one more.
+    asking.allow_for(unit, read.len() as u32 + 1);
     let mut files = Vec::new();
     for path in read {
         let ran = asking.git(&["cat-file", "blob", &format!("{tree}:{path}")], &quarantined)?;
@@ -462,3 +491,5 @@ mod sides_tests;
 mod sweep_tests;
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod slow_calls_tests;
