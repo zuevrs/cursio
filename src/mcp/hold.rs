@@ -45,7 +45,7 @@ pub(super) fn ending_of(name: &str, reads: bool) -> Ending {
 }
 
 /// How long the hold was, in words: whole seconds, or `a moment` for a hold that a test shortened under one.
-fn after(hold: Duration) -> String {
+pub(super) fn after(hold: Duration) -> String {
     match hold.as_secs() {
         0 => "a moment".to_string(),
         1 => "1 second".to_string(),
@@ -53,11 +53,10 @@ fn after(hold: Duration) -> String {
     }
 }
 
-/// The result of a call that the hold stopped: what became of it and what to do, in the tool's own words, and what the command had printed
-/// so far when it printed something (it may name the pane that was started).
-pub(super) fn result(name: &str, ending: Ending, hold: Duration, printed: &str) -> Value {
+/// What became of a call that the hold stopped, and what to do, in the tool's own words.
+pub(super) fn words(name: &str, ending: Ending, hold: Duration) -> String {
     let when = after(hold);
-    let mut words = match ending {
+    match ending {
         Ending::Again => format!(
             "{name} is still running after {when}, so it was stopped here to give you an answer before your client gives up the call. It only looks, \
              so call {name} again with the same arguments to go on."
@@ -70,7 +69,13 @@ pub(super) fn result(name: &str, ending: Ending, hold: Duration, printed: &str) 
             "{name} was still running after {when}, so it was stopped here to give you an answer before your client gives up the call. What it did \
              before it was stopped is not known: look at the state first (pane_list, git_status, browser_snapshot) before you call {name} again."
         ),
-    };
+    }
+}
+
+/// The result of a call that the hold stopped: what became of it and what to do (`words`), and what the command had printed so far when it printed
+/// something (it may name the pane that was started).
+pub(super) fn result(name: &str, ending: Ending, hold: Duration, printed: &str) -> Value {
+    let mut words = words(name, ending, hold);
     let printed = printed.trim();
     if !printed.is_empty() {
         words.push_str("\nWhat it had printed so far:\n");
