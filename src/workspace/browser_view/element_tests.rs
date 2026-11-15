@@ -218,10 +218,9 @@ fn the_window_that_has_no_hand_free_queues_the_element_for_its_own_task_and_that
     });
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn what_the_viewer_says_beside_the_words_of_a_pick_is_what_the_chip_is_named_by(cx: &mut TestAppContext) {
-    let (out_stream, in_stream) = std::os::unix::net::UnixStream::pair().expect("a socket pair");
+    let (out_stream, in_stream) = crate::os_socket::Stream::pair().expect("a socket pair");
     let _ = in_stream.set_nonblocking(true);
     let (out, _seen) = mpsc::channel();
     let (_guard, _handle, view) = kit::window(cx, |window, cx| {

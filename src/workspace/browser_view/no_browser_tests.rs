@@ -2,19 +2,15 @@
 //! ones of the card in Settings, so a person who meets it here has the way out here), nothing to press where the browser cannot run yet, and that
 //! it looks again by itself. The windows are GPUI's test platform; nothing starts a browser and the picker is answered by the test.
 //!
-//! The window tests are Unix only. The last test is plain logic over a `Conn` and a `Standing`, so the two imports it needs (`super::*` and `PathBuf`) are
-//! built everywhere: with them gated it was the one test of this file that a Windows build of the tests could not compile.
+//! The window tests run on every system: the pane that says there is no browser is drawn in a window of the test platform, and nothing in them is a Unix socket or the system's
+//! own browser.
 use super::*;
-#[cfg(unix)]
 use crate::workspace::door_tests::{quiet_workspace, tab_of};
-#[cfg(unix)]
 use crate::workspace::popover_kit as kit;
-#[cfg(unix)]
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::path::PathBuf;
 
 /// A window with a pane of the Browser and no browser to show in it, as `standing` says.
-#[cfg(unix)]
 fn without_a_browser(cx: &mut TestAppContext, standing: browser::Standing) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
     kit::window(cx, move |window, cx| {
         let mut ws = quiet_workspace(window, cx);
@@ -26,8 +22,7 @@ fn without_a_browser(cx: &mut TestAppContext, standing: browser::Standing) -> (c
     })
 }
 
-/// What the panel says about itself, as a script reads it.
-#[cfg(unix)]
+/// What the browser says about itself, as a script reads it.
 fn told(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     cx.update(|cx| {
         let mut out = String::new();
@@ -36,7 +31,6 @@ fn told(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
     })
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn where_none_was_found_the_card_offers_to_install_chrome_and_to_choose_one_and_says_it_looks_again_by_itself(cx: &mut TestAppContext) {
     let (_guard, handle, view) = without_a_browser(cx, browser::Standing::NotFound);
@@ -51,7 +45,6 @@ fn where_none_was_found_the_card_offers_to_install_chrome_and_to_choose_one_and_
     assert_eq!(cx.opened_url().as_deref(), Some(browser::CHROME_PAGE), "Install Chrome opens the page of Chrome");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn a_browser_that_was_chosen_and_is_not_there_says_where_it_was_looked_for_and_is_chosen_again_or_given_up(cx: &mut TestAppContext) {
     let (_guard, handle, view) = without_a_browser(cx, browser::Standing::ChosenMissing { path: PathBuf::from("/gone/chrome") });
@@ -69,7 +62,6 @@ fn a_browser_that_was_chosen_and_is_not_there_says_where_it_was_looked_for_and_i
     assert!(told(cx, &view).contains("no browser found"), "a picker that was cancelled changes nothing");
 }
 
-#[cfg(unix)]
 #[gpui_kit::test]
 fn where_the_browser_cannot_run_yet_the_card_is_one_sentence_and_nothing_to_press(cx: &mut TestAppContext) {
     let (_guard, handle, view) = without_a_browser(cx, browser::Standing::NotOnThisSystemYet);
