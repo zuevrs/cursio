@@ -19,12 +19,20 @@ fn the_row_of_the_tab_numbers_tells_a_person_to_hold_the_key_of_the_system() {
     });
 }
 
-/// The PC's line is the one that `os_words` has for it (`s6` of the system look, which met this test in r232): the click on the icon, with no Option key in it. This pin said
+/// The PC's line is the one that `os_words` has for it (`s6` of the system look, which met this test in r232): what the icon does, with no Option key in it. This pin said
 /// "nothing" before; the line is there and names no Mac key, which `the_keys_that_settings_tells_on_a_pc_are_a_pcs_words` pins for every line.
+// Mended to the NEW fact (build300, item 1): the icon of the program stands in the tray on a PC (`tray.rs`), so the row is the `Tray icon`, its line says that closing the window keeps the
+// program running and what a click and a right click on the icon do (the line was "A click on it shows or hides the window" while the row was hidden on Windows), and the words that find it
+// say the notification area.
 #[test]
-fn the_menu_bar_icon_row_says_the_option_click_on_a_mac_and_a_plain_click_on_a_pc() {
-    assert_eq!(menu_bar_about(), "\u{2325}-click shows or hides the window");
-    as_a_pc(|| assert_eq!(menu_bar_about(), "A click on it shows or hides the window"));
+fn the_menu_bar_icon_row_says_the_option_click_on_a_mac_and_the_tray_on_a_pc() {
+    use super::terminal_page::{menu_bar_title, menu_bar_words};
+    assert_eq!((menu_bar_title(), menu_bar_about(), menu_bar_words()), ("Menu bar icon", "\u{2325}-click shows or hides the window", "tray status bar menu list"));
+    as_a_pc(|| {
+        assert_eq!(menu_bar_title(), "Tray icon");
+        assert_eq!(menu_bar_about(), "Closing the window keeps Cursio running. Click the icon to bring it back, right-click for its menu");
+        assert!(menu_bar_words().contains("notification area") && menu_bar_words().contains("taskbar"), "a PC finds it by where it keeps such an icon");
+    });
 }
 
 #[test]

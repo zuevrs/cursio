@@ -1,6 +1,6 @@
 //! The settings that only a Mac can keep (`build177_win_keys_fonts_and_look`, t6): the keys
-//! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the keys that show the window, answer the agents, point at the
-//! screen and go to the agent that waits), the menu bar icon and the click on it, dictation (the Mac's own recogniser hears the words,
+//! that work from any app (Quick Entry's, and since `build199_win_one_row_native`, p4-2, the key that points at the screen), the click on the menu bar icon,
+//! dictation (the Mac's own recogniser hears the words,
 //! `speech.rs`; its page, with its key, its mode and its language, was drawn on a PC until this line took its place), and Secure Keyboard Entry with the form of it
 //! that comes on at a password prompt (the call that keeps other programs from reading the keys is the Mac's, `secure_input.rs`). (The glass look was on this list until Windows could show the desktop
 //! through its window too, `build213`: its row is the same on both, and says why when a computer cannot.) On Windows a control for one of them does
@@ -13,10 +13,17 @@
 //! The Dock icon's bounce is not in the list: it has no setting. `notify` does it by itself, by the Mac's own call; on Windows the taskbar button flashes
 //! for the same asks (`Shell::flash_if_asked`), and that has no setting either.
 //!
-//! Four of the ten do not show the line any more (`build208_win_words_and_dead_rows`, w1): the menu bar icon and the click on it, and Secure Keyboard Entry with
+//! Three of the six do not show the line any more (`build208_win_words_and_dead_rows`, w1): the click on the menu bar icon, and Secure Keyboard Entry with
 //! the form of it at a password prompt (they were given the line first, by t7 of `build218_win_thread_comes_up`, and w1's decision to hide them is the one that
-//! stands). All four rows are hidden on Windows (`ABSENT`): the icon is not there, nor is the lock on what is typed, so a row for either, or for what a click
-//! on the icon does, would stand for nothing, and be found by a search for `menu bar` or `secure keyboard`.
+//! stands). All three rows are hidden on Windows (`ABSENT`): the lock on what is typed is not there, and what a click on the icon of the Windows program does is not
+//! a choice (a click brings the window, its menu has two items: `tray.rs`), so a row for either would stand for nothing, and be found by a search for
+//! `menu bar` or `secure keyboard`.
+//!
+//! Mended to the new fact (`build300_win_long_tail_window_place`, items 1 to 3): four rows that were here are not a Mac's alone any more, so they are not in the list
+//! and the pages draw their controls on Windows as on a Mac. `Show Cursio`, `Answer agents` and `Next agent that waits` are keys that Windows holds for the
+//! program from any app (`hotkey/pc.rs` and `hotkey/win32.rs`; a key that another program holds is told in words on the page of the keys, `shell/place.rs`);
+//! the row of the icon (`Menu bar icon` on a Mac, `Tray icon` on a PC) is the icon of the program in the notification area (`tray.rs`); and `Open Cursio at login`
+//! is a value of the person's own `Run` key (`login_item/run.rs`), written only from the switch of that row.
 //!
 //! This file takes nothing from the window but the names of the pages and the items of one, so that what it says is tested wherever the program is
 //! built. The rows that Windows does not have at all (`ABSENT`) are in it too: a row whose whole point is a Mac's own thing, which a Windows page does
@@ -33,20 +40,13 @@ pub(super) const NOT_ON_WINDOWS: &str = "Not available on Windows";
 pub(super) enum MacOnly {
     /// `Quick Entry`: the key that opens the bar over every app.
     QuickEntryKey,
-    /// `Show Cursio`: the key that brings the window to the front from any app (`hotkey.rs` registers it with the Mac's own call, and only there).
-    SummonKey,
-    /// `Click on the menu bar icon`: the icon is the Mac's menu bar, and Windows has none. Its row is not drawn on Windows at all (`ABSENT`).
+    /// `Click on the menu bar icon`: what a click on the icon of the Mac's menu bar does; the icon of Windows has one click (it brings the window). Its row is not drawn
+    /// on Windows at all (`ABSENT`).
     MenuBarClick,
-    /// `Answer agents`: the key that opens the agent that waits most, from any app.
-    AgentsKey,
     /// `Point at the screen`: the key that draws a frame over the screen, from any app (the picture is taken by the Mac's own tool).
     RegionKey,
-    /// `Next agent that waits`: the key that goes to the next agent that waits, from any app.
-    NextWaitingKey,
     /// The page `Dictation`: the words are heard by the Mac's own recogniser (`speech.rs`), and no other system has one here.
     Dictation,
-    /// `Menu bar icon`: the icon that the app puts in the Mac's menu bar, which Windows does not have. Its row is not drawn on Windows at all (`ABSENT`).
-    MenuBarIcon,
     /// `Secure Keyboard Entry`: the Mac's own call that keeps other programs from reading what is typed (`secure_input.rs`); nothing on Windows is asked for it.
     /// Its row is not drawn on Windows at all (`ABSENT`).
     SecureKeyboardEntry,
@@ -58,15 +58,11 @@ pub(super) enum MacOnly {
 impl MacOnly {
     /// Every one of them, in the order of the pages that hold them: the list that the tests walk.
     #[cfg(test)]
-    pub(super) const ALL: [MacOnly; 10] = [
-        MacOnly::SummonKey,
+    pub(super) const ALL: [MacOnly; 6] = [
         MacOnly::QuickEntryKey,
         MacOnly::MenuBarClick,
-        MacOnly::AgentsKey,
         MacOnly::RegionKey,
-        MacOnly::NextWaitingKey,
         MacOnly::Dictation,
-        MacOnly::MenuBarIcon,
         MacOnly::SecureKeyboardEntry,
         MacOnly::PasswordPrompts,
     ];
@@ -75,13 +71,9 @@ impl MacOnly {
     pub(super) const fn title(self) -> &'static str {
         match self {
             MacOnly::QuickEntryKey => "Quick Entry",
-            MacOnly::SummonKey => "Show Cursio",
             MacOnly::MenuBarClick => "Click on the menu bar icon",
-            MacOnly::AgentsKey => "Answer agents",
             MacOnly::RegionKey => "Point at the screen",
-            MacOnly::NextWaitingKey => "Next agent that waits",
             MacOnly::Dictation => "Dictation",
-            MacOnly::MenuBarIcon => "Menu bar icon",
             MacOnly::SecureKeyboardEntry => "Secure Keyboard Entry",
             MacOnly::PasswordPrompts => "Protect password prompts",
         }
@@ -91,13 +83,9 @@ impl MacOnly {
     pub(super) const fn word(self) -> &'static str {
         match self {
             MacOnly::QuickEntryKey => "quick-entry",
-            MacOnly::SummonKey => "summon",
             MacOnly::MenuBarClick => "menu-bar-click",
-            MacOnly::AgentsKey => "agents-key",
             MacOnly::RegionKey => "region-key",
-            MacOnly::NextWaitingKey => "next-waiting",
             MacOnly::Dictation => "dictation",
-            MacOnly::MenuBarIcon => "menu-bar-icon",
             MacOnly::SecureKeyboardEntry => "secure-keyboard-entry",
             MacOnly::PasswordPrompts => "password-prompts",
         }
@@ -111,18 +99,15 @@ impl MacOnly {
 }
 
 /// The rows that a window of Windows does not draw at all, and that its search is not given (`build208_win_words_and_dead_rows`, w1): switches whose whole
-/// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (two rows of the Terminal page), the icon of the Mac's menu bar
-/// and what a click on it does; and the login item (`Open Cursio at login`), which the Mac keeps in its System Settings and which Windows has no call for
-/// (the row stood greyed with `Available when Cursio is in Applications`, a Mac's folder). A control for one of them changes nothing on Windows. The rows
-/// above keep their title and show the one line, which says what the setting is to a person who looks for it; these are hidden, so that what a person
-/// looks for on Windows (`menu bar`, `login item`, `secure input`) is not found in a row that is not there. Each is `(the page, the title of the row)`,
-/// the title as the page says it.
-const ABSENT: [(Page, &str); 7] = [
+/// point is a Mac's own thing: the lock that the Mac's keyboard layer keeps on what is typed (two rows of the Terminal page), and what a click on the icon of the
+/// Mac's menu bar does. A control for one of them changes nothing on Windows. The rows above keep their title and show the one line, which says what the setting is
+/// to a person who looks for it; these are hidden, so that what a person looks for on Windows (`menu bar click`, `secure input`) is not found in a row that is not
+/// there. Each is `(the page, the title of the row)`, the title as the page says it. (The icon itself and the login item were here until
+/// `build300_win_long_tail_window_place`: Windows has both now, `tray.rs` and `login_item/run.rs`.)
+const ABSENT: [(Page, &str); 5] = [
     (Page::Terminal, "Secure Keyboard Entry"),
     (Page::Terminal, "Protect password prompts"),
-    (Page::General, MacOnly::MenuBarIcon.title()),
     (Page::Shortcuts, MacOnly::MenuBarClick.title()),
-    (Page::General, "Open Cursio at login"),
     // The keys of the rail's tiles are registered with the Mac's own call, like the keys above that work from any app; on Windows there is none to switch.
     (Page::Rail, "Keys for the tiles"),
     // The soft tap on the trackpad is the Mac's own call too (`NSHapticFeedbackManager`); a Windows page has nothing to tap with.
@@ -217,21 +202,9 @@ mod tests {
         // the taskbar on Windows (`os_taskbar`), so those two rows have their controls there. `Interface style` is not on it either since `build213`: its row has its
         // cards on Windows too. So the list was eight and not eleven; it is ten with the last two, the rows of the Terminal page that keep other programs from reading
         // the keys (`build218_win_thread_comes_up`, t7), which a Windows page does not draw at all (`ABSENT`) but whose titles the page and the list say once.
-        assert_eq!(
-            titles,
-            [
-                "Show Cursio",
-                "Quick Entry",
-                "Click on the menu bar icon",
-                "Answer agents",
-                "Point at the screen",
-                "Next agent that waits",
-                "Dictation",
-                "Menu bar icon",
-                "Secure Keyboard Entry",
-                "Protect password prompts"
-            ]
-        );
+        // Mended to the NEW fact (build300, items 1 to 3): `Show Cursio`, `Answer agents`, `Next agent that waits` and `Menu bar icon` are not on this list now. A PC holds
+        // the three keys for the program from any app and has the icon of the program in the notification area, so those rows have their controls there; it is six.
+        assert_eq!(titles, ["Quick Entry", "Click on the menu bar icon", "Point at the screen", "Dictation", "Secure Keyboard Entry", "Protect password prompts"]);
         for (at, title) in titles.iter().enumerate() {
             assert!(!titles[..at].contains(title), "{title} is listed twice");
         }
@@ -253,20 +226,17 @@ mod tests {
             [
                 ("Terminal", "Secure Keyboard Entry"),
                 ("Terminal", "Protect password prompts"),
-                // Mended to the new fact (build242, item 3): the menu bar icon and the login item are rows of General, the page that stands first.
-                ("General", "Menu bar icon"),
+                // Mended to the NEW fact (build300, items 1 and 3): the menu bar icon (a tray icon on a PC) and the login item are not hidden on Windows now, they work there.
                 ("Keyboard", "Click on the menu bar icon"),
-                ("General", "Open Cursio at login"),
                 // Mended to the new fact (build274, the keys of the tiles): Ctrl-Opt-1 to 9 are a Mac's own call, so their row on the Rail page is hidden on Windows.
                 ("Rail", "Keys for the tiles"),
                 // Mended to the new fact (build275, the pull of the rail): the taps for the pull are the Mac's own call, so their row is hidden on Windows too.
                 ("Rail", "Taps for the pull"),
             ]
         );
-        assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the ten too, and is named as they are");
-        assert_eq!(ABSENT[1].1, MacOnly::PasswordPrompts.title(), "Protect password prompts is one of the ten, and is named as they are");
-        assert_eq!(ABSENT[2].1, MacOnly::MenuBarIcon.title(), "the menu bar icon is one of the ten too, and is named as they are");
-        assert_eq!(ABSENT[3].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the ten, and is named as they are");
+        assert_eq!(ABSENT[0].1, MacOnly::SecureKeyboardEntry.title(), "Secure Keyboard Entry is one of the six too, and is named as they are");
+        assert_eq!(ABSENT[1].1, MacOnly::PasswordPrompts.title(), "Protect password prompts is one of the six, and is named as they are");
+        assert_eq!(ABSENT[2].1, MacOnly::MenuBarClick.title(), "the click on the menu bar icon is one of the six, and is named as they are");
         for (page, title) in ABSENT {
             assert!(absent_on(true, page, title), "{title} is hidden on Windows");
             assert!(!absent_on(false, page, title), "{title} is drawn on a Mac and on Linux");

@@ -210,10 +210,19 @@ pub(super) const MODEL_ROWS_WORDS: &str =
 pub(super) const MODEL_ROWS_ABOUT: &str = "The agent and its model under the name, in the tab list and in Sessions";
 
 /// The line under `Menu bar icon`, in the words of the system (`os_words::system_words`): the Mac's Option-click on the icon, which shows or hides the window at once (`statusbar.rs`),
-/// and on a PC, where the row says that it is not here (`mac_only`), the line that does not name the Mac's Option key. The page and the index of its search both read this, so that
-/// a row is not found by one line and shown with another.
+/// and on a PC, where the icon stands in the tray (`tray.rs`, `build300_win_long_tail_window_place`), what the icon does there. The page and the index of its search both read this, so
+/// that a row is not found by one line and shown with another.
 pub(super) fn menu_bar_about() -> &'static str {
     crate::os_words::system_words("\u{2325}-click shows or hides the window")
+}
+/// The title of the row of the icon of the program, in the words of the system: the Mac's menu bar has it, and a PC keeps it in the tray (`Tray icon`). The page and the index of its
+/// search both read this, as they read `menu_bar_about`.
+pub(super) fn menu_bar_title() -> &'static str {
+    crate::os_words::system_words("Menu bar icon")
+}
+/// The words that find the row of the icon of the program, in the words of the system: a PC says the notification area where a Mac says the menu bar.
+pub(super) fn menu_bar_words() -> &'static str {
+    crate::os_words::system_words("tray status bar menu list")
 }
 /// The line under `Secure Keyboard Entry`, in the words of the system (`os_words::system_words`): the other programs are those of the computer the window is on, which a PC
 /// calls a PC. The page and the index of its search both read this, so that a row is not found by one line and shown with another.

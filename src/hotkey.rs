@@ -1,10 +1,17 @@
 //! The shortcut that brings the window from anywhere, as it is written in the
-//! config (`ctrl-alt-w`), and the macOS call that makes it global.
+//! config (`ctrl-alt-w`), and the calls that make it global: the Mac's own
+//! (`carbon`) and Windows' `RegisterHotKey` (`win32`, with its rules in `pc`).
 //!
 //! Keys are named by where they sit on a US keyboard, which is what the
 //! system means by a key code: the shortcut is the same key under any
 //! layout. The key that is W on a US keyboard is "ц" on a Russian one, and
 //! `ctrl-alt-w` answers to it there too.
+
+// What a PC asks of a key (the numbers of its keys, what a refusal says), tried with a recorder on every system; and the calls that are Windows'.
+#[cfg(any(windows, test))]
+mod pc;
+#[cfg(windows)]
+mod win32;
 
 pub const CMD: u32 = 0x0100;
 pub const SHIFT: u32 = 0x0200;
@@ -261,6 +268,8 @@ fn spec_named(name: &str, ctrl: bool, alt: bool, shift: bool, cmd: bool) -> Resu
     spec.push_str(name);
     match parse(&spec) {
         Ok(_) => Ok(spec),
+        // A PC has no Command: Control is the key to hold there (the Windows key is the system's, and few of its chords are free).
+        Err(_) if crate::keymap::windows::windows_keys() => Err("Hold Ctrl with the key, so that typing is left alone".to_string()),
         Err(_) => Err("Hold \u{2303} or \u{2318} with the key, so that typing is left alone".to_string()),
     }
 }
@@ -329,9 +338,32 @@ fn spec_from(press: Option<Press>, key: &str, ctrl: bool, alt: bool, shift: bool
     }
 }
 
+/// The word that a PC writes for a key of the table: its name where the Mac's mark would mean nothing to a PC's keyboard (Enter, not ↩), and the label of the table for the rest.
+fn pc_label(name: &'static str, label: &'static str) -> &'static str {
+    match name {
+        "return" => "Enter",
+        "tab" => "Tab",
+        "backspace" => "Backspace",
+        "escape" => "Esc",
+        "home" => "Home",
+        "pageup" => "Page Up",
+        "delete" => "Delete",
+        "end" => "End",
+        "pagedown" => "Page Down",
+        "left" => "Left",
+        "right" => "Right",
+        "down" => "Down",
+        "up" => "Up",
+        _ => label,
+    }
+}
+
 impl Hotkey {
-    /// How it is written on a Mac: ⌃⌥W.
+    /// How it is written where the window is: on a Mac ⌃⌥W, and on a PC as a PC says its keys, `Ctrl+Alt+W`.
     pub fn describe(&self) -> String {
+        if crate::keymap::windows::windows_keys() {
+            return self.describe_as_a_pc();
+        }
         let mut out = String::new();
         for (bit, glyph) in [(CTRL, '⌃'), (ALT, '⌥'), (SHIFT, '⇧'), (CMD, '⌘')] {
             if self.modifiers & bit != 0 {
@@ -343,6 +375,20 @@ impl Hotkey {
             .find(|(_, code, _)| *code == self.code)
             .map_or("?", |(_, _, label)| label);
         out.push_str(label);
+        out
+    }
+
+    /// How a PC writes it: the keys held and the key, joined by plus signs, the Windows key as `Win`.
+    fn describe_as_a_pc(&self) -> String {
+        let mut out = String::new();
+        for (bit, word) in [(CTRL, "Ctrl"), (ALT, "Alt"), (SHIFT, "Shift"), (CMD, "Win")] {
+            if self.modifiers & bit != 0 {
+                out.push_str(word);
+                out.push('+');
+            }
+        }
+        let key = KEYS.iter().find(|(_, code, _)| *code == self.code).map_or("?", |(name, _, label)| pc_label(name, label));
+        out.push_str(key);
         out
     }
 
@@ -359,10 +405,11 @@ impl Hotkey {
 
 #[cfg(target_os = "macos")]
 pub use carbon::{Registration, register};
+#[cfg(windows)]
+pub use win32::register;
 
 /// Which of the shortcuts Cursio has registered is meant. The system is told
 /// apart by these.
-#[cfg(any(not(windows), test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Slot {
     /// Show or hide the window.
@@ -390,7 +437,6 @@ pub enum Slot {
 }
 
 /// Every slot, in the order of their numbers: what a registration list and a test can walk through.
-#[cfg(any(not(windows), test))]
 pub const SLOTS: [Slot; 15] = [
     Slot::Window,
     Slot::Voice,
