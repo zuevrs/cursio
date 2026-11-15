@@ -1,0 +1,77 @@
+#@ size 1180 760
+#@ config theme = "dark"
+#@ env PATH={{SYSTEM}};{{EXEDIR}};{{GITDIR}}
+# Proof 5: the command line of the Windows build, the verbs that need no session server, no login and no network, each run as a person's shell would run `cursio VERB` (the
+# harness runs the program itself as another process in the scratch world) and what it said and its exit code written to a file of its own. The PATH is the plain one of the
+# machine: no stand-in agent and no stand-in gh stands on it, so what `doctor` and `agent list` say is what a PC with no agent installed is told.
+wait 1500
+wait_for dump 20000 project>
+cli {{OUT}}\c01_version.txt --version
+cli {{OUT}}\c02_build.txt --build
+cli {{OUT}}\c03_wire.txt --wire
+cli {{OUT}}\c04_doctor.txt doctor
+cli {{OUT}}\c05_doctor_agents.txt doctor --agents --json
+cli {{OUT}}\c06_agent_list.txt agent list --json
+cli {{OUT}}\c07_hooks_look.txt hooks look
+cli {{OUT}}\c08_library_list.txt library list
+cli {{OUT}}\c09_sessions.txt sessions --json
+cli {{OUT}}\c10_completions_bash.txt completions bash
+cli {{OUT}}\c11_completions_zsh.txt completions zsh
+cli {{OUT}}\c12_completions_fish.txt completions fish
+cli {{OUT}}\c13_completions_powershell.txt completions powershell
+cli {{OUT}}\c14_adapters_list.txt adapters list
+cli {{OUT}}\c15_machine_list.txt machine list
+cli {{OUT}}\c16_mcp_status.txt mcp status
+cli {{OUT}}\c17_plugin_list.txt plugin list
+cli {{OUT}}\c18_git_branch_status.txt git --root {{PROJECT}} branch-status
+cli {{OUT}}\c19_git_log.txt git --root {{PROJECT}} log
+cli {{OUT}}\c20_git_branches.txt git --root {{PROJECT}} branches
+cli {{OUT}}\c21_git_author.txt git --root {{PROJECT}} author
+cli {{OUT}}\c22_git_graph.txt git --root {{PROJECT}} graph
+cli {{OUT}}\c26_checkpoint_list.txt checkpoint list --root {{PROJECT}}
+cli {{OUT}}\c27_checkpoint_save.txt checkpoint save --root {{PROJECT}} --label first
+cli {{OUT}}\c28_checkpoint_list_after.txt checkpoint list --root {{PROJECT}}
+cli {{OUT}}\c29_checkpoint_diff.txt checkpoint diff first now --root {{PROJECT}}
+cli {{OUT}}\c30_help.txt --help
+scale {{OUT}}\scale.txt
+quit
+#? has c01_version.txt exit 0
+#? match c01_version.txt ^cursio \d+\.\d+\.\d+
+#? has c02_build.txt exit 0
+#? match c02_build.txt ^[0-9a-f]{7,40}$
+#? has c03_wire.txt exit 0
+#? has c04_doctor.txt exit 0
+#? match c04_doctor.txt ^\s*ok\s+pseudo-console
+#? match c04_doctor.txt ^\s*ok\s+pane programs
+#? match c04_doctor.txt ^\s*ok\s+shell\s
+#? match c04_doctor.txt ^\s*ok\s+git\s
+#? match c04_doctor.txt ^\s*ok\s+data folder
+#? has c05_doctor_agents.txt exit 0
+#? has c06_agent_list.txt exit 0
+#? count c06_agent_list.txt 9 "installed": false
+#? count c06_agent_list.txt 9 "opens": "Thread"
+#? has c07_hooks_look.txt exit 0
+#? count c07_hooks_look.txt 9 ^[a-z-]+\tabsent
+#? has c08_library_list.txt exit 0
+#? has c09_sessions.txt exit 0
+#? has c10_completions_bash.txt exit 0
+#? has c11_completions_zsh.txt exit 0
+#? has c12_completions_fish.txt exit 0
+#? has c14_adapters_list.txt exit 0
+#? count c14_adapters_list.txt 3 ^(claude|codex|pi)\s+@?[a-z/-]+
+#? has c15_machine_list.txt exit 0
+#? has c16_mcp_status.txt exit 0
+#? has c17_plugin_list.txt exit 0
+#? has c18_git_branch_status.txt exit 0
+#? has c18_git_branch_status.txt against main
+#? match c19_git_log.txt ^[0-9a-f]{7} first \(Scene\)
+#? has c20_git_branches.txt * main
+#? has c21_git_author.txt exit 1
+#? has c21_git_author.txt git does not know who you are
+#? has c22_git_graph.txt exit 0
+#? has c26_checkpoint_list.txt no checkpoints
+#? match c27_checkpoint_save.txt ^manual/1 first [0-9a-f]+
+#? match c28_checkpoint_list_after.txt ^manual\s+1\s+first
+#? has c30_help.txt exit 0
+#? has c30_help.txt cursio checkpoint save|list|diff|undo|prune
+#? has c29_checkpoint_diff.txt exit 0
