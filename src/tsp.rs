@@ -54,6 +54,21 @@ const MAX_NODES: usize = 200_000;
 /// The longest text that a node may hold: an append is a copy of what is there, and a program that goes on appending would fill
 /// the memory of the window, a frame at a time.
 const MAX_TEXT: usize = 8 << 20;
+/// What all the nodes of one surface may hold together, as `weigh` counts it. A node is held to `MAX_TEXT` and the nodes to `MAX_NODES`, and those two
+/// together allowed two hundred thousand nodes of eight megabytes each: a program could fill the memory of the server and of every window that shows the pane,
+/// a frame at a time.
+pub(crate) const MAX_SURFACE: usize = 128 << 20;
+/// What the operations of one frame may cost together, in bytes that they copy, look through or move (`Surface::charge`, `link`, `unlink`). The host does a
+/// frame while it holds the pane's lock, and a frame of a hundred thousand operations that each looked through a text of eight megabytes held it for minutes.
+/// Four gigabytes is about a second of looking through the memory. It is far more than a surface may hold, so that the frame that makes a surface again from
+/// what it holds (`rebuild`) is always taken in, and more than a frame that is said as it is meant to be.
+const FRAME_WORK: usize = 4 << 30;
+/// What a node costs besides its words: the node, its place in the table and in its parent's list.
+const NODE_WEIGHT: usize = 200;
+/// The least that any operation costs: it is read, and its way up to the root is walked.
+const OP_WORK: usize = 256;
+/// What each place of a list of children costs when the list is looked through or its places are moved: a name, which is 24 bytes.
+const LIST_WORK: usize = 24;
 pub(crate) const MAX_DEPTH: usize = 64;
 /// How deep the arrays and objects of a message's body may nest. JSON is read to 128 levels, and what a frame holds is told to a window inside more
 /// of them (`Reply::Surface`, the news, the frame, its operations, a node and its properties: nine on the way to a property in a snapshot), so a body
@@ -483,26 +498,47 @@ pub(crate) struct Surface {
     pub(crate) nodes: HashMap<String, SurfaceNode>,
     /// Counts the operations that were done (one for each), for `SurfaceNode::rev`.
     clock: u64,
+    /// What the nodes hold in all, as `weigh` counts it: the sum that `MAX_SURFACE` bounds.
+    held: usize,
     /// The deepest level that a node has been at (the root is level 0): never less than the deepest that there is, so that a move that cannot go past
     /// `MAX_DEPTH` is found so without a look through all that is under the node.
     deepest: usize,
+    /// What the frame that is done now has cost so far (`charge`); `begin_frame` makes it nothing.
+    work: usize,
+}
+
+/// About what a node holds, in bytes: its name, its kind, its text and the rest of what it says of itself, and `NODE_WEIGHT` for the places that hold them.
+/// A text is counted by its length and no more of it is looked at.
+fn weigh(id: &str, node: &SurfaceNode) -> usize {
+    NODE_WEIGHT + id.len() + node.kind.len() + node.props.iter().map(|(key, value)| key.len() + weight_of(value)).sum::<usize>()
+}
+
+/// About what a value holds: its text and its keys, and a little for each place that holds them. What is said arrives within `MAX_NEST` levels.
+fn weight_of(value: &Value) -> usize {
+    match value {
+        Value::String(text) => text.len() + 24,
+        Value::Array(items) => 24 + items.iter().map(weight_of).sum::<usize>(),
+        Value::Object(members) => 24 + members.iter().map(|(key, value)| key.len() + 24 + weight_of(value)).sum::<usize>(),
+        _ => 24,
+    }
 }
 
 /// Where `child` stands in `children`, looked for from both ends at once: a row that is near either end of a long list is found in the time of its distance
 /// from that end, where a look from the head took all that came before it, for each row that was put in before the last one or taken out from the first.
-fn place_of(children: &[String], child: &str) -> Option<usize> {
+/// With how many of the places it looked at, which is what the look cost.
+fn place_of(children: &[String], child: &str) -> (Option<usize>, usize) {
     let (mut low, mut high) = (0, children.len());
     while low < high {
         if children[low] == child {
-            return Some(low);
+            return (Some(low), low + 1);
         }
         if children[high - 1] == child {
-            return Some(high - 1);
+            return (Some(high - 1), children.len() - high + 1);
         }
         low += 1;
         high -= 1;
     }
-    None
+    (None, children.len())
 }
 
 /// Where a cut of a text is, as bytes of it, when both ends of it are on the edge of a letter. The offsets of the protocol are in 16-bit units, and a letter of
@@ -545,7 +581,34 @@ fn bytes_of_cut(held: &str, at: usize, del: usize) -> Option<(usize, usize)> {
 impl Surface {
     fn new(id: &str, mode: Mode, listen: bool) -> Surface {
         let root = SurfaceNode { kind: "surface".into(), props: Map::new(), children: Vec::new(), parent: None, rev: 0 };
-        Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0, deepest: 0 }
+        Surface { id: id.to_string(), mode, listen, applies: Vec::new(), nodes: HashMap::from([(id.to_string(), root)]), clock: 0, held: 0, deepest: 0, work: 0 }
+    }
+
+    /// A frame begins: what it may cost is all of `FRAME_WORK` again. Every place that does the operations of a frame says so first, the host that reads the
+    /// program and the window that is told the same frame, so that a frame is taken in as far in one as in the other.
+    pub(crate) fn begin_frame(&mut self) {
+        self.work = 0;
+    }
+
+    /// What an operation costs is taken off what the frame may cost. The frame that has cost more than `FRAME_WORK` does no more, and says so for each
+    /// operation that is left, which is not looked at.
+    fn charge(&mut self, cost: usize) -> Result<(), String> {
+        self.work = self.work.saturating_add(cost);
+        if self.work > FRAME_WORK {
+            return Err(format!("more than {FRAME_WORK} bytes of work in one frame"));
+        }
+        Ok(())
+    }
+
+    /// Makes room for a change of what the nodes hold, `more` put in and `less` taken out: one that takes the surface past `MAX_SURFACE` is refused and
+    /// changes nothing, and one that puts in no more than it takes out never is.
+    fn take_room(&mut self, more: usize, less: usize) -> Result<(), String> {
+        let after = self.held.saturating_sub(less).saturating_add(more);
+        if after > MAX_SURFACE && more > less {
+            return Err(format!("a surface of more than {MAX_SURFACE} bytes"));
+        }
+        self.held = after;
+        Ok(())
     }
 
     /// The level that a node is at: how many nodes are above it.
@@ -578,9 +641,14 @@ impl Surface {
 
     /// Does one operation of a frame.
     fn apply(&mut self, op: &Value) -> Result<(), String> {
+        // A frame that has cost all that it may does no more: what is left of it is not read.
+        if self.work > FRAME_WORK {
+            return Err(format!("more than {FRAME_WORK} bytes of work in one frame"));
+        }
         let op = op.as_array().ok_or("an operation that is not a list")?;
         let name = op.first().and_then(Value::as_str).ok_or("an operation without a name")?;
         self.clock += 1;
+        self.charge(OP_WORK)?;
         let id = || op.get(1).and_then(Value::as_str).ok_or_else(|| format!("{name} without an id"));
         match name {
             "add" => {
@@ -594,6 +662,19 @@ impl Surface {
             "set" => {
                 let id = id()?;
                 let props = op.get(2).and_then(Value::as_object).ok_or("set without properties")?;
+                let node = self.nodes.get(id).ok_or_else(|| format!("unknown node {id}"))?;
+                // What the properties put in and what they take out, counted before anything is changed: a set that is refused changes nothing.
+                let (mut more, mut less) = (0_usize, 0_usize);
+                for (key, value) in props {
+                    if let Some(old) = node.props.get(key) {
+                        less += key.len() + weight_of(old);
+                    }
+                    if !value.is_null() {
+                        more += key.len() + weight_of(value);
+                    }
+                }
+                self.charge(more.saturating_add(less))?;
+                self.take_room(more, less)?;
                 let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
                 for (key, value) in props {
                     if value.is_null() {
@@ -609,12 +690,16 @@ impl Surface {
                 let id = id()?;
                 let how = op.get(2).and_then(Value::as_str).ok_or("text without a mode")?;
                 let text = op.get(3).and_then(Value::as_str).ok_or("text without text")?;
-                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                let node = self.nodes.get(id).ok_or_else(|| format!("unknown node {id}"))?;
                 let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
                 let size = if how == "append" { held.len().saturating_add(text.len()) } else { text.len() };
                 if size > MAX_TEXT {
                     return Err(format!("a text of more than {MAX_TEXT} bytes"));
                 }
+                let before = node.props.get("text").map_or(0, |value| 4 + weight_of(value));
+                self.charge(text.len())?;
+                self.take_room(4 + size + 24, before)?;
+                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
                 // An append is made where the text is: a program that streams a long answer a word at a time is not made to copy all of it for each word.
                 match node.props.get_mut("text") {
                     Some(Value::String(kept)) if how == "append" => kept.push_str(text),
@@ -630,20 +715,27 @@ impl Surface {
                 let at = op.get(2).and_then(Value::as_u64).ok_or("splice without a place")? as usize;
                 let del = op.get(3).and_then(Value::as_u64).ok_or("splice without a length")? as usize;
                 let text = op.get(4).and_then(Value::as_str).ok_or("splice without text")?;
-                let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                let node = self.nodes.get(id).ok_or_else(|| format!("unknown node {id}"))?;
                 let held = node.props.get("text").and_then(Value::as_str).unwrap_or("");
                 if held.len().saturating_add(text.len()) > MAX_TEXT {
                     return Err(format!("a text of more than {MAX_TEXT} bytes"));
                 }
+                let before = node.props.get("text").map_or(0, |value| 4 + weight_of(value));
                 match bytes_of_cut(held, at, del) {
                     // The cut is made where the text is, as an append is: the text is not made a list of 16-bit units and a text again, with all of it copied
                     // three times for each edit.
-                    Some((from, to)) => match node.props.get_mut("text") {
-                        Some(Value::String(kept)) => kept.replace_range(from..to, text),
-                        _ => {
-                            node.props.insert("text".into(), Value::String(text.to_string()));
+                    Some((from, to)) => {
+                        let (held_len, size) = (held.len(), held.len() - (to - from) + text.len());
+                        self.charge(held_len.saturating_add(text.len()))?;
+                        self.take_room(4 + size + 24, before)?;
+                        let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                        match node.props.get_mut("text") {
+                            Some(Value::String(kept)) => kept.replace_range(from..to, text),
+                            _ => {
+                                node.props.insert("text".into(), Value::String(text.to_string()));
+                            }
                         }
-                    },
+                    }
                     // An end that falls between the two halves of a letter of four bytes: the half that is left is the replacement letter, and it is the units
                     // that are cut and joined.
                     None => {
@@ -653,7 +745,11 @@ impl Surface {
                         let mut next = units[..from].to_vec();
                         next.extend(text.encode_utf16());
                         next.extend_from_slice(&units[to..]);
-                        node.props.insert("text".into(), Value::String(String::from_utf16_lossy(&next)));
+                        let next = String::from_utf16_lossy(&next);
+                        self.charge(units.len().saturating_mul(4).saturating_add(text.len()))?;
+                        self.take_room(4 + next.len() + 24, before)?;
+                        let node = self.nodes.get_mut(id).ok_or_else(|| format!("unknown node {id}"))?;
+                        node.props.insert("text".into(), Value::String(next));
                     }
                 }
                 self.touch(id);
@@ -671,7 +767,9 @@ impl Surface {
                 // which was the whole of it for each move, however flat.
                 let below = self.deepest.saturating_sub(self.level_of(id));
                 if level + below > MAX_DEPTH {
-                    let span = self.span(id);
+                    let mut seen = 0;
+                    let span = self.span(id, &mut seen);
+                    self.charge(seen.saturating_mul(LIST_WORK))?;
                     if level + span > MAX_DEPTH {
                         return Err(format!("deeper than {MAX_DEPTH} levels"));
                     }
@@ -717,8 +815,10 @@ impl Surface {
         Ok(depth)
     }
 
-    fn span(&self, id: &str) -> usize {
-        self.nodes.get(id).map_or(0, |node| node.children.iter().map(|c| 1 + self.span(c)).max().unwrap_or(0))
+    /// How many levels there are under a node, and how many nodes were looked at to tell (`seen`).
+    fn span(&self, id: &str, seen: &mut usize) -> usize {
+        *seen += 1;
+        self.nodes.get(id).map_or(0, |node| node.children.iter().map(|c| 1 + self.span(c, seen)).max().unwrap_or(0))
     }
 
     fn add(&mut self, parent: &str, before: Option<&str>, node: &Value, depth: usize) -> Result<(), String> {
@@ -733,12 +833,21 @@ impl Surface {
         if self.nodes.len() >= MAX_NODES && !self.nodes.contains_key(id) {
             return Err(format!("more than {MAX_NODES} nodes"));
         }
-        self.remove(id);
         let kind = node.get("k").and_then(Value::as_str).unwrap_or("").to_string();
         let props = node.get("p").and_then(Value::as_object).cloned().unwrap_or_default();
         let rev = self.clock;
+        let fresh = SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()), rev };
+        let weight = weigh(id, &fresh);
+        self.charge(weight)?;
+        // A node that is put in again gives back what it held; the surface is not changed by a node that does not fit.
+        let replaced = self.nodes.get(id).map_or(0, |old| weigh(id, old));
+        if self.held.saturating_sub(replaced).saturating_add(weight) > MAX_SURFACE {
+            return Err(format!("a surface of more than {MAX_SURFACE} bytes"));
+        }
+        self.remove(id);
+        self.held = self.held.saturating_add(weight);
         self.deepest = self.deepest.max(level);
-        self.nodes.insert(id.to_string(), SurfaceNode { kind, props, children: Vec::new(), parent: Some(parent.to_string()), rev });
+        self.nodes.insert(id.to_string(), fresh);
         self.link(parent, before, id);
         for child in node.get("c").and_then(Value::as_array).into_iter().flatten() {
             self.add(id, None, child, depth + 1)?;
@@ -746,25 +855,40 @@ impl Surface {
         Ok(())
     }
 
+    /// Puts a node in a list of children, and counts what that cost (`work`): the places that were looked at for the one it goes before, and the places that
+    /// came after it, which moved. What it cost is not refused: the operation that went over what a frame may cost is done, and the one after it is not.
     fn link(&mut self, parent: &str, before: Option<&str>, id: &str) {
+        let mut cost = 0;
         if let Some(parent) = self.nodes.get_mut(parent) {
-            match before.and_then(|before| place_of(&parent.children, before)) {
-                Some(at) => parent.children.insert(at, id.to_string()),
+            let found = before.map(|before| place_of(&parent.children, before));
+            cost += found.map_or(0, |found| found.1);
+            match found.and_then(|found| found.0) {
+                Some(at) => {
+                    cost += parent.children.len() - at;
+                    parent.children.insert(at, id.to_string());
+                }
                 None => parent.children.push(id.to_string()),
             }
         }
+        self.work = self.work.saturating_add(cost.saturating_mul(LIST_WORK));
     }
 
+    /// Takes a node out of the list that it is in, and counts what that cost, as `link` does.
     fn unlink(&mut self, id: &str) {
+        let mut cost = 0;
         let parent = self.nodes.get(id).and_then(|node| node.parent.clone());
-        if let Some(parent) = parent.and_then(|parent| self.nodes.get_mut(&parent))
-            && let Some(at) = place_of(&parent.children, id)
-        {
-            parent.children.remove(at);
+        if let Some(parent) = parent.and_then(|parent| self.nodes.get_mut(&parent)) {
+            let (found, looked) = place_of(&parent.children, id);
+            cost += looked;
+            if let Some(at) = found {
+                cost += parent.children.len() - at;
+                parent.children.remove(at);
+            }
         }
+        self.work = self.work.saturating_add(cost.saturating_mul(LIST_WORK));
     }
 
-    /// Takes a node and what is under it out.
+    /// Takes a node and what is under it out, and gives back what they held.
     fn remove(&mut self, id: &str) {
         if id == self.id {
             return;
@@ -773,6 +897,7 @@ impl Surface {
         let mut gone = vec![id.to_string()];
         while let Some(next) = gone.pop() {
             if let Some(node) = self.nodes.remove(&next) {
+                self.held = self.held.saturating_sub(weigh(&next, &node));
                 gone.extend(node.children);
             }
         }
@@ -916,6 +1041,7 @@ impl Doc {
             Native::Open(opened) => self.restore(opened),
             Native::Frame { sf, ops } => {
                 if let Some(surface) = self.surface_mut(sf) {
+                    surface.begin_frame();
                     for op in ops {
                         let _ = surface.apply(op);
                     }
@@ -931,6 +1057,7 @@ impl Doc {
         let Some(mode) = Mode::of(&opened.mode) else { return };
         self.open(&opened.id, mode, opened.listen, opened.applies.clone());
         if let Some(surface) = self.surface_mut(&opened.id) {
+            surface.begin_frame();
             for op in &opened.ops {
                 let _ = surface.apply(op);
             }
@@ -1267,6 +1394,7 @@ impl Tsp {
             return;
         };
         let mut failed = 0_usize;
+        surface.begin_frame();
         for (at, op) in ops.iter().enumerate() {
             if let Err(why) = surface.apply(op) {
                 failed += 1;
