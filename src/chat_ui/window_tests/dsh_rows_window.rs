@@ -4,7 +4,7 @@
 //! router worded, as `model_menu::dsh_rows_tests` copies them.
 
 use super::effort_card::without_motion;
-use super::menus_and_slash::{chip_of, close_menu, drawn_again, levels_of, models_of, open_menu};
+use super::menus_and_slash::{chip_of, close_menu, levels_of, models_of, open_menu};
 use super::model_list_edge::in_a_window;
 use super::*;
 
@@ -34,19 +34,14 @@ fn the_three_rows_of_one_name_have_their_second_text_on_a_line_of_its_own_under_
     let mut wrong = Vec::new();
     without_motion(cx, |cx| {
         for width in [860.0f32, 560.0, 410.0, 300.0] {
+            // The menu of the width before is closed in an update of its own: a chip that is pressed while the old menu is still there is a press outside it, which closes the
+            // menu that was to open (`menu_boxes`). `open_menu` opens the first menu and the list beside its row of `Model`.
+            cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
             let drawn = cx
                 .update_window(handle, |_, window, cx| {
-                    close_menu(window, cx);
                     window.resize(gpui_kit::size(px(width), px(760.0)));
                     window.bounds_changed(cx);
-                    let first = open_menu(window, cx, &terminal, &view, "dsh", &items, chip_of(&items, "model"));
-                    // An agent that has levels opens its rows first and the list of models stands beside the row of `Model`: it is pressed as a hand presses it.
-                    if first.contains_key("chat-model-row-model") {
-                        click_on(window, cx, "chat-model-row-model");
-                        drawn_again(window, cx)
-                    } else {
-                        first
-                    }
+                    open_menu(window, cx, &terminal, &view, "dsh", &items, chip_of(&items, "model"))
                 })
                 .unwrap();
             for value in TWINS {
