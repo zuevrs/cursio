@@ -733,7 +733,7 @@ pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
 /// opens such a socket as a Unix does (`find_socket`), and no Codex server was run on a Windows to try another way against.
 macro_rules! windows_why {
     () => {
-        "it joins the shared Codex server by a Unix socket; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control), but this relay opens sockets as a Unix does and was not tried against that server"
+        "it joins the shared Codex server by a Unix-style local connection; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control), but this relay opens it as a Unix does and was not tried against that server"
     };
 }
 /// The reason, as the command says it after `cursio app-server is not available on Windows yet: `.

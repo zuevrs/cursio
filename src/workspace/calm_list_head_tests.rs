@@ -109,10 +109,8 @@ fn the_head_of_a_calm_list_has_the_button_that_puts_the_list_away_and_the_funnel
     let (_guard, handle, _workspace) = open(cx, 1000.0, TabsLayout::Vertical, calm());
     let seen = boxes(cx, handle);
     assert_eq!(of_the_head(&seen), ["side-hide"], "the calm head: the one that puts the list away, and no Sessions button: {:?}", seen.keys().collect::<Vec<_>>());
-    for name in ["side-hide"] {
-        let at = seen[name];
-        assert!(at[1] >= 0.0 && at[1] + at[3] <= BAR_HEIGHT, "{name} stands in the head's first row: {at:?}");
-    }
+    let at = seen["side-hide"];
+    assert!(at[1] >= 0.0 && at[1] + at[3] <= BAR_HEIGHT, "side-hide stands in the head's first row: {at:?}");
     assert!(foot_of(&seen), "the funnel is in the foot, at the left of the plus: {:?} {:?}", seen.get("side-eye"), seen.get("new-tab"));
 }
 
