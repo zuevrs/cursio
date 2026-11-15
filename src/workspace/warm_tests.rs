@@ -1,5 +1,5 @@
-//! The rule of the warm adapter as data (`warm::plan`): what starts one, what does not, and one test for each reason to let one go. The rule reads no clock and no
-//! window, so every test says the time as a number and nothing waits.
+//! The rule of the warm adapter as data (`warm::plan`): what starts one, what does not, what is held for the Thread opened last, and one test for each reason to let
+//! one go. The rule reads no clock and no window, so every test says the time as a number and nothing waits.
 use super::warm::*;
 use crate::sessions::Product;
 use std::path::{Path, PathBuf};
@@ -42,7 +42,17 @@ fn thread(product: Product) -> Pane {
 
 fn held(product: Product, state: State) -> Held {
     // Started a moment before the time the scenes are looked at (`Scene::at(500)`), so that one that is still starting is well within its time.
-    Held { product, folder: folder(), began: secs(495), state, stamp: 7, alive: true }
+    Held { product, folder: folder(), began: secs(495), state, stamp: 7, alive: true, for_last: false }
+}
+
+/// An adapter that was started for the next Thread of the agent used last, and not for a screen.
+fn held_for_last(product: Product, state: State) -> Held {
+    Held { for_last: true, ..held(product, state) }
+}
+
+/// The Thread opened last: this agent, in the usual folder, at this second of the clock.
+fn opened(product: Product, at: u64) -> Option<Last> {
+    Some(Last { product, folder: folder(), at: secs(at) })
 }
 
 fn ready_since(at: u64) -> State {
@@ -58,11 +68,12 @@ struct Scene {
     held: Vec<Held>,
     stamp: u64,
     cool: Vec<(Product, Duration)>,
+    last: Option<Last>,
 }
 
 impl Scene {
     fn at(now: u64) -> Scene {
-        Scene { now, on: true, front: Front::Here, panes: Vec::new(), held: Vec::new(), stamp: 7, cool: Vec::new() }
+        Scene { now, on: true, front: Front::Here, panes: Vec::new(), held: Vec::new(), stamp: 7, cool: Vec::new(), last: None }
     }
 
     fn plan(&self) -> Vec<Action> {
@@ -77,13 +88,20 @@ impl Scene {
             card: &card,
             stamp_now: &stamp_now,
             cool_until: &self.cool,
+            last: self.last.as_ref(),
         };
         plan(&world)
     }
 }
 
+/// The start of an adapter for a quiet screen, in the usual folder.
 fn start(product: Product) -> Action {
-    Action::Start { product, folder: folder() }
+    Action::Start { product, folder: folder(), for_last: false }
+}
+
+/// The start of an adapter for the next Thread of the agent used last, in the usual folder.
+fn start_for_last(product: Product) -> Action {
+    Action::Start { product, folder: folder(), for_last: true }
 }
 
 fn drop_for(product: Product, why: Why) -> Action {
@@ -119,11 +137,16 @@ fn an_agent_that_answers_at_once_is_never_held() {
 fn the_card_must_say_the_wait_is_worth_a_process() {
     let under = |ms: u64| move |product: Product| (product == CLAUDE).then(|| Duration::from_millis(ms));
     for (ms, starts) in [(399u64, false), (400, true), (2500, true)] {
-        let panes = [screen(CLAUDE, 5)];
         let card = under(ms);
         let stamp_now = |_: Product, _: &Path| 7;
-        let world = World { now: secs(500), on: true, front: Front::Here, panes: &panes, held: &[], card: &card, stamp_now: &stamp_now, cool_until: &[] };
-        assert_eq!(plan(&world).is_empty(), !starts, "a card that says {ms} ms");
+        // The same card for a quiet screen of the agent and for the Thread opened last.
+        let screens = [screen(CLAUDE, 5)];
+        let threads = [thread(CLAUDE)];
+        let last = opened(CLAUDE, 490);
+        for (panes, last) in [(&screens[..], None), (&threads[..], last.as_ref())] {
+            let world = World { now: secs(500), on: true, front: Front::Here, panes, held: &[], card: &card, stamp_now: &stamp_now, cool_until: &[], last };
+            assert_eq!(plan(&world).is_empty(), !starts, "a card that says {ms} ms, for {panes:?}");
+        }
     }
 }
 
@@ -168,9 +191,9 @@ fn the_pane_that_has_the_keyboard_is_the_one_an_adapter_is_held_for() {
     let other = Pane { folder: PathBuf::from("/work/other"), ..screen(CLAUDE, 90) };
     let typing = Pane { folder: PathBuf::from("/work/typing"), focused: true, ..screen(CLAUDE, 3) };
     scene.panes = vec![other.clone(), typing.clone()];
-    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: typing.folder.clone() }], "the focused pane, though the other has been quiet longer");
+    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: typing.folder.clone(), for_last: false }], "the focused pane, though the other has been quiet longer");
     scene.panes = vec![other.clone(), Pane { focused: false, ..typing }];
-    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: other.folder }], "with no focus, the one quiet the longest");
+    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: other.folder, for_last: false }], "with no focus, the one quiet the longest");
 }
 
 #[test]
@@ -218,6 +241,175 @@ fn a_setting_that_is_off_starts_none_and_lets_go_of_all() {
     assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Off), drop_for(OPENCODE, Why::Off)]);
 }
 
+// ---- what is held for the Thread opened last
+
+#[test]
+fn the_agent_whose_thread_was_opened_last_has_one_adapter_held_for_its_next_thread_though_that_thread_runs() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = opened(CLAUDE, 490);
+    assert_eq!(scene.plan(), [start_for_last(CLAUDE)], "a Thread of Claude Code runs here, and one is held for the next");
+    scene.panes = Vec::new();
+    assert_eq!(scene.plan(), [start_for_last(CLAUDE)], "the Thread may be closed by now: the agent was the last all the same");
+    // In the folder of that Thread, which is where the next is likely to be.
+    let elsewhere = PathBuf::from("/work/elsewhere");
+    scene.last = Some(Last { folder: elsewhere.clone(), ..opened(CLAUDE, 490).unwrap() });
+    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: elsewhere, for_last: true }]);
+    scene.last = None;
+    assert_eq!(scene.plan(), [], "no Thread was opened: nothing is held for the next");
+}
+
+#[test]
+fn an_adapter_is_started_for_the_last_thread_from_two_seconds_after_it_opened_to_three_minutes() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    for (ago_ms, starts) in [(0u64, false), (1999, false), (2000, true), (180_000, true), (180_001, false)] {
+        scene.last = Some(Last { at: secs(500) - Duration::from_millis(ago_ms), ..opened(CLAUDE, 0).unwrap() });
+        let wanted = if starts { vec![start_for_last(CLAUDE)] } else { Vec::new() };
+        assert_eq!(scene.plan(), wanted, "the Thread was opened {ago_ms} ms ago");
+    }
+}
+
+#[test]
+fn an_agent_whose_card_gives_no_time_is_not_held_for_as_the_last_either() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(OMP)];
+    scene.last = opened(OMP, 490);
+    assert_eq!(scene.plan(), [], "omp's card gives no time: it answers at once, and is never held");
+}
+
+#[test]
+fn a_quiet_screen_of_the_agent_asks_for_the_adapter_before_the_last_thread_does() {
+    let mut scene = Scene::at(500);
+    let elsewhere = PathBuf::from("/work/elsewhere");
+    scene.panes = vec![Pane { folder: elsewhere.clone(), ..screen(CLAUDE, 9) }];
+    scene.last = opened(CLAUDE, 490);
+    assert_eq!(scene.plan(), [Action::Start { product: CLAUDE, folder: elsewhere, for_last: false }], "one adapter for the agent: for the screen that may be switched");
+}
+
+#[test]
+fn the_thread_opened_last_counts_toward_the_two_in_all_and_takes_the_place_that_is_free() {
+    let mut scene = Scene::at(500);
+    // OpenCode is the slowest to answer, so its adapter is the first that is asked for; Claude Code and Codex have quiet screens.
+    scene.panes = vec![screen(CLAUDE, 5), screen(CODEX, 5), thread(OPENCODE)];
+    scene.last = opened(OPENCODE, 490);
+    scene.held = vec![held(CLAUDE, ready_since(450)), held(CODEX, ready_since(450))];
+    assert_eq!(scene.plan(), [], "two are held already");
+    scene.held = vec![held(CLAUDE, State::Starting), held(CODEX, State::Starting)];
+    assert_eq!(scene.plan(), [], "and two that are only being started count as well");
+    scene.held = vec![held(CLAUDE, ready_since(450))];
+    assert_eq!(scene.plan(), [start_for_last(OPENCODE)], "one place is free: the slowest agent has it, and not Codex's screen");
+    scene.held = vec![held(CLAUDE, ready_since(450)), Held { alive: false, ..held(CODEX, ready_since(450)) }];
+    assert_eq!(scene.plan(), [drop_for(CODEX, Why::Gone), start_for_last(OPENCODE)], "one that is let go of in this turn leaves its place");
+}
+
+#[test]
+fn one_adapter_is_held_for_an_agent_whoever_it_was_started_for() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = opened(CLAUDE, 490);
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    assert_eq!(scene.plan(), [], "one is held for the Thread after the last: no second");
+    scene.held = vec![held(CLAUDE, ready_since(450))];
+    assert_eq!(scene.plan(), [], "the slot is the same as a screen's, and the Thread that runs is no reason to let go of it where it is the last");
+}
+
+#[test]
+fn the_adapter_held_for_the_last_thread_is_kept_while_a_thread_of_its_agent_runs_and_no_screen_is_there() {
+    let mut scene = Scene::at(500);
+    scene.last = opened(CLAUDE, 490);
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    scene.panes = vec![thread(CLAUDE)];
+    assert_eq!(scene.plan(), [], "a Thread of the agent runs, and the adapter is for the one after it");
+    scene.panes = Vec::new();
+    assert_eq!(scene.plan(), [], "the Thread has been closed, and no screen was ever asked for: a person may still open another");
+}
+
+#[test]
+fn an_adapter_held_for_the_last_thread_is_let_go_of_when_the_last_is_another_agents_or_another_folders() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE), thread(OPENCODE)];
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    scene.last = opened(OPENCODE, 490);
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::NotLast), start_for_last(OPENCODE)], "another agent's Thread is the last");
+    let elsewhere = PathBuf::from("/work/elsewhere");
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = Some(Last { folder: elsewhere.clone(), ..opened(CLAUDE, 490).unwrap() });
+    assert_eq!(
+        scene.plan(),
+        [drop_for(CLAUDE, Why::NotLast), Action::Start { product: CLAUDE, folder: elsewhere, for_last: true }],
+        "the same agent's, in another folder: the next is likely there"
+    );
+    // One that was held for a screen is let go of for a Thread that runs, as it was before there was a last.
+    scene.panes = vec![thread(CLAUDE), thread(OPENCODE)];
+    scene.held = vec![held(CLAUDE, ready_since(450))];
+    scene.last = opened(OPENCODE, 490);
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::ThreadRuns), start_for_last(OPENCODE)]);
+    // One that a quiet screen of its own agent has a use for is not let go of because another agent's Thread was opened, whoever it was held for.
+    scene.panes = vec![screen(CLAUDE, 9), thread(OPENCODE)];
+    assert_eq!(scene.plan(), [start_for_last(OPENCODE)], "held for a screen, and the screen is there");
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    assert_eq!(scene.plan(), [start_for_last(OPENCODE)], "held for the Thread, and the screen has a use for it now: the slot is one");
+}
+
+#[test]
+fn the_adapter_held_for_the_last_thread_is_let_go_of_at_the_times_of_any_other() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = opened(CLAUDE, 495);
+    scene.held = vec![held_for_last(CLAUDE, State::Ready { since: secs(500) - UNUSED_AFTER + Duration::from_millis(1) })];
+    assert_eq!(scene.plan(), [], "one millisecond short of three minutes");
+    scene.held = vec![held_for_last(CLAUDE, State::Ready { since: secs(500) - UNUSED_AFTER })];
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Unused), start_for_last(CLAUDE)], "three minutes with nobody taking it, and a Thread was opened a moment ago");
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    scene.front = Front::Away { since: secs(440) };
+    assert_eq!(scene.plan(), [], "60 s away is not more than 60 s");
+    scene.front = Front::Away { since: secs(439) };
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Away)], "and nothing is started in its place while the window is away");
+}
+
+#[test]
+fn the_adapter_goes_when_the_thread_it_was_held_for_is_too_old_to_be_followed_by_another() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+    scene.last = Some(Last { at: secs(500) - UNUSED_AFTER, ..opened(CLAUDE, 0).unwrap() });
+    assert_eq!(scene.plan(), [], "three minutes after the Thread was opened: a person may still open another");
+    scene.last = Some(Last { at: secs(500) - UNUSED_AFTER - Duration::from_millis(1), ..opened(CLAUDE, 0).unwrap() });
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::NotLast)], "a moment longer: nobody is about to, and none is started again for the same Thread");
+}
+
+#[test]
+fn an_agent_that_is_cold_on_purpose_or_whose_adapter_ended_is_not_held_for_as_the_last_either() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = opened(CLAUDE, 490);
+    scene.cool = vec![(CLAUDE, secs(800))];
+    assert_eq!(scene.plan(), [], "its last adapter did not work");
+    scene.now = 800;
+    scene.last = opened(CLAUDE, 790);
+    assert_eq!(scene.plan(), [start_for_last(CLAUDE)], "the time is over");
+    scene.now = 500;
+    scene.cool = Vec::new();
+    scene.last = opened(CLAUDE, 490);
+    scene.held = vec![Held { alive: false, ..held_for_last(CLAUDE, ready_since(450)) }];
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::Gone)], "one that ended is not started again in the same turn");
+}
+
+#[test]
+fn nothing_is_started_for_the_last_thread_while_the_setting_is_off_or_the_window_is_away() {
+    let mut scene = Scene::at(500);
+    scene.panes = vec![thread(CLAUDE)];
+    scene.last = opened(CLAUDE, 490);
+    scene.on = false;
+    assert_eq!(scene.plan(), []);
+    scene.on = true;
+    scene.front = Front::Away { since: secs(499) };
+    assert_eq!(scene.plan(), []);
+    scene.front = Front::Here;
+    assert_eq!(scene.plan(), [start_for_last(CLAUDE)]);
+}
+
 // ---- what lets one go: one test for each reason, and the list that walks them
 
 /// A world in which `why` is the only reason to let go of the held adapter of Claude Code, and the action that says so.
@@ -234,6 +426,12 @@ fn world_with_only(why: Why) -> Scene {
         Why::Changed => scene.stamp = 8,
         Why::Gone => scene.held[0].alive = false,
         Why::Slow => scene.held = vec![Held { began: secs(500) - START_WITHIN, ..held(CLAUDE, State::Starting) }],
+        // Held for the Thread after the last one, which was of Claude Code; the last is OpenCode's now, and no screen of Claude Code asks for it.
+        Why::NotLast => {
+            scene.panes = vec![thread(OPENCODE)];
+            scene.held = vec![held_for_last(CLAUDE, ready_since(450))];
+            scene.last = opened(OPENCODE, 490);
+        }
     }
     scene
 }
@@ -278,7 +476,7 @@ fn a_screen_of_another_folder_is_not_the_one_an_adapter_was_held_for() {
     scene.panes = vec![Pane { folder: PathBuf::from("/work/elsewhere"), ..screen(CLAUDE, 9) }];
     scene.held = vec![held(CLAUDE, ready_since(450))];
     // The adapter of the folder that was left is let go of, and the screen that is there now is the one an adapter is wanted for.
-    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::NoScreen), Action::Start { product: CLAUDE, folder: PathBuf::from("/work/elsewhere") }]);
+    assert_eq!(scene.plan(), [drop_for(CLAUDE, Why::NoScreen), Action::Start { product: CLAUDE, folder: PathBuf::from("/work/elsewhere"), for_last: false }]);
 }
 
 #[test]

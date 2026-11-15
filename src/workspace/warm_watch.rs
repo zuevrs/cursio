@@ -1,5 +1,6 @@
 //! The window's side of the warm adapter (`build226`): the facts that `warm::plan` is given, the holders that it has started and lets go of, and the word
-//! that makes the line of a Thread take one.
+//! that makes the line of a Thread take one. It also remembers the Thread that was opened last (`note_thread_opened`), the one fact that the panes cannot give: a
+//! Thread that took its holder, and the Thread after it, leave no screen behind to ask for another.
 //!
 //! A holder is `cursio acp --warm ... -- AGENT`, started in the person's login shell as a pane's program is, so that the files of their shell have set its
 //! environment (`acp::warm`). It watches the window that started it and ends the adapter and itself when that window is gone. It is a child of this window
@@ -9,7 +10,7 @@
 //! Time is the window's own clock (`widgets::clock_elapsed`), as in `asleep_watch`, and the look is made by the timer that looks for quiet agents
 //! (`look_for_quiet`, at most once a second), so a test that moves the clock never waits for the seconds of the rule.
 
-use super::warm::{self, Action, Front, Held, Pane as Shown, Shows, State, Why, World};
+use super::warm::{self, Action, Front, Held, Last, Pane as Shown, Shows, State, Why, World};
 use super::*;
 use crate::acp::warm as hold;
 use crate::sessions::Product;
@@ -32,12 +33,24 @@ pub(super) struct Warm {
     away: Option<Duration>,
     /// A script (`warm yes`) or a test asked for warm adapters in a run that has none unless it asks.
     asked: bool,
+    /// The Thread that was opened last in this window, while it is known which agent and folder it was (`note_thread_opened`).
+    last: Option<Opened>,
+}
+
+/// The Thread opened last, as the window remembers it.
+struct Opened {
+    /// What the rule is told of it: the agent, the folder and the time.
+    last: Last,
+    /// The line that started it, as it was given (it may go back to a session): the holder for the Thread after it is started from this line, with no session in it.
+    line: String,
 }
 
 /// One holder that waits.
 struct Slot {
     product: Product,
     folder: PathBuf,
+    /// It was started for the next Thread of the agent used last, and not for a screen (`Held::for_last`).
+    for_last: bool,
     /// The line that a Thread of this agent in this folder would be typed with, with no session in it (`thread_line`): a line is the same if it comes to this.
     line: String,
     began: Duration,
@@ -332,6 +345,7 @@ impl Workspace {
                     },
                     stamp: slot.stamp,
                     alive: slot.alive(),
+                    for_last: slot.for_last,
                 }
             })
             .collect();
@@ -341,18 +355,23 @@ impl Workspace {
             Some(since) => Front::Away { since },
             None => Front::Here,
         };
-        let world = World { now, on, front, panes: &panes, held: &held, card: &card, stamp_now: &stamp_now, cool_until: &self.warm.cooling };
+        let last = self.warm.last.as_ref().map(|opened| &opened.last);
+        let world = World { now, on, front, panes: &panes, held: &held, card: &card, stamp_now: &stamp_now, cool_until: &self.warm.cooling, last };
         for action in warm::plan(&world) {
             match action {
                 Action::Drop { product, why } => self.drop_warm(product, why, now),
-                Action::Start { product, folder } => {
-                    // The screen that the rule chose is one of those of this agent in this folder: the one with the keyboard, else the first that remembers a line.
-                    let recorded = seen
-                        .iter()
-                        .filter(|(pane, _)| pane.product == product && pane.folder == folder && matches!(pane.shows, Shows::Screen { .. }))
-                        .max_by_key(|(pane, recorded)| (pane.focused, recorded.is_some()))
-                        .and_then(|(_, recorded)| recorded.clone());
-                    self.start_warm(product, folder, recorded, now)
+                Action::Start { product, folder, for_last } => {
+                    // For the Thread opened last, the line that Thread was started with. For a screen, the screen that the rule chose, which is one of those of this
+                    // agent in this folder: the one with the keyboard, else the first that remembers a line.
+                    let recorded = if for_last {
+                        self.warm.last.as_ref().map(|opened| opened.line.clone())
+                    } else {
+                        seen.iter()
+                            .filter(|(pane, _)| pane.product == product && pane.folder == folder && matches!(pane.shows, Shows::Screen { .. }))
+                            .max_by_key(|(pane, recorded)| (pane.focused, recorded.is_some()))
+                            .and_then(|(_, recorded)| recorded.clone())
+                    };
+                    self.start_warm(product, folder, recorded, for_last, now)
                 }
             }
         }
@@ -402,7 +421,8 @@ impl Workspace {
     }
 
     /// Starts the holder for `product` in `folder`: the line a Thread of the agent would type, with `--warm` among Cursio's words, run by the person's login shell.
-    fn start_warm(&mut self, product: Product, folder: PathBuf, recorded: Option<String>, now: Duration) {
+    /// `for_last`: it is held for the next Thread of the agent used last, and not for a screen.
+    fn start_warm(&mut self, product: Product, folder: PathBuf, recorded: Option<String>, for_last: bool, now: Duration) {
         let tools = self.settings_in(Some(&folder)).chat_tools;
         let Some(line) = self.chat_command_for(product, recorded.as_deref(), None).and_then(|line| thread_line(&line, tools)) else {
             self.warm.cool(product, now);
@@ -422,7 +442,23 @@ impl Workspace {
         };
         let pid = child.as_ref().map_or(0, Child::id);
         let socket = hold::socket_for(product.spec().key, pid);
-        self.warm.slots.push(Slot { product, folder, line, began: now, ready: None, stamp, socket, child });
+        self.warm.slots.push(Slot { product, folder, for_last, line, began: now, ready: None, stamp, socket, child });
+    }
+
+    /// Remembers the Thread that a new pane is made for as the Thread opened last: the agent, the folder it is started in, the line that starts it and the time. A
+    /// holder is then kept for the next Thread of that agent in that folder (`warm::Last`), where one would otherwise be wanted only for a screen of the agent. A line
+    /// that starts no Thread (the agent's own screen, a shell command) changes nothing. A Thread of no known folder or of an agent that cannot be told is the last one
+    /// too, and there is nothing to hold an adapter for: none is remembered.
+    pub(super) fn note_thread_opened(&mut self, input: &str, cwd: Option<&Path>, tools: crate::config::ChatTools) {
+        if !self.warm_on() {
+            return;
+        }
+        let Some(line) = thread_line(input, tools) else { return };
+        let product = crate::accounts::product_for_command(&agent_words(&line), "");
+        self.warm.last = product.zip(cwd).map(|(product, folder)| Opened {
+            last: Last { product, folder: folder.to_path_buf(), at: widgets::clock_elapsed() },
+            line: input.trim().to_string(),
+        });
     }
 
     /// The line that starts a Thread, for a pane that is made for it by a switch: where a holder of the same agent in the same folder is ready and the line is the one
@@ -452,6 +488,7 @@ impl Warm {
         self.slots.push(Slot {
             product,
             folder: folder.to_path_buf(),
+            for_last: false,
             line: line.to_string(),
             began,
             ready,
@@ -467,10 +504,23 @@ impl Warm {
     }
 }
 
-// The three below are used by the tests that lend a holder to a Thread, end one and cool an agent, and those are for Unix (`warm_watch_tests.rs`: a holder is kept on a
-// Unix socket, and a window on Windows holds none), so a build for a test on Windows has no use for them.
+// The five below are used by the tests that lend a holder to a Thread, end one, cool an agent, mark a holder as answered and ask which Thread was opened last, and those
+// are for Unix (`warm_watch_tests.rs`: a holder is kept on a Unix socket, and a window on Windows holds none), so a build for a test on Windows has no use for them.
 #[cfg(all(test, unix))]
 impl Warm {
+    /// The holder of `product` has answered `initialize`, as its socket appearing would say (a test has no process to make one).
+    pub(super) fn answered(&mut self, product: Product) {
+        let now = widgets::clock_elapsed();
+        for slot in self.slots.iter_mut().filter(|slot| slot.product == product && slot.ready.is_none()) {
+            slot.ready = Some(now);
+        }
+    }
+
+    /// The agent and the folder of the Thread opened last, as the window remembers them.
+    pub(super) fn last_agent(&self) -> Option<(Product, PathBuf)> {
+        self.last.as_ref().map(|opened| (opened.last.product, opened.last.folder.clone()))
+    }
+
     /// A holder that a Thread was told to take, as a test makes one: `child` is what runs for it, or nothing.
     pub(super) fn lend(&mut self, product: Product, socket: &Path, at: Duration, child: Option<Child>) {
         self.lent.push(Lent { product, socket: socket.to_path_buf(), at, child });
