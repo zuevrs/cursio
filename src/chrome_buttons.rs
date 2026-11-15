@@ -297,6 +297,8 @@ pub struct Facts<'a> {
     pub column: Column,
     /// What the person hid of the bar's buttons (the calm set where they never chose).
     pub hidden: &'a Hidden,
+    /// A newer Cursio or agent is out (`update_notice`): its mark has a place.
+    pub update: bool,
 }
 
 /// Where the doors that have two homes stand in one frame. The bar and the list both ask this one plan and decide nothing of their own, so a door is never drawn twice or in
@@ -306,6 +308,10 @@ pub struct Facts<'a> {
 pub struct Plan {
     pub search: Home,
     pub more: Home,
+    /// The mark of a newer Cursio or agent: none while nothing is newer, else in the foot of the list (between the funnel and the one menu) while the list stands in the layout,
+    /// and at the right end of the bar, before its buttons, everywhere else. Its probe names (`update-mark`, `update-mark-KEY`, `update-mark-arrow`, `update-mark-more`) are the
+    /// same in both places.
+    pub update: Option<Home>,
 }
 
 /// Where each door stands. A button that the person hid is theirs: a hidden search is a line of the one menu in every window. The one menu is never hidden (it holds the lines
@@ -315,15 +321,18 @@ pub fn plan(facts: Facts<'_>) -> Plan {
     Plan {
         search: if facts.hidden.has("palette") { Home::Menu } else if column { Home::Head } else { Home::Bar },
         more: if column { Home::Foot } else { Home::Bar },
+        update: facts.update.then_some(if column { Home::Foot } else { Home::Bar }),
     }
 }
 
 impl Plan {
-    /// The probe names of what stands at `home`, in the order it is drawn. In the bar they are the names of the bar's buttons, in the head and the foot those of the list's.
+    /// The probe names of what stands at `home`, in the order it is drawn: the mark of an update first (it stands before the bar's buttons and before the foot's menu), then the
+    /// search and the one menu. In the bar they are the names of the bar's buttons, in the head and the foot those of the list's (the mark keeps its name in both).
     #[cfg(test)]
     pub fn at(&self, home: Home) -> Vec<&'static str> {
-        let all = [(self.search, "palette", "side-search"), (self.more, "bar-more", "side-more")];
-        all.into_iter().filter(|(at, ..)| *at == home).map(|(_, in_bar, in_column)| if home == Home::Bar { in_bar } else { in_column }).collect()
+        let update = self.update.map(|at| (at, "update-mark", "update-mark"));
+        let all = [update, Some((self.search, "palette", "side-search")), Some((self.more, "bar-more", "side-more"))];
+        all.into_iter().flatten().filter(|(at, ..)| *at == home).map(|(_, in_bar, in_column)| if home == Home::Bar { in_bar } else { in_column }).collect()
     }
 }
 
@@ -528,13 +537,36 @@ mod tests {
             (Column::Away, Home::Bar, Home::Bar),
             (Column::Strip, Home::Bar, Home::Bar),
         ] {
-            let seen = plan(Facts { column, hidden: &none });
+            let seen = plan(Facts { column, hidden: &none, update: false });
             assert_eq!((seen.search, seen.more), (search, more), "{column:?}");
         }
-        let shown = plan(Facts { column: Column::Shown, hidden: &none });
+        let shown = plan(Facts { column: Column::Shown, hidden: &none, update: false });
         assert_eq!((shown.at(Home::Head), shown.at(Home::Foot), shown.at(Home::Bar)), (vec!["side-search"], vec!["side-more"], Vec::<&str>::new()));
-        let strip = plan(Facts { column: Column::Strip, hidden: &none });
+        let strip = plan(Facts { column: Column::Strip, hidden: &none, update: false });
         assert_eq!((strip.at(Home::Head), strip.at(Home::Foot), strip.at(Home::Bar)), (Vec::<&str>::new(), Vec::<&str>::new(), vec!["palette", "bar-more"]));
+    }
+
+    /// R2: the mark of a newer Cursio or agent has no place while nothing is newer; else it stands in the foot while the column is shown (between the funnel and the one menu, so
+    /// before `side-more` in the order the foot draws) and at the right end of the bar, before its buttons, everywhere else. It never stands in two places and keeps its name.
+    #[test]
+    fn the_update_mark_stands_in_the_foot_while_the_column_is_shown_and_in_the_bar_everywhere_else() {
+        let none = Hidden::default();
+        for column in [Column::Shown, Column::Away, Column::Strip] {
+            assert_eq!(plan(Facts { column, hidden: &none, update: false }).update, None, "{column:?}: nothing is newer, nothing is drawn");
+        }
+        for (column, home) in [(Column::Shown, Home::Foot), (Column::Away, Home::Bar), (Column::Strip, Home::Bar)] {
+            let seen = plan(Facts { column, hidden: &none, update: true });
+            assert_eq!(seen.update, Some(home), "{column:?}");
+            let homes: Vec<Home> = [Home::Head, Home::Foot, Home::Bar].into_iter().filter(|at| seen.at(*at).contains(&"update-mark")).collect();
+            assert_eq!(homes, [home], "{column:?}: the mark stands at one home and no other");
+        }
+        let shown = plan(Facts { column: Column::Shown, hidden: &none, update: true });
+        assert_eq!(shown.at(Home::Foot), ["update-mark", "side-more"], "the foot's names, in the order they are drawn: the mark stands between the funnel and the menu's button");
+        let strip = plan(Facts { column: Column::Strip, hidden: &none, update: true });
+        assert_eq!(strip.at(Home::Bar), ["update-mark", "palette", "bar-more"], "the bar's: the mark before the buttons");
+        // A person who hid the search does not change where the mark stands.
+        let hidden = Hidden::saved(&words(&["palette"]));
+        assert_eq!(plan(Facts { column: Column::Shown, hidden: &hidden, update: true }).update, Some(Home::Foot));
     }
 
     /// A button that the person hid is theirs in every window: a hidden search has no home but a line of the one menu, and the one menu cannot be hidden.
@@ -542,7 +574,7 @@ mod tests {
     fn a_search_the_person_hid_is_a_line_of_the_menu_in_every_window() {
         let hidden = Hidden::saved(&words(&["palette", "bar-more"]));
         for column in [Column::Shown, Column::Away, Column::Strip] {
-            let seen = plan(Facts { column, hidden: &hidden });
+            let seen = plan(Facts { column, hidden: &hidden, update: false });
             assert_eq!(seen.search, Home::Menu, "{column:?}");
             assert_ne!(seen.more, Home::Menu, "{column:?}: the menu holds the lines and is never one");
             assert!(seen.at(Home::Head).is_empty() && !seen.at(Home::Bar).contains(&"palette"), "{column:?}: nothing draws it");
@@ -555,14 +587,21 @@ mod tests {
     fn every_door_has_one_home_and_each_name_is_a_probe_name() {
         for hidden in [Hidden::default(), Hidden::calm(Place::Bar), Hidden::saved(&words(&["palette"]))] {
             for column in [Column::Shown, Column::Away, Column::Strip] {
-                let seen = plan(Facts { column, hidden: &hidden });
-                let mut names: Vec<&str> = [Home::Head, Home::Foot, Home::Bar].into_iter().flat_map(|home| seen.at(home)).collect();
-                let count = names.len();
-                names.sort_unstable();
-                names.dedup();
-                assert_eq!(names.len(), count, "{column:?}: a name is drawn at two homes: {names:?}");
-                for name in &names {
-                    assert!(*name == "side-search" || *name == "side-more" || button(name).is_some_and(|button| button.place == Place::Bar), "{name} is no probe name of ours");
+                for update in [false, true] {
+                    let seen = plan(Facts { column, hidden: &hidden, update });
+                    let mut names: Vec<&str> = [Home::Head, Home::Foot, Home::Bar].into_iter().flat_map(|home| seen.at(home)).collect();
+                    let count = names.len();
+                    names.sort_unstable();
+                    names.dedup();
+                    assert_eq!(names.len(), count, "{column:?}: a name is drawn at two homes: {names:?}");
+                    for name in &names {
+                        // The mark of an update is no button of the table (the notice draws it) and keeps its name in the bar and in the foot.
+                        assert!(
+                            matches!(*name, "side-search" | "side-more" | "update-mark") || button(name).is_some_and(|button| button.place == Place::Bar),
+                            "{name} is no probe name of ours"
+                        );
+                    }
+                    assert_eq!(names.contains(&"update-mark"), update, "{column:?}: the mark is drawn exactly while something is newer");
                 }
             }
         }

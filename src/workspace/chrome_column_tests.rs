@@ -96,8 +96,24 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 fn plan_now(cx: &mut TestAppContext, workspace: &Entity<Workspace>, width: f32) -> chrome_buttons::Plan {
     cx.update(|cx| {
         let ws = workspace.read(cx);
-        chrome_buttons::plan(Facts { column: ws.door_column(width), hidden: &ws.config.bar_buttons() })
+        chrome_buttons::plan(Facts { column: ws.door_column(width), hidden: &ws.config.bar_buttons(), update: ws.update_mark_count() > 0 })
     })
+}
+
+/// `count` newer things, as the notice tells them: the same row `count` times, so that the marks are the app's.
+fn newer(count: usize) -> Vec<update_notice::Newer> {
+    let one = update_notice::Newer {
+        name: "Cursio".to_string(),
+        installed: "0.1.0-alpha.1".to_string(),
+        newest: "0.1.0-alpha.2".to_string(),
+        action: update_notice::Action::OpenPage("https://example.invalid/releases/latest".to_string()),
+    };
+    vec![one; count]
+}
+
+/// Whether two boxes (left, top, width, height) share some area, by more than the rounding of a point that a box is read to.
+fn cross(a: [f32; 4], b: [f32; 4]) -> bool {
+    a[0] + 0.5 < b[0] + b[2] && b[0] + 0.5 < a[0] + a[2] && a[1] + 0.5 < b[1] + b[3] && b[1] + 0.5 < a[1] + a[3]
 }
 
 /// What is drawn is what the plan says: the names of the doors that stand at each home are all drawn, and the doors that stand at another home are not drawn at this one.
@@ -111,6 +127,8 @@ fn assert_the_doors_stand_where_the_plan_says(seen: &BTreeMap<String, [f32; 4]>,
         assert_eq!(seen.contains_key(bar), home == Home::Bar, "{what}: {bar} is in the bar exactly where the plan puts it there ({home:?})");
         assert_eq!(seen.contains_key(column), home == Home::Head || home == Home::Foot, "{what}: {column} is in the column exactly where the plan puts it there ({home:?})");
     }
+    // The mark of an update keeps its name in the bar and in the foot: it is drawn exactly while something is newer.
+    assert_eq!(seen.contains_key("update-mark"), plan.update.is_some(), "{what}: the mark of an update is drawn exactly while something is newer");
 }
 
 /// While the list stands in the layout, at the left or at the right edge: the search is the last button of the head (right of the button that puts the list away at the left, and
@@ -269,4 +287,117 @@ fn a_bar_that_holds_neither_still_says_a_hidden_search_in_the_menu() {
     let hidden = chrome_buttons::Hidden::saved(&["palette".to_string()]);
     let carried = bar_draws_with(true, 700.0, &hidden, false, true);
     assert!(!carried.palette && carried.away.contains(&"palette"), "{carried:?}");
+}
+
+// ---- the mark of an update (R2) ----
+
+/// While the list stands in the layout the mark of a newer Cursio stands in its foot, between the funnel and the one menu (the chip: `chip_width` of its marks and the arrow),
+/// on the middle of the foot, inside the column, and the bar has none; at the left edge and at the right.
+#[gpui_kit::test]
+fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: &mut TestAppContext) {
+    for side in [TabsSide::Left, TabsSide::Right] {
+        let (_guard, handle, workspace) = open(cx, 1000.0, move |ws| {
+            ws.config.tabs_side = side;
+            ws.update.rows = newer(2);
+        });
+        let seen = boxes(cx, handle);
+        let plan = plan_now(cx, &workspace, 1000.0);
+        assert_eq!(plan.update, Some(Home::Foot), "{side:?}");
+        assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{side:?} with an update"));
+        let (list, funnel, mark, more, plus) = (seen["sidebar"], seen["side-eye"], seen["update-mark"], seen["side-more"], seen["new-tab"]);
+        assert!(near(mark[2], crate::workspace::update_notice::chip_width(2)) && near(mark[3], controls::CONTROL), "{side:?}: the chip of two marks, the bar's height: {mark:?}");
+        assert!(seen.contains_key("update-mark-arrow") && !seen.contains_key("update-mark-more"), "{side:?}: two things are two marks and the arrow, no `+N`");
+        assert!(near(mark[0] + mark[2] + crate::design::rhythm::BETWEEN_BUTTONS, more[0]), "{side:?}: the chip stands right before the menu's button: {mark:?} {more:?}");
+        assert!(funnel[0] + funnel[2] < mark[0], "{side:?}: and after the funnel: {funnel:?} {mark:?}");
+        assert!(near(mark[1] + mark[3] / 2.0, plus[1] + plus[3] / 2.0), "{side:?}: on the middle of the foot: {mark:?} {plus:?}");
+        assert!(mark[0] >= list[0] && mark[0] + mark[2] <= list[0] + list[2], "{side:?}: inside the column: {mark:?} in {list:?}");
+        assert!(mark[1] > 700.0 - crate::workspace::sidebar::FOOT, "{side:?}: in the foot, the last row of the window, and not in the bar: {mark:?}");
+    }
+}
+
+/// The foot is the narrowest place of the window: from four things the mark is its dot alone, and the list at its least (200 points) has the dot for three. In each case nothing in
+/// the foot lies over another control and everything is inside the column.
+#[gpui_kit::test]
+fn the_mark_in_the_foot_is_the_dot_alone_from_four_things_and_in_the_least_column_from_three(cx: &mut TestAppContext) {
+    for (count, column, dot) in [(1, 240.0, false), (3, 240.0, false), (4, 240.0, true), (9, 380.0, true), (2, crate::sidebar::LEAST, false), (3, crate::sidebar::LEAST, true)] {
+        let (_guard, handle, _workspace) = open(cx, 1000.0, move |ws| {
+            ws.sidebar.width = Some(column);
+            ws.update.rows = newer(count);
+        });
+        let seen = boxes(cx, handle);
+        let what = format!("{count} newer in a column of {column}");
+        let (list, mark) = (seen["sidebar"], seen["update-mark"]);
+        assert!(near(list[2], column), "{what}: the column is {column} wide: {list:?}");
+        assert_eq!(!seen.contains_key("update-mark-arrow"), dot, "{what}: the dot alone is {dot}");
+        if dot {
+            assert!(near(mark[2], controls::CONTROL), "{what}: the dot is a button of the bar's size: {mark:?}");
+        } else {
+            assert!(near(mark[2], crate::workspace::update_notice::chip_width(count)), "{what}: the chip: {mark:?}");
+        }
+        let foot: Vec<(&str, [f32; 4])> = ["side-eye", "update-mark", "side-more", "new-tab"].into_iter().map(|name| (name, seen[name])).collect();
+        for (at, (name, one)) in foot.iter().enumerate() {
+            assert!(one[0] >= list[0] && one[0] + one[2] <= list[0] + list[2], "{what}: {name} is inside the column: {one:?} in {list:?}");
+            for (other_name, other) in &foot[at + 1..] {
+                assert!(!cross(*one, *other), "{what}: {name} {one:?} lies over {other_name} {other:?}");
+            }
+        }
+        let funnel = seen["side-eye"];
+        assert!(funnel[0] + funnel[2] + controls::SM <= mark[0] + 0.5, "{what}: the chip keeps its room from the funnel: {funnel:?} {mark:?}");
+    }
+}
+
+/// Where the list is not in the layout the bar keeps the mark, before its buttons, as it did: the tabs along the top, and a window under 480 points (the list has no room, whatever
+/// the setting says, and the mark is the dot alone there). The foot has none, for it is not drawn.
+#[gpui_kit::test]
+fn the_bar_keeps_the_mark_where_the_list_is_not_in_the_layout(cx: &mut TestAppContext) {
+    for (width, tweak_layout) in [(1000.0, TabsLayout::Horizontal), (440.0, TabsLayout::Vertical)] {
+        let (_guard, handle, workspace) = open(cx, width, move |ws| {
+            ws.config.tabs = tweak_layout;
+            ws.update.rows = newer(2);
+        });
+        let seen = boxes(cx, handle);
+        let plan = plan_now(cx, &workspace, width);
+        assert_eq!(plan.update, Some(Home::Bar), "{width}");
+        assert_the_doors_stand_where_the_plan_says(&seen, plan, &format!("{width} with an update"));
+        let (mark, search) = (seen["update-mark"], seen["palette"]);
+        assert!(mark[1] + mark[3] <= 60.0, "{width}: the mark is in the bar's row, not in a foot: {mark:?}");
+        assert!(mark[0] + mark[2] <= search[0], "{width}: and before the buttons: {mark:?} {search:?}");
+        assert_eq!(!seen.contains_key("update-mark-arrow"), width < crate::sidebar::WINDOW_LEAST, "{width}: the chip, or its dot alone in a window under 480 points");
+    }
+}
+
+/// A press on the mark in the foot opens its list, as the bar's did, and the list stays under the top row at the right: it is not drawn over the foot.
+#[gpui_kit::test]
+fn the_mark_in_the_foot_opens_the_list_that_stays_under_the_top_row(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 1000.0, |ws| ws.update.rows = newer(2));
+    assert!(!cx.update(|cx| workspace.read(cx).update.list));
+    press(cx, handle, "update-mark");
+    assert!(cx.update(|cx| workspace.read(cx).update.list), "the list is open");
+    let seen = boxes(cx, handle);
+    let list = seen["update-list"];
+    assert!(list[1] < 80.0 && list[0] + list[2] <= 1000.0 + 0.5, "the list stands under the top row at the right, as it did: {list:?}");
+}
+
+/// What the foot draws for the mark (`update_notice::foot_dot`): the chip up to three things where the column has the room, the dot from four and wherever the chip would take
+/// what the funnel, the menu and the plus keep.
+#[test]
+fn the_foot_draws_the_chip_where_it_has_the_room_and_the_dot_alone_where_it_has_not() {
+    use crate::workspace::update_notice::{FOOT_CHIP_MOST, chip_width, foot_dot};
+    assert_eq!(FOOT_CHIP_MOST, 3);
+    assert!(!foot_dot(1, 200.0) && !foot_dot(2, 200.0), "the least column has the room for one and for two marks");
+    assert!(foot_dot(3, 200.0), "and not for three");
+    assert!(!foot_dot(3, 240.0) && !foot_dot(3, 380.0), "the usual column has it for three");
+    assert!(foot_dot(4, 240.0) && foot_dot(4, 380.0) && foot_dot(10, 1000.0), "from four it is the dot alone, however wide the column is");
+    for count in 1..=10 {
+        for column in (200..=380).step_by(10).map(|column| column as f32) {
+            if !foot_dot(count, column) {
+                // Whatever it draws, the foot's other controls keep their room: the margins, the funnel, the menu and the plus, and a gap of `SM` after the funnel.
+                let rest = 2.0 * crate::workspace::sidebar::FOOT_SIDE + 3.0 * controls::CONTROL + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS + controls::SM;
+                assert!(chip_width(count) + rest <= column + 0.01, "{count} marks do not fit a column of {column}");
+            }
+            if foot_dot(count, column + 10.0) {
+                assert!(foot_dot(count, column), "{count} marks: a narrower column ({column}) never has the chip where a wider one has the dot");
+            }
+        }
+    }
 }

@@ -21,7 +21,7 @@ const EDGE: f32 = 6.0;
 /// How tall the foot of the column is (the filter's funnel and the way to a new tab), and how much room the list of the tabs keeps under its last row.
 pub(super) const FOOT: f32 = 46.0;
 /// What the foot keeps clear at each side of its row.
-const FOOT_SIDE: f32 = 14.0;
+pub(super) const FOOT_SIDE: f32 = 14.0;
 /// How far above the window's bottom edge the menu of the foot's `...` ends: the button stands on the middle of the foot (the last row of the window, `FOOT` tall) and the menu ends
 /// two points over its top.
 pub(super) const FOOT_MENU_RISE: f32 = (FOOT + crate::design::rhythm::CONTROL) / 2.0 + 2.0;
@@ -1951,6 +1951,7 @@ impl Workspace {
         let doors = chrome_buttons::plan(chrome_buttons::Facts {
             column: if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) },
             hidden: &self.config.bar_buttons(),
+            update: self.update_mark_count() > 0,
         });
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
@@ -2045,6 +2046,13 @@ impl Workspace {
         // The one menu stands between the funnel and the plus while the list is in the layout (`chrome_buttons::plan`, his A858: Rex's foot has its menu there); the funnel is at
         // the left end of the row and the group at the right.
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
+        // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
+        // too narrow for the chip or more than three things are newer (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
+        let update = if doors.update == Some(chrome_buttons::Home::Foot) {
+            self.render_update_mark(update_notice::foot_dot(self.update_mark_count(), width), window, cx)
+        } else {
+            None
+        };
         let foot = div()
             .flex_none()
             .h(px(FOOT))
@@ -2053,7 +2061,7 @@ impl Workspace {
             .items_center()
             .justify_between()
             .child(funnel)
-            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(more).child(plus));
+            .child(div().flex().items_center().gap(px(crate::design::rhythm::BETWEEN_BUTTONS)).children(update).children(more).child(plus));
         let scrolling = probe::named(
             div()
                 .id("side-list")

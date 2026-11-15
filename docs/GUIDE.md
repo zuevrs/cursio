@@ -264,7 +264,7 @@ These keys work whatever you are doing, and each is a setting that you can chang
 
 ## Updates
 
-Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer Cursio is out it shows a card once and then a mark in the top bar. A window whose tab list is put away has no top bar and so no mark: Settings, About lists the newer versions, and *Show the tab list* in the palette brings the bar back. That look installs nothing.
+Once a day, when Cursio starts, it asks which version of Cursio is the newest and which version of each installed agent is. When a newer Cursio is out it shows a card once and then a mark in the top bar (with the tabs down the side the mark stands at the foot of the list instead, before its `...` button). A window whose tab list is put away has no top bar and so no mark: Settings, About lists the newer versions, and *Show the tab list* in the palette brings the bar back. That look installs nothing.
 
 Cursio downloads the new dmg in the background, checks it against the release's checksum and keeps it in its own folder. It never opens, installs or replaces itself: you quit it, open the dmg and drag Cursio onto Applications. *Check for Updates*, in the Cursio menu and the palette, asks at once and says what it found in one line: that Cursio is up to date, that a newer version is out, that GitHub could not be reached, or that updates are off. Settings, About has the switches *Look for updates* and *Download updates*.
 
