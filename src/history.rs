@@ -9,6 +9,7 @@
 
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::ffi::OsString;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -20,6 +21,8 @@ pub enum Kind {
     Zsh,
     Bash,
     Fish,
+    /// PowerShell, Windows' own or PowerShell 7: PSReadLine keeps its commands (`ConsoleHost_history.txt`).
+    PowerShell,
 }
 
 impl Kind {
@@ -35,6 +38,7 @@ impl Kind {
             // The system's `sh` is bash on a Mac, and keeps its commands there.
             "bash" | "sh" => Some(Kind::Bash),
             "fish" => Some(Kind::Fish),
+            "powershell" | "pwsh" => Some(Kind::PowerShell),
             _ => None,
         }
     }
@@ -44,6 +48,7 @@ impl Kind {
             Kind::Zsh => "zsh",
             Kind::Bash => "bash",
             Kind::Fish => "fish",
+            Kind::PowerShell => "powershell",
         }
     }
 }
@@ -61,22 +66,29 @@ pub struct Env {
     pub state_home: Option<PathBuf>,
     pub cache_home: Option<PathBuf>,
     pub config_home: Option<PathBuf>,
+    /// Where Windows keeps what goes with the account (`%APPDATA%`): PowerShell's history is under it, and there is no `HOME` to find it by.
+    pub appdata: Option<PathBuf>,
 }
 
 impl Env {
     pub fn current() -> Env {
-        let var = |name: &str| {
-            std::env::var_os(name)
-                .filter(|value| !value.is_empty())
-                .map(PathBuf::from)
-        };
+        // The home is what the system's own function says (`USERPROFILE` on Windows, `HOME` elsewhere), and `APPDATA` is only there on Windows.
+        Env::read(&|name| std::env::var_os(name), crate::os_paths::home_var())
+    }
+
+    /// The same from other variables: `var` says what one of them is, and `home` is the person's home as the system gives it. A variable that is
+    /// empty is no folder.
+    pub fn read(var: &dyn Fn(&str) -> Option<OsString>, home: Option<OsString>) -> Env {
+        let folder = |value: Option<OsString>| value.filter(|value| !value.is_empty()).map(PathBuf::from);
+        let named = |name: &str| folder(var(name));
         Env {
-            home: var("HOME"),
-            zdotdir: var("ZDOTDIR"),
-            data_home: var("XDG_DATA_HOME"),
-            state_home: var("XDG_STATE_HOME"),
-            cache_home: var("XDG_CACHE_HOME"),
-            config_home: var("XDG_CONFIG_HOME"),
+            home: folder(home),
+            zdotdir: named("ZDOTDIR"),
+            data_home: named("XDG_DATA_HOME"),
+            state_home: named("XDG_STATE_HOME"),
+            cache_home: named("XDG_CACHE_HOME"),
+            config_home: named("XDG_CONFIG_HOME"),
+            appdata: named("APPDATA"),
         }
     }
 
@@ -107,6 +119,16 @@ pub fn file_for(kind: Kind, env: &Env) -> Option<PathBuf> {
             .clone()
             .or_else(|| env.home.as_ref().map(|home| home.join(".local").join("share")))?
             .join("fish").join("fish_history"),
+        // PSReadLine on Windows keeps it under `%APPDATA%`, for both PowerShells and with no home needed; on any other system it is under the data
+        // folder, as PowerShell 7 puts its files.
+        Kind::PowerShell => match &env.appdata {
+            Some(appdata) => appdata.join("Microsoft").join("Windows").join("PowerShell").join("PSReadLine").join("ConsoleHost_history.txt"),
+            None => env
+                .data_home
+                .clone()
+                .or_else(|| env.home.as_ref().map(|home| home.join(".local").join("share")))?
+                .join("powershell").join("PSReadLine").join("ConsoleHost_history.txt"),
+        },
     })
 }
 
@@ -167,6 +189,8 @@ pub fn declared(kind: Kind, env: &Env) -> Option<(PathBuf, PathBuf)> {
             files.extend([".bash_profile", ".bash_login", ".profile", ".bashrc"].map(|name| home.join(name)));
         }
         Kind::Fish => return None,
+        // `Set-PSReadLineOption -HistorySavePath` is a line of a profile, and a profile is a program: it is not read.
+        Kind::PowerShell => return None,
     }
     let mut found = None;
     for file in files {
@@ -338,7 +362,8 @@ fn counted_of(kind: Kind, bytes: &[u8]) -> (Vec<String>, Counts) {
     (kept, counts)
 }
 
-/// What a shell's file says, as text: zsh's own bytes put back, and a byte that is no letter the replacement letter.
+/// What a shell's file says, as text: zsh's own bytes put back, the mark of its encoding that a file of PowerShell's may begin with taken off, and
+/// a byte that is no letter the replacement letter.
 fn text_of(kind: Kind, bytes: &[u8]) -> Cow<'_, str> {
     match kind {
         Kind::Zsh => Cow::Owned(match String::from_utf8(unmetafy(bytes)) {
@@ -346,12 +371,13 @@ fn text_of(kind: Kind, bytes: &[u8]) -> Cow<'_, str> {
             Err(bad) => String::from_utf8_lossy(bad.as_bytes()).into_owned(),
         }),
         Kind::Bash | Kind::Fish => String::from_utf8_lossy(bytes),
+        Kind::PowerShell => String::from_utf8_lossy(bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]).unwrap_or(bytes)),
     }
 }
 
 /// The commands of `text`, the latest first, as they are told to be (no blanks round one, none that is nothing to look for): what `parse` says,
-/// from the end, and with no list of them made. A command of more than one line is left out with all its lines (zsh): a line is no command where
-/// the line before it goes on, or where it goes on itself.
+/// from the end, and with no list of them made. A command of more than one line is left out with all its lines (zsh and PowerShell): a line is no
+/// command where the line before it goes on, or where it goes on itself.
 fn newest_first(kind: Kind, text: &str) -> Box<dyn Iterator<Item = Cow<'_, str>> + '_> {
     let lines = text.lines().rev();
     let commands: Box<dyn Iterator<Item = Cow<'_, str>> + '_> = match kind {
@@ -380,6 +406,21 @@ fn newest_first(kind: Kind, text: &str) -> Box<dyn Iterator<Item = Cow<'_, str>>
                 .map(Cow::Borrowed),
         ),
         Kind::Fish => Box::new(lines.filter_map(|line| line.strip_prefix("- cmd: ")).filter_map(unescape_fish).map(Cow::Owned)),
+        // PSReadLine writes one command to a line, and a command of more than one line with a backtick at the end of each of its lines but the last
+        // (so one that ends in a backtick because the file does is left out too). `lines` takes the line ends of any system.
+        Kind::PowerShell => {
+            let mut lines = lines.peekable();
+            Box::new(std::iter::from_fn(move || {
+                loop {
+                    let line = lines.next()?;
+                    // A blank line is let go of here as in zsh's, with no string made of it.
+                    if line.ends_with('`') || lines.peek().is_some_and(|before| before.ends_with('`')) || line.trim().is_empty() {
+                        continue;
+                    }
+                    return Some(Cow::Borrowed(line));
+                }
+            }))
+        }
     };
     Box::new(commands.map(trimmed).filter(|command| worth_looking_for(command)))
 }
@@ -709,6 +750,8 @@ mod hostile_tests;
 mod hostile_more_tests;
 #[cfg(test)]
 mod windows_names_tests;
+#[cfg(test)]
+mod powershell_tests;
 #[cfg(test)]
 mod hostile_night2_tests;
 #[cfg(test)]

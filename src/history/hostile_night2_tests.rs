@@ -38,7 +38,7 @@ fn not_text() -> std::ffi::OsString {
 fn a_folder_where_the_history_is_said_to_be_is_told_as_a_folder_by_every_system() {
     // A Unix opens a folder and finds out when it reads it; a Windows refuses to open it with `access denied`, which is no word of what it is.
     let mut matrix = Matrix::new("history folder");
-    for kind in [Kind::Zsh, Kind::Bash, Kind::Fish] {
+    for kind in [Kind::Zsh, Kind::Bash, Kind::Fish, Kind::PowerShell] {
         matrix.cell(&format!("a folder, read as {}", kind.name()), 0, || {
             let scratch = Scratch::new("night2-history");
             let path = scratch.create().join("history");

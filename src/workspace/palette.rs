@@ -139,7 +139,7 @@ impl Workspace {
                         Vec::new(),
                         match history::Kind::of(&shell) {
                             Some(kind) => format!("{name} has kept no command of {} so far.", kind.name()),
-                            None => format!("The commands are read from zsh, bash and fish. {name} has {}.", {
+                            None => format!("The commands are read from zsh, bash, fish and PowerShell. {name} has {}.", {
                                 if shell.is_empty() { "none that can be told" } else { shell.as_str() }
                             }),
                         },
@@ -168,7 +168,7 @@ impl Workspace {
         let Some(kind) = history::Kind::of(&name) else {
             return (
                 Vec::new(),
-                format!("The commands are read from zsh, bash and fish. {name} keeps them in its own way."),
+                format!("The commands are read from zsh, bash, fish and PowerShell. {name} keeps them in its own way."),
             );
         };
         let env = history::Env::current();
