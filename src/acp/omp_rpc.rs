@@ -1938,14 +1938,16 @@ fn manual_compaction_as_auto(event: &RpcEvent) -> Option<RpcEvent> {
 }
 
 /// The title of the card that the reply of a slash command is: the command's own name with its slash (`/context`), as omp says it in `command_output`
-/// (`command`, with the slash or without it); a plain word where omp says none. The two paths that omp has into the window, the ACP bridge
-/// (`translate_event_to_acp`) and the terminal session (`translate_event_to_chat`), both take it from here, so the same reply has the same title on both.
+/// (`command`, with the slash or without it); `Command reply` where omp says none. The two paths that omp has into the window, the ACP bridge
+/// (`translate_event_to_acp`) and the terminal session (`translate_event_to_chat`), both take it from here, so the same reply has the same title on both. The words
+/// are two on purpose: the ACP engine reads a call's title for the kind it names (`dialect::canonical_kind`), and a bare `Command` is the name of the tool that runs
+/// commands, so the reply would have come out of the engine as a command that ran.
 fn slash_title(command: Option<&str>) -> String {
     let name = command.map(|command| command.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|name| !name.is_empty());
     match name {
         Some(name) if name.starts_with('/') => name,
         Some(name) => format!("/{name}"),
-        None => "Command".to_string(),
+        None => "Command reply".to_string(),
     }
 }
 
