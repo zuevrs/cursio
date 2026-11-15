@@ -1,10 +1,10 @@
-//! The line at the foot of the palette in a narrow window (`fix110`, b209): the keys that the chosen row takes, `↑↓ select` and `esc close`, and
+//! The line at the foot of the palette in a narrow window (`fix110`, b209): the keys that the chosen row takes, `↑↓ choose` and `esc close`, and
 //! the count of the results. At 410 points the card is 385 wide and the line was cut in the middle of `esc close`; now the keys that do not fit
 //! are given up, whole, in the order of their worth, as the selection bar of a Thread gives up its key caps before it is cut
 //! (`chat_ui::selection::keys_fit`, at 200 and 300 points).
 //!
 //! The order of worth: the count of the results goes first (it is not a key), then the keys of the row from the last to the first but one, then
-//! `↑↓ select`, then the first key of the row (`↵`), and `esc close` is kept to the last: it is the way out, and it is never given up. `keep` is the
+//! `↑↓ choose`, then the first key of the row (`↵`), and `esc close` is kept to the last: it is the way out, and it is never given up. `keep` is the
 //! rule, as data; `kept` measures the words the way the window draws them and asks it.
 
 use crate::controls;
@@ -92,7 +92,7 @@ pub(super) fn kept(window: &Window, hints: &[Hint], count: Option<&str>, room: f
 mod tests {
     use super::*;
 
-    /// The hints of a Thread that was found, as the foot lists them: `↑↓ select`, `↵`, `⌘↵`, `⇧↵` and `esc close`, as (width, worth).
+    /// The hints of a Thread that was found, as the foot lists them: `↑↓ choose`, `↵`, `⌘↵`, `⇧↵` and `esc close`, as (width, worth).
     const THREAD: [(f32, Worth); 5] = [(60.0, 2), (100.0, 1), (60.0, 3), (60.0, 4), (68.0, 0)];
 
     fn stays(kept: &Kept) -> Vec<usize> {
@@ -112,13 +112,13 @@ mod tests {
         let with_count = 348.0 + 40.0 + 6.0 * gap;
         let kept = keep(&THREAD, Some(40.0), with_count + MARGIN - 1.0);
         assert_eq!((stays(&kept), kept.count), (vec![0, 1, 2, 3, 4], false), "the count is not a key: it goes before any key does");
-        // Short of the five keys: `⇧↵ copy`, the last key of the row, goes; then `⌘↵ split`; then `↑↓ select`; `↵` and `esc` are left.
+        // Short of the five keys: `⇧↵ copy`, the last key of the row, goes; then `⌘↵ split`; then `↑↓ choose`; `↵` and `esc` are left.
         let five = 348.0 + 4.0 * gap;
         assert_eq!(stays(&keep(&THREAD, Some(40.0), five + MARGIN - 1.0)), vec![0, 1, 2, 4], "`⇧↵ copy` goes first of the keys");
         let four = 288.0 + 3.0 * gap;
         assert_eq!(stays(&keep(&THREAD, Some(40.0), four + MARGIN - 1.0)), vec![0, 1, 4], "then `⌘↵ split`");
         let three = 228.0 + 2.0 * gap;
-        assert_eq!(stays(&keep(&THREAD, Some(40.0), three + MARGIN - 1.0)), vec![1, 4], "then `↑↓ select`");
+        assert_eq!(stays(&keep(&THREAD, Some(40.0), three + MARGIN - 1.0)), vec![1, 4], "then `↑↓ choose`");
         let two = 168.0 + gap;
         let kept = keep(&THREAD, Some(40.0), two + MARGIN - 1.0);
         assert_eq!((stays(&kept), kept.count), (vec![4], false), "the first key of the row goes before `esc close` does");
