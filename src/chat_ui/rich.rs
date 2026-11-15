@@ -62,13 +62,14 @@ struct Parts {
 /// of the list that holds it, and how deep in the calls of child agents it is (0 for a row of the list).
 pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let server = tools::server_of(&tool.title).is_some() || (tool.args.is_some() && tool.kind == "other");
-    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH) || server;
+    let known = matches!(tool.kind.as_str(), "execute" | "read" | "edit" | "write" | "delete" | "move" | "search" | "fetch" | tools::SUBAGENT | tools::WEB_SEARCH | tools::SLASH) || server;
     if !known {
         return None;
     }
     let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     Some(match tool.kind.as_str() {
         tools::SUBAGENT => subagent(&look, depth, cx),
+        tools::SLASH => slash(&look, cx),
         "execute" => command(&look, cx),
         "read" => read(&look, cx),
         "edit" | "write" | "delete" | "move" => change(&look, cx),
@@ -715,6 +716,19 @@ fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatV
         Ok(handle) => nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}")),
         Err(_) => card.into_any_element(),
     }
+}
+
+// ---- what a slash command replied ----------------------------------------------------------------------------------------------
+
+/// The reply of a slash command (b1813): a card titled with the command (`/context`), set in the font of code, open of itself, with the lines as the reply put them and no
+/// markdown in them (a `#` at the start of a line stays a `#`, the columns of a table stand where the reply put them), in the well and the box of a command's lines, which is
+/// scrolled past `SHELL_MOST`. It is a row of the list as a tool's is, so the find and the selection read it as one, and a press on its title shuts it. The command is its
+/// title and its first word, in the quiet colour of a command; it has no verb, because nothing ran.
+fn slash(look: &Look, cx: &App) -> AnyElement {
+    let lines = lines_of(&look.tool.details);
+    let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.theme, look.mono), chips: Vec::new(), usual: Some(true), line: None };
+    let ix = look.ix;
+    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, all_open, look.view, cx)), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------

@@ -1937,6 +1937,30 @@ fn manual_compaction_as_auto(event: &RpcEvent) -> Option<RpcEvent> {
     }
 }
 
+/// The title of the card that the reply of a slash command is: the command's own name with its slash (`/context`), as omp says it in `command_output`
+/// (`command`, with the slash or without it); a plain word where omp says none. The two paths that omp has into the window, the ACP bridge
+/// (`translate_event_to_acp`) and the terminal session (`translate_event_to_chat`), both take it from here, so the same reply has the same title on both.
+fn slash_title(command: Option<&str>) -> String {
+    let name = command.map(|command| command.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|name| !name.is_empty());
+    match name {
+        Some(name) if name.starts_with('/') => name,
+        Some(name) => format!("/{name}"),
+        None => "Command".to_string(),
+    }
+}
+
+/// The id and the title of the call that a slash command's reply is told as, and none for a reply of nothing (a command that only did something, `/clear`, has
+/// no card of blanks). Each reply is a call of its own: a call that is told under an id that another has is that call again, and a second `/context` would
+/// have written over the first, so the id is a number of this process, as the bridge has no memory of a reply that these functions could keep one in.
+fn slash_call(command: Option<&str>, text: &str) -> Option<(String, String)> {
+    static REPLIES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    if text.trim().is_empty() {
+        return None;
+    }
+    let number = REPLIES.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
+    Some((format!("omp-slash-{number}"), slash_title(command)))
+}
+
 /// Pure translator from an `RpcEvent` to ACP `Message` frames (`session/update` notifications and `elicitation/create` requests).
 pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64) -> Vec<Message> {
     match event {
@@ -2162,10 +2186,23 @@ pub fn translate_event_to_acp(session_id: &str, event: &RpcEvent, elicit_id: u64
                 })
                 .collect(),
         },
-        RpcEvent::CommandOutput { text, .. } => vec![session_update_notice(
-            session_id,
-            json!({"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": text}}),
-        )],
+        // What a slash command replied is a finished call of its own kind, titled with the command (`slash_call`), and no message of the agent.
+        RpcEvent::CommandOutput { command, text } => slash_call(command.as_deref(), text)
+            .map(|(id, title)| {
+                session_update_notice(
+                    session_id,
+                    json!({
+                        "sessionUpdate": "tool_call",
+                        "toolCallId": id,
+                        "title": title,
+                        "kind": crate::activity::SLASH,
+                        "status": "completed",
+                        "content": [{"type": "content", "content": {"type": "text", "text": text}}],
+                    }),
+                )
+            })
+            .into_iter()
+            .collect(),
         RpcEvent::HostToolCall { tool_name, .. } => vec![session_update_notice(
             session_id,
             json!({"sessionUpdate": "notice", "level": "error", "message": format!("Refused host tool call: {tool_name}")}),
@@ -2618,7 +2655,14 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                     .collect()
             }
         },
-        RpcEvent::CommandOutput { text, .. } => vec![chat::Event::Said { text: text.clone(), fresh: true }],
+        // The same call as on the ACP path: begun and ended at once, titled with the command, its lines the reply as it came.
+        RpcEvent::CommandOutput { command, text } => match slash_call(command.as_deref(), text) {
+            Some((id, title)) => vec![
+                chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: crate::activity::SLASH.to_string(), parent: None, agent: None, args: None },
+                chat::Event::ToolEnded { id, title, ok: true, details: text.lines().map(|line| Detail::Output(line.to_string())).collect(), stopped: false },
+            ],
+            None => Vec::new(),
+        },
         RpcEvent::HostToolCall { tool_name, .. } => vec![chat::Event::Note {
             text: format!("Refused host tool call: {tool_name}"),
             bad: true,
