@@ -266,7 +266,7 @@ impl AgentTabs {
     }
 
     /// The row of tabs.
-    fn tab_row(&self, theme: &Theme, wash: gpui_kit::Hsla, radius: gpui_kit::Pixels, cx: &mut Context<Self>) -> AnyElement {
+    fn tab_row(&self, theme: &Theme, wash: gpui_kit::Hsla, cx: &mut Context<Self>) -> AnyElement {
         let mut row = div().id("chat-model-tabs").w_full().h(px(TAB_BOX)).flex().items_center().gap(px(TAB_GAP));
         // A tab is as wide as it is tall where the row has the room, and narrower where many agents are ready (nine of them and the star): the row never reaches past the panel.
         let count = self.tabs.items.len().max(1) as f32;
@@ -293,7 +293,7 @@ impl AgentTabs {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(radius)
+                .rounded(px(crate::design::R_SMALL))
                 .cursor_pointer()
                 .opacity(if lit { 1.0 } else { 0.55 })
                 .hover(move |this| this.bg(wash).opacity(1.0))
@@ -334,16 +334,15 @@ impl AgentTabs {
 impl Render for AgentTabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.live.get();
-        let radius = cx.theme().radius.min(gpui_kit::px(8.0));
         let wash = design::wash(&theme);
         let plan = self.plan(cx);
         // A row that the words took away, or that a list that came later does not have, is no longer lit.
         if self.lit.is_some_and(|lit| !plan.get(lit).is_some_and(Entry::is_row)) {
             self.lit = None;
         }
-        let tabs = self.tab_row(&theme, wash, radius, cx);
+        let tabs = self.tab_row(&theme, wash, cx);
         let well = self.well(&theme);
-        let list = self.list(&plan, &theme, wash, radius, window, cx);
+        let list = self.list(&plan, &theme, wash, window, cx);
         div()
             .id("chat-model-head")
             .w_full()
@@ -367,7 +366,7 @@ impl Render for AgentTabs {
 
 impl AgentTabs {
     /// The lit tab's list: a line for each entry of the plan, as a scrolling column.
-    fn list(&self, plan: &[Entry], theme: &Theme, wash: gpui_kit::Hsla, radius: gpui_kit::Pixels, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn list(&self, plan: &[Entry], theme: &Theme, wash: gpui_kit::Hsla, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         // What a name has the room for: the row of the library's list and this one lose the same to the edges, the check's place and the gap after it.
         let most = self.width;
         // The Thread's own agent's own rows are drawn with what its list always had (the company's mark, the second text of a name that two rows share, the card's words).
@@ -470,7 +469,7 @@ impl AgentTabs {
                 .w_full()
                 .min_h(px(MENU_ROW))
                 .px(px(8.0))
-                .rounded(radius)
+                .rounded(px(crate::design::R_SMALL))
                 .flex()
                 .items_center()
                 .gap(px(4.0))
