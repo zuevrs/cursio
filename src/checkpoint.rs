@@ -1672,6 +1672,10 @@ enum Convert {
     /// What git does by itself: the line ends (`text`, `eol`, `core.autocrlf`), `$Id$` (`ident`), the encoding
     /// (`working-tree-encoding`). What goes back is what `git cat-file --filters` makes of the blob, which is what a checkout writes.
     Own,
+    /// `core.autocrlf` alone, with no attribute of the path to say more. It writes CR LF where the blob has LF, whatever the file was before, and a blob has LF whichever the file had
+    /// (it is what git keeps of both): a file that had LF only (an agent's, a script's, one that a Mac wrote) came back longer than it was, 46 bytes as 49 (b1903). It is written as the
+    /// file that stands there now is written (`has_crlf_now`): git's way where that one has CR LF, and as the blob is where it has not.
+    Autocrlf,
 }
 
 /// Whether `core.autocrlf` is set to anything but false: git then converts the line ends of every file it writes.
@@ -1709,10 +1713,21 @@ fn conversions(git: &Git, paths: &[&str]) -> Result<HashMap<String, Convert>> {
     }
     if autocrlf_is_on(git)? {
         for path in paths {
-            found.entry((*path).to_string()).or_insert(Convert::Own);
+            found.entry((*path).to_string()).or_insert(Convert::Autocrlf);
         }
     }
     Ok(found)
+}
+
+/// Whether the file that stands at `rel` now has a CR LF in its first 64 KiB. What the agent left there is the best sign that a checkpoint has of the line ends that the file had (it keeps
+/// LF for both), and git writes CR LF into a file that has them. A path that is not there, or is not a plain file, or has none is not one.
+fn has_crlf_now(top: &Path, rel: &Path) -> bool {
+    let path = top.join(rel);
+    if !std::fs::symlink_metadata(&path).is_ok_and(|meta| meta.is_file()) {
+        return false;
+    }
+    let mut head = Vec::new();
+    std::fs::File::open(&path).and_then(|file| file.take(64 * 1024).read_to_end(&mut head)).is_ok() && head.windows(2).any(|pair| pair == b"\r\n")
 }
 
 /// The content that git writes to the work tree for a path whose blob is `id`.
@@ -1878,7 +1893,8 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
                 // written empty for want of its content.)
                 Act::Put(entry) => match content.get(&entry.id) {
                     // A link is its target and is never converted; the rest, when git converts it, is as git writes it.
-                    Some(_) if entry.mode != 0o120000 && conversion.get(&path) == Some(&Convert::Own) => match converted(&git, &path, &entry.id) {
+                    Some(bytes) if entry.mode != 0o120000 && conversion.get(&path) == Some(&Convert::Autocrlf) && !has_crlf_now(&repo.top, &rel) => put(&repo.top, &rel, entry.mode, bytes),
+                    Some(_) if entry.mode != 0o120000 && matches!(conversion.get(&path), Some(Convert::Own | Convert::Autocrlf)) => match converted(&git, &path, &entry.id) {
                         Ok(bytes) => put(&repo.top, &rel, entry.mode, &bytes),
                         Err(error) => Err(std::io::Error::other(format!("git could not convert it: {error}"))),
                     },
@@ -2624,3 +2640,5 @@ mod scope_words_tests;
 mod visible_tests;
 #[cfg(test)]
 mod home_walk_tests;
+#[cfg(test)]
+mod line_ends_back_tests;
