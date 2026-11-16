@@ -74,9 +74,9 @@ fn the_open_group_grows_in_place_with_no_card_beside_the_column_and_shut_it_is_o
 }
 
 /// s4: a window that was left with the Sessions open simply has the group open where the list of tabs is, and the panel where there is none, and the clock sign of the bar is
-/// there only with the strip (one door for the sessions, and no card beside the column at 800 points either).
+/// drawn nowhere (his A912a, `build311_horizontal_project_chip`: one door for the sessions in the list, and no card beside the column at 800 points either).
 #[gpui_kit::test]
-fn a_window_left_with_the_sessions_open_has_the_group_open_in_a_list_and_the_panel_and_the_clock_in_a_strip(cx: &mut TestAppContext) {
+fn a_window_left_with_the_sessions_open_has_the_group_open_in_a_list_and_the_panel_in_a_strip_and_no_clock_in_either(cx: &mut TestAppContext) {
     for (layout, width, in_list) in [(TabsLayout::Vertical, 1280.0, true), (TabsLayout::Vertical, 800.0, true), (TabsLayout::Horizontal, 1280.0, false)] {
         let (_guard, handle, view) = window_at(cx, width, layout, true, 3, sessions_of("left", 3));
         settle(cx, handle);
@@ -84,7 +84,7 @@ fn a_window_left_with_the_sessions_open_has_the_group_open_in_a_list_and_the_pan
         let panels = view.read_with(cx, |ws, _| ws.describe_panels());
         assert_eq!(all.contains_key("side-earlier-body"), in_list, "{layout:?} at {width}: the group is the body of the list, or there is none: {:?}", all.keys().collect::<Vec<_>>());
         assert_eq!(all.contains_key("sessions-project"), !in_list, "{layout:?} at {width}: the panel stands beside the panes only with the strip: {panels}");
-        assert_eq!(all.contains_key("sessions"), !in_list, "{layout:?} at {width}: the clock sign is the strip's: {:?}", all.keys().collect::<Vec<_>>());
+        assert!(!all.contains_key("sessions"), "{layout:?} at {width}: the clock sign is drawn nowhere: {:?}", all.keys().collect::<Vec<_>>());
         assert_eq!(panels.contains("sessions in the list"), in_list, "{layout:?} at {width}: {panels}");
     }
 }

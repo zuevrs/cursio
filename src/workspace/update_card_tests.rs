@@ -289,7 +289,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
             resize_to(cx, handle, width);
             let all = boxes(cx, handle);
             assert!(!drawn(&all, "update-mark"));
-            without.push(all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board", "projects-chip"].contains(&name.as_str())).cloned().collect::<Vec<_>>());
+            without.push(all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board"].contains(&name.as_str())).cloned().collect::<Vec<_>>());
         }
     }
     let (_guard, handle, _workspace, _path) = open(cx, 700.0, "marked", true);
@@ -307,9 +307,9 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         assert!(more[0] + more[2] <= width && search[0] + search[2] <= more[0], "{width}: {search:?} {more:?}");
         assert!(mark[0] + mark[2] <= search[0], "{width}: the mark is before the search: {mark:?} {search:?}");
         assert!(mark[0] >= 0.0, "{width}: {mark:?}");
-        // What the bar kept without the mark it keeps with it, except the project's chip, which is the first to give way to room.
+        // What the bar kept without the mark it keeps with it. (The strip's chip is not one of these buttons: under 480 points it gives its words up, `strip_scope::COMPACT_UNDER`.)
         let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board"].contains(&name.as_str())).cloned().collect();
-        let before: Vec<String> = kept.iter().filter(|name| *name != "projects-chip").cloned().collect();
+        let before: Vec<String> = kept.clone();
         let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
         // From 412 points to 479 the dot alone costs the bar none of its buttons: that is the range that is pinned, for it is what the word,
         // which is wider, would have cost (the files' button, which the bar takes away whole and never leaves one half out of the window).

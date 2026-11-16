@@ -362,7 +362,7 @@ fn the_board_comes_back_while_something_waits_and_goes_again() {
 /// the calm set; and each width draws what the old rule drew (the board down to a window of 376, the files down to 328; the new task and the layout button are no buttons since fix417).
 #[gpui_kit::test]
 fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
-    const NAMES: [&str; 8] = ["sessions", "tabs-all", "new-tab", "projects-chip", "palette", "files", "bar-board", "bar-more"];
+    const NAMES: [&str; 7] = ["strip-scope-chip", "tabs-all", "new-tab", "palette", "files", "bar-board", "bar-more"];
     let calm = Hidden::calm(Place::Bar);
     let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
     for (set, hidden) in [("nothing hidden", Some(&[][..])), ("the calm set", Some(&calm[..]))] {
@@ -421,16 +421,12 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
     }
     click(cx, handle, "customize-", "customize-tab-buttons");
     let bar = drawn(cx, handle, "customize-");
-    for line in [
-        "customize-button-sessions",
-        "customize-button-new-tab",
-        "customize-button-projects-chip",
-        "customize-button-palette",
-        "customize-button-bar-board",
-        "customize-button-files",
-        "customize-reset-bar",
-    ] {
+    for line in ["customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files", "customize-reset-bar"] {
         assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
+    }
+    // build311_horizontal_project_chip (his A912a): the clock and the bar's own project chip are not drawn in the strip, so Customize View has no row for them (no button to hide).
+    for line in ["customize-button-sessions", "customize-button-projects-chip"] {
+        assert!(!bar.contains(&line.to_string()), "{line} is no button of the strip now: {bar:?}");
     }
     // fix417 (his A852, rule 8): a new task and the layout button are no buttons, so the list has no line for them.
     for line in ["customize-button-bar-new-task", "customize-button-tabs-layout"] {

@@ -81,7 +81,7 @@ fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
 
 /// The buttons of the bar that have no door in a window with no tab: the Board and a new task open sheets that are made from a tab's folder, the files are the panel of a
 /// pane's folder, the one menu's lines are the browser, the automations and the like, which this window does not draw, and the strip and the list are of tabs.
-const NO_DOOR: [&str; 8] = ["bar-new-task", "bar-board", "files", "bar-more", "tab-strip", "tabs-layout", "side-show", "projects-chip"];
+const NO_DOOR: [&str; 9] = ["bar-new-task", "bar-board", "files", "bar-more", "tab-strip", "tabs-layout", "side-show", "projects-chip", "strip-scope-chip"];
 
 #[test]
 fn the_words_of_the_window_with_no_tab_are_the_sentence_and_the_button_of_tern() {
