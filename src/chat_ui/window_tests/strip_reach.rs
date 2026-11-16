@@ -2,6 +2,7 @@
 //! `Shown::Inside`), and the card of each tick. (Until build167 this file pressed the rows of the strip's two-tab panel, `Your messages` and
 //! `Agent messages`; the panel is gone and so are the rows of the agent's messages: an answer is told in the card of his message.)
 
+use super::jump_glide::let_the_jump_end;
 use super::*;
 use crate::chat::{Detail, Event, How};
 use crate::chat_ui::history_rail::{answers_of, marks_of};
@@ -62,7 +63,8 @@ fn press_named(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     let found = boxes(cx, handle);
     let (x, y, w, h) = found.get(name).copied().unwrap_or_else(|| panic!("{name} is not drawn: {:?}", found.keys().collect::<Vec<_>>()));
     cx.update_window(handle, |_, window, cx| press_at(window, cx, x + w / 2.0, y + h / 2.0)).unwrap();
-    settle(cx, handle);
+    // The jump that a press takes glides (`build309`, his A900c): the clock goes on until it is over, and the list is where the cut put it.
+    let_the_jump_end(cx, handle);
 }
 
 /// Three turns where each turn has two agent narrations inside a shut run of tools (one before the first tool, one between the two tools)

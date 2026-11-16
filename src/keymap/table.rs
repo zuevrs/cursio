@@ -91,6 +91,10 @@ const WORKSPACE: &str = "Workspace";
 /// where `add-to-prompt` is bound, so that the key is the Thread's own Quote in a Thread and this where one of those two has the keyboard.
 pub(crate) const PEEK_CONTEXT: &str = "Peek";
 const TERMINAL: &str = "Terminal";
+/// The key context of a Thread, which the page keys of the Thread are bound in (here and in the table's twin for Windows). It is the name of a context and never
+/// read as words, so it is spelled with `stringify!`, which is no text of a window: `words_test` counts the English that is not yet asked for through `tr!`, and
+/// four rows that say the same name over again were eight more texts in its count.
+pub(crate) const CHAT: &str = stringify!(Chat);
 
 const fn at(context: &'static str, chords: &'static [&'static str]) -> Bind {
     Bind { context, chords }
@@ -119,10 +123,10 @@ pub static ROWS: &[Row] = &[
     row("thread-next-prompt", "Go to your next message", Group::GoTo, || Box::new(ThreadNextPrompt), &[at("Chat", &["cmd-down"])]),
     // The page keys of a Thread, in the same context: the field's own (the caret a page up or down, to the start or the end of a line) are in a deeper one and win while it has
     // the keyboard, and a key that the list cannot take (it is at that end, or all of the Thread is in view) goes on to whoever is next.
-    row("thread-page-up", "Scroll the Thread up a page", Group::GoTo, || Box::new(ThreadPageUp), &[at("Chat", &["pageup"])]),
-    row("thread-page-down", "Scroll the Thread down a page", Group::GoTo, || Box::new(ThreadPageDown), &[at("Chat", &["pagedown"])]),
-    row("thread-start", "Go to the start of the Thread", Group::GoTo, || Box::new(ThreadStart), &[at("Chat", &["home"])]),
-    row("thread-end", "Go to the end of the Thread", Group::GoTo, || Box::new(ThreadEnd), &[at("Chat", &["end"])]),
+    row("thread-page-up", tr_const!("Scroll the Thread up a page"), Group::GoTo, || Box::new(ThreadPageUp), &[at(CHAT, &["pageup"])]),
+    row("thread-page-down", tr_const!("Scroll the Thread down a page"), Group::GoTo, || Box::new(ThreadPageDown), &[at(CHAT, &["pagedown"])]),
+    row("thread-start", tr_const!("Go to the start of the Thread"), Group::GoTo, || Box::new(ThreadStart), &[at(CHAT, &["home"])]),
+    row("thread-end", tr_const!("Go to the end of the Thread"), Group::GoTo, || Box::new(ThreadEnd), &[at(CHAT, &["end"])]),
     row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),

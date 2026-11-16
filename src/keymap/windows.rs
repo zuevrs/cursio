@@ -24,7 +24,7 @@
 use super::bindings as table_bindings;
 use super::chord::{Chord, Mods};
 use super::layout::Layout;
-use super::table::{Bind, PEEK_CONTEXT, Row};
+use super::table::{Bind, CHAT, PEEK_CONTEXT, Row};
 use crate::config::KeysConfig;
 use gpui_kit::{App, KeyBinding, Modifiers};
 
@@ -81,10 +81,10 @@ pub static ENTRIES: &[Entry] = &[
     keys("thread-prev-prompt", &[at("Chat", &["ctrl-up"])]),
     keys("thread-next-prompt", &[at("Chat", &["ctrl-down"])]),
     // The page keys of a Thread have no Command in them, so they are the same on both (rule 6).
-    keys("thread-page-up", &[at("Chat", &["pageup"])]),
-    keys("thread-page-down", &[at("Chat", &["pagedown"])]),
-    keys("thread-start", &[at("Chat", &["home"])]),
-    keys("thread-end", &[at("Chat", &["end"])]),
+    keys("thread-page-up", &[at(CHAT, &["pageup"])]),
+    keys("thread-page-down", &[at(CHAT, &["pagedown"])]),
+    keys("thread-start", &[at(CHAT, &["home"])]),
+    keys("thread-end", &[at(CHAT, &["end"])]),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

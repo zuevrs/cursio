@@ -10,6 +10,10 @@ cmd-up	cursio::PreviousPrompt	Terminal
 cmd-down	cursio::NextPrompt	Terminal
 cmd-up	cursio::ThreadPreviousPrompt	Chat
 cmd-down	cursio::ThreadNextPrompt	Chat
+pageup	cursio::ThreadPageUp	Chat
+pagedown	cursio::ThreadPageDown	Chat
+home	cursio::ThreadStart	Chat
+end	cursio::ThreadEnd	Chat
 cmd-shift-up	cursio::SelectLastOutput	Terminal
 cmd-shift-c	cursio::CopyLastOutput	Terminal
 cmd-shift-down	cursio::SelectBlockOutput	Terminal

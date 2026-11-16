@@ -867,10 +867,10 @@ impl ChatView {
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadPreviousPrompt, window, cx| this.walk_by_key(Toward::Previous, window, cx)))
                 .on_action(cx.listener(|this, _: &crate::actions::ThreadNextPrompt, window, cx| this.walk_by_key(Toward::Next, window, cx)))
                 // The keys that page it, bound in this context only, as those are: the field's own page, start and end keys are in a deeper one and win when it has the keyboard.
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadPageUp, _, cx| this.page_by_key(super::page_keys::PageKey::Up, cx)))
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadPageDown, _, cx| this.page_by_key(super::page_keys::PageKey::Down, cx)))
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadStart, _, cx| this.page_by_key(super::page_keys::PageKey::Start, cx)))
-                .on_action(cx.listener(|this, _: &crate::actions::ThreadEnd, _, cx| this.page_by_key(super::page_keys::PageKey::End, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadPageUp, window, cx| this.page_by_key(super::page_keys::PageKey::Up, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadPageDown, window, cx| this.page_by_key(super::page_keys::PageKey::Down, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadStart, window, cx| this.page_by_key(super::page_keys::PageKey::Start, window, cx)))
+                .on_action(cx.listener(|this, _: &crate::actions::ThreadEnd, window, cx| this.page_by_key(super::page_keys::PageKey::End, window, cx)))
                 // Copy, while a bar is up, is the words that it holds. A field with the keyboard takes the key and does nothing with it when
                 // it has no selection of its own, so the window's copy would never be asked: it is asked here, before the field is.
                 .capture_action(cx.listener(|this, _: &gpui_kit::component::input::Copy, window, cx| {

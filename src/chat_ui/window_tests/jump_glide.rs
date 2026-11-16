@@ -55,6 +55,19 @@ pub(super) fn places(opened: &Opened, cx: &mut TestAppContext, steps: &[u64]) ->
         .collect()
 }
 
+/// A window of `chat_window` (not an `Opened`: its clock is the process's) drawn until the jump that a press began is over: the clock goes on by more than any jump
+/// takes (500 ms, a way of any length is done in 250) and the frames after it are drawn, so the list stands where the cut that the jump replaced put it. For a test of
+/// where a press goes, which has no use for the path.
+pub(super) fn let_the_jump_end(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+    for ms in [0, 500] {
+        crate::widgets::advance_clock(Duration::from_millis(ms));
+        for _ in 0..4 {
+            cx.update_window(handle, |_, window, cx| window.render_frame(cx)).unwrap();
+            cx.run_until_parked();
+        }
+    }
+}
+
 /// Reduce motion asked for, and given back when the test ends, well or not (`widgets::ASKED_FOR_LESS` is the process's).
 pub(super) struct Quiet;
 
