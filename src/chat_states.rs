@@ -29,7 +29,7 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_line, end_thread, install_line_of, install_probe_of, install_words_of,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_line, ended_reason, end_thread, install_line_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, state_buttons_of, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
@@ -582,7 +582,13 @@ pub fn describe(state: &State, who: &str) -> String {
 }
 
 /// Like `describe`, with the name of the tab in this window (`holder_tab`) that holds the same session when there is one.
+#[cfg(test)]
 pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> String {
+    describe_with_command(state, who, holder_tab, None)
+}
+
+/// `describe_with` for a Thread that was started with `command` (what the pane was started with, which says where it is Node.js that is missing: `ended_reason`).
+pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>, command: Option<&str>) -> String {
     match state {
         State::Plain => "plain".to_string(),
         State::Loading { waiting: Some(waiting) } => format!("loading: {}", loading_words_for(who, holder_tab, Some(waiting), 0, None)),
@@ -600,7 +606,7 @@ pub fn describe_with(state: &State, who: &str, holder_tab: Option<&str>) -> Stri
         }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
-        State::Ended(ended) => format!("ended: {}", ended_line(who, ended.code, ended.why)),
+        State::Ended(ended) => format!("ended: {}", ended_reason(who, ended, command)),
     }
 }
 
@@ -993,7 +999,8 @@ impl States {
             return format!("loading: {}", loading_words(None, loaded, total));
         }
         let holder = self.holder_in_window(cx);
-        describe_with(&state, &who, holder.as_ref().map(|h| h.tab.as_str()))
+        let command = self.terminal.read(cx).chat_command().map(str::to_string);
+        describe_with_command(&state, &who, holder.as_ref().map(|h| h.tab.as_str()), command.as_deref())
     }
 
     /// A session that was loaded and told nothing is looked for among the files of the agent, once: if it had something in it, the
@@ -2746,3 +2753,5 @@ mod provider_said_tests;
 mod restart_cards_tests;
 #[cfg(test)]
 mod node_words_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod node_words_window_tests;

@@ -230,10 +230,11 @@ impl SideCard {
     pub(super) fn hear_after(&mut self, waited: Duration, cx: &mut Context<Self>) {
         let mut seen = Seen::of(self.terminal.read(cx).chat(), waited);
         // A program that is gone before it could say why (it is not installed, it died as it started, the pane ended) leaves no note of the engine's: the
-        // Thread's own words for it, which the band of a Thread that ended says (`ended_line`: `Claude Code is not installed`), are the reason, and the card
-        // does not say only that it ended.
+        // Thread's own words for it, which the state of a Thread that ended says (`ended_reason`: `Claude Code is not installed`, or where it is Node.js that was not
+        // found, the sentence of the first screen), are the reason, and the card does not say only that it ended.
         if seen.over && seen.reason.is_none() {
-            seen.reason = self.terminal.read(cx).ended().map(|ended| chat_states::ended_line(&self.who, ended.code, ended.why));
+            let terminal = self.terminal.read(cx);
+            seen.reason = terminal.ended().map(|ended| chat_states::ended_reason(&self.who, &ended, terminal.chat_command()));
         }
         let refusing = self.terminal.read(cx).chat().and_then(refusal);
         if let Some(input) = refusing
