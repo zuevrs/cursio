@@ -1,4 +1,4 @@
-//! What an undo writes into a file that the agent REWROTE with other line ends, or TOOK AWAY, where `core.autocrlf` is `true` (the rest of G10 of the count of the Windows laptop; the first
+//! What an undo writes into a file that the agent REWROTE with other line ends, or TOOK AWAY, where `core.autocrlf` is `true` (the rest of G10; the first
 //! part is `line_ends_back_tests`). A checkpoint keeps a blob with LF whichever line ends the file had, so it cannot say which it had at the start. The first mend looked at the file that
 //! stands there now: a file that the agent had rewritten with LF came back with LF though it had CR LF, and a file that it had deleted has nothing to look at and came back with LF too.
 //! What a tracked file had at the start is in the index of the repository: the size that it wrote down when it last saw the file, which is the blob and one CR for each line where the

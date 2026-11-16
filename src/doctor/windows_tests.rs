@@ -263,7 +263,7 @@ fn what_does_not_work_on_windows_yet_is_a_line_each_and_nothing_to_put_right() {
 #[test]
 fn the_list_does_not_say_that_a_hook_cannot_ask_which_program_started_it_for_it_asks_and_climbs() {
     // A hook finds its own parent in the list of the programs that Windows gives (`os_process::parent_id`) and walks up through it (`outside::find_agent` over `outside::processes`);
-    // `procinfo::chain_tests` starts `cmd /c` inside `cmd /c` and walks up through both. The row that said it could not was stale (the count of the Windows laptop, G22).
+    // `procinfo::chain_tests` starts `cmd /c` inside `cmd /c` and walks up through both. The row that said it could not was stale (G22).
     for row in NOT_YET {
         assert!(row.what != "parent of a program", "`{}` is listed, and a hook asks which program started it on Windows: {}", row.what, row.says);
         assert!(!row.says.contains("which program started it"), "{}: {}", row.what, row.says);

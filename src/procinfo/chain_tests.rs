@@ -1,4 +1,4 @@
-//! The walk of a hook up to the agent above it, on Windows, over programs that really run (G22 of the count of the Windows laptop). `cursio doctor` listed `parent of a program` as
+//! The walk of a hook up to the agent above it, on Windows, over programs that really run (G22). `cursio doctor` listed `parent of a program` as
 //! not on Windows yet, and said that a hook cannot walk up to its agent. It can: the list of the programs that the system gives says who started each (`program_list`), a hook finds
 //! its own parent in it (`os_process::parent_id`) and `outside::find_agent` climbs through the shells that stand between the hook and the agent. A chain of three programs that
 //! really run is what shows it: `cmd /c` inside `cmd /c`, the way an agent's shell starts the line of a hook, and a program that waits at the bottom of it.
