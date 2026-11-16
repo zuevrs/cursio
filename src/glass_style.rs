@@ -198,7 +198,9 @@ pub const WIN_TINT_DARK: f32 = 0.34;
 pub const WIN_TINT_LIGHT: f32 = 0.20;
 
 /// A pane's card on Windows, on a DARK look: 84 per cent. It was the Mac's too until fix414 took two points off the Mac's dark pane and six off its sidebar:
-/// the acrylic of Windows is the system's own blur and its numbers were not asked to follow.
+/// the acrylic of Windows is the system's own blur and its numbers were not asked to follow. Since build324 (his A937a, «и на виндоус наверное тоже») it is, as `GLASS_DARK_TINTED` is on
+/// macOS 26 since build323, no longer what a dark pane is PAINTED at: the card lies on the window's ground and paints nothing there (`Theme::card_on_ground`), so the pane is one tone with
+/// the list, and 84 stays the number `Theme::card` holds, which the words and the pill of the picked tab (`theme::tests::picked_pairs`) are read at.
 pub const WIN_PANE_DARK: f32 = 0.84;
 /// A pane's card on a LIGHT look: 72 per cent, as on the Mac.
 pub const WIN_PANE_LIGHT: f32 = 0.72;

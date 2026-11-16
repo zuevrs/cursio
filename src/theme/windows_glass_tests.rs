@@ -16,6 +16,10 @@ fn grey(level: u8) -> Hsla {
 
 #[test]
 fn the_glass_of_windows_reads_on_every_surface_over_both_desktops_in_every_scheme() {
+    // A window of Windows is laid as Rex's is since build324: the ground under its cards, and the pane of a dark look painted with nothing (`card_on_ground`). Both belong to a window that is one of Windows, so the
+    // surfaces are read as it draws them. Mended to the new fact over the line: this test read the glass of Windows with the composition of a Mac's, under no guard.
+    #[cfg(feature = "offscreen")]
+    let _windows = crate::caption::pretend_windows();
     let mut pairs = 0;
     let mut under = Vec::new();
     for scheme in schemes::all() {
