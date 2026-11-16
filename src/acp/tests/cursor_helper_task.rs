@@ -132,12 +132,14 @@ fn the_end_of_the_helpers_call_that_says_its_title_with_a_word_that_names_no_kin
 #[test]
 fn a_tool_that_is_named_in_the_input_and_is_not_a_helpers_is_not_a_helper() {
     // Hostile: the name is read from the input of every call, and only the tools that start a child make a helper of it.
-    for (name, kind, title, then) in [
-        ("read", "read", "Read lib.rs", "read"),
-        ("shell", "execute", "`ls`", "execute"),
-        ("grep", "search", "Grep TODO", "search"),
+    for (name, kind, title, then, purpose) in [
+        ("read", "read", "Read lib.rs", "read", None),
+        // Mended to the new fact (b2041): a command that carries a `description` is told what it is for, in the event that a helper's card is told in, and the row stays no
+        // helper's (its agent is none, checked below). It is the command's own words and no card of what a helper was sent to do.
+        ("shell", "execute", "`ls`", "execute", Some("Count current folder files")),
+        ("grep", "search", "Grep TODO", "search", None),
         // The tool of the old test of this folder, whose name is no canonical one at all.
-        ("diagnosticsToolCall", "read", "Diagnostics src/lib.rs", "read"),
+        ("diagnosticsToolCall", "read", "Diagnostics src/lib.rs", "read", None),
     ] {
         let mut talk = at_work(&CURSOR);
         talk.update(json!({
@@ -147,7 +149,7 @@ fn a_tool_that_is_named_in_the_input_and_is_not_a_helpers_is_not_a_helper() {
         let told = talk.heard();
         let (_, shown, agent) = began(&told, "call-1").unwrap_or_else(|| panic!("{name}: no row in {told:?}"));
         assert_eq!((shown.as_str(), agent), (then, None), "{name}: the kind that the agent said is the kind");
-        assert!(assigned(&told, "call-1").is_none(), "{name}: no card of what a helper was sent to do: {told:?}");
+        assert_eq!(assigned(&told, "call-1").as_deref(), purpose, "{name}: no card of what a helper was sent to do; only a command says what it is for: {told:?}");
     }
     // The same with the kind that Cursor Agent gave the Task call, `other`: a name that is not a child's does not make one.
     for name in ["read", "shell", "todo", "diagnosticsToolCall", ""] {

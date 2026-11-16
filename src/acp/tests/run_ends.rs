@@ -3,7 +3,7 @@
 //! and no real program runs.
 
 use super::*;
-use crate::chat::{ChatLog, Event, Input, Item};
+use crate::chat::{ChatLog, Event, How, Input, Item};
 use crate::running::{End, Seen};
 
 /// The system's clock at engine time zero: a process that began at engine second `n` has `EPOCH + n` for its start.
@@ -99,7 +99,7 @@ fn what_the_agent_began_before_any_command_is_never_told_as_ended() {
 }
 
 #[test]
-fn a_window_that_comes_late_is_told_the_end_with_the_conversation_and_makes_one_row_of_it() {
+fn a_window_that_comes_late_is_told_the_end_with_the_conversation_and_its_row_comes_when_the_turn_ends() {
     let mut talk = with_a_server();
     talk.later(secs(60));
     looks(&mut talk, Vec::new());
@@ -111,9 +111,13 @@ fn a_window_that_comes_late_is_told_the_end_with_the_conversation_and_makes_one_
     for event in late {
         log.apply(event);
     }
+    // The turn of this Thread is still at work, so the line waits for its end, as it does in a window that was there all along (`chat::run_end_tests`).
+    assert!(log.items.iter().all(|item| !matches!(item, Item::RunEnded { .. })), "{:?}", log.items);
+    log.apply(Event::Done { how: How::Fine, words: "done".into(), secs: 1 });
     let ends: Vec<&Item> = log.items.iter().filter(|item| matches!(item, Item::RunEnded { .. })).collect();
     assert_eq!(ends.len(), 1, "{:?}", log.items);
     assert!(matches!(ends[0], Item::RunEnded { name, how: End::Ended, secs: 64, exit: None } if name == "npm run dev"), "{ends:?}");
+    assert!(matches!(log.items.last(), Some(Item::RunEnded { .. })), "it comes after the footer of the turn: {:?}", log.items);
 }
 
 #[test]
