@@ -27,14 +27,32 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     }
     candidates.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.path.cmp(&b.path)));
     let live = claude_live(&homes.claude);
+    let limit = most.saturating_mul(SLACK).max(most + 8);
+    // A one-off session of `Write for me` is not counted: the list is of what a person did.
+    let read = |candidate: &Candidate| read_head(candidate, &live, now).filter(|past| !one_off::hidden(past));
     let mut found = Vec::new();
-    for candidate in candidates.into_iter().take(most.saturating_mul(SLACK).max(most + 8)) {
-        // A one-off session of `Write for me` is not counted: the list is of what a person did.
-        if let Some(past) = read_head(&candidate, &live, now).filter(|past| !one_off::hidden(past)) {
-            found.push(past);
-        }
+    let mut looked_at: HashMap<Product, usize> = HashMap::new();
+    for candidate in candidates.iter().take(limit) {
+        *looked_at.entry(candidate.product).or_default() += 1;
+        found.extend(read(candidate));
         if found.len() >= most {
             break;
+        }
+    }
+    // The cut keeps the newest rows of each agent whatever the times of the others are (`fair_cut`). An agent that is at work every day has the newest files, and they fill
+    // the list before a file of another agent is looked at: that agent is read on from where its files were left, until it has as many rows as the cut can keep for it.
+    let wanted = PER_AGENT.min(most);
+    for product in [Product::Claude, Product::Omp, Product::Pi] {
+        let mut have = found.iter().filter(|past| past.product == product).count();
+        let done = looked_at.get(&product).copied().unwrap_or(0);
+        for candidate in candidates.iter().filter(|candidate| candidate.product == product).skip(done).take(limit) {
+            if have >= wanted {
+                break;
+            }
+            if let Some(past) = read(candidate) {
+                found.push(past);
+                have += 1;
+            }
         }
     }
     // Codex lists its own, as it does for a project: its files, the names it shows, and what its database says (what it put
@@ -42,8 +60,8 @@ pub fn earlier_everywhere(homes: &Homes, most: usize, now: SystemTime) -> Vec<Pa
     found.extend(codex::all(&homes.codex, most, None, now, false));
     found.retain(|past| !one_off::hidden(past));
     found.sort_by(|a, b| b.at.cmp(&a.at).then_with(|| a.id.cmp(&b.id)));
-    found.truncate(most);
-    found
+    // The newest `most`, but for the newest of each agent, as the list of a project is cut (`fair_cut`).
+    fair_cut(found, most)
 }
 
 /// The session a file tells of, when it tells of one that is over.
@@ -178,6 +196,63 @@ mod tests {
         write(&homes.claude.join("projects/-work-app/live1.jsonl"), &[&claude_line(&in_json("/work/app"), "Still at it")], 5, now);
         write(&homes.claude.join("sessions/1.json"), &[&format!(r#"{{"pid":{},"sessionId":"live1"}}"#, std::process::id())], 5, now);
         assert!(earlier_everywhere(&homes, 10, now).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    /// A session of omp, or of pi (which files its sessions the same way) in `home`, begun in `/work/app` and written `age` seconds ago.
+    fn omp_session(home: &Path, id: &str, age: u64, now: SystemTime) {
+        let title = format!(r#"{{"type":"title","title":"asked {id}"}}"#);
+        let header = format!(r#"{{"type":"session","id":"{id}","cwd":"{}"}}"#, in_json("/work/app"));
+        write(&home.join(format!("sessions/--work-app--/20261001_{id}.jsonl")), &[&title, &header], age, now);
+    }
+
+    #[test]
+    fn one_busy_agent_does_not_push_two_quiet_ones_out_of_the_list_of_every_folder() {
+        let dir = folder("fair");
+        let now = SystemTime::now();
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
+        // Claude Code was at work all day: 60 sessions in six folders, 100 to 159 seconds old. omp and pi were used last week: three sessions each, five and
+        // six days old. The list is asked to be 30 long.
+        for n in 0..60u64 {
+            let (id, place) = (format!("c{n:02}"), n % 6);
+            let file = homes.claude.join(format!("projects/-work-app{place}/{id}.jsonl"));
+            write(&file, &[&claude_line(&in_json(&format!("/work/app{place}")), &format!("asked {id}"))], 100 + n, now);
+        }
+        for (n, id) in ["o1", "o2", "o3"].into_iter().enumerate() {
+            omp_session(&homes.omp, id, 5 * 86_400 + n as u64, now);
+        }
+        for (n, id) in ["p1", "p2", "p3"].into_iter().enumerate() {
+            omp_session(&homes.pi, id, 6 * 86_400 + n as u64, now);
+        }
+        let found = earlier_everywhere(&homes, 30, now);
+        let ids: Vec<&str> = found.iter().map(|past| past.id.as_str()).collect();
+        assert_eq!(found.len(), 30, "the list is as long as it was asked to be");
+        assert_eq!(ids[24..], ["o1", "o2", "o3", "p1", "p2", "p3"], "the three of omp and the three of pi are in it, at the end: the order is still by time");
+        assert!(ids[..24].iter().enumerate().all(|(n, id)| *id == format!("c{n:02}")), "and the rest are the newest of Claude Code, in order: {ids:?}");
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_quiet_agent_with_many_sessions_has_its_newest_25_in_the_list_of_every_folder_and_the_rest_of_the_places_go_by_time() {
+        let dir = folder("fair-many");
+        let now = SystemTime::now();
+        let homes = Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") };
+        // Claude Code: 100 sessions, 100 to 199 seconds old. omp: 30 sessions, a week old. The list is asked to be 60 long, and two agents share it.
+        for n in 0..100u64 {
+            let id = format!("c{n:02}");
+            let file = homes.claude.join(format!("projects/-work-app/{id}.jsonl"));
+            write(&file, &[&claude_line(&in_json("/work/app"), &format!("asked {id}"))], 100 + n, now);
+        }
+        for n in 0..30u64 {
+            omp_session(&homes.omp, &format!("o{n:02}"), 7 * 86_400 + n, now);
+        }
+        let found = earlier_everywhere(&homes, 60, now);
+        let ids: Vec<&str> = found.iter().map(|past| past.id.as_str()).collect();
+        assert_eq!(found.len(), 60, "the list is as long as it was asked to be");
+        let omp: Vec<&str> = ids.iter().copied().filter(|id| id.starts_with('o')).collect();
+        assert_eq!(omp.len(), 25, "omp keeps its newest 25, which is what the cut keeps for an agent, and no more: {ids:?}");
+        assert!(omp.iter().enumerate().all(|(n, id)| *id == format!("o{n:02}")), "and they are its newest: {omp:?}");
+        assert!(ids[..35].iter().enumerate().all(|(n, id)| *id == format!("c{n:02}")), "the other 35 places go by time, to the newest of Claude Code: {ids:?}");
         let _ = std::fs::remove_dir_all(dir);
     }
 }
