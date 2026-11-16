@@ -19,6 +19,8 @@ use gpui_kit::component::input::{Input as MaskedLine, InputState};
 use gpui_kit::{KeyDownEvent, Keystroke};
 use std::rc::Rc;
 
+mod lost_answer;
+
 /// How long a card whose answer went waits for the agent to take it before it can be pressed again (an agent that does not take what it was
 /// sent would otherwise leave a card that nothing can be done with).
 const SENT_WAIT: Duration = Duration::from_millis(2500);
@@ -52,6 +54,8 @@ pub(super) struct AskState {
     pub lit: Option<Lit>,
     /// The files that go with the answer of the question that is asked (`ask_files`): they are let go of with it.
     pub files: super::ask_files::AskFiles,
+    /// The words of an answer that a question took with it when it went (`lost_answer`): one quiet line over the field gives them back.
+    pub lost: Option<lost_answer::Lost>,
     /// A test says whether motion is wanted in its window alone: the answer of `widgets::moves` is every test's.
     #[cfg(test)]
     pub motion: Option<bool>,
@@ -82,6 +86,7 @@ impl AskState {
                 permit: false,
                 lit: None,
                 files: super::ask_files::AskFiles::default(),
+                lost: None,
                 #[cfg(test)]
                 motion: None,
             },
@@ -469,6 +474,8 @@ impl ChatView {
             (Some((was, _)), Some((now, _))) if was == now => self.ask.draft.moved + 1,
             _ => 0,
         };
+        // A question that went away while its answer was being written leaves the words in a line over the field (`lost_answer`), before the field is wiped for the next card.
+        self.lost_keep(self.ask.of, place, cx);
         self.ask.of = place;
         // A card that asks gives the place to the one that was kept lit.
         if place.is_some() {
