@@ -344,14 +344,18 @@ mod tests {
 
     #[test]
     fn a_chain_of_hundreds_of_levels_is_read_where_serde_json_refuses_it() {
-        // Each turn is two entries deep, so 500 turns are 1,000 levels of nesting: far past what the parser takes.
-        let mut nested = node(user("u499", Some("a498"), "last", 499), vec![node(agent("a499", Some("u499")), vec![])]);
-        for n in (0..499).rev() {
-            let parent = if n == 0 { None } else { Some(format!("a{}", n - 1)) };
-            let user_entry = user(&format!("u{n}"), parent.as_deref(), &format!("turn {n}"), n as u64);
-            nested = node(user_entry, vec![node(agent(&format!("a{n}"), Some(&format!("u{n}"))), vec![nested])]);
+        // Each turn is two entries deep, so 500 turns are 1,000 levels of nesting: far past what the parser takes. The line is written level by level,
+        // as text, and is never held as a `Value`: a `Value` that deep is copied, written and dropped by recursion, which needs more stack than the
+        // 2 MiB that the thread of a test has by default on Windows, and what the reader is given is a line of text.
+        let mut text = String::from(r#"{"id":"cursio-9","type":"response","command":"get_tree","success":true,"data":{"tree":["#);
+        for n in 0..500u64 {
+            let parent = (n > 0).then(|| format!("a{}", n - 1));
+            let words = if n == 499 { "last".to_string() } else { format!("turn {n}") };
+            let (turn, reply) = (user(&format!("u{n}"), parent.as_deref(), &words, n), agent(&format!("a{n}"), Some(&format!("u{n}"))));
+            text.push_str(&format!(r#"{{"entry":{turn},"children":[{{"entry":{reply},"children":["#));
         }
-        let text = line(json!([nested]), "a499");
+        text.push_str(&"]}]}".repeat(500));
+        text.push_str(r#"],"leafId":"a499"}}"#);
         assert!(serde_json::from_str::<Value>(&text).is_err(), "the fixture must be deeper than the parser's limit");
         let turns = read(&text);
         assert_eq!(turns.len(), MOST_TURNS.min(500));
