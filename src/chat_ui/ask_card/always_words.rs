@@ -64,7 +64,12 @@ fn cut_covered(covered: &str) -> String {
 
 /// Whether the three buttons are in one line of `across` points: the label, the others, and the `GAP` between each.
 fn one_line(label: &str, others: &[&str], across: f32) -> bool {
-    let buttons = std::iter::once(label).chain(others.iter().copied()).collect::<Vec<_>>();
+    in_one_line(Some(label), others, across)
+}
+
+/// Whether the buttons are in one line of `across` points: the label of `Always allow` where the line has one, the others, and the `GAP` between each.
+pub(super) fn in_one_line(always: Option<&str>, others: &[&str], across: f32) -> bool {
+    let buttons = always.into_iter().chain(others.iter().copied()).collect::<Vec<_>>();
     let widths: f32 = buttons.iter().map(|label| button_width(label)).sum();
-    widths + anatomy::GAP * (buttons.len() - 1) as f32 <= across
+    widths + anatomy::GAP * buttons.len().saturating_sub(1) as f32 <= across
 }
