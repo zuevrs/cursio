@@ -81,4 +81,22 @@ impl Engine {
         let words = if why.is_empty() { format!("{who} did not {verb} the goal.") } else { format!("{who} did not {verb} the goal: {why}") };
         self.agent_note(words, true, out);
     }
+
+    // ---- what the person writes next
+
+    /// What the agent says the person writes next, or that it takes the prediction back (`suggestions: []`). A window is told only what changed.
+    fn air_suggestion(&mut self, said: Option<String>, out: &mut Vec<Out>) {
+        let held = match &self.chat.suggestion {
+            Some(chat::Event::Suggestion { text }) => text.clone(),
+            _ => None,
+        };
+        if held != said {
+            self.window(out, chat::Event::Suggestion { text: said });
+        }
+    }
+
+    /// A message is sent: the prediction of the one before it is spent.
+    pub(super) fn air_prompt_sent(&mut self, out: &mut Vec<Out>) {
+        self.air_suggestion(None, out);
+    }
 }

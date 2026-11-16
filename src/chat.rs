@@ -619,6 +619,12 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit: Option<i32>,
     },
+    /// What the agent says that the person will write next (AIR `promptSuggestions`, `acp::air::suggestion_of`): the first words that are not blank, shown grey in the field
+    /// while it is empty, and taken with Tab; `None` takes it away (the agent said none, or a new message was sent). It is no part of the conversation, and what is told last is what is.
+    Suggestion {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
     /// The agent's own record of something that went wrong with the session (AIR `sessionFailure`): ONE row of the conversation for each `Failure::id`, which a record of the same
     /// id and a higher revision takes the place of without moving it (`ChatLog::apply`); the same revision or a lower one is let go of.
     Failure { failure: Failure },
@@ -1642,6 +1648,8 @@ pub struct ChatLog {
     pub goal: Option<Goal>,
     /// Latest composer prefill `(seq, text)` requested by an extension (`Event::EditorText`).
     pub editor_prefill: Option<(u64, String)>,
+    /// What the agent says that the person writes next, `(seq, text)` (`Event::Suggestion`): the seq says which one a window has put away (Escape, a typed letter).
+    pub suggestion: Option<(u64, String)>,
     /// The last link that was to be opened `(seq, url)` (`Event::OpenUrl`); the window opens a link whose `seq` it has not seen.
     pub open_url: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
@@ -2702,6 +2710,7 @@ impl ChatLog {
                 }
             }
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
+            Event::Suggestion { text } => self.suggestion = text.map(|text| (self.told, text)),
             Event::Failure { failure } => self.record_failure(failure),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
@@ -2777,6 +2786,12 @@ impl ChatLog {
             return false;
         }
         !self.items[at + 1..].iter().any(|item| matches!(item, Item::Failure(_) | Item::User { .. }))
+    }
+
+    /// Whether the agent is in plan mode: its `mode` (Claude Code, Cursor Agent, OpenCode, omp) or Codex's `collaboration_mode` is `plan`. What an agent predicts that the
+    /// person writes next is not shown in plan mode: the next word there is the plan's.
+    pub fn in_plan_mode(&self) -> bool {
+        self.settings.iter().any(|setting| matches!(setting.id.as_str(), "mode" | "collaboration_mode") && setting.current.eq_ignore_ascii_case("plan"))
     }
 
     /// Whether the turn that was over last did not end well and the person has said nothing since: its footer says it failed, or the agent put a record of an error in the Thread
@@ -4356,6 +4371,8 @@ mod tests {
             Event::Over,
             Event::Login { on: true },
             Event::Login { on: false },
+            Event::Suggestion { text: Some("Now add a test for the empty case".into()) },
+            Event::Suggestion { text: None },
             Event::Failure {
                 failure: Failure {
                     id: "inc-1".into(),

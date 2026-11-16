@@ -563,6 +563,11 @@ impl ChatView {
                     cx.stop_propagation();
                     return;
                 }
+                // What the agent predicted that the person writes next stands in the empty field: Escape puts it away.
+                if this.put_away_suggestion(window, cx) {
+                    cx.stop_propagation();
+                    return;
+                }
                 if this.empty && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || log.asked().is_some()) {
                     this.stop(cx);
                     cx.stop_propagation();
@@ -610,7 +615,10 @@ impl ChatView {
                     .xsmall()
                     .text_size(px(PROSE))
                     .line_height(px(field::LINE)),
-            );
+            )
+            // The quiet `Tab` key at the end of the first line while a prediction of the agent stands in the empty field (`suggest.rs`).
+            .relative()
+            .children(self.suggestion_tab(cx));
         let input = named(input, || "chat-input".to_string());
         // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, and the voice and the
         // Send/Stop button at the right, one row of 28 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row

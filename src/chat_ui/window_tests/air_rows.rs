@@ -76,6 +76,93 @@ fn the_goals_line_draws_a_button_only_for_an_action_that_the_agent_listed(cx: &m
     }
 }
 
+// ---- what the person writes next
+
+fn plan_mode() -> Event {
+    let choice = |value: &str| Choose { value: value.into(), name: value.into(), note: String::new(), group: String::new() };
+    Event::Settings {
+        items: vec![Setting {
+            id: "mode".into(),
+            name: "Mode".into(),
+            category: "mode".into(),
+            current: "plan".into(),
+            choices: vec![choice("default"), choice("plan")],
+            note: String::new(),
+        }],
+    }
+}
+
+fn says(cx: &mut TestAppContext, view: &Entity<ChatView>) -> String {
+    cx.update(|cx| view.read(cx).says.clone())
+}
+
+fn focus_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+    cx.update_window(handle, |_, window, cx| {
+        let focus = view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+#[gpui_kit::test]
+fn a_prediction_stands_grey_in_the_empty_field_with_a_quiet_tab_and_tab_takes_it_and_sends_nothing(cx: &mut TestAppContext) {
+    let told = at_rest("Codex", vec![Event::Suggestion { text: Some("run the tests again".into()) }]);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told);
+    let boxes = drawn(cx, handle, &view);
+    assert!(boxes.contains_key("chat-suggestion-tab"), "the quiet key: {:?}", names_with(&boxes, "chat-"));
+    assert_eq!(says(cx, &view), "run the tests again", "the field says it in grey, where it says what it always said");
+    let rows = cx.update(|cx| terminal.read(cx).chat().expect("a Thread").items.len());
+    focus_field(cx, handle, &view);
+    cx.simulate_keystrokes(handle, "tab");
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| view.read(cx).draft(cx)), "run the tests again", "Tab puts it in the field");
+    assert_eq!(cx.update(|cx| terminal.read(cx).chat().expect("a Thread").items.len()), rows, "and sends nothing: no message was added");
+    let boxes = drawn(cx, handle, &view);
+    assert!(!boxes.contains_key("chat-suggestion-tab"), "the field is not empty now: the key is gone");
+}
+
+#[gpui_kit::test]
+fn escape_puts_the_prediction_away_and_the_field_says_its_ordinary_words(cx: &mut TestAppContext) {
+    let told = at_rest("Claude Code", vec![Event::Suggestion { text: Some("commit it".into()) }]);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, told);
+    drawn(cx, handle, &view);
+    assert_eq!(says(cx, &view), "commit it");
+    focus_field(cx, handle, &view);
+    cx.simulate_keystrokes(handle, "escape");
+    cx.run_until_parked();
+    let boxes = drawn(cx, handle, &view);
+    assert!(!boxes.contains_key("chat-suggestion-tab"), "the key is gone");
+    assert_ne!(says(cx, &view), "commit it", "the field has its own words again: {}", says(cx, &view));
+    assert_eq!(cx.update(|cx| view.read(cx).draft(cx)), "", "and nothing was put in it");
+    // What the agent says next is a new prediction, which the person has not put away.
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Suggestion { text: Some("push it".into()) }], cx)));
+    let boxes = drawn(cx, handle, &view);
+    assert!(boxes.contains_key("chat-suggestion-tab") && says(cx, &view) == "push it", "{:?}", names_with(&boxes, "chat-"));
+}
+
+#[gpui_kit::test]
+fn a_prediction_is_not_shown_while_the_agent_works_or_in_plan_mode_or_after_a_failed_turn_or_when_it_is_taken_back(cx: &mut TestAppContext) {
+    let suggestion = || Event::Suggestion { text: Some("commit it".into()) };
+    let shown = |cx: &mut TestAppContext, told: Vec<Event>| {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
+        drawn(cx, handle, &view).contains_key("chat-suggestion-tab")
+    };
+    assert!(shown(cx, at_rest("Codex", vec![suggestion()])), "at rest, in an empty field: it is shown");
+    assert!(!shown(cx, at_rest("Codex", vec![suggestion(), Event::Working { doing: Some("Editing".into()), secs: 1 }])), "not while the agent works");
+    assert!(!shown(cx, at_rest("Claude Code", vec![plan_mode(), suggestion()])), "not in plan mode");
+    let failed = vec![
+        Event::Hello { who: "Codex".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s1".into()) },
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Done { how: How::Failed, words: "it failed".into(), secs: 1 },
+        suggestion(),
+    ];
+    assert!(!shown(cx, failed), "not after a turn that failed: the field says what it always said");
+    assert!(!shown(cx, at_rest("Codex", vec![suggestion(), Event::Suggestion { text: None }])), "not when the agent takes it back");
+    assert!(!shown(cx, at_rest("Codex", vec![Event::Suggestion { text: Some("   ".into()) }])), "and a prediction of blanks is none");
+}
+
 // ---- the agent's own record of a failure
 
 fn buttons(boxes: &Boxes) -> Vec<&'static str> {

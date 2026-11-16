@@ -309,6 +309,8 @@ mod run_end;
 // The one card of the Thread: the frame, the head, the rows and the foot that the card of the files a turn changed, the queue of messages that wait and the plan are drawn
 // from (`build315_thread_cards_one_style`), and the key cap that the rows of a question have their letter in.
 mod thread_card;
+// What the agent says that the person writes next (AIR `promptSuggestions`): grey in the empty field, with a `Tab` that takes it.
+mod suggest;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1229,6 +1231,8 @@ pub struct ChatView {
     /// when the keyboard is in it. Only a pointer: the field goes with its menu.
     model_search: Option<WeakEntity<Field>>,
     prefill_seq: u64,
+    /// The prediction of the agent that the person put away (Escape, or a first letter typed): the `seq` of what `ChatLog::suggestion` held then. One that is newer shows again.
+    suggestion_away: u64,
     /// The last link that the log told to open (`ChatLog::open_url`) that this window has opened or has found already told when it began.
     link_seq: u64,
     pub(crate) draft_task: Option<gpui_kit::Task<()>>,
@@ -1673,7 +1677,11 @@ impl ChatView {
                 InputEvent::Change => {
                     let empty = this.composer.read(cx).value().trim().is_empty();
                     if empty != this.empty {
+                        // A first letter put away what the agent predicted (it is not shown again for the same prediction, though the field is emptied again), and the field says
+                        // its ordinary words (`address`).
+                        this.suggestion_typed_over(cx);
                         this.empty = empty;
+                        this.address(window, cx);
                         cx.notify();
                     }
                     this.draft_edited = true;
@@ -1706,6 +1714,20 @@ impl ChatView {
                 this.draft_save_now(cx);
                 async {}
             }),
+            // Tab takes what the agent predicts that the person writes next (`suggest.rs`). It is asked for before the key bindings are, as the menu of the model asks for its Tab: the
+            // window binds Tab to walk the keyboard on, a binding is used before a key-down listener, and no listener of ours would hear the key. A modifier makes it another key.
+            {
+                let this = cx.weak_entity();
+                cx.intercept_keystrokes(move |event, window, cx| {
+                    let key = &event.keystroke;
+                    if key.key != "tab" || key.modifiers.modified() {
+                        return;
+                    }
+                    if this.update(cx, |view, cx| view.take_suggestion(window, cx)).unwrap_or(false) {
+                        cx.stop_propagation();
+                    }
+                })
+            },
         ];
         // The seconds that it has been at work are counted on the screen, and every third second how long each program it left running has been there
         // (the tray: a Thread that has none draws nothing for it).
@@ -1819,6 +1841,7 @@ impl ChatView {
             find_told: told_at_first,
             model_search: None,
             prefill_seq: 0,
+            suggestion_away: 0,
             link_seq: told_at_first,
             draft_task: None,
             draft_keys: Vec::new(),

@@ -208,6 +208,9 @@ pub(super) struct Telling {
     running: Option<chat::Event>,
     /// The command at work whose row has a Stop, as it was last told (`tray.rs`): a state of the Thread, told again to a window that comes later.
     foreground: Option<chat::Event>,
+    /// What the agent says that the person writes next (`Event::Suggestion`), and the values it recommends for its settings (`Event::Recommended`): states of the
+    /// Thread and no part of the conversation, told again to a window that comes later.
+    suggestion: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -1354,6 +1357,7 @@ impl Engine {
             chat::Event::Rewindable { .. } => self.chat.rewindable = Some(event.clone()),
             chat::Event::Steerable { .. } => self.chat.steerable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
+            chat::Event::Suggestion { .. } => self.chat.suggestion = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
@@ -1548,6 +1552,9 @@ impl Engine {
         }
         if let Some(goal) = self.chat.goal.clone() {
             out.push(Out::Chat(goal));
+        }
+        if let Some(suggestion) = self.chat.suggestion.clone() {
+            out.push(Out::Chat(suggestion));
         }
         if let Some(takes) = self.chat.takes.clone() {
             out.push(Out::Chat(takes));
