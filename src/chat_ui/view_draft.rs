@@ -1094,7 +1094,8 @@ impl ChatView {
             return;
         }
         // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of
-        // a Thread that begins, which has its row at once (`early_row`, below).
+        // a Thread that begins, which has its row at once (`show_first_words`, below). That row has no page either, as a message that waits has none: it
+        // is the first row of a list that has nothing above it to put out of sight.
         let waits = !ready
             || self
                 .terminal
@@ -1106,8 +1107,6 @@ impl ChatView {
         // then pressed `Send now`, at the place that it takes in the strip (`Engine::send_now` finds it there by its words).
         let steer_at = (ready && send_ways::ways(self.send_facts(cx)).of_key(key) == send_ways::SendAs::Steer)
             .then(|| self.terminal.read(cx).chat().map_or(0, waiting_at_end));
-        // The first message said before the agent is up stands in the conversation as a row and not in the strip (`show_first_words`).
-        let mut early_row = false;
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let said_files = files.clone();
@@ -1123,7 +1122,8 @@ impl ChatView {
                     // and a message that is taken back or moved leaves it where it was.
                     self.restart_prelude = saved_prelude.clone();
                     self.hold(text.clone(), files);
-                    early_row = self.show_first_words(cx);
+                    // The first message said before the agent is up stands in the conversation as a row and not in the strip.
+                    self.show_first_words(cx);
                     true
                 }
             } else {
@@ -1146,8 +1146,6 @@ impl ChatView {
         if !sent {
             return;
         }
-        // A message that stands in the conversation at once is said into it, and what waits in the strip is not.
-        let waits = waits && !early_row;
         self.clear_field(window, cx);
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
         // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.
