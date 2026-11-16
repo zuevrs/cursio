@@ -209,6 +209,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`MessageScrollerState::wheel_frame` says the move goes on only until its spring has settled, about 150 ms after the last notch; none begins where motion is not wanted, and a stepped clock asks for nothing",
     },
+    // Added with the settling of the rows when the pane's width changes (build310, F08): one call, in the frame of the row's box, and it asks only while a box is on its way.
+    Row {
+        file: "src/chat_ui/scroller/reflow.rs",
+        calls: 1,
+        what: "the rows settle to their new heights when the width of the pane changes (`scroller/reflow.rs`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Reflow::see` says yes while a box is on its way to the height of its row (a tenth of a second, a little more where it is more than a line) and once for a change of more than a screenful that is to be drawn whole; it says no at rest, none begins where motion is not wanted or the window is not in front, and a stepped clock asks for nothing",
+    },
     Row {
         file: "src/chat_ui/history_rail.rs",
         calls: 2,

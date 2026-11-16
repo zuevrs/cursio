@@ -28,6 +28,12 @@
 //! a half, in a move that each further notch turns and does not queue behind. It is one listener of the capture phase before the band's own, one move for
 //! the list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the band's,
 //! as it was, and so is every wheel where motion is not wanted.
+//!
+//! And the rows settle when the pane's width changes (`reflow`, build310, F08): a split, a dock that opens or the drag of an edge wraps the paragraphs again, and each row that gains or
+//! loses a line goes to its new height over about a tenth of a second, where it moved every row under it by a whole line in one frame. The row at the top of the list stays where it is.
+//! The list forgets the height of every row when its width changes, so the heights of the rows that were on the screen are read from it just before, in the frame of the change, by a
+//! mark that stands before the list among the children of its box (`reflow::probe`), and the closure that draws a row holds it in a box that goes from that height to the row's
+//! (`reflow::wrap`).
 
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollBounce, ScrollBounceMotion, ScrollbarHandle};
@@ -40,7 +46,7 @@ use gpui_kit::{
     RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px,
     rems,
 };
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
@@ -48,7 +54,9 @@ use std::time::{Duration, Instant};
 
 use super::scroll_log;
 
+pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
+use reflow::Reflow;
 use wheel::{Room, Wheel};
 
 /// How far past the box the list builds rows (the library's number).
@@ -104,6 +112,8 @@ pub struct MessageScrollerState {
     generation: u64,
     /// The glide of a mouse wheel that is on its way, if one is (`wheel`).
     wheel: Wheel,
+    /// The heights that the rows had before the pane's width changed, for the rows that settle to their new ones (`reflow`): shared with the closure that draws the rows.
+    reflow: Rc<RefCell<Reflow>>,
 }
 
 impl MessageScrollerState {
@@ -122,7 +132,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -164,6 +174,7 @@ impl MessageScrollerState {
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.generation += 1;
         self.wheel.cancel();
+        self.reflow.borrow_mut().clear();
         cx.notify();
     }
 
@@ -174,6 +185,8 @@ impl MessageScrollerState {
         }
 
         let neighbor = old_range.start.checked_sub(1);
+        // The rows from the place of the splice on are other rows than they were, and what was kept of their heights is of rows that are not there.
+        self.reflow.borrow_mut().forget_from(old_range.start);
         self.list_state.splice(old_range, count);
         self.generation += 1;
 
@@ -505,9 +518,9 @@ impl RenderOnce for MessageScroller {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
-        let (list_state, scrolled_up) = {
+        let (list_state, scrolled_up, reflow) = {
             let state = self.state.read(cx);
-            (state.list_state.clone(), state.is_scrolled_up())
+            (state.list_state.clone(), state.is_scrolled_up(), state.reflow.clone())
         };
         let show_jump_button = self.jump_button && scrolled_up;
         let jump_button_visibility = if self.jump_button {
@@ -551,10 +564,11 @@ impl RenderOnce for MessageScroller {
         // Read the count outside the row closure: the list holds a mutable borrow of its state while rendering rows, so the closure must not
         // borrow it again. The count is stable within one render pass.
         let item_count = list_state.item_count();
+        let row_reflow = reflow.clone();
         let list = list(list_state.clone(), move |index, window, cx| {
             #[cfg(test)]
             rows_asked::one();
-            div()
+            let row = div()
                 .w_full()
                 .min_w_0()
                 .px_3()
@@ -562,7 +576,9 @@ impl RenderOnce for MessageScroller {
                 .when(index + 1 < item_count, |this| this.pb_8())
                 .refine_style(&row_style)
                 .child(renderer(index, window, cx))
-                .into_any_element()
+                .into_any_element();
+            // A row that was on the screen when the pane's width changed is held in a box that goes to its new height (`reflow`); every other row is as it is.
+            reflow::wrap(&row_reflow, index, row)
         })
         .size_full()
         .min_h_0()
@@ -583,6 +599,8 @@ impl RenderOnce for MessageScroller {
             .size_full()
             .min_h_0()
             .min_w_0()
+            // The mark that reads the heights of the rows before the list forgets them stands before the list: it is prepared first, and knows the new width.
+            .child(reflow::probe((root_id.clone(), "reflow").into(), list_state.clone(), reflow, self.padding.0))
             .child(list)
             .when_some(log, |this, path| this.child(wheel_log(path)))
             .child(wheel_glide(glide_state, padded.clone()));
