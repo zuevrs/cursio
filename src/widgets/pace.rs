@@ -89,7 +89,7 @@ pub fn machine() -> Machine {
     machine
 }
 
-/// A test never reads the machine that it runs on: it is on power unless the test says (`assume`), so that what a test pins does not depend on the laptop it runs on.
+/// A test never reads the machine that it runs on: it is on power unless the test says (`assume`), so that what a test pins does not depend on the Mac it runs on.
 #[cfg(test)]
 pub fn machine() -> Machine {
     ASSUMED.with(std::cell::Cell::get)
@@ -135,7 +135,7 @@ mod system {
     use core_foundation::base::{CFType, CFTypeRef, TCFType};
     use core_foundation::string::{CFString, CFStringRef};
     use objc2::msg_send;
-    use objc2::runtime::{AnyClass, AnyObject, Bool};
+    use objc2::runtime::{AnyObject, Bool};
 
     #[link(name = "IOKit", kind = "framework")]
     unsafe extern "C" {
@@ -164,7 +164,9 @@ mod system {
 
     /// Whether Low Power Mode is on: the one call that `NSProcessInfo` has for it, `isLowPowerModeEnabled`.
     pub fn low_power() -> bool {
-        let Some(class) = AnyClass::get(c"NSProcessInfo") else { return false };
+        // Foundation's own class, which every process that has a window has loaded, so the macro finds it. Naming it through the macro, and not as a string,
+        // also keeps its name out of the texts that the words lint counts as the window's own.
+        let class = objc2::class!(NSProcessInfo);
         // SAFETY: `processInfo` is the process's shared object (never nil), and `isLowPowerModeEnabled` is a getter that takes nothing and answers a BOOL.
         unsafe {
             let info: *mut AnyObject = msg_send![class, processInfo];
