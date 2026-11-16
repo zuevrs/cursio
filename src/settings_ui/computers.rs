@@ -331,7 +331,7 @@ pub(super) struct Extras {
     /// Whether the name of a computer to add is asked for (`Name it`): left alone it is made from where ssh goes.
     pub(super) name_open: bool,
     /// The row menu open for a reached computer, and the window position it was opened at.
-    menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
+    pub(super) menu: Option<(String, gpui_kit::Point<gpui_kit::Pixels>)>,
     /// The computer whose line is lit while another is carried over the list: the one that the carried line would take the place of.
     pub(super) over: Option<String>,
     _changes: Vec<Subscription>,
@@ -1145,6 +1145,8 @@ impl SettingsView {
             .machine_named(name)
             .is_some_and(|machine| machine.command.as_deref().is_some_and(|command| !command.trim().is_empty()));
         let rollback = self.computers.previous.get(name).cloned().filter(|_| !runs_own_program);
+        let (can_up, can_down) = (self.computer_can_step(name, true), self.computer_can_step(name, false));
+        let (up_name, down_name) = (name.to_string(), name.to_string());
         let (try_name, watch_name, agents_name, update_name, back_name, ports_name, files_name) = (
             name.to_string(),
             name.to_string(),
@@ -1283,6 +1285,15 @@ impl SettingsView {
                         this.computers.menu = None;
                         this.toggle_block(&files_name, Block::Files, window, cx);
                     })),
+            )
+            // The order of the list without a hand on a pointer: the same order that a drop on the neighbour makes (`computer_order.rs`).
+            .child(
+                menu_item(("move-up-machine", ix), format!("move-up-machine-{ix}"), tr!("Move up").into(), false, !can_up)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.computer_step(&up_name, true, cx))),
+            )
+            .child(
+                menu_item(("move-down-machine", ix), format!("move-down-machine-{ix}"), tr!("Move down").into(), false, !can_down)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.computer_step(&down_name, false, cx))),
             );
         gpui_kit::deferred(
             div()
