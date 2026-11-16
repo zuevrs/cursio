@@ -106,7 +106,7 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
                 speak(&mut blocks, Voice::Agent);
                 blocks.push(Block::Text(quoted(&format!("{}: {}", one_line(name), words.trim()))));
             }
-            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } => {}
+            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::RunEnded { .. } => {}
         }
     }
     let mut out = format!("# Thread with {who}\n");
