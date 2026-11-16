@@ -438,7 +438,7 @@ impl Workspace {
             self.close_palette(window, cx);
         }
         if self.closed.is_empty() {
-            self.say_here("No tab was closed lately".to_string(), true, cx);
+            self.say_here("No tab was closed lately".to_string(), false, cx);
             return;
         }
         let home = crate::procinfo::home();

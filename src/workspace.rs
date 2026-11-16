@@ -843,6 +843,9 @@ mod closed_tab_worn_tests;
 // A Thread that nobody spoke in has no session to go back to: its tab comes back as a new Thread (`closed_record`, `reopen_closed_tab`, `fix_thread_start_burst`).
 #[cfg(all(test, feature = "offscreen"))]
 mod closed_tab_silent_tests;
+// `No tab was closed lately` is a plain note, not an error (`reopen_closed_tab`, `open_closed_tabs`, b1887).
+#[cfg(all(test, feature = "offscreen"))]
+mod closed_tab_none_tests;
 // A press into a field that a Thread draws besides its line to write in (the bar of its find, the box that edits a message, the answer to a helper, the card
 // that asks) makes that pane the one that has the keyboard (`Workspace::sync_focus`).
 #[cfg(all(test, feature = "offscreen"))]
