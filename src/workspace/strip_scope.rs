@@ -511,8 +511,11 @@ impl Workspace {
     /// The menu, hung from the chip: its left edge is where the chip's is (the bar's first thing, after the room for the window's lights) and it begins under the bar's buttons' row.
     pub(super) fn open_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = gpui_kit::point(gpui_kit::px(left_room(window.is_fullscreen(), crate::scale::factor())), gpui_kit::px(self.bar_menu_top()));
-        let popup = self.scope_popup(window, cx);
+        let (popup, field) = self.scope_popup(window, cx);
         self.show_tab_menu(LAYER, None, at, popup, window, cx);
+        if let Some(menu) = self.sidebar.menu.as_mut() {
+            menu.field = Some(field);
+        }
     }
 
     /// What the menu knows of the window now.
@@ -546,12 +549,14 @@ impl Workspace {
 
     /// The menu: a field that narrows the rows, then the rows (`rows_into`). The field is a row of the menu itself (as the model menu's search is), the keyboard goes to it once the
     /// menu has taken it for its first row, and the first row that is left is the one that is lit when words are typed, so that Return takes it.
-    fn scope_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PopupMenu> {
+    fn scope_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> (Entity<PopupMenu>, Entity<Field>) {
         let facts = Rc::new(self.scope_facts(cx));
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        PopupMenu::build(window, cx, move |menu, window, cx| {
+        // The field is made here, so that the window can hold it while the menu is up: a script's `type` is given to it (`Workspace::type_text`).
+        let field = cx.new(|cx| Field::new(tr!("Filter or create\u{2026}"), theme, 12.5, window, cx));
+        let held = field.clone();
+        let popup = PopupMenu::build(window, cx, move |menu, window, cx| {
             let menu = menu.min_w(px(MENU_LEAST)).max_h(px(MENU_MOST)).scrollable(true);
-            let field = cx.new(|cx| Field::new(tr!("Filter or create\u{2026}"), theme, 12.5, window, cx));
             let focus = field.read(cx).focus.clone();
             // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
             // never be let go of when its menu is shut.
@@ -578,7 +583,13 @@ impl Workspace {
                 });
             });
             build(menu, "", &field)
-        })
+        });
+        (popup, held)
+    }
+
+    /// The field of the menu while it is up: what a script types goes to it when it has the keyboard.
+    pub(super) fn scope_field(&self) -> Option<Entity<Field>> {
+        self.sidebar.menu.as_ref().filter(|menu| menu.layer == LAYER).and_then(|menu| menu.field.clone())
     }
 
     /// Does what a row of the menu said, and closes the menu.
