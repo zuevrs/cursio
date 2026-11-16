@@ -899,6 +899,15 @@ pub(super) fn cut(line: &str, most: usize) -> String {
     short
 }
 
+/// A line of what a call printed, as the Thread holds it: the state of it that stands (a bar that was drawn a hundred times is longer than a line of a card in states that were written
+/// over, and is cut after the state that stands and not before it, as a whole result is: `wire::last_state`), then cut to what can be shown of it, but for the line of a picture that was
+/// kept, which is the way to it (`MOST_PICTURE_LINE`). One rule for the lines of a call on every path that tells one (the bridge's, and the terminal's of `omp_rpc`), so that a long line is
+/// held the same on both, and what `chat_tools::binary_words` says of how big a call's output was (the least that it was, by the same cut) is the same on both.
+pub(super) fn held_line(line: &str) -> String {
+    let line = if line.contains('\r') { super::wire::last_state(line) } else { line };
+    cut(line, if is_kept_picture(line) { MOST_PICTURE_LINE } else { MOST_LINE })
+}
+
 /// What the content of a tool call shows: its words, and the changes of its files, all of them (`cap` is what a card
 /// shows of them).
 pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
@@ -917,7 +926,7 @@ pub(super) fn details_of(content: &[Value], diff_shown: bool) -> Vec<Detail> {
             Some("content") => {
                 let said = block_text(entry.get("content"));
                 for line in said.lines().filter(|line| !line.trim().is_empty()) {
-                    details.push(Detail::Output(cut(line, if is_kept_picture(line) { MOST_PICTURE_LINE } else { MOST_LINE })));
+                    details.push(Detail::Output(held_line(line)));
                 }
             }
             _ => {}

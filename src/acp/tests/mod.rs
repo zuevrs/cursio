@@ -888,6 +888,8 @@ mod hostile_third_pipes;
 mod hostile_third_scribe;
 mod hostile_third_lists;
 mod printed_returns;
+mod reply_lines_one_rule;
+mod streamed_bar_whole;
 mod slash_reply;
 mod stop_cancel_first;
 mod hostile_wire_parts;

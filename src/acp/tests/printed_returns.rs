@@ -125,6 +125,8 @@ fn the_pieces_of_a_bar_that_a_command_streams_make_one_line_that_the_row_reads_b
         talk.update(streamed("k1", "terminal_output", json!({"terminal_id": "t1", "data": piece})));
     }
     talk.update(json!({"sessionUpdate": "tool_call_update", "toolCallId": "k1", "status": "completed"}));
-    // The returns are in the line that the Thread was told: the row says the state that follows the last of them (`chat_tools::strip_ansi`), where it is drawn.
-    assert_eq!(printed_by(&talk.heard(), "k1"), ["progress 10%\rprogress 40%\rprogress 100%"]);
+    // Mended to the new fact (a line is held by the state that stands on it, before it is cut, whichever way it came: `transcript::held_line`): the returns were in the line that the Thread was
+    // told, and the row said the state that follows the last of them (`chat_tools::strip_ansi`) where it was drawn; the Thread is told that state now, and `streamed_bar_whole` holds the same for a
+    // bar of a hundred states, which was cut before its returns were read.
+    assert_eq!(printed_by(&talk.heard(), "k1"), ["progress 100%"]);
 }

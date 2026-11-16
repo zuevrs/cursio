@@ -118,7 +118,7 @@ fn inert_in_with(value: &mut Value, returns: bool) {
 /// The last thing that was written on a line that was written over. A program that draws a bar sends each state of it after a carriage return (`10%\r40%\r100%`), and a screen
 /// shows the state that stands. A state of nothing but blanks, or of marks that a screen does not draw (`\r   \r`: a bar that is wiped out by writing spaces over it), is no state
 /// worth keeping, and the last one before it is the line.
-fn last_state(line: &str) -> &str {
+pub(super) fn last_state(line: &str) -> &str {
     line.rsplit('\r').find(|state| !inert(state).trim().is_empty()).unwrap_or("")
 }
 
