@@ -1452,9 +1452,10 @@ mod translations {
     /// Changes panel's `ship_*` files and the file menu: Workspace +50; one text in the Thread's files: Thread +1); `b1898` takes them too and lowers the rows again.
     /// r294 raised the Thread row by 1 at the merge, by what the workers of that round wrote before they were told the rule (the agent tabs of the model menu, `agent_tabs.rs` and
     /// `model_menu/tabs_view.rs`: `Search agents`, `Add an agent`, `More agents`); `b1898` takes it too and lowers the row again.
+    /// fix434 put the sentences of the rows `Sidebar swipe` and `Auto-hide the tab list`, and the title of the second, through `tr!`: Settings goes from 1923 to 1916 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2640),
-        ("Settings", 1923),
+        ("Settings", 1916),
         ("Thread", 1300),
         ("Other window files", 941),
         ("Palette", 24),

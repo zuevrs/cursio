@@ -184,6 +184,8 @@ fn the_page_looks_at_the_readout_twice_a_second_only_while_it_is_on_the_screen(c
     let (armed, seen) = (|cx: &mut TestAppContext| cx.update(|cx| view.read(cx).swipe_tick.is_some()), |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).swipe_seen.clone()));
     drawn(cx, handle);
     assert!(armed(cx), "the readout is on the screen, so the page looks at it");
+    // A task that was only spawned has not run: let it begin, so that its timer is set before the clock is moved past it.
+    cx.run_until_parked();
     cx.executor().advance_clock(Duration::from_millis(600));
     cx.run_until_parked();
     assert!(armed(cx), "and goes on looking");
