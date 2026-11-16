@@ -1,7 +1,7 @@
 //! The pace of what never ends (F09): the breathing dot, the word that shimmers, the grid of dots and the ripples of the empty window ask a timer for
 //! their next frame at 24 a second (12 for the grid), and on a Mac that runs on its battery, that is in Low Power Mode or that says it is hot they ask
 //! for fewer: 24, 12, 6. A test never reads the machine that it runs on (`pace::assume` says what machine it is on), so what it pins does not depend on
-//! the laptop it runs on.
+//! the Mac it runs on.
 
 use super::pace::{self, Machine};
 use super::{Motion, shimmer, shimmer_pace};
