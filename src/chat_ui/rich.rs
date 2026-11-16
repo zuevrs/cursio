@@ -654,12 +654,6 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         Some(_) => object_el(&Object::Words(shown), look),
         None => shell_el(&shown, look.theme, look.mono),
     };
-    // What the agent said it runs this FOR: ONE dim line after the command in the same row, while the command runs and only where the call carried the words (`b2041`). No row is
-    // added and nothing is made up; the words are cut where the row ends.
-    let object = match purpose_words(look, cx) {
-        Some(words) => with_purpose(object, words, look),
-        None => object,
-    };
     // What it printed when that was bytes and no text (a program, a picture) is ONE quiet line that says so, with no way to more lines: the lines are boxes and replacement
     // marks that nobody reads, and they stay in the call (`binary_el`). It is read from the lines as they came, which `plain` takes the control marks out of.
     let binary = tools::binary_words(if tool.whole.is_empty() { lines } else { &tool.whole });
@@ -698,29 +692,6 @@ fn command(look: &Look, cx: &App) -> AnyElement {
         capped,
         cx,
     )
-}
-
-/// What a command at work says it is for, where the log has it (`ChatLog::purpose_of`): none once the command is over, and none for a call that said nothing.
-fn purpose_words(look: &Look, cx: &App) -> Option<String> {
-    if look.state != ToolState::Running {
-        return None;
-    }
-    look.view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.purpose_of(&look.tool.id).map(str::to_string))).ok().flatten()
-}
-
-/// The command and, after it in the same line, the words of what it is for: the command comes first and keeps its place, the words are the quiet ones of the row's other
-/// words and are cut where the row ends (`chat-command-text-…`, `chat-command-for-…`).
-fn with_purpose(object: AnyElement, words: String, look: &Look) -> AnyElement {
-    let (ix, theme) = (look.ix, look.theme);
-    div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .child(named(div().flex_shrink(1.0).min_w_0().flex().overflow_hidden().child(object), move || format!("chat-command-text-{ix}")))
-        .child(named(div().flex_1().min_w_0().truncate().text_size(px(THREAD_ROW)).text_color(dim(theme)).child(SharedString::from(words)), move || format!("chat-command-for-{ix}")))
-        .into_any_element()
 }
 
 /// How many lines of the command as it was worded its card holds before it says there are more: a script of a hundred lines is not what the

@@ -523,7 +523,6 @@ mod tabular_figures;
 mod count_rolls;
 mod verb_entry;
 mod say_it_once;
-mod command_purpose;
 mod thread_cards_one_style;
 mod air_rows;
 mod foot_axis;

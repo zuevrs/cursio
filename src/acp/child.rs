@@ -193,22 +193,6 @@ pub(super) fn assignment_of(input: Option<&Value>) -> Option<String> {
     (!whole.trim().is_empty()).then(|| cut(&whole, MOST_ASSIGNED))
 }
 
-/// The most characters of what a command is FOR that are told to a window: it is one line on a row, whatever the agent wrote.
-const MOST_PURPOSE: usize = 200;
-
-/// What a command was run FOR, in the agent's own words, where the call carries them (`b2041`): the `description` that Claude Code's `Bash` and OpenCode's `bash` have beside
-/// the `command` (an adapter that words it `command_description` is read too, and the AIR extension `_meta.jetbrains.air.commandTitle` says the same words). The first line,
-/// without the marks that move a terminal, cut to what a row can say. Nothing for a call that has none, or only space: the command line itself is never taken for it, and nothing
-/// is made up.
-pub(super) fn purpose_of(input: Option<&Value>) -> Option<String> {
-    let input = input?;
-    let words = text(input, "description").or_else(|| text(input, "command_description"))?;
-    let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;
-    let line: String = line.chars().filter(|ch| !ch.is_control()).collect();
-    let line = line.trim();
-    (!line.is_empty()).then(|| cut(line, MOST_PURPOSE))
-}
-
 /// Whether a title says nothing of its own: it is the name of the tool, which is what an agent calls a call that it has told nothing
 /// about yet.
 pub(super) fn is_generic(title: &str, name: Option<&str>) -> bool {
