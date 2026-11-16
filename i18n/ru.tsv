@@ -58,3 +58,7 @@ zoom in font larger increase	увеличить масштаб шрифт кру
 Connect to {name}	Подключиться к {name}
 {n} result	{n} результат	{n} результата	{n} результатов
 {n} more file	ещё {n} файл	ещё {n} файла	ещё {n} файлов
+
+# The Thread: the words under a message that is cut at its third line, and under one that is open (src/chat_ui/rows.rs, the button msg-fold-N)
+Show more	Показать больше
+Show less	Показать меньше
