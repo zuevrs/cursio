@@ -788,7 +788,7 @@ impl ChatView {
                             .children(offers)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
                             // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it.
-                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).px(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
+                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).pl(px(field::FOOT_LEFT)).pr(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )

@@ -389,7 +389,10 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
                 }
             }
             assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
-            assert!(b.0 >= field.0 + field::SIDE_CONTROLS - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not 8 in from the sides of the card {when}: {b:?} {field:?}");
+            // The foot line begins `field::FOOT_LEFT` in from the card's edge, so that the first chip's own padding brings its first visible thing to the axis of the `+` (the owner's A933e);
+            // the card's row and the right end of both are 8 in.
+            let left_in = if std::ptr::eq(row, &foot) { field::FOOT_LEFT } else { field::SIDE_CONTROLS };
+            assert!(b.0 >= field.0 + left_in - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not {left_in} in from the left and 8 from the right of the card {when}: {b:?} {field:?}");
             if let Some((next, n)) = row.get(at + 1) {
                 let space = n.0 - (b.0 + b.2);
                 assert!(space >= slots::GAP - 0.5, "{name} and {next} are {space} apart {when}");
@@ -401,7 +404,7 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     }
     // The foot line stands right under the card; what the card's row ends with is the model, the voice and the send.
     if let Some((name, first)) = foot.first().filter(|(name, _)| !right_of_the_foot(name)) {
-        assert!((first.0 - (field.0 + field::SIDE_CONTROLS)).abs() <= 0.5, "{name} begins the foot line 8 from the card's edge {when}: {first:?} {field:?}");
+        assert!((first.0 - (field.0 + field::FOOT_LEFT)).abs() <= 0.5, "{name} begins the foot line {} from the card's edge {when}: {first:?} {field:?}", field::FOOT_LEFT);
     }
     if let Some((name, last)) = foot.last().filter(|(name, _)| right_of_the_foot(name)) {
         assert!((field.0 + field.2 - field::SIDE_CONTROLS - (last.0 + last.2)).abs() <= 0.5, "{name} ends the foot line 8 from the card's edge {when}: {last:?} {field:?}");
@@ -464,7 +467,9 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
     // all that is beside it is the overflow and the send).
     let mut wide: std::collections::BTreeMap<(String, String), Vec<(f32, bool)>> = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {
-        for width in [360.0f32, 440.0, 520.0, 860.0] {
+        // 320 is the pane that is too narrow for all of it: the foot line starts 4 points further left since the owner's A933e (it is on the axis of the `+`), which gives the five
+        // settings and the ring of this test room at 360.
+        for width in [320.0f32, 360.0, 440.0, 520.0, 860.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);
@@ -524,8 +529,8 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
         }
         // The narrower the pane, the fewer controls are kept, and never one that a narrower pane kept and this one does not.
         let at = |width: u32| standing[&(appearance.to_string(), width)];
-        assert!(at(360) <= at(440) && at(440) <= at(520) && at(520) <= at(860), "{appearance}: what is kept grows with the pane: {:?}", [at(360), at(440), at(520), at(860)]);
-        assert!(at(360) < at(860), "{appearance}: a pane of 360 points has less in its bar than one of 860: {:?}", [at(360), at(860)]);
+        assert!(at(320) <= at(360) && at(360) <= at(440) && at(440) <= at(520) && at(520) <= at(860), "{appearance}: what is kept grows with the pane: {:?}", [at(320), at(360), at(440), at(520), at(860)]);
+        assert!(at(320) < at(860), "{appearance}: a pane of 320 points has less in its bar than one of 860: {:?}", [at(320), at(860)]);
         assert_eq!(at(860), KEEPING.len(), "{appearance}: a wide pane has room for all of it, and nothing is behind the overflow");
     }
 }
