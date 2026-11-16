@@ -274,6 +274,15 @@ struct Marks {
     /// none when that frame had the field in the middle (see `ChatView::field_room`). It is the drawn place and not the one the list ends at: the
     /// working line takes some of the field's room under the card, and what stands there is not the composer's own.
     foot: Cell<Option<(f32, f32)>>,
+    /// How high the row over the field is when it is whole, in real points, as the last frame that drew it measured it: from the top of its first line of parts to the foot of its last
+    /// (`row_listener`). A pane that is too low squeezes the row's box and the parts are laid out whole all the same, so this is what the row needs, not what it was given. None until a
+    /// frame has drawn the row, and kept while it is not drawn: a row that is left out cannot be measured, and what it needs is the same until its words or the pane's width change.
+    row_high: Cell<Option<f32>>,
+    /// How high the composer is in real points, as the last frame in which the field stood in the middle measured it (`height_mark`): the card of the field with what is docked over it and what
+    /// stands under it. It is never squeezed (`flex_none`), so it is what the block needs of the pane for the card. None until such a frame.
+    card_high: Cell<Option<f32>>,
+    /// Whether the row was built into the frame that is being drawn (`in_the_middle`): the measures of that frame ask for one more frame when they say that it should not have been (`height_mark`).
+    stood: Cell<bool>,
 }
 
 /// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`).
@@ -299,6 +308,29 @@ const DISC: f32 = 16.0;
 const GIVES_FIRST: f32 = 1_000_000.0;
 const GIVES_THEN: f32 = 1_000.0;
 const GIVES_LAST: f32 = 1.0;
+
+/// How much lower than it needs a pane may be for the row to stand: the sums of the layout are of `f32`, and a pane that is exactly as high as the row, the gap and the card is not to lose
+/// its row for the last bit of a point.
+const STANDS_WITHIN: f32 = 0.01;
+
+/// Whether the row over the field stands: only where it stands WHOLE, with the gap over the card and the card under that. The block gives way in a pane that is lower than it is
+/// (`GIVES_FIRST`, `GIVES_THEN`, `GIVES_LAST`) and the row gives last of all, so a pane that had a few points left for it drew its words with the lower half of every letter behind the
+/// card (`fix435`, his A790 again: the lower Threads of three in one tab). A row that has not the room is not drawn at all, and the card of the field stands alone in the middle. `pane` is
+/// how high the pane is, `row` and `card` how high those two are when whole and `gap` how high the gap over the card is, all in real points as the last frames measured them (`Marks`);
+/// what is not measured yet stands, as the row always did in the first frame, and the frame after it says whether it should have (`height_mark`).
+fn row_stands(pane: Option<f32>, row: Option<f32>, card: Option<f32>, gap: f32) -> bool {
+    match (pane, row, card) {
+        (Some(pane), Some(row), Some(card)) => row + gap + card <= pane + STANDS_WITHIN,
+        _ => true,
+    }
+}
+
+/// `row_stands` for what the last frames measured of this Thread's pane and of its block. `lift` is how far the pill on the card's top edge reaches over the card, which is how much the
+/// gap over the card is higher than the `S2` that it always has.
+fn row_stands_now(rest: &super::rest::Marks, marks: &Marks, lift: f32) -> bool {
+    let pane = rest.pane_bottom().zip(marks.top.get()).map(|(foot, top)| foot - top);
+    row_stands(pane, marks.row_high.get(), marks.card_high.get(), crate::scale::lens(S2 + lift))
+}
 
 /// How wide some words are in the row, in points of the design: set in the window's own font at the row's size, and rounded up to a whole point as the
 /// layout takes a line of text, so that a part that is said to fit by this measure is not cut by the layout (`narrow::one_line`).
@@ -667,7 +699,8 @@ impl ChatView {
     /// The row over the field: the folder and the branch, where it runs, and the agent. It is a row that wraps (in a pane as narrow as the
     /// phone's the agent is on a second line) and stands left under the edge of the field. The gap under it, 8 points over the field or over the line that stands
     /// on the card's top edge (the chips, fix206), where there is one, is the block's own (`in_the_middle`): it gives way where the pane is too low for the block, and
-    /// the row itself gives way after it, last of what the block holds (`GIVES_LAST`, b1893).
+    /// the row itself gives way after it, last of what the block holds (`GIVES_LAST`, b1893). Where the pane is lower than the row, that gap and the card together the block
+    /// does not hold the row at all (`row_stands`, fix435): a row is whole or it is not there, and it is never drawn with its lower half behind the card.
     ///
     /// In a Small pane (a pane of 200 to 279 points, a Thread of 174 to 253) it is ONE line, the folder and the agent (the study's Q4, `build160_thread_narrow_rest`):
     /// the branch is left out, and the place is said only where it tells one place from another, that is where the Thread runs on another computer or the
@@ -731,7 +764,8 @@ impl ChatView {
                 .children(show_folder.then(|| plain_words("chat-new-folder", folder, ink)))
                 .children(chip)
                 .children(place)
-                .child(self.agent_door(&facts, cx)),
+                .child(self.agent_door(&facts, cx))
+                .on_children_prepainted(self.row_listener()),
         )
         .flex_shrink(GIVES_LAST)
         .min_h_0()
@@ -745,7 +779,7 @@ impl ChatView {
         self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some()
     }
 
-    /// The root's children for a field that stands in the middle: the row, the card of the field and, hanging from its foot, what is under it
+    /// The root's children for a field that stands in the middle: the row (where it stands whole: `row_stands`), the card of the field and, hanging from its foot, what is under it
     /// (`hang`: the starters, or the line of the start), all one block in the middle of the pane, and as much room under it as over it (to a
     /// point, which is the one that `pad_for` says). What hangs takes no room of its own, so that the field does not move when the starters
     /// come or go (a list is open, or one was sent).
@@ -760,6 +794,12 @@ impl ChatView {
         // card of the Thread clips it (b1893: three Threads of one tab have a body of 103 points, and the row and the card alone are 104).
         let gap_over = div().h(px(S2 + lift)).min_h(px(lift)).flex_shrink(GIVES_THEN);
         let gap_under = div().h(px(S2)).min_h_0().flex_shrink(GIVES_FIRST);
+        // The row is built only where it stands whole (`row_stands`): below that the block holds the card alone and the row is not drawn, instead of being squeezed to the few
+        // points that are left and clipped through its words (fix435). The frames that measured the pane, the row and the card say it for this one, and a pane that is made
+        // lower or higher takes the row away or brings it back in a frame of its own (`height_mark` asks for it); where all three fit nothing moves by a point.
+        let stands = row_stands_now(&self.rest.marks, marks, lift);
+        marks.stood.set(stands);
+        let height_mark = self.height_mark(lift, cx);
         let block = named(
             div()
                 .flex_initial()
@@ -767,9 +807,9 @@ impl ChatView {
                 .relative()
                 .flex()
                 .flex_col()
-                .child(self.room_row(window, cx))
+                .children(stands.then(|| self.room_row(window, cx)))
                 .child(gap_over)
-                .child(composer.pb(px(0.0)))
+                .child(composer.pb(px(0.0)).child(height_mark))
                 .child(gap_under)
                 .children(hang.map(|hang| div().absolute().top(relative(1.0)).left_0().right_0().px(px(margin)).pt(px(S1)).child(in_column(div().child(hang))))),
             || "chat-state-room".to_string(),
@@ -782,6 +822,42 @@ impl ChatView {
             placed.push(div().flex_none().h(px(1.0)).into_any_element());
         }
         placed
+    }
+
+    /// The listener that reads how high the row's parts stand (`Marks::row_high`): from the top of the highest to the foot of the lowest, where they were laid out, which is also what
+    /// they need when the row's box is squeezed under them (a flex box that shrinks lays its children out whole and lets them overflow). The row's own box is not what is read.
+    fn row_listener(&self) -> impl Fn(Vec<gpui_kit::Bounds<gpui_kit::Pixels>>, &mut Window, &mut App) + 'static {
+        let marks = self.placing.marks.clone();
+        move |parts, _, _| {
+            let top = parts.iter().map(|part| f32::from(part.top())).fold(f32::INFINITY, f32::min);
+            let foot = parts.iter().map(|part| f32::from(part.bottom())).fold(f32::NEG_INFINITY, f32::max);
+            if foot > top {
+                marks.row_high.set(Some(foot - top));
+            }
+        }
+    }
+
+    /// The mark in the composer that says how high the card of the field is (`Marks::card_high`) and, as the frame is laid out, whether the row should be drawn at all: when what the
+    /// frames have measured says something other than what was built into this one (`Marks::stood`), the Thread is asked for one more frame, as `rest::Marks::asked` asks for its own.
+    /// Everything it reads is independent of whether the row is there, so the frame after the change says the same again and the two do not take turns.
+    fn height_mark(&self, lift: f32, cx: &Context<Self>) -> AnyElement {
+        let (marks, rest, view) = (self.placing.marks.clone(), self.rest.marks.clone(), cx.entity().downgrade());
+        gpui_kit::canvas(
+            move |bounds, _, cx| {
+                marks.card_high.set(Some(f32::from(bounds.size.height)));
+                if row_stands_now(&rest, &marks, lift) != marks.stood.get() {
+                    cx.defer(move |cx| {
+                        view.update(cx, |_, cx| cx.notify()).ok();
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .into_any_element()
     }
 }
 
