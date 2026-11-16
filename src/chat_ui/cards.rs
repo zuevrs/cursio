@@ -1925,7 +1925,7 @@ pub(super) fn closes_last_turn(items: &[Item], history: usize, last_footer: Opti
 }
 
 /// What the buttons of a message need to know of the conversation, read once for the buttons under an answer (`message_strip`) and
-/// for the corner of his box (`message_corner`).
+/// for the corner of his message (`message_corner`).
 pub(super) struct StripFacts {
     pub(super) actions: Vec<Action>,
     pub(super) copied: bool,
@@ -2167,13 +2167,13 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
     }
 }
 
-/// Where the corner of his box stands: the box's own padding is `S3` at the right and `S2` at the bottom, and a button is round and holds
+/// Where the corner of his message stands: the box's own padding is `S3` at the right and `S2` at the bottom, and a button is round and holds
 /// a picture of half its size, so the picture ends where the words end (the button is 6 points from the box's edge) and the middle of the
 /// button is the middle of the last line of the words.
 pub(super) const CORNER_RIGHT: f32 = S3 - (STRIP - STRIP / 2.0) / 2.0;
 pub(super) const CORNER_BOTTOM: f32 = S2 - (STRIP - PROSE * PROSE_LINE) / 2.0;
 
-/// A round button of the corner of his box: what `widgets::round_button` is, but on the lit tone of the box and not of the pane's, so
+/// A round button of the corner of his message: what `widgets::round_button` is, but on the lit tone of the box and not of the pane's, so
 /// the tone it takes while it is pointed at is the one more step (`design::pressed`) that the arrow of the sticky card takes. It is a
 /// stop of the keyboard: the corner is shown when the keyboard is among its buttons.
 pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx: &App) -> Button {
@@ -2191,7 +2191,7 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
         .custom(look)
 }
 
-/// The corner of his box: the time that he said it, quiet, and the buttons of his message (`chat_msgs::actions`), at the right, as wide as
+/// The corner of his message: the time that he said it, quiet, and the buttons of it (`chat_msgs::actions`), at the right, as wide as
 /// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
 /// faded in while the pointer is over the message or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
 /// one that began the last turn that is over), and stays while a question is under the message. No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
