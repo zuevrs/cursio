@@ -914,9 +914,12 @@ fn a_head_that_comes_a_byte_at_a_time_is_cut_at_the_limit_for_the_whole_of_it_an
     let Some((door, runner)) = door_within(wish(), limits) else { return };
     let sent = keyed(&door, "POST /mcp HTTP/1.1", &[], PING.as_bytes());
     let dribble_ends = Duration::from_millis(40) * sent.len() as u32;
+    // The clock starts before the connection: the door's own starts when it has taken the connection in, so by this clock the cut cannot be
+    // earlier than its limit, whatever this thread was made to wait for between its connecting and its first byte (a loaded laptop kept it
+    // 300 ms from the connection to the first byte, and the cut was seen 230 ms after the start of a clock that began after the connection).
+    let began = Instant::now();
     let mut stream = connect(&door);
     let mut sink = stream.try_clone().unwrap();
-    let began = Instant::now();
     let dribble = std::thread::spawn(move || {
         for byte in sent {
             if sink.write_all(&[byte]).is_err() {
