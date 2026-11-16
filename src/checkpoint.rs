@@ -2272,6 +2272,7 @@ pub fn on_turn_start(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
 pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
     word(scope)?;
     test_pause();
+    wait_for_warm(root, limits);
     automatically(root, limits, |repo| {
         // What the scope has already (for the number of the turn and the number of the ref) is asked while the folder is read: neither waits for the other,
         // and one `for-each-ref` serves both. Where the list cannot be had its words come first, as they did when it was asked before the folder was read.
@@ -2288,6 +2289,96 @@ pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<O
 
 /// The name of the thread that asks git for the refs of a scope while the tree is being written.
 const LEDGER_READER: &str = "checkpoint refs";
+
+// ---- the first turn's store, made before the first prompt -------------------------------------------------------------------------
+
+/// The folders whose store is being warmed (`warm`), and what a first turn waits on while its folder is among them.
+struct Warming {
+    places: std::sync::Mutex<std::collections::HashSet<PathBuf>>,
+    ended: std::sync::Condvar,
+}
+
+fn warming() -> &'static Warming {
+    static WARMING: std::sync::OnceLock<Warming> = std::sync::OnceLock::new();
+    WARMING.get_or_init(|| Warming { places: std::sync::Mutex::new(std::collections::HashSet::new()), ended: std::sync::Condvar::new() })
+}
+
+/// A folder that is being warmed: when this goes (the thread ended, failed, or was never made) the folder is taken out of the set and the turns that wait for it are woken.
+struct WarmEnd {
+    place: PathBuf,
+}
+
+impl Drop for WarmEnd {
+    fn drop(&mut self) {
+        let warming = warming();
+        if let Ok(mut places) = warming.places.lock() {
+            places.remove(&self.place);
+        }
+        warming.ended.notify_all();
+    }
+}
+
+/// Puts `place` among the folders being warmed; none when it is among them already (another thread is on it).
+fn begin_warming(place: &Path) -> Option<WarmEnd> {
+    let mut places = warming().places.lock().ok()?;
+    places.insert(place.to_path_buf()).then(|| WarmEnd { place: place.to_path_buf() })
+}
+
+/// A turn that begins while the store of its folder is being warmed waits for that to end, for no longer than git is given for one question: what the warm reads
+/// is what the turn would read, and reading it twice at once is what the warm is to save.
+fn wait_for_warm(root: &Path, limits: &Limits) {
+    let Ok(place) = crate::os_fs::canonical(root) else { return };
+    let warming = warming();
+    let Ok(places) = warming.places.lock() else { return };
+    let _ = warming.ended.wait_timeout_while(places, limits.timeout, |places| places.contains(&place));
+}
+
+/// Whether `place` is a repository or in one: a `.git` in it or in a folder above it. Git then keeps an index of its own that every turn copies, and there is no
+/// store of Cursio's to make.
+fn has_git_above(place: &Path) -> bool {
+    place.ancestors().any(|folder| folder.join(".git").exists())
+}
+
+/// Whether a note of a refusal says that this project was too big for these limits within the hour: what `said_once` reads as "not asked again".
+fn refusal_is_fresh(note: &Path, limits: &Limits) -> bool {
+    let Ok(text) = std::fs::read_to_string(note) else { return false };
+    let Some((when, why)) = text.split_once('\n') else { return false };
+    let Ok(when) = when.trim().parse::<i64>() else { return false };
+    now() - when < REFUSAL_FRESH && (why.trim() == too_many_files(limits) || why.trim() == too_many_bytes(limits))
+}
+
+/// What `warm` does on its thread: opens the store of the folder (makes it where the folder has none) and reads the files into it, so that the index of the store
+/// is known to git when the first turn comes. A folder that was too big a moment ago has a note that says so and is not walked again. Nothing is said of what goes
+/// wrong here: the first turn asks the same and says it.
+fn warm_in(root: &Path, shadows: &Path, limits: &Limits) {
+    let Ok(repo) = Repo::open_or_shadow_in(root, shadows, limits) else { return };
+    if !repo.shadow || refusal_is_fresh(&refused(&repo), limits) {
+        return;
+    }
+    let _ = write_tree(&repo);
+}
+
+/// The store of a folder that is in no repository is made, and every file is read into it, when the agent of a Thread is up and before anything is said to it:
+/// the first turn did that while the prompt waited (seconds in a folder of thousands of files, up to `FIRST_WAIT`), and the person was reading or typing
+/// meanwhile. No checkpoint is made (no ref, no number). The first turn then finds the index of the store known to git and reads only what changed, and a first
+/// turn that comes while this goes on waits for it (`wait_for_warm`). It returns at once: the work is on a thread of its own. The home folder and the root of a
+/// disk are refused for what they are, as a turn refuses them, and a repository has nothing to warm.
+pub fn warm(root: &Path, limits: &Limits) {
+    let Ok(place) = crate::os_fs::canonical(root) else { return };
+    if refused_place(&place, &crate::os_paths::home_dir()).is_some() || has_git_above(&place) {
+        return;
+    }
+    let Some(end) = begin_warming(&place) else { return };
+    let limits = limits.clone();
+    // A thread that cannot be made drops what it was to carry, and with it the folder's place in the set.
+    let _ = std::thread::Builder::new().name(WARMER.into()).spawn(move || {
+        let _end = end;
+        warm_in(&place, &shadows_dir(), &limits);
+    });
+}
+
+/// The name of the thread that warms the store of a folder.
+const WARMER: &str = "checkpoint warm";
 
 /// Removes the ref of a checkpoint that was not kept (for instance, one that finished after its caller stopped waiting).
 pub fn discard(root: &Path, checkpoint: &Checkpoint) {
@@ -2746,3 +2837,5 @@ mod home_walk_tests;
 mod line_ends_back_tests;
 #[cfg(test)]
 mod gate_starts_tests;
+#[cfg(test)]
+mod warm_tests;
