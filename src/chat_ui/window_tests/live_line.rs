@@ -82,7 +82,8 @@ fn the_line_is_not_there_at_send_and_comes_three_hundred_milliseconds_after_it_u
     pass(1);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     let (line, last) = (boxes["chat-live-line"], boxes["msg-box-0"]);
-    assert_eq!(says(&boxes), Some("working"), "an agent that has said nothing is at work: {:?}", names(&boxes));
+    // MENDED to the new fact (fix450, his A937c): a turn that has said nothing since its message says what it knows, `Planning next moves`; it said `Working`.
+    assert_eq!(says(&boxes), Some("planning-next-moves"), "an agent that has said nothing since the message is planning its next moves: {:?}", names(&boxes));
     assert!(boxes.contains_key("chat-live-verb"), "the verb is named: {:?}", names(&boxes));
     let air = line.1 - (last.1 + last.3);
     assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
@@ -117,15 +118,16 @@ fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_th
     let (_guard, handle, terminal, view) = grouped_window(cx, true, told);
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(300);
-    assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("working"));
+    // MENDED to the new fact (fix450, his A937c): where the last row is the result of a call that ended and none goes on, the line says `Planning next moves` (it said `Working`).
+    assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("planning-next-moves"));
     // A call begins: the words are held for 300 ms, then they are the call's.
     hear(cx, handle, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
     pass(299);
-    assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("working"), "a call that is a moment old is not yet the words");
+    assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("planning-next-moves"), "a call that is a moment old is not yet the words");
     pass(1);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert_eq!(says(&boxes), Some("reading-src-main-rs"), "{:?}", names(&boxes));
-    // It ends, and the next begins a moment later: the line never says that it is working in between.
+    // It ends, and the next begins a moment later: the line never says that it is planning in between (a gap of a moment has no words, as it had none).
     hear(cx, handle, &terminal, &view, vec![ended("t1", "Read src/main.rs")]);
     pass(100);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("reading-src-main-rs"), "the words of a call that is over wait a while before they go");
@@ -315,6 +317,8 @@ fn the_line_stands_under_an_answer_that_is_being_written_and_the_answer_does_not
     let one = with_line(cx, handle, &view, 860.0, 900.0);
     let (answer, line) = (last_answer(&one), one["chat-live-line"]);
     assert!(line.1 >= answer.1 + answer.3, "the line is under the text: {line:?} under {answer:?}");
+    // fix450 (his A937c): the last row is the agent's own text, so the line says that the agent writes (it said `Working`).
+    assert_eq!(says(&one), Some("writing"), "{:?}", names(&one));
     // More text comes: the answer grows and the line rides under it, the top of the answer where it was.
     hear(cx, handle, &terminal, &view, vec![Event::Said { text: "\n\nAnother paragraph, then a third.".into(), fresh: false }]);
     // MENDED in r97 to the new fact of `design20_thread_reveal`: the words of an answer that is being written come into view at the pace of
@@ -356,12 +360,14 @@ fn an_agent_that_only_beats_for_a_minute_is_said_to_be_quiet_by_its_name_until_i
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(300);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-    assert_eq!((says(&boxes), quiet(&boxes)), (Some("working"), None), "the line has come and the agent has not been quiet for a minute: {:?}", names(&boxes));
+    // MENDED to the new fact (fix450, his A937c): the agent has told nothing since the message, so the verb is `Planning next moves` where it was `Working`;
+    // the notice of its silence is the same.
+    assert_eq!((says(&boxes), quiet(&boxes)), (Some("planning-next-moves"), None), "the line has come and the agent has not been quiet for a minute: {:?}", names(&boxes));
     let mut seen = Vec::new();
     for secs in 1..=70u64 {
         let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
         seen.push((secs, quiet(&boxes).map(str::to_string)));
-        assert_eq!(says(&boxes), Some("working"), "the verb is Working all the time: {:?}", names(&boxes));
+        assert_eq!(says(&boxes), Some("planning-next-moves"), "the verb is the same all the time: {:?}", names(&boxes));
     }
     for (secs, said) in &seen {
         assert_eq!(said.is_some(), *secs >= 60, "{secs} s: {said:?}");
@@ -387,9 +393,9 @@ fn anything_the_agent_tells_takes_the_quiet_words_away_in_that_frame_and_a_minut
         beat_for_a_second(cx, handle, &terminal, &view, secs);
     }
     assert!(quiet(&hear(cx, handle, &terminal, &view, vec![Event::Beat])).is_some(), "a minute and a second of silence is said");
-    // The context's usage is news (a word, a thought, a tool and the usage are), and the verb stays Working: only the silence is over.
+    // The context's usage is news (a word, a thought, a tool and the usage are), and the verb stays `Planning next moves` (fix450: it was `Working`): only the silence is over.
     let told = hear(cx, handle, &terminal, &view, vec![Event::Usage { used: 1000, size: 200_000, cost: None }]);
-    assert_eq!((says(&told), quiet(&told)), (Some("working"), None), "gone in the frame in which it was told: {:?}", names(&told));
+    assert_eq!((says(&told), quiet(&told)), (Some("planning-next-moves"), None), "gone in the frame in which it was told: {:?}", names(&told));
     for secs in 62..=120u64 {
         let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
         assert_eq!(quiet(&boxes), None, "{secs} s: not a minute since the last word yet");

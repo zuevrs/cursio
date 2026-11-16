@@ -16,9 +16,10 @@ fn by_a_row(doing: &str) -> Facts {
     Facts { doing: Some(doing.to_string()), ..Facts::default() }.carried(true)
 }
 
-/// The facts of the gap between two calls: the agent is at work and no row is.
+/// The facts of the gap between two calls: the agent is at work and no row is, and the last row is the result of the call that ended, so the line says
+/// what the turn knows then. MENDED to the new fact (fix450, his A937c): these facts were `Facts::default()`, which says `Working`; the gap says `Planning next moves`.
 fn in_the_gap() -> Facts {
-    Facts::default()
+    Facts { doing: Some("Planning next moves".to_string()), ..Facts::default() }
 }
 
 #[test]
@@ -87,7 +88,7 @@ fn the_line_speaks_in_the_gap_between_two_calls_when_the_gap_has_stood_for_three
     assert!(live.lay(Some(&in_the_gap()), at(t0, 1100), true).line.is_none(), "not at once");
     assert!(live.lay(Some(&in_the_gap()), at(t0, 1399), true).line.is_none(), "not yet at 299 ms");
     let shown = live.lay(Some(&in_the_gap()), at(t0, 1400), true).line.expect("the gap has stood for 300 ms");
-    assert_eq!((shown.line.verb.as_str(), shown.alpha), ("Working", 0.0), "it says that the agent works, and fades in");
+    assert_eq!((shown.line.verb.as_str(), shown.line.rest.as_str(), shown.alpha), ("Planning", "next moves", 0.0), "it says what the turn knows in the gap, and fades in");
     // The next call begins: a row has the work and the line goes in that very frame, with no fade out.
     let laid = live.lay(Some(&by_a_row("Reading src/a.rs")), at(t0, 2000), true);
     assert!(laid.line.is_none() && laid.quiet, "{laid:?}");

@@ -3,8 +3,10 @@
 //!
 //! It is no row. It hangs under the last row of the list, in the room that the list keeps there (`rest`), so that `Spans`, the find and the
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
-//! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`), `Working`
-//! where the agent says nothing, and from ten seconds on how long the turn has gone on, and where the agent has said nothing at all for a
+//! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`); where no call goes
+//! on it says what the turn knows (`Thinking` after a thought, `Planning next moves` before the agent's first word and after the result of a call,
+//! `Writing` under the agent's own text) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
+//! the agent has said nothing at all for a
 //! minute it adds that, after the time (`no word from Claude Code for 1m 5s`), until the agent says or does anything. The pill keeps its own
 //! words: the line is a second place for them, in the flow where the eye already is. A run that takes pictures to keep
 //! (`widgets::deterministic_clock`, and not stepped by hand) has the line from its first frame with the words of that frame (`Facts::steady`):
@@ -45,8 +47,15 @@ pub(super) const QUIET_FROM: u64 = 60;
 /// may be waiting for an answer (`waits_words`). The real wire of Codex tells such a thought and then nothing for about a minute, and a person who
 /// reads the line for the first time should not have to wait for the minute of `QUIET_FROM`.
 pub(super) const WAITS_FROM: u64 = 20;
-/// What the line says of an agent that has no call that goes on and says nothing.
+/// What the line says of a turn that knows none of the words below: no call goes on, no thought is the last word, and the last row is none of the
+/// three that `between_steps` has words for.
 const WORKING: &str = "Working";
+/// What the line says of a turn in which nothing has come since the message that began it, or whose last row is the result of a call that ended and
+/// none goes on after it: the agent is working out what to do next (his A937c: Cursor and the others say what a turn is at, and `Working` was all of it).
+/// Like the next one it is asked for through `tr!` where it is said, so that a table of a language may give it other words.
+const PLANNING: &str = tr_const!("Planning next moves");
+/// What the line says while the last row is the agent's own text and no call goes on.
+const WRITING: &str = tr_const!("Writing");
 /// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
 /// call that is over in less than that does not make the line blink.
 pub(super) const COME_AFTER: Duration = Duration::from_millis(300);
@@ -269,10 +278,42 @@ pub(crate) fn line_stands(log: &crate::chat::ChatLog, link_down: bool) -> bool {
     Standing::of(log, link_down).stands()
 }
 
-/// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), or `Thinking`
-/// when its last word is a thought; none for the rest, which the line says as `Working`.
+/// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), `Thinking` when its
+/// last word is a thought, and otherwise what the turn knows between its calls (`between_steps`); none where it knows none of these, which the line
+/// says as `Working`.
 pub(super) fn doing_of(items: &[Item]) -> Option<String> {
-    call_words(items).or_else(|| matches!(items.last(), Some(Item::Thought(_))).then(|| "Thinking".to_string()))
+    call_words(items)
+        .or_else(|| matches!(items.last(), Some(Item::Thought(_))).then(|| "Thinking".to_string()))
+        .or_else(|| between_steps(items).map(str::to_string))
+}
+
+/// What a turn knows while no call goes on and no thought is its last word: `Planning next moves` where nothing has come since the message that began
+/// the turn or the last row is the result of a call that ended, and `Writing` where the last row is the agent's own text. None for the rest (a plan, a
+/// note, an answered question), which the line says as `Working`. A message that waits to be sent is no part of the turn (the log keeps it at the end
+/// of the list until the turn is over, `ChatLog::tail`), so what came before it is the last word; and a call that goes on is never planning: where one
+/// does and the words of the call were not read (they are not, with a message that waits under it), the line says `Working` as it did.
+fn between_steps(items: &[Item]) -> Option<&'static str> {
+    let told = &items[..items.iter().rposition(|item| !matches!(item, Item::User { queued: true, .. })).map_or(0, |last| last + 1)];
+    if running_call_at(told).is_some() {
+        return None;
+    }
+    match told.last()? {
+        Item::User { .. } => Some(tr!(PLANNING)),
+        Item::Tool(tool) if tool.state != ToolState::Running => Some(tr!(PLANNING)),
+        Item::Said(_) => Some(tr!(WRITING)),
+        _ => None,
+    }
+}
+
+/// Whether `doing` is one of the two words that `between_steps` gives a turn, in the language of the window.
+fn is_between_steps(doing: &str) -> bool {
+    doing == tr!(PLANNING) || doing == tr!(WRITING)
+}
+
+/// Whether the engine has told words of its own for the turn that are no call's title (`Working.doing`): a stop that is on its way, and the compaction of
+/// the context (`Compacting context...`, or the same with the reason after it). The pill says them, and the line does not call that planning or writing.
+fn engine_speaks(told: Option<&str>) -> bool {
+    told.is_some_and(|words| words == crate::chat::CANCELLING || words.starts_with("Compacting context"))
 }
 
 /// The call that goes on, in the words of its row (`Running python3 report.py`, `Reading src/main.rs`, and the agent's own verb where its title
@@ -440,6 +481,9 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     // A turn that waits on helpers and on nothing else says what it waits on (b2059), where it used to say the call of the last of them.
     let (helpers, only_helpers) = helpers_at_work(&log.items);
     let doing = waiting_words(&helpers).filter(|_| only_helpers).or_else(|| doing_of(&log.items));
+    // The words of a turn between its calls give way to what the engine itself says of it (`engine_speaks`): the pill says that, and the line says `Working`.
+    let told = log.working.as_ref().and_then(|working| working.doing.as_deref());
+    let doing = doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told)));
     Some(Facts {
         doing,
         secs,
@@ -677,9 +721,12 @@ impl Live {
                         now
                     }
                 };
-                // The agent has said and done nothing (no call goes on, no wait is on, and the verb is `Working`) since the frame that saw the
-                // count of its news as it is now. A run of pictures that is not stepped has no time to count it on.
-                let quiet = (!facts.steady && tries.is_none() && line.verb == WORKING)
+                // The agent has said and done nothing (no call goes on, no wait is on, and the line says no more than that it is at work: `Working`, or the
+                // words of a turn between its calls, `Planning next moves` and `Writing`) since the frame that saw the count of its news as it is now. The
+                // whole words are compared and not the verb, for `Writing` is also the verb of a call that writes a file. A run of pictures that is not
+                // stepped has no time to count it on.
+                let plain = line.verb == WORKING || facts.doing.as_deref().is_some_and(is_between_steps);
+                let quiet = (!facts.steady && tries.is_none() && plain)
                     .then(|| quiet_words(facts.agent, now.saturating_duration_since(heard_at).as_secs()))
                     .flatten();
                 // The agent's last word says that it waits for the person: after `WAITS_FROM` without another word the line says that it may be waiting
