@@ -17,6 +17,12 @@ thread_local! {
     static HELD: Cell<isize> = const { Cell::new(0) };
     /// The most `HELD` was since `peak_of` began.
     static MOST: Cell<isize> = const { Cell::new(0) };
+    /// Everything this thread has asked for, whether it gave it back or not: the sum of the sizes of its requests (`asked_by` takes the difference).
+    static ASKED: Cell<u64> = const { Cell::new(0) };
+}
+
+fn ask(size: usize) {
+    ASKED.with(|asked| asked.set(asked.get().wrapping_add(size as u64)));
 }
 
 fn hold(by: isize) {
@@ -39,6 +45,7 @@ unsafe impl GlobalAlloc for Counting {
         let block = unsafe { System.alloc(layout) };
         if !block.is_null() {
             hold(layout.size() as isize);
+            ask(layout.size());
         }
         block
     }
@@ -47,6 +54,7 @@ unsafe impl GlobalAlloc for Counting {
         let block = unsafe { System.alloc_zeroed(layout) };
         if !block.is_null() {
             hold(layout.size() as isize);
+            ask(layout.size());
         }
         block
     }
@@ -60,6 +68,8 @@ unsafe impl GlobalAlloc for Counting {
         let moved = unsafe { System.realloc(block, layout, new_size) };
         if !moved.is_null() {
             hold(new_size as isize - layout.size() as isize);
+            // A block that grows may have been moved, and a move is a copy: it is counted for all of its new size.
+            ask(new_size);
         }
         moved
     }
@@ -75,6 +85,15 @@ pub fn peak_of<T>(work: impl FnOnce() -> T) -> (T, usize) {
     let out = work();
     let most = MOST.with(Cell::get);
     (out, (most - began).max(0) as usize)
+}
+
+/// What `work` gave, and how many bytes it ASKED the allocator for in all, whether or not it gave them back, counted for the thread that ran it. A copy of
+/// a text is a request of its size, so this is the count of what a piece of work copies: the same on every machine, which a clock is not (a copy of six
+/// megabytes costs what the memory of the machine costs it at that moment, and the page faults of a swap are counted as the thread's own CPU time).
+pub fn asked_by<T>(work: impl FnOnce() -> T) -> (T, u64) {
+    let began = ASKED.with(Cell::get);
+    let out = work();
+    (out, ASKED.with(Cell::get).wrapping_sub(began))
 }
 
 #[cfg(test)]
@@ -94,6 +113,27 @@ mod tests {
         assert_eq!(kept.len(), 1 << 20);
         let ((), nothing) = peak_of(|| ());
         assert_eq!(nothing, 0);
+    }
+
+    #[test]
+    fn what_a_piece_of_work_asked_for_is_counted_whether_or_not_it_gave_it_back_and_for_its_own_thread_only() {
+        let (sizes, asked) = asked_by(|| (0..10).map(|n| vec![n as u8; 1 << 20]).map(|copy| copy.len()).sum::<usize>());
+        assert_eq!(sizes, 10 << 20);
+        assert!((10 << 20..11 << 20).contains(&(asked as usize)), "{asked}");
+        let ((), nothing) = asked_by(|| ());
+        assert_eq!(nothing, 0);
+        // A string that grows is asked for again at each size that it grows to, and a thread that does the same beside it is not in the count.
+        let other = std::thread::spawn(|| vec![0_u8; 8 << 20].len());
+        let (grown, asked) = asked_by(|| {
+            let mut text = String::new();
+            for _ in 0..1_000 {
+                text.push_str("0123456789");
+            }
+            text.len()
+        });
+        assert_eq!(grown, 10_000);
+        assert!((10_000..100_000).contains(&(asked as usize)), "{asked}");
+        assert_eq!(other.join().unwrap(), 8 << 20);
     }
 
     #[test]
