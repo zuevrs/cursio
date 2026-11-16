@@ -79,7 +79,13 @@ fn twelve_files_are_one_card_of_a_head_four_rows_and_a_foot_that_opens_the_rest_
 
         // Pressed, the rest is listed where it is: the four rows stay where they stood, the other eight come under them, and the row is gone.
         view.update(cx, |view, cx| view.toggle(&format!("edits-more-{ix}"), ix, cx));
+        // They come in with the glide of the drawer (`card::EASE`) where motion is wanted: in the first frame the foot has not yet come down to where it ends, and the card is as
+        // it ends once the move has run (the clock of a test stands still until it is told).
+        let coming = drawn(window, cx, 860.0, 1500.0);
+        crate::widgets::advance_clock(std::time::Duration::from_millis(600));
         let boxes = drawn(window, cx, 860.0, 1500.0);
+        let foot = format!("turn-keep-all-{at}");
+        assert!(coming[&foot].1 < boxes[&foot].1 - 1.0, "the foot comes down with the rest and is not at its end in the first frame: {:?} then {:?}", coming[&foot], boxes[&foot]);
         for k in 0..12 {
             assert!(boxes.contains_key(&format!("chat-edit-{at}-{k}")), "file {k} has a row once the rest is listed");
         }
@@ -143,6 +149,8 @@ fn the_queue_is_the_same_card_a_head_and_a_row_for_each_line_with_steer_at_its_r
             let (steer, more, back) = (get(&format!("queue-send-now-{n}")), get(&format!("queue-more-{n}")), get(&format!("queue-take-back-{n}")));
             assert!(more.0 + more.2 <= back.0 + 1.0 && back.0 + back.2 <= steer.0 + 1.0, "the menu, the cross, Steer in that order: {more:?} {back:?} {steer:?}");
             assert!(more.0 >= row.0 + row.2 / 2.0 && steer.0 + steer.2 <= row.0 + row.2 + 0.5, "at the right of line {n}: {more:?} {steer:?} {row:?}");
+            // Steer is a quiet word, and it ends where the quiet words of the other cards end (the head's `Review`, the foot's `Keep all`): `ROOM + SIDE` in from the card's edge.
+            assert!(near(steer.0 + steer.2, strip.0 + strip.2 - card::ROOM - card::SIDE), "Steer ends S3 in from the card's edge, where the quiet words of the other cards end: {steer:?} {strip:?}");
             for (name, way) in [("Steer", steer), ("the menu", more), ("the cross", back)] {
                 assert!(way.1 >= row.1 - 0.5 && way.1 + way.3 <= row.1 + row.3 + 0.5, "{name} is on line {n}: {way:?} {row:?}");
             }

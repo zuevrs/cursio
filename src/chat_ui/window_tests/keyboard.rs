@@ -256,8 +256,9 @@ fn the_rows_of_the_queue_are_in_the_walk_of_tab_each_with_its_send_now_and_its_m
         assert!(boxes.contains_key("queue-send-now-1") && boxes.contains_key("queue-more-1"), "{:?}", names_with(&boxes, "queue-"));
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
+        // MENDED to the new fact (build315): the walk goes along a row as the row stands, the menu, the cross, and Steer (the quiet word) last at the edge; it went Send now first.
         assert!(
-            in_order(&seen, &["queue-send-now-0", "queue-more-0", "queue-take-back-0", "queue-send-now-1", "queue-more-1", "queue-take-back-1"]),
+            in_order(&seen, &["queue-more-0", "queue-take-back-0", "queue-send-now-0", "queue-more-1", "queue-take-back-1", "queue-send-now-1"]),
             "the rows of the queue, from the top, each with its three: {seen:?}"
         );
     })
