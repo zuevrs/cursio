@@ -319,7 +319,10 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         // 408 the bar has no new task to lose, and the files' button of a bar of 330 points has no room to spare either.
         // Mended to the new fact by fix417 (his A852, rule 8): a new task is no button of the bar, the board needs a window of 376, and the dot takes 36 of the room, so
         // the range is from 412.
-        if (412.0..480.0).contains(&width) {
+        // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the strip's chip at the left (the folder and its dot under 480 points, 64 points with its gap)
+        // takes more of the row than the clock did (36), so from 412 to 443 the dot costs the bar the board (seen at 420); the range that is pinned begins at 444, the lowest width of
+        // the sample at which the bar keeps all of what it kept.
+        if (444.0..480.0).contains(&width) {
             assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
         }
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.
