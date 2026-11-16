@@ -439,7 +439,8 @@ impl ChatView {
         // the agent does and for how long. The pill over the field then said the same word and the same seconds a second time, as a still dot (the owner's A933a, «нужен ли этот чип
         // над чатом»), so it is not drawn: a Thread scrolled off its end has the `Latest` pill, and a turn that is done before the line comes (`live_line::COME_AFTER`) shows nothing,
         // as the line already does. The pill stays for what the line does not say: the helpers at work (`chat-subagents`, where the agent has told no roster) and the provider that is
-        // asked again (omp waits, `retry_line`), where nothing else tells the work, so the dots turn and the pill is as it was.
+        // asked again (omp waits, `retry_line`), where nothing else tells the work, so the dots turn and the pill is as it was, and the capsule of a question that the agent does not
+        // wait for (`later_ask`, N12): it stands at the end of this pill and has no other home, so a Thread that has one keeps the pill.
         let told = live_line::Standing::of(log, false).stands();
         let turns = widgets::moves() && crate::work_motion::moves_for(crate::work_motion::Place::Pill, told);
         let retry = log.retry.as_ref();
@@ -449,7 +450,7 @@ impl ChatView {
             self.tree.running(&log.items)
         })
         .filter(|_| log.subagents.is_empty());
-        if told && retry.is_none() && subagents.is_none() && super::list_slots::last_drawn(&self.slots).is_some() {
+        if told && retry.is_none() && subagents.is_none() && log.later.is_empty() && super::list_slots::last_drawn(&self.slots).is_some() {
             forget_named("chat-subagents");
             return None;
         }
