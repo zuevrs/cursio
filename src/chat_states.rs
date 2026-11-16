@@ -88,6 +88,8 @@ pub(crate) mod words {
 
     // What can be done.
     pub const TRY_AGAIN: &str = "Try again";
+    /// The button on the last `Stopped` line, beside `Try again`: the agent goes on from where it stopped (`continue_where::press_words`).
+    pub const CONTINUE: &str = tr_const!("Continue");
     pub const SWITCH_MODEL: &str = "Switch model";
     pub const SWITCH_ACCOUNT: &str = "Switch account";
     pub const SIGN_IN: &str = "Sign in";

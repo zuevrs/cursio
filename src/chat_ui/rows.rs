@@ -902,7 +902,8 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .text_color(dim(theme))
                 .child(crate::controls::stop_mark(color))
                 .child(div().min_w_0().child(SharedString::from(stop_words)))
-                .when(again, |this| this.child(retry_button(theme, view, cx)))
+                // After his own Stop the last line offers `Continue` beside `Try again` (b2045): the agent goes on from where it stopped.
+                .when(again, |this| this.child(retry_button(theme, view, cx)).child(continue_button(theme, view, cx)))
                 .child(actions),
             move || format!("chat-stopped-line-{ix}"),
         )

@@ -62,6 +62,7 @@ impl ChatView {
         forget_named("chat-send-now-");
         forget_named("chat-find-");
         forget_named("chat-retry");
+        forget_named("chat-stopped-continue");
         forget_named("chat-error-");
         forget_named("chat-note-");
         forget_named("msg-");
