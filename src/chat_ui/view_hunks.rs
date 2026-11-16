@@ -560,6 +560,13 @@ impl ChatView {
         if undo::footer_undone_in(self, footer_ix, cx) {
             return;
         }
+        // The files of a Thread on another computer are not here to be put back, and a hunk is marked as put back where the undo wrote its file (a turn,
+        // when none was left): nothing is written from here, so nothing is marked. A press that does nothing says so.
+        if !self.local {
+            let words = tr!("Nothing was put back: the files of this Thread are on another computer");
+            self.terminal.update(cx, |terminal, cx| terminal.note(words, cx));
+            return;
+        }
         // Check if this turn has an associated git checkpoint right after its footer.
         let checkpoint_turn = self.terminal.read(cx).chat().and_then(|log| match log.items.get(footer_ix + 1) {
             Some(Item::Checkpoint { turn, scope, root, files }) if *files > 0 => Some(crate::chat_checkpoint::Turn {

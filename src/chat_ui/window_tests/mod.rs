@@ -148,6 +148,7 @@ mod composer_axis;
 mod composer_menu_still;
 mod field_edges;
 mod silent_start;
+mod undo_all_remote;
 mod undo_scopes;
 mod undo_turns;
 mod edits_card_undo;
