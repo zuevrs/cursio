@@ -684,6 +684,7 @@ impl Engine {
             self.window(out, chat::Event::PreviewKept);
         }
         self.window(out, chat::Event::Hello { who: self.who.clone(), cwd: folder.clone(), ready: true, session: known });
+        self.keep_warms();
         if self.opts.resume.is_some() || self.forked.is_some() {
             self.window(out, chat::Event::Resumed { loaded, told: self.replayed });
         }

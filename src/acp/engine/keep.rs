@@ -180,6 +180,8 @@ pub(super) struct Keeping {
     /// `FIRST_WAIT`. The ones after it keep `HOOK_WAIT`. It stays set whatever became of the first (made, lost or stopped): a late one is
     /// cleared away as a ref, but what it read stays in the store.
     asked: bool,
+    /// The folder's store was warmed when this Thread came up (`keep_warms`): once for each engine.
+    warmed: bool,
 }
 
 struct Open {
@@ -318,6 +320,17 @@ impl Engine {
             Job::begin(self.now, within, self.events.clone(), move || start_of(&scope, &root, &limits), spare)
         };
         self.keeping.starting = Some(Starting { job, scope, root, limits, id, session, prompt, behind: Vec::new(), presses: Vec::new(), mark: Some(out.len()) });
+    }
+
+    /// The agent is up and has been told nothing: the store of the folder is warmed while the person reads or types (`checkpoint::warm`), so that the first prompt
+    /// does not wait for every file to be read into it. Once for each engine, and only where checkpoints are kept; a Thread that has asked a snapshot has nothing to warm.
+    pub(super) fn keep_warms(&mut self) {
+        if self.keeping.asked || std::mem::replace(&mut self.keeping.warmed, true) {
+            return;
+        }
+        if let Some(limits) = self.opts.checkpoints.and_then(|ask| ask(&self.opts.cwd)) {
+            checkpoint::warm(&self.opts.cwd, &limits);
+        }
     }
 
     /// The prompt of the turn goes to the agent.
