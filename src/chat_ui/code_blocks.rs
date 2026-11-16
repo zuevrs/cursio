@@ -1269,8 +1269,10 @@ pub(super) fn said_part_row(
     let head = who.map(|who| head_row(ix, &who, theme));
     let group: SharedString = format!("msg-{ix}").into();
     let strip = (part + 1 == parts_len)
-        .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, group.clone(), cx))
+        .then(|| message_strip(ix, &Item::Said(String::new()), theme, view, cx))
         .flatten();
+    // The clear layer that tells the Thread whether the pointer is on this message, for the buttons that fade in with it (`cards::Pointed`).
+    let pointer = strip.as_ref().map(|_| pointer_here(ix, view));
     // The cards of the reviews of the turn that this answer ends stand under its buttons, on the last part (`reviewer::card`).
     let reviews = if part + 1 == parts_len { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let fresh = part == 0 && slot.fresh;
@@ -1290,6 +1292,7 @@ pub(super) fn said_part_row(
             .gap(px(S2))
             // The words of an answer begin at the text edge, as `row` sets them (a long answer is the same answer in one row or in many).
             .pl(px(super::user_box::TEXT_IN))
+            .children(pointer)
             .children(head)
             .child(body)
             .children(strip)

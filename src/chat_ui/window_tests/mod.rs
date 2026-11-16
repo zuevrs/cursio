@@ -483,3 +483,4 @@ mod list_soft_edges;
 mod list_arrival;
 mod mascot_leaves;
 mod strip_cluster;
+mod strip_fade;

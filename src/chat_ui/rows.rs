@@ -615,7 +615,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     // The rows of a run that was opened are set in a little, under the line of the run.
     let inside = matches!(slot.shown, Shown::Inside(_));
     // The words that a fold has taken in have no buttons on the line of the fold.
-    let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, group.clone(), cx) } else { None };
+    let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, cx) } else { None };
+    // The clear layer that tells the Thread whether the pointer is on this message, for the buttons that fade in with it (`cards::Pointed`).
+    let pointer = strip.as_ref().map(|_| pointer_here(ix, view));
     // The cards of the reviews that other agents made of the turn this answer ends stand under its buttons (`reviewer::card`).
     let reviews = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
@@ -636,6 +638,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             .flex_col()
             .gap(px(S2))
             .pl(px(text_in + if inside { S4 } else { 0.0 }))
+            .children(pointer)
             .children(head)
             .child(body)
             .children(strip)
