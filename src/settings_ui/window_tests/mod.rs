@@ -73,6 +73,7 @@ mod mac_words;
 mod rows_dump;
 mod browser_setup;
 mod computers_order;
+mod computers_step;
 /// Where a control was drawn, in points: its left and top edge, and its width and height.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct Spot {

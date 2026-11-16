@@ -84,12 +84,36 @@ impl SettingsView {
     /// The computer `carried` was let go on the line of `onto`: it takes that place. The list stands so at once, and the order is the pick that is written.
     fn computer_drop(&mut self, carried: &str, onto: &str, cx: &mut Context<Self>) {
         self.computers.over = None;
-        let names: Vec<String> = self.config.machines.iter().map(|machine| machine.name.trim().to_string()).collect();
-        if let Some(order) = machine_order::moved(&names, carried, onto) {
-            self.config.machines = machine_order::sorted(std::mem::take(&mut self.config.machines), &order, |machine| machine.name.trim());
-            self.config.machine_order = order.clone();
-            self.pick(Pick::MachineOrder(order), cx);
+        if let Some(order) = machine_order::moved(&self.machine_names(), carried, onto) {
+            self.write_machine_order(order, cx);
         }
         cx.notify();
+    }
+
+    /// The computer `name` was moved one place by the line's menu, up or down: the same order a drop on its neighbour makes. Nothing at an end of the list.
+    pub(super) fn computer_step(&mut self, name: &str, up: bool, cx: &mut Context<SettingsView>) {
+        self.computers.menu = None;
+        if let Some(order) = machine_order::stepped(&self.machine_names(), name, up) {
+            self.write_machine_order(order, cx);
+        }
+        cx.notify();
+    }
+
+    /// Whether the menu of the line of `name` has a place to move it to, up or down: the first line has none above and the last none below.
+    pub(super) fn computer_can_step(&self, name: &str, up: bool) -> bool {
+        machine_order::stepped(&self.machine_names(), name, up).is_some()
+    }
+
+    /// The names of the computers as the list stands: the whole of what the order key holds once it is written (a name of a computer that was forgotten is
+    /// not among them, so the next write drops it from the file).
+    fn machine_names(&self) -> Vec<String> {
+        self.config.machines.iter().map(|machine| machine.name.trim().to_string()).collect()
+    }
+
+    /// The list stands in `order` at once, and the order is the pick that is written.
+    fn write_machine_order(&mut self, order: Vec<String>, cx: &mut Context<SettingsView>) {
+        self.config.machines = machine_order::sorted(std::mem::take(&mut self.config.machines), &order, |machine| machine.name.trim());
+        self.config.machine_order = order.clone();
+        self.pick(Pick::MachineOrder(order), cx);
     }
 }

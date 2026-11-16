@@ -41,6 +41,15 @@ pub fn moved(names: &[String], taken: &str, onto: &str) -> Option<Vec<String>> {
     Some(now)
 }
 
+/// The names as they stand once the computer `name` is moved one place, up (`up`) or down: what the line's menu does, as the hand does with a drop on the
+/// neighbour (`moved`). None at the end it is already at, and for a name that is not in the list.
+#[cfg(any(feature = "gui", test))]
+pub fn stepped(names: &[String], name: &str, up: bool) -> Option<Vec<String>> {
+    let from = names.iter().position(|each| each.trim() == name.trim())?;
+    let to = if up { from.checked_sub(1)? } else { Some(from + 1).filter(|&to| to < names.len())? };
+    moved(names, name, &names[to])
+}
+
 /// What the key may hold: names with no blanks round them, none empty, none with a control character, none twice, and no more than `MOST`.
 pub fn tidy(order: &mut Vec<String>) {
     let mut seen = std::collections::HashSet::new();
@@ -104,6 +113,18 @@ mod tests {
         assert_eq!(moved(&names, "b", "c"), Some(words(&["a", "c", "b", "d"])), "next to each other they change places");
         assert_eq!(moved(&names, "c", "b"), Some(words(&["a", "c", "b", "d"])));
         assert_eq!(moved(&names, "a", "d"), Some(words(&["b", "c", "d", "a"])));
+    }
+
+    #[test]
+    fn a_computer_moved_by_the_menu_goes_one_place_and_stays_where_it_is_at_an_end() {
+        let names = words(&["a", "b", "c"]);
+        assert_eq!(stepped(&names, "b", true), Some(words(&["b", "a", "c"])), "up is over the neighbour");
+        assert_eq!(stepped(&names, "b", false), Some(words(&["a", "c", "b"])), "down is under it");
+        assert_eq!(stepped(&names, "a", true), None, "the first goes no higher");
+        assert_eq!(stepped(&names, "c", false), None, "the last goes no lower");
+        assert_eq!(stepped(&names, " b ", true), Some(words(&["b", "a", "c"])), "the blanks round a name do not count");
+        assert_eq!(stepped(&names, "nothing", true), None, "a name that is not in the list");
+        assert_eq!(stepped(&[], "a", false), None);
     }
 
     #[test]
