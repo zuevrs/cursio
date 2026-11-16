@@ -634,6 +634,13 @@ pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
     }
 }
 
+/// What the CLOSED line of a run says (b2039, the study's R08; Cursor's closed turn is its time and an arrow): the time when it is told (`Worked for 1s`), and what
+/// the tools did only where no time is told (a turn of several runs, a session told again), since a line has to say something. What was done and what it changed
+/// (`explored 1 file, ran 4 commands · +2 -1 in 1 file`) is the head of the OPENED run: `fold_line`.
+pub fn closed_line(worked: Option<String>, tally: &Tally) -> String {
+    worked.unwrap_or_else(|| tally.words())
+}
+
 /// What the closed line of a run says besides its words when the LAST command of the turn did not go well and the turn is over (`fix186` t2, b768; the grill's
 /// F7, his answer A544a to its Q4). It is a signal and not a count (the line still does not say how many calls failed); `fold_row` draws it after the words,
 /// in the same quiet tone, and `turn::last_command_failed` says when.

@@ -1593,6 +1593,23 @@ pub(super) fn fold_words_of_run(
     took_secs: Option<u64>,
     child: impl Fn(usize) -> bool,
 ) -> (String, u32) {
+    fold_words_of_run_in(items, ix, count, true, worked, took_secs, child)
+}
+
+/// `fold_words_of_run` for the line as it stands: `open` says whether the run is open. The CLOSED line of a turn whose time is told says the time and
+/// little else (`Worked for 1s`, with the note that the last command failed drawn after it by `fold_row`), and the OPENED run has what was done in its
+/// head (`Worked for 1s · explored 1 file, ran 4 commands · +2 -1 in 1 file`): b2039, the study's R08, as Cursor's closed turn is its time and an arrow.
+/// A run with no time told says what was done either way, since a line has to say something.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn fold_words_of_run_in(
+    items: &[Item],
+    ix: usize,
+    count: usize,
+    open: bool,
+    worked: Option<u64>,
+    took_secs: Option<u64>,
+    child: impl Fn(usize) -> bool,
+) -> (String, u32) {
     let rest = items.get(ix..).unwrap_or(&[]);
     let slice = &rest[..count.min(rest.len())];
     let mut tally = run_tally(slice, ix, &child);
@@ -1612,7 +1629,8 @@ pub(super) fn fold_words_of_run(
         }
         return (activity::fold_line(None, &tally), tally.failed);
     }
-    (activity::fold_line(worked.map(worked_words), &tally), tally.failed)
+    let time = worked.map(worked_words);
+    (if open { activity::fold_line(time, &tally) } else { activity::closed_line(time, &tally) }, tally.failed)
 }
 
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
@@ -1632,7 +1650,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                 .map(|log| {
                     let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
                     let child = |at: usize| this.tree.parent(at).is_some();
-                    let (words, _) = fold_words_of_run(&log.items, ix, count, worked, Some(took.as_secs()), child);
+                    let (words, _) = fold_words_of_run_in(&log.items, ix, count, open, worked, Some(took.as_secs()), child);
                     (words, turn::last_command_failed(&log.items, ix, ix + count, child))
                 })
                 .unwrap_or_default()
