@@ -303,8 +303,6 @@ mod run_block;
 mod well;
 // An answer that is being written and stops inside a mark (`**the`, a lone backtick, half an address) is shown with the open marks closed.
 mod mend_stream;
-// The quiet line that says a program the agent left running has ended (`b2043`): its words and its row.
-mod run_end;
 // The one card of the Thread: the frame, the head, the rows and the foot that the card of the files a turn changed, the queue of messages that wait and the plan are drawn
 // from (`build315_thread_cards_one_style`), and the key cap that the rows of a question have their letter in.
 mod thread_card;

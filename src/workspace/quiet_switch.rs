@@ -18,7 +18,7 @@ pub(crate) fn waits_for_the_person(log: &ChatLog, unsent: bool) -> bool {
 /// The last turn ended as a turn ends. A Thread that has nothing, and one whose last word is a message that was not answered or a call that never
 /// ended, was cut. What is said last by the agent with no end told (a session that was read back from its file has no footers) is the end of it.
 fn ended_well(log: &ChatLog) -> bool {
-    let last = log.items.iter().rev().find(|item| !matches!(item, Item::Checkpoint { .. } | Item::Undone { .. } | Item::RunEnded { .. } | Item::Git(_) | Item::Note { bad: false, .. }));
+    let last = log.items.iter().rev().find(|item| !matches!(item, Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) | Item::Note { bad: false, .. }));
     match last {
         Some(Item::Footer { how, .. }) => *how == How::Fine,
         Some(Item::Said(_)) => true,

@@ -8,11 +8,6 @@
 //! process began. A command's call has a beginning and an end that the engine sees; a process that began while a command's call was open and
 //! is still there after it ended is what that command left (`Watch::look`); one that began when no command ran is the agent's own.
 //!
-//! Two things more are read from the same looks (`b2043`, `b2047`). A program that was listed and is not there at a later look has ENDED: it is told once (`Watch::take_gone`,
-//! `Gone`) with how long it ran and whether the person's Stop ended it or it ended on its own, and the Thread says so in one quiet line. And the command that is at work
-//! now, when it is the only one, has a program of its own and what runs under it (`Watch::foreground`, `Foreground`): that is what a Stop on the command's row ends, with the
-//! turn going on (`Watch::stop_command`).
-//!
 //! Everything here is data in, data out: `Watch` is given the calls and the looks and answers with rows, so that a test makes both up and a
 //! real process is needed only for the two small functions at the end (`scan`, which reads the system, and `end`, which signals).
 
@@ -44,13 +39,6 @@ const NAME_AT_MOST: usize = 80;
 const LINE_AT_MOST: usize = 200;
 /// What is read of the end of an output file to find its last lines.
 const TAIL_BYTES: u64 = 8 * 1024;
-/// A look that read this many processes or more met the bound of `MOST_SEEN` (a few that were read are gone again by the time the rest are) and may
-/// have left out one that is still there: it says nothing of what is gone, and it changes nothing.
-const HEAVY_LOOK: usize = MOST_SEEN * 3 / 4;
-/// A process of the command that is at work began this much before the call that the engine saw, at most: its start is told in whole seconds.
-const FORE_SLACK: Duration = Duration::from_secs(1);
-/// How many programs that are gone wait to be told: a look tells them at once, so this is only a bound for a watch that nobody asks.
-const MOST_GONE: usize = 64;
 
 /// One process, as the system told it at one look. A test makes these up.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -126,48 +114,6 @@ pub struct Do {
     pub hard: bool,
 }
 
-/// How a program that was listed came to be gone, as the Thread says it of it (`Event::RunEnded`). Nothing tells why a process ended unless the window
-/// did it: a program that was not stopped from here ended, by itself or by something else, and the line says only that (`ended`); its exit code is
-/// not known to the engine, which is not the program's parent, so no word of success or failure is guessed.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum End {
-    /// It is gone and nobody here asked it to be.
-    Ended,
-    /// The person pressed Stop on it (on its row of the tray, or on the row of the command that ran it) and it is gone.
-    Stopped,
-}
-
-/// A program that was listed as left running and is not among the processes any longer (`Watch::take_gone`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Gone {
-    pub name: String,
-    /// When it began, in whole seconds since 1970: with `secs` this says when it ended.
-    pub since: u64,
-    /// How long it ran, to the look that found it gone, in whole seconds.
-    pub secs: u64,
-    pub how: End,
-}
-
-/// The command that is at work and the program that a Stop on its row ends, as a window is told of it (`Event::Foreground`): the id of the call, the
-/// number of the first program that the command started, and how far a Stop has got with it. What runs under that program goes with it.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Foreground {
-    pub call: String,
-    pub pid: i32,
-    #[serde(default, skip_serializing_if = "StopState::is_plain")]
-    pub stop: StopState,
-}
-
-/// The programs of the command at work, as the last look found them: the first that it started, which is what a press names, and every one
-/// that runs under it, first the handle itself.
-#[derive(Debug, Clone)]
-struct Fore {
-    call: String,
-    handle: Key,
-    members: Vec<Key>,
-}
-
 type Key = (i32, u64);
 
 /// What has been done to a program with Stop.
@@ -179,11 +125,6 @@ struct Stopping {
 }
 
 impl Stopping {
-    /// Whether a Stop was pressed on it, once or twice: what makes its end a stop and not an end.
-    fn was_pressed(&self) -> bool {
-        self.asked_at.is_some() || self.hard_at.is_some()
-    }
-
     fn state(&self, now: Duration) -> StopState {
         if let Some(why) = &self.failed {
             return StopState::Failed { why: why.clone() };
@@ -213,10 +154,6 @@ pub struct Watch {
     stops: BTreeMap<Key, Stopping>,
     /// The rows of the last look, as the look made them (`rows` says how far a Stop has got).
     base: Vec<Left>,
-    /// The programs that were listed at one look and are gone at the next, not yet taken (`take_gone`).
-    gone: Vec<Gone>,
-    /// The command at work and its programs, when one command only is at work and its programs are seen (`fore_of`).
-    fore: Option<Fore>,
 }
 
 impl Watch {
@@ -231,10 +168,6 @@ impl Watch {
             self.spans.push_back((from, at.max(from)));
             while self.spans.len() > SPANS_KEPT {
                 self.spans.pop_front();
-            }
-            // A command that is over is no longer one that a Stop on its row ends: the next look finds the one that is at work, if any.
-            if self.fore.as_ref().is_some_and(|fore| fore.call == id) {
-                self.fore = None;
             }
         }
     }
@@ -255,6 +188,7 @@ impl Watch {
     /// Whether a process that began `born` milliseconds from engine time zero (before it, when negative: it began before the engine did, and no call
     /// of a command is there) began while a command that has ended was being run.
     fn in_a_span(&self, born: i64) -> bool {
+        let ms = |at: Duration| i64::try_from(at.as_millis()).unwrap_or(i64::MAX);
         let slack = ms(SLACK);
         self.spans.iter().any(|&(from, to)| born.saturating_add(slack) >= ms(from) && born <= ms(to).saturating_add(slack))
     }
@@ -263,11 +197,7 @@ impl Watch {
     /// there after it, is left behind once it has been seen so for `SETTLE`; it is listed until it ends. What began when no command ran, or
     /// during one that is still going, is not.
     pub fn look(&mut self, look: &Look) {
-        if look.seen.len() >= HEAVY_LOOK {
-            return;
-        }
         let alive: BTreeSet<Key> = look.seen.iter().map(key_of).collect();
-        self.note_gone(look, &alive);
         self.candidates.retain(|key, _| alive.contains(key));
         self.left.retain(|key| alive.contains(key));
         self.stops.retain(|key, _| alive.contains(key));
@@ -277,7 +207,9 @@ impl Watch {
             if self.left.contains(&key) || is_in_a_pane(seen, &by_pid, look.panes) {
                 continue;
             }
-            if !self.in_a_span(born_of(seen, look)) {
+            let ago = i64::try_from(look.unix.saturating_sub(seen.started).saturating_mul(1000)).unwrap_or(i64::MAX);
+            let born = i64::try_from(look.at.as_millis()).unwrap_or(i64::MAX).saturating_sub(ago);
+            if !self.in_a_span(born) {
                 continue;
             }
             let first = *self.candidates.entry(key).or_insert(look.at);
@@ -287,64 +219,6 @@ impl Watch {
             }
         }
         self.base = self.rows_of(look, &by_pid);
-        self.fore = self.fore_of(look, &by_pid);
-    }
-
-    /// The programs that the last look listed and this one does not find: each is kept to be told once (`take_gone`), as stopped where a Stop was
-    /// pressed on it and as ended where not. A program that was never listed (one that was not seen to stay, the agent's own) is never told.
-    fn note_gone(&mut self, look: &Look, alive: &BTreeSet<Key>) {
-        for row in &self.base {
-            let key = (row.pid, row.since);
-            if alive.contains(&key) || self.gone.len() >= MOST_GONE {
-                continue;
-            }
-            let how = if self.stops.get(&key).is_some_and(Stopping::was_pressed) { End::Stopped } else { End::Ended };
-            self.gone.push(Gone { name: row.name.clone(), since: row.since, secs: look.unix.saturating_sub(row.since), how });
-        }
-    }
-
-    /// The programs that went since the last time this was asked, each once, oldest first.
-    pub fn take_gone(&mut self) -> Vec<Gone> {
-        std::mem::take(&mut self.gone)
-    }
-
-    /// The command at work, when one command only is at work: the first program that began while it did (a program that began before its call, or
-    /// that was left by a command before it, is not its) and what runs under that program. Two commands at once are two sets of programs that the
-    /// time of their beginnings cannot tell apart, so there is none then, and none while nothing of it is seen.
-    fn fore_of(&self, look: &Look, by_pid: &BTreeMap<i32, &Seen>) -> Option<Fore> {
-        let mut open = self.open.iter();
-        let (call, from) = open.next()?;
-        if open.next().is_some() {
-            return None;
-        }
-        let earliest = ms(*from).saturating_sub(ms(FORE_SLACK));
-        let begun: Vec<&Seen> = look
-            .seen
-            .iter()
-            .filter(|seen| born_of(seen, look) >= earliest && !self.left.contains(&key_of(seen)) && !is_in_a_pane(seen, by_pid, look.panes))
-            .collect();
-        let begun_pids: BTreeSet<i32> = begun.iter().map(|seen| seen.pid).collect();
-        let handle = begun.iter().filter(|seen| !begun_pids.contains(&seen.ppid)).min_by_key(|seen| (seen.started, seen.pid))?;
-        let mut members = vec![key_of(handle)];
-        let mut at = 0;
-        while at < members.len() && members.len() < MOST_SEEN {
-            let parent = members[at].0;
-            for seen in look.seen.iter().filter(|seen| seen.ppid == parent && !self.left.contains(&key_of(seen))) {
-                if !members.contains(&key_of(seen)) {
-                    members.push(key_of(seen));
-                }
-            }
-            at += 1;
-        }
-        Some(Fore { call: call.clone(), handle: key_of(handle), members })
-    }
-
-    /// The command that is at work and can be stopped from its row, as it stands at engine time `now`: none, or the one.
-    pub fn foreground(&self, now: Duration) -> Vec<Foreground> {
-        self.fore
-            .iter()
-            .map(|fore| Foreground { call: fore.call.clone(), pid: fore.handle.0, stop: self.stops.get(&fore.handle).map_or(StopState::Running, |stopping| stopping.state(now)) })
-            .collect()
     }
 
     /// The rows: one for each program that was left, and not one for what runs under it. A shell is not a row by itself (a shell that the
@@ -399,49 +273,25 @@ impl Watch {
     pub fn stop(&mut self, pid: i32, now: Duration) -> Option<Do> {
         let left = self.base.iter().find(|left| left.pid == pid)?;
         let key = (left.pid, left.since);
-        let hard = self.press(key, now)?;
-        Some(Do { pid, started: key.1, hard })
-    }
-
-    /// The person pressed Stop on the row of the command at work, which names its first program (`foreground`). Every program of the command is
-    /// to be signalled, the first one first, with the one signal (the press goes through the same asking and the same wait as the row of a
-    /// program that was left, kept for the first program); a number that is not the one of the command at work is nothing, so a window that is
-    /// wrong or late cannot end any program by it.
-    pub fn stop_command(&mut self, pid: i32, now: Duration) -> Vec<Do> {
-        let Some(fore) = self.fore.as_ref().filter(|fore| fore.handle.0 == pid).cloned() else {
-            return Vec::new();
-        };
-        let Some(hard) = self.press(fore.handle, now) else {
-            return Vec::new();
-        };
-        fore.members.iter().map(|&(pid, started)| Do { pid, started, hard }).collect()
-    }
-
-    /// A press of Stop on the program `key`: whether the signal is the hard one, or none where the program was asked a moment ago and the wait is not over.
-    fn press(&mut self, key: Key, now: Duration) -> Option<bool> {
         let stopping = self.stops.entry(key).or_default();
         match stopping.state(now) {
             StopState::Asked => None,
             StopState::Stuck => {
                 *stopping = Stopping { asked_at: stopping.asked_at, hard_at: Some(now), failed: None };
-                Some(true)
+                Some(Do { pid, started: key.1, hard: true })
             }
             StopState::Running | StopState::Failed { .. } => {
                 *stopping = Stopping { asked_at: Some(now), hard_at: None, failed: None };
-                Some(false)
+                Some(Do { pid, started: key.1, hard: false })
             }
         }
     }
 
-    /// The signal of a Stop could not be sent: to a program of the list, or to one of those of the command at work (what is said is kept for the first).
+    /// The signal of a Stop could not be sent.
     pub fn failed(&mut self, pid: i32, why: String) {
-        let key = self
-            .base
-            .iter()
-            .find(|left| left.pid == pid)
-            .map(|left| (left.pid, left.since))
-            .or_else(|| self.fore.as_ref().filter(|fore| fore.members.iter().any(|member| member.0 == pid)).map(|fore| fore.handle));
-        if let Some(stopping) = key.and_then(|key| self.stops.get_mut(&key)) {
+        if let Some(left) = self.base.iter().find(|left| left.pid == pid)
+            && let Some(stopping) = self.stops.get_mut(&(left.pid, left.since))
+        {
             stopping.failed = Some(why);
         }
     }
@@ -449,18 +299,6 @@ impl Watch {
 
 fn key_of(seen: &Seen) -> Key {
     (seen.pid, seen.started)
-}
-
-/// Milliseconds of a time of the engine's.
-fn ms(at: Duration) -> i64 {
-    i64::try_from(at.as_millis()).unwrap_or(i64::MAX)
-}
-
-/// When a process began, in milliseconds of the engine's own time (before its time zero, when negative): the look's own clock, less how long ago the
-/// system says it began. A start is told in whole seconds, so this is right to a second.
-fn born_of(seen: &Seen, look: &Look) -> i64 {
-    let ago = i64::try_from(look.unix.saturating_sub(seen.started).saturating_mul(1000)).unwrap_or(i64::MAX);
-    ms(look.at).saturating_sub(ago)
 }
 
 /// Whether the process is a pane's program or is under one.
@@ -598,5 +436,3 @@ mod tests;
 mod escapes_tests;
 #[cfg(test)]
 mod seen_tests;
-#[cfg(test)]
-mod ends_tests;

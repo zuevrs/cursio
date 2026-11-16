@@ -71,11 +71,8 @@ impl Engine {
         self.tell_tray(out);
     }
 
-    /// Tells the window the programs that ended since the last look, once each (`Event::RunEnded`), the list when it is a different one, or the same one after a while.
+    /// Tells the window the list, when it is a different one, or the same one after a while.
     fn tell_tray(&mut self, out: &mut Vec<Out>) {
-        for gone in self.tray.watch.take_gone() {
-            self.window(out, chat::Event::RunEnded { name: gone.name, how: gone.how, secs: gone.secs, exit: None });
-        }
         let rows = self.tray.watch.rows(self.now);
         let waited = self.now.saturating_sub(self.tray.told_at);
         let news = plain(&rows) != plain(&self.tray.told);
