@@ -2471,7 +2471,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
                 .iter()
                 .filter_map(|c| c.get("content")?.get("text")?.as_str())
                 .flat_map(str::lines)
-                .map(|l| Detail::Output(l.to_string()))
+                .map(|l| Detail::Output(super::transcript::held_line(l)))
                 .collect();
             let stopped = *is_error && super::dialect::is_aborted_details(&details);
             let mut out = vec![chat::Event::ToolEnded {
@@ -2662,7 +2662,7 @@ pub fn translate_event_to_chat(event: &RpcEvent, ask_id: u64) -> Vec<chat::Event
         RpcEvent::CommandOutput { command, text } => match slash_call(command.as_deref(), text) {
             Some((id, title)) => vec![
                 chat::Event::ToolBegan { id: id.clone(), title: title.clone(), kind: crate::activity::SLASH.to_string(), parent: None, agent: None, args: None },
-                chat::Event::ToolEnded { id, title, ok: true, details: text.lines().map(|line| Detail::Output(line.to_string())).collect(), stopped: false },
+                chat::Event::ToolEnded { id, title, ok: true, details: text.lines().map(|line| Detail::Output(super::transcript::held_line(line))).collect(), stopped: false },
             ],
             None => Vec::new(),
         },
