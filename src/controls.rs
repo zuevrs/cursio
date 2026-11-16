@@ -922,9 +922,10 @@ fn chosen_fill(theme: &Theme) -> Div {
     div().rounded(px(RADIUS)).tone(theme, Tone::Panel).bg(design::chosen(theme))
 }
 
-/// The colour `chosen_lift` lays over the chosen tab of the library's row of choices: the text's own colour at `PRESSED_STEP` of an alpha, over the library's fill (`colors.background`,
-/// which `apply_component_theme` paints with the raised tone, solid), which is the colour `design::chosen` gives a choice of ours, to the last bit on a solid ground. None on a
-/// light look: the raised tone is the lightest there is, and it reads 1.22 : 1 against its well as it is.
+/// The colour `chosen_lift` lays over the chosen tab of the library's row of choices: the text's own colour at `PRESSED_STEP` (0.15, which `src/theme.rs` holds) of an alpha, over the library's fill
+/// (`colors.background`, which `apply_component_theme` paints with the raised tone, solid), which is the colour `design::chosen` gives a choice of ours on a dark look that is not the glass
+/// that macOS 26 tints itself, to the last bit on a solid ground. On that glass `design::chosen` takes 0.16 (`CHOSEN_STEP_TINTED`, which `src/design.rs` holds) and this lift still takes 0.15: the
+/// Settings sheet that the library's row stands on is solid, and 0.15 reads the floor there. None on a light look: the raised tone is the lightest there is, and it reads 1.22 : 1 against its well as it is.
 pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
     (theme.appearance == crate::theme::Appearance::Dark).then_some(Hsla { a: crate::theme::PRESSED_STEP, ..theme.text })
 }
