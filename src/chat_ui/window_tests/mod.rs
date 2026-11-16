@@ -337,6 +337,7 @@ mod mermaid_copy;
 mod message_time;
 mod time_once;
 mod user_unframed;
+mod user_unframed_height;
 mod dated_stamp_room;
 mod small_hands;
 mod picture_viewer_sheet;
