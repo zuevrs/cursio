@@ -23,6 +23,7 @@ pub mod scratch;
 pub mod scale;
 pub mod wall;
 pub mod slack;
+pub mod sources;
 pub mod home;
 /// The chord that a window test presses for a shortcut (`secondary`: Command on a Mac, Control elsewhere).
 #[cfg(feature = "gui")]
