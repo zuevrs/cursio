@@ -514,6 +514,9 @@ pub(super) struct ModelMenu {
     /// The list that the keys opened is waiting to have its first row lit: it is not drawn yet, and an action reaches only what has been
     /// drawn, so the next draw (`render`) asks for it.
     light_first: bool,
+    /// Where the menu first stood sideways, for as long as it is open (`inside::keep`): the chip that it opens over is as wide as the words it shows, and the menu does not follow it
+    /// when a level of the effort that is worded longer or shorter is chosen.
+    kept: inside::Kept,
     /// What hears the Tab key before any key binding does (`tab_chooses`): it lives as long as the menu.
     _tab: Subscription,
 }
@@ -621,6 +624,7 @@ impl ModelMenu {
             side_bounds: Bounds::default(),
             _rest: None,
             light_first: false,
+            kept: Default::default(),
             _tab: tab,
         }
     }
@@ -1323,7 +1327,7 @@ impl Render for ModelMenu {
                 .child(bounds_mark(menu.clone(), false)),
             || "chat-model-menu".to_string(),
         );
-        Inside::new(pane, EDGE, crate::controls::mount(menu, "chat-model-mount")).into_any_element()
+        Inside::new(pane, EDGE, crate::controls::mount(menu, "chat-model-mount")).keeping(self.kept.clone()).into_any_element()
     }
 }
 

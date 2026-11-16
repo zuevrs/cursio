@@ -10,8 +10,13 @@
 //! The move is made as the library's own is, an offset of everything that is drawn and placed from the menu's root (`with_element_offset`): its
 //! hitboxes and the boxes a script is told ride with it, and it lags no frame behind the layout (a measure of the last frame would show the menu
 //! where it was for one frame).
+//!
+//! And it stays where it first stood, for as long as it is open (`keep`): the library holds the menu at its chip's left edge, and the chip is as wide as the words
+//! of the model and of the level it shows, so a handle that walks the effort from one level to another moved the chip, and the whole menu with it, by the
+//! difference of two words (the owner's A933i).
 
 use gpui_kit::{AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Pixels, Window};
+use std::{cell::Cell, rc::Rc};
 
 /// How far to move a menu whose left and right edge are `menu` (real points from the left of the window) to stand inside `pane`, keeping `edge`
 /// from the pane's edges where the pane has room for that. A pane that is little wider than the menu shares what is left over between both sides
@@ -27,16 +32,47 @@ pub fn shift(menu: (f32, f32), pane: (f32, f32), edge: f32) -> f32 {
     (menu.0.clamp(lowest, highest) - menu.0).round()
 }
 
+/// Where a menu first stood sideways while it has been open: the pane it stood in, how wide it was and where its left edge was.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Stood {
+    pane: (f32, f32),
+    width: f32,
+    left: f32,
+}
+
+/// What a menu remembers of where it first stood, for as long as it is open (`Inside::keeping`): nothing before its first frame.
+pub type Kept = Rc<Cell<Option<Stood>>>;
+
+/// How far to move a menu whose left and right edge are `menu` to stand inside `pane` (`shift`), the first time it is looked at, and after that how far to move it to stand where it
+/// stood then (`stood`): the library puts a menu at its chip's left edge, and the chip of the model is as wide as the words it shows, so the levels of an effort that are worded
+/// longer or shorter than each other moved the chip's left edge, and the menu with it, while the handle walked from one stop to the next (the owner's A933i: «вся форма
+/// сдвигается»). A menu that is in another pane, or is not as wide, is a new look and stands where `shift` puts it. The new `Stood` is where the menu stands now.
+pub fn keep(menu: (f32, f32), pane: (f32, f32), edge: f32, stood: Option<Stood>) -> (f32, Stood) {
+    let width = menu.1 - menu.0;
+    if let Some(stood) = stood.filter(|stood| stood.pane == pane && (stood.width - width).abs() < 0.5) {
+        return (stood.left - menu.0, stood);
+    }
+    let moved = shift(menu, pane, edge);
+    (moved, Stood { pane, width, left: menu.0 + moved })
+}
+
 /// The menu, kept inside `pane` (none before a frame has drawn the pane: the window's own rule stands then).
 pub struct Inside {
     pane: Option<(f32, f32)>,
     edge: f32,
+    kept: Option<Kept>,
     child: Option<AnyElement>,
 }
 
 impl Inside {
     pub fn new(pane: Option<(f32, f32)>, edge: f32, child: impl IntoElement) -> Self {
-        Inside { pane, edge, child: Some(child.into_any_element()) }
+        Inside { pane, edge, kept: None, child: Some(child.into_any_element()) }
+    }
+
+    /// The menu stands where it first stood while `kept` says so (`keep`), whatever its chip does after that.
+    pub fn keeping(mut self, kept: Kept) -> Self {
+        self.kept = Some(kept);
+        self
     }
 }
 
@@ -67,7 +103,15 @@ impl Element for Inside {
 
     fn prepaint(&mut self, _id: Option<&GlobalElementId>, _inspector_id: Option<&InspectorElementId>, bounds: Bounds<Pixels>, child: &mut Self::RequestLayoutState, window: &mut Window, cx: &mut App) {
         // `bounds` is where the library put the menu, over its chip and kept inside the window.
-        let moved = self.pane.map_or(0.0, |pane| shift((f32::from(bounds.origin.x), f32::from(bounds.origin.x + bounds.size.width)), pane, self.edge));
+        let menu = (f32::from(bounds.origin.x), f32::from(bounds.origin.x + bounds.size.width));
+        let moved = self.pane.map_or(0.0, |pane| match &self.kept {
+            Some(kept) => {
+                let (moved, stood) = keep(menu, pane, self.edge, kept.get());
+                kept.set(Some(stood));
+                moved
+            }
+            None => shift(menu, pane, self.edge),
+        });
         window.with_element_offset(gpui_kit::point(gpui_kit::px(moved), gpui_kit::px(0.0)), |window| {
             child.prepaint(window, cx);
         });
@@ -133,5 +177,25 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_menu_stays_where_it_first_stood_when_its_chip_moves_and_is_looked_at_anew_when_the_pane_or_its_width_changes() {
+        let pane = (0.0, 860.0);
+        let (moved, stood) = keep((300.0, 300.0 + WIDTH), pane, 4.0, None);
+        assert_eq!(moved, 0.0, "inside the pane it stands where the library put it");
+        // The chip is wider by 26 points: the library puts the menu 26 to the left, and it is moved back to where it stood; narrower by 40, the same.
+        let (moved, again) = keep((274.0, 274.0 + WIDTH), pane, 4.0, Some(stood));
+        assert_eq!((274.0 + moved, again), (300.0, stood));
+        assert_eq!(340.0 + keep((340.0, 340.0 + WIDTH), pane, 4.0, Some(stood)).0, 300.0);
+        // Another pane, or a menu of another width, is a new look: it stands where `shift` puts it.
+        let (moved, new) = keep((274.0, 274.0 + WIDTH), (0.0, 700.0), 4.0, Some(stood));
+        assert_eq!(moved, 0.0);
+        assert_ne!(new, stood);
+        assert_eq!(keep((274.0, 274.0 + 200.0), pane, 4.0, Some(stood)).0, 0.0);
+        // A menu that was moved in from the pane's edge stays at that edge while its chip goes on moving.
+        let (moved, stood) = keep((700.0, 700.0 + WIDTH), pane, 4.0, None);
+        assert_eq!(700.0 + moved, 860.0 - 4.0 - WIDTH);
+        assert_eq!(650.0 + keep((650.0, 650.0 + WIDTH), pane, 4.0, Some(stood)).0, 860.0 - 4.0 - WIDTH);
     }
 }
