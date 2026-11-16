@@ -423,3 +423,41 @@ fn the_recommended_value_is_told_where_it_names_a_value_of_the_option() {
     talk.update(options(None));
     assert_eq!(recommended_told(&talk.heard()), Some(Vec::new()));
 }
+
+// ---- item 6: the numbers of a compaction
+
+fn compaction(status: &str, said: Value) -> Value {
+    json!({"sessionUpdate": "compaction_update", "compactionId": "c1", "status": status, "_meta": {"jetbrains": {"air": {"contextCompaction": said}}}})
+}
+
+/// What a Thread of `program` says in its rows when the agent reports `update`.
+fn compacted(program: &str, update: Value) -> Vec<(String, bool)> {
+    let mut talk = bridge(program, if program == CLAUDE { claude_air() } else { codex_air() });
+    talk.update(update);
+    notes(&talk.heard())
+}
+
+#[test]
+fn a_compaction_that_says_its_numbers_says_them_and_one_that_does_not_is_what_it_was() {
+    let said = json!({"version": 1, "trigger": "automatic", "preTokens": 84_000, "postTokens": 22_000, "durationMs": 4_100});
+    assert_eq!(compacted(CLAUDE, compaction("completed", said)), [("compacted: 84k \u{2192} 22k tokens".to_string(), false)]);
+    // Codex says only `version`: the row is the one the engine wrote before.
+    assert_eq!(compacted(CODEX, compaction("completed", json!({"version": 1}))), [("Context compacted".to_string(), false)]);
+    // Another version, numbers that are not numbers, and a record that is none: no numbers.
+    for said in [json!({"version": 2, "preTokens": 84_000, "postTokens": 22_000}), json!({"version": 1, "preTokens": "lots", "postTokens": -1}), json!("x")] {
+        assert_eq!(compacted(CLAUDE, compaction("completed", said.clone())), [("Context compacted".to_string(), false)], "{said}");
+    }
+    // omp's own words for the same are read first, as they were.
+    let omp = json!({"sessionUpdate": "compaction_update", "status": "completed", "tokensBefore": 84_000, "tokensAfter": 22_000});
+    assert_eq!(compacted(CLAUDE, omp), [("compacted: 84k -> 22k".to_string(), false)]);
+}
+
+#[test]
+fn a_failed_compaction_says_the_reason_that_the_agent_put_in_its_record_when_it_gave_none_besides() {
+    let failed = compaction("failed", json!({"version": 1, "error": "the model refused the summary"}));
+    assert_eq!(compacted(CLAUDE, failed), [("Context compaction failed: the model refused the summary".to_string(), true)]);
+    // The reason that the update itself gives is the one that is said.
+    let mut own = compaction("failed", json!({"version": 1, "error": "the record's words"}));
+    own["message"] = json!("the update's words");
+    assert_eq!(compacted(CLAUDE, own), [("Context compaction failed: the update's words".to_string(), true)]);
+}
