@@ -143,3 +143,11 @@ fn with_motion_off_the_buttons_come_and_go_in_the_frame_that_the_pointer_does(cx
         assert!(is("msg-copy-1", 0.0), "and gone in the frame that it goes: {}", clear("msg-copy-1"));
     });
 }
+
+#[test]
+fn the_copy_and_the_time_at_the_end_of_a_turn_that_did_not_end_well_are_clear_until_the_line_is_pointed_at_the_last_answer_too() {
+    // His A933g: `footer_row` drew them in the open under the last answer of a turn that was stopped or failed, and faded them in under an older one. It has one way now, this one, and the
+    // line keeps its room all the while, so that nothing moves when they show.
+    let mut wrapped = crate::chat_ui::rows::pointed_with_the_line(div(), SharedString::from("footer-5"));
+    assert_eq!(wrapped.style().opacity, Some(0.0), "clear until the pointer is on the line");
+}
