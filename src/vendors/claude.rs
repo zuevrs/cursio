@@ -235,6 +235,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // own service and no address of it is on this computer. So the door is one that Cursio names and does not open (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "its attach command is for the sessions it keeps in the background, and Cursio has not tried it" },
+    air: &["sessionFailure", "recommendedValue"],
 };
 
 /// What kind each of Claude Code's modes is (`mode_look`), from the adapter's own words for them (the frame of `chat_options.rs`): Default "prompts for dangerous

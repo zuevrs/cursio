@@ -188,6 +188,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // program on a chat that runs and says to use it. The name is not the chat's id, so it is found again in the list at the press (`sessions::join`).
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::Tmux),
+    air: &[],
 };
 
 /// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode

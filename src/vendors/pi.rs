@@ -191,6 +191,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // The same kind of agent as omp: a session file that is written as it goes, and no command that opens a second screen onto it.
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another pi on it" },
+    air: &[],
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).

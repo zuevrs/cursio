@@ -13,6 +13,7 @@
 //! process and no clock, and is tested without them. `run` is the little that
 //! connects it to the world.
 
+mod air;
 mod ask;
 mod auth;
 mod child;

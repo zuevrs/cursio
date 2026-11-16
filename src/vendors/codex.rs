@@ -196,6 +196,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // rejoins it, and on one that it does not hold begins a program of its own. So the door is asked first (`codex_bridge::shared_server_holds`, which starts nothing).
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::SharedServer),
+    air: &["sessionFailure", "recommendedValue"],
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

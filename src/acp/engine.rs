@@ -875,6 +875,9 @@ pub struct Engine {
     pub(super) agent_turn_id: Option<String>,
     /// In-flight `turn/steer` requests awaiting the agent's answer.
     pub(super) pending_steers: Vec<turns::PendingSteer>,
+    /// What the agent said of its AIR extensions in its `initialize` answer (`acp::air`), and the `_session/goal` requests that wait for an answer, by id and action.
+    pub(super) air: air::Said,
+    pub(super) air_goal_calls: Vec<(u64, String)>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
@@ -1064,6 +1067,7 @@ impl Engine {
             steered: Vec::new(),
             agent_turn_id: None,
             pending_steers: Vec::new(),
+            air: air::Said::default(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,

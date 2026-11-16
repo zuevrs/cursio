@@ -194,6 +194,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // Its `session/list` says what sessions it has and not which run, and no command opens a second screen onto one that does (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another dsh on it" },
+    air: &[],
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.
