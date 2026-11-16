@@ -161,15 +161,16 @@ fn pill_dot(way: &str) -> String {
 }
 
 #[gpui_kit::test]
-fn with_its_line_up_the_thread_in_front_has_a_still_mark_on_its_tab_and_its_head_and_a_still_pill_and_one_word_that_shimmers(cx: &mut TestAppContext) {
+fn with_its_line_up_the_thread_in_front_has_a_still_mark_on_its_tab_and_its_head_and_no_pill_and_one_word_that_shimmers(cx: &mut TestAppContext) {
     let scene = open(cx, false);
     let seen = frame(cx, &scene);
     let all = || seen.names.lines().map(|line| line.split(':').next().unwrap_or("")).filter(|name| name.contains("mark") || name.contains("working") || name.starts_with("chat-live")).collect::<Vec<_>>();
     assert!(seen.draws("chat-live-line"), "the line stands under the last row: {:?}", all());
     assert!(seen.draws(&tab_mark(&scene, 0, "still")) && !seen.draws(&tab_mark(&scene, 0, "turning")), "the mark of the tab in front stands still: {:?}", all());
     assert!(seen.draws(&head_mark(FRONT, "still")) && !seen.draws(&head_mark(FRONT, "turning")), "the mark in its head stands still: {:?}", all());
-    assert!(seen.draws(&pill_dot("still")) && !seen.draws(&pill_dot("turning")), "the dot of the pill stands still: {:?}", all());
-    assert!(seen.draws("chat-edge-time"), "and the pill still says for how long: {:?}", all());
+    // The pill over the field is not drawn while the line stands (the owner's A933a): it said the same word and the same seconds a second time.
+    assert!(!seen.draws(&pill_dot("still")) && !seen.draws(&pill_dot("turning")), "the pill and its dot are not drawn: {:?}", all());
+    assert!(!seen.draws("chat-edge") && !seen.draws("chat-edge-time"), "the pill does not say the time a second time: {:?}", all());
     // The words that shimmer are told by where they stand: the one word is the verb of the line and none is the pill's.
     let verb = seen.box_of("chat-live-verb").expect("the verb of the line is drawn");
     assert!(!seen.words.is_empty(), "the verb of the line shimmers");

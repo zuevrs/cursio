@@ -175,7 +175,8 @@ fn the_stand_in_draws_a_one_narrower_than_the_other_digits_unless_the_run_asks_f
 
 fn the_pill_counts_without_its_edge_stepping_and_grows_by_one_digit_where_a_digit_comes(cx: &mut TestAppContext) {
     assert!(!crate::widgets::deterministic_clock(), "this test needs a run whose clock is not the golden's: the pill counts the seconds of the real clock there");
-    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    // The pill is drawn where the line under the last row does not say the work (A933a): the wait for the provider is its own, and its sentence stands in every frame of the ladder.
+    let (_guard, handle, terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(at_send()));
     drawn(cx, handle, &view);
     let ladder: Vec<u64> = (2..=9).chain(10..=19).chain([20, 21, 29, 31, 41, 51, 59, 60, 61, 65, 69, 70, 71, 79, 81, 91, 99]).collect();
     // (shape of the time, the time, the width of the pill, the width of its time)

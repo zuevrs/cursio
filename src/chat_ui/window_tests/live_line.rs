@@ -21,7 +21,7 @@ pub(super) fn at_send() -> Vec<Event> {
     vec![message("fix the build"), Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
-fn began(id: &str, title: &str, kind: &str) -> Event {
+pub(super) fn began(id: &str, title: &str, kind: &str) -> Event {
     Event::ToolBegan { id: id.into(), title: title.into(), kind: kind.into(), parent: None, agent: None, args: None }
 }
 
@@ -30,7 +30,7 @@ fn ended(id: &str, title: &str) -> Event {
 }
 
 /// The window drawn a few frames at `width` by `height`, at the time that it is, and the boxes that are named in the last of them.
-fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
+pub(super) fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, width: f32, height: f32) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
         window.bounds_changed(cx);
@@ -47,7 +47,7 @@ fn drawn(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
 }
 
 /// What the window is told, and one frame drawn after it, with nothing forgotten: what the frame names is what that one frame drew.
-fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
+pub(super) fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, told: Vec<Event>) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&told, cx));
         view.update(cx, |view, cx| view.sync(cx));
@@ -87,7 +87,7 @@ fn the_line_is_not_there_at_send_and_comes_three_hundred_milliseconds_after_it_u
     let air = line.1 - (last.1 + last.3);
     assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
     assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
-    assert!(boxes.contains_key("chat-edge"), "the pill stays as it was");
+    assert!(!boxes.contains_key("chat-edge"), "the pill is gone while the line stands (A933a)");
 }
 
 #[gpui_kit::test]

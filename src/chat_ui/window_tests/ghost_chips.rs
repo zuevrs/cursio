@@ -285,7 +285,8 @@ fn the_working_line_stands_at_the_left_end_of_the_row_and_the_chip_of_the_files_
     // Pinned to the new fact (build125): the working line stood on the edge of the card, S2 clear under the row of chips that was over the frame; with a chip
     // in the row it is the first thing in the row, and the chips come after it a gap apart on the same line.
     let dir = project_with("ghost-working", &[]);
-    let said = thread_that_read(&dir, "s-ghost-working", &["src/lib.rs", "README.md"], None, true);
+    // The working line is the pill, which is drawn where the line under the last row does not say the work (A933a): while the agent waits for its provider.
+    let said = super::pill_goes::with_the_pill(thread_that_read(&dir, "s-ghost-working", &["src/lib.rs", "README.md"], None, true));
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     cx.update_window(handle, |_, window, cx| {
         let seen = drawn_at(window, cx, 860.0);

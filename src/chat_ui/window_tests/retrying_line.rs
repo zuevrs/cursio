@@ -76,7 +76,7 @@ fn a_wait_has_its_line_in_the_frame_it_is_told_in_with_the_count_the_try_and_a_s
     let air = line.1 - (last.1 + last.3);
     assert!((0.0..=12.0).contains(&air), "the line is just under the last row, {air} points: {line:?} under {last:?}");
     assert!(line.3 <= 28.0, "one line, not a box of lines: {line:?}");
-    assert!(boxes.contains_key("chat-edge"), "the pill stays as it was");
+    assert!(!boxes.contains_key("chat-edge"), "the line says the wait and the pill does not say the work beside it (A933a)");
 }
 
 #[gpui_kit::test]

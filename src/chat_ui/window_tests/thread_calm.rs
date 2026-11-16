@@ -504,7 +504,8 @@ fn a_stop_that_the_agent_says_it_is_doing_reads_stopping_with_no_press_here(cx: 
 /// What the pill on the edge of the field says is what goes on and for how long: the time is its last word, and the way to stop is not in it.
 #[gpui_kit::test]
 fn the_working_pill_does_not_say_esc_to_stop(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_turn_that_runs());
+    // The pill is drawn where the line under the last row does not say the work (A933a): while the agent waits for its provider.
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, super::pill_goes::with_the_pill(a_turn_that_runs()));
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_boxes(window, cx);
         let (pill, time) = (boxes["chat-edge"], boxes["chat-edge-time"]);
