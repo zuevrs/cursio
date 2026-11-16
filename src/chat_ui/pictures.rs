@@ -753,16 +753,19 @@ mod tests {
         // A tall window gives a lone picture its 180 points and a tile its 140, whatever the rows are.
         assert_eq!(height_in(180.0, 560.0, kept(3, 0), true), 180.0);
         assert_eq!(height_in(140.0, 560.0, kept(6, 0), true), 140.0);
-        // A window of 700 points (a card of 450) keeps three rows whole and gives the picture what is left of the card.
+        // A window of 700 points (a card of 450) keeps three rows whole and gives the picture what is left of the card. MENDED to the new fact (build315: the rows of the Thread's
+        // cards are 26 high and not 32): three rows leave 195 points, so a lone picture has all of its 180, and it is the fourth row that takes some of it.
         let at_700 = height_in(180.0, 450.0, kept(3, 0), true);
-        assert!(at_700 > 150.0 && at_700 < 180.0, "most of it, and not all: {at_700}");
+        assert_eq!(at_700, 180.0, "three rows leave a lone picture all of its height: {at_700}");
+        let with_four = height_in(180.0, 450.0, kept(4, 0), true);
+        assert!(with_four > 150.0 && with_four < 180.0, "four rows leave it most of it, and not all: {with_four}");
         assert_eq!(
             height_in(400.0, 450.0, kept(3, 0), false) - height_in(400.0, 450.0, kept(3, 0), true),
             CAPTION_ROOM,
             "a caption takes its line from the picture"
         );
         // The more rows there are, the less is left for the picture, down to four rows.
-        assert!(height_in(180.0, 450.0, kept(4, 0), true) < at_700);
+        assert!(with_four < at_700);
         assert_eq!(height_in(180.0, 450.0, kept(5, 0), true), height_in(180.0, 450.0, kept(9, 0), true));
         // A window of 600 (a card of 350) with a full list: a thumbnail, and the card scrolls, with its buttons where they are.
         assert_eq!(height_in(180.0, 350.0, kept(6, 0), true), LEAST_HEIGHT);
