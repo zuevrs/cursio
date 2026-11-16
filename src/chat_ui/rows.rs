@@ -1000,7 +1000,6 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
     // No fill and no edge at rest: the words stand on the pane. The pointer on a message that can be edited lights the row with the one wash of the window
     // (`user_box::pointed`, see-through, with no edge: the one sign that a press edits it). How a cut message ends depends on the pane (`user_box::cut_of`).
-    let ground = user_box::ground(&theme);
     let wash = user_box::pointed(&theme);
     let how_cut = user_box::cut_of(&theme);
     let foot = cut && how_cut == user_box::Cut::Foot;
@@ -1130,10 +1129,10 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let card = file_card(&files[at], pastes[at].as_deref(), size, lines, ("user-file", ix * 100 + at), theme);
         named(file_chip(card, ("user-file-chip", ix * 100 + at)), move || name)
     });
-    // A picture that stands alone, with no words, has a box of its own: the row and the padding of a box, and nothing to press (a box of words is
-    // pressed to be edited, and there are no words to edit).
+    // A picture that stands alone, with no words, is its row of thumbnails and no box (his A909a), in the room that the padding of a box gave, and nothing to
+    // press (a message of words is pressed to be edited, and there are no words to edit).
     let alone = alone_row.map(|row| {
-        let pictures = div().id(("msg-pictures", ix)).w_full().px(px(user_box::TEXT_IN)).py(px(S2)).rounded(px(design::R_CONTROL)).bg(ground).edged(user_box::edge(&theme)).child(row);
+        let pictures = div().id(("msg-pictures", ix)).w_full().px(px(user_box::TEXT_IN)).py(px(S2)).child(row);
         div().w_full().child(named(pictures, move || format!("msg-pictures-{ix}")))
     });
     div()
