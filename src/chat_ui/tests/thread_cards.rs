@@ -1,0 +1,128 @@
+//! The one card of the Thread (`build315_thread_cards_one_style`, his A914a and A914b): how the numbers of `thread_card` hang together, so that none of them can move
+//! alone and no card can keep a number of its own. Pure: the boxes are read from what they were told, no window. What a window draws of the cards (the changes card with
+//! its four rows and `Show 8 more`, the queue, the questions) is in `window_tests/thread_cards_*.rs`, which read these consts and do not paste their numbers.
+
+use crate::chat_ui::thread_card::{self as card, Seat};
+use crate::chat_ui::{PROSE_LINE_DRAWN, S1, S2, S3, THREAD_META, THREAD_ROW, code_blocks, rich, user_box};
+use crate::controls;
+use crate::design::{self, frame_check::{assert_corner, assert_room, themes, told}};
+use crate::theme::contrast;
+
+/// A row, the head and the foot stand on the box of a row of a tool, and the words stand on its line, two points above and two below: the lines of a card keep the pitch
+/// of the Thread's own (Cursor's card keeps 26 as well), and a card is as tall as its lines say.
+#[test]
+fn a_line_of_a_card_is_the_box_of_a_row_of_a_tool() {
+    assert_eq!((card::ROW, card::LINE), (rich::TOOL_BOX, rich::TOOL_LINE));
+    assert_eq!((card::ROW, card::LINE), (26.0, 22.0), "the numbers of the Thread's own rows");
+    assert_eq!(card::ROW - card::LINE, 4.0, "two points of room above the line and two below");
+    assert!(card::LINE <= PROSE_LINE_DRAWN, "the line of a card's words is no taller than a line of the prose");
+}
+
+/// The words of a card are the words of a row of a tool: the name at `THREAD_ROW` and what is counted beside it at `THREAD_META`; the mark is an icon of the window.
+#[test]
+fn the_words_of_a_card_are_the_words_of_a_row_of_a_tool() {
+    assert_eq!((card::NAME, card::FIGURE), (THREAD_ROW, THREAD_META));
+    assert_eq!(card::SIGN, controls::ICON, "the mark of a row is an icon");
+    assert!(card::FIGURE < card::NAME, "what is counted is smaller than the name that it is counted for");
+}
+
+/// A row stands `SIDE` in from the wash that shows where the pointer is, and the wash stands `ROOM` in from the frame: the first mark and the last word are `S3` from the edge of
+/// the card, which is where the quiet word of a card (a button of `SIDE` of room) puts its own words, so the head's `Review`, the rows' figures and the foot's `Undo all` end
+/// at one place. The ladder's rungs are the room between: nothing is a number of its own.
+#[test]
+fn the_edge_of_a_row_is_twelve_in_from_the_edge_of_the_card() {
+    assert_eq!(card::ROOM + card::SIDE, S3);
+    assert_eq!((card::ROOM, card::SIDE, card::GAP, card::CLOSE), (S1, S2, S2, S1));
+    let mut quiet = card::action(("quiet-probe", 0), "quiet-probe", "Review", gpui_kit::hsla(0.0, 0.0, 0.5, 1.0));
+    let style = told(&mut quiet);
+    assert_eq!([style.padding.left, style.padding.right], [crate::design::frame_check::room(card::SIDE); 2], "a quiet word has `SIDE` of room inside its box");
+}
+
+/// The two seats are two frames of one family: a rung of the ladder for the corner, the card's own fill, one edge of the table (a ring inside the box, no border, no shadow of its own), `ROOM` all round.
+#[test]
+fn the_two_seats_are_two_frames_of_one_family_in_every_scheme() {
+    assert_eq!((Seat::Thread.corner(), Seat::Field.corner()), (design::R_CONTROL, design::R_PANEL), "a control's corner among the rows, a panel's over the field");
+    for (name, theme) in themes() {
+        for (seat, ground, edge) in [
+            (Seat::Thread, code_blocks::card_ground(theme), user_box::edge(&theme)),
+            (Seat::Field, code_blocks::field_ground(theme), design::edge_on(&theme, code_blocks::field_ground(theme))),
+        ] {
+            let what = format!("{name}, {seat:?}");
+            let style = told(&mut seat.frame(theme));
+            assert_corner(&style, seat.corner(), &what);
+            assert_room(&style, (card::ROOM, card::ROOM, card::ROOM, card::ROOM), &what);
+            assert_eq!(style.background, Some(gpui_kit::Fill::from(ground)), "{what}: the card's own fill, solid");
+            assert_eq!(style.box_shadow, Some(vec![design::edge_ring(edge)]), "{what}: the one ring and no shadow of the card's own");
+            let border = &style.border_widths;
+            assert!(border.top.is_none() && border.right.is_none() && border.bottom.is_none() && border.left.is_none(), "{what}: no border, which would take a point of the room");
+            assert_eq!((seat.ground(theme), seat.edge(theme)), (ground, edge), "{what}: the seat says what its frame is made of");
+        }
+    }
+}
+
+/// The figures are words: `ok` for what was added and `danger` for what was taken away, fitted to the ground of the card they stand on until they read 4.5 to 1, in every scheme and
+/// on both seats, and never the tokens of the dots (`waiting` and `done`).
+#[test]
+fn the_figures_of_a_card_are_words_that_read_on_its_ground_in_every_scheme() {
+    for (name, theme) in themes() {
+        for seat in [Seat::Thread, Seat::Field] {
+            let ground = seat.ground(theme);
+            for (words, token) in [("+26", theme.ok), ("\u{2212}3", theme.danger)] {
+                let ink = card::figure_ink(words, seat, theme);
+                assert!(contrast(ink, ground) >= code_blocks::READABLE, "{name}, {seat:?}: `{words}` reads {} to 1 on the card", contrast(ink, ground));
+                assert_eq!(ink, code_blocks::legible_on(token, ground, theme), "{name}, {seat:?}: `{words}` is the token fitted to the card's ground and no other");
+                assert_ne!(ink, theme.done, "{name}: the dot's `done` is no ink of a word");
+                assert_ne!(ink, theme.waiting, "{name}: the dot's `waiting` is no ink of a word");
+            }
+        }
+    }
+}
+
+/// A folder before the name of a file: short, it is whole; long, its end stays (what tells two files of one name apart is the last folders) from a part of the path on, with an
+/// ellipsis before it, and a cluster of letters is never cut: a family of emoji, a flag and a letter with its accents stay whole.
+#[test]
+fn a_folder_is_cut_from_its_left_at_a_part_of_the_path_and_never_in_a_cluster() {
+    use unicode_segmentation::{GraphemeCursor, UnicodeSegmentation as _};
+    assert_eq!(card::folder_cut("src/chat_ui/", card::FOLDER_MOST), "src/chat_ui/", "a short folder is whole");
+    assert_eq!(card::folder_cut("", 10), "");
+    assert_eq!(card::folder_cut("src/chat_ui/window_tests/", 14), "\u{2026}/window_tests/", "the cut fell in `chat_ui`: that part is let go");
+    assert_eq!(card::folder_cut("src/chat_ui/window_tests/", 15), "\u{2026}/window_tests/", "the cut at the slash that begins a part");
+    assert_eq!(card::folder_cut("a_very_long_single_folder_name/", 12), "\u{2026}/folder_name/", "one part that is longer than the room keeps its end");
+    let family = "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}";
+    let flags = "\u{1f1f7}\u{1f1fa}\u{1f1e9}\u{1f1ea}";
+    let accents = "e\u{301}e\u{301}e\u{301}e\u{301}";
+    for folder in [format!("one/{family}{family}{family}/two/"), format!("{flags}{flags}{flags}{flags}/x/"), format!("{accents}{accents}/{accents}/y/"), format!("docs/{family}/{flags}/{accents}/z/")] {
+        for most in 1..=folder.chars().count() {
+            let cut = card::folder_cut(&folder, most);
+            let rest = cut.strip_prefix("\u{2026}/").map_or(cut.as_str(), |rest| rest);
+            if cut == folder {
+                continue;
+            }
+            assert!(folder.ends_with(rest), "{cut:?} is the end of {folder:?} (most {most})");
+            let at = folder.len() - rest.len();
+            assert!(GraphemeCursor::new(at, folder.len(), true).is_boundary(&folder, 0).unwrap(), "{cut:?}: the cut at byte {at} of {folder:?} is inside a cluster (most {most})");
+            assert_eq!(rest.graphemes(true).collect::<String>(), rest);
+        }
+    }
+}
+
+/// The card has no number of its own: a size, a room or a corner that its file says is a name of the table and not a figure, so that one number cannot move without the
+/// rest (the lints of the look read the drawing; this reads the source that draws).
+#[test]
+fn the_file_of_the_card_has_no_number_of_its_own_in_a_measure() {
+    let source = include_str!("../thread_card.rs");
+    for (n, line) in source.lines().enumerate().filter(|(_, line)| !line.trim_start().starts_with("//")) {
+        assert!(!line.contains(".border_1()") && !line.contains(".shadow(") && !line.contains(".accent"), "line {}: a card has the one edge and no accent: {line}", n + 1);
+        let code = line.split("//").next().unwrap_or("");
+        for at in code.match_indices("px(").map(|(at, _)| at + 3) {
+            let next = code[at..].chars().next().unwrap_or(' ');
+            assert!(!next.is_ascii_digit(), "line {}: a measure is a name of the table, not a figure: {line}", n + 1);
+        }
+        for call in ["rounded(", "text_size(", "line_height(", ".gap(", ".w(", ".h(", ".p(", ".px(", ".py("] {
+            for (at, _) in code.match_indices(call) {
+                let inside = &code[at + call.len()..];
+                assert!(!inside.starts_with(|c: char| c.is_ascii_digit()), "line {}: `{call}` takes a figure: {line}", n + 1);
+            }
+        }
+    }
+}

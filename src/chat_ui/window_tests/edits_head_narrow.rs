@@ -1,6 +1,8 @@
 //! The head of the card of a turn's changes in a Thread pane of about 480 points (`fix429`, the look review's b1861): `6 Files Changed +9 −3` took more than the room that the head gave its
 //! title, and the buttons at its right, which stand beside the title down to a card of 392 points, were painted over the end of the numbers and cut the `−3`. The numbers keep their whole width
 //! now and it is the title that gives way (`6 Files`, one line of it seen); where even that is not enough the buttons go under the title, as they did.
+//! MENDED to the new fact (`build315`): Undo all and Keep all are in the foot of the card now and the head holds the title, the numbers and Review only, so in this range the
+//! title no longer gives way: it is as wide at 360 points as at 860, and the numbers still keep their whole width.
 
 use super::*;
 use crate::chat::{Detail, How};
@@ -26,7 +28,7 @@ fn six_files() -> Vec<Event> {
 }
 
 #[gpui_kit::test]
-fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and_the_title_gives_way(cx: &mut TestAppContext) {
+fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and_so_does_the_title(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, six_files());
     // The head at each width from a narrow pane to a wide one, 480 among them: what the window drew, by the names that a script knows it by.
     let mut seen: Vec<(u32, Boxes)> = Vec::new();
@@ -45,7 +47,7 @@ fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and
         let one_line = counts.1 < review.1 + review.3 && review.1 < counts.1 + counts.3;
         assert!(!one_line || counts.0 + counts.2 <= review.0 + 0.5, "Review is over the end of the numbers at {width}px: numbers {counts:?}, Review {review:?}");
     }
-    // The title is one line before the numbers, and it is the title that gave way where the head is narrow: it is shorter there than it is in a wide card.
+    // The title is one line before the numbers, and it is whole from 360 points: it was the part that gave way when the three buttons stood in the head with it.
     let wide = {
         let (_, boxes) = seen.last().expect("the wide head");
         boxes[&format!("turn-title-{}", at(boxes))]
@@ -58,5 +60,5 @@ fn the_numbers_in_the_head_of_the_card_of_the_changes_keep_their_whole_width_and
         assert!(title.0 + title.2 <= counts.0 + 0.5, "the title ends before the numbers at {width}px: {title:?} {counts:?}");
         shortest = shortest.min(title.2);
     }
-    assert!(shortest <= wide.2 - 20.0, "the title gives way somewhere between 360 and 640 points: the widest it is {}, the narrowest {shortest}", wide.2);
+    assert!(shortest >= wide.2 - 0.5, "the title is whole at every width from 360 to 640 points: the widest it is {}, the narrowest {shortest}", wide.2);
 }
