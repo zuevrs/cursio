@@ -137,7 +137,9 @@ pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: 
 /// the project first, then the door, then the files. The search and the one menu are never taken away, and with
 /// nothing hidden every room gives what `bar_keeps` gave. `project_asked` is false where the sessions' panel tells the project already.
 /// `carried` is true while the column of the list holds the search and the one menu (`chrome_buttons::plan`): the bar draws neither and does not count their room, and the rest
-/// is judged in the room that this leaves (a search that was hidden is still said as a line of the menu).
+/// is judged in the room that this leaves (a search that was hidden is still said as a line of the menu). The bar itself asks `bar_draws_at`, which says where the files' button stands; this
+/// is the same with that button at the right, as the tests that were written before the panel could be at the left ask it.
+#[cfg(test)]
 pub(super) fn bar_draws_with(carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     bar_draws_at(false, carried, room, hidden, waits, project_asked)
 }
