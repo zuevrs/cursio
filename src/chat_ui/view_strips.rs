@@ -462,9 +462,10 @@ impl ChatView {
                 }).filter(|_| log.subagents.is_empty()).map(|words| {
                     named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
                 }))
-                // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_button`).
+                // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_button`). The
+                // seconds change in place, so their digits are set in one width (`motion::tabular`) and the edge of the pill does not step as they count.
                 .child(named(
-                    div().flex_none().child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))),
+                    div().flex_none().font_features(motion::tabular()).child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))),
                     || "chat-edge-time".to_string(),
                 ))
                 .into_any_element(),

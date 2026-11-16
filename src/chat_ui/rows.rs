@@ -1679,7 +1679,8 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .hover(|style| style.bg(theme.pill_hover))
         .text_size(px(THREAD_ROW))
         .text_color(dim)
-        .child(div().min_w_0().truncate().child(words))
+        // The words of a fold line count up as the agent works, in digits of one width (`motion::tabular`).
+        .child(div().min_w_0().truncate().font_features(motion::tabular()).child(words))
         .when(note, |this| {
             // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
             // one it shuts the run, as a press on the rest of the line does.

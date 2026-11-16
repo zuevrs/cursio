@@ -234,6 +234,14 @@ pub(super) enum Frame<'a> {
     Rolling { leaving: &'a str, coming: &'a str, done: f32 },
 }
 
+/// The digits as a face draws them when a number changes in place (`tnum`): each takes the one width, so `11s` turning into `12s` moves nothing that
+/// stands beside it, where proportional digits (a `1` is narrower than a `0` in most faces) shift the edge of a pill by up to two points a second.
+/// A face that has no such digits draws what it always drew.
+pub(super) fn tabular() -> gpui_kit::FontFeatures {
+    static TABULAR: std::sync::OnceLock<gpui_kit::FontFeatures> = std::sync::OnceLock::new();
+    TABULAR.get_or_init(|| gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))).clone()
+}
+
 impl Roll {
     /// A line that says `words` as of `now`: it was not rolled to, so it does not roll, but its hold begins.
     pub(super) fn new(words: &str, now: Instant) -> Roll {

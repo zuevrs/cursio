@@ -608,6 +608,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     // What the line says is in the name of a second probe, so that a script reads the words from the boxes (`chat-live-says-reading-src-main-rs`).
     let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", line.verb, line.rest), || "words".to_string()), 64).to_string();
     let verb = named(named(div().flex_none().child(verb), || "chat-live-verb".to_string()), move || format!("chat-live-says-{says}"));
+    // What counts in the line is set in digits of one width (`motion::tabular`), so that a second that goes by moves nothing beside it.
+    let counts = |element: Div| element.font_features(motion::tabular());
     let inner = div()
         .h(px(ROOM - AIR))
         .flex()
@@ -619,20 +621,22 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .text_color(dim(theme))
         .child(verb)
         .when(!line.rest.is_empty(), |this| this.child(rest_el(&line.verb, &line.rest)))
-        .when_some(line.count.clone(), |this, count| this.child(named(div().flex_none().child(SharedString::from(count)), || "chat-live-count".to_string())))
+        .when_some(line.count.clone(), |this, count| this.child(named(counts(div().flex_none()).child(SharedString::from(count)), || "chat-live-count".to_string())))
         .when_some(line.tries.clone(), |this, tries| {
-            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
+            this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
         })
-        .when_some(line.time.clone(), |this, time| this.child(div().flex_none().child(SharedString::from(format!("\u{b7} {time}")))))
+        .when_some(line.time.clone(), |this, time| {
+            this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {time}"))), || "chat-live-time".to_string()))
+        })
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
         .when_some(line.quiet.clone(), |this, quiet| {
             let says = crate::graphemes::head(&crate::probe::slug(&quiet, || "quiet".to_string()), 64).to_string();
-            let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {quiet}")));
+            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {quiet}")));
             this.child(named(named(words, || "chat-live-quiet".to_string()), move || format!("chat-live-quiet-says-{says}")))
         })
         .when_some(line.waits.clone(), |this, waits| {
             let says = crate::graphemes::head(&crate::probe::slug(&waits, || "waits".to_string()), 64).to_string();
-            let words = div().min_w_0().truncate().child(SharedString::from(format!("\u{b7} {waits}")));
+            let words = counts(div().min_w_0().truncate()).child(SharedString::from(format!("\u{b7} {waits}")));
             this.child(named(named(words, || "chat-live-waits".to_string()), move || format!("chat-live-waits-says-{says}")))
         })
         // A Stop that the agent has not heard: in the warning ink, which reads as text (`legible`), cut by an ellipsis in a narrow pane as the others are.

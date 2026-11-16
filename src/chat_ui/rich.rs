@@ -1444,7 +1444,8 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     if look.state == ToolState::Running {
         let took = look.view.read_with(cx, |this, _| this.took.get(&ix).copied()).ok().flatten();
         if let Some(time) = child_time_words(ToolState::Running, took.map(|took| took.how_long())) {
-            let at = div().flex_none().text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time));
+            // It counts in place every second, so its digits are all one width (`motion::tabular`) and the title beside it does not shift as it does.
+            let at = div().flex_none().font_features(motion::tabular()).text_size(px(THREAD_ROW)).text_color(dim).child(SharedString::from(time));
             chips.push(named(at, move || format!("chat-subagent-time-{ix}")).into_any_element());
         }
     }
