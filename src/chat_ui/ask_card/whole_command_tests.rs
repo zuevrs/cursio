@@ -165,3 +165,47 @@ fn a_question_of_the_agent_is_clamped_by_lines_as_it_was() {
     spec.question = "one short line".to_string();
     assert_eq!(question_shown(&spec, false), (spec.question.clone(), false, false));
 }
+
+/// A line of the block is drawn whole up to `MOST_BLOCK_LINE` chars and to that many and an ellipsis beyond it, on a whole letter, and what a block is given to lay
+/// out is counted in bytes (`block_text_laid_out`), which a text of megabytes does not add to: the engine's own cut is at 160 letters, and this one is for a line that
+/// comes by another way.
+#[test]
+fn a_line_of_the_block_is_drawn_whole_up_to_the_most_and_cut_with_an_ellipsis_beyond_it() {
+    let at_the_most = "a".repeat(MOST_BLOCK_LINE);
+    assert_eq!(drawn_line(&at_the_most), at_the_most);
+    assert_eq!(drawn_line(&"a".repeat(MOST_BLOCK_LINE + 1)), format!("{}\u{2026}", "a".repeat(MOST_BLOCK_LINE)));
+    // Letters of two bytes are counted as letters: the most of them, and the ellipsis.
+    let drawn = drawn_line(&"\u{e9}".repeat(MOST_BLOCK_LINE + 5));
+    assert_eq!(drawn.chars().count(), MOST_BLOCK_LINE + 1);
+    assert!(drawn.ends_with('\u{2026}'));
+    // A text of five megabytes is given to the block as its first 20,000 letters, and that is what is counted.
+    let before = block_text_laid_out();
+    let drawn = drawn_line(&"word ".repeat(1 << 20));
+    let after = block_text_laid_out();
+    assert_eq!((after.0 - before.0, after.1 - before.1), (1, drawn.len()), "one line, and its bytes");
+    assert_eq!(drawn.len(), MOST_BLOCK_LINE + "\u{2026}".len());
+    assert!(drawn.starts_with("word word "));
+}
+
+/// The card is made from the details of an ask with each text cut to the most of a line (`shown_details`): the question that is said of a command, the block and the clean-up
+/// of every text are made of that, and the lines that are not text, the texts that are short and the number of lines are as they were.
+#[test]
+fn the_card_of_an_ask_is_made_of_details_that_are_cut_to_the_most_of_a_line() {
+    let huge = "word ".repeat(1 << 20);
+    let ask = Ask {
+        id: 7,
+        what: AskKind::Permission,
+        title: "Run it?".into(),
+        details: vec![Detail::Output(format!("$ {huge}")), Detail::Exit(1), Detail::Same("short".into()), Detail::File("src/a.rs".into())],
+        offers: vec!["Allow".into(), "Reject".into()],
+        shape: crate::chat::Shape::default(),
+        answer: None,
+    };
+    let spec = spec_of(&ask, "execute", None, None);
+    assert_eq!(spec.code.len(), 4, "no line is dropped");
+    let Detail::Output(first) = &spec.code[0] else { panic!("the first line is the command") };
+    assert_eq!(first.chars().count(), MOST_BLOCK_LINE + 1, "the most of a line, and the ellipsis");
+    assert!(first.starts_with("$ word word ") && first.ends_with('\u{2026}'));
+    assert_eq!(spec.code[1..], [Detail::Exit(1), Detail::Same("short".into()), Detail::File("src/a.rs".into())], "the others are as they were");
+    assert_eq!(ask.details[0], Detail::Output(format!("$ {huge}")), "the ask itself is not changed: a rule that answers for the person reads it as it is");
+}

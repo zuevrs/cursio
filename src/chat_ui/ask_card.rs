@@ -826,6 +826,7 @@ pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
 /// `always` is the one `Always allow` that the card has, when it has one.
 pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Option<Always>) -> Spec {
     let shape = &ask.shape;
+    let details = shown_details(&ask.details);
     let mut spec = Spec {
         id: ask.id,
         badge,
@@ -869,7 +870,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
     };
     match ask.what {
         AskKind::Permission => {
-            spec.code = ask.details.clone();
+            spec.code = details.clone();
             // The plan that a permission to leave planning is asked for is set as prose in a well of its own (`plan_body`); the raw lines that
             // the same words were told in, with their blank lines gone, are not drawn beside it.
             spec.plan = shape.plan.clone().filter(|plan| !plan.trim().is_empty());
@@ -879,7 +880,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             let plan = plan_of(&ask.offers, &shape.ways);
             match plan.allow {
                 Some(allow) if !plan.strays => {
-                    spec.question = permission_head(kind, &ask.title, &ask.details);
+                    spec.question = permission_head(kind, &ask.title, &details);
                     // The file that the call is on, where neither the question nor a line of the block names it (b628): `Read File?` over the
                     // dim line of the head, which is all that the card has for what an agent adds under the question.
                     spec.notes.extend(shape.path.as_deref().map(|path| cut_to(path, FILE_LINE)));
@@ -902,7 +903,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
                 }
                 // What the card cannot tell as a button is a list, so that nothing that was offered is lost.
                 _ => {
-                    spec.question = permission_head(kind, &ask.title, &ask.details);
+                    spec.question = permission_head(kind, &ask.title, &details);
                     spec.permission_list = true;
                     rows_of(&mut spec, None);
                 }
@@ -912,7 +913,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             let (question, notes) = question_of(&ask.title);
             spec.question = format!("Accept \u{201c}{}\u{201d}?", cut_to(first_line(&question), 70));
             spec.notes = notes;
-            spec.code = ask.details.clone();
+            spec.code = details;
             match (ask.offers.first(), ask.offers.get(1)) {
                 (Some(yes), no) => {
                     spec.foot = Foot::Permit {
@@ -931,7 +932,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             spec.question = first_line(&question_of(&ask.title).0).to_string();
             spec.notes = vec![SIGN_IN_NOTE.to_string()];
             spec.sign_in = true;
-            spec.code = ask.details.clone();
+            spec.code = details;
             spec.other = None;
             rows_of(&mut spec, None);
             if let [way] = spec.rows.as_slice() {
@@ -946,7 +947,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
             spec.question = question;
             spec.title = shape.head.clone().filter(|head| !head.is_empty());
             spec.notes = notes;
-            spec.code = ask.details.clone();
+            spec.code = details;
             rows_of(&mut spec, None);
             // Only a line to write can be a secret: the words of the note are the card's own, said once under the question.
             if shape.secret && spec.other.is_some() {
@@ -1185,6 +1186,59 @@ fn way_on_buttons(id: u64, label: &str, list: &super::agent_list::AgentList, off
     div().flex_none().flex().items_center().gap(px(2.0)).child(main).child(more).into_any_element()
 }
 
+/// The most chars of one line that the block draws, as many as a question is read to (`MOST_QUESTION`). The engine keeps 160 letters of a line of the block (`PERMISSION_HEAD`),
+/// so what a person allows is read there; a line that comes by another way and is longer than this is drawn to this many and an ellipsis. A frame lays out the text that it is
+/// given whole, and a line of 5 MB was three seconds of one frame's CPU, for nobody to read.
+pub(super) const MOST_BLOCK_LINE: usize = MOST_QUESTION;
+
+#[cfg(test)]
+thread_local! {
+    /// How many lines of text the blocks of cards have been given to lay out on this thread, and how many bytes of them (`drawn_line`). What a frame costs is this, and the
+    /// tests count it and do not time it: the same text takes a busy machine two or three times the CPU that it takes a quiet one.
+    static BLOCK_TEXT: std::cell::Cell<(usize, usize)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The lines and the bytes of text that the blocks of cards have been given to lay out on this thread, since it began (a test takes the difference over a frame).
+#[cfg(test)]
+pub(super) fn block_text_laid_out() -> (usize, usize) {
+    BLOCK_TEXT.with(std::cell::Cell::get)
+}
+
+/// A text cut to `MOST_BLOCK_LINE` chars, whole letters, with an ellipsis where it was longer. A text of no more is as it was.
+fn cut_line(text: &str) -> String {
+    let head = crate::graphemes::head(text, MOST_BLOCK_LINE);
+    let mut cut = head.to_string();
+    if head.len() < text.len() {
+        cut.push('\u{2026}');
+    }
+    cut
+}
+
+/// What a line of the block is drawn from (`cut_line`), and counted for the tests.
+fn drawn_line(text: &str) -> String {
+    let drawn = cut_line(text);
+    #[cfg(test)]
+    BLOCK_TEXT.with(|laid| laid.set((laid.get().0 + 1, laid.get().1 + drawn.len())));
+    drawn
+}
+
+/// The details of an ask as its card is made from them: each text of a line cut to `MOST_BLOCK_LINE` chars (`cut_line`), so that the question that is said of a command, the
+/// block that shows it and the cleaning of every text of the card are made of a text of no more than that, whatever an agent sent. A card is made again for each frame, and
+/// a command of 5 MB was most of the CPU of one. What a rule that answers for the person reads is the ask as it is, and the engine's own cut of a line is 160 letters.
+fn shown_details(details: &[Detail]) -> Vec<Detail> {
+    details
+        .iter()
+        .map(|detail| match detail {
+            Detail::Output(text) => Detail::Output(cut_line(text)),
+            Detail::File(text) => Detail::File(cut_line(text)),
+            Detail::Added(text) => Detail::Added(cut_line(text)),
+            Detail::Removed(text) => Detail::Removed(cut_line(text)),
+            Detail::Same(text) => Detail::Same(cut_line(text)),
+            other => other.clone(),
+        })
+        .collect()
+}
+
 /// The lines of the block that a command or a change is shown in: sunken, mono, with no line round it. Added lines and removed ones take a
 /// step of the green and the red over the well, solid.
 fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) -> Div {
@@ -1203,11 +1257,11 @@ fn code_block(lines: &[Detail], most: usize, theme: Theme, mono: &SharedString) 
         .line_height(relative(1.45))
         .children(lines.iter().take(most).map(|line| {
             let (mark, text, color, fill) = match line {
-                Detail::Output(text) => (" ", text.clone(), theme.text, None),
-                Detail::File(path) => ("\u{2022}", path.clone(), dim, None),
-                Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.18))),
-                Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.18))),
-                Detail::Same(text) => (" ", text.clone(), dim, None),
+                Detail::Output(text) => (" ", drawn_line(text), theme.text, None),
+                Detail::File(path) => ("\u{2022}", drawn_line(path), dim, None),
+                Detail::Added(text) => ("+", drawn_line(text), theme.text, Some(mix(well, theme.ok, 0.18))),
+                Detail::Removed(text) => ("\u{2212}", drawn_line(text), theme.text, Some(mix(well, theme.danger, 0.18))),
+                Detail::Same(text) => (" ", drawn_line(text), dim, None),
                 Detail::Skip(_) | Detail::More(_) | Detail::Left(_) | Detail::Cut { .. } => ("\u{2026}", super::rows::gap_words(line).unwrap_or_default(), dim, None),
                 Detail::Exit(code) => (" ", format!("exit {code}"), legible_on(theme.danger, well, theme), None),
             };

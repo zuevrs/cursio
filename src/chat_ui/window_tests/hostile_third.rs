@@ -27,17 +27,20 @@ fn asked(title: String, details: Vec<Detail>, what: AskKind) -> Vec<Event> {
     ]
 }
 
-/// What drawing the card of `events` at 900 points costs: the CPU of the frame, and the most that the work held.
-fn drawn_costing(cx: &mut TestAppContext, events: Vec<Event>) -> (Duration, usize, Boxes) {
+/// What drawing the card of `events` at 900 points costs: the CPU of the frame, the most that the work held, and how many lines and bytes of text the card's block was
+/// given to lay out (the count of what a frame costs, which is the same on every machine where the CPU of it is not).
+fn drawn_costing(cx: &mut TestAppContext, events: Vec<Event>) -> (Duration, usize, Boxes, (usize, usize)) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, events);
     cx.update_window(handle, |_, window, cx| {
         view.update(cx, |view, cx| view.ask_sync(window, cx));
+        let laid_before = crate::chat_ui::ask_card::block_text_laid_out();
         let ((cpu, boxes), held) = peak_of(|| {
             let began = thread_cpu_time();
             let boxes = drawn_at(window, cx, 900.0);
             (thread_cpu_time().saturating_sub(began), boxes)
         });
-        (cpu, held, boxes)
+        let laid = crate::chat_ui::ask_card::block_text_laid_out();
+        (cpu, held, boxes, (laid.0 - laid_before.0, laid.1 - laid_before.1))
     })
     .unwrap()
 }
@@ -46,8 +49,9 @@ fn drawn_costing(cx: &mut TestAppContext, events: Vec<Event>) -> (Duration, usiz
 fn a_question_whose_text_is_megabytes_is_drawn_in_the_time_of_a_frame_and_holds_a_bounded_memory(cx: &mut TestAppContext) {
     let mb = |n: usize| "word ".repeat(n * (1 << 20) / 5);
     let many_lines: String = (0..100_000).map(|n| format!("line {n}\n")).collect();
-    // A question is words and is cut (`question_of`); a permission's command is said whole, and so what it holds is the size of its lines: its figures are told
-    // and its time is held to a frame, and no bound is put on its memory.
+    // A question is words and is cut (`question_of`); a permission's command is said whole by its question, and the block that shows its lines draws a line to no more than
+    // `MOST_BLOCK_LINE` chars and an ellipsis (`drawn_line`): what the block is given to lay out is COUNTED here, for a frame costs that (five megabytes of it were three
+    // seconds of CPU), and the CPU is held to a frame as it was. What a permission holds is the size of its lines, and no bound is put on its memory.
     let cases: Vec<(&str, String, Vec<Detail>, AskKind)> = vec![
         ("a question of one line of 5 MB", mb(5), vec![], AskKind::Question),
         ("a question of a first line and a 5 MB note", format!("Which one?\n{}", mb(5)), vec![], AskKind::Question),
@@ -59,10 +63,14 @@ fn a_question_whose_text_is_megabytes_is_drawn_in_the_time_of_a_frame_and_holds_
     let mut wrong = Vec::new();
     for (name, title, details, what) in cases {
         let size = title.len() + details.iter().map(|detail| format!("{detail:?}").len()).sum::<usize>();
-        let (cpu, held, boxes) = drawn_costing(cx, asked(title, details, what));
-        eprintln!("MEASURE ask text | {name} ({size} bytes) | {} ms of CPU, {} KiB at most", cpu.as_millis(), held >> 10);
+        let (cpu, held, boxes, laid) = drawn_costing(cx, asked(title, details, what));
+        eprintln!("MEASURE ask text | {name} ({size} bytes) | {} ms of CPU, {} KiB at most, {} bytes of the block laid out in {} lines", cpu.as_millis(), held >> 10, laid.1, laid.0);
         if !boxes.contains_key("chat-ask-21") {
             wrong.push(format!("{name}: the card is not drawn"));
+        }
+        // Each line of the block is given to lay out as its most and the ellipsis (three bytes), whatever the text was.
+        if laid.1 > laid.0 * (crate::chat_ui::ask_card::MOST_BLOCK_LINE + 3) {
+            wrong.push(format!("{name}: the block was given {} bytes to lay out in {} lines, of a text of {size}", laid.1, laid.0));
         }
         if cpu > slack_for(FRAME) {
             wrong.push(format!("{name}: a frame took {cpu:?} of CPU"));
