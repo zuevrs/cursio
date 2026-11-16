@@ -1139,6 +1139,22 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         let pictures = div().id(("msg-pictures", ix)).w_full().px(px(user_box::TEXT_IN)).py(px(S2)).child(row);
         div().w_full().child(named(pictures, move || format!("msg-pictures-{ix}")))
     });
+    // A message that was taken into the turn while it went on says so, quietly, under its box: it is the person's row as any other, and never a second one
+    // (`ChatLog::was_steered`).
+    let steered = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| log.was_steered(ix))).unwrap_or(false).then(|| {
+        named(
+            div()
+                .id(("msg-steered", ix))
+                .flex()
+                .items_center()
+                .gap(px(S1))
+                .text_size(px(THREAD_META))
+                .text_color(dim(theme))
+                .child(glyph(assets::STEER, crate::controls::ICON_SMALL, theme.text_faint))
+                .child(tr!("Steered")),
+            move || format!("msg-steered-{ix}"),
+        )
+    });
     div()
         .w_full()
         .flex()
@@ -1149,6 +1165,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .when(!stand.cards.is_empty(), |this| this.child(div().w_full().flex().flex_wrap().justify_end().gap(px(S2)).children(cards)))
         .children(card)
         .children(alone)
+        .children(steered)
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()
