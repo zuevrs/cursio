@@ -165,7 +165,9 @@ fn the_row_has_the_readout_only_while_the_swipe_is_on_and_the_tabs_are_in_the_li
         let line = said(cx, &view);
         assert_eq!(line.contains("sidebar swipe heard: "), heard, "{file:?}: {line}");
         if heard {
-            assert!(line.contains("sidebar swipe heard: No swipe heard yet: put the pointer at the left edge"), "with none heard it says where to begin: {line}");
+            // With Option the line also says to hold the key (`swipe_heard_words` pins both), so the two ends are read and not the whole.
+            assert!(line.contains("sidebar swipe heard: No swipe heard yet: "), "with none heard it says so: {line}");
+            assert!(line.contains("put the pointer at the left edge and swipe with two fingers"), "and where to begin: {line}");
         }
         drop(guard);
     }
