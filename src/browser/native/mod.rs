@@ -1,4 +1,4 @@
-//! The page that a person reads in the Browser, drawn by the system's own web view (`browser_view = "native"`): a WebKit page on the Mac, WebView2 on Windows. It is the person's own
+//! The page that a person reads in the Browser, drawn by the system's own web view (`browser_view = "native"`): a WebKit page on the Mac, the system's own web view on Windows. It is the person's own
 //! browser inside the pane, with logins that stay (`profile`), and it is NOT the agent's: the agent drives a Chromium of its own over a pipe (`browser`), and nothing of what is
 //! kept here ever goes to it. Whatever the web view reports comes back to the window as an `Event`, in a queue that the window reads when it is woken, so that no callback of the
 //! system runs window code.

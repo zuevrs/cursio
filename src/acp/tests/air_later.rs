@@ -1,5 +1,5 @@
 //! A question that the agent asks and does not wait for (`acp/engine/air_later.rs`, N12; Codex's `request_user_input_async`): a capsule in the window, no card over the
-//! field, and a turn that is not said to wait. Every frame is made by hand from `.par/ref/air_bridges/codex-acp/async-questions.md`; no real agent is run.
+//! field, and a turn that is not said to wait. Every frame is made by hand from the frames that the bridge's own notes describe; no real agent is run.
 
 use super::*;
 
