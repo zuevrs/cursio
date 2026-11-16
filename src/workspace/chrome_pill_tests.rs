@@ -319,6 +319,9 @@ fn a_press_on_the_place_of_a_hidden_button_falls_on_the_pane_under_it(cx: &mut T
     pass(cx, handle, 1300);
     assert!(!up(cx, &workspace), "the pill is away");
     edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
+    // Mended again to the new fact (build311_horizontal_project_chip, rule 8): the window has two tabs here (`tab 1` stands beside the first), so a press that opens no tab leaves the count
+    // it had, not 1.
+    let tabs_before = read(cx, &workspace, |ws| ws.tabs.len());
     // A press with no move before it (a touch, a script) comes while the pill is not there: the pane has it, and nothing came of a button.
     for (name, place) in [("side-show", show), ("new-tab", plus)] {
         edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
@@ -326,7 +329,7 @@ fn a_press_on_the_place_of_a_hidden_button_falls_on_the_pane_under_it(cx: &mut T
         pass(cx, handle, 1300);
         press_at(cx, handle, MouseButton::Left, place, ON_A_DRAG_PLACE);
         assert!(read(cx, &workspace, |ws| ws.sidebar.away), "a press on the place of {name} did not bring the list back");
-        assert_eq!(read(cx, &workspace, |ws| ws.tabs.len()), 1, "nor did it open a new tab");
+        assert_eq!(read(cx, &workspace, |ws| ws.tabs.len()), tabs_before, "nor did it open a new tab");
         assert_eq!(read(cx, &workspace, |ws| ws.tabs[0].focused), 100, "the head of the first pane under the place of {name} had the press");
     }
 }
