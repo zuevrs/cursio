@@ -131,6 +131,21 @@ impl ChatView {
         Some(named(strip, || "chat-continue-strip".to_string()).into_any_element())
     }
 
+    /// `Continue` on the last `Stopped` line (b2045): the same words as the strip's press (`press_words`), told to the agent as the person's own message, which makes the
+    /// agent look at whether its last step finished and go on from there. It stands where `Try again` stands (`ChatLog::retry` is what says that this is the last turn and
+    /// that it is over), and the press is one try, as `retry`'s is: the button is drawn until the agent takes the message up (it adds a row), so a second press before that is
+    /// the first again.
+    pub(super) fn continue_after_stop(&mut self, cx: &mut Context<Self>) {
+        let Some((who, retry, rows)) = self.terminal.read(cx).chat().and_then(|log| log.retry().map(|retry| (log.who.clone(), retry, log.items.len()))) else { return };
+        if self.retry_said == Some((retry.row, rows)) {
+            return;
+        }
+        if self.tell(&chat::Input::Say { text: press_words(&who).to_string(), files: Vec::new() }, cx) {
+            self.retry_said = Some((retry.row, rows));
+        }
+        cx.notify();
+    }
+
     /// The press: the agent is told its plain words (`press_words`: omp's `WORDS`, every other agent's `continue`) as the person's own message. The offer goes with the press when
     /// the words went; a Thread that could not send them (the computer is reconnecting) says so, as it does for every message, and keeps the button for the next press.
     fn continue_where_it_stopped(&mut self, cx: &mut Context<Self>) {

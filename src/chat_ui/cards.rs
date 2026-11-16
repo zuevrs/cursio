@@ -1501,6 +1501,38 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
     .into_any_element()
 }
 
+/// What is done about a turn that the person stopped, besides saying the same message again (b2045, the study's R31): `Continue` goes on from where the agent
+/// stopped. The press is the one of the strip that offers it where a restart cut a turn (`ChatView::continue_after_stop`: the agent is told `continue`, and checks
+/// whether its last step finished before it goes on); only its place is new, the last `Stopped` line, beside `Try again`. It is the same raised button, with the
+/// sign of a play before its word. Named `chat-stopped-continue`.
+pub(super) fn continue_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    let look = ButtonCustomVariant::new(cx)
+        .color(crate::design::fill(&theme, crate::design::Tone::Raised))
+        .foreground(theme.text)
+        .hover(theme.pill_hover)
+        .active(crate::design::press(&theme));
+    named(
+        Button::new("chat-stopped-continue")
+            .icon(Icon::empty().path(assets::PLAY))
+            .label(SharedString::from(tr!(chat_states::words::CONTINUE).to_string()))
+            .custom(look)
+            .compact()
+            .with_size(Size::XSmall)
+            .h(px(PILL))
+            .px(px(S3))
+            .rounded(px(crate::design::R_SMALL))
+            .text_size(px(THREAD_META))
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context("chat-stopped-continue"))
+            .on_click(move |_: &ClickEvent, _, cx| {
+                view.update(cx, |this, cx| this.continue_after_stop(cx)).ok();
+            }),
+        || "chat-stopped-continue".to_string(),
+    )
+    .into_any_element()
+}
+
 /// A button of an error row as `retry_button` is: the same raised step of the pane, the same size, nothing that it does yet.
 pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx)
