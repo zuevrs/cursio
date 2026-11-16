@@ -282,9 +282,12 @@ pub(super) fn signature_at(
         signature(item).hash(&mut hasher);
     }
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
-    // A message that was said before the agent was up has the mark that says it waits, a line more in its row, until the agent has it.
-    if matches!(item, Item::User { queued: false, .. }) {
-        log.early_mark(at).hash(&mut hasher);
+    // A message that was said before the agent was up has the mark that says it waits, a line more in its row, until the agent has it. A row with no mark
+    // hashes what it hashed before, so a conversation that has none is signed as it always was.
+    if let Item::User { queued: false, .. } = item
+        && let Some(mark) = log.early_mark(at)
+    {
+        mark.hash(&mut hasher);
     }
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {

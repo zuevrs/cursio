@@ -1,8 +1,10 @@
 //! The note that a Codex Thread opens with (`Codex cannot use Cursio's question card, ...`, said by the engine right after `Hello { ready: true }`) is never lost to
 //! the first message (fix234_codex_note_race: the pictures `golden_effort_show_codex_*` drew it in one run and not in another). The log holds it above the message
-//! in every order. What differs is whether it is IN SIGHT, and that is the rule of the page (`page.rs`, `send_top.rs`): a message sent to an agent that is up goes to
-//! the top of the list and the rows before it go up out of sight, one scroll away (the owner's A579); a message that waited for the agent (`held.rs`) has no page, and
-//! the rows stay where they were. A scene that types its first message after a fixed wait draws the one or the other by how fast the agent started.
+//! where the agent was up when the message was said, and under it where the message was said before (`pack_thread_first_words`: that message is the first row of the
+//! Thread from the frame it was said, `ChatLog::put_early`, and the note comes after it). What differs is whether it is IN SIGHT, and that is the rule of the page
+//! (`page.rs`, `send_top.rs`): a message sent to an agent that is up goes to the top of the list and the rows before it go up out of sight, one scroll away (the
+//! owner's A579); a message that waited for the agent has nothing before it to be paged away. A scene that types its first message after a fixed wait draws the one
+//! or the other by how fast the agent started.
 
 use super::*;
 use crate::chat::How;
@@ -196,8 +198,11 @@ fn a_message_to_an_agent_that_is_up_pages_a_short_thread_only_with_the_move_and_
     assert!(message > note, "and the message stands under it: {note} {message}");
 }
 
+/// MENDED to the new fact (`pack_thread_first_words`, his A834): the first message that waited for the agent is the first row of the Thread from the frame it was said,
+/// so the note that the agent says when it is up stands UNDER it (it stood above it when the message was only in the strip until the agent had it), both are in sight,
+/// and the program's telling of the message is that row and not a second one.
 #[gpui_kit::test]
-fn the_first_message_that_waited_for_the_agent_has_no_page_and_the_note_stays_above_it_in_sight(cx: &mut TestAppContext) {
+fn the_first_message_that_waited_for_the_agent_is_the_first_row_and_the_note_stands_under_it_in_sight(cx: &mut TestAppContext) {
     let seen = window_over(cx, on_its_way());
     seen.says("hello", cx);
     assert_eq!(cx.update(|cx| seen.view.read(cx).held_words()), ["hello"], "the agent is not up, so the words wait in the window");
@@ -206,9 +211,10 @@ fn the_first_message_that_waited_for_the_agent_has_no_page_and_the_note_stays_ab
     assert!(cx.update(|cx| seen.view.read(cx).held_words().is_empty()), "what waited was told to the agent in the frame that it was up");
     seen.hears(&echo("hello"), cx);
     seen.settle(cx);
-    assert_eq!(seen.note_at(cx), Some(0), "the log holds the note, above the message");
-    assert!(seen.in_sight(0, cx), "the note is in sight: a message that waited is not paged");
-    let (note, message) = (seen.line_of(0, cx).expect("the note was drawn"), seen.line_of(1, cx).expect("the message was drawn"));
-    assert!(note >= 0.0 && message > note, "the note first and the message under it, as they stand when nothing moves: {note} {message}");
-    assert!((message - BLOCK_GAP).abs() > 1.0, "the message is not at the line that a page gives: {message}");
+    assert_eq!(seen.note_at(cx), Some(1), "the log holds the message first, as it was put when it was said, and the note under it");
+    assert!(seen.in_sight(0, cx) && seen.in_sight(1, cx), "the message and the note are both in sight: nothing is above the message to be paged away");
+    let (message, note) = (seen.line_of(0, cx).expect("the message was drawn"), seen.line_of(1, cx).expect("the note was drawn"));
+    assert!(message >= 0.0 && note > message, "the message first and the note under it, as they stand when nothing moves: {message} {note}");
+    let said = cx.update(|cx| seen.terminal.read(cx).chat().map_or(0, |log| log.items.iter().filter(|item| matches!(item, Item::User { .. })).count()));
+    assert_eq!(said, 1, "the message that the program told is the row that was put, and no second one");
 }
