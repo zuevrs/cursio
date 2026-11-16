@@ -409,6 +409,46 @@ struct Listed {
     err: String,
 }
 
+/// What git was asked, for the tests that pin how many times a turn's checkpoint asks it: the word that names each call (`for-each-ref`, `add`), in the
+/// order of the calls, by the folder git ran in. A test has a folder of its own, so the calls of one test are none of another's.
+#[cfg(test)]
+pub(crate) mod starts {
+    use std::collections::HashMap;
+    use std::path::{Path, PathBuf};
+    use std::sync::{Mutex, OnceLock};
+
+    fn book() -> &'static Mutex<HashMap<PathBuf, Vec<String>>> {
+        static BOOK: OnceLock<Mutex<HashMap<PathBuf, Vec<String>>>> = OnceLock::new();
+        BOOK.get_or_init(Mutex::default)
+    }
+
+    fn place(dir: &Path) -> PathBuf {
+        std::fs::canonicalize(dir).unwrap_or_else(|_| dir.to_path_buf())
+    }
+
+    /// The call that is about to be made: its first word that is not a `-c name=value` pair.
+    pub(crate) fn note(dir: &Path, args: &[&str]) {
+        let mut words = args.iter();
+        let mut named = "";
+        while let Some(word) = words.next() {
+            if *word == "-c" {
+                words.next();
+            } else {
+                named = word;
+                break;
+            }
+        }
+        if let Ok(mut book) = book().lock() {
+            book.entry(place(dir)).or_default().push(named.to_string());
+        }
+    }
+
+    /// What was asked in this folder since the last time, which is forgotten.
+    pub(crate) fn take(dir: &Path) -> Vec<String> {
+        book().lock().ok().and_then(|mut book| book.remove(&place(dir))).unwrap_or_default()
+    }
+}
+
 /// The most of what git prints that is held; the rest is read and let go, so that git is not left waiting to say it.
 const OUT_MOST: usize = 256 << 20;
 
@@ -492,6 +532,8 @@ impl Git {
     /// the paths as they are (no quoting), no file-system monitor, and none of the variables that would point git at
     /// another repository than the folder. What it said, when it said it in time.
     fn say(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Said> {
+        #[cfg(test)]
+        starts::note(&self.dir, args);
         let program = crate::disk::git().ok_or(Error::NoGit)?;
         let mut command = self.command(&program, args, input.is_some());
         // Its own group, so that a hook that never ends is ended with the git that was given up on.
@@ -541,6 +583,8 @@ impl Git {
     /// use to the one who asked, and is not waited for. `say` reads all of it. What git ended with when nothing ended it early: its code and its
     /// own words.
     fn listing(&self, args: &[&str], mut enough: impl FnMut(&[u8]) -> bool) -> Result<Listed> {
+        #[cfg(test)]
+        starts::note(&self.dir, args);
         let program = crate::disk::git().ok_or(Error::NoGit)?;
         let mut command = self.command(&program, args, false);
         crate::gitops::lead_group(&mut command);
@@ -1080,11 +1124,19 @@ fn next_number(repo: &Repo, scope: &str) -> Result<u32> {
     Ok(names.lines().filter_map(|name| name.rsplit('/').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1)
 }
 
-/// Makes the commit of a tree and the ref that keeps it.
-fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree) -> Result<Checkpoint> {
+/// The number that `next_number` says for the refs of one `for-each-ref` that was asked with the name first (`ledger_in`): the same names, the same
+/// last piece of each, and every ref counts, also one that is no checkpoint of ours and so is not in the list.
+fn next_after(text: &str) -> u32 {
+    let names = text.split('\u{1e}').filter_map(|record| record.trim_start_matches('\n').split('\u{1f}').next());
+    names.filter_map(|name| name.rsplit('/').next()?.parse::<u32>().ok()).max().unwrap_or(0) + 1
+}
+
+/// Makes the commit of a tree and the ref that keeps it. `head` is what HEAD was at (read by whoever was reading the tree, for none of them waits for the
+/// other). `first` is the number that the caller already knows to be the next, from the one `for-each-ref` it asked for the turns: the first try takes it
+/// and the ones after it (a ref made meanwhile, which `update-ref` does not overwrite) ask again, so that two makers never take one number.
+fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<String>, mut first: Option<u32>) -> Result<Checkpoint> {
     let git = repo.git();
     let mut args = vec!["-c", "commit.gpgsign=false", "commit-tree", tree.id.as_str()];
-    let head = repo.head();
     if let Some(head) = &head {
         args.extend(["-p", head.as_str()]);
     }
@@ -1093,7 +1145,10 @@ fn commit(repo: &Repo, scope: &str, label: &str, tree: &Tree) -> Result<Checkpoi
         .trim()
         .to_string();
     for _ in 0..8 {
-        let n = next_number(repo, scope)?;
+        let n = match first.take() {
+            Some(n) => n,
+            None => next_number(repo, scope)?,
+        };
         let name = format!("{NAMESPACE}{scope}/{n}");
         // An empty old value is "there is no such ref": two makers at once do not take one number.
         let said = git.say(&["update-ref", &name, &commit, ""], None)?;
@@ -1132,11 +1187,30 @@ fn label_parts(label: &str) -> (Option<u32>, Kind) {
     }
 }
 
+/// The tree of the working tree and the commit that HEAD is at, read at once: two questions of git that do not wait for each other (the second is
+/// no question in a shadow store, which has no HEAD). Its folder is read on this thread, so that what a thread of its own cannot be made for is
+/// still read.
+fn tree_and_head(repo: &Repo) -> (Result<Tree>, Option<String>) {
+    std::thread::scope(|scope| {
+        let head = if repo.shadow { None } else { std::thread::Builder::new().name(HEAD_READER.into()).spawn_scoped(scope, || repo.head()).ok() };
+        let tree = write_tree(repo);
+        let head = match head {
+            Some(reading) => reading.join().unwrap_or(None),
+            None if repo.shadow => None,
+            None => repo.head(),
+        };
+        (tree, head)
+    })
+}
+
+/// The name of the thread that asks git for HEAD while the tree is being written.
+const HEAD_READER: &str = "checkpoint head";
+
 fn snapshot_in(repo: &Repo, scope: &str, label: &str) -> Result<Checkpoint> {
     word(scope)?;
     word(label)?;
-    let tree = write_tree(repo)?;
-    commit(repo, scope, label, &tree)
+    let (tree, head) = tree_and_head(repo);
+    commit(repo, scope, label, &tree?, head, None)
 }
 
 /// Takes a checkpoint of the project that `root` is in (the whole of it, from the top of its working tree), with
@@ -1153,11 +1227,22 @@ pub fn snapshot_with(root: &Path, scope: &str, label: &str, limits: &Limits) -> 
 
 // ---- listing ----------------------------------------------------------------------------------------------------
 
-fn list_in(repo: &Repo, scope: &str) -> Result<Vec<Checkpoint>> {
+/// What one `for-each-ref` of a scope told: its checkpoints, and the number that would come after all of its refs.
+struct Ledger {
+    all: Vec<Checkpoint>,
+    next: u32,
+}
+
+fn ledger_in(repo: &Repo, scope: &str) -> Result<Ledger> {
     word(scope)?;
+    // The name comes first in each record: `next_after` reads the numbers out of the same answer that the list is read from.
     let format = "--format=%(refname)%1f%(objectname)%1f%(tree)%1f%(committerdate:unix)%1f%(contents)%1e";
     let text = repo.git().text(&["for-each-ref", format, &format!("{NAMESPACE}{scope}")])?;
-    Ok(parse_list(&text))
+    Ok(Ledger { all: parse_list(&text), next: next_after(&text) })
+}
+
+fn list_in(repo: &Repo, scope: &str) -> Result<Vec<Checkpoint>> {
+    ledger_in(repo, scope).map(|ledger| ledger.all)
 }
 
 /// The checkpoints that `for-each-ref` told, in the order they were made.
@@ -1876,7 +1961,7 @@ pub fn undo_with(root: &Path, start: &Checkpoint, end: &Checkpoint, force: &[Str
 
     let scope = start.scope.as_str();
     let turn = start.turn.unwrap_or(0);
-    report.before = Some(commit(&repo, scope, &format!("{turn}-before-undo"), &current)?);
+    report.before = Some(commit(&repo, scope, &format!("{turn}-before-undo"), &current, repo.head(), None)?);
 
     // What the agent made goes first, the deepest first, so that a folder that it made is empty when its turn comes;
     // then what it took away comes back, the shallowest first.
@@ -2188,10 +2273,21 @@ pub fn on_turn_start_with(scope: &str, root: &Path, limits: &Limits) -> Result<O
     word(scope)?;
     test_pause();
     automatically(root, limits, |repo| {
-        let next = list_in(repo, scope)?.iter().filter_map(|one| one.turn).max().unwrap_or(0) + 1;
-        snapshot_in(repo, scope, &format!("{next}-start")).map(Some)
+        // What the scope has already (for the number of the turn and the number of the ref) is asked while the folder is read: neither waits for the other,
+        // and one `for-each-ref` serves both. Where the list cannot be had its words come first, as they did when it was asked before the folder was read.
+        let (ledger, (tree, head)) = std::thread::scope(|threads| {
+            let asking = std::thread::Builder::new().name(LEDGER_READER.into()).spawn_scoped(threads, || ledger_in(repo, scope)).ok();
+            let made = tree_and_head(repo);
+            (asking.map_or_else(|| ledger_in(repo, scope), |asking| asking.join().unwrap_or_else(|_| ledger_in(repo, scope))), made)
+        });
+        let ledger = ledger?;
+        let next = ledger.all.iter().filter_map(|one| one.turn).max().unwrap_or(0) + 1;
+        commit(repo, scope, &format!("{next}-start"), &tree?, head, Some(ledger.next)).map(Some)
     })
 }
+
+/// The name of the thread that asks git for the refs of a scope while the tree is being written.
+const LEDGER_READER: &str = "checkpoint refs";
 
 /// Removes the ref of a checkpoint that was not kept (for instance, one that finished after its caller stopped waiting).
 pub fn discard(root: &Path, checkpoint: &Checkpoint) {
@@ -2216,11 +2312,13 @@ pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Opt
         if repo.recreated {
             return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
         }
-        let turns = turns_of(&list_in(repo, scope)?);
+        let ledger = ledger_in(repo, scope)?;
+        let turns = turns_of(&ledger.all);
         let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
         match open {
             Some(turn) => {
-                let made = snapshot_in(repo, scope, &format!("{}-end", turn.n))?;
+                let (tree, head) = tree_and_head(repo);
+                let made = commit(repo, scope, &format!("{}-end", turn.n), &tree?, head, Some(ledger.next))?;
                 tidy(repo, &Policy::default(), turns.len(), now());
                 Ok(Some(made))
             }
@@ -2646,3 +2744,5 @@ mod visible_tests;
 mod home_walk_tests;
 #[cfg(test)]
 mod line_ends_back_tests;
+#[cfg(test)]
+mod gate_starts_tests;
