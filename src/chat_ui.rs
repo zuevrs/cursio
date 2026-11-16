@@ -999,6 +999,10 @@ pub enum ChatEvent {
     FolderMenu(gpui_kit::Point<gpui_kit::Pixels>),
     /// The chip that says where the work runs was pressed, in the same two places: the window opens the list of Computers under it, at the place given.
     PlaceMenu(gpui_kit::Point<gpui_kit::Pixels>),
+    /// A row of the arrow beside `Implement in a new Thread` (`plan_door::leaves`): the agent's id in the catalogue and the words that the field of a new Thread of THAT
+    /// agent, in this folder, starts with. The window opens that Thread (`Workspace::implement_plan_with_agent`) and sends nothing; the agent of this Thread is the same act as
+    /// `ImplementPlan`.
+    ImplementPlanWith { agent: String, draft: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1175,6 +1179,9 @@ pub struct ChatView {
     widened: bool,
     /// The message that was copied a moment ago, and when: its button says so for a while (see `COPIED`).
     copied: Option<(usize, Instant)>,
+    /// The doors out of a plan besides the new Thread of the same agent: the card of `Save to file…` while it is open, and the file that was just written
+    /// (`plan_door::leaves`).
+    leaves: plan_door::leaves::Leaves,
     /// Where the keyboard is when it is in the buttons under a message, by the row: made when the row is first drawn and kept, because
     /// a place for the keyboard that is made again each frame is never where the keyboard was.
     strips: RefCell<HashMap<usize, FocusHandle>>,
@@ -1824,6 +1831,7 @@ impl ChatView {
             from,
             widened: false,
             copied: None,
+            leaves: Default::default(),
             strips: RefCell::new(HashMap::new()),
             undo: None,
             undid: 0,

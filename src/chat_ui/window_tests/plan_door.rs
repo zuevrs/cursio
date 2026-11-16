@@ -63,17 +63,36 @@ fn implementing(cx: &mut TestAppContext, view: &Entity<ChatView>) -> std::rc::Rc
     asked
 }
 
-/// The two buttons stand side by side in one row, under the thing they are about, inside the pane, and each is a button's height.
+/// The buttons of the door stand in one row under the thing they are about, inside the pane, and each is a button's height: `Copy plan`, `Save to file…` where the Thread has a
+/// folder to write in, and `Implement` with the arrow beside it. MENDED to the new fact (b2078): that is more than a pane of 420 points holds in one line, so the row WRAPS in its
+/// reading order where it must (`Copy plan` and `Save to file…` in the first line, `Implement` at the left edge of the second); it was `Copy plan` and `Implement` side by
+/// side while they were the only two. Wide, it is one line in that order, as it was.
 fn stands_under(boxes: &Boxes, above: &str, key: &str, width: f32, when: &str) {
     let (copy, implement) = (format!("chat-plan-copy-{key}"), format!("chat-plan-implement-{key}"));
     let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {:?}", names_with(boxes, "chat-")));
     let (above, door, copy, implement) = (at(above), at(&format!("chat-plan-door-{key}")), at(&copy), at(&implement));
+    let save = boxes.get(format!("chat-plan-save-{key}").as_str()).copied();
     assert!(door.1 >= above.1 + above.3 - 0.5, "{when}: the buttons stand under it: {above:?} then {door:?}");
-    assert!(copy.0 + copy.2 <= implement.0 + 0.5, "{when}: Copy plan stands before Implement, side by side: {copy:?} {implement:?}");
-    assert!((copy.1 - implement.1).abs() < 1.0 && (copy.3 - implement.3).abs() < 0.5, "{when}: one row of one height: {copy:?} {implement:?}");
+    match save {
+        Some(save) if width < 600.0 => {
+            assert!(copy.0 + copy.2 <= save.0 + 0.5 && (copy.1 - save.1).abs() < 1.0, "{when}: Save to file… stands after Copy plan, in the first line: {copy:?} {save:?}");
+            assert!(implement.1 >= copy.1 + copy.3 - 0.5 && (implement.0 - copy.0).abs() < 0.5, "{when}: Implement starts the next line, at the left edge: {copy:?} {implement:?}");
+            assert!(door.3 <= 2.0 * PILL + 12.0, "{when}: two lines of buttons and no more: {} high", door.3);
+        }
+        Some(save) => {
+            assert!(copy.0 + copy.2 <= save.0 + 0.5 && save.0 + save.2 <= implement.0 + 0.5, "{when}: Copy plan, Save to file…, Implement, in that order: {copy:?} {save:?} {implement:?}");
+            assert!((copy.1 - save.1).abs() < 1.0 && (copy.1 - implement.1).abs() < 1.0, "{when}: one row: {copy:?} {save:?} {implement:?}");
+            assert!(door.3 <= PILL + 8.0, "{when}: the row is no taller than its buttons: {} high", door.3);
+        }
+        None => {
+            assert!(copy.0 + copy.2 <= implement.0 + 0.5, "{when}: Copy plan stands before Implement, side by side: {copy:?} {implement:?}");
+            assert!((copy.1 - implement.1).abs() < 1.0, "{when}: one row: {copy:?} {implement:?}");
+            assert!(door.3 <= PILL + 8.0, "{when}: the row is no taller than its buttons: {} high", door.3);
+        }
+    }
+    assert!((copy.3 - implement.3).abs() < 0.5, "{when}: one height: {copy:?} {implement:?}");
     assert!(copy.3 <= PILL + 0.5 && copy.3 >= PILL - 4.0, "{when}: a quiet button's height: {} high", copy.3);
     assert!(copy.0 >= 0.0 && implement.0 + implement.2 <= width + 0.5, "{when}: inside the pane of {width}: {copy:?} {implement:?}");
-    assert!(door.3 <= PILL + 8.0, "{when}: the row is no taller than its buttons: {} high", door.3);
 }
 
 #[gpui_kit::test]

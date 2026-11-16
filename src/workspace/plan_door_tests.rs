@@ -149,3 +149,40 @@ fn a_folder_that_is_gone_opens_nothing(cx: &mut TestAppContext) {
     assert_eq!(tab_count(&workspace, cx), tabs, "the agent is not started in a folder that is not there; the window says so");
     assert_eq!(seen(&workspace, beta, cx).draft.as_deref(), Some(""), "and the plan is not put anywhere else");
 }
+
+#[gpui_kit::test]
+fn implement_with_another_agent_opens_a_thread_of_that_agent_in_the_same_folder_with_the_plan_in_its_field_and_says_nothing(cx: &mut TestAppContext) {
+    let folder = a_folder("other");
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", PROGRAM_HERE), ("Beta", PROGRAM_HERE)]);
+    let beta = beta_with_a_plan(cx, handle, &workspace, &folder);
+    let (tabs, old) = (tab_count(&workspace, cx), seen(&workspace, beta, cx));
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.implement_plan_with_agent(beta, "alpha".to_string(), DRAFT.to_string(), window, cx))).expect("the window is open");
+
+    assert_eq!(tab_count(&workspace, cx), tabs + 1, "one tab more");
+    let new_pane = front(&workspace, cx);
+    assert_ne!(new_pane, beta, "the new Thread is in front, in a tab of its own");
+    let new = seen(&workspace, new_pane, cx);
+    assert_eq!(new.who.as_deref(), Some("Alpha"), "the agent that was chosen in the arrow, not the one that holds the plan");
+    assert_eq!(new.cwd.as_deref(), Some(folder.as_path()), "in the same folder");
+    assert!(new.line.is_some_and(|line| line.contains("acp --name \"Alpha\"")), "its agent is started through the chat, as the plus starts one");
+    assert_eq!(new.rows, 0, "nothing is said in it: the plan waits in the field for the person to send it");
+    assert_eq!(new.draft.as_deref(), Some(DRAFT), "the plan, under the line that says what it is for");
+    let after = seen(&workspace, beta, cx);
+    assert_eq!((after.rows, after.draft.as_deref()), (old.rows, Some("")), "the Thread that held the plan keeps its rows and says nothing");
+    gone(&folder);
+}
+
+#[gpui_kit::test]
+fn implement_with_the_agent_that_holds_the_plan_is_the_same_act_as_the_button_and_an_id_that_is_no_agent_opens_nothing(cx: &mut TestAppContext) {
+    let folder = a_folder("same");
+    let (_guard, handle, workspace) = opened(cx, Some(NewTabOpens::Thread), &[("Alpha", PROGRAM_HERE), ("Beta", PROGRAM_HERE)]);
+    let beta = beta_with_a_plan(cx, handle, &workspace, &folder);
+    let tabs = tab_count(&workspace, cx);
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.implement_plan_with_agent(beta, "no-such-agent".to_string(), DRAFT.to_string(), window, cx))).expect("the window is open");
+    assert_eq!(tab_count(&workspace, cx), tabs, "an id that no row of the catalogue has opens nothing");
+    handle.update(cx, |_, window, cx| workspace.update(cx, |ws, cx| ws.implement_plan_with_agent(beta, "beta".to_string(), DRAFT.to_string(), window, cx))).expect("the window is open");
+    assert_eq!(tab_count(&workspace, cx), tabs + 1, "the agent of the Thread that holds the plan: one tab more");
+    let new = seen(&workspace, front(&workspace, cx), cx);
+    assert_eq!((new.who.as_deref(), new.draft.as_deref()), (Some("Beta"), Some(DRAFT)), "a Thread of the same agent, as the button opens it");
+    gone(&folder);
+}

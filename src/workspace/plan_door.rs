@@ -24,6 +24,42 @@ impl Workspace {
         if !self.folder_is_there(cwd.as_deref(), cx) {
             return;
         }
+        self.open_plan_thread(cwd, command, who, draft, window, cx);
+    }
+
+    /// `Implement with` another agent (the arrow beside the button, `chat_ui::plan_door::leaves`): a new tab with a Thread of the agent `agent` (its id in the catalogue) in the
+    /// folder of the Thread in `from`, and `draft` in its field, unsent. The plan and the to-dos go along as the words of the draft, which is what the hand-off level `Plan & To-dos
+    /// Only` carries; nothing of what was said goes. The agent of the Thread in `from` is the same act as `implement_plan_in_new_thread`. An agent that is not here, or that no
+    /// row of the catalogue is, says so in the Thread's own pane (the words of a choice of an agent in the head) and no tab opens; so does a folder that is gone.
+    pub(super) fn implement_plan_with_agent(&mut self, from: PaneId, agent: String, draft: String, window: &mut Window, cx: &mut Context<Self>) {
+        let merged = crate::catalogue::merged(&self.config);
+        let Some(entry) = merged.entries.iter().find(|entry| entry.id == agent && entry.kind == crate::catalogue::Kind::Acp).cloned() else { return };
+        let source = self.panes.get(&from).and_then(|pane| {
+            let terminal = pane.terminal.read(cx);
+            let log = terminal.chat()?;
+            Some((log.who.clone(), terminal.cwd.clone().or_else(|| log.folder())))
+        });
+        let Some((who, cwd)) = source else { return };
+        if super::agent_switch::same_agent(&entry, &who) {
+            self.implement_plan_in_new_thread(from, draft, window, cx);
+            return;
+        }
+        if !crate::catalogue::standing(&entry, &crate::agents::search_dirs(), &self.found).can_start() {
+            let line = entry.how_to_install.first().map(|hint| hint.command.clone());
+            if let Some(line) = &line {
+                cx.write_to_clipboard(gpui_kit::ClipboardItem::new_string(line.clone()));
+            }
+            self.say_why(from, super::agent_switch::agent_missing_words(&entry.name, line.as_deref()), line.is_none(), cx);
+            return;
+        }
+        if !self.folder_is_there(cwd.as_deref(), cx) {
+            return;
+        }
+        self.open_plan_thread(cwd, entry.start_line(), entry.name.clone(), draft, window, cx);
+    }
+
+    /// The new tab that the door opens: a Thread started with `command`, as `who`, in `cwd`, with `draft` in its field as words that were typed.
+    fn open_plan_thread(&mut self, cwd: Option<PathBuf>, command: String, who: String, draft: String, window: &mut Window, cx: &mut Context<Self>) {
         let folder = cwd.as_ref().map(|dir| dir.to_string_lossy().into_owned()).unwrap_or_default();
         self.open_tab(cwd, Some(format!("{command}\r")), window, cx);
         let Some(pane) = self.tabs.get(self.active).map(|tab| tab.focused) else { return };

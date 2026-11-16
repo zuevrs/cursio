@@ -215,6 +215,8 @@ impl Workspace {
                 ChatEvent::SideCard => this.touch(cx),
                 // `Implement in a new Thread` under a plan that was decided: a new Thread of this agent in this folder with the plan in its field, unsent.
                 ChatEvent::ImplementPlan(draft) => this.implement_plan_in_new_thread(id, draft.clone(), window, cx),
+                // The arrow beside it: the same, for the agent that was chosen in the list.
+                ChatEvent::ImplementPlanWith { agent, draft } => this.implement_plan_with_agent(id, agent.clone(), draft.clone(), window, cx),
                 // `Done anyway` under the hold that a plugin that checks turns put on the end of the turn: the server says the Done it kept.
                 ChatEvent::TurnRelease => this.turn_release_pressed(id),
                 // The Run button of a block of shell: a new Terminal tab in this Thread's folder with the block typed into it, each line ended by Return.
