@@ -232,12 +232,58 @@ mod on_windows {
         Some((place, pidfile))
     }
 
+    /// `attempt` again while `good` says that it did not come to what it was made for, until it does or `for_how_long` is out: what the last attempt gave, and how
+    /// many were made. An attempt that gives nothing (a place that cannot be used) is the end of it.
+    fn tried_until<T>(for_how_long: Duration, mut attempt: impl FnMut() -> Option<T>, good: impl Fn(&T) -> bool) -> Option<(T, usize)> {
+        let until = Instant::now() + for_how_long;
+        let mut tries = 0;
+        loop {
+            tries += 1;
+            let found = attempt()?;
+            if good(&found) || Instant::now() >= until {
+                return Some((found, tries));
+            }
+        }
+    }
+
+    /// One of the three `ended_in_*`, made again while the hook did not get to run before the call was ended. Git has to start, and so has the shell of the hook and
+    /// its sleeper, inside `hang_time()`, and on a laptop that is busy with other tests the start of git alone has taken the whole of it (`commit: Err(Timeout) in
+    /// 10.1 s`, and no file with a number: the hook never ran). What the tests below pin is what a call does that gave up on a hook that ran, and a try in which the
+    /// hook did not run says nothing of it: it is made again, in a place of its own, until one does or the time is out.
+    fn ended_by(ended: fn() -> Option<(Place, PathBuf)>) -> Option<(Place, PathBuf)> {
+        let (found, tries) = tried_until(crate::testkit::slack_for(Duration::from_secs(120)), ended, |(_, pidfile)| pidfile.is_file())?;
+        if tries > 1 {
+            println!("NOTE: the hook ran at the try {tries} of the call and not before: git was late in starting");
+        }
+        Some(found)
+    }
+
+    #[test]
+    fn a_try_that_did_not_come_to_what_it_was_made_for_is_made_again_in_the_time_there_is_and_the_last_try_is_what_is_given() {
+        let mut gave = vec![Some(0), Some(0), Some(7)].into_iter();
+        assert_eq!(tried_until(Duration::from_secs(30), || gave.next().expect("no try after the one that came to it"), |found| *found > 0), Some((7, 3)));
+        let mut made = 0;
+        let found = tried_until(
+            Duration::from_secs(30),
+            || {
+                made += 1;
+                Some(5)
+            },
+            |found| *found > 0,
+        );
+        assert_eq!((found, made), (Some((5, 1)), 1), "a try that came to it is not made again");
+        assert_eq!(tried_until(Duration::from_secs(30), || None::<i32>, |_| false), None, "a place that cannot be used is the end of it");
+        let began = Instant::now();
+        let (last, tries) = tried_until(Duration::from_millis(150), || Some(0), |found| *found > 0).unwrap();
+        assert!(last == 0 && tries >= 2 && began.elapsed() >= Duration::from_millis(150), "{last} {tries} {:?}", began.elapsed());
+    }
+
     /// A call that a hook hangs in ends for its own time, in words, by each of the three gits; the sleeper that the hook started is looked at, and ended by the test
     /// when the call did not take it (the next test is about that).
     #[test]
     fn a_git_that_a_hook_never_lets_go_of_is_ended_for_its_time_by_each_of_the_three_on_windows() {
         for (name, ended) in [("gitops", ended_in_gitops as fn() -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
-            let Some((place, pidfile)) = ended() else { return };
+            let Some((place, pidfile)) = ended_by(ended) else { return };
             let gone = sleeper_is_gone(&pidfile, Duration::from_secs(2));
             cell("hook_hangs", &format!("{name}: the hook's sleeper"), if gone { "ended with the call" } else { "STILL RUNNING after the call (ended by the test)" });
             drop(place);
@@ -251,7 +297,7 @@ mod on_windows {
     #[test]
     fn the_programs_that_a_hook_started_are_ended_with_the_call_that_gave_up_on_it_on_windows() {
         for (name, ended) in [("gitops", ended_in_gitops as fn() -> Option<(Place, PathBuf)>), ("worktree", ended_in_worktree), ("checkpoint", ended_in_checkpoint)] {
-            let Some((place, pidfile)) = ended() else { return };
+            let Some((place, pidfile)) = ended_by(ended) else { return };
             assert!(sleeper_is_gone(&pidfile, crate::testkit::slack_for(Duration::from_secs(10))), "{name}: the hook's sleeper is still running after the call was ended");
             drop(place);
         }
