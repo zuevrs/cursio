@@ -488,3 +488,4 @@ mod list_arrival;
 mod mascot_leaves;
 mod strip_fade;
 mod well_rule;
+mod well_cap;
