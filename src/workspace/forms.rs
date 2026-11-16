@@ -219,6 +219,10 @@ impl Workspace {
                 ChatEvent::TurnRelease => this.turn_release_pressed(id),
                 // The Run button of a block of shell: a new Terminal tab in this Thread's folder with the block typed into it, each line ended by Return.
                 ChatEvent::RunInTerminal(typed) => this.run_block_in_terminal(id, typed.clone(), window, cx),
+                // The chip with the folder, or the chip that says where it runs, of the new tab's page or of the row over the field of an empty Thread: its list opens under it
+                // (`page_pickers`).
+                ChatEvent::FolderMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Folder, *at, window, cx),
+                ChatEvent::PlaceMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Place, *at, window, cx),
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

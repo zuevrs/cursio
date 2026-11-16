@@ -227,6 +227,9 @@ impl Workspace {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, 0.0));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.empty_chose(id, *alt, text, window, cx),
+            // The two chips: their lists open under them (`page_pickers`). The window with no tab has no pane, and a folder chosen there makes its first tab in that folder.
+            PageEvent::Folder { at } => this.open_picker(None, super::page_pickers::Picker::Folder, *at, window, cx),
+            PageEvent::Where { at } => this.open_picker(None, super::page_pickers::Picker::Place, *at, window, cx),
         });
         self.empty_page = Some(EmptyPage { page: page.clone(), _heard: heard });
         page

@@ -5,6 +5,8 @@ mod actions;
 mod agent_switch;
 // The new tab's page, the window's side: the tab that shows it, what a tile does and the page of the window with no tab (`design32_new_tab_start_page`).
 mod start_tab;
+// The lists under the two chips of a new tab (the folder, and where it runs): recent folders, This Mac and the Computers (`build321_new_tab_pickers_work`).
+mod page_pickers;
 mod profile_tab;
 mod attention;
 mod bar;
@@ -590,6 +592,9 @@ mod agent_terminal_tests;
 // The new tab's page: the window's list for its tiles, what a tile does, the tab's name and mark, and the page of the window with no tab (`design32_new_tab_start_page`).
 #[cfg(all(test, feature = "offscreen"))]
 mod start_page_tests;
+// The two chips of a new tab open their lists: the folders that were worked in lately, This Mac and the Computers, and what a choice does to the tab (`page_pickers`).
+#[cfg(all(test, feature = "offscreen"))]
+mod page_pickers_tests;
 // The command that takes the window to full screen and back: its row of the palette and its line of the View menu, each in the words of what a press does now.
 #[cfg(all(test, feature = "offscreen"))]
 mod full_screen_tests;

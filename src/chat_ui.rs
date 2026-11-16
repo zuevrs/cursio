@@ -992,6 +992,11 @@ pub enum ChatEvent {
     /// The Run button in the head of a block of shell (`run_block`): the lines of the block as they are typed, each ended by Return. The window opens a new Terminal tab in
     /// this Thread's folder and types them there (`Workspace::run_block_in_terminal`); nothing is sent to the agent.
     RunInTerminal(String),
+    /// The chip with the folder was pressed, on the new tab's page or in the row over the field of an empty Thread (`build321_new_tab_pickers_work`): the window opens the list of
+    /// recent folders under the chip, at the place given (the foot of what was pressed), kept inside this pane (`Workspace::open_picker`).
+    FolderMenu(gpui_kit::Point<gpui_kit::Pixels>),
+    /// The chip that says where the work runs was pressed, in the same two places: the window opens the list of Computers under it, at the place given.
+    PlaceMenu(gpui_kit::Point<gpui_kit::Pixels>),
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}

@@ -105,9 +105,12 @@ fn a_click_sends_a_ring_from_its_place_that_travels_out_and_the_pointers_going_a
     let (thread_before, field_before) = (asked.get(), field_asks());
     // Forty reports of the pointer in one instant, along a line: it is an input and nothing more, and the Thread is asked for nothing (a frame of it is
     // the whole render).
+    // Mended to the new fact (build321_new_tab_pickers_work, the owner's A931d): the line runs down the bare margin at the right of the room, where `BARE` is. It ran across the
+    // room at y 400, which is the row of the folder and the place, and those two are chips that open a list now: a chip that is lit by the pointer asks the Thread for the one
+    // frame that draws it lit, as every button of the room does, and the pointer's going about over bare room still asks for none.
     cx.update_window(handle, |_, window, cx| {
         for step in 0..40 {
-            move_to(window, cx, 300.0 + 10.0 * step as f32, 400.0);
+            move_to(window, cx, BARE.0, 100.0 + 10.0 * step as f32);
         }
     })
     .unwrap();
