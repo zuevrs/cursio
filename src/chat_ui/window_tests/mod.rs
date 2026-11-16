@@ -533,3 +533,5 @@ mod git_ci_row;
 mod compaction_row;
 // The line that says the agent changed the model or the effort by itself (b2076): warm for a model, quiet for an effort, none for what the person set.
 mod model_line;
+// The card that says what a switch of agent ends (b2080): the Thread's side, and what its two buttons tell the window.
+mod leaving_card;

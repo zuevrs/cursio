@@ -329,6 +329,8 @@ pub use git_turn_card::GitAct;
 mod context_switch;
 // A change of the model or of the effort that the agent made by itself, said once in the Thread (b2076): what is watched; its row is `notes/model_line.rs`.
 mod model_change;
+// The card that says what a switch of agent ends, where the old agent left programs running (b2080): asked by the window before the switch, answered by two buttons.
+mod leaving;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1019,6 +1021,10 @@ pub enum ChatEvent {
     /// agent, in this folder, starts with. The window opens that Thread (`Workspace::implement_plan_with_agent`) and sends nothing; the agent of this Thread is the same act as
     /// `ImplementPlan`.
     ImplementPlanWith { agent: String, draft: String },
+    /// `Switch anyway` on the card that says what a switch of agent ends (`leaving`): the switch that was asked for, as it was asked (the agent's catalogue id, the model
+    /// of the row where there was one, and whether it came from another agent's tab of the first menu). The window makes the switch as `PickAgent` does and does not ask
+    /// again for this one; it tells the Thread when it has answered (`ChatView::leaving_answered`).
+    SwitchAnyway { id: String, model: Option<String>, from_tabs: bool },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1129,6 +1135,8 @@ pub struct ChatView {
     stamps: HashMap<usize, SystemTime>,
     /// What the Thread knows of its own model and effort: the last look, what the person set by hand (that is theirs and has its own note) and the lines that it wrote when the agent changed one (`model_change.rs`).
     model_watch: model_change::Watch,
+    /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
+    leaving: Option<leaving::Leaving>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -1824,6 +1832,7 @@ impl ChatView {
             folds: HashMap::new(),
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
+            leaving: None,
             arrived: HashMap::new(),
             empty: true,
             ring: (false, 0),

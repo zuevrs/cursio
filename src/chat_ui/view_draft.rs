@@ -672,6 +672,8 @@ impl ChatView {
         self.settle_continue_offer(cx);
         // A change of the model or of the effort that the agent makes by itself is said in the Thread at once (`model_change.rs`).
         self.watch_the_model(cx);
+        // The card that asks before a switch of agent ends what it left running goes when there is nothing left to ask about (`leaving.rs`).
+        self.settle_leaving(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
