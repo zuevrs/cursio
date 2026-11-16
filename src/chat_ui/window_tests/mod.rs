@@ -529,3 +529,5 @@ mod live_line_stopping;
 mod helper_group;
 mod helper_intro;
 mod git_ci_row;
+// The row of a compaction (b2066): a hairline with its numbers when it was done, one warm line with `Try again` when it failed.
+mod compaction_row;

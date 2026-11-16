@@ -324,6 +324,9 @@ mod review_chip;
 // The card of what a turn did in git, under the card of the files it changed: the hash, the subject, the pull request, and what its checks said (`b2072`, `b2073`).
 mod git_turn_card;
 pub use git_turn_card::GitAct;
+// What the Thread says when the ground under it moves (a compaction, a model that changed, an agent that left programs running, a cold cache, a limit waited out):
+// the small things those rows share.
+mod context_switch;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1536,15 +1539,16 @@ fn sync_stamps(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], now: Sys
 }
 
 fn sync_stamps_from(stamps: &mut HashMap<usize, SystemTime>, items: &[Item], from: usize, now: SystemTime) {
+    // What is stamped is what was sent, the end of a turn and, since b2066, the note of a compaction that was done, whose divider says when (`notes::wears_a_time`).
     if from == 0 {
-        stamps.retain(|&at, _| matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
+        stamps.retain(|&at, _| items.get(at).is_some_and(notes::wears_a_time));
     } else {
-        stamps.retain(|&at, _| at < from || matches!(items.get(at), Some(Item::Footer { .. } | Item::User { queued: false, .. })));
+        stamps.retain(|&at, _| at < from || items.get(at).is_some_and(notes::wears_a_time));
     }
     let start = from.min(items.len());
     for (offset, item) in items[start..].iter().enumerate() {
         let at = start + offset;
-        if matches!(item, Item::Footer { .. } | Item::User { queued: false, .. }) {
+        if notes::wears_a_time(item) {
             stamps.entry(at).or_insert(now);
         }
     }
