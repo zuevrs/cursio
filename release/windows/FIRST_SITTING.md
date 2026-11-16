@@ -77,10 +77,11 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
     `Remove-Item -Recurse 'HKCU:\Software\Classes\AppUserModelId\dev.cursio.terminal'`.
 11. **Typing** [W36: real keys of other layouts and an input method are not pressed by a script; T11: PowerShell 7 is
     not on the shared PC and a script runs with `-NoProfile`; W17: high contrast is a setting of the system that a
-    scripted run must not turn on]. AltGr+Q, AltGr+7 on a German layout and typing in Russian, in a pane and in a Thread's
-    field; an input method (Japanese) in a Thread's field; Ctrl+C copies with text selected and interrupts without.
-    With your own PowerShell profile (a custom `prompt`) and the default script policy, and with PowerShell 7: no red
-    "running scripts is disabled" in the first row, the tab follows `cd`. Turn High contrast on: the colours follow.
+    scripted run must not turn on]. AltGr+Q, AltGr+7 on a German layout and typing in Russian, in a pane and in a
+    Thread's field; an input method (Japanese) in a Thread's field; Ctrl+C copies with text selected and interrupts
+    without. With your own PowerShell profile (a custom `prompt`) and the default script policy, and with PowerShell 7:
+    no red "running scripts is disabled" in the first row, the tab follows `cd`. Turn High contrast on: the colours
+    follow.
 12. **If you have them** [S15: the shared PC is Windows 11 past 24H2, where the hang of a busy pane was gone; R03: no
     WSL distribution is on it; W37: no scene drags a file]: Windows 10 22H2 or 11 23H2: run `1..200000 | % { $_ }` and
     close the pane at once, ten times. Expect: Task Manager shows no `conhost.exe`, `OpenConsole.exe` or `cursio.exe`
@@ -88,9 +89,8 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
     Drag a file onto the window.
 
 Afterwards: quit with Alt+Shift+Q (Exit and end all panes: closing the window leaves the session server and your panes
-running). The rows that no step above reaches [S11: a real update needs a release on the network
-and a person; R05: the daily ask of GitHub, npm and the download pages needs the network; R04: the Recycle Bin is where
-a person's own files go; R01 R02: another computer; T12 G25 V13: these verbs speak to a session server, which a scene has
-none of; V14: a Chrome of its own opens a window on the desktop; V15 V16: no real agent ran; G14: none of the other
-agents is installed; L15: no window was started again] need another computer, a real update or an account: the matrix
-says why for each.
+running). The rows that no step above reaches [S11: a real update needs a release on the network and a person; R05: the
+daily ask of GitHub, npm and the download pages needs the network; R04: the Recycle Bin is where a person's own files
+go; R01 R02: another computer; T12 G25 V13: these verbs speak to a session server, which a scene has none of; V14: a
+Chrome of its own opens a window on the desktop; V15 V16: no real agent ran; G14: none of the other agents is installed;
+L15: no window was started again] need another computer, a real update or an account: the matrix says why for each.
