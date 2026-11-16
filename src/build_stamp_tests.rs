@@ -131,7 +131,7 @@ fn a_build_that_is_told_its_id_watches_neither_the_sources_nor_git_and_one_that_
     // ONE function says whether the environment gives the id, and `main` asks it ONCE: the list that is watched, the files of git and the id that is stamped
     // all follow the same answer, so they cannot disagree about what a said id is.
     assert_eq!(code.matches("fn said_by_the_environment()").count(), 1, "build.rs has one function that says whether the environment gives the id");
-    assert_eq!(code.matches("env::var(").count(), 1, "build.rs reads the id of the environment in one place");
+    assert_eq!(code.matches(r#"env::var("CURSIO_BUILD")"#).count(), 1, "build.rs reads the id of the environment in one place");
     assert!(body_of(&code, "said_by_the_environment").contains(r#"env::var("CURSIO_BUILD")"#), "`said_by_the_environment` reads CURSIO_BUILD");
     let main = body_of(&code, "main");
     assert_eq!(main.matches("said_by_the_environment()").count(), 1, "`main` asks the environment once and chooses what to watch by that answer");
