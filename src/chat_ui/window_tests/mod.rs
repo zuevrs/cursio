@@ -435,6 +435,7 @@ mod thread_foot;
 mod scroll_feel;
 mod wheel_glide;
 mod thread_rubber_band;
+mod reflow_ease;
 mod details_fold;
 mod read_pictures;
 mod command_ink;
