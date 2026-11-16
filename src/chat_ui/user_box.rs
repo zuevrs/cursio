@@ -147,10 +147,24 @@ pub(super) fn ground(theme: &Theme) -> Hsla {
     mix(base_of(theme), theme.text, step(theme))
 }
 
-/// What the box is filled with while the pointer is on one that can be edited, and what a button in its corner is lit with: the one wash of
-/// the window over the box's own fill (`design::hover_over`), as every thing that is pointed at is.
+/// What a message of his is washed with while the pointer is on one that can be edited, and what a button in its corner is lit with: the one
+/// wash of the window (`design::wash`), see-through, because the message has no fill of its own at rest and stands on the pane, whatever the
+/// pane is made of. It has no edge: the wash is the one sign that a press edits it. (Mended to the new fact, his A909a: it was the wash laid
+/// over the box's fill, one solid colour, `card_pointed` now, for the cards that are still cards.)
 pub(super) fn pointed(theme: &Theme) -> Hsla {
+    design::wash(theme)
+}
+
+/// What a card that is still a card (the pinned prompt) is filled with while its arrow is pointed at: the one wash of the window over the
+/// box's own fill (`design::hover_over`), one solid colour.
+pub(super) fn card_pointed(theme: &Theme) -> Hsla {
     design::hover_over(theme, ground(theme))
+}
+
+/// What the pane is, lit by the wash of a message that is pointed at, as one colour: what a cut message fades into while the pointer is on it
+/// (the wash is laid under the fade, and a fade that ended in the pane's own colour would be a darker band in it) and what its corner is read on.
+pub(super) fn lit_pane(theme: &Theme) -> Hsla {
+    design::hover_over(theme, pane(*theme))
 }
 
 /// The edge of the box: the outline of the Thread (`Theme::outline_of`) of the box's own fill, in one solid colour (the design's 7 per cent of
@@ -170,12 +184,19 @@ pub(super) fn fade(theme: &Theme) -> (Hsla, Hsla) {
     (design::fade(pane, 0.0), pane)
 }
 
-/// The theme that the corner of the box is set in: its quiet words are moved towards the text as far as they must be to read on the box,
-/// which is darker than the pane in a light scheme.
+/// The same while the pointer is on the message: it ends in the pane as the wash lights it (`lit_pane`), so that the fade stays invisible.
+pub(super) fn fade_lit(theme: &Theme) -> (Hsla, Hsla) {
+    let lit = lit_pane(theme);
+    (design::fade(lit, 0.0), lit)
+}
+
+/// The theme that the corner of a message is set in: its quiet words are moved towards the text as far as they must be to read on the pane,
+/// at rest and as the wash of the pointer lights it (the corner is shown where the pointer is, and for good on the last turn's message).
 pub(super) fn corner_theme(theme: Theme) -> Theme {
-    let ground = ground(&theme);
+    let (rest, lit) = (pane(theme), lit_pane(&theme));
     let quiet = dim(theme);
-    let ink = (0..=10).map(|n| mix(quiet, theme.text, n as f32 / 10.0)).find(|ink| contrast(over(*ink, ground), ground) >= READABLE).unwrap_or(theme.text);
+    let reads = |ink: Hsla| [rest, lit].into_iter().all(|ground| contrast(over(ink, ground), ground) >= READABLE);
+    let ink = (0..=10).map(|n| mix(quiet, theme.text, n as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text);
     Theme { text_dim: ink, ..theme }
 }
 
@@ -449,29 +470,50 @@ mod tests {
     }
 
     #[test]
-    fn the_box_that_is_pointed_at_is_lit_past_its_rest_in_every_look() {
+    fn the_card_that_is_pointed_at_is_lit_past_its_rest_in_every_look() {
+        // Mended to the new fact (his A909a): this was `pointed`, the box of every message; the box is now only what a card is (the pinned prompt's arrow
+        // is lit with `card_pointed`), and the same number holds for it.
         for (name, theme) in looks() {
-            let seen = contrast(pointed(&theme), ground(&theme));
+            let seen = contrast(card_pointed(&theme), ground(&theme));
             assert!(seen >= 1.04, "{name}: pointed at it is {seen:.3} to 1 of what it was");
         }
     }
 
     #[test]
-    fn the_fade_of_a_cut_message_ends_in_the_panes_own_colour_and_starts_clear() {
-        // Mended to the new fact (his A909a): the fade ended in the tone of the box, and a message has no box; it ends in the pane's own colour,
-        // which is where the words go on.
+    fn a_message_pointed_at_is_lit_by_the_one_wash_of_the_window_over_the_pane_in_every_look_and_has_no_fill_at_rest() {
         for (name, theme) in looks() {
-            let (from, to) = fade(&theme);
-            assert_eq!(to, pane(theme), "{name}: it ends in the pane's own colour");
-            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same colour, clear");
+            assert_eq!(pointed(&theme), design::wash(&theme), "{name}: the one wash, see-through: the message stands on the pane and has no fill of its own");
+            assert!(pointed(&theme).a > 0.0 && pointed(&theme).a < 0.5, "{name}: a wash lets the pane and the words through");
+            let (pane, lit) = (pane(theme), lit_pane(&theme));
+            assert_eq!(lit, design::hover_over(&theme, pane), "{name}: the pane as the wash lights it, solid");
+            let seen = contrast(lit, pane);
+            assert!(seen >= 1.04, "{name}: the row pointed at is {seen:.3} to 1 of the pane");
         }
     }
 
     #[test]
-    fn the_quiet_words_of_the_corner_read_on_the_box_in_every_look() {
+    fn the_fade_of_a_cut_message_ends_in_the_panes_own_colour_and_starts_clear_and_as_the_wash_lights_it_while_pointed_at() {
+        // Mended to the new fact (his A909a): the fade ended in the tone of the box, and a message has no box; it ends in the pane's own colour,
+        // which is where the words go on, and while the row is pointed at in that colour as the wash lights it.
         for (name, theme) in looks() {
-            let seen = contrast(over(super::super::dim(corner_theme(theme)), ground(&theme)), ground(&theme));
-            assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the box");
+            let (from, to) = fade(&theme);
+            assert_eq!(to, pane(theme), "{name}: it ends in the pane's own colour");
+            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same colour, clear");
+            let (from, to) = fade_lit(&theme);
+            assert_eq!(to, lit_pane(&theme), "{name}: lit, it ends in the pane as the wash lights it");
+            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: and starts clear");
+        }
+    }
+
+    #[test]
+    fn the_quiet_words_of_the_corner_read_on_the_pane_at_rest_and_as_the_wash_lights_it_in_every_look() {
+        // Mended to the new fact (his A909a): they were read on the box of the message; the corner stands on the pane now.
+        for (name, theme) in looks() {
+            let ink = super::super::dim(corner_theme(theme));
+            for (on, ground) in [("at rest", pane(theme)), ("lit", lit_pane(&theme))] {
+                let seen = contrast(over(ink, ground), ground);
+                assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the pane {on}");
+            }
         }
     }
 }

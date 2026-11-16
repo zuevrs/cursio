@@ -968,10 +968,11 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 
 /// What the user said, across the column from its left edge to its right one, with NO box round it (his A909a: Cursor draws none, and he chose it): his words
 /// stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above them. The row
-/// keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved, and a press opens the box that edits it (`edit_row`, which is a
-/// card). A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the
-/// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under it. Words of more than three and
-/// a half lines are cut and fade into the pane; a press opens the message (`msg-fold-N`), and a second one cuts it again.
+/// keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited lights it with the one
+/// wash of the window and no edge, and a press opens the box that edits it (`edit_row`, which is a card). A message that waits for its turn is the line over the field
+/// until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom right, and the words leave them room at the end of their last
+/// line; what is asked about taking the message back is under it. Words of more than three and a half lines are cut and fade into the pane; a press opens the message
+/// (`msg-fold-N`), and a second one cuts it again.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
@@ -996,10 +997,13 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // No fill and no edge at rest: the words stand on the pane. The row of pictures that stands alone keeps its box for now (`alone`).
+    // No fill and no edge at rest: the words stand on the pane. The pointer on a message that can be edited lights the row with the one wash of the window
+    // (`user_box::pointed`, see-through, with no edge: the one sign that a press edits it).
     let ground = user_box::ground(&theme);
+    let wash = user_box::pointed(&theme);
     let (fade_from, fade_to) = user_box::fade(&theme);
-    let pointed = user_box::pointed(&theme);
+    let (lit_from, lit_to) = user_box::fade_lit(&theme);
+    let card_group = SharedString::from(format!("msg-card-{ix}"));
     // What went along: the pictures are ONE row of small squares at the top of the box, above its words (and in a box of their own where there are
     // no words); the other files are cards above the box, at the same edge.
     let paths: Vec<&str> = files.iter().map(String::as_str).collect();
@@ -1028,21 +1032,29 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
-        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the pane's own colour.
+        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the pane's own colour (where the pane has one), and into the pane as
+        // the wash lights it while the row is pointed at, so that the fade is never a band in the wash.
         let fade = div()
+            .id(("msg-fade", ix))
             .absolute()
             .left(px(0.0))
             .right(px(0.0))
             .bottom(px(S2))
             .h(px(user_box::FADE))
-            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(fade_from, 0.0), gpui_kit::linear_color_stop(fade_to, 1.0)));
+            .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(fade_from, 0.0), gpui_kit::linear_color_stop(fade_to, 1.0)))
+            .when(can_edit, |this| {
+                this.group_hover(card_group.clone(), move |style| {
+                    style.bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(lit_from, 0.0), gpui_kit::linear_color_stop(lit_to, 1.0)))
+                })
+            });
         let card = div()
             .id(("msg-user", ix))
+            .group(card_group.clone())
             .relative()
             .w_full()
             .px(px(user_box::TEXT_IN))
             .py(px(S2))
-            // Round only so that what is lit under the pointer is a card's shape; at rest nothing is drawn: no fill and no edge.
+            // Round only so that the wash under the pointer is a card's shape; at rest nothing is drawn: no fill and no edge.
             .rounded(px(design::R_CONTROL))
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
@@ -1054,7 +1066,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             let on = view.clone();
             let pressed = card
                 .cursor_text()
-                .hover(move |style| style.bg(pointed))
+                .hover(move |style| style.bg(wash))
                 .on_click(move |event: &ClickEvent, window, cx| {
                     let (down, up) = press_and_release(event);
                     let selected = gpui_kit::base::TextSelection::has_selection(window, cx);

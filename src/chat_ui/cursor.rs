@@ -506,9 +506,10 @@ impl ChatView {
         // those lines and no higher, so that a line that wraps more than once cannot make the card taller either; the fade at the foot is what says it goes on.
         let (shown, _) = crate::graphemes::clamp_lines(&words, STICKY_LINES);
         let shown = SharedString::from(shown.to_string());
-        // The card of what was said is the box of the message itself, its tone and its edge; its arrow has nothing round it until it is pointed at.
+        // The card of what was said keeps the tone and the edge that the box of a message had (a past message has no box since his A909a, and this card is the one
+        // that does); its arrow has nothing round it until it is pointed at.
         let ground = user_box::ground(&theme);
-        let pointed = user_box::pointed(&theme);
+        let pointed = user_box::card_pointed(&theme);
         let view = cx.entity().downgrade();
         let back = view.clone();
         let go = view.clone();
