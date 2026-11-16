@@ -62,7 +62,7 @@ const SCROLLBAR: f32 = 12.0;
 #[derive(Clone)]
 pub struct Foot {
     /// The pane's own colour, solid, where the pane has one: the band is `ZONE` points of it at the foot and `FADE` points over them that go from clear
-    /// to it, drawn over the rows. None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
+    /// to it, drawn over the rows (the soft edges at the top and at the foot of the list, `soft_edge`, are `FADE` points of it too). None where the pane is see-through (the glass, and every plain look: nothing of the Thread's own can be painted in the
     /// colour of such a pane), where whoever draws the rows cuts them `rise` points over the foot, as the rows are cut under what sticks at the top.
     pub ground: Option<Hsla>,
     /// How far over the foot the rows are cut where there is no ground to fade into: set in each frame, `ZONE` once the way back is wholly up and nothing
@@ -407,6 +407,21 @@ impl RenderOnce for MessageScroller {
         if let Some(foot) = &self.foot {
             foot.rise.set(if foot.ground.is_none() { ZONE * jump_button_visibility } else { 0.0 });
         }
+        // The soft edges (F04): where the pane has a colour of its own to paint them in (`Foot::ground`; the glass and every plain look have none and draw nothing,
+        // as the foot's band does not either), the rows go from whole to gone over `FADE` points at an edge that has more of the list behind it, and are not cut at a
+        // line. Each eases in and out over the table's `NORMAL`, and at once where motion is off (a still picture, a scripted run, reduced motion).
+        let soft = self.foot.as_ref().and_then(|foot| foot.ground);
+        let (soft_top, soft_foot) = if soft.is_some() {
+            // The kit's transition runs on the wall clock, which a run that steps its motion by hand cannot step: there the band is whole or not at once.
+            let time = if crate::widgets::moves() && !crate::widgets::step_mode() { crate::design::motion::NORMAL } else { Duration::ZERO };
+            let from_the_top = list_state.scroll_px_offset_for_scrollbar().y < px(-1.0);
+            (
+                transition((root_id.clone(), "soft-top"), if from_the_top { 1. } else { 0. }, Transition::new(time), window, cx),
+                transition((root_id.clone(), "soft-foot"), if scrolled_up { 1. } else { 0. }, Transition::new(time), window, cx),
+            )
+        } else {
+            (0., 0.)
+        };
         // The log of a hand (`scroll_log`): where the list is, whether it is scrolled up, the room and the way back to the latest, told in the frames
         // in which one of them changed. One branch on a value that is read once where there is no log.
         let log = scroll_log::path();
@@ -463,6 +478,10 @@ impl RenderOnce for MessageScroller {
             // The mask keeps the vertical wheel from leaking into an ancestor scroller: it takes vertical-dominant wheel events while the list
             // can move, and chains to the ancestor only at the edges. Its range is the list's own, padding and all (see `Padded`).
             .child(ScrollableMask::new(Axis::Vertical, &padded).id(root_id.clone()))
+            // The soft edges, over the rows and under the foot below (whose bare ground covers the soft foot whole while the way back is up). They are pictures: no
+            // press, no drag and no wheel is taken by them (`soft_edge`).
+            .when_some(soft.filter(|_| soft_top > 0.), |this, ground| this.child(soft_edge(ground, true, soft_top)))
+            .when_some(soft.filter(|_| soft_foot > 0.), |this, ground| this.child(soft_edge(ground, false, soft_foot)))
             // The foot, over the rows and under the way back: bare ground for the way back to stand on, and the rows going out over it where the pane has a colour to
             // paint it in. The ground is nothing to press: the rows are not drawn there, so they take no press either (as the way back keeps the pointer from what
             // lies under it); the wheel still goes on to the list.
@@ -518,6 +537,17 @@ impl RenderOnce for MessageScroller {
                 )
             })
     }
+}
+
+/// One soft edge of the list: `FADE` points of the pane's own colour at the top or at the foot, from whole at the edge to clear toward the rows, drawn over them at
+/// `visibility` of its strength. Nothing is made to take a press: the element has no listener and holds no hitbox, so a press, a drag, a selection and the wheel
+/// go through it to the row under it, which stays whole to the hand where the eye sees it dissolve (the rows are not drawn less, only painted over).
+fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
+    let (at_the_edge, toward_the_rows) = (ground, crate::design::fade(ground, 0.0));
+    let (from, to) = if top { (at_the_edge, toward_the_rows) } else { (toward_the_rows, at_the_edge) };
+    let band = div().absolute().left_0().right(px(SCROLLBAR)).h(px(FADE)).opacity(visibility).bg(linear_gradient(180., linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
+    let band = if top { band.top_0() } else { band.bottom_0() };
+    crate::probe::named(band, move || (if top { "chat-soft-top" } else { "chat-soft-bottom" }).to_string()).into_any_element()
 }
 
 /// What tells the log of a hand about each wheel event over the list, and draws and takes nothing. Its listener is registered in the capture phase
