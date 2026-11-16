@@ -302,6 +302,8 @@ mod plan_door;
 mod run_block;
 // The well of a command's output: how tall a line of it is, a whole number of lines tall at rest, and what it says of the lines under its edge.
 mod well;
+// An answer that is being written and stops inside a mark (`**the`, a lone backtick, half an address) is shown with the open marks closed.
+mod mend_stream;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
