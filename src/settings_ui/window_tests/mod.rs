@@ -34,6 +34,7 @@ mod one_place;
 mod page_fits;
 mod pages;
 mod pages_list;
+mod nav_foot_640;
 mod plugins;
 mod preset_arrows;
 mod projects_page;
