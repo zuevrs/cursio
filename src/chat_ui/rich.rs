@@ -1864,12 +1864,12 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
     let list = match phases {
         Some(phases) => list.children(phase_rows(phases, theme, mono)),
         None => list.children(steps.iter().enumerate().map(|(at, step)| {
-            let mark: AnyElement = match step.status {
-                StepStatus::Done => glyph(assets::CHECK, 12.0, theme.ok).into_any_element(),
-                StepStatus::Doing if widgets::moves() => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "plan-doing"),
-                StepStatus::Doing => widgets::dot(theme.working(), 7.0).into_any_element(),
-                StepStatus::Pending => div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(),
+            let state = match step.status {
+                StepStatus::Done => State::Done,
+                StepStatus::Doing => State::Doing,
+                StepStatus::Pending => State::Pending,
             };
+            let mark = state_mark(state, theme, format!("plan-step-mark-{at}-{}", state.word()));
             let row = Row::new(("plan-step", at)).sign(mark).name(step.what.clone()).wraps();
             match step.status {
                 StepStatus::Doing => row.medium(),
@@ -1900,6 +1900,43 @@ pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, 
     .element()
 }
 
+/// What a step of the plan or a to-do of a list is at, as its mark says it: ONE set of marks for the rows of the plan's card and the rows of the to-dos' drawer
+/// (b2056). The drawer drew `[x] [>] [!] [-] [ ]` as text where the card drew a check, a spinner and a ring.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum State {
+    Done,
+    Doing,
+    Blocked,
+    Dropped,
+    Pending,
+}
+
+impl State {
+    /// The word that a script knows the mark by: the end of its name.
+    fn word(self) -> &'static str {
+        match self {
+            State::Done => "done",
+            State::Doing => "doing",
+            State::Blocked => "blocked",
+            State::Dropped => "dropped",
+            State::Pending => "pending",
+        }
+    }
+}
+
+/// The mark of a state in a box of the icons' size (`thread_card::SIGN`), known as `name`: a check, a spinner (a dot where nothing moves), the warning's mark, a dash,
+/// a ring. Every one is the same box, so the words of the rows that have them begin on one line whatever state a row is in.
+fn state_mark(state: State, theme: Theme, name: String) -> AnyElement {
+    let mark: AnyElement = match state {
+        State::Done => glyph(assets::CHECK, 12.0, legible(theme.ok, theme)).into_any_element(),
+        State::Doing => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), SharedString::from(format!("{name}-spin"))),
+        State::Blocked => glyph(assets::ALERT, 12.0, legible(theme.warn, theme)).into_any_element(),
+        State::Dropped => glyph(assets::MINUS, 12.0, theme.text_faint).into_any_element(),
+        State::Pending => div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(),
+    };
+    named(div().flex_none().size(px(thread_card::SIGN)).flex().items_center().justify_center().child(mark), move || name).into_any_element()
+}
+
 /// The phases of a list of to-dos as rows: a head for each phase (its name and how many of its tasks are over) and a row for each task, with its
 /// mark, a badge for what blocks it, its notes and its details. The drawer at the top of the thread and the open strip over the field draw
 /// the same rows, and `strip::todos_at` says which of the two has the list: it is drawn once.
@@ -1919,7 +1956,6 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 .count();
             let p_total = phase.tasks.len();
             let mono_phase = mono_font.clone();
-            let mono_tasks = mono_font.clone();
             let phase_head = named(
                 div()
                     .w_full()
@@ -1941,13 +1977,15 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                 move || format!("chat-todo-phase-{p_ix}"),
             );
             let tasks = phase.tasks.iter().enumerate().map(move |(t_ix, task)| {
-                let (glyph_str, glyph_color, text_color) = match task.status {
-                    TodoStatus::Completed => ("[x]", legible(theme.ok, theme), dim),
-                    TodoStatus::InProgress => ("[>]", theme.working(), theme.text),
-                    TodoStatus::Blocked => ("[!]", legible(theme.warn, theme), theme.text),
-                    TodoStatus::Abandoned => ("[-]", theme.text_faint, theme.text_faint),
-                    TodoStatus::Pending => ("[ ]", dim, dim),
+                let (state, text_color) = match task.status {
+                    TodoStatus::Completed => (State::Done, dim),
+                    TodoStatus::InProgress => (State::Doing, theme.text),
+                    TodoStatus::Blocked => (State::Blocked, theme.text),
+                    TodoStatus::Abandoned => (State::Dropped, theme.text_faint),
+                    TodoStatus::Pending => (State::Pending, dim),
                 };
+                // The same marks as the card of the plan draws, each in a box of the icons' size, so the words of the tasks begin on one line.
+                let mark = state_mark(state, theme, format!("chat-todo-mark-{p_ix}-{t_ix}-{}", state.word()));
                 let is_blocked = task.status == TodoStatus::Blocked || task.blocker.is_some();
                 let blocker_badge = is_blocked.then(|| {
                     let warn_fg = legible(theme.warn, theme);
@@ -1994,14 +2032,7 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
                             .text_size(px(ROW))
                             .text_color(text_color)
                             .when(matches!(task.status, TodoStatus::InProgress | TodoStatus::Blocked), |s| s.font_weight(FontWeight::MEDIUM))
-                            .child(
-                                div()
-                                    .flex_none()
-                                    .font_family(mono_tasks.clone())
-                                    .text_size(px(META))
-                                    .text_color(glyph_color)
-                                    .child(glyph_str),
-                            )
+                            .child(mark)
                             .child(div().flex_1().min_w_0().truncate().child(SharedString::from(task.content.clone())))
                             .children(blocker_badge),
                     )
@@ -2021,18 +2052,27 @@ fn phase_rows(phases: &[crate::acp::plan::Phase], theme: Theme, mono: &SharedStr
         .collect()
 }
 
-/// `[!] 2 blocked`: how many tasks of a list wait for something, said where the list is shut as well as where it is open.
+/// `2 blocked` after the warning's own mark: how many tasks of a list wait for something, said where the list is shut as well as where it is open. The mark is
+/// the one that a blocked task has in the list (`state_mark`), not the `[!]` of a text.
 fn blocked_chip(blocked: usize, theme: Theme) -> Div {
-    div()
-        .flex_none()
-        .px(px(S1 + 2.0))
-        .py(px(1.0))
-        .rounded(px(crate::design::R_SMALL))
-        .bg(mix(card_ground(theme), theme.danger, 0.14))
-        .text_size(px(META))
-        .font_weight(FontWeight::MEDIUM)
-        .text_color(legible(theme.warn, theme))
-        .child(SharedString::from(format!("[!] {blocked} blocked")))
+    let ink = legible(theme.warn, theme);
+    named(
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .px(px(S1 + 2.0))
+            .py(px(1.0))
+            .rounded(px(crate::design::R_SMALL))
+            .bg(mix(card_ground(theme), theme.danger, 0.14))
+            .text_size(px(META))
+            .font_weight(FontWeight::MEDIUM)
+            .text_color(ink)
+            .child(named(div().flex_none().child(glyph(assets::ALERT, 12.0, ink)), || "chat-blocked-chip-mark".to_string()))
+            .child(SharedString::from(tr_f!("{n} blocked", n = blocked))),
+        || "chat-blocked-chip".to_string(),
+    )
 }
 
 /// Collapsible Phases & Todos drawer (`chat-todos-drawer`) for `ChatLog.todos`, docked under the card that sticks to the top of the
