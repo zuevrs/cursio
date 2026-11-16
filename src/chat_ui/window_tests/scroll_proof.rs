@@ -23,7 +23,7 @@ use crate::probe;
 use gpui_kit::component::message_scroller as kit;
 use std::io::Write as _;
 
-/// What the kit's wheel mask makes of one notch of a wheel: the window's line height.
+/// What the kit's wheel mask makes of one notch of a wheel, and what the glide of a notch gives in all: the window's line height.
 const NOTCH: f32 = 26.0;
 
 /// How far the hand moved the list.
@@ -73,12 +73,27 @@ fn one_event_moves_the_rows_by_what_the_hand_moved_in(cx: &mut TestAppContext, t
                 opened.put(cx, Start::End);
                 let scan = opened.scan(cx, hand);
                 let (by, want, after) = (scan.moved_in_the_frame(), wanted(hand), scan.moved_afterwards());
-                if (by - want).abs() > 1.0 || after.abs() > 1.0 {
-                    faults.push(format!(
-                        "{name} {label}, hand {}: the rows went {by:.1} in the frame that heard the event, {:+.1} more than the hand ({want:.1}), and {after:.1} after it",
-                        hand.label(),
-                        by - want,
-                    ));
+                // A notch of a wheel glides since build308 (`scroller/wheel.rs`): the frame that hears it holds a fifth of it and the rest comes in the next ten. The rule
+                // for it is the same rule counted over the whole glide: all of the notch and no more, no frame that moves the rows by more than the notch (the padding is
+                // in none of them), and nothing after the glide is over (a third of a second).
+                let late: f32 = scan.steps().iter().skip(20).map(|step| step.scroll).sum();
+                let gliding = hand == Wheel::Notch;
+                let fault = if gliding { (scan.total() - want).abs() > 1.0 || scan.largest().abs() > want + 1.0 || late.abs() > 1.0 } else { (by - want).abs() > 1.0 || after.abs() > 1.0 };
+                if fault {
+                    faults.push(if gliding {
+                        format!(
+                            "{name} {label}, hand {}: the rows went {:.1} in all (the hand: {want:.1}), the frame that moved them most {:.1}, and {late:.1} after a third of a second",
+                            hand.label(),
+                            scan.total(),
+                            scan.largest(),
+                        )
+                    } else {
+                        format!(
+                            "{name} {label}, hand {}: the rows went {by:.1} in the frame that heard the event, {:+.1} more than the hand ({want:.1}), and {after:.1} after it",
+                            hand.label(),
+                            by - want,
+                        )
+                    });
                     if first_told.is_empty() {
                         first_told = format!("{name} {label}, hand {}, frame by frame:\n{}", hand.label(), describe(&scan.snaps[0], &scan.snaps[1]));
                     }

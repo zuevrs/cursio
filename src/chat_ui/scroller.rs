@@ -21,6 +21,11 @@
 //! What is not here is what the Thread never asked of the library: its scrollbar switch, the library's bottom fade (a gradient of the kit's own
 //! colour; the Thread's is the foot below, in the colour of its own pane), the styles of the viewport and of the pill. The terminal-sessions
 //! view (`tsp_view.rs`) still takes the library's own scroller.
+//!
+//! What is here that the library has not (`wheel`): a turn of a mouse wheel that counts in lines moves the rows over about a tenth of a second and
+//! a half, in a move that each further notch turns and does not queue behind. It is one listener of the capture phase before the mask, one move for the
+//! list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the mask's,
+//! as it was, and so is every wheel where motion is not wanted.
 
 use gpui_kit::base::motion::{Transition, transition};
 use gpui_kit::base::{ScrollableMask, ScrollbarHandle};
@@ -29,16 +34,20 @@ use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, Hsla, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
-    RenderOnce, Role, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px, rems,
+    AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, Hsla, HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels,
+    Point, RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point,
+    px, rems,
 };
 use std::cell::Cell;
 use std::ops::Range;
 use std::path::Path;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::scroll_log;
+
+pub(in crate::chat_ui) mod wheel;
+use wheel::{Room, Wheel};
 
 /// How far past the box the list builds rows (the library's number).
 const LIST_OVERDRAW: Pixels = px(400.);
@@ -78,6 +87,8 @@ pub struct MessageScrollerState {
     logged: Option<scroll_log::Place>,
     /// How many times the rows were changed (`reset`, `splice`): what a reader that keeps row numbers asks, to know that they may have moved.
     generation: u64,
+    /// The glide of a mouse wheel that is on its way, if one is (`wheel`).
+    wheel: Wheel,
 }
 
 impl MessageScrollerState {
@@ -96,7 +107,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0 }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -137,6 +148,7 @@ impl MessageScrollerState {
         self.list_state.reset(item_count);
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.generation += 1;
+        self.wheel.cancel();
         cx.notify();
     }
 
@@ -192,6 +204,7 @@ impl MessageScrollerState {
         }
 
         self.list_state.scroll_to(ListOffset { item_ix: index, offset_in_item: px(inset.max(0.0)) });
+        self.wheel.cancel();
         cx.notify();
         true
     }
@@ -213,7 +226,24 @@ impl MessageScrollerState {
     pub fn scroll_to_end(&mut self, cx: &mut Context<Self>) {
         self.list_state.set_follow_mode(FollowMode::Tail);
         self.list_state.scroll_to_end();
+        self.wheel.cancel();
         cx.notify();
+    }
+
+    /// What the glide of a mouse wheel gives the list in the frame that is drawn at `now`, if one is on its way (`wheel`). True while it has more to give,
+    /// so that the frame that is being drawn asks for the next. It asks for none itself and notifies nothing: it is called from the draw of the list.
+    fn wheel_frame(&mut self, now: Instant) -> bool {
+        let step = self.wheel.step(now);
+        if step.by != 0.0 {
+            self.scroll_by(step.by);
+        }
+        step.more
+    }
+
+    /// Whether the glide of a mouse wheel is on its way.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn wheel_goes(&self) -> bool {
+        self.wheel.is_going()
     }
 
     fn valid_range(&self, range: &Range<usize>) -> bool {
@@ -231,6 +261,20 @@ struct Padded {
     list: ListState,
     /// The padding over the first row and under the last, together.
     padding: Pixels,
+}
+
+impl Padded {
+    /// How far the list can still go from where it stands, each way, the padding counted: nothing where the rows fit in the box, as the mask measures it
+    /// (it lets the wheel through there).
+    fn room(&self) -> Room {
+        let rows = self.list.max_offset_for_scrollbar().y;
+        if rows <= px(0.) {
+            return Room::default();
+        }
+        let end = f32::from(rows + self.padding);
+        let from = (-f32::from(self.list.scroll_px_offset_for_scrollbar().y)).clamp(0.0, end);
+        Room { up: from, down: end - from }
+    }
 }
 
 impl ScrollbarHandle for Padded {
@@ -291,6 +335,25 @@ pub(super) mod library_range {
         fn drop(&mut self) {
             ASKED.set(self.0);
         }
+    }
+}
+
+/// How many rows the list asked for since the count was last taken: for the tests that say what a frame costs (`window_tests/wheel_glide`).
+#[cfg(test)]
+pub(super) mod rows_asked {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASKED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    pub(super) fn one() {
+        ASKED.set(ASKED.get() + 1);
+    }
+
+    /// The count, and a count from nought again.
+    pub(in crate::chat_ui) fn take() -> usize {
+        ASKED.replace(0)
     }
 }
 
@@ -392,6 +455,12 @@ impl MessageScroller {
 impl RenderOnce for MessageScroller {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let root_id = self.id.clone();
+        // The glide of a mouse wheel gives the list what is due of it in this frame, before the list is read and laid out, and asks for the next frame while
+        // it has more to give (a scripted run steps its clock by hand and asks for none).
+        if self.state.update(cx, |state, _| state.wheel_frame(crate::widgets::now())) && !crate::widgets::step_mode() {
+            window.request_animation_frame();
+        }
+        let glide_state = self.state.clone();
         let (list_state, scrolled_up) = {
             let state = self.state.read(cx);
             (state.list_state.clone(), state.is_scrolled_up())
@@ -439,6 +508,8 @@ impl RenderOnce for MessageScroller {
         // borrow it again. The count is stable within one render pass.
         let item_count = list_state.item_count();
         let list = list(list_state.clone(), move |index, window, cx| {
+            #[cfg(test)]
+            rows_asked::one();
             div()
                 .w_full()
                 .min_w_0()
@@ -475,6 +546,9 @@ impl RenderOnce for MessageScroller {
             .child(viewport)
             // Where the log of a hand is on, the first of the listeners of the wheel: it paints before the mask, so it hears an event that the mask takes.
             .when_some(log, |this, path| this.child(wheel_log(path)))
+            // The glide of a mouse wheel (`wheel`): a listener of the capture phase that paints after the rows, whose boxes ask first (`nested_scroll`), and before the
+            // mask, which gets what the glide does not take.
+            .child(wheel_glide(glide_state, padded.clone()))
             // The mask keeps the vertical wheel from leaking into an ancestor scroller: it takes vertical-dominant wheel events while the list
             // can move, and chains to the ancestor only at the edges. Its range is the list's own, padding and all (see `Padded`).
             .child(ScrollableMask::new(Axis::Vertical, &padded).id(root_id.clone()))
@@ -548,6 +622,44 @@ fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
     let band = div().absolute().left_0().right(px(SCROLLBAR)).h(px(FADE)).opacity(visibility).bg(linear_gradient(180., linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
     let band = if top { band.top_0() } else { band.bottom_0() };
     crate::probe::named(band, move || (if top { "chat-soft-top" } else { "chat-soft-bottom" }).to_string()).into_any_element()
+}
+
+/// What takes the turns of a mouse wheel over the list and glides the rows for them (`wheel`); it draws nothing. Its listener is registered in the capture
+/// phase after the rows are painted, so that a box that scrolls its own lines inside a row is asked first, and before the mask, which has what it does not
+/// take. It takes a wheel that counts in lines, where motion is wanted, whose turn goes more up or down than sideways, and where the list has room to go that
+/// way (or a glide on its way, which takes the notch in and does not let the mask move the rows at once on top of it). A pad's event is not its own: it lets go
+/// of what was left of a glide, so that the finger takes the list from where it stands. It is inert where something in front of the list hides it, as the
+/// mask is. The box has its insets said, for the reason `wheel_log` gives.
+fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            let (state, padded, view) = (state.clone(), padded.clone(), window.current_view());
+            window.on_mouse_event(move |event: &ScrollEvent, phase, window, cx| {
+                if !phase.capture() || !hitbox.should_handle_scroll(window) {
+                    return;
+                }
+                let ScrollDelta::Lines(lines) = event.delta else {
+                    state.update(cx, |state, _| state.wheel.cancel());
+                    return;
+                };
+                if !crate::widgets::moves() || lines.y == 0.0 || lines.x.abs() > lines.y.abs() {
+                    return;
+                }
+                // A wheel that turns down the Thread has a negative delta, and the distance is later in the Thread when it is more than nothing.
+                let by = -f32::from(event.delta.pixel_delta(window.line_height()).y);
+                let room = padded.room();
+                if state.update(cx, |state, _| state.wheel.tick(by, room, crate::widgets::now())) {
+                    cx.stop_propagation();
+                    cx.notify(view);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
 }
 
 /// What tells the log of a hand about each wheel event over the list, and draws and takes nothing. Its listener is registered in the capture phase
