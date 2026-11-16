@@ -32,9 +32,11 @@ fn cases() -> Vec<Case> {
             said: format!("no session: Internal error (no rollout found for thread id {ID})"),
             printed: None,
             reason: "no rollout found for thread id",
-            card: "No rollout found for thread id",
+            // MENDED to the new fact (`errors_form`): the card's line is the window's own sentence for a session that the agent no longer has, and the agent's
+            // own words are behind `Details` (they were the line, as a first sentence).
+            card: "The agent no longer has the earlier messages",
             kept: vec![],
-            behind: vec![],
+            behind: vec!["no rollout found for thread id"],
         },
         Case {
             agent: "Claude Code",
@@ -43,9 +45,11 @@ fn cases() -> Vec<Case> {
                 "[session/create] sessionId={ID} phase=settings durationMs=12 cwd=/tmp/proj\n[session/create] sessionId={ID} phase=mcp durationMs=3 servers=1"
             )),
             reason: "Resource not found",
-            card: "Resource not found",
+            // MENDED likewise: `Resource not found` is how an agent says a session that it has not got, a row of the table, so the line is the window's own sentence and the
+            // agent's words are behind `Details`.
+            card: "The agent no longer has the earlier messages",
             kept: vec![],
-            behind: vec![],
+            behind: vec!["Resource not found"],
         },
         Case {
             agent: "pi",
@@ -61,9 +65,10 @@ fn cases() -> Vec<Case> {
             said: "no session: Internal error: OpenCode service failure".to_string(),
             printed: Some("code: -32603,\n message: \"Internal error: OpenCode service failure\",\n data: {\n service: \"session\",\n },\n}".to_string()),
             reason: "OpenCode service failure",
-            card: "OpenCode service failure",
+            // MENDED likewise: its words are the first line behind `Details`, before what it printed.
+            card: "The agent stopped with an error",
             kept: vec!["message: \"Internal error: OpenCode service failure\",", "service: \"session\","],
-            behind: vec!["message: \"Internal error: OpenCode service failure\",", "service: \"session\","],
+            behind: vec!["OpenCode service failure", "message: \"Internal error: OpenCode service failure\",", "service: \"session\","],
         },
         Case {
             agent: "Cursor Agent",
@@ -79,9 +84,10 @@ fn cases() -> Vec<Case> {
             said: format!("no session: Invalid params: session is not resumable: {ID}"),
             printed: None,
             reason: "session is not resumable",
-            card: "Session is not resumable",
+            // MENDED likewise: a session that the agent will not go back to is one that it could not load, and its words are behind `Details`.
+            card: "The agent could not load the earlier messages",
             kept: vec![],
-            behind: vec![],
+            behind: vec!["session is not resumable"],
         },
     ]
 }
@@ -128,7 +134,7 @@ fn the_reason_of_each_of_the_six_agents_is_said_without_the_name_of_the_code_and
 }
 
 #[test]
-fn the_card_says_one_plain_line_for_each_and_the_reason_is_its_first_sentence() {
+fn the_card_says_one_plain_line_for_each_and_it_is_the_windows_own_whatever_the_agent_said() {
     for case in cases() {
         assert_eq!(plain_error(case.reason).line, case.card, "{}", case.agent);
     }
@@ -149,16 +155,25 @@ fn behind_details_is_what_the_program_said_that_a_person_can_use_and_none_of_the
 
 #[test]
 fn a_card_with_no_line_left_behind_details_counts_none_and_has_no_details() {
-    let mut bare = 0;
-    for case in cases().into_iter().filter(|case| case.behind.is_empty()) {
-        bare += 1;
-        let state = state_of(&thread_of(&case), None, false);
-        let described = describe(&state, case.agent);
-        assert!(described.ends_with("[0 lines]"), "{}: {described}", case.agent);
-        let State::Failed { words, details } = state else { panic!("{}: not a failure", case.agent) };
-        assert!(detail_lines(&words, &details).is_empty(), "{}", case.agent);
-    }
-    assert_eq!(bare, 3, "Codex, Claude Code (whose second note is only its debug lines) and dsh");
+    // MENDED to the new fact: the words of none of the six agents are a line of the window's own any more, so each has them behind `Details`. A card that has
+    // nothing behind it is one whose reason is the engine's own sentence, which the line says as it was written (`errors_form::OWN`), and Claude Code's
+    // debug lines after it are noise.
+    let case = Case {
+        agent: "Claude Code",
+        said: "no session: it stopped before it was up".to_string(),
+        printed: Some(format!("[session/create] sessionId={ID} phase=settings durationMs=12 cwd=/tmp/proj")),
+        reason: "it stopped before it was up",
+        card: "It stopped before it was up",
+        kept: vec![],
+        behind: vec![],
+    };
+    assert!(cases().iter().all(|other| !other.behind.is_empty()), "no one of the six agents has a card that says all of it");
+    let state = state_of(&thread_of(&case), None, false);
+    let described = describe(&state, case.agent);
+    assert!(described.ends_with("[0 lines]"), "{}: {described}", case.agent);
+    assert!(described.contains(case.card), "{described}");
+    let State::Failed { words, details } = state else { panic!("{}: not a failure", case.agent) };
+    assert!(detail_lines(&words, &details).is_empty(), "{}", case.agent);
 }
 
 #[test]

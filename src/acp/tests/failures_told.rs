@@ -93,7 +93,9 @@ fn each_failure_that_cursor_agent_says_as_its_answer_is_told_in_the_state_it_mea
         ("Please sign in to continue", words::NOT_SIGNED_IN.to_string(), Some(Action::SignIn)),
         ("Upgrade your plan to continue", words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),
         ("Add a payment method to continue", words::limit(LimitKind::Plan, None), Some(Action::TryAgain)),
-        ("Check your settings to continue", "Check your settings to continue".to_string(), Some(Action::TryAgain)),
+        // MENDED to the new fact (`chat_states::errors_form`): a sentence that no row of its table says is the one line that the agent stopped with an error,
+        // and the sentence itself is behind `more` (it was the sentence as its own line).
+        ("Check your settings to continue", "The agent stopped with an error".to_string(), Some(Action::TryAgain)),
         ("Error: the request was refused", "The request was refused".to_string(), Some(Action::TryAgain)),
     ];
     for (sentence, line, action) in cases {

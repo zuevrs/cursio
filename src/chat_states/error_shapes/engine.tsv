@@ -1,0 +1,20 @@
+# What the engine says of a failed turn in its own sentences, and the words that say nothing: the `told` rows are the line as it was written, the rest are a row each.
+told	The answer did not come after pi tried again
+told	it stopped before it was up
+told	The model omp is using reads text only, so the picture did not go
+told	The model Claude Code is using reads text only, so the picture did not go
+no_reason	<none>
+no_reason	(null)
+no_reason	An error occurred
+declined	it refused
+in_use	Session abc-123 is already in use by another process
+session_gone	Unknown sessionId: abc-123
+session_gone	Session "abc-123" not found
+session_gone	Session abc-123 does not exist
+session_gone	Resource not found
+not_loaded	session load failed
+unknown	The tool schema is invalid
+unknown	The tool schema is invalid (request_id: req_019abcxyz99)
+unknown	Check your settings to continue
+unknown	ENOENT: no such file or directory, open '/tmp/plan.md'
+unknown	panic: index out of range [3] with length 3

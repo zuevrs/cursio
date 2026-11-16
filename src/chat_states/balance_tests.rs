@@ -27,17 +27,18 @@ fn a_provider_with_no_balance_is_told_in_plain_words_and_the_way_out_is_another_
     assert_eq!(plan.line, "Plan limit reached. Check your plan");
 }
 
+/// MENDED to the new fact (`errors_form`): the line of a failure that no row of its table says is no longer the first words of what was said, so the id cannot
+/// be in it, in any bracket, and the brackets of the text are not in it either; the whole text and the id are behind `more`, and the id is the one that the
+/// button copies.
 #[test]
-fn a_line_that_ends_in_the_requests_id_loses_it_and_keeps_it_behind_more() {
-    let plain = plain_error_for(&said("The tool schema is invalid"), None, None, NOW);
-    assert_eq!(plain.line, "The tool schema is invalid");
-    assert!(plain.details.contains(ID), "{}", plain.details);
-    // Square brackets and the other spellings of the key are the same.
-    let plain = plain_error_for(&format!("it failed: The tool schema is invalid [request-id: {ID}]"), None, None, NOW);
-    assert_eq!(plain.line, "The tool schema is invalid");
-    // Only the id is cut: other brackets, at the end or in the middle of a line, stay where they are.
-    for words in ["The tool schema is invalid (code 7)", "The tool schema (see the docs) is invalid"] {
-        let plain = plain_error_for(&format!("it failed: {words}"), None, None, NOW);
-        assert_eq!(plain.line, words);
+fn a_failure_that_ends_in_the_requests_id_has_no_id_in_its_line_and_keeps_it_behind_more() {
+    for words in ["The tool schema is invalid", "The tool schema is invalid (code 7)", "The tool schema (see the docs) is invalid"] {
+        for tail in [format!("(request_id: {ID})"), format!("[request-id: {ID}]"), format!("[{ID}]"), format!("x-request-id: {ID}")] {
+            let raw = format!("it failed: {words} {tail}");
+            let plain = plain_error_for(&raw, None, None, NOW);
+            assert_eq!(plain.line, "The agent stopped with an error", "{raw}");
+            assert!(plain.details.contains(ID), "{}", plain.details);
+            assert_eq!(extract_request_id(&plain.details).as_deref(), Some(ID), "{raw}");
+        }
     }
 }

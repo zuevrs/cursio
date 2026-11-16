@@ -1,0 +1,5 @@
+# What a failed turn says when the model is xAI's (Grok): a body whose `code` is a sentence and whose `error` is a string.
+signed_out	{"code":"Client specified an invalid argument","error":"Incorrect API key provided: xai-****************abcd. You can obtain an API key from https://console.x.ai."}
+plan_limit	{"code":"Some resource has been exhausted","error":"Your team 0123abcd has either used all available credits or reached its monthly spending limit. To continue making API requests, please purchase more credits or raise your spending limit."}
+no_model	{"code":"The caller does not have permission to execute the specified operation","error":"The model grok-9 does not exist or your team 0123abcd does not have access to it."}
+rate_limit	{"code":"Too many requests","error":"You have reached your rate limit of 60 requests per minute."}

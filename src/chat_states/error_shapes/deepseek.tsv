@@ -1,0 +1,9 @@
+# What a failed turn says when the model is DeepSeek's: `<status> - <name>: <sentence>` and the body of its authentication fault. The first row is the shape of his A937.
+no_balance	Internal error: API Error: 402 Insufficient Balance (request_id: req_019abcxyz99)
+no_balance	402 - Insufficient Balance: You have run out of balance. Please check your account's balance, and go to the Top up page to add funds.
+signed_out	{"error":{"message":"Authentication Fails (governor)","type":"authentication_error","param":null,"code":"invalid_request_error"}}
+refused	422 - Invalid Parameters: Your request contains invalid parameters, please modify your request parameters based on the hints given in the error message.
+refused	400 - Invalid Format: Invalid request body format. Please modify your request body based on the hints given in the error message.
+rate_limit	429 - Rate Limit Reached: You are sending requests too quickly. Please pace your requests reasonably.
+busy	503 - Server Overloaded: The server is overloaded due to high traffic. Please retry your request after a brief wait.
+busy	500 - Server Error: Our server encountered an issue while processing your request. Please retry your request after a brief wait.

@@ -1,0 +1,13 @@
+# What a failed turn says when the network under the agent failed: the codes of a socket (Node, Rust, Python) and the library's sentence round them.
+lost	read ECONNRESET
+lost	Error: socket hang up
+lost	fetch failed
+lost	Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]
+lost	stream disconnected before completion: error sending request for url (https://api.openai.com/v1/responses)
+no_address	Error: getaddrinfo ENOTFOUND api.anthropic.com
+no_address	request to https://api.openai.com/v1/chat/completions failed, reason: getaddrinfo EAI_AGAIN api.openai.com
+timed_out	request to https://api.openai.com/v1/chat/completions failed, reason: connect ETIMEDOUT 104.18.7.192:443
+timed_out	Request timed out.
+not_verified	request to https://api.openai.com/v1/chat/completions failed, reason: unable to verify the first certificate
+not_verified	Error: self-signed certificate in certificate chain
+not_verified	UNABLE_TO_GET_ISSUER_CERT_LOCALLY

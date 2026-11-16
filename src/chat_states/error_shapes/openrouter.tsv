@@ -1,0 +1,8 @@
+# What a failed turn says when the model is reached through OpenRouter: `error.message` and a numeric `error.code` that is the status, and the provider's own body under `metadata.raw` as a string.
+no_model	{"error":{"message":"No endpoints found for anthropic/claude-3-opus.","code":404}}
+no_balance	{"error":{"message":"Insufficient credits. Add more using https://openrouter.ai/settings/credits","code":402}}
+too_long	{"error":{"message":"This endpoint's maximum context length is 200000 tokens. However, you requested about 250000 tokens (240000 of text input, 10000 of tool input, 0 in the output). Please reduce the length of either one, or use the \"middle-out\" transform to compress your prompt automatically.","code":400}}
+busy	{"error":{"message":"Provider returned error","code":502,"metadata":{"raw":"{\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"}}","provider_name":"Anthropic"}}}
+rate_limit	{"error":{"message":"Rate limit exceeded: free-models-per-day. Add 10 credits to unlock 1000 free model requests per day","code":429,"metadata":{"headers":{"X-RateLimit-Limit":"50"}}}}
+signed_out	{"error":{"message":"No auth credentials found","code":401}}
+refused	{"error":{"message":"Input required: specify \"prompt\" or \"messages\"","code":400}}
