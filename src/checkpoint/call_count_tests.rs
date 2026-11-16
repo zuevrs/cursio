@@ -1,4 +1,4 @@
-//! How many times a snapshot starts git (G09 of the count of the Windows laptop). Git starts in a third of a second to half a second there, a snapshot made nine calls, and the snapshot of
+//! How many times a snapshot starts git (G09). Git starts in a third of a second to half a second on a Windows PC, a snapshot made nine calls, and the snapshot of
 //! a LATER turn of a Thread has `HOOK_WAIT` (2.5 s) to be ready: it was not, and the Thread said `Undo off` for the turn. A turn that finds the folder as the last one left it needs no
 //! more than four: where HEAD and the top are (one call), the files that git would keep (one), the commit and the ref.
 //!
