@@ -260,13 +260,38 @@ fn keystroke_of_words(words: &str, cx: &gpui_kit::AsyncApp) -> Result<Keystroke,
 
 /// The words of a key as this host says them. A script is written once for every host and says `cmd` for the key that a Mac calls Command, which is the key that
 /// the window reads as its secondary one (`keymap::windows::secondary`): Control on a PC. Left as it is, `cmd-t` is the Windows key and `t` there, which nothing
-/// binds, and every script that presses a shortcut failed on Windows. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's
-/// keys and pin what the table says of them) stay as they are.
+/// binds. Swapping the word for `ctrl` is no better for a command of the window: it takes Control WITH Shift (or Alt with Shift) on a PC and never Control and a letter alone, which a
+/// shell reads (`keymap::windows`, rules 1 and 2), so `ctrl-p` binds nothing and the palette stayed shut. A chord that a command of the table has on a Mac is therefore answered with the
+/// chord that the same command has on a PC, at the same place of its list (the PC's list keeps the Mac's order; where it is shorter, as for the palette's second key, the first one is
+/// taken), whatever order the script writes its modifiers in. A command that has no key on a PC leaves the words as they are: the press does nothing, and is never a Control chord that
+/// a program in a pane would read. A chord that no command holds takes the swap, and so do the four that a command has in a pane or in the main window and that a field, a pane's
+/// Control-C and Control-V, the browser and the Settings page's search read by hand with the secondary key: a script says the same words for both places, and those are the by-hand
+/// readings that it most often means. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's keys and pin what the table says of them)
+/// stay as they are.
 fn host_keys_of(words: &str) -> String {
+    use crate::keymap::chord::Chord;
+    const READ_BY_HAND: [&str; 4] = ["cmd-a", "cmd-c", "cmd-f", "cmd-v"];
     if !crate::keymap::windows::windows_keys() {
         return words.to_string();
     }
-    words.split('-').map(|part| if part.eq_ignore_ascii_case("cmd") { "ctrl" } else { part }).collect::<Vec<_>>().join("-")
+    let swapped = words.split('-').map(|part| if part.eq_ignore_ascii_case("cmd") { "ctrl" } else { part }).collect::<Vec<_>>().join("-");
+    // No `cmd` in the words, or words that are not one chord: nothing to look up.
+    let Some(chord) = Chord::parse(words).filter(|_| swapped != words) else { return swapped };
+    if READ_BY_HAND.iter().any(|by_hand| Chord::parse(by_hand).as_ref() == Some(&chord)) {
+        return swapped;
+    }
+    let mut held = false;
+    for row in crate::keymap::table::ROWS {
+        for bind in row.binds {
+            let Some(place) = bind.chords.iter().position(|mac| Chord::parse(mac).as_ref() == Some(&chord)) else { continue };
+            held = true;
+            let pc = crate::keymap::windows::defaults(row, bind.context);
+            if let Some(answer) = pc.get(place).or(pc.first()) {
+                return answer.clone();
+            }
+        }
+    }
+    if held { words.to_string() } else { swapped }
 }
 
 /// The workspace of the machine in front, if it is connected.
