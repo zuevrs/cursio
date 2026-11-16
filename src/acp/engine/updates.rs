@@ -394,7 +394,11 @@ impl Engine {
                     let note = match (before, after) {
                         (Some(b), Some(a)) => format!("compacted: {} -> {}", omp_rpc::compact_tokens(b), omp_rpc::compact_tokens(a)),
                         (Some(b), None) => format!("compacted: {}", omp_rpc::compact_tokens(b)),
-                        _ => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
+                        // The numbers that an agent with the AIR extensions says (`contextCompaction`); none, and the row is what it always was.
+                        _ => match air::compaction_of(update) {
+                            Some(numbers) => numbers.words(),
+                            None => text(update, "summary").filter(|s| !s.is_empty()).unwrap_or("Context compacted").to_string(),
+                        },
                     };
                     self.agent_note(note, false, out);
                 } else if matches!(status.trim().to_ascii_lowercase().as_str(), "failed" | "error") {
@@ -404,6 +408,9 @@ impl Engine {
                         .get("error")
                         .and_then(|error| error.as_str().or_else(|| error.get("message").and_then(Value::as_str)))
                         .or_else(|| text(update, "message"))
+                        .map(str::to_string)
+                        // The reason that an agent with the AIR extensions gives in the report's own record (`contextCompaction.error`), where it gives none besides.
+                        .or_else(|| air::compaction_error(update))
                         .map(|why| why.split_whitespace().collect::<Vec<_>>().join(" "))
                         .filter(|why| !why.is_empty());
                     let note = match why {
