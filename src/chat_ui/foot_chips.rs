@@ -207,7 +207,7 @@ impl ChatView {
                 let parts: Vec<AnyElement> = self.subagents_roster(cx).into_iter().chain(self.family_bar(window, cx)).collect();
                 (!parts.is_empty()).then_some(parts)
             }
-            Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![self.chrome(strip)]),
+            Some(Slot::Chip(Kind::Queue)) => self.queued_strip(cx).map(|strip| vec![strip]),
             Some(Slot::Chip(Kind::Files)) => self.suggestions_card(files, error, cx).map(|card| vec![card]),
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
             // What the agent left running lists its programs, each with its Stop (`running_card.rs`).

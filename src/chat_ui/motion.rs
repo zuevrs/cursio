@@ -194,22 +194,13 @@ impl Queue {
 /// The line that left the queue, drawn as its row was but without its buttons (nothing is to be done with a line that is going): it
 /// shrinks to nothing and clears over `Tempo::LEAVE`, and the lines under it come up with it.
 pub(super) fn gone_row(line: &Gone, theme: Theme) -> AnyElement {
+    use super::thread_card::{self, Row, Seat};
     let row = div().w_full().overflow_hidden().child(
-        div()
-            .w_full()
-            .h(px(QUEUED_ROW))
-            .px(px(S3))
-            .flex()
-            .items_center()
-            .gap(px(S2))
-            .text_size(px(META))
-            .text_color(dim(theme))
-            .child(glyph(assets::STEER, 12.0, theme.text_faint))
-            .child(div().flex_1().min_w_0().truncate().child(SharedString::from(line.words.clone()))),
+        Row::new(("queue-gone-row", line.key)).sign(glyph(assets::STEER, crate::controls::ICON_SMALL, theme.text_faint)).quiet().name(line.words.clone()).element(Seat::Field, theme, false),
     );
     widgets::eased(true, row, ("chat-queue-gone", line.key), Tempo::LEAVE.time, |row, done| {
         let way = Tempo::LEAVE.curve.at(done);
-        row.h(px(QUEUED_ROW * (1.0 - way))).opacity(1.0 - way)
+        row.h(px(thread_card::ROW * (1.0 - way))).opacity(1.0 - way)
     })
 }
 
