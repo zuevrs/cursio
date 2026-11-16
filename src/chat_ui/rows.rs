@@ -966,12 +966,12 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
     user_box::with_corner_room(text, day, set_in(&user_box::EM_SPACE.to_string(), PROSE))
 }
 
-/// What the user said, in a quiet card of its own across the column, from its left edge to its right one (the words of the rows stand `user_box::TEXT_IN`
-/// in from that edge, where his own words stand in the card), his words left-aligned in it, with what went along above it. A message that waits for its turn has no card: it is
-/// the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner of the card, at the
-/// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under the
-/// card. Words of more than three and a half lines are cut there and fade into the card's own tone; a press opens the card (`msg-fold-N`),
-/// and a second one cuts it again.
+/// What the user said, across the column from its left edge to its right one, with NO box round it (his A909a: Cursor draws none, and he chose it): his words
+/// stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above them. The row
+/// keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved, and a press opens the box that edits it (`edit_row`, which is a
+/// card). A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the
+/// bottom right, and the words leave them room at the end of their last line; what is asked about taking the message back is under it. Words of more than three and
+/// a half lines are cut and fade into the pane; a press opens the message (`msg-fold-N`), and a second one cuts it again.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
@@ -996,8 +996,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // A tone that is told from the pane in every scheme (`user_box::ground`) and the edge of the design (`user_box::edge`): one solid point just
-    // inside the box that tells it over a desktop where the tone alone is lost, and takes no room.
+    // No fill and no edge at rest: the words stand on the pane. The row of pictures that stands alone keeps its box for now (`alone`).
     let ground = user_box::ground(&theme);
     let (fade_from, fade_to) = user_box::fade(&theme);
     let pointed = user_box::pointed(&theme);
@@ -1029,12 +1028,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
-        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's own tone.
-        // It stays inside the edge of the box (a point from each side), which is under what is in the box.
+        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the pane's own colour.
         let fade = div()
             .absolute()
-            .left(px(design::EDGE_WIDTH))
-            .right(px(design::EDGE_WIDTH))
+            .left(px(0.0))
+            .right(px(0.0))
             .bottom(px(S2))
             .h(px(user_box::FADE))
             .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(fade_from, 0.0), gpui_kit::linear_color_stop(fade_to, 1.0)));
@@ -1044,15 +1042,14 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .w_full()
             .px(px(user_box::TEXT_IN))
             .py(px(S2))
+            // Round only so that what is lit under the pointer is a card's shape; at rest nothing is drawn: no fill and no edge.
             .rounded(px(design::R_CONTROL))
-            .bg(ground)
-            .edged(user_box::edge(&theme))
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
             .when(shut, |this| this.child(fade))
             .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
-        // A press on a box that can be edited opens the edit (a press that moved, or that selected words, is not one); a cut box that cannot
-        // (the agent works) opens and shuts as it did. The press target of a cut box is `msg-fold-N` either way.
+        // A press on a message that can be edited opens the edit (a press that moved, or that selected words, is not one); a cut one that cannot
+        // (the agent works) opens and shuts as it did. The press target of a cut message is `msg-fold-N` either way.
         let card = if can_edit {
             let on = view.clone();
             let pressed = card
