@@ -59,6 +59,8 @@ impl Workspace {
             let isolation = workspace.clone();
             // Which hold a plugin that checks turns has on the end of this Thread's turn (`chat_ui::turn_hold`): the row under its last row says it.
             let held = workspace.clone();
+            // What the limit line of this Thread may offer, `Resume at 18:40` (`chat_ui::resume_at`): the window knows the holds that would stop it going on alone.
+            let resume = workspace.clone();
             chat.update(cx, |chat, cx| {
                 chat.set_hold_source(std::rc::Rc::new(move |cx: &gpui_kit::App| held.upgrade()?.read(cx).turn_hold_of(id)));
                 chat.set_terminal_source(std::rc::Rc::new(move |cx: &gpui_kit::App, lines| workspace.upgrade()?.read(cx).nearest_terminal(id, lines, cx)));
@@ -94,6 +96,9 @@ impl Workspace {
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
                 chat.set_isolation_source(std::rc::Rc::new(move |cx: &gpui_kit::App| isolation.upgrade()?.read(cx).isolation_for(id)));
+                chat.set_resume_source(std::rc::Rc::new(move |cx: &gpui_kit::App, thread: &str, row: usize| {
+                    resume.upgrade().map_or(crate::chat_ui::ResumeState::Unavailable, |workspace| workspace.read(cx).resume_state_of(id, thread, row, cx))
+                }));
                 chat.set_side_source(self.side_maker());
                 chat.set_side_memory(self.files.side_card.clone());
                 chat.set_review_source(std::rc::Rc::new(move |cx: &gpui_kit::App| {
@@ -227,6 +232,9 @@ impl Workspace {
                 // (`page_pickers`).
                 ChatEvent::FolderMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Folder, *at, window, cx),
                 ChatEvent::PlaceMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Place, *at, window, cx),
+                // `Resume at 18:40` on the limit line, and `Cancel` on the line that waits: the Thread goes on by itself at its reset, or does not (`limit_go_on/hand.rs`).
+                ChatEvent::ResumeAtReset { thread, row, resets_at } => this.resume_at_reset(id, thread, *row, *resets_at, cx),
+                ChatEvent::CancelResume { thread } => this.cancel_resume(thread, cx),
                 // `Switch anyway` on the card that says what a switch ends: the switch that was asked for is made by the same door, which lets this one by. Whatever came of it, the Thread
                 // that is still in the pane is told it was answered, so that a leave that came to nothing does not stay for a later switch.
                 ChatEvent::SwitchAnyway { id: agent, model, from_tabs } => {

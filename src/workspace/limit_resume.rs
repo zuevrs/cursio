@@ -22,6 +22,11 @@ use crate::notify::{self, Kind};
 /// The word that `Continue` says to the Thread.
 pub(crate) const CONTINUE: &str = "continue";
 
+/// The time of day on this computer's clock at a Unix time, `18:40`: what the limit line says when it offers to go on at the reset (`chat_ui/resume_at.rs`).
+pub(crate) fn clock_of(at: i64) -> String {
+    super::limit_go_on::clock_at(at)
+}
+
 /// How many Threads are waited for at once. A person has a handful of Threads; the table is not to grow with every limit that a long
 /// night of work runs into, and the one that was noted longest ago goes first.
 pub(crate) const MOST_KEPT: usize = 32;
@@ -384,7 +389,8 @@ impl Workspace {
             // Nothing is read while the person does not want it, so what a Thread holds when they do is not news.
             self.limit_waits.unsettle();
         }
-        if go_on {
+        // A Thread that the person asked by hand to go on at its reset (`Resume at 18:40`, `limit_go_on/hand.rs`) is planned and gone on the same way, with the switch off.
+        if go_on || self.limit_waits.go_on.any_armed() {
             self.plan_go_ons(cx);
         } else {
             self.limit_waits.go_on.clear_plans();
@@ -394,7 +400,7 @@ impl Workspace {
         let mut told = Vec::new();
         for wait in due {
             // A Thread that went on by itself needs no banner for the same reset; one that was held (or could not be told) falls back to it.
-            if go_on && self.go_on_by_itself(&wait, now, cx) {
+            if (go_on || self.limit_waits.go_on.is_armed(&wait.thread)) && self.go_on_by_itself(&wait, now, cx) {
                 continue;
             }
             // It stands at its stop with its limit reset: `Continue all` counts it, with the banner or without (`continue_all.rs`). Every Thread that

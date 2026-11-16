@@ -331,6 +331,9 @@ mod context_switch;
 mod model_change;
 // The card that says what a switch of agent ends, where the old agent left programs running (b2080): asked by the window before the switch, answered by two buttons.
 mod leaving;
+// `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
+mod resume_at;
+pub use resume_at::ResumeState;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1025,6 +1028,11 @@ pub enum ChatEvent {
     /// of the row where there was one, and whether it came from another agent's tab of the first menu). The window makes the switch as `PickAgent` does and does not ask
     /// again for this one; it tells the Thread when it has answered (`ChatView::leaving_answered`).
     SwitchAnyway { id: String, model: Option<String>, from_tabs: bool },
+    /// `Resume at 18:40` on the limit line (`resume_at`): the Thread at `row`'s stop is to go on by itself when its limit resets, at `resets_at` (Unix seconds, the time the line
+    /// offered). The window makes the plan and remembers the ask (`Workspace::resume_at_reset`); what it answers is `ResumeState`, asked at the next frame.
+    ResumeAtReset { thread: String, row: usize, resets_at: i64 },
+    /// `Cancel` on the line that says `Resuming at 18:40`: the ask of this conversation is taken back.
+    CancelResume { thread: String },
 }
 
 impl EventEmitter<ChatEvent> for ChatView {}
@@ -1137,6 +1145,8 @@ pub struct ChatView {
     model_watch: model_change::Watch,
     /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
     leaving: Option<leaving::Leaving>,
+    /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
+    resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -1833,6 +1843,7 @@ impl ChatView {
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
             leaving: None,
+            resume_source: None,
             arrived: HashMap::new(),
             empty: true,
             ring: (false, 0),
