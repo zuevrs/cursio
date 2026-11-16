@@ -708,9 +708,13 @@ fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> 
     Err(wrong.join("; "))
 }
 
-/// Windows: the shared server of Codex listens on a Unix socket, which a program cannot connect to there yet (`os_socket` is the loopback
-/// socket with a key that Cursio's own doors use, and Codex does not speak it), so no place is looked at and the bridge runs the adapter
-/// as it always did.
+/// Windows: no place is looked at, and the bridge runs the adapter as it always did. A Codex server was run on a Windows to see why (a private home, no model turn): it listens at
+/// `%CODEX_HOME%\app-server-control\app-server-control.sock`, a Unix socket that is a file of no bytes there (a reparse point), and Codex's own `app-server proxy --sock` goes to it and
+/// is answered (`101 Switching Protocols`), which is what `open` runs once a place is found. What this program does wrong is its own: `UnixStream` here is `os_socket`, the loopback
+/// connection with a key that Cursio's own servers use, and it reads the file at the address as the key file of one of them, which the system does not let a program do with this one
+/// (error 1920, `The file cannot be accessed by the system`), so `check_socket` as the Unix side has it would say that it cannot connect, and for a place that has a live server.
+/// A look that goes to the place and leaves the connecting to `app-server proxy` would find the server, and would take a file that a killed server left for one (`daemon version` says
+/// 10061 for it): that has not been written, and `main` does not let the verb run on Windows until it has.
 #[cfg(windows)]
 fn find_socket(places: &[PathBuf], within: Duration) -> Result<PathBuf, String> {
     let _ = (places, within);
@@ -729,11 +733,11 @@ pub const NOT_ON_WINDOWS: &str = "is not available on Windows yet";
 
 /// What is so of `cursio app-server` on Windows, said once for the two places that tell it: the line that `cursio doctor` lists for it (`doctor::windows::NOT_YET`) and the one the command
 /// ends with. It used to say that the shared server of Codex "listens at a Unix address that no program can connect to there", and that is not so: Windows has such sockets, and the Codex
-/// of Windows keeps the socket of its server in `%CODEX_HOME%\app-server-control` (its own `app-server daemon version` goes there, and says which place). What is so is this relay's own: it
-/// opens such a socket as a Unix does (`find_socket`), and no Codex server was run on a Windows to try another way against.
+/// of Windows keeps the socket of its server in `%CODEX_HOME%\app-server-control`, where its own `app-server proxy` connected to a server that was run to see (`find_socket` says what was
+/// seen). What is so is this relay's own: it looks at no place there, and the connection that it would open is `os_socket`'s, a port and a key, which cannot read Codex's.
 macro_rules! windows_why {
     () => {
-        "it joins the shared Codex server by a Unix-style local connection; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control), but this relay opens it as a Unix does and was not tried against that server"
+        "it joins the shared Codex server by a Unix-style local connection; Codex keeps one on Windows too (in %CODEX_HOME%\\app-server-control, and its own `app-server proxy` connects to it), but this relay looks at no place for it there, and the local connection that it would open is Cursio's own (a port and a key in a file), which cannot read Codex's"
     };
 }
 /// The reason, as the command says it after `cursio app-server is not available on Windows yet: `.
