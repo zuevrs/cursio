@@ -140,3 +140,4 @@ mod reflow_ease;
 mod jump_glide;
 mod page_keys;
 mod mode_in_foot;
+mod live_line_waits;

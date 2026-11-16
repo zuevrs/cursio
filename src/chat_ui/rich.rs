@@ -1724,8 +1724,21 @@ fn child_time_words(state: ToolState, took: Option<Duration>) -> Option<String> 
     }
 }
 
+/// Whether a call began a helper of the agent's own: of the kind that says so, and not one of the stages that the adapter of Codex tells of a helper that began already
+/// (`Interact with subagent X`, `Complete subagent X`: those are what the helper came to, and not a helper).
+pub(super) fn begins_a_helper(tool: &Tool) -> bool {
+    use crate::acp::Stage;
+    tool.kind == tools::SUBAGENT && matches!(crate::acp::stage_of(&tool.title), None | Some((Stage::Started, _)))
+}
+
+/// What a helper was sent to do, as its call says it: the words that follow `Delegated` in its row. None where the call is only the name of the tool that starts a helper
+/// (`Task`), or a stage that the adapter of Codex tells.
+pub(super) fn delegated_title(title: &str) -> Option<String> {
+    (crate::acp::stage_of(title).is_none() && !names_a_tool(title)).then(|| title.trim().to_string())
+}
+
 /// Why a child failed, in a line: the first line of what it printed, cut to what a row can say.
-fn why_of(details: &[Detail]) -> Option<String> {
+pub(super) fn why_of(details: &[Detail]) -> Option<String> {
     const MOST: usize = 99;
     let first = details.iter().find_map(|detail| match detail {
         Detail::Output(text) => text.lines().map(|line| tools::strip_ansi(line).trim().to_string()).find(|line| !line.is_empty()),

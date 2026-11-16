@@ -1340,6 +1340,11 @@ impl StopWait {
     pub(super) fn unheard(self, standing: bool, now: Instant) -> bool {
         standing && self.since.is_some_and(|since| now.saturating_duration_since(since) >= STOP_WAIT)
     }
+
+    /// How many whole seconds ago the Stop that stands (`standing`) was sent, at `now`: what the live line counts from the press (b2055). None where no Stop of this window stands.
+    pub(super) fn secs(self, standing: bool, now: Instant) -> Option<u64> {
+        self.since.filter(|_| standing).map(|since| now.saturating_duration_since(since).as_secs())
+    }
 }
 
 /// What the button at the right end of the bar is while a turn runs: the Stop that asks, the Stopping of a stop that is on its way, and the Force
@@ -1390,6 +1395,17 @@ impl ChatView {
     /// for `STOP_WAIT` and the turn goes on, the Force stop. Another window's or the key's stop is told by the agent and has no clock here.
     pub(super) fn stop_look(&self, cx: &App) -> StopLook {
         StopLook::of(self.stopping(cx), self.stop_wait.unheard(self.stop_asked, widgets::now()))
+    }
+
+    /// What the live line is told of a stop (b2055): the press of this window with the seconds since it, or the agent's word that it is stopping what it does (another
+    /// window asked, or the key did) with no press to count from, or nothing.
+    pub(super) fn stop_standing(&self, cx: &App) -> super::live_line::Stopped {
+        use super::live_line::Stopped;
+        match self.stop_wait.secs(self.stop_asked, widgets::now()) {
+            Some(secs) => Stopped::Pressed(secs),
+            None if self.stopping(cx) => Stopped::Told,
+            None => Stopped::No,
+        }
     }
 
     /// A press on the Stop button: it asks the agent once, as Escape does (`stop`). While the stop is on its way a press sends nothing, so

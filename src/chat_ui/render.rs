@@ -256,13 +256,15 @@ impl ChatView {
         }
         // A Stop of this window that the agent has not heard for `STOP_WAIT`: the line says so, and the button is Force stop in the same frame.
         let unheard = self.stop_look(cx) == super::view_draft::StopLook::Force;
+        // A Stop of this window, or of the agent's own word that it is stopping: the line says `Stopping` from the frame of the press (b2055).
+        let stopped = self.stop_standing(cx);
         let laid = {
             let term = terminal.read(cx);
             // The agent at work, or the agent on its way up: one line for both, under the last row (`live_line::start_facts`).
             let facts = term
                 .chat()
                 .and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()))
-                .map(|facts| facts.began_ago(term.start_age()).not_stopped(unheard).carried(term.chat().is_some_and(|log| self.row_tells_the_work(log))));
+                .map(|facts| facts.began_ago(term.start_age()).not_stopped(unheard).stopped(stopped).carried(term.chat().is_some_and(|log| self.row_tells_the_work(log))));
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())

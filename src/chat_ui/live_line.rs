@@ -24,6 +24,11 @@
 //! for, and it comes `COME_AFTER` after those words and not `START_AFTER` after the start. It does not
 //! stand over the rows of a PREVIEW (a session read from its file while the agent comes up, build225): they are the Thread already, and the line would
 //! move them twice, up when it came and down when it went.
+//!
+//! Two more things make it say what a person is waiting on. A turn that waits on helpers and on nothing else says so (`Waiting on 2 subagents`, and what each was sent
+//! to do), where it used to say the call of the last of them (b2059). And from the frame of a Stop on it says `Stopping the agent` in the place of what the agent did,
+//! with the seconds counted from the press and not from the beginning of the turn that is ending (b2055): the agent is on its way out, and the old verb and the old time
+//! were words about work that the person had just ended.
 
 use super::*;
 
@@ -59,6 +64,8 @@ pub(super) const START_AFTER: Duration = Duration::from_secs(2);
 /// The most that the verb and what it is done to may be, in chars cut at a whole cluster (the box cuts a long path with an ellipsis).
 const VERB_MOST: usize = 24;
 const REST_MOST: usize = 200;
+/// The most that the name of a helper is, in the words of a wait on helpers, in chars cut at a whole cluster.
+const NAME_MOST: usize = 40;
 
 /// What the line says: the verb (which shimmers), what it is done to, and how long the turn has gone on once it is long. Where a turn that failed
 /// is sent again by itself (`build53_retry_after_failure`) it also says which try of how many, and while it waits how long is left and a Stop that
@@ -106,6 +113,51 @@ pub(super) fn waits_words(agent: &str) -> String {
 pub(super) fn not_stopped_words(agent: &str) -> String {
     let agent = if agent.trim().is_empty() { "The agent" } else { agent.trim() };
     format!("{agent} has not stopped")
+}
+
+/// The seconds after a Stop of this window from which the line counts them (`Stopped::Pressed`): a stop that the agent hears at once is over before a number could be read.
+pub(super) const STOP_TIME_FROM: u64 = 3;
+
+/// What the line says from the frame of a Stop on, in the place of what the agent did (b2055): the agent is on its way out, so the old verb and the seconds of the turn were
+/// words about work that a person had just ended, and the line said nothing of the stop for ten seconds. `helpers` is how many helpers of the turn are at work: the Stop ends
+/// them with the agent, and the line says so.
+pub(super) fn stopping_words(helpers: usize) -> String {
+    if helpers == 0 { tr!("Stopping the agent").to_string() } else { tr_n!(helpers, "Stopping the agent and {n} subagent", "Stopping the agent and {n} subagents") }
+}
+
+/// What the line says of a turn that waits on helpers and does nothing else (b2059): `Waiting on 2 subagents`, and after a dot what each was sent to do, in the order that
+/// they were started (`Read the parser, Write the tests`); a helper whose call says nothing of that is counted and not named. None for fewer than two: one helper keeps the
+/// words of its own call, which already say it.
+pub(super) fn waiting_words(names: &[String]) -> Option<String> {
+    if names.len() < 2 {
+        return None;
+    }
+    let head = tr_n!(names.len(), "Waiting on {n} subagent", "Waiting on {n} subagents");
+    let named: Vec<&str> = names.iter().map(String::as_str).filter(|name| !name.is_empty()).collect();
+    Some(if named.is_empty() { head } else { format!("{head} \u{b7} {}", named.join(", ")) })
+}
+
+/// The helpers of this turn that are at work, each named by what it was sent to do (an empty word where its call says nothing: `Task`), in the order that they were
+/// started, and whether they are all that the agent has at work, with no call of its own beside them. A turn is what follows the last message of the person; what a helper
+/// does under its call is a step of it (`Tool::parent`) and is never counted here, and a stage that an adapter tells of a helper that began already is neither a helper
+/// nor a call of the agent's own.
+pub(super) fn helpers_at_work(items: &[Item]) -> (Vec<String>, bool) {
+    let (mut names, mut only) = (Vec::new(), true);
+    for item in items.iter().rev().take_while(|item| !matches!(item, Item::User { queued: false, .. })) {
+        let Item::Tool(tool) = item else { continue };
+        if tool.parent.is_some() || tool.state != ToolState::Running {
+            continue;
+        }
+        if super::rich::begins_a_helper(tool) {
+            let title = super::rich::delegated_title(&tool.title).unwrap_or_default();
+            let first = title.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or("");
+            names.push(crate::graphemes::head(first, NAME_MOST).to_string());
+        } else if !tool.starts_child() {
+            only = false;
+        }
+    }
+    names.reverse();
+    (names, only)
 }
 
 /// The title of the last paragraph of a thought that is only a bold phrase (`**Waiting for your response**`): an agent that tells its reasoning in
@@ -301,12 +353,28 @@ pub(super) struct Facts {
     pub began_ago: Duration,
     /// A row of the Thread that is drawn is at work and says so itself (`ChatView::row_tells_the_work`: the newest thought, or the call that goes on,
     /// with its own shimmer): the line then says nothing of the verb and what it is done to, and keeps its room. It still speaks where no row can, which
-    /// is a wait for an answer, a Stop that was not heard, a quiet agent and a turn that is sent again. Never of a start.
+    /// is a wait for an answer, a Stop (from its press on, and the one that was not heard), a quiet agent and a turn that is sent again. Never of a start.
     pub carried: bool,
     /// The person has said something before the agent is up, and it stands in the Thread as a row that waits (`ChatLog::early_row`): the line of the start
     /// comes `COME_AFTER` after the first frame that saw those words wait, and not `START_AFTER` after the start, for the person is waiting on it now. Only
     /// of a start.
     pub words_wait: bool,
+    /// What a Stop did to the turn (`Stopped`): from the frame of the press the line says `Stopping`, in the place of what the agent did.
+    pub stopped: Stopped,
+    /// How many helpers of the turn are at work (`helpers_at_work`): a Stop ends them with the agent, and the words of the stop say so.
+    pub helpers: usize,
+}
+
+/// What a Stop did to the turn that the line is of (b2055).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Stopped {
+    /// No stop is on its way.
+    #[default]
+    No,
+    /// This window pressed Stop that many seconds ago: the line counts them from the press, as the field's button has said `Stopping` since.
+    Pressed(u64),
+    /// The agent says that it is stopping what it does, and this window has no press to count from (another window asked, or the key did).
+    Told,
 }
 
 impl Facts {
@@ -328,6 +396,18 @@ impl Facts {
     pub(super) fn carried(mut self, yes: bool) -> Facts {
         self.carried = yes && !self.start;
         self
+    }
+
+    /// These facts of a turn that a Stop has been asked of (`how`); a start has no Stop.
+    pub(super) fn stopped(mut self, how: Stopped) -> Facts {
+        self.stopped = if self.start { Stopped::No } else { how };
+        self
+    }
+
+    /// What the line says in the place of its verb and what it is done to: the words of the stop from the frame of its press on (what the agent did is no longer what the
+    /// person waits for), else what the agent does now.
+    pub(super) fn said(&self) -> Option<String> {
+        if self.stopped == Stopped::No { self.doing.clone() } else { Some(stopping_words(self.helpers)) }
     }
 }
 
@@ -357,8 +437,11 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let (steady, stepped) = clock_modes();
     let card = card_of(log, command);
     let waits = card.is_some_and(|card| waits_in(&log.items, |title| card.acp_quirks.waits_for_person(title)));
+    // A turn that waits on helpers and on nothing else says what it waits on (b2059), where it used to say the call of the last of them.
+    let (helpers, only_helpers) = helpers_at_work(&log.items);
+    let doing = waiting_words(&helpers).filter(|_| only_helpers).or_else(|| doing_of(&log.items));
     Some(Facts {
-        doing: doing_of(&log.items),
+        doing,
         secs,
         steady,
         stepped,
@@ -370,6 +453,8 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         began_ago: Duration::ZERO,
         carried: false,
         words_wait: false,
+        stopped: Stopped::No,
+        helpers: helpers.len(),
     })
 }
 
@@ -413,6 +498,8 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         began_ago: Duration::ZERO,
         carried: false,
         words_wait: log.early_row().is_some(),
+        stopped: Stopped::No,
+        helpers: 0,
     })
 }
 
@@ -562,10 +649,22 @@ impl Live {
             Some(facts) => {
                 let since = *self.since.get_or_insert(now);
                 // Where the clock is stepped by hand the turn's seconds are counted on it; the real clock is not moved by a script.
-                let secs = if facts.stepped { now.saturating_duration_since(since).as_secs() } else { facts.secs };
-                let line = words_with(true, facts.doing.as_deref(), secs, tries).expect("the agent is at work");
+                let stopping = facts.stopped != Stopped::No;
+                let secs = match facts.stopped {
+                    // The seconds of a stop are counted from its press, never from the beginning of the turn that it ends; a run of pictures says none.
+                    Stopped::Pressed(since_press) if !facts.steady => since_press,
+                    Stopped::Pressed(_) | Stopped::Told => 0,
+                    Stopped::No if facts.stepped => now.saturating_duration_since(since).as_secs(),
+                    Stopped::No => facts.secs,
+                };
+                let mut line = words_with(true, facts.said().as_deref(), secs, tries).expect("the agent is at work");
+                if stopping {
+                    line.time = (secs >= STOP_TIME_FROM).then(|| crate::elapsed::took_secs(secs));
+                }
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
-                let at_once = facts.steady || tries.is_some();
+                // A stop is told in the frame that it is asked in: the words of a call wait for `HOLD` so that a call that is over in a moment does not make the line
+                // blink, and a stop is no such call.
+                let at_once = facts.steady || tries.is_some() || stopping;
                 // The words of the person that wait for the agent are remembered only while every frame goes on seeing them wait (`Facts::words_wait`, of a
                 // start): any other frame, a row's work included, lets them go, so that a later start counts its wait from its own words.
                 if !(facts.start && facts.words_wait) {
@@ -592,11 +691,11 @@ impl Live {
                 // A Stop of this window that the agent has not heard for ten seconds: the line says so, as the time is said (told as it is, never held), and
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
                 let not_stopped = facts.not_stopped.then(|| not_stopped_words(facts.agent));
-                let (quiet, waits) = if not_stopped.is_some() { (None, None) } else { (quiet, waits) };
+                let (quiet, waits) = if not_stopped.is_some() || stopping { (None, None) } else { (quiet, waits) };
                 // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`): the line keeps quiet, and speaks only where no row
-                // can: the first moments of the work, the gap between two calls, and a wait, a Stop that was not heard, a silence or a retry, which are no
-                // row's words.
-                by_row = facts.carried && !facts.start && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
+                // can: the first moments of the work, the gap between two calls, and a wait, a Stop (just pressed, or not heard), a silence or a retry, which are
+                // no row's words. The row of a call still goes on while a Stop is on its way, and it says the work that the person has just ended.
+                by_row = facts.carried && !facts.start && !stopping && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
                 // A notice that no row can say, when it is due in a stretch of work that the line has kept quiet in, is told in its frame and fades in as it comes: it waits
                 // for no 300 ms, which are there to keep a line from flashing at the first moments of a turn.
                 let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some()));
@@ -777,11 +876,12 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .when_some(line.tries.clone(), |this, tries| {
             this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
         })
-        // How long the turn has gone on rolls to its next number (`motion::Rolling`, a count: only a number that moved makes it roll).
+        // How long the turn has gone on rolls to its next number (`motion::Rolling`, a count: only a number that moved makes it roll). Its box is also named by
+        // its words, so that a script reads how long a stop has been counted (`chat-live-time-4s`).
         .when_some(line.time.clone(), |this, time| {
-            this.child(
-                motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_META, dim(theme)).count().natural().probe("chat-live-time"),
-            )
+            let says = crate::probe::slug(&time, || "time".to_string());
+            let rolling = motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_META, dim(theme)).count().natural().probe("chat-live-time");
+            this.child(named(div().flex_none().child(rolling), move || format!("chat-live-time-{says}")))
         })
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
         .when_some(line.quiet.clone(), |this, quiet| {
