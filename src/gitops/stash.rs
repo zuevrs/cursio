@@ -165,10 +165,16 @@ pub fn apply(root: &Path, which: &str) -> Result<Stash, Error> {
         return Ok(stash);
     }
     let said = ran.said();
-    if said.contains("CONFLICT") || said.to_lowercase().contains("needs merge") {
+    if said.contains("CONFLICT") || said.to_lowercase().contains("needs merge") || left_in_conflict(root) {
         return Err(Error::Conflicts);
     }
     Err(failure(&ran))
+}
+
+/// Whether the index holds a path in conflict. A newer git (2.50) says nothing of a clash under `--quiet` (no `CONFLICT` line, an empty output, code 1), so
+/// the words of the refusal are not the only way to tell a clash from a folder that git would not start in: the files that took it are in the index.
+fn left_in_conflict(root: &Path) -> bool {
+    git(root, &["ls-files", "--unmerged", "-z"], QUICK, true, None).is_ok_and(|ran| ran.ok() && !ran.stdout.is_empty())
 }
 
 /// Throws a stash away: its changes are no more in the list, and the only way back is the hash it says (`git stash apply HASH`, until git collects the
