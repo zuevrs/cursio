@@ -4,8 +4,9 @@
 //! command, the drawer and the swipe that came from the left edge and come from the right one now, the width that each side keeps, the order of F6, and that a pane has its
 //! head with the list on either side.
 //!
-//! Since design34 the margins of a window are the window's own and not the style's: a window of a Mac (every window of a test is one) lays its cards with the gutter of 8 in the
-//! Glass and in the Classic alike, and `GROUND` (the rim of 12) is the layout of a window of Windows, which the first test and the ones that name `GROUND` still pin.
+//! Since design34 the margins of a window are the window's own and not the style's, and since build324 a window of Windows is laid as a Mac's is: every window lays its cards with the gutter of 8
+//! in the Glass and in the Classic alike, and `GROUND` (the rim of 12) is what a window that is not laid as Rex's would have (`Margins::of(false, ..)`), which the first test and the ones that name
+//! `GROUND` still pin.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::focus_areas::Area;
@@ -268,7 +269,7 @@ fn on_a_mac_the_cards_keep_the_gutter_of_8_and_touch_the_list() {
     let away = model::edges(0.0, TabsSide::Left);
     let whole = room(window, away, GUTTER, (0.0, 0.0), Margins::of(true, away), FilesAt::Right);
     assert_eq!(whole.panes, Rect::new(GUTTER, GUTTER, window.0 - 2.0 * GUTTER, window.1 - 2.0 * GUTTER));
-    // The same window on a ground (a window of Windows, since design34) is what it always was.
+    // The same window on a ground (the rim of 12 that every window had before Rex's gutter, and a window of Windows until build324) is what it always was.
     let ground = room(window, at_left, BAR_HEIGHT, docks, Margins::of(false, at_left), FilesAt::Right);
     assert_eq!(ground, room(window, at_left, BAR_HEIGHT, docks, GROUND, FilesAt::Right));
     assert_eq!(ground.panes.x, list + INSET + SESSIONS_WIDTH + GAP);
@@ -970,7 +971,7 @@ fn the_keyboard_goes_over_the_areas_in_the_order_they_are_on_the_screen_for_eith
 
 /// Pane heads are shown whatever side the list is at (Rex's `Right Side` has them always, and ours is the one window that has no setting for it). Mended to the new fact by
 /// design34 (rule 8): on a Mac the head stands INSIDE its card at the top with the list at either side, in either style (the pin said "in the bar's row over its card" for the
-/// left, which was design22's place for it and is now the place of a window of Windows, `head_row_tests`); the bar's buttons stand over the right end of the head instead.
+/// left, which was design22's place for it and was the place of a window of Windows until build324, which lays its heads as a Mac does now, `head_row_tests`); the bar's buttons stand over the right end of the head instead.
 #[gpui_kit::test]
 fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
     for side in [TabsSide::Left, TabsSide::Right] {
@@ -987,7 +988,7 @@ fn a_pane_has_its_head_with_the_list_at_either_side(cx: &mut TestAppContext) {
 
 /// Where the bar's row and the list at the right meet (fix275, the owner's to change by a word): the head of the pane at the top stays INSIDE its card, under the bar, as it does with
 /// the tabs along the top, and no head stands in the bar's row, so the right edge keeps the look of its own pictures. Since design34 this is so on a Mac in either style, which has no
-/// head in the bar's row at all (the bar's buttons stand over the head of the card at the window's right edge); only a window of Windows lays a head there (`head_row.rs`).
+/// head in the bar's row at all (the bar's buttons stand over the head of the card at the window's right edge); a window of Windows laid a head there until build324 (`head_row.rs`).
 #[gpui_kit::test]
 fn with_the_list_at_the_right_the_head_of_the_pane_at_the_top_stays_in_its_card(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = plain(cx, TabsSide::Right);

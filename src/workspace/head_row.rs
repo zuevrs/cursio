@@ -1,18 +1,22 @@
 //! The head of a pane in the bar's row (`design22_one_row_chrome`, the owner's way A), and the bar's buttons over the heads of the cards (`design33_glass_like_rex`).
 //!
 //! A window of a Mac, in EITHER interface style, has no row over its cards where the list of the tabs stands at the left (as Rex Beta lays its window out; the Glass had it from
-//! `design33`, Classic from `design34_classic_the_same_rounds`, his words of 2026-11-11 about the picture of Classic: «видно проблемы что были в глассе с раундами»). The cards begin
-//! the gutter of 8 under the window's top (`one_surface.rs`), every head stays in its card, and the bar's buttons stand at the right end of the head of the card at the window's right
-//! edge (`HeadRow::over`), which gives up the room they lie over: the pane at the top right, or the Files and Changes card when it is open. The list's own top row, with the window's
-//! buttons, is the row that is left of the window, its middle on the middle of that head.
+//! `design33`, Classic from `design34_classic_the_same_rounds`, his words of 2026-11-11 about the picture of Classic: «видно проблемы что были в глассе с раундами»), and since build324
+//! (his A937a, 2026-11-16: «и на виндоус наверное тоже») a window of Windows has none either. The cards begin the gutter of 8 under the window's top (`one_surface.rs`), every head stays
+//! in its card, and the bar's buttons stand at the right end of the head of the card at the window's right edge (`HeadRow::over`), which gives up the room they lie over: the pane at
+//! the top right, or the Files and Changes card when it is open. The list's own top row is the row that is left of the window, its middle on the middle of that head: with the
+//! window's buttons at its left on a Mac (the lights), with its own buttons only on Windows, whose three buttons stand at the RIGHT end (`caption.rs`).
 //!
-//! A window of Windows keeps design22: with the tabs in a list at the left the window had two rows over a Thread, the bar (44 points, which holds the buttons of the window and little
-//! else) and, inside the card, the head of the pane (36); now the head moves up into the bar's row: the mark, the name, the chips and the buttons of each pane that stands at the top are
-//! drawn above its card, from the card's left edge to where the bar's own buttons begin at the right, and the card has no head of its own. The top of the window is ONE row (44 points,
-//! or 38 in the compact look, `design::top_row`) and the Thread begins right under it: 36 points more room (32 in the compact look, which also lowers the bar). The head is the very one
-//! `render_pane` draws everywhere else (one implementation, every probe name kept). A pane that is not in the top row (the lower one of two stacked), a list at the right edge
-//! (`tabs_side`: the bar is the row it always was there), the tabs along the top and a window under 480 points keep the head inside the card as it always was. (The
-//! Mac's Classic used to carry the row down into the card as the card's own top, `render_row_fills`; with the gutter of 8 there is no row to carry.)
+//! On Windows those three buttons (138 points, as tall as the bar) stand over the top right corner of the window, over a strip that moves the window, and over the card at the window's right
+//! edge. The bar keeps clear of them (`bar::bar_caption_room`: its right end is the caption's room short of where a Mac's is) and the head of that card gives up the room of both, so
+//! that no control of a head and no button of the bar is under a button of the caption. A narrow window drops the bar's buttons first (they are lines of the one menu, `bar_draws`) and keeps
+//! the head's least (`HEAD_LEAST`) as long as there is room for both; the last test of `head_row_tests` reads the head and the bar in windows of 1180, 700 and 560 points, the least a window has.
+//!
+//! design22, the head of a pane in the bar's row, is what a window of Windows had until build324: with the tabs in a list at the left the window had two rows over a Thread, the bar (44
+//! points) and, inside the card, the head of the pane (36); the head moved up into the bar's row, from the card's left edge to where the bar's own buttons begin at the right, and the card had no
+//! head of its own (`HeadRow::row`, `head_in_row`, `InRow`). No window is laid that way now (`Workspace::rex_geometry` is true for every window); the code stays for the day it says no again.
+//! A pane that is not in the top row (the lower one of two stacked), a list at the right edge (`tabs_side`: the bar is the row it always was there), the tabs along the top and a window under
+//! 480 points keep the head inside the card, as they always did.
 
 use super::*;
 use crate::design;
@@ -23,7 +27,7 @@ use crate::theme::Appearance;
 /// the row leaves (`bar::bar_draws`), as it does with the tabs along the top.
 pub(super) const HEAD_LEAST: f32 = 160.0;
 
-/// The same for the head of the Files and Changes card when the bar's buttons stand over it (a window of a Mac, `HeadRow::over`): what the head holds without the count and the chip of the
+/// The same for the head of the Files and Changes card when the bar's buttons stand over it (`HeadRow::over`): what the head holds without the count and the chip of the
 /// pull request, which give way first (`card::head_fit_with`): its margins, the switch between the two views and the way to put the card away (`card::HEAD_BARE`), and the line round
 /// the card that the head stands inside. Under it the buttons would lie over the way to put the card away, which is never covered.
 pub(super) const DOCK_HEAD_LEAST: f32 = card::HEAD_BARE + 2.0 * one_row::PANE_EDGE;
@@ -37,8 +41,8 @@ pub(super) fn dock_close_fits(card_width: f32, under_group: f32, extra: f32) -> 
 }
 
 /// Whether the head of the card of Files and Changes draws a cross of its own to put the card away. Where the bar's buttons lie over the right end of the head (`under_group` is more than nothing: the
-/// window of a Mac) the bar's Files button stands right there and puts the card away too, so a cross beside it would be a second way to do one thing (his A899e, shot05): the head has none. Where no
-/// button of the bar is over the head (a window in one row with the list put away, a Windows window, a list at the right) the cross is the one way and stays, and so it does where the bar's
+/// window with the list at the left) the bar's Files button stands right there and puts the card away too, so a cross beside it would be a second way to do one thing (his A899e, shot05): the head has none. Where no
+/// button of the bar is over the head (a window in one row with the list put away, a list at the right, the tabs along the top) the cross is the one way and stays, and so it does where the bar's
 /// button is not drawn (`files_away`: a person hid it, or the room took it), so that the card is never left with no way to put it away in sight. Either way it is drawn only where it fits (`dock_close_fits`).
 pub(super) fn dock_close_drawn(card_width: f32, under_group: f32, extra: f32, files_away: bool) -> bool {
     (under_group == 0.0 || files_away) && dock_close_fits(card_width, under_group, extra)
@@ -57,7 +61,7 @@ pub(super) struct HeadRow {
     pub top: Vec<(PaneId, Rect)>,
     /// How tall the row is, which is how far above its card a head begins. Nothing where the buttons stand over the heads (`over`): the heads are in their cards.
     pub row: f32,
-    /// The bar's buttons stand over the right end of the head of the card at the window's right edge, and every head stays in its card (a window of a Mac: there is no row).
+    /// The bar's buttons stand over the right end of the head of the card at the window's right edge, and every head stays in its card (there is no row: a window with the list at the left, a Mac's or a Windows').
     pub over: bool,
     /// The card of Files and Changes while it is drawn and `over` holds: it may be the card that the buttons stand over, and its head gives up the room they lie over too.
     pub dock: Option<Rect>,
@@ -90,14 +94,14 @@ impl Workspace {
         self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.over)
     }
 
-    /// Whether the buttons of the bar will stand over the heads in a window this wide: a window of a Mac, in either style, with the list at the left (`heads_in_the_bar`), which is
+    /// Whether the buttons of the bar will stand over the heads in a window this wide: every window, in either style, with the list at the left (`heads_in_the_bar`), which is
     /// the one case where it has no bar row over its cards (`one_surface.rs`). A list that is put away is the window in one row (`one_row.rs`), which draws no bar at all.
     pub(super) fn bar_goes_over_the_heads(&self, window_width: f32) -> bool {
         self.rex_geometry() && self.heads_in_the_bar(window_width)
     }
 
-    /// Whether a card has a line round it: every card does, but in a Light look of the Glass of a Mac, where a card is only a fill one step off the ground and the window has no
-    /// outline at all (Rex Beta's, measured). A Dark look has the hairline, and so has every look of Classic and of a window of Windows: the line is the material of the card, and
+    /// Whether a card has a line round it: every card does, but in a Light look of the Glass (a Mac's or a Windows'), where a card is only a fill one step off the ground and the window has no
+    /// outline at all (Rex Beta's, measured). A Dark look has the hairline, and so has every look of Classic: the line is the material of the card, and
     /// Classic's cards, which lie where the Glass's do, keep theirs.
     pub(super) fn card_has_outline(&self) -> bool {
         !(self.glass_cards() && self.theme.appearance == Appearance::Light)
@@ -109,7 +113,7 @@ impl Workspace {
         pane.view.read(cx).ground.worn(&self.theme.term).filter(|_| !pane.shows_chat())
     }
 
-    /// The line round the card of a pane: the faint one every card has (none in a Light look of the Glass of a Mac: `card_has_outline`), or the pane's focus line where it has the
+    /// The line round the card of a pane: the faint one every card has (none in a Light look of the Glass: `card_has_outline`), or the pane's focus line where it has the
     /// keyboard among several and the focus line is the pane's own border.
     pub(super) fn card_edge(&self, focused: bool) -> Hsla {
         let multiple = self.layout.panes.len() > 1;
@@ -129,7 +133,7 @@ impl Workspace {
         self.list_edges(window_width).left > 0.0
     }
 
-    /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row, or where the bar's buttons stand over the heads (`over`, a window of a Mac).
+    /// Written once in each frame, after the panes are laid out: which heads stand in the bar's row, or where the bar's buttons stand over the heads (`over`: the list at the left).
     /// `top` is where the cards begin, the row's height (nothing in `over`, where the heads stay in their cards); `dock` is the card of Files and Changes where it is drawn.
     pub(super) fn note_head_row(&self, merged: bool, over: bool, panes: &[(PaneId, Rect)], dock: Option<Rect>, top: f32) {
         let row = merged.then(|| HeadRow {
@@ -173,7 +177,7 @@ impl Workspace {
         if self.bar_over_the_heads() { one_surface::head_middle() + design::rhythm::CONTROL / 2.0 + 2.0 } else { bar_row() - 6.0 }
     }
 
-    /// The head of this pane when it stands in the bar's row, drawn over the card at `rect`; none when it is inside its card (and in a window of a Mac, where it always is).
+    /// The head of this pane when it stands in the bar's row, drawn over the card at `rect`; none when it is inside its card (and in every window now, where it always is: `rex_geometry`).
     pub(super) fn head_in_row(&self, id: PaneId, rect: Rect) -> Option<InRow> {
         let frame = self.sidebar.one_row.head_row.borrow();
         let row = frame.as_ref().filter(|row| !row.over)?;

@@ -58,7 +58,7 @@ pub(super) fn first_left(edges: Edges, margins: Margins, sessions: f32) -> f32 {
 /// The cards for a window `window` (width, height) with the list at `edges`, the cards beginning `top` down, and the panels drawn at the widths `docks`
 /// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window), the Files and Changes panel at the edge `files_at` says. The panes keep the ground that `margins` says at the
 /// window's edge, beside the list and at the foot, and what it says beside a panel: the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside
-/// a list, in a window of a Mac in either style, and 12 points and 8 on a ground in a window of Windows (`one_surface.rs`). This is the one place where the room is worked out: the bar,
+/// a list, in a window of a Mac and in one of Windows, in either style (`one_surface.rs`). This is the one place where the room is worked out: the bar,
 /// the focus ring and the drag of a panel's edge ask it, and none of them carries a copy of the sums.
 pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins, files_at: FilesAt) -> Room {
     let (width, height) = window;
@@ -129,15 +129,19 @@ impl Workspace {
 
     /// Whether the cards are LAID as Rex Beta lays them (`one_surface.rs`; `design33` gave the Glass these numbers and `design34` gave them to Classic, his words of 2026-11-11: "первая
     /// картинка это гласс, тут все ок с раундами. вторая картинка классик, видно проблемы что были в глассе с раундами"): one gutter of 8 round every card, a corner of 10 at each of its
-    /// four corners, the list's column as the ground, and no row of the window over the cards where the list stands at the left. It is GEOMETRY, and the window of a Mac has it in either
-    /// interface style: what the style changes is the material of the cards (`glass_cards`). A window of Windows keeps its cards on a ground, as its caption lays a ground of its own
-    /// under everything (`caption.rs`). Where the geometry is asked for (the margins, where the cards begin, whether the bar's buttons stand over the heads) it asks this and never the style.
+    /// four corners, the list's column as the ground, and no row of the window over the cards where the list stands at the left. It is GEOMETRY, and every window has it, a Mac's and a
+    /// Windows' alike, in either interface style: what the style changes is the material of the cards (`glass_cards`). A window of Windows kept its cards on a ground of 12 with the
+    /// head of a pane in the bar's row until build324 (his A937a, 2026-11-16, «и на виндоус наверное тоже», after his words that the glass of Rex is the look he wants); now it lays them as a
+    /// Mac's are laid, and the three buttons of its caption (`caption.rs`) stand over the top right corner, which the bar's buttons and the head of the card at the window's right edge keep clear
+    /// of (`head_row.rs`). Where the geometry is asked for (the margins, where the cards begin, whether the bar's buttons stand over the heads) it asks this and never the style. This one
+    /// line is the way back to the old layout of Windows: `!crate::caption::windows_window()` (`Margins::GROUND` and the heads in the bar's row, `head_row::HeadRow::row`, are still there for it).
     pub(super) fn rex_geometry(&self) -> bool {
-        !crate::caption::windows_window()
+        true
     }
 
     /// Whether the cards are the MATERIAL of the Glass of a Mac: a fill that is see-through and a card that has no outline in a Light look and no lift (Rex Beta's). This is the style's:
-    /// a card of Classic is solid, keeps its lift and its hairline, and lies at the same places (`rex_geometry`). Glass on Windows is not it either: its cards keep what Classic has.
+    /// a card of Classic is solid, keeps its lift and its hairline, and lies at the same places (`rex_geometry`). The Glass of Windows is it too since build324: its cards lie on the window's
+    /// ground over the acrylic and are made as a Mac's are (`Theme::card_on_ground`).
     pub(super) fn glass_cards(&self) -> bool {
         self.theme.glass && self.rex_geometry()
     }

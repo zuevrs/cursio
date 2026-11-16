@@ -7,9 +7,9 @@
 //! at every corner, wherever it stands. This module is the arithmetic of it, with no drawing: how much ground the cards leave at the window's sides and foot and between each other
 //! (`Margins`).
 //!
-//! These are the PLACES of the cards, not their material: the window of a Mac has them in either interface style (`Workspace::rex_geometry`), and what the style changes is the fill, the
-//! line and the lift of a card (`Workspace::glass_cards`). A window of Windows keeps its cards on a ground (`GROUND`): a rim of `INSET` (12 points) all round and a `GAP` (8) beside a
-//! panel, as its caption lays a ground of its own under everything (`caption.rs`).
+//! These are the PLACES of the cards, not their material: every window has them, a Mac's and a Windows' alike (`Workspace::rex_geometry`, since build324 for Windows, his A937a), in either
+//! interface style, and what the style changes is the fill, the line and the lift of a card (`Workspace::glass_cards`). The ground of a rim of `INSET` (12 points) all round and a `GAP` (8) beside a
+//! panel (`GROUND`) is what a window draws before its first frame and the window that draws no card, and what `rex_geometry` would give back to Windows if it said no.
 
 use super::*;
 use crate::design::GLASS_GUTTER;
@@ -32,13 +32,14 @@ pub(super) fn head_middle() -> f32 {
     GLASS_GUTTER + super::one_row::PANE_EDGE + crate::design::pane_head().height / 2.0
 }
 
-/// What every card had round it before Rex's gutter: a rim of `INSET` at each side and the foot, and a `GAP` beside a panel. A window of Windows keeps it.
+/// What every card had round it before Rex's gutter: a rim of `INSET` at each side and the foot, and a `GAP` beside a panel. A window of Windows kept it until build324; now it is what a
+/// window with no card to lay (`Surface::GROUND`) has, and what a window that is not laid as Rex's would have (`Margins::of(false, ..)`).
 pub(super) const GROUND: Margins = Margins { left: INSET, right: INSET, bottom: INSET, between: GAP };
 
 impl Margins {
-    /// The margins of a window whose list stands at `edges`. `rex` is a window of a Mac (`Workspace::rex_geometry`, in either interface style): the one gutter (`design::GLASS_GUTTER`, 8) at
-    /// the foot, between cards and at each side where no list stands; at a side where the list stands none, because the list's own column is the ground and the card's edge is its edge
-    /// (the column keeps its own rim of `sidebar::INSET` for its rows, so the card is 8 from the rows as it is 8 from everything else). Any other window keeps its cards on `GROUND`.
+    /// The margins of a window whose list stands at `edges`. `rex` is a window laid as Rex Beta's is (`Workspace::rex_geometry`: every window, in either interface style): the one gutter
+    /// (`design::GLASS_GUTTER`, 8) at the foot, between cards and at each side where no list stands; at a side where the list stands none, because the list's own column is the ground and the
+    /// card's edge is its edge (the column keeps its own rim of `sidebar::INSET` for its rows, so the card is 8 from the rows as it is 8 from everything else). Any other window keeps its cards on `GROUND`.
     pub(super) fn of(rex: bool, edges: Edges) -> Margins {
         if !rex {
             return GROUND;
@@ -61,7 +62,7 @@ pub(super) struct Surface {
 }
 
 impl Surface {
-    /// What a window of cards on a ground is (a window of Windows, a window before its first frame, and the window that draws no card): the rim all round.
+    /// What a window of cards on a ground is (a window before its first frame, and the window that draws no card): the rim all round.
     pub(super) const GROUND: Surface = Surface { panes: Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 }, margins: GROUND };
 }
 
@@ -73,9 +74,11 @@ mod tests {
     const RIGHT: Edges = Edges { left: 0.0, right: 220.0 };
     const NONE: Edges = Edges { left: 0.0, right: 0.0 };
 
-    /// design34: Classic took the gutter of the Glass (it kept this rim, "as it always was", until then), so the ground is what only a window of Windows keeps.
+    /// design34: Classic took the gutter of the Glass (it kept this rim, "as it always was", until then), and build324 gave it to Windows (his A937a), so the ground is what a window laid as
+    /// Rex's is not (`Margins::of(false, ..)`, which no window asks any more) and the window that draws no card. Mended to the new fact over the line (rule 8): the test was
+    /// `a_window_of_windows_keeps_the_rim_of_twelve_points_all_round`; the table is the same and a window of Windows no longer has it (`head_row_tests`).
     #[test]
-    fn a_window_of_windows_keeps_the_rim_of_twelve_points_all_round() {
+    fn the_rim_of_twelve_points_all_round_is_the_ground_of_a_window_that_is_not_laid_as_rexs_is() {
         for edges in [LEFT, RIGHT, NONE] {
             assert_eq!(Margins::of(false, edges), GROUND, "the ground is the same wherever the list is");
         }
