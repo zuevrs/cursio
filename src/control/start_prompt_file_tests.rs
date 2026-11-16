@@ -127,6 +127,10 @@ fn the_message_is_saved_with_the_senders_mark_and_only_the_flag_is_typed_so_a_lo
     crate::start_prompt::discard(&file);
 }
 
+// Not on Windows: the message does not go in a file there. `prompt_goes_with_the_start` is off for it, and `with_prompt_file` refuses a path with a `\` (the line is a
+// shell's, where a `\` quotes), so no path of a Windows is one that the flag can name; a test that saves a message and reads it back would end at its `expect`
+// (this one, and `the_message_is_saved_with_the_senders_mark_...` above). The Windows has its own test below.
+#[cfg(not(windows))]
 #[test]
 fn a_prompt_from_no_pane_is_saved_as_it_was_said() {
     let mut line = line_to_a_server_with_a_manager();
@@ -134,6 +138,19 @@ fn a_prompt_from_no_pane_is_saved_as_it_was_said() {
     let file = put_prompt_in_start(&mut line, &mut request, THREAD_LINE, "review the diff", None).expect("the message is saved");
     assert_eq!(std::fs::read_to_string(&file).unwrap(), "review the diff", "a command run by hand is no pane's word");
     crate::start_prompt::discard(&file);
+}
+
+/// What a Windows does in place of the two tests that save the message: it is saved, its path is refused by the line (a `\`), the file is taken away and the line is as it was.
+#[cfg(windows)]
+#[test]
+fn on_windows_the_message_is_not_carried_in_a_file_and_the_line_is_as_it_was() {
+    // The reason: a file of the folder of the messages is a path of the system, with a `\` in it, and the line has no place for one.
+    let place = crate::start_prompt::folder().join("1-2-3.txt");
+    assert_eq!(with_prompt_file(THREAD_LINE, &place), None, "{}", place.display());
+    let mut line = line_to_a_server_with_a_manager();
+    let mut request = request_for(THREAD_LINE);
+    assert_eq!(put_prompt_in_start(&mut line, &mut request, THREAD_LINE, "review the diff", None), None);
+    assert_eq!(request.input.as_deref(), Some(format!("{THREAD_LINE}\r").as_str()), "the line is as it was");
 }
 
 #[test]
