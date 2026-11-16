@@ -753,7 +753,7 @@ fn reading_of(value: Option<&Value>) -> Reading {
 /// The function that is run on the element that was found, to say what the protocol's own calls do not: the elements it is inside, a
 /// selector that names it alone, how round it is, whether it can be edited, and its styles that are not the browser's own. It changes
 /// nothing, keeps nothing, and its answer is data like any other the page gives (bounded again where it is read).
-const READ_JS: &str = r#"function () {
+pub const READ_JS: &str = r#"function () {
   try {
     var el = this, doc = el.ownerDocument, win = doc.defaultView, out = {};
     var esc = function (s) { try { return win.CSS.escape(s); } catch (e) { return String(s).replace(/[^a-zA-Z0-9_-]/g, '\\$&'); } };

@@ -1,0 +1,132 @@
+//! The page that a person reads in the Browser, drawn by the system's own web view (`browser_view = "native"`): a WebKit page on the Mac, WebView2 on Windows. It is the person's own
+//! browser inside the pane, with logins that stay (`profile`), and it is NOT the agent's: the agent drives a Chromium of its own over a pipe (`browser`), and nothing of what is
+//! kept here ever goes to it. Whatever the web view reports comes back to the window as an `Event`, in a queue that the window reads when it is woken, so that no callback of the
+//! system runs window code.
+//!
+//! Everything that is not about one system's web view is in files with no `cfg(target_os)`: `model` (what a page is, which addresses it may go to, the keys), `history`, `pick`.
+//! `macos.rs` is the one file that names WebKit; a port to Windows is another file that does what `Host` says.
+
+pub mod history;
+pub mod model;
+pub mod pick;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(test)]
+mod model_tests;
+
+use futures::channel::mpsc::UnboundedSender;
+use gpui_kit::{Bounds, Pixels, Window};
+use model::{Caps, Change, Refusal, TabId};
+use std::collections::VecDeque;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+/// What a web view tells the window.
+#[derive(Debug, PartialEq)]
+pub enum Event {
+    /// A tab's page changed in the way `Change` says.
+    Page { tab: TabId, change: Change },
+    /// A page asked for a window of its own (a link with a target, `window.open`): a new tab at this address.
+    NewTab { from: TabId, url: String },
+    /// Something was not done, and the person is told why.
+    Refused { tab: TabId, what: Refusal },
+    /// The mouse went down on the page: the keyboard is the page's now.
+    Pressed,
+    /// What the script of the pick said (see `pick::decode`).
+    Script { tab: TabId, json: String },
+    /// A search in the page ended: whether anything was found.
+    Found { tab: TabId, found: bool },
+    /// The process that draws a page ended and the page was loaded again.
+    Crashed { tab: TabId },
+    /// What the browser had kept (cookies, logins, caches) is gone.
+    Cleared,
+}
+
+/// The queue of events, and the wake that tells the window to read it.
+pub struct Events {
+    queue: Mutex<VecDeque<Event>>,
+    wake: UnboundedSender<()>,
+}
+
+impl Events {
+    pub fn new(wake: UnboundedSender<()>) -> Arc<Events> {
+        Arc::new(Events { queue: Mutex::new(VecDeque::new()), wake })
+    }
+
+    /// Puts an event in the queue and wakes the window.
+    pub fn push(&self, event: Event) {
+        if let Ok(mut queue) = self.queue.lock() {
+            queue.push_back(event);
+        }
+        let _ = self.wake.unbounded_send(());
+    }
+
+    /// Everything that came since the last time.
+    pub fn take(&self) -> Vec<Event> {
+        self.queue.lock().map(|mut queue| queue.drain(..).collect()).unwrap_or_default()
+    }
+}
+
+/// Where a tab is told to go.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Go {
+    Url(String),
+    Back,
+    Forward,
+    Reload,
+    Stop,
+}
+
+/// What a system's web view is asked to do. One view for each tab of the person's, all in one place on the window (the page card's rectangle), one of them shown.
+pub trait Host {
+    /// Puts the pages in `bounds` (the window's own points) and shows them, or hides them when there is nothing to put them in. Asked once for each frame that draws the page card
+    /// (from its prepaint, which is where the window's composition learns what is under a popover and what is over it).
+    fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>);
+    /// A tab's web view is made, not shown, and begins to load `url` (nothing for a blank page).
+    fn open(&self, tab: TabId, url: &str) -> Result<(), String>;
+    /// This tab's page is the one shown.
+    fn select(&self, tab: TabId);
+    /// The tab's web view is let go of.
+    fn close(&self, tab: TabId);
+    fn go(&self, tab: TabId, to: Go);
+    /// The page's zoom, 1.0 for what it is.
+    fn zoom(&self, tab: TabId, zoom: f64);
+    /// Looks for `text` in the page and marks it; an empty text takes the marks away.
+    fn find(&self, tab: TabId, text: &str, backwards: bool);
+    /// Runs `source` in the world of the pick (the page's own scripts do not see it).
+    fn script(&self, tab: TabId, source: &str);
+    /// Opens the page's inspector. False where there is none.
+    fn inspect(&self, tab: TabId) -> bool;
+    /// The keyboard goes to the page (`on`), or comes back to the window's own view.
+    fn focus(&self, on: bool);
+    /// Whether the keyboard is the page's now.
+    fn has_focus(&self) -> bool;
+    /// Takes away what the person's browser has kept: cookies, logins, caches.
+    fn clear_data(&self);
+}
+
+/// What this system can do for a native page, asked before anything is made.
+pub fn caps() -> Caps {
+    #[cfg(target_os = "macos")]
+    {
+        macos::caps()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        Caps::default()
+    }
+}
+
+/// The host of the person's pages in this window, or why there is none (the window then keeps the pages as pictures).
+pub fn create(window: &Window, events: Arc<Events>, root: &Path) -> Result<Box<dyn Host>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        macos::Page::new(window, events, root).map(|page| Box::new(page) as Box<dyn Host>)
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (window, events, root);
+        Err("a native page is not made on this system yet".to_string())
+    }
+}

@@ -1,0 +1,495 @@
+//! The pick of an element on the native page (design55): the page is the system's own web view, which has no protocol to ask which element is under a point, so a script that Cursio
+//! owns runs IN the page (in a world of its own, which the page's scripts cannot see or answer) and says what it was pointed at. What it says has the shape that the browser's
+//! protocol gives (`DOM.describeNode`, the box, the accessibility name), handed to the same `annotate::pick` that reads the agent's browser, so nothing of the scrubbing and of the
+//! limits is written twice: a field's value, an address with a token in it, a word that is a key, the size of what goes to the prompt are all `annotate.rs`'s, applied to what a page
+//! said, which is never trusted.
+
+use crate::browser::annotate::{self, Annotation, Miss, Outline, Page, Standing};
+use serde_json::{Value, json};
+
+/// The most that one message of the script may weigh. A page cannot send one (the script's world is its own), and what is bigger than any element is not an element.
+const MOST_BYTES: usize = 192 * 1024;
+
+/// The name of the handler that the script talks to the window through.
+pub const HANDLER: &str = "cursioPick";
+
+/// The script. `__READ__` is the function of `annotate.rs` that says what the protocol does not (the elements it is inside, a selector, how round it is, its styles), and
+/// `__CONFIG__` is `{nonce, accent}` as an object. It keeps nothing in the page's own world and puts what it draws in a closed shadow root over the page; while it is on, the page is
+/// given no click and no key of the person's (a key with Command or Control held is the window's, and goes on).
+const PICK_JS: &str = r#"(function () {
+  'use strict';
+  var W = window, NS = '__cursioPickState', CONFIG = __CONFIG__;
+  if (W[NS] && W[NS].alive) { W[NS].start(CONFIG); return; }
+  var READ = (__READ__);
+  var P = { alive: true, on: false, cfg: CONFIG, hover: null, last: null, marks: [], host: null, root: null, box: null, flag: null, listeners: [], timer: 0 };
+  W[NS] = P;
+  var post = function (message) {
+    try { message.nonce = P.cfg.nonce; W.webkit.messageHandlers.cursioPick.postMessage(JSON.stringify(message)); } catch (e) { }
+  };
+  var short = function (text, most) { text = String(text == null ? '' : text); return text.length > most ? text.slice(0, most) : text; };
+  var make = function (tag, css) { var node = document.createElement(tag); node.style.cssText = css; return node; };
+  var ensure = function () {
+    if (P.host && P.host.isConnected) { return; }
+    P.host = document.createElement('div');
+    P.host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
+    P.root = P.host.attachShadow({ mode: 'closed' });
+    P.box = make('div', 'position:fixed;box-sizing:border-box;display:none;pointer-events:none;border:2px solid ' + P.cfg.accent + ';background:' + P.cfg.fill + ';');
+    P.flag = make('div', 'position:fixed;display:none;pointer-events:none;font:11px/1.35 -apple-system,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw;padding:1px 6px;border-radius:4px;color:' + P.cfg.ink + ';background:' + P.cfg.accent + ';');
+    P.root.appendChild(P.box);
+    P.root.appendChild(P.flag);
+    (document.documentElement || document.body).appendChild(P.host);
+  };
+  var radiusOf = function (el) {
+    try {
+      var cs = W.getComputedStyle(el), box = el.getBoundingClientRect(), r = 0;
+      ['borderTopLeftRadius', 'borderTopRightRadius', 'borderBottomRightRadius', 'borderBottomLeftRadius'].forEach(function (corner) {
+        var raw = String(cs[corner] || '0'), v = parseFloat(raw);
+        if (raw.indexOf('%') > 0) { v = Math.min(box.width, box.height) * v / 100; }
+        if (v > r) { r = v; }
+      });
+      return r;
+    } catch (e) { return 0; }
+  };
+  var labelOf = function (el) {
+    var label = String(el.localName || 'element');
+    if (el.id) { label += '#' + short(el.id, 30); }
+    var classes = String(el.getAttribute('class') || '').split(/\s+/).filter(Boolean).slice(0, 2);
+    classes.forEach(function (name) { label += '.' + short(name, 24); });
+    return label;
+  };
+  var ring = function (node, el, label) {
+    var b = el.getBoundingClientRect();
+    node.style.display = 'block';
+    node.style.left = (b.left - 2) + 'px';
+    node.style.top = (b.top - 2) + 'px';
+    node.style.width = (b.width + 4) + 'px';
+    node.style.height = (b.height + 4) + 'px';
+    node.style.borderRadius = Math.min(radiusOf(el) + 3, Math.min(b.width, b.height) / 2 + 3) + 'px';
+    if (label !== undefined) {
+      P.flag.textContent = label + ' \u00b7 ' + Math.round(b.width) + '\u00d7' + Math.round(b.height);
+      P.flag.style.display = 'block';
+      var above = b.top >= 24;
+      P.flag.style.left = Math.max(4, Math.min(b.left, W.innerWidth - 140)) + 'px';
+      P.flag.style.top = (above ? b.top - 24 : Math.min(b.bottom + 4, W.innerHeight - 22)) + 'px';
+    }
+  };
+  var place = function () {
+    if (P.hover && P.on && P.hover.isConnected) { ring(P.box, P.hover, labelOf(P.hover)); }
+    P.marks.forEach(function (m) {
+      if (!m.el.isConnected) { m.box.style.display = 'none'; m.badge.style.display = 'none'; return; }
+      var b = m.el.getBoundingClientRect();
+      m.box.style.display = 'block';
+      m.box.style.left = (b.left - 2) + 'px';
+      m.box.style.top = (b.top - 2) + 'px';
+      m.box.style.width = (b.width + 4) + 'px';
+      m.box.style.height = (b.height + 4) + 'px';
+      m.badge.style.display = 'block';
+      m.badge.style.left = Math.max(2, b.left - 2) + 'px';
+      m.badge.style.top = Math.max(2, b.top - 11) + 'px';
+    });
+  };
+  var nodeOf = function (el, depth, budget) {
+    var out = { nodeType: 1, nodeName: String(el.nodeName), localName: String(el.localName || ''), attributes: [], children: [] };
+    var attrs = el.attributes;
+    for (var i = 0; attrs && i < attrs.length && i < 64; i++) { out.attributes.push(short(attrs[i].name, 64), short(attrs[i].value, 1200)); }
+    var kids = el.childNodes;
+    out.childNodeCount = kids.length;
+    if (depth < 3) {
+      for (var k = 0; k < kids.length && k < 48 && budget.left > 0; k++) {
+        var kid = kids[k];
+        if (kid.nodeType === 3) { budget.left--; out.children.push({ nodeType: 3, nodeName: '#text', nodeValue: short(kid.nodeValue, 1600) }); }
+        else if (kid.nodeType === 1) { budget.left--; out.children.push(nodeOf(kid, depth + 1, budget)); }
+      }
+    }
+    return out;
+  };
+  var IMPLICIT = { a: 'link', button: 'button', select: 'combobox', textarea: 'textbox', img: 'img', nav: 'navigation', main: 'main', header: 'banner', footer: 'contentinfo',
+    aside: 'complementary', form: 'form', ul: 'list', ol: 'list', li: 'listitem', table: 'table', h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
+    dialog: 'dialog', summary: 'button', progress: 'progressbar', meter: 'meter' };
+  var roleOf = function (el) {
+    var given = el.getAttribute('role');
+    if (given) { return short(given.split(/\s+/)[0], 40); }
+    var tag = String(el.localName || '');
+    if (tag === 'a') { return el.hasAttribute('href') ? 'link' : ''; }
+    if (tag === 'input') {
+      var type = String(el.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'checkbox' || type === 'radio') { return type; }
+      if (type === 'button' || type === 'submit' || type === 'reset' || type === 'image') { return 'button'; }
+      if (type === 'range') { return 'slider'; }
+      return 'textbox';
+    }
+    return IMPLICIT[tag] || '';
+  };
+  var nameOf = function (el) {
+    var label = el.getAttribute('aria-label');
+    if (label) { return short(label, 160); }
+    var by = el.getAttribute('aria-labelledby');
+    if (by) {
+      var text = by.split(/\s+/).slice(0, 4).map(function (id) { var n = document.getElementById(id); return n ? short(n.textContent, 80) : ''; }).join(' ').trim();
+      if (text) { return text; }
+    }
+    var alt = el.getAttribute('alt');
+    if (alt) { return short(alt, 160); }
+    var title = el.getAttribute('title');
+    if (title) { return short(title, 160); }
+    var tag = String(el.localName || '');
+    if (tag === 'input' || tag === 'textarea' || tag === 'select') { return ''; }
+    if (tag === 'a' || tag === 'button' || /^h[1-6]$/.test(tag) || el.getAttribute('role') === 'button') { return short((el.innerText || el.textContent || '').trim(), 160); }
+    return '';
+  };
+  var bundle = function (el, x, y, shift) {
+    var b = el.getBoundingClientRect(), reading = null;
+    try { reading = READ.call(el); } catch (e) { reading = null; }
+    return {
+      k: 'pick', x: x, y: y, shift: !!shift, vw: W.innerWidth, vh: W.innerHeight,
+      node: nodeOf(el, 0, { left: 240 }), quad: [b.left, b.top, b.right, b.top, b.right, b.bottom, b.left, b.bottom],
+      role: roleOf(el), name: nameOf(el), reading: reading
+    };
+  };
+  var at = function (x, y) { var el = document.elementFromPoint(x, y); return el && el !== P.host ? el : null; };
+  var on = function (type, handler) { W.addEventListener(type, handler, true); P.listeners.push([type, handler]); };
+  var swallow = function (e) { e.preventDefault(); e.stopImmediatePropagation(); };
+  var hold = function () {
+    on('mousemove', function (e) {
+      var el = at(e.clientX, e.clientY);
+      if (el !== P.hover) { P.hover = el; if (!el) { P.box.style.display = 'none'; P.flag.style.display = 'none'; } }
+      place();
+    });
+    on('click', function (e) {
+      swallow(e);
+      if (e.button !== 0) { return; }
+      var el = at(e.clientX, e.clientY);
+      if (!el) { return; }
+      P.last = el;
+      post(bundle(el, e.clientX, e.clientY, e.shiftKey));
+      if (!e.shiftKey) { P.stop(); }
+    });
+    ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'auxclick', 'dblclick', 'contextmenu', 'dragstart', 'touchstart', 'touchend', 'submit'].forEach(function (type) { on(type, swallow); });
+    ['keydown', 'keyup', 'keypress', 'beforeinput', 'input'].forEach(function (type) {
+      on(type, function (e) {
+        if (e.metaKey || e.ctrlKey) { return; }
+        swallow(e);
+        if (type === 'keydown' && e.key === 'Escape') { P.stop(); post({ k: 'end' }); }
+      });
+    });
+    on('scroll', place);
+    on('resize', place);
+  };
+  P.start = function (cfg) {
+    P.cfg = cfg || P.cfg;
+    if (P.on) { return; }
+    ensure();
+    P.on = true;
+    hold();
+    if (!P.timer) { P.timer = W.setInterval(place, 400); }
+  };
+  P.stop = function () {
+    P.on = false;
+    P.hover = null;
+    P.listeners.forEach(function (pair) { W.removeEventListener(pair[0], pair[1], true); });
+    P.listeners = [];
+    if (P.box) { P.box.style.display = 'none'; P.flag.style.display = 'none'; }
+    if (!P.marks.length && P.timer) { W.clearInterval(P.timer); P.timer = 0; }
+  };
+  P.mark = function (n) {
+    if (!P.last) { return; }
+    ensure();
+    P.marks = P.marks.filter(function (m) { if (m.n === n) { m.box.remove(); m.badge.remove(); return false; } return true; });
+    var box = make('div', 'position:fixed;box-sizing:border-box;pointer-events:none;border:1.5px solid ' + P.cfg.accent + ';border-radius:3px;');
+    var badge = make('div', 'position:fixed;pointer-events:none;font:600 10px/1 -apple-system,system-ui,sans-serif;padding:2px 5px;border-radius:8px;color:' + P.cfg.ink + ';background:' + P.cfg.accent + ';');
+    badge.textContent = String(n);
+    P.root.appendChild(box);
+    P.root.appendChild(badge);
+    P.marks.push({ n: n, el: P.last, box: box, badge: badge });
+    if (!P.timer) { P.timer = W.setInterval(place, 400); }
+    place();
+  };
+  P.keep = function (numbers) {
+    P.marks = P.marks.filter(function (m) { if (numbers.indexOf(m.n) >= 0) { return true; } m.box.remove(); m.badge.remove(); return false; });
+    if (!P.marks.length && !P.on && P.timer) { W.clearInterval(P.timer); P.timer = 0; }
+  };
+  P.clear = function () { P.stop(); P.keep([]); };
+  P.start(CONFIG);
+})();"#;
+
+/// The script that begins a pick, with the function of `annotate.rs` in it and the session's own word (`nonce`) and the colours of the look.
+pub fn start_script(nonce: &str, accent: &str, fill: &str, ink: &str) -> String {
+    let config = json!({"nonce": nonce, "accent": accent, "fill": fill, "ink": ink});
+    PICK_JS.replace("__CONFIG__", &config.to_string()).replace("__READ__", annotate::READ_JS)
+}
+
+/// The script that ends a pick and keeps the numbered outlines.
+pub const STOP: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.stop();}})();";
+
+/// The script that numbers the element picked last (the chip it went to the prompt as).
+pub fn mark_script(n: u32) -> String {
+    format!("(function(){{var s=window.__cursioPickState;if(s&&s.alive){{s.mark({n});}}}})();")
+}
+
+/// The script that keeps only the outlines of these chips.
+pub fn keep_script(numbers: &[u32]) -> String {
+    let list: Vec<String> = numbers.iter().map(u32::to_string).collect();
+    format!("(function(){{var s=window.__cursioPickState;if(s&&s.alive){{s.keep([{}]);}}}})();", list.join(","))
+}
+
+/// The script that takes the outlines away and ends the pick.
+pub const CLEAR: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.clear();}})();";
+
+/// What the page that was pointed at said: the answers of the protocol's calls that `annotate::pick` makes, kept from one message, so that it reads this page exactly as it reads the
+/// agent's browser.
+pub struct Prefetched {
+    node: Value,
+    quad: Value,
+    role: String,
+    name: String,
+    reading: Value,
+}
+
+impl Page for Prefetched {
+    fn call(&self, method: &str, _params: Value) -> Result<Value, String> {
+        match method {
+            "DOM.getNodeForLocation" => Ok(json!({"backendNodeId": 1})),
+            "DOM.getBoxModel" => Ok(json!({"model": {"border": self.quad}})),
+            "DOM.describeNode" => Ok(json!({"node": self.node})),
+            "Accessibility.getPartialAXTree" => Ok(json!({"nodes": [{"backendDOMNodeId": 1, "role": {"value": self.role}, "name": {"value": self.name}}]})),
+            "DOM.resolveNode" => Ok(json!({"object": {"objectId": "1"}})),
+            "Runtime.callFunctionOn" => Ok(json!({"result": {"value": self.reading}})),
+            "Runtime.releaseObject" => Ok(json!({})),
+            other => Err(format!("not kept: {other}")),
+        }
+    }
+}
+
+/// An element that was pointed at, as the script said it.
+pub struct Picked {
+    pub x: f64,
+    pub y: f64,
+    pub shift: bool,
+    pub viewport: (u32, u32),
+    page: Prefetched,
+}
+
+/// What the script said.
+pub enum Said {
+    Picked(Box<Picked>),
+    /// Escape was pressed in the page: the pick is over.
+    End,
+}
+
+/// What a message of the script is, or nothing when it is not one of this session (`nonce`), is too big, is not what the script says, or is not an element with a box.
+pub fn decode(json: &str, nonce: &str) -> Option<Said> {
+    if json.len() > MOST_BYTES {
+        return None;
+    }
+    let value: Value = serde_json::from_str(json).ok()?;
+    if value.get("nonce").and_then(Value::as_str) != Some(nonce) {
+        return None;
+    }
+    match value.get("k").and_then(Value::as_str)? {
+        "end" => Some(Said::End),
+        "pick" => {
+            let number = |key: &str| value.get(key).and_then(Value::as_f64).filter(|number| number.is_finite());
+            let quad = value.get("quad").filter(|quad| quad.as_array().is_some_and(|numbers| numbers.len() == 8 && numbers.iter().all(|number| number.is_f64() || number.is_i64())))?;
+            let node = value.get("node").filter(|node| node.is_object())?;
+            let size = |key: &str| number(key).map_or(0, |size| size.clamp(0.0, 20_000.0) as u32);
+            Some(Said::Picked(Box::new(Picked {
+                x: number("x")?,
+                y: number("y")?,
+                shift: value.get("shift").and_then(Value::as_bool).unwrap_or(false),
+                viewport: (size("vw"), size("vh")),
+                page: Prefetched {
+                    node: node.clone(),
+                    quad: quad.clone(),
+                    role: value.get("role").and_then(Value::as_str).unwrap_or("").to_string(),
+                    name: value.get("name").and_then(Value::as_str).unwrap_or("").to_string(),
+                    reading: value.get("reading").cloned().unwrap_or(Value::Null),
+                },
+            })))
+        }
+        _ => None,
+    }
+}
+
+/// The annotation and the outline of what was pointed at, read as the agent's browser is read: `url` and `title` are where the page stands.
+pub fn read(picked: &Picked, url: &str, title: &str) -> Result<(Annotation, Outline), Miss> {
+    annotate::pick(&picked.page, picked.x, picked.y, &Standing { url: url.to_string(), title: title.to_string(), viewport: picked.viewport })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NONCE: &str = "n-1f3a";
+
+    fn text(words: &str) -> Value {
+        json!({"nodeType": 3, "nodeName": "#text", "nodeValue": words})
+    }
+
+    fn element(tag: &str, attributes: &[(&str, &str)], children: Vec<Value>) -> Value {
+        let flat: Vec<&str> = attributes.iter().flat_map(|(name, value)| [*name, *value]).collect();
+        json!({"nodeType": 1, "nodeName": tag.to_uppercase(), "localName": tag, "attributes": flat, "childNodeCount": children.len(), "children": children})
+    }
+
+    fn pick_message(nonce: &str, node: Value, name: &str, reading: Value) -> String {
+        json!({
+            "k": "pick", "nonce": nonce, "x": 40, "y": 60, "shift": false, "vw": 1280, "vh": 800,
+            "node": node, "quad": [10, 20, 210, 20, 210, 60, 10, 60], "role": "button", "name": name, "reading": reading
+        })
+        .to_string()
+    }
+
+    fn picked(message: &str) -> Box<Picked> {
+        match decode(message, NONCE) {
+            Some(Said::Picked(picked)) => picked,
+            _ => panic!("not a pick: {message}"),
+        }
+    }
+
+    fn standing_read(picked: &Picked) -> Annotation {
+        read(picked, "https://shop.example/plans?token=abc123secret&page=2#access_token=zzz", "Plans").expect("read").0
+    }
+
+    #[test]
+    fn a_pick_is_read_as_the_agents_browser_is_read() {
+        let button = element("button", &[("id", "buy"), ("class", "primary big"), ("type", "submit")], vec![text("Buy now")]);
+        let reading = json!({"chain": [["div", "app", "root"], ["body", "", ""], ["html", "", ""]], "editable": false, "selector": "#buy", "radius": 6, "styles": [["color", "rgb(255, 255, 255)"]]});
+        let said = picked(&pick_message(NONCE, button, "Buy now", reading));
+        let (annotation, outline) = read(&said, "https://shop.example/plans", "Plans").expect("read");
+        assert_eq!(annotation.element, "button#buy.primary.big");
+        assert_eq!(annotation.selector, "#buy");
+        assert_eq!((annotation.role.as_str(), annotation.name.as_str(), annotation.text.as_str()), ("button", "Buy now", "Buy now"));
+        assert_eq!(annotation.ancestors, ["body", "div#app.root"]);
+        assert_eq!((annotation.rect.x, annotation.rect.y, annotation.rect.width, annotation.rect.height), (10.0, 20.0, 200.0, 40.0));
+        assert_eq!(annotation.viewport, (1280, 800));
+        assert_eq!(annotation.styles, [("color".to_string(), "rgb(255, 255, 255)".to_string())]);
+        assert_eq!((outline.label.as_str(), outline.radius), ("button#buy.primary.big", 6.0));
+        assert!(annotation.html.contains("<button id=\"buy\" class=\"primary big\" type=\"submit\">Buy now</button>"), "{}", annotation.html);
+    }
+
+    #[test]
+    fn the_address_of_the_page_keeps_nothing_a_sign_in_leaves() {
+        let said = picked(&pick_message(NONCE, element("p", &[], vec![text("hello")]), "", Value::Null));
+        let annotation = standing_read(&said);
+        assert!(!annotation.url.contains("abc123secret") && !annotation.url.contains("zzz"), "{}", annotation.url);
+        assert!(annotation.url.starts_with("https://shop.example/plans?token="), "{}", annotation.url);
+        assert!(annotation.url.contains("page=2"), "{}", annotation.url);
+    }
+
+    #[test]
+    fn what_is_typed_in_a_field_is_never_read() {
+        let field = element("input", &[("type", "password"), ("name", "pw"), ("value", "hunter2-hunter2"), ("placeholder", "your password")], vec![]);
+        let form = element("form", &[("action", "https://shop.example/login?session=abcdef0123456789abcdef0123")], vec![text("Sign in"), field.clone()]);
+        let said = picked(&pick_message(NONCE, form, "", Value::Null));
+        let annotation = standing_read(&said);
+        assert!(!annotation.html.contains("hunter2") && !annotation.text.contains("hunter2"), "{}", annotation.html);
+        assert!(!annotation.html.contains("abcdef0123456789abcdef0123"), "{}", annotation.html);
+        let alone = picked(&pick_message(NONCE, field, "", json!({"editable": true, "selector": "input"})));
+        let annotation = standing_read(&alone);
+        assert!(annotation.text.is_empty() && !annotation.html.contains("hunter2"), "{annotation:?}");
+    }
+
+    #[test]
+    fn a_word_that_is_a_key_is_not_passed_on_and_a_place_that_can_be_edited_gives_no_words() {
+        let secret = "sk-live-4eC39HqLyjWDarjtT1zdp7dc";
+        let box_ = element("div", &[("data-token", secret), ("data-id", "7")], vec![text(&format!("your key is {secret} keep it"))]);
+        let annotation = standing_read(&picked(&pick_message(NONCE, box_, "", Value::Null)));
+        assert!(!annotation.html.contains(secret) && !annotation.text.contains(secret), "{annotation:?}");
+        assert!(annotation.html.contains("data-id=\"7\""), "{}", annotation.html);
+        let editable = element("div", &[("contenteditable", "true")], vec![text("my private note")]);
+        let annotation = standing_read(&picked(&pick_message(NONCE, editable, "", json!({"editable": true}))));
+        assert!(annotation.text.is_empty() && !annotation.html.contains("private note"), "{annotation:?}");
+    }
+
+    #[test]
+    fn a_page_that_lies_about_its_tag_is_not_given_the_name_of_the_block() {
+        let liar = element("annotation", &[], vec![text("x")]);
+        let annotation = standing_read(&picked(&pick_message(NONCE, liar, "", Value::Null)));
+        assert!(annotation.element.starts_with("element"), "{}", annotation.element);
+    }
+
+    #[test]
+    fn a_page_of_thousands_of_children_and_very_long_words_costs_what_a_small_one_does() {
+        let children: Vec<Value> = (0..5_000).map(|n| element("span", &[("class", &format!("c{n}"))], vec![text(&"word ".repeat(400))])).collect();
+        let big = element("div", &[("class", &"x".repeat(50_000))], children);
+        let said = picked(&pick_message(NONCE, big, &"n".repeat(100_000), Value::Null));
+        let annotation = standing_read(&said);
+        assert!(annotation.html.chars().count() <= annotate::MOST_HTML + 4, "{}", annotation.html.chars().count());
+        assert!(annotation.text.chars().count() <= annotate::MOST_TEXT + 1);
+        assert!(annotation.name.chars().count() <= annotate::MOST_NAME + 1);
+        assert!(annotation.element.chars().count() <= annotate::MOST_LABEL + 1);
+    }
+
+    #[test]
+    fn a_message_of_another_session_or_of_no_shape_is_nothing() {
+        let good = pick_message(NONCE, element("p", &[], vec![]), "", Value::Null);
+        assert!(matches!(decode(&good, NONCE), Some(Said::Picked(_))));
+        assert!(decode(&good, "another").is_none(), "another session's word");
+        assert!(decode(&good.replace(NONCE, ""), NONCE).is_none());
+        assert!(decode("not json", NONCE).is_none());
+        assert!(decode("[]", NONCE).is_none());
+        assert!(decode("{}", NONCE).is_none());
+        assert!(decode(&json!({"k": "other", "nonce": NONCE}).to_string(), NONCE).is_none());
+        assert!(decode(&json!({"k": "pick", "nonce": NONCE, "x": 1, "y": 1, "node": 5, "quad": [0, 0, 1, 0, 1, 1, 0, 1]}).to_string(), NONCE).is_none(), "a node that is not an object");
+        assert!(decode(&json!({"k": "pick", "nonce": NONCE, "x": 1, "y": 1, "node": {}, "quad": [0, 0, 1]}).to_string(), NONCE).is_none(), "a box that is not four corners");
+        assert!(decode(&json!({"k": "pick", "nonce": NONCE, "x": 1, "y": 1, "node": {}, "quad": [0, 0, 1, 0, 1, 1, 0, "a"]}).to_string(), NONCE).is_none(), "a corner that is not a number");
+        assert!(decode(&json!({"k": "pick", "nonce": NONCE, "y": 1, "node": {}, "quad": [0, 0, 1, 0, 1, 1, 0, 1]}).to_string(), NONCE).is_none(), "no point");
+        let huge = pick_message(NONCE, element("p", &[], vec![text(&"a".repeat(MOST_BYTES))]), "", Value::Null);
+        assert!(decode(&huge, NONCE).is_none(), "more than any element weighs");
+    }
+
+    #[test]
+    fn escape_in_the_page_ends_the_pick_and_says_so_only_with_the_sessions_word() {
+        assert!(matches!(decode(&json!({"k": "end", "nonce": NONCE}).to_string(), NONCE), Some(Said::End)));
+        assert!(decode(&json!({"k": "end"}).to_string(), NONCE).is_none());
+        assert!(decode(&json!({"k": "end", "nonce": "x"}).to_string(), NONCE).is_none());
+    }
+
+    #[test]
+    fn a_shift_click_and_the_point_come_through() {
+        let message = json!({
+            "k": "pick", "nonce": NONCE, "x": 12.5, "y": 99, "shift": true, "vw": 1, "vh": 2,
+            "node": element("p", &[], vec![]), "quad": [0, 0, 5, 0, 5, 5, 0, 5], "role": "", "name": "", "reading": null
+        })
+        .to_string();
+        let said = picked(&message);
+        assert_eq!((said.x, said.y, said.shift, said.viewport), (12.5, 99.0, true, (1, 2)));
+    }
+
+    #[test]
+    fn a_flat_element_is_a_miss_and_not_a_pick() {
+        let message = json!({
+            "k": "pick", "nonce": NONCE, "x": 1, "y": 1, "node": element("p", &[], vec![]), "quad": [3, 3, 3, 3, 3, 3, 3, 3], "role": "", "name": "", "reading": null
+        })
+        .to_string();
+        assert_eq!(read(&picked(&message), "https://a.example/", "A").err(), Some(Miss::Flat));
+    }
+
+    #[test]
+    fn the_script_carries_the_sessions_word_whole_and_the_reading_function_and_nothing_left_to_fill() {
+        let word = "w\"o</script>rd\n";
+        let script = start_script(word, "rgb(1 2 3)", "rgba(1,2,3,0.15)", "white");
+        assert!(!script.contains("__CONFIG__") && !script.contains("__READ__"));
+        assert!(script.contains(annotate::READ_JS));
+        let config = json!({"nonce": word, "accent": "rgb(1 2 3)", "fill": "rgba(1,2,3,0.15)", "ink": "white"}).to_string();
+        assert!(script.contains(&config), "the word is written as JSON writes it, so no character of it ends the string");
+        assert!(!script.contains("w\"o"), "an unescaped quote");
+    }
+
+    #[test]
+    fn the_script_sends_nothing_anywhere_but_the_handler_and_builds_nothing_from_the_page_s_text() {
+        for forbidden in ["innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "fetch(", "XMLHttpRequest", "sendBeacon", "WebSocket", "localStorage", "document.cookie", "importScripts"] {
+            assert!(!PICK_JS.contains(forbidden), "{forbidden}");
+        }
+        assert!(PICK_JS.contains("webkit.messageHandlers.cursioPick.postMessage"));
+        assert!(PICK_JS.contains("mode: 'closed'"), "what it draws is in a shadow root that the page cannot reach");
+        assert_eq!(HANDLER, "cursioPick");
+    }
+
+    #[test]
+    fn the_small_scripts_say_what_they_do() {
+        assert!(mark_script(3).contains("s.mark(3)"));
+        assert!(keep_script(&[1, 3]).contains("s.keep([1,3])"));
+        assert!(keep_script(&[]).contains("s.keep([])"));
+        assert!(STOP.contains("s.stop()") && CLEAR.contains("s.clear()"));
+    }
+}
