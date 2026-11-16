@@ -771,10 +771,11 @@ impl SettingsView {
                 let chosen = setting.choices.iter().position(|choice| *choice == current);
                 let values = setting.choices.clone();
                 let (keyed, keyed_plugin, keyed_key) = (values.clone(), plugin.clone(), key.clone());
+                let theme = self.theme;
                 let tabs = setting.choices.iter().enumerate().map(|(ix, choice)| {
                     let slug = probe::slug(choice, || ix.to_string());
                     let name = format!("{probe_name}-{slug}");
-                    named(Tab::new().label(SharedString::from(choice.clone())), move || name)
+                    named(Tab::new().label(SharedString::from(choice.clone())).children(controls::chosen_lift(&theme, ix, chosen)), move || name)
                 });
                 let bar_id = SharedString::from(probe_name.clone());
                 let bar = TabBar::new(bar_id)

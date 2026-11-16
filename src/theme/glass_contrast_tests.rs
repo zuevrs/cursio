@@ -140,9 +140,10 @@ fn the_quiet_button_and_the_chosen_choice_read_their_words_in_every_state_on_the
                     assert!(read >= 4.5 - SLACK, "{}: the quiet button's words, {state}, on {under_name} over {desktop_name}, read {read:.2} to 1", scheme.name);
                     pairs += 1;
                 }
-                // The choice that is chosen is a panel raised in a well; its words are the text.
+                // The choice that is chosen is a panel raised in a well, a step lighter on a dark look (`design::chosen`, fix433: it was the plain panel, the colour of its
+                // well); its words are the text.
                 let well = over(glass.glass_fills.well, under);
-                let chosen = over(glass.glass_fills.panel, well);
+                let chosen = over(design::chosen(&glass), well);
                 let read = contrast(over(glass.text, chosen), chosen);
                 assert!(read >= 4.5 - SLACK, "{}: the chosen choice on {under_name} over {desktop_name} reads {read:.2} to 1", scheme.name);
                 // The ones that are not chosen are the dim words on the well.

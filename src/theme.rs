@@ -778,7 +778,9 @@ impl Theme {
         let panel = over(fills.panel, desktop);
         let well_on_pane = over(fills.well, pane);
         let well_on_panel = over(fills.well, panel);
-        let mut all = vec![pane, side, panel, well_on_pane, well_on_panel, over(fills.panel, well_on_pane), over(fills.panel, well_on_panel)];
+        // The chosen choice is what `design::chosen` fills it with (a step lighter than the panel on a dark look).
+        let chosen = crate::design::chosen(self);
+        let mut all = vec![pane, side, panel, well_on_pane, well_on_panel, over(chosen, well_on_pane), over(chosen, well_on_panel)];
         // The steps of a fill that is pointed at, picked and pressed, and the quiet button's own press (`design::quiet`: 20 per cent).
         for under in [pane, panel] {
             for fill in [fills.panel, fills.well] {

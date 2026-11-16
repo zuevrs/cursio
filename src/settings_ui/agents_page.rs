@@ -543,10 +543,10 @@ impl SettingsView {
         #[cfg(all(test, feature = "offscreen"))]
         options.iter().for_each(|(_, thread)| built(Pick::AcpAgent(name.to_string(), *thread)));
         let stem = format!("opens-{id}");
-        let tabs = options.iter().map(|(label, _)| {
+        let tabs = options.iter().enumerate().map(|(at, (label, _))| {
             let slug = probe::slug(label, || (*label).to_string());
             let probe_name = format!("{stem}-{slug}");
-            named(Tab::new().label(SharedString::from(*label)), move || probe_name)
+            named(Tab::new().label(SharedString::from(*label)).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe_name)
         });
         let own = name.to_string();
         let bar = TabBar::new(SharedString::from(stem.clone()))

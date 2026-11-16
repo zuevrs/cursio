@@ -268,9 +268,10 @@ impl SettingsView {
         let Some(front) = &self.front else { return div().into_any_element() };
         let labels = [SharedString::from("All projects"), SharedString::from(this_label(&front.name))];
         let chosen = usize::from(self.scope == Scope::This);
+        let theme = self.theme;
         let tabs = labels.into_iter().enumerate().map(|(ix, label)| {
             let slug = if ix == 0 { "all" } else { "this" };
-            named(Tab::new().label(label), move || format!("settings-scope-{slug}"))
+            named(Tab::new().label(label).children(controls::chosen_lift(&theme, ix, Some(chosen))), move || format!("settings-scope-{slug}"))
         });
         let bar = TabBar::new("settings-scope")
             .segmented()
