@@ -9,6 +9,7 @@ use super::hostile_third::need;
 use super::*;
 use crate::acp::wire::{Message, parse};
 use crate::acp::write::Scribe;
+use crate::testkit::alloc::asked_by;
 use crate::testkit::confuse::{confusions, judged};
 use crate::testkit::matrix::Matrix;
 
@@ -99,18 +100,25 @@ fn an_agent_that_says_more_than_the_question_keeps_is_kept_to_the_bound_of_its_a
             Err(why) => need(!why.trim().is_empty(), || "no words".to_string()),
         }
     });
-    // A request is about fifty microseconds of the engine in this program (a hundred thousand are five seconds, a good deal more under a load), so the cell is
-    // given the CPU of twenty rounds more than the floor.
-    matrix.cell_costing("100,000 requests of the agent before it answers", 6 << 20, 21, 3, || {
+    // A request is a hundred microseconds and more of this program (a hundred thousand are eleven to thirteen seconds on a quiet laptop, more than the CPU that a cell is
+    // given, and two or three times that on a busy machine), and most of it is the cell's own: the message is made, written and read before the engine hears it. So the cell
+    // holds the engine to what it DOES with each request, counted, and the CPU is printed and is no bound: it says no to each once (`refused`), in one line, and asks the
+    // allocator for no more than a few kilobytes (a copy of what it has kept so far, which grows with the requests, is a hundred thousand times what one request asks for).
+    matrix.cell_counted("100,000 requests of the agent before it answers", 6 << 20, 3, || {
         let mut scribe = scribe_after(2);
-        let mut said = 0_usize;
+        let (mut said, mut asked) = (0_usize, 0_u64);
         for n in 0..100_000_u64 {
             let ask = json!({"jsonrpc": "2.0", "id": 1000 + n, "method": "session/request_permission", "params": {"sessionId": "s1", "toolCall": {"toolCallId": format!("t{n}"), "title": "Run it", "kind": "execute"}, "options": [{"optionId": "a", "name": "Allow", "kind": "allow_always"}]}});
             if let Some(message) = heard(&ask) {
-                said += scribe.hear(message).len();
+                let (lines, bytes) = asked_by(|| scribe.hear(message));
+                said += lines.len();
+                asked += bytes;
             }
         }
-        need(said <= 100_000 * 2, || format!("{said} lines were said to answer 100,000 requests"))
+        eprintln!("MEASURE one question flood | 100,000 requests of the agent | {said} lines said, {} told no, {asked} bytes asked of the allocator by the engine", scribe.refused());
+        need(said <= 100_000 * 2, || format!("{said} lines were said to answer 100,000 requests"))?;
+        need(scribe.refused() == 100_000, || format!("{} of 100,000 requests were told no", scribe.refused()))?;
+        need(asked < 100_000 * 8_192, || format!("the engine asked the allocator for {asked} bytes to answer 100,000 requests: more than 8 KiB for each"))
     });
     matrix.end();
 }
