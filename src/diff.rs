@@ -42,6 +42,10 @@ const HERE: &str = "  <-- here";
 /// What an agent is told of a comment whose line is not in the change any more: the block that follows is from before.
 const NO_LONGER: &str = "(this line is no longer in the change)";
 
+/// The first line of the words that `review_for_agent` writes: the words of a review are known again by it, and a test reads what went to an
+/// agent as a review by it.
+pub const REVIEW_HEAD: &str = "Review comments on the uncommitted changes (git diff):";
+
 /// What a line of a hunk is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
@@ -111,6 +115,21 @@ pub struct Comment {
     /// The last look at the file did not find the line in its change (it was written over, or the file is as it was
     /// committed): the head and the lines around are from when it was found, and an agent is told so.
     pub gone: bool,
+    /// Whether it was handed to an agent (`review_sent`): a comment stays on its line after that and says so.
+    pub sent: Sent,
+}
+
+/// Where a comment stands with the agent it was written for: it stays on its line after it was handed over, says to whom and when, and
+/// words written over it make it ready to be handed over again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Sent {
+    /// Written, and not handed over yet.
+    #[default]
+    Not,
+    /// Put on the line of an agent, called `who` there, at `at`.
+    To { who: String, at: std::time::SystemTime },
+    /// Handed over once, and its words are not what was handed over any more.
+    Edited,
 }
 
 impl Comment {
@@ -127,6 +146,36 @@ impl Comment {
             before: Vec::new(),
             after: Vec::new(),
             gone: false,
+            sent: Sent::Not,
+        }
+    }
+
+    /// New words for the comment. Words that differ from what a comment that was handed over said make it ready to be handed over again
+    /// (`Sent::Edited`); the same words, written down again, leave it as it was.
+    pub fn rewrite(&mut self, said: String) {
+        if said != self.said && matches!(self.sent, Sent::To { .. }) {
+            self.sent = Sent::Edited;
+        }
+        self.said = said;
+    }
+
+    /// The comment was put on the line of the agent called `who` at `at`.
+    pub fn hand_over(&mut self, who: &str, at: std::time::SystemTime) {
+        self.sent = Sent::To { who: who.to_string(), at };
+    }
+
+    /// Whether it goes with the next hand-over: it was never handed over, or it was and has been written over since.
+    pub fn is_ready(&self) -> bool {
+        !matches!(self.sent, Sent::To { .. })
+    }
+
+    /// The number of its line and whether it counts the old file's lines (a line that was taken out has none in the new one): what the line
+    /// over its words says as `line 5` or `old line 3`. None for a line that has no number.
+    pub fn number(&self) -> Option<(usize, bool)> {
+        match (self.side, self.old, self.new) {
+            (Side::Removed, Some(old), _) | (_, Some(old), None) => Some((old, true)),
+            (_, _, Some(new)) => Some((new, false)),
+            _ => None,
         }
     }
 
@@ -164,6 +213,40 @@ impl Comment {
             _ => "a line".to_string(),
         }
     }
+}
+
+/// What a review holds, counted for the words that are said over it: how many comments, of how many files, and how many of them are new,
+/// were handed over and are as they were, or were handed over and are written over since.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Tally {
+    pub total: usize,
+    pub files: usize,
+    pub new: usize,
+    pub edited: usize,
+    pub sent: usize,
+}
+
+impl Tally {
+    /// How many go with the next hand-over.
+    pub fn ready(&self) -> usize {
+        self.new + self.edited
+    }
+}
+
+/// The count of a review's comments (`Tally`).
+pub fn tally(comments: &[Comment]) -> Tally {
+    let mut files: Vec<&str> = comments.iter().map(|comment| comment.path.as_str()).collect();
+    files.sort_unstable();
+    files.dedup();
+    let mut counted = Tally { total: comments.len(), files: files.len(), ..Tally::default() };
+    for comment in comments {
+        match comment.sent {
+            Sent::Not => counted.new += 1,
+            Sent::Edited => counted.edited += 1,
+            Sent::To { .. } => counted.sent += 1,
+        }
+    }
+    counted
 }
 
 /// The comments on the lines of a file follow the lines when they move (what was written above them has
@@ -268,7 +351,7 @@ pub(crate) fn fenced(told: &str, mut block: String, cut: usize) -> String {
 /// it. Not more than `AROUND` lines on each side go with a comment, so that it takes a dozen lines at the most
 /// (one more when the line is not in the change any more, and the comment says so).
 pub fn review_for_agent(comments: &[Comment]) -> String {
-    let mut out = String::from("Review comments on the uncommitted changes (git diff):\n");
+    let mut out = format!("{REVIEW_HEAD}\n");
     for comment in comments.iter().take(MOST_COMMENTS) {
         let mut block = String::new();
         if !comment.head.is_empty() {
@@ -476,6 +559,8 @@ mod hostile_tests;
 mod at_least_tests;
 #[cfg(test)]
 mod crlf_tests;
+#[cfg(test)]
+mod sent_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

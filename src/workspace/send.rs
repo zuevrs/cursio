@@ -284,7 +284,11 @@ impl Workspace {
         self.say_for(pane, said.to_string(), false, SETTLED, cx);
         match send {
             Send::Hunk(_) => self.close_peek(window, cx),
-            Send::Review(_) => self.review_sent(window, cx),
+            Send::Review(_) => {
+                // The notes that went say to whom: the name the agent has on its tab.
+                let who = self.agent_choices(cx).into_iter().find(|choice| choice.pane == pane).map_or_else(|| tr!("the agent").to_string(), |choice| choice.name);
+                self.review_sent(&who, window, cx)
+            }
             _ => {}
         }
     }
