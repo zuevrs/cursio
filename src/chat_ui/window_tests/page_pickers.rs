@@ -40,9 +40,12 @@ fn page_window(cx: &mut TestAppContext, width: f32, height: f32) -> (WindowGuard
     (guard, handle, view, boxes)
 }
 
+/// What `watch` keeps: a word for each thing the Thread asked of its owner, and the foot of the chip that it was asked at (nothing for a tile).
+type Asked = Rc<RefCell<Vec<(String, i32, i32)>>>;
+
 /// What the Thread asked of its owner while a test ran: `folder X Y` and `place X Y` for a press on a chip (X and Y are the foot of the chip, rounded), `pick ID` for a tile
 /// and `done` for the page that is put away.
-fn watch(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<Vec<(String, i32, i32)>>>, impl Sized + use<>) {
+fn watch(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Asked, impl Sized + use<>) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let kept = seen.clone();
     let round = |at: &gpui_kit::Point<gpui_kit::Pixels>| (f32::from(at.x).round() as i32, f32::from(at.y).round() as i32);
