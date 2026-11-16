@@ -7,9 +7,9 @@
 use std::net::{TcpListener, TcpStream};
 #[cfg(unix)]
 use std::os::fd::AsRawFd;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use super::kit::read_answer_within;
+use super::kit::{Said, answered_as_wanted_for, read_answer_within};
 
 /// A connection that the other end has reset: a server took it in and let go of it with its linger set to nothing, which sends a reset in
 /// place of an end of file. It returns when the reset is on this side (the socket reports an event), so the test never races it.
@@ -52,4 +52,39 @@ fn an_answer_that_came_before_a_reset_is_still_read() {
     drop(server);
     let said = read_answer_within(&mut client, Duration::from_secs(5));
     assert_eq!((said.status, said.body.as_str()), (503, "busy"), "{said:?}");
+}
+
+/// What a door answers, with nothing else in it.
+fn answer(status: u16) -> Said {
+    Said { status, headers: Vec::new(), body: String::new() }
+}
+
+#[test]
+fn a_hostile_request_that_the_place_changed_is_sent_again_and_the_try_that_comes_as_written_is_the_one_that_counts() {
+    // The loopback of the laptop gave the door the chunked request with no trailer (a clean one, 200) twice, and as it was written the third time.
+    let mut answers = vec![200, 200, 400].into_iter();
+    let (said, tries) = answered_as_wanted_for(400, Duration::from_secs(30), || answer(answers.next().expect("no try after the one that was wanted")));
+    assert_eq!((said.status, tries), (400, 3), "{said:?}");
+}
+
+#[test]
+fn a_hostile_request_that_is_answered_as_wanted_is_sent_once() {
+    let mut sent = 0;
+    let (said, tries) = answered_as_wanted_for(400, Duration::from_secs(30), || {
+        sent += 1;
+        answer(400)
+    });
+    assert_eq!((said.status, tries, sent), (400, 1, 1), "{said:?}");
+}
+
+#[test]
+fn a_door_that_never_answers_as_wanted_is_held_to_its_last_answer_when_the_time_is_gone() {
+    let began = Instant::now();
+    let mut sent = 0;
+    let (said, tries) = answered_as_wanted_for(400, Duration::from_millis(150), || {
+        sent += 1;
+        answer(200)
+    });
+    assert_eq!((said.status, tries), (200, sent), "a door that does not refuse is not refusing at any try");
+    assert!(began.elapsed() >= Duration::from_millis(150), "it gave up after {:?}, before its time", began.elapsed());
 }
