@@ -1473,7 +1473,7 @@ pub(super) fn usage_ring(
     let ground = pane(theme);
     let color = ring_ink(usage.percent().map_or(super::calm::RingTone::Calm, super::calm::ring_tone), theme);
     let mark = match usage.percent() {
-        Some(percent) => div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)).into_any_element(),
+        Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
         None => super::field::lifted(SharedString::from(words.clone()), META).text_size(px(META)).text_color(color).into_any_element(),
     };
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
