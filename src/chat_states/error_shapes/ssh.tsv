@@ -1,0 +1,9 @@
+# What a failed turn says when the agent runs on another computer through ssh and the link failed: the words of the `ssh` program. The last row is a refusal of a key that no row says.
+lost	ssh: connect to host build-box port 22: Connection refused
+lost	kex_exchange_identification: read: Connection reset by peer
+lost	Connection closed by 10.0.0.5 port 22
+lost	ssh: connect to host 10.0.0.5 port 22: No route to host
+timed_out	ssh: connect to host build-box port 22: Connection timed out
+no_address	ssh: Could not resolve hostname build-box: Name or service not known
+not_verified	Host key verification failed.
+unknown	Permission denied (publickey).

@@ -24,19 +24,22 @@ fn failed_load(who: &str, said: &str, printed: Option<&str>) -> Vec<Event> {
 #[gpui_kit::test]
 fn a_failed_load_with_nothing_left_to_say_behind_details_has_no_details(cx: &mut TestAppContext) {
     let debug = format!("[session/create] sessionId={ID} phase=settings durationMs=12 cwd=/tmp/proj\n[session/create] sessionId={ID} phase=mcp durationMs=3 servers=1");
-    for (who, said, printed) in [
+    // MENDED to the new fact (`errors_form`): where the line is the window's own sentence the agent's words are behind `Details` (they were the line before), and where the
+    // line is the engine's own sentence there is nothing behind it, so no `Details`. What the adapter printed after the failure (a debug line) is behind it in neither.
+    for (who, said, printed, behind) in [
         // Claude Code's adapter prints its own debug lines after the failure, and a line of them is nothing for a person to read.
-        ("Claude Code", "no session: Resource not found".to_string(), Some(debug.as_str())),
-        ("Codex", format!("no session: Internal error (no rollout found for thread id {ID})"), None),
-        ("dsh", format!("no session: Invalid params: session is not resumable: {ID}"), None),
+        ("Claude Code", "no session: Resource not found".to_string(), Some(debug.as_str()), true),
+        ("Codex", format!("no session: Internal error (no rollout found for thread id {ID})"), None, true),
+        ("dsh", format!("no session: Invalid params: session is not resumable: {ID}"), None, true),
+        ("Claude Code", "it stopped before it was up".to_string(), Some(debug.as_str()), false),
     ] {
         let room = room_of(cx, true, failed_load(who, &said, printed));
         let seen = spots(cx, room.handle);
         for name in ["chat-state-card", "chat-state-reason", "chat-state-retry"] {
             assert!(seen.contains_key(name), "{who}: {name} is not drawn: {seen:?}");
         }
-        assert!(!seen.contains_key("chat-state-details"), "{who}: Details stands over nothing: {seen:?}");
-        assert!(!seen.contains_key("chat-state-detail-lines"), "{who}: {seen:?}");
+        assert_eq!(seen.contains_key("chat-state-details"), behind, "{who}: Details is there where the agent's words are behind it, and nowhere else: {seen:?}");
+        assert!(!seen.contains_key("chat-state-detail-lines"), "{who}: closed until it is pressed: {seen:?}");
     }
 }
 

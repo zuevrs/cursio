@@ -1,0 +1,14 @@
+# What a failed turn says when the model is Anthropic's: Claude Code's own line `API Error: <status> <body>` with the body of the API, and its plain sentences.
+# A row is the cause, a tab, and what was said (`<NL>` is a new line). The causes are the names in `errors_form_tests::CAUSES`.
+too_long	API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"prompt is too long: 215000 tokens > 200000 maximum"},"request_id":"req_011CVnTb8mXy4pQz9wLk2dEf"}
+refused	API Error: 400 {"type":"error","error":{"type":"invalid_request_error","message":"messages.1.content.0.type: Field required"},"request_id":"req_011CVnTb8mXy4pQz9wLk2dEf"}
+signed_out	API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_011CVnTb8mXy4pQz9wLk2dEf"}
+no_access	API Error: 403 {"type":"error","error":{"type":"permission_error","message":"Your API key does not have permission to use the specified resource."}}
+no_model	API Error: 404 {"type":"error","error":{"type":"not_found_error","message":"model: claude-3-opus-20240229"}}
+too_long	API Error: 413 {"type":"error","error":{"type":"request_too_large","message":"Request exceeds the maximum allowed number of bytes."}}
+rate_limit	API Error: 429 {"type":"error","error":{"type":"rate_limit_error","message":"This request would exceed your organization's rate limit of 50 requests per minute"}}
+busy	API Error: 500 {"type":"error","error":{"type":"api_error","message":"Internal server error"}}
+busy	API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}
+timed_out	API Error: 504 {"type":"error","error":{"type":"timeout_error","message":"Request timed out"}}
+plan_limit	Your credit balance is too low to access the Anthropic API. Please go to Plans & Billing to upgrade or purchase credits.
+signed_out	Invalid API key · Please run /login

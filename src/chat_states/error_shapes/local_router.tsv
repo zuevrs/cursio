@@ -1,0 +1,8 @@
+# What a failed turn says when the model is served by a router on the same computer (Ollama, vLLM, LiteLLM, LM Studio).
+no_model	{"error":"model 'llama9' not found, try pulling it first"}
+lost	Error: connect ECONNREFUSED 127.0.0.1:11434
+signed_out	litellm.AuthenticationError: AuthenticationError: OpenAIException - Incorrect API key provided: sk-xxxx
+too_long	{"object":"error","message":"This model's maximum context length is 32768 tokens. However, you requested 40000 tokens in the messages, Please reduce the length of the messages.","type":"BadRequestError","param":null,"code":400}
+refused	{"object":"error","message":"[{'type': 'missing', 'loc': ('body', 'messages'), 'msg': 'Field required', 'input': {}}]","type":"BadRequestError","param":null,"code":400}
+busy	{"error":{"message":"litellm.ServiceUnavailableError: No healthy deployment available","type":null,"param":null,"code":"503"}}
+lost	APIConnectionError: Connection error.

@@ -1,0 +1,6 @@
+# What a failed turn says when the model is Z.ai's (GLM): a body whose `error.code` is a number in a string (1001, 1113, 1302, 1305, 1308) and not a status.
+no_balance	{"error":{"code":"1113","message":"Insufficient balance or no resource package. Please recharge."}}
+signed_out	{"error":{"code":"1001","message":"Authorization parameter not received in Header, unable to authenticate"}}
+rate_limit	{"error":{"code":"1302","message":"Rate limit reached for requests"}}
+busy	{"error":{"code":"1305","message":"The service may be temporarily overloaded, please try again later"}}
+plan_limit	{"error":{"code":"1308","message":"Usage limit reached for 5 hour. Your limit will reset at 2026-11-16 21:30:00"}}

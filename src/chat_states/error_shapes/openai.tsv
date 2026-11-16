@@ -1,0 +1,10 @@
+# What a failed turn says when the model is OpenAI's, by the library of a program (the plain sentence with its status, the body, the object that Python prints).
+plan_limit	429 You exceeded your current quota, please check your plan and billing details. For more information on this error, read the docs: https://platform.openai.com/docs/guides/error-codes/api-errors.
+signed_out	401 Incorrect API key provided: sk-proj-********************abcd. You can find your API key at https://platform.openai.com/account/api-keys.
+no_model	{"error":{"message":"The model `gpt-5-preview` does not exist or you do not have access to it.","type":"invalid_request_error","param":null,"code":"model_not_found"}}
+too_long	{"error":{"message":"This model's maximum context length is 128000 tokens. However, your messages resulted in 150321 tokens. Please reduce the length of the messages.","type":"invalid_request_error","param":"messages","code":"context_length_exceeded"}}
+rate_limit	Error code: 429 - {'error': {'message': 'Rate limit reached for gpt-4o in organization org-abc on tokens per min (TPM): Limit 30000, Used 28000, Requested 4000. Please try again in 6s.', 'type': 'tokens', 'param': None, 'code': 'rate_limit_exceeded'}}
+busy	503 The engine is currently overloaded, please try again later.
+busy	500 The server had an error while processing your request. Sorry about that!
+refused	{"error":{"message":"Your request was rejected as a result of our safety system.","type":"invalid_request_error","param":null,"code":"content_policy_violation"}}
+no_access	403 Country, region, or territory not supported

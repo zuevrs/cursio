@@ -1648,6 +1648,19 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
                     .into_any_element(),
                 );
             }
+            // What was said is longer than the model takes, and the same would be refused again: the way on is a new Thread in this pane, as `/new` is.
+            chat_states::Action::NewThread => {
+                let view = view.clone();
+                action_els.push(
+                    named(
+                        error_button(Button::new(("chat-error-new-thread", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-new-thread")).on_click(move |_: &ClickEvent, _, cx| {
+                            view.update(cx, |_, cx| cx.emit(ChatEvent::NewChat)).ok();
+                        }),
+                        || "chat-error-new-thread".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
             // The limit line's own way on: the list of agents' choice for the agent that is ready, which goes on in this pane with the old messages
             // above `Continued with ...` (`Workspace::pick_agent`).
             chat_states::Action::ContinueWith(_) => {

@@ -4,12 +4,14 @@
 use super::*;
 use crate::testkit::hostile;
 
+// The line is no longer the first sentence of what was said (that was half of a raw sentence, and `first_sentence` is gone): it is one sentence of the table
+// of `errors_form`, whatever text it is given, and a text that no row says is `The agent stopped with an error`.
 #[test]
-fn the_first_sentence_of_what_a_program_said_is_one_line_cut_between_letters() {
+fn the_line_of_what_a_program_said_is_one_short_line_whatever_the_text() {
     hostile::each_cut(0, |text, _| {
         for said in [text.to_string(), format!("Error: {text}. More."), format!("{{\"error\":{{\"message\":\"{}\"}}}}", text.replace(['"', '\\'], "")), text.repeat(30)] {
-            let out = first_sentence(&said);
-            assert!(!out.is_empty() && !out.contains('\n'), "{out:?}");
+            let out = plain_error(&said).line;
+            assert!(!out.is_empty() && !out.contains('\n') && out.chars().count() <= MOST_LINE, "{out:?}");
         }
     });
 }

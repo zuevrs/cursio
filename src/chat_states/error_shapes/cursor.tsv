@@ -1,0 +1,6 @@
+# What a failed turn says when Cursor Agent is the agent: the engine's lead (whose it is) and the sentence or the code of the service (`ConnectError: [code] ...`).
+signed_out	Cursor Agent is not signed in: Please sign in to continue
+plan_limit	Cursor Agent hit its plan limit: Upgrade your plan to continue
+busy	Cursor Agent's service is overloaded: Error: [unavailable] the model service did not answer
+rate_limit	ConnectError: [resource_exhausted] Error
+signed_out	ConnectError: [unauthenticated] Error

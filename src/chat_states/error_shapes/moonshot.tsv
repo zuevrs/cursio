@@ -1,0 +1,6 @@
+# What a failed turn says when the model is Moonshot's (Kimi): `error.message` and an `error.type` that ends in `_error`.
+signed_out	{"error":{"message":"Invalid Authentication","type":"invalid_authentication_error"}}
+no_balance	{"error":{"message":"Your account org-abc<ak-xyz> is suspended due to insufficient balance, please recharge your account or check your plan and billing details","type":"exceeded_current_quota_error"}}
+too_long	{"error":{"message":"Your request exceeded model token limit: 262144 (requested: 281034)","type":"invalid_request_error"}}
+no_model	{"error":{"message":"Not found the model kimi-k9 or Permission denied","type":"resource_not_found_error"}}
+rate_limit	{"error":{"message":"Your account org-abc<ak-xyz> request reached max concurrency: 3, please try again after 1 seconds","type":"rate_limit_reached_error"}}

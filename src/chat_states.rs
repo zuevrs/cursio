@@ -35,6 +35,8 @@ pub use ended::{
 };
 #[cfg(test)]
 pub use ended::ended_details_in;
+mod errors_form;
+pub use errors_form::request_id_of as extract_request_id;
 pub mod continue_with;
 pub(crate) mod cold;
 pub(crate) mod starters;
@@ -84,7 +86,7 @@ pub(crate) mod words {
     pub const SESSION_GONE: &str = "The agent no longer has the earlier messages";
     pub const NOT_LOADED: &str = "The agent could not load the earlier messages";
     pub const REFUSED: &str = "The agent declined to answer";
-    // The agent's error had no message (`says_nothing`), or no sentence in it (`first_sentence`): the line says that the agent gave none.
+    // The agent's error had no message, or no sentence in it (`errors_form`, `says_nothing`): the line says that the agent gave none.
     pub const NO_REASON: &str = "The agent gave no reason";
 
     // What can be done.
@@ -1499,6 +1501,8 @@ pub enum Action {
     SwitchAccount { profile: String },
     /// The agent is gone to in its own screen, where it signs in.
     SignIn,
+    /// A new Thread in this pane, with the agent's messages left behind: what was said is longer than the model takes, and the same would be refused again.
+    NewThread,
     /// A limit that no account of the agent gets round: the Thread goes on with this other agent that is ready, in the same pane, with the
     /// old messages above the note `Continued with ...` (`continue_with::next_ready_agent`, `Workspace::pick_agent`).
     ContinueWith(crate::vendors::VendorId),
@@ -1513,6 +1517,7 @@ impl Action {
             Action::SwitchModel => Borrowed(words::SWITCH_MODEL),
             Action::SwitchAccount { .. } => Borrowed(words::SWITCH_ACCOUNT),
             Action::SignIn => Borrowed(words::SIGN_IN),
+            Action::NewThread => Borrowed(tr!(errors_form::say::NEW_THREAD)),
             Action::ContinueWith(agent) => Owned(format!("{} {}", words::CONTINUE_WITH, agent.spec().display_name)),
         }
     }
@@ -1538,9 +1543,9 @@ pub fn plain_error(raw: &str) -> Plain {
 /// The same at `now`, and with the profile of another account of the agent that is ready (`next_profile`), where there is one: a limit
 /// that one account ran into is got round with another, which is then the one thing the line offers.
 ///
-/// What is made plain is what the agents say in words that every one of them repeats: a limit (rate or plan), a model that is not to be
-/// had, being signed out, a connection that was lost or a service that is busy, a session that another program holds or that is gone.
-/// Anything else is left as it is said: its own first sentence, and the rest behind `details`.
+/// Every failure is one calm sentence, whatever agent or provider said it and in whatever shape (a body of JSON, a status of HTTP, a word of a
+/// socket, a sentence): `errors_form` decides by the form of the text, and its table says what each cause is. What is said is whole behind `details`.
+/// Where no row of the table says what happened, the line says that the agent stopped with an error, and nothing else.
 pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plain {
     plain_error_for(raw, next_profile, None, now)
 }
@@ -1551,56 +1556,7 @@ pub fn plain_error_with(raw: &str, next_profile: Option<&str>, now: i64) -> Plai
 /// that stopped has room.
 pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option<crate::vendors::VendorId>, now: i64) -> Plain {
     let said = clean_error_words(raw);
-    let lower = said.to_ascii_lowercase();
-    let again = Some(Action::TryAgain);
-    let mut also = None;
-    let (line, action) = if says_nothing(&lower) {
-        (words::NO_REASON.to_string(), again)
-    } else if is_start_timeout(said) {
-        (words::DID_NOT_START.to_string(), again)
-    } else if crate::vendors::own_log::words_of(said).is_some() {
-        // The agent's provider refused the request, and the agent said so only in its own log, which the engine read (`acp::engine::own_log`,
-        // `fix182`, b721). The sentence is the agent's own, written for a person (OpenCode's says to subscribe, with the link), so it is the line
-        // as it stands, with the engine's lead-in that says whose it is, and not the words that every limit has: it is no limit of an account of
-        // ours to switch, and the same message would be refused again. What is offered is the two ways out that there are: another model, and
-        // the agent that a Thread can go on with (`continue_with`).
-        also = next_agent.map(Action::ContinueWith);
-        (provider_line(said), Some(Action::SwitchModel))
-    } else if is_model_not_available(&lower) {
-        (words::MODEL_NOT_AVAILABLE.to_string(), Some(Action::SwitchModel))
-    } else if crate::accounts::is_rate_limit_error(said) {
-        let reset = crate::accounts::parse_reset_at(said, now);
-        let wait = reset.filter(|&at| at > now).map(|at| format_reset_wait(at - now));
-        // A time that the words gave and that is past: the limit has lifted, and the agent that stopped is the one to ask again.
-        let lifted = reset.is_some_and(|at| at <= now);
-        let action = match (next_profile.map(str::trim).filter(|profile| !profile.is_empty()), next_agent.filter(|_| !lifted)) {
-            (Some(profile), _) => Action::SwitchAccount { profile: profile.to_string() },
-            (None, Some(agent)) => Action::ContinueWith(agent),
-            (None, None) => Action::TryAgain,
-        };
-        (words::limit(limit_kind_of(&lower), wait.as_deref()), Some(action))
-    } else if is_out_of_balance(&lower) {
-        // The provider's account behind the model has nothing left (DeepSeek's `402 Insufficient Balance`): no account of ours to switch and the same
-        // message would be refused again, so the one way out that is offered is another model. A plan that ran out of credits is a limit, above.
-        (words::NO_BALANCE.to_string(), Some(Action::SwitchModel))
-    } else if is_signed_out(&lower) {
-        let failed = ["signing in failed", "sign-in failed", "sign in failed"].iter().any(|phrase| lower.contains(phrase));
-        ((if failed { words::SIGN_IN_FAILED } else { words::NOT_SIGNED_IN }).to_string(), Some(Action::SignIn))
-    } else if is_in_use(&lower) {
-        (words::IN_USE.to_string(), again)
-    } else if is_session_gone(&lower) {
-        (words::SESSION_GONE.to_string(), again)
-    } else if lower.contains("session load") {
-        (words::NOT_LOADED.to_string(), again)
-    } else if is_connection_lost(&lower) {
-        (words::CONNECTION_LOST.to_string(), again)
-    } else if is_service_busy(&lower) {
-        (words::SERVICE_BUSY.to_string(), again)
-    } else if lower.trim_end_matches('.') == "it refused" {
-        (words::REFUSED.to_string(), again)
-    } else {
-        (first_sentence(said), again)
-    };
+    let (line, action, also) = errors_form::tell(said, next_profile, next_agent, now);
     // The line says all of it when it is the program's own words as they were (a capital in front, a full stop gone): nothing is behind `more`. A start
     // that was given up on has only what the agent printed first behind it: the rest of the engine's words are its guess of the cause, and are not the agent's.
     let details = if is_start_timeout(said) {
@@ -1654,60 +1610,6 @@ pub fn did_not_start_line(who: &str) -> String {
 /// How long the one line of a failure may be, in characters: more than that is cut at a word, and the whole is behind `more`.
 const MOST_LINE: usize = 84;
 
-/// Whether the words say nothing that a person could use: the program's own word for "it failed", or the placeholder that stands where
-/// its message was missing.
-fn says_nothing(lower: &str) -> bool {
-    // `it failed` is what the engine puts where an agent's error had no message (`acp::wire`): the same nothing.
-    matches!(lower.trim_end_matches('.'), "" | "error" | "failed" | "it failed" | "turn failed" | "unknown error" | "an error occurred" | "internal error")
-        || is_placeholder(lower)
-}
-
-/// Whether this is the word that a provider or a library puts where a message was missing (`<none>`, `(null)`, `undefined`, `N/A`), and
-/// no message of its own. The list is closed: a sentence that only begins with one of them (`None of the files could be read`) is the
-/// program's own words.
-fn is_placeholder(text: &str) -> bool {
-    let word = text.trim().trim_end_matches('.').trim();
-    let word = word.strip_prefix(['<', '(', '[']).and_then(|rest| rest.strip_suffix(['>', ')', ']'])).unwrap_or(word).trim();
-    ["none", "null", "nil", "undefined", "n/a"].iter().any(|placeholder| word.eq_ignore_ascii_case(placeholder))
-}
-
-/// The first sentence of what the program said, as one line: its own words, with a capital in front, and cut at a word where they run on.
-/// The message of the JSON that an error carries is what is read, and not the JSON; `Internal error (the reason)` is the name of a code
-/// and then the reason, and the reason is what is read (as `failure_words` reads it).
-fn first_sentence(said: &str) -> String {
-    let said = json_message(said).unwrap_or_else(|| said.to_string());
-    let said = said.trim();
-    let said = said.strip_prefix("Internal error (").and_then(|rest| rest.strip_suffix(')')).unwrap_or(said);
-    let line = said.lines().map(str::trim).find(|line| !line.is_empty()).unwrap_or_default();
-    // words-allow: The prefixes of a program's own error line that are cut off, so that the sentence is what is shown: they are matched, not said
-    let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
-    let end = line.find(". ").map_or(line.len(), |at| at + 1);
-    let sentence = without_request_id(line[..end].trim().trim_end_matches('.').trim_end());
-    if sentence.is_empty() || is_placeholder(sentence) { words::NO_REASON.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
-}
-
-/// `sentence` without the brackets at its end that only carry the request's id (`API Error: 402 Insufficient Balance (request_id: req_019abc)`): the id is the button
-/// `Copy request ID` and the whole of it stays behind `more`, and a line that ends in half of an id is noise.
-fn without_request_id(sentence: &str) -> &str {
-    for (open, close) in [(" (", ')'), (" [", ']')] {
-        let Some(at) = sentence.rfind(open).filter(|_| sentence.ends_with(close)) else { continue };
-        let inner = sentence[at..].to_ascii_lowercase();
-        if ["request_id", "request id", "request-id", "requestid"].iter().any(|key| inner.contains(key)) {
-            return sentence[..at].trim_end();
-        }
-    }
-    sentence
-}
-
-/// The message of the JSON in an error (`API Error: 400 {"type":"error","error":{"message":"..."}}`), where there is one.
-fn json_message(said: &str) -> Option<String> {
-    let start = said.find('{')?;
-    let value = serde_json::Deserializer::from_str(&said[start..]).into_iter::<serde_json::Value>().next()?.ok()?;
-    let error = value.get("error");
-    let message = error.and_then(|error| error.get("message")).or_else(|| value.get("message")).or(error)?.as_str()?.trim();
-    (!message.is_empty()).then(|| message.to_string())
-}
-
 /// `text` cut to `most` characters at the last word that fits (not where that loses more than a third of it), with an ellipsis.
 fn cut_at_word(text: &str, most: usize) -> String {
     if text.chars().count() <= most {
@@ -1716,109 +1618,6 @@ fn cut_at_word(text: &str, most: usize) -> String {
     let head = crate::graphemes::head(text, most.saturating_sub(1));
     let keep = head.rfind(' ').filter(|&at| at * 3 >= head.len() * 2).unwrap_or(head.len());
     format!("{}\u{2026}", head[..keep].trim_end_matches([',', ';', ':', '.', ' ']))
-}
-/// Extracts a Request ID (such as `req_019abc...` or `request_id: ...`) from an error message when present.
-pub fn extract_request_id(text: &str) -> Option<String> {
-    let lower = text.to_ascii_lowercase();
-    for marker in ["\"request_id\"", "\"requestid\"", "request_id:", "request-id:", "request id:", "x-request-id:"] {
-        if let Some(pos) = lower.find(marker) {
-            let after = &text[pos + marker.len()..];
-            let trimmed = after.trim_start_matches(|ch: char| ch.is_whitespace() || matches!(ch, ':' | '=' | '"' | '\''));
-            let id: String = trimmed
-                .chars()
-                .take_while(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
-                .collect();
-            if id.len() >= 6 {
-                return Some(id);
-            }
-        }
-    }
-    for token in text.split(|ch: char| ch.is_whitespace() || matches!(ch, ',' | ';' | '(' | ')' | '[' | ']' | '{' | '}' | '"' | '\'')) {
-        let tok = token.trim_matches(|ch: char| matches!(ch, '.' | ':'));
-        if tok.starts_with("req_")
-            && tok.len() >= 8
-            && tok.chars().all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-'))
-        {
-            return Some(tok.to_string());
-        }
-    }
-    None
-}
-
-fn is_model_not_available(lower: &str) -> bool {
-    if lower.contains("overloaded") {
-        return false;
-    }
-    lower.contains("model_not_found")
-        || (lower.contains("not_found_error") && lower.contains("model"))
-        || lower.contains("model not available")
-        || lower.contains("model is not available")
-        || lower.contains("model unavailable")
-        || lower.contains("model is unavailable")
-        || lower.contains("unknown model")
-        || lower.contains("unknown acp model")
-        || lower.contains("invalid model")
-        || lower.contains("unsupported model")
-        || lower.contains("model is not supported")
-        || (lower.contains("model")
-            && (lower.contains("does not exist")
-                || lower.contains("do not have access")
-                || lower.contains("not available on your plan")))
-}
-
-/// Whether the program says that the account its model is paid from has nothing left: a provider's `402` (DeepSeek's words for it are `Insufficient Balance`) or the
-/// reason phrase of that status. A plan that ran out of credits on an agent that knows its plan (`credit balance is too low`, `out of credits`) is a limit and is told
-/// as one (`accounts::is_rate_limit_error`, which is asked first).
-fn is_out_of_balance(lower: &str) -> bool {
-    lower.contains("insufficient balance")
-        || lower.contains("insufficient_balance")
-        || lower.contains("payment required")
-        || has_status(lower, "402", &["balance", "credit", "billing", "payment"])
-}
-
-fn limit_kind_of(lower: &str) -> LimitKind {
-    if lower.contains("insufficient_quota")
-        || lower.contains("insufficient quota")
-        || lower.contains("exceeded your current quota")
-        || lower.contains("usage_limit")
-        || lower.contains("usage limit")
-        || lower.contains("plan limit")
-        || lower.contains("monthly limit")
-        || lower.contains("spending limit")
-        || lower.contains("weekly limit")
-        || lower.contains("out of credits")
-        || lower.contains("credit balance")
-    {
-        LimitKind::Plan
-    } else {
-        LimitKind::Rate
-    }
-}
-
-/// Whether `lower` has the status `code` as a word of its own, and says that it is about a request (a number alone is nothing).
-fn has_status(lower: &str, code: &str, near: &[&str]) -> bool {
-    lower.split(|ch: char| !ch.is_ascii_alphanumeric()).any(|word| word == code) && near.iter().any(|word| lower.contains(word))
-}
-
-/// Whether the program says that nothing is signed in, or that signing in failed, in one of the ways the agents say it.
-fn is_signed_out(lower: &str) -> bool {
-    const PHRASES: [&str; 14] = [
-        "not signed in",
-        "not logged in",
-        "signing in failed",
-        "sign-in failed",
-        "sign in failed",
-        "/login",
-        "invalid api key",
-        "invalid x-api-key",
-        "invalid_api_key",
-        "incorrect api key",
-        "authentication_error",
-        "authentication failed",
-        "unauthorized",
-        "token has expired",
-    ];
-    PHRASES.iter().any(|phrase| lower.contains(phrase)) || has_status(lower, "401", &["http", "status", "error"])
 }
 
 /// Whether another program has the session: the agent refuses a session that one other is working in.
@@ -1841,42 +1640,6 @@ fn is_session_gone(lower: &str) -> bool {
     ]
     .iter()
     .any(|phrase| lower.contains(phrase))
-}
-
-/// Whether the connection to the service was lost, in one of the ways that a program says it.
-fn is_connection_lost(lower: &str) -> bool {
-    [
-        "connection reset",
-        "econnreset",
-        "etimedout",
-        "econnrefused",
-        "ehostunreach",
-        "enetunreach",
-        "broken pipe",
-        "connection closed",
-        "connection refused",
-        "connection failed",
-        "connection lost",
-        "connection dropped",
-        "socket hang up",
-        "unexpected eof",
-        "early eof",
-        "network error",
-        "fetch failed",
-        "dns error",
-        "tls handshake",
-        "timed out",
-    ]
-    .iter()
-    .any(|phrase| lower.contains(phrase))
-}
-
-/// Whether the service answered that it cannot take the request now: overloaded, or a server error of its own.
-fn is_service_busy(lower: &str) -> bool {
-    if ["overloaded", "service unavailable", "bad gateway", "gateway timeout", "internal server error", "upstream server error"].iter().any(|phrase| lower.contains(phrase)) {
-        return true;
-    }
-    ["500", "502", "503", "504", "520", "522", "524", "529"].iter().any(|code| has_status(lower, code, &["http", "status", "error", "gateway", "unavailable", "timeout", "server"]))
 }
 
 fn format_reset_wait(secs: i64) -> String {
@@ -1980,6 +1743,8 @@ impl Render for States {
 
 #[cfg(test)]
 mod balance_tests;
+#[cfg(test)]
+mod errors_form_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
@@ -2097,8 +1862,11 @@ mod tests {
     #[test]
     fn behind_details_are_the_words_of_the_program_and_what_it_printed_with_no_line_twice() {
         let printed = |lines: &[&str]| lines.iter().map(|line| line.to_string()).collect::<Vec<_>>();
-        // A reason that the line says as it was said has nothing of its own behind it: the lines that were printed are all.
-        assert_eq!(detail_lines("the session file is locked", &printed(&["at open (adapter.js:12:3)"])), ["at open (adapter.js:12:3)"]);
+        // MENDED to the new fact (`errors_form`): a reason that no row of the table says is not the line (which says only that the agent stopped with an error), so it
+        // is given whole and first, and what was printed comes after it. It was the printed lines alone, while the line was the first words of the reason.
+        assert_eq!(detail_lines("the session file is locked", &printed(&["at open (adapter.js:12:3)"])), ["the session file is locked", "at open (adapter.js:12:3)"]);
+        // A reason that the line says as it was said, which is what the engine's own sentence is, has nothing of its own behind it: the lines that were printed are all.
+        assert_eq!(detail_lines("it stopped before it was up", &printed(&["at open (adapter.js:12:3)"])), ["at open (adapter.js:12:3)"]);
         // One that the line made plain is given whole, and first.
         assert_eq!(detail_lines("ECONNRESET: socket hang up", &printed(&["at open (adapter.js:12:3)"])), ["ECONNRESET: socket hang up", "at open (adapter.js:12:3)"]);
         assert_eq!(detail_lines("ECONNRESET: socket hang up", &printed(&["ECONNRESET: socket hang up"])), ["ECONNRESET: socket hang up"]);
@@ -2377,7 +2145,8 @@ mod tests {
     fn a_state_is_told_in_a_line() {
         assert_eq!(describe(&State::Plain, "A"), "plain");
         assert_eq!(describe(&State::Loading { waiting: None }, "A"), "loading");
-        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This Thread did not open: Boom [1 lines]");
+        // MENDED to the new fact (`errors_form`): words that no row says are one line that the agent stopped with an error, and they are the first line behind `Details`.
+        assert_eq!(describe(&State::Failed { words: "boom".into(), details: vec!["x".into()] }, "A"), "failed: This Thread did not open: The agent stopped with an error [2 lines]");
         assert_eq!(describe(&State::Silent { only_resumed: true }, "Codex"), "silent: Codex does not show the earlier messages, but it remembers them");
         assert_eq!(capitalised("waiting for it"), "Waiting for it");
         assert_eq!(capitalised(""), "");
@@ -2431,16 +2200,17 @@ mod tests {
             // The other way to nothing: words were said, and there is no sentence in them once the program's own prefix is off.
             ("Error:", None, "The agent gave no reason", again.clone()),
             ("it failed: Internal error ()", None, "The agent gave no reason", again.clone()),
-            // What is not known is its own first sentence, with a capital: no name of a kind in front of it, and no JSON.
-            ("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)", None, "The session file is locked", again.clone()),
-            ("Disk full. Free some space and try again", None, "Disk full", again.clone()),
-            // The name of a code and then the reason (`Failure::said`): the reason is what a person reads.
-            ("it failed: Internal error (the plugin store is read-only)", None, "The plugin store is read-only", again.clone()),
+            // MENDED to the new fact (`errors_form`): what no row of its table says is the one line that the agent stopped with an error, and what was
+            // said is whole behind `more`. It was the first sentence of what was said, which was half of a raw sentence.
+            ("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)", None, "The agent stopped with an error", again.clone()),
+            ("Disk full. Free some space and try again", None, "The agent stopped with an error", again.clone()),
+            ("it failed: Internal error (the plugin store is read-only)", None, "The agent stopped with an error", again.clone()),
+            // MENDED likewise: a body that says the prompt is too long for the model is that, in the window's words, and the way on is a new Thread.
             (
                 "API Error: 400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"prompt is too long: 215000 tokens > 200000 maximum\"}}",
                 None,
-                "Prompt is too long: 215000 tokens > 200000 maximum",
-                again.clone(),
+                "The messages are too long for this model",
+                Some(Action::NewThread),
             ),
         ];
         for (raw, profile, line, action) in table {
@@ -2454,8 +2224,8 @@ mod tests {
     #[test]
     fn a_failure_with_no_message_says_that_the_agent_gave_no_reason_and_still_offers_try_again() {
         let plain = |raw: &str| plain_error_with(raw, None, 1_700_000_000);
-        // Both ways to nothing say it: the words are the program's own word for "it failed" (`says_nothing`), or there is no sentence
-        // left in them once the program's own prefix is off (`first_sentence`).
+        // Both ways to nothing say it: the words are the program's own word for "it failed", or there is no sentence left in them once the name of
+        // a code and the program's own prefix are off (`errors_form`, `says_nothing`).
         for raw in ["", "it failed: it failed", "unknown error", "internal error", "Error:", "it failed: Internal error ()"] {
             let said = plain(raw);
             assert_eq!(said.line, "The agent gave no reason", "the line for {raw:?}");
@@ -2464,7 +2234,9 @@ mod tests {
         // Nothing else on the line changed: what the program said is behind `more` as it was said, and a failure that said something is as before.
         assert_eq!(plain("").details, "");
         assert_eq!(plain("Error:").details, "Error:");
-        assert_eq!(plain("Disk full. Free some space and try again").line, "Disk full");
+        // MENDED to the new fact: a sentence that no row says is no longer told by its first words, and the whole of it is behind `more`.
+        assert_eq!(plain("Disk full. Free some space and try again").line, "The agent stopped with an error");
+        assert_eq!(plain("Disk full. Free some space and try again").details, "Disk full. Free some space and try again");
         // The card of a Thread that did not open says it under its heading, with nothing behind `Details` to read.
         assert_eq!(
             describe(&State::Failed { words: String::new(), details: Vec::new() }, "Claude Code"),
@@ -2502,10 +2274,13 @@ mod tests {
             assert_eq!(said.action, Some(Action::TryAgain), "the one thing to do for {raw:?}");
             assert!(!said.details.is_empty(), "what the program said stays behind `more` for {raw:?}");
         }
-        // Words that have the same letters in them are the program's own words and are said.
-        assert_eq!(plain("it failed: None of the files could be read").line, "None of the files could be read");
-        assert_eq!(plain("it failed: Null pointer in the adapter").line, "Null pointer in the adapter");
-        assert_eq!(plain("it failed: Internal error (the plugin store is read-only)").line, "The plugin store is read-only");
+        // Words that only begin with the letters of one are no placeholder: they are a sentence that no row says (MENDED to the new fact: it was said as
+        // its first words), and the whole of it is behind `more`.
+        for raw in ["it failed: None of the files could be read", "it failed: Null pointer in the adapter", "it failed: Internal error (the plugin store is read-only)"] {
+            let said = plain(raw);
+            assert_eq!(said.line, "The agent stopped with an error", "{raw}");
+            assert_eq!(said.details, clean_error_words(raw), "{raw}");
+        }
     }
 
     #[test]
@@ -2514,15 +2289,16 @@ mod tests {
         // A line that is not the words themselves leaves them whole behind it, without the engine's `it failed:`.
         assert_eq!(plain("it failed: ECONNRESET: socket hang up").details, "ECONNRESET: socket hang up");
         assert_eq!(plain("it failed: Error: the session file is locked\n  at open (adapter.js:12:3)").details, "Error: the session file is locked\n  at open (adapter.js:12:3)");
-        // One that says all of them has nothing behind it.
-        assert_eq!(plain("Disk full").details, "");
-        assert_eq!(plain("boom").details, "", "a capital in front of its words is not something that was left out");
+        // MENDED to the new fact: what no row says is no longer the first words of what was said, so the whole of it is behind the line, and no sentence of the
+        // program's own is "the line itself" (the engine's own sentences are the one exception, `errors_form::OWN`).
+        assert_eq!(plain("Disk full").details, "Disk full");
+        assert_eq!(plain("boom").details, "boom");
+        assert_eq!(plain("The answer did not come after pi tried again").details, "", "the engine's own sentence says all of it");
         assert_eq!(plain("").details, "");
-        // A sentence that runs on is cut at a word, and the whole is behind it.
+        // A text that runs on is one line all the same, and the whole is behind it.
         let long = format!("Unexpected failure while serializing the tool payload: {}", "alpha beta gamma delta ".repeat(15));
         let cut = plain(&long);
-        assert!(cut.line.ends_with('\u{2026}') && cut.line.chars().count() <= MOST_LINE, "{}", cut.line);
-        assert!(cut.line.starts_with("Unexpected failure while serializing the tool payload"), "{}", cut.line);
+        assert_eq!(cut.line, "The agent stopped with an error");
         assert_eq!(cut.details, long.trim());
         // The request id the service gave stays where it can be found, for the button that copies it.
         let said = "Connection reset by peer (ECONNRESET) [request_id: req_019abcxyz99]";
@@ -2543,6 +2319,7 @@ mod tests {
         assert_eq!(Action::SwitchModel.label(), "Switch model");
         assert_eq!(Action::SwitchAccount { profile: "work".into() }.label(), "Switch account");
         assert_eq!(Action::SignIn.label(), "Sign in");
+        assert_eq!(Action::NewThread.label(), "New Thread");
         // The line of a stopped turn: always "Stopped", and the reason where the agent gave one.
         assert_eq!(stopped_line_words(""), "Stopped");
         assert_eq!(stopped_line_words("cancelled"), "Stopped");
