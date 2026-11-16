@@ -171,16 +171,25 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, SELECTED_STEP)
 }
 
+/// How far the chosen choice of a DARK look is taken towards the text on the glass that macOS 26 tints itself (`Theme::glass` with `tint_counted`), where `PRESSED_STEP` no longer tells it from its
+/// track. The pane under a row of choices there is the list's own tone (`Theme::card_on_ground` paints nothing), which is lighter than the pane that 15 per cent was found on, and a track and a choice
+/// that are see-through read nearer to each other on a lighter ground: over a white desktop the same step left Cursio Dark at 1.123 : 1 and GitHub Dark at 1.129, under the floor of
+/// `controls::chosen_tests` (1.15). This is the least step of one point at which that pin finds no row under its floor, in every dark look over a black, a grey and a white desktop (0.15 leaves those
+/// four). The words on the choice still read what the pin asks of them, and nothing else of the glass moves with it: the hold of its words reads this fill as one of its surfaces and finds them all
+/// readable as they are. The lift of the library's row in the Settings (`controls::chosen_lift_colour`) stands on the solid sheet, reads the floor without more, and keeps `PRESSED_STEP`.
+pub const CHOSEN_STEP_TINTED: f32 = 0.16;
+
 /// What the choice that is chosen in a track is filled with (`controls::chosen_fill`, and the picture that is chosen in a row of pictures): the panel tone itself on a light look,
 /// and that tone taken `PRESSED_STEP` of the way towards the text on a dark one. A choice is raised in a well, and on a light look the paper is the raised tone and the well a step
 /// under it (1.22 : 1 in Classic), but on a dark look the raised tone is the pane's own colour and the well a third of it, which on Cursio Dark is 1.09 : 1 and on the Glass, where
 /// both are see-through, 1.00 to 1.05 over a white desktop: the chosen choice was the colour of its track («на черной - вообще не понятно что выбрано», 2026-11-16).
-/// `PRESSED_STEP` is the least step of the three the design has that tells them apart by the floor of `controls::chosen_tests` in every dark look, Classic and both Glasses,
-/// over a black, a grey and a white desktop (`SELECTED_STEP` leaves 1.07 on Cursio Dark over a white desktop), and it is the step of the open tab's pill (`pill_active` is the text
-/// at 15 per cent), so a thing that is "the one" on a dark look is lit by the same amount. A light look keeps the tone: it cannot be lighter than the paper, and a step towards the
-/// text would bring it nearer to its track.
+/// `PRESSED_STEP` is the least step of the three the design has that tells them apart by the floor of `controls::chosen_tests` in every dark look, in Classic and on the Glass of a Mac
+/// that has no tint of the system's, over a black, a grey and a white desktop (`SELECTED_STEP` leaves 1.07 on Cursio Dark over a white desktop), and it is the step of the open tab's pill
+/// (`pill_active` is the text at 15 per cent), so a thing that is "the one" on a dark look is lit by the same amount. On the glass that macOS 26 tints itself it is `CHOSEN_STEP_TINTED`,
+/// a little more. A light look keeps the tone: it cannot be lighter than the paper, and a step towards the text would bring it nearer to its track.
 pub fn chosen(theme: &Theme) -> Hsla {
     match theme.appearance {
+        Appearance::Dark if theme.glass && theme.tint_counted => lit(theme, Tone::Panel, CHOSEN_STEP_TINTED),
         Appearance::Dark => lit(theme, Tone::Panel, PRESSED_STEP),
         Appearance::Light => fill(theme, Tone::Panel),
     }

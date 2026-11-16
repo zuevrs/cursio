@@ -20,12 +20,13 @@
 
 use super::*;
 use crate::glass_style::{Platform, Strength};
-use crate::theme::{Appearance, PRESSED_STEP, Theme, contrast, over, schemes};
+use crate::theme::{Appearance, PRESSED_STEP, Theme, contrast, mix, over, schemes};
 use gpui_kit::{Fill, Hsla, hsla};
 
 /// The least that the fill of the chosen choice reads against the track it is raised in, as the web counts contrast. Cursio Light reads 1.22 : 1 in Classic (a white choice in a
-/// well 9 per cent under the paper) and has been easy to read; 1.15 is the least this rule allows itself, and with the step a dark look now takes (`design::chosen`) every dark
-/// cell comes to 1.20 or more. Under it the two are one grey: GitHub Dark in Classic was 1.085 and Cursio Dark 1.088, and the Glass of a dark look over a white desktop 1.00 to 1.05.
+/// well 9 per cent under the paper) and has been easy to read; 1.15 is the least this rule allows itself, and with the step a dark look takes (`design::chosen`: `PRESSED_STEP`, and
+/// `CHOSEN_STEP_TINTED` on the glass of macOS 26, where the pane is the list's own tone) every dark cell reads it. Under it the two are one grey: GitHub Dark in Classic was 1.085 and Cursio Dark 1.088,
+/// and the Glass of a dark look over a white desktop 1.00 to 1.05.
 const FLOOR: f32 = 1.15;
 
 /// What the light looks read on the Glass today, and are KEPT at: there the chosen choice is the panel's own fill (68 per cent of the paper) in a well of 50 per cent of the sunken
@@ -411,16 +412,24 @@ fn a_look_of_the_light_family_is_what_it_was_the_chosen_choice_is_the_panel_tone
 fn the_chosen_fill_of_a_dark_look_is_the_panel_tone_taken_by_the_step_of_the_open_tab_and_the_lift_of_the_library_row_is_the_same_colour() {
     for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
         for (style, theme) in looks(Theme::from_scheme(scheme)) {
-            assert_eq!(design::chosen(&theme), design::pressed(&theme, Tone::Panel), "{} {style}", scheme.name);
+            // The step of the open tab everywhere but on the glass that macOS 26 tints itself (fix454): the pane there is the list's own tone, 15 per cent no longer reads `FLOOR`, and the fill takes `CHOSEN_STEP_TINTED`.
+            if theme.glass && theme.tint_counted {
+                let panel = design::fill(&theme, Tone::Panel);
+                let taken = Hsla { a: panel.a, ..mix(Hsla { a: 1.0, ..panel }, theme.text, design::CHOSEN_STEP_TINTED) };
+                assert_eq!(design::chosen(&theme), taken, "{} {style}: the panel tone taken `CHOSEN_STEP_TINTED` towards the text", scheme.name);
+            } else {
+                assert_eq!(design::chosen(&theme), design::pressed(&theme, Tone::Panel), "{} {style}", scheme.name);
+            }
             if !theme.glass {
                 assert_eq!(theme.pill_active.a, PRESSED_STEP, "{} {style}: the step is the alpha of the pill of the open tab", scheme.name);
             }
             for (kind, _, chosen) in painted(&theme, false) {
                 assert_eq!(chosen, design::chosen(&theme), "{} {style} {}: the chosen choice is filled with `design::chosen`", scheme.name, kind.name());
             }
-            // The library's chosen tab is the raised tone; the lift laid over it is the colour that `design::chosen` gives a choice of ours on a solid ground.
+            // The library's chosen tab is the raised tone; the lift laid over it is the colour that the step of the open tab gives a choice of ours on a solid ground. The sheet of the Settings is
+            // solid, so the lift keeps `PRESSED_STEP` also where `design::chosen` takes `CHOSEN_STEP_TINTED` (fix454).
             let lifted = over(chosen_lift_colour(&theme).expect("a dark look has a lift"), Hsla { a: 1.0, ..design::fill(&theme, Tone::Raised) });
-            let ours = Hsla { a: 1.0, ..design::chosen(&theme) };
+            let ours = Hsla { a: 1.0, ..design::pressed(&theme, Tone::Panel) };
             let (a, b) = (lifted.to_rgb(), ours.to_rgb());
             assert!((a.r - b.r).abs() + (a.g - b.g).abs() + (a.b - b.b).abs() < 1e-4, "{} {style}: the lifted tab {a:?} is the chosen fill {b:?}", scheme.name);
             assert!(chosen_lift(&theme, 2, Some(2)).is_some() && chosen_lift(&theme, 1, Some(2)).is_none() && chosen_lift(&theme, 0, None).is_none());
