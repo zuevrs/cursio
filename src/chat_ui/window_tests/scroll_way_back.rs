@@ -11,6 +11,10 @@
 //! (with the library's range it stops 40 points short of the end, the list says it is still scrolled up, and the way back to the latest stays).
 //! A frame that is read from nothing that can be believed is left out of the first of these and the line of the table ends in `?` (`Way::over`).
 //! The tables of the scan are written by the same runs (`CURSIO_SCAN_TSV`).
+//!
+//! Mended to the new fact (build308, F02): the Thread has a band at its ends again, and an event that is more than the whole way throws the edge out past the
+//! end and back, which is motion that is not the hand's. These runs measure what the HAND moves the rows by, so they hold the band still (`scroller::band_still`);
+//! what the band adds to the same event is pinned with its own numbers in `thread_rubber_band.rs`.
 
 use super::scroll_scan::*;
 use super::scroll_scan::Step;
@@ -207,6 +211,7 @@ const BACKS: [Back; 4] = [Back::Steps { by: 2.0, every: 1 }, Back::Steps { by: 8
 
 /// Every way back from every height in one window of the scene: the rows of the table of the scan, and the rule that holds each of them.
 fn table(name: &str, pane: (f32, f32), cx: &mut TestAppContext) {
+    let _still = scroller::band_still::ask();
     let opened = scene_named(name).open(cx, pane);
     let mut faults: Vec<String> = Vec::new();
     for from in FROMS {
@@ -281,6 +286,7 @@ fn with_the_range_of_the_library_one_big_event_down_stops_short_of_the_end(cx: &
     // than the whole way takes the list to the end of the rows and no further, and the padding under them is left for a second event. The list
     // says it is still scrolled up in every frame, and the way back to the latest stays.
     let _library = scroller::library_range::ask();
+    let _still = scroller::band_still::ask();
     let opened = scene_named("rec_short").open(cx, BIG);
     let above = opened.put(cx, Start::Above(60.0));
     let way = Way { frames: come_back(&opened, cx, above, Back::One) };

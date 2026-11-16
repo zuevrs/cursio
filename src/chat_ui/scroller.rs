@@ -1,42 +1,44 @@
 //! The list of the Thread: the library's `MessageScroller` and its state (gpui-component 0.7.3, `src/message_scroller.rs`, Apache-2.0) as a
-//! copy of Cursio's own, with TWO differences: the wheel mask that covers the list measures the range of the list with the list's padding in it, and
+//! copy of Cursio's own, with TWO differences: the wheel handler that covers the list (`ScrollBounce`) measures the range of the list with the list's padding in it, and
 //! the foot of the list lets go of its rows while the way back to the latest is up, so that the way back has clear ground to stand on (`with_foot`).
 //!
 //! Why a copy. The Thread's list is padded (`S4` over the first row, `S5` under the last, `TODOS_ROOM` more over the first while the drawer of
 //! to-dos is open), and GPUI's `ListState` clamps its own scroll with the padding in the range (`list.rs`, `scroll`: `height + padding.top +
 //! padding.bottom - bounds`), while the library's `ScrollableMask` takes the range from `ScrollbarHandle::content_size`, which for a `ListState`
-//! is the rows alone (`viewport + max_offset_for_scrollbar`). At the exact end the list stands at the end of its padded range, the mask thinks
+//! is the rows alone (`viewport + max_offset_for_scrollbar`). At the exact end the list stands at the end of its padded range, the handler thinks
 //! the end is `padding` points above that, clamps the current offset to it, and so the first event upward leaves the padding in ONE frame:
 //! every row goes down by what the hand moved PLUS the padding (40 points, 80 with the drawer open; the scan is
 //! `chat_ui/window_tests/scroll_scan.rs`, the proof `scroll_proof.rs`). `ListState` keeps its padding private and the library keeps the state's
-//! only field private, so no caller outside the library can give the mask a range of its own: this copy can. Everything but the handle of the
-//! mask is the library's line for line, so that no row, no pill and no scrollbar is drawn otherwise; when the library measures the mask's range
+//! only field private, so no caller outside the library can give the handler a range of its own: this copy can. Everything but the handle of the
+//! handler is the library's line for line, so that no row, no pill and no scrollbar is drawn otherwise; when the library measures the handler's range
 //! with the padding in it (the test `the_kits_wheel_mask_does_not_know_the_padding_of_the_list_it_covers` turns red) this file is not needed
-//! for the mask, and the foot is then the one thing that keeps it.
+//! for the handler, and the foot is then the one thing that keeps it.
 //! Looked at again for gpui-kit 0.8.1 (build197, k3): the library has no mask any more, its list is wrapped in `ScrollBounce`, which takes the end of
 //! the list from the rows alone in the same way (the first event from the padded end moves the rows by the larger of the hand and the padding), so the
-//! test is still green in its new numbers and this copy is still needed. What the Thread does not have of the new library is its bounce (a swipe
-//! past the end of a Thread moves nothing: `window_tests/scroll_feel.rs`).
+//! test is still green in its new numbers and this copy is still needed. The Thread has that wrapper again (build308, F02: the handler of this file IS
+//! `ScrollBounce`, over `Padded`, which is the range with the padding in it): a swipe of a trackpad that goes on past an end of the Thread draws the rows
+//! out by at most `BAND` points and they come back in a quarter of a second (`window_tests/thread_rubber_band.rs`), and the first touch from the exact end
+//! still moves the rows by the touch alone, which is what the 40 point jump that took the band out (`fix162_thread_scroll_jumps`) was about.
 //!
 //! What is not here is what the Thread never asked of the library: its scrollbar switch, the library's bottom fade (a gradient of the kit's own
 //! colour; the Thread's is the foot below, in the colour of its own pane), the styles of the viewport and of the pill. The terminal-sessions
 //! view (`tsp_view.rs`) still takes the library's own scroller.
 //!
 //! What is here that the library has not (`wheel`): a turn of a mouse wheel that counts in lines moves the rows over about a tenth of a second and
-//! a half, in a move that each further notch turns and does not queue behind. It is one listener of the capture phase before the mask, one move for the
-//! list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the mask's,
+//! a half, in a move that each further notch turns and does not queue behind. It is one listener of the capture phase before the band's own, one move for
+//! the list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the band's,
 //! as it was, and so is every wheel where motion is not wanted.
 
 use gpui_kit::base::motion::{Transition, transition};
-use gpui_kit::base::{ScrollableMask, ScrollbarHandle};
+use gpui_kit::base::{ScrollBounce, ScrollBounceMotion, ScrollbarHandle};
 use gpui_kit::component::button::{Button, ButtonVariants as _};
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{ActiveTheme as _, Disableable as _, IconName, StyledExt as _};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
-    AnyElement, App, Axis, Bounds, Context, ElementId, Entity, FollowMode, Hsla, HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels,
-    Point, RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point,
-    px, rems,
+    AnyElement, App, Bounds, Context, ElementId, Entity, FollowMode, Hsla, HitboxBehavior, InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, Pixels, Point,
+    RenderOnce, Role, ScrollDelta, ScrollEvent, SharedString, Size, StatefulInteractiveElement as _, StyleRefinement, Styled, Window, canvas, div, linear_color_stop, linear_gradient, list, point, px,
+    rems,
 };
 use std::cell::Cell;
 use std::ops::Range;
@@ -51,6 +53,19 @@ use wheel::{Room, Wheel};
 
 /// How far past the box the list builds rows (the library's number).
 const LIST_OVERDRAW: Pixels = px(400.);
+
+/// The farthest that a trackpad that goes on past an end of the Thread draws the rows out, in points. The library's own band goes out to 36; the Thread's is
+/// a hint that the end is reached, and the field and the foot under the rows are not to be shoved far by it (`ScrollBounceMotion::with_max_stretch`).
+const BAND: f32 = 24.0;
+
+/// How long the rows take to come back once the finger lets go: the time scale of the library's return, which is critically damped and so never crosses the
+/// end. The rows are within a point of it a quarter of a second after the lift and exactly on it by half a second (the library's own is twice as slow).
+const BAND_BACK: Duration = Duration::from_millis(250);
+
+/// The look of the band: the library's own tracking of the finger, with the Thread's reach and return.
+fn band() -> ScrollBounceMotion {
+    ScrollBounceMotion::default().with_max_stretch(BAND).with_response(BAND_BACK)
+}
 
 /// How long the way back to the latest takes to come and to go where nothing else is said (the library's number).
 const JUMP_BUTTON_TRANSITION: Duration = Duration::from_millis(200);
@@ -255,7 +270,7 @@ impl MessageScrollerState {
 /// hand that turns the wheel does not stop on one (`Padded::set_offset`).
 pub(super) const RETAKE: f32 = 4.0;
 
-/// The list as the wheel mask sees it: the range of the scroll is the range of the LIST, with its padding in it. Everything else is the list's.
+/// The list as the wheel handler (`ScrollBounce`) sees it: the range of the scroll is the range of the LIST, with its padding in it. Everything else is the list's.
 #[derive(Clone)]
 struct Padded {
     list: ListState,
@@ -264,7 +279,7 @@ struct Padded {
 }
 
 impl Padded {
-    /// How far the list can still go from where it stands, each way, the padding counted: nothing where the rows fit in the box, as the mask measures it
+    /// How far the list can still go from where it stands, each way, the padding counted: nothing where the rows fit in the box, as the handler measures it
     /// (it lets the wheel through there).
     fn room(&self) -> Room {
         let rows = self.list.max_offset_for_scrollbar().y;
@@ -297,8 +312,8 @@ impl ScrollbarHandle for Padded {
         self.list.set_offset_from_scrollbar(if taken { point(px(0.), -end) } else { offset });
     }
 
-    /// The mask recovers the range as `content_size - viewport`: here that is the rows' range and the padding, for a list whose rows are more
-    /// than its box. Where the rows alone fit, the range stays nought and the mask lets the event through to the list's own handler, which
+    /// The handler recovers the range as `content_size - viewport`: here that is the rows' range and the padding, for a list whose rows are more
+    /// than its box. Where the rows alone fit, the range stays nought and the handler lets the event through to the list's own, which
     /// clamps with the padding in it and so moves the rows by exactly what the hand moved.
     fn content_size(&self) -> Size<Pixels> {
         let rows = self.list.max_offset_for_scrollbar().y;
@@ -310,7 +325,7 @@ impl ScrollbarHandle for Padded {
     }
 }
 
-/// The range that the library's mask would have measured, for the tests that must show the jump it makes (`scroll_proof`): asked for by the
+/// The range that the library's handler would have measured, for the tests that must show the jump it makes (`scroll_proof`): asked for by the
 /// environment (`CURSIO_LIBRARY_RANGE`, for a whole run of the scan) or, for a stretch of one test, by `ask`.
 #[cfg(test)]
 pub(super) mod library_range {
@@ -354,6 +369,35 @@ pub(super) mod rows_asked {
     /// The count, and a count from nought again.
     pub(in crate::chat_ui) fn take() -> usize {
         ASKED.replace(0)
+    }
+}
+
+/// The band held still, for the runs that measure what a HAND moves the rows by (`scroll_way_back`): the band is a motion of its own, which goes out past the end for an
+/// event that is more than the way and comes back (`thread_rubber_band` pins that, with the same event), and a frame in which it goes is not a frame in which the hand moved
+/// the rows. Asked for by `ask`, until the guard is dropped.
+#[cfg(test)]
+pub(super) mod band_still {
+    use std::cell::Cell;
+
+    thread_local! {
+        static ASKED: Cell<bool> = const { Cell::new(false) };
+    }
+
+    pub(super) fn asked() -> bool {
+        ASKED.get()
+    }
+
+    /// The band held still, until the guard is dropped.
+    pub(in crate::chat_ui) fn ask() -> Guard {
+        Guard(ASKED.replace(true))
+    }
+
+    pub(in crate::chat_ui) struct Guard(bool);
+
+    impl Drop for Guard {
+        fn drop(&mut self) {
+            ASKED.set(self.0);
+        }
     }
 }
 
@@ -420,7 +464,7 @@ impl MessageScroller {
     }
 
     /// The padding of the list over its first row and under its last (the library's list has 8 points of each unless its style says otherwise;
-    /// this one has what it is given). The mask that covers the list is told it too (see `Padded`), which is the reason this takes the two
+    /// this one has what it is given). The handler that covers the list is told it too (see `Padded`), which is the reason this takes the two
     /// lengths and not a style as the library's `with_list_style` does.
     pub fn with_list_padding(mut self, top: Pixels, bottom: Pixels) -> Self {
         self.padding = (top, bottom);
@@ -525,6 +569,24 @@ impl RenderOnce for MessageScroller {
         .pt(self.padding.0)
         .pb(self.padding.1);
 
+        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1 };
+        // The band is on where motion is wanted; a run of the tests that measures the hand alone holds it still (`band_still`).
+        let band_on = crate::widgets::moves();
+        #[cfg(test)]
+        let band_on = band_on && !band_still::asked();
+
+        // The list and what listens to the wheel over it: the band's child, so that these listeners paint before the band's own, which takes the wheel after its
+        // child has had it. The log of a hand is the first of them, so that it hears an event that a later one takes; the glide of a mouse wheel (`wheel`) paints
+        // after the rows, whose boxes ask first (`nested_scroll`), and before the band, which gets what the glide does not take.
+        let rows = div()
+            .relative()
+            .size_full()
+            .min_h_0()
+            .min_w_0()
+            .child(list)
+            .when_some(log, |this, path| this.child(wheel_log(path)))
+            .child(wheel_glide(glide_state, padded.clone()));
+
         let viewport = div()
             .id((root_id.clone(), "viewport"))
             // Appended rows are announced as a log region.
@@ -532,10 +594,11 @@ impl RenderOnce for MessageScroller {
             .size_full()
             .min_h_0()
             .min_w_0()
-            .child(list)
+            // The band is the library's own wrapper of a list for the wheel: it scrolls the list for a pad and a wheel, keeps the vertical wheel from leaking into an
+            // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
+            // motion is not wanted it only stops at the ends.
+            .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
             .vertical_scrollbar(&list_state);
-
-        let padded = Padded { list: list_state.clone(), padding: self.padding.0 + self.padding.1 };
 
         div()
             .id(root_id.clone())
@@ -544,14 +607,6 @@ impl RenderOnce for MessageScroller {
             .min_h_0()
             .overflow_hidden()
             .child(viewport)
-            // Where the log of a hand is on, the first of the listeners of the wheel: it paints before the mask, so it hears an event that the mask takes.
-            .when_some(log, |this, path| this.child(wheel_log(path)))
-            // The glide of a mouse wheel (`wheel`): a listener of the capture phase that paints after the rows, whose boxes ask first (`nested_scroll`), and before the
-            // mask, which gets what the glide does not take.
-            .child(wheel_glide(glide_state, padded.clone()))
-            // The mask keeps the vertical wheel from leaking into an ancestor scroller: it takes vertical-dominant wheel events while the list
-            // can move, and chains to the ancestor only at the edges. Its range is the list's own, padding and all (see `Padded`).
-            .child(ScrollableMask::new(Axis::Vertical, &padded).id(root_id.clone()))
             // The soft edges, over the rows and under the foot below (whose bare ground covers the soft foot whole while the way back is up). They are pictures: no
             // press, no drag and no wheel is taken by them (`soft_edge`).
             .when_some(soft.filter(|_| soft_top > 0.), |this, ground| this.child(soft_edge(ground, true, soft_top)))
@@ -625,11 +680,11 @@ fn soft_edge(ground: Hsla, top: bool, visibility: f32) -> AnyElement {
 }
 
 /// What takes the turns of a mouse wheel over the list and glides the rows for them (`wheel`); it draws nothing. Its listener is registered in the capture
-/// phase after the rows are painted, so that a box that scrolls its own lines inside a row is asked first, and before the mask, which has what it does not
-/// take. It takes a wheel that counts in lines, where motion is wanted, whose turn goes more up or down than sideways, and where the list has room to go that
-/// way (or a glide on its way, which takes the notch in and does not let the mask move the rows at once on top of it). A pad's event is not its own: it lets go
-/// of what was left of a glide, so that the finger takes the list from where it stands. It is inert where something in front of the list hides it, as the
-/// mask is. The box has its insets said, for the reason `wheel_log` gives.
+/// phase after the rows are painted, so that a box that scrolls its own lines inside a row is asked first, and before the band's own, which has what it does
+/// not take. It takes a wheel that counts in lines, where motion is wanted, whose turn goes more up or down than sideways, and where the list has room to go
+/// that way (or a glide on its way, which takes the notch in and does not let the band move the rows at once on top of it). A pad's event is not its own: it
+/// lets go of what was left of a glide, so that the finger takes the list from where it stands. It is inert where something in front of the list hides it, as
+/// the band is. The box has its insets said, for the reason `wheel_log` gives.
 fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl IntoElement {
     canvas(
         |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
@@ -663,9 +718,9 @@ fn wheel_glide(state: Entity<MessageScrollerState>, padded: Padded) -> impl Into
 }
 
 /// What tells the log of a hand about each wheel event over the list, and draws and takes nothing. Its listener is registered in the capture phase
-/// before the mask's, so it hears the events that the mask takes and stops: a listener on the list or above it would hear none of them. The box has
+/// before the band's, so it hears the events that the band takes and stops: a listener on the list or above it would hear none of them. The box has
 /// its insets said (`top_0`, `left_0`): an absolute child with none stands where it would stand in the flow, one list-height below the list (which
-/// is why the mask shifts its own hitbox up by a height), and a box there never holds the pointer. The first run on a Mac mini heard no event for that reason.
+/// is why the library's mask shifted its own hitbox up by a height), and a box there never holds the pointer. The first run on a Mac mini heard no event for that reason.
 fn wheel_log(path: &'static Path) -> impl IntoElement {
     canvas(
         |_, _, _| (),
