@@ -151,8 +151,8 @@ fn notches_that_come_while_the_move_runs_are_held_to_the_room_that_is_left_of_wh
     assert!((given - 40.0).abs() < 0.001, "the rows go to the end and no further: {given}");
 }
 
-/// Where the list has no room that way a notch is left to the handler under the glide, which lets it through at an edge; a notch the other way, with no room that way, lets go
-/// of the move that was left and is left to the handler too (a list at its end).
+/// Where the list has no room that way a notch is left to the handler under the glide, which has nowhere to take it either (the kit's handler takes a wheel in at an edge
+/// and moves nothing); a notch the other way, with no room that way, lets go of the move that was left and is left to the handler too (a list at its end).
 #[test]
 fn a_notch_where_the_list_has_no_room_is_left_to_the_handler_and_lets_go_of_a_move_the_other_way() {
     let (mut wheel, start, mut given) = (Wheel::default(), Instant::now(), 0.0);
