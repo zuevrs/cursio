@@ -135,8 +135,6 @@ fn the_buttons_that_every_window_draws_are_among_them(cx: &mut TestAppContext) {
 fn a_picked_button_of_the_bar_is_the_text_colour_as_it_was(cx: &mut TestAppContext) {
     let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, true);
     // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the Sessions panel has no button in the bar to stay lit, its doors are lines of menus.
-    for name in ["files"] {
-        assert_eq!(told.get(name).copied(), Some((theme.text, None)), "{name}: its panel is open: {:?}", told.get(name));
-    }
+    assert_eq!(told.get("files").copied(), Some((theme.text, None)), "files: its panel is open: {:?}", told.get("files"));
     assert!(!told.contains_key("sessions"), "the clock is no button of the bar: {:?}", told.keys().collect::<Vec<_>>());
 }

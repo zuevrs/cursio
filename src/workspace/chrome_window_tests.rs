@@ -475,7 +475,8 @@ fn a_check_in_tab_buttons_or_pane_buttons_keeps_customize_view_open_press_after_
     let (heard, _listening) = listen(cx, &workspace);
     open_customize(cx, handle, &workspace);
     click(cx, handle, "customize-", "customize-tab-buttons");
-    for line in ["customize-button-bar-board", "customize-button-files", "customize-button-sessions", "customize-button-bar-board"] {
+    // Mended to the new fact by build311_horizontal_project_chip (his A912a, rule 8): the clock has no line here any more, the plus stands in its place.
+    for line in ["customize-button-bar-board", "customize-button-files", "customize-button-new-tab", "customize-button-bar-board"] {
         click(cx, handle, "customize-", line);
         assert!(drawn(cx, handle, "customize-").contains(&"customize-reset-bar".to_string()), "the list of the bar is still open after {line}");
     }

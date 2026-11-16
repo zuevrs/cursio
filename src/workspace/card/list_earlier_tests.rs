@@ -527,7 +527,8 @@ fn the_horizontal_layout_keeps_its_panel_opens_it_from_the_menus_line_and_has_no
 }
 
 /// A list that is put away, or a window under 480 points, has no column in the layout: the Sessions are the panel, opened by the menu's line (a window of 470 points has the line,
-/// and the panel that it opens has no room beside 320 points of panes, as ever); the clock is not drawn in either.
+/// and the panel that it opens has no room beside 320 points of panes, as ever) or, where the corner has no `...` (the list that is put away), by the key's command; the clock
+/// is not drawn in either.
 #[gpui_kit::test]
 fn a_list_that_is_put_away_and_a_window_under_480_points_keep_the_panel_and_open_it_from_the_menus_line(cx: &mut TestAppContext) {
     for (name, away, width) in [("put away", true, 1280.0), ("narrow", false, 470.0)] {
@@ -537,7 +538,14 @@ fn a_list_that_is_put_away_and_a_window_under_480_points_keep_the_panel_and_open
         let all = spots(cx, handle, "");
         assert!(!all.contains_key("sessions"), "{name}: the clock is drawn nowhere: {:?}", all.keys().collect::<Vec<_>>());
         assert!(!all.contains_key("side-earlier-head"), "{name}: no group");
-        open_the_sessions_from_the_menu(cx, handle);
+        if away {
+            // The corner of a list that is put away draws the list's way back and the plus and no `...`: the panel's doors there are the key (⌥⌘S, the command), the palette and the
+            // list itself with its group `Earlier` once it is shown again.
+            cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(crate::palette::Command::Sessions, window, cx))).expect("the window is open");
+            settle(cx, handle);
+        } else {
+            open_the_sessions_from_the_menu(cx, handle);
+        }
         let all = spots(cx, handle, "");
         let panels = view.read_with(cx, |ws, _| ws.describe_panels());
         assert!(sessions_open(cx, &view) && !panels.contains("in the list"), "{name}: the menu's line opened the panel and not a group: {panels}");

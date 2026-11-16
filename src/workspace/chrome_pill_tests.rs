@@ -2,6 +2,9 @@
 //! what is drawn at rest and what a press on the place of the buttons does then, what the strip at the top left brings and for how long, what holds it and what puts it away at
 //! once, that nothing is laid out again when it comes, what a window that keeps its buttons (narrow, full screen, the list shown, the key at `always`) does, how the window's own
 //! buttons are asked to be as clear as the pill, motion off and on, and the palette's command. The rule alone is `sidebar::reveal_tests`.
+//!
+//! Mended to the new fact by `build311_horizontal_project_chip` (his A914c, rule 8): the second button of the pill's capsule is the plus (`new-tab`), no longer the Sessions
+//! button (the clock is drawn nowhere), and a press on its hidden place opens no tab as it opened no panel.
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
@@ -226,7 +229,7 @@ fn set_way(cx: &mut TestAppContext, workspace: &Entity<Workspace>, way: ChromeWh
 fn at_rest_none_of_the_buttons_is_drawn_and_the_head_of_the_first_pane_keeps_the_room_of_the_pill(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100]);
     let seen = names(cx, handle);
-    for name in ["side-show", "sessions", "chrome-pill", "chrome-pill-lights", "chrome-pill-buttons", "one-row-drag"] {
+    for name in ["side-show", "new-tab", "chrome-pill", "chrome-pill-lights", "chrome-pill-buttons", "one-row-drag"] {
         assert!(!seen.contains_key(name), "{name} is not drawn at rest: {seen:?}");
     }
     let first = panes(cx, &workspace).first().map(|(id, _)| *id).expect("a pane is laid out");
@@ -311,19 +314,19 @@ fn a_press_on_the_place_of_a_hidden_button_falls_on_the_pane_under_it(cx: &mut T
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Hover, true, &[100, 101]);
     // Where the two buttons stand when the pill is up is read once. Then the pill goes, and the second pane has the keyboard.
     let seen = bring(cx, handle);
-    let (show, sessions) = (middle_of(seen["side-show"]), middle_of(seen["sessions"]));
+    let (show, plus) = (middle_of(seen["side-show"]), middle_of(seen["new-tab"]));
     leave(cx, handle, (0.0, 20.0));
     pass(cx, handle, 1300);
     assert!(!up(cx, &workspace), "the pill is away");
     edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
     // A press with no move before it (a touch, a script) comes while the pill is not there: the pane has it, and nothing came of a button.
-    for (name, place) in [("side-show", show), ("sessions", sessions)] {
+    for (name, place) in [("side-show", show), ("new-tab", plus)] {
         edit(cx, &workspace, |ws, _| ws.tabs[0].focused = 101);
         leave(cx, handle, (0.0, 20.0));
         pass(cx, handle, 1300);
         press_at(cx, handle, MouseButton::Left, place, ON_A_DRAG_PLACE);
         assert!(read(cx, &workspace, |ws| ws.sidebar.away), "a press on the place of {name} did not bring the list back");
-        assert!(!read(cx, &workspace, |ws| ws.files.sessions.open), "nor did it open Sessions");
+        assert_eq!(read(cx, &workspace, |ws| ws.tabs.len()), 1, "nor did it open a new tab");
         assert_eq!(read(cx, &workspace, |ws| ws.tabs[0].focused), 100, "the head of the first pane under the place of {name} had the press");
     }
 }
@@ -350,20 +353,20 @@ fn the_pointer_in_the_strip_brings_the_pill_with_its_buttons_over_the_head(cx: &
     names(cx, handle);
     let seen = bring(cx, handle);
     assert!(up(cx, &workspace) && shown(cx, &workspace) == 1.0, "motion is off: it is there in the frame of the pointer");
-    for name in ["chrome-pill", "chrome-pill-buttons", "side-show", "sessions"] {
+    for name in ["chrome-pill", "chrome-pill-buttons", "side-show", "new-tab"] {
         assert!(seen.contains_key(name), "{name} is drawn with the pill: {seen:?}");
     }
     assert_eq!(seen.contains_key("chrome-pill-lights"), cfg!(target_os = "macos"), "the room of the window's own buttons is drawn where there are such buttons");
     // The two buttons stand inside the second capsule, whose middle is the middle of the head of the first card.
     let [left, top, width, height] = seen["chrome-pill-buttons"];
-    for name in ["side-show", "sessions"] {
+    for name in ["side-show", "new-tab"] {
         let [x, y, w, h] = seen[name];
         assert!(x >= left && x + w <= left + width && y >= top && y + h <= top + height, "{name} {:?} is inside its capsule {:?}", seen[name], seen["chrome-pill-buttons"]);
     }
     let head = crate::design::pane_head().height;
     // (A probe's box is read to whole points.)
     assert!((top + height / 2.0 - (GUTTER + head / 2.0)).abs() < 1.5, "the capsule is as high as the middle of the head: {top} {height}");
-    assert!(seen["side-show"][0] < seen["sessions"][0], "the way back for the list stands first, as it did in the corner");
+    assert!(seen["side-show"][0] < seen["new-tab"][0], "the way back for the list stands first, as it did in the corner");
     assert_eq!(lights(cx, &workspace), 1.0, "the window's own buttons are as clear as the pill");
     let said = read(cx, &workspace, |ws| ws.describe_chrome()).expect("the key says hover");
     assert!(said.contains("pill up (1.00)") && said.contains("lights 1.00"), "{said}");
@@ -404,7 +407,7 @@ fn the_strip_reaches_the_foot_of_the_capsules_so_that_a_pointer_on_them_keeps_th
     assert_eq!(zone.height, 44.0, "the strip is 44 points high in the comfortable look (the bar's row): REFERENCE.md and the changelog say so");
     assert!(zone.width >= reveal::ZONE_WIDTH, "and 160 points wide at least");
     // A pointer on the capsule's last row is as much in the strip as one on its middle: the pill stays as long as it is there.
-    point_at(cx, handle, (seen["sessions"][0] + 4.0, top + height - 1.0));
+    point_at(cx, handle, (seen["new-tab"][0] + 4.0, top + height - 1.0));
     pass(cx, handle, 5000);
     assert!(up(cx, &workspace), "a pointer on the lowest edge of a capsule keeps it");
 }
@@ -423,7 +426,7 @@ fn it_goes_one_point_two_seconds_after_the_pointer_has_left_and_not_before(cx: &
     assert!(!up(cx, &workspace), "1.25 seconds after it left it is gone");
     assert_eq!(shown(cx, &workspace), 0.0, "with motion off at once and whole");
     let seen = names(cx, handle);
-    for name in ["chrome-pill", "side-show", "sessions"] {
+    for name in ["chrome-pill", "side-show", "new-tab"] {
         assert!(!seen.contains_key(name), "{name} is not drawn once it is gone");
     }
     assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.waits()), "no timer runs for a pill that is gone");
@@ -490,7 +493,7 @@ fn a_menu_of_one_of_its_buttons_holds_it_and_the_wait_begins_when_the_menu_close
     names(cx, handle);
     let seen = bring(cx, handle);
     // A right press on a button of the pill opens the one line `Hide this button`.
-    press_at(cx, handle, MouseButton::Right, middle_of(seen["sessions"]), 1);
+    press_at(cx, handle, MouseButton::Right, middle_of(seen["new-tab"]), 1);
     cx.run_until_parked();
     draw(cx, handle);
     assert!(read(cx, &workspace, |ws| ws.sidebar.menu.is_some()), "a right press on a button of the pill opens its menu");
@@ -586,7 +589,7 @@ fn a_list_put_away_under_the_pointer_in_the_strip_leaves_the_buttons_where_they_
 fn the_buttons_stay_drawn_in_a_window_that_is_narrow_or_in_full_screen(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 690.0, ChromeWhenListAway::Hover, true, &[100]);
     let seen = names(cx, handle);
-    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "under {} points the corner is drawn as it always was: {seen:?}", reveal::NARROW);
+    assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "under {} points the corner is drawn as it always was: {seen:?}", reveal::NARROW);
     assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()));
     assert_eq!(lights(cx, &workspace), 1.0, "and the window's own buttons are as they were");
     assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_some_and(|said| said.contains("the buttons are shown")));
@@ -599,12 +602,12 @@ fn the_buttons_stay_drawn_in_a_window_that_is_narrow_or_in_full_screen(cx: &mut 
     .expect("the window is open");
     settle(cx);
     let seen = names(cx, handle);
-    assert!(!seen.contains_key("side-show") && !seen.contains_key("sessions"), "at 900 points they are away");
+    assert!(!seen.contains_key("side-show") && !seen.contains_key("new-tab"), "at 900 points they are away");
     // Full screen has no window buttons to hide, and the corner it never had room for: the buttons are drawn.
     cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
     settle(cx);
     let seen = names(cx, handle);
-    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "in full screen they are drawn: {seen:?}");
+    assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "in full screen they are drawn: {seen:?}");
     assert!(!read(cx, &workspace, |ws| ws.sidebar.chrome.applies()));
     cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
     settle(cx);
@@ -625,7 +628,7 @@ fn with_the_list_shown_the_strip_brings_nothing_because_nothing_is_hidden(cx: &m
 fn with_the_key_at_always_the_corner_is_as_it_was_and_no_pill_comes(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 900.0, ChromeWhenListAway::Always, true, &[100]);
     let seen = names(cx, handle);
-    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the corner is as it was: {seen:?}");
+    assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "the corner is as it was: {seen:?}");
     point_at(cx, handle, IN_THE_STRIP);
     assert!(!names(cx, handle).contains_key("chrome-pill"), "and no pill comes");
     assert!(read(cx, &workspace, |ws| ws.describe_chrome()).is_none(), "nothing is said of a way that is not on");
@@ -655,14 +658,14 @@ fn the_key_changed_to_always_gives_the_corner_back_with_the_pill_up(cx: &mut Tes
     set_way(cx, &workspace, ChromeWhenListAway::Always);
     let seen = names(cx, handle);
     assert!(!seen.contains_key("chrome-pill") && !seen.contains_key("chrome-pill-buttons"), "no pill: {seen:?}");
-    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the buttons are the corner of the head again: {seen:?}");
+    assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "the buttons are the corner of the head again: {seen:?}");
     assert!(!up(cx, &workspace) && !read(cx, &workspace, |ws| ws.sidebar.chrome.applies()), "what the pill had is let go");
     assert_eq!(lights(cx, &workspace), 1.0);
     // And to hover again: they go to the pill, away at rest.
     set_way(cx, &workspace, ChromeWhenListAway::Hover);
     leave(cx, handle, OVER_THE_PANES);
     let seen = names(cx, handle);
-    assert!(!seen.contains_key("side-show") && !seen.contains_key("sessions"), "away again: {seen:?}");
+    assert!(!seen.contains_key("side-show") && !seen.contains_key("new-tab"), "away again: {seen:?}");
 }
 
 // ---- the palette --------------------------------------------------------------------------------------------------------------------------
