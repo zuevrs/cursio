@@ -71,6 +71,16 @@ pub fn not_installed_reason(agent: &str, code: Option<i32>, command: Option<&str
     ended_line(agent, code, Why::NotInstalled)
 }
 
+/// What a Thread says of how its program ended, in one line, wherever it is said in words: the state of the Thread (`States::line`) and the card of a side. It is `ended_line`, and
+/// for a program that was not found the reason that the card of the Thread gives (`not_installed_reason`), so that a Thread whose `npx` is missing does not say that its agent is
+/// not installed in one place and that Node.js was not found in another. `command` is what the pane was started with.
+pub fn ended_reason(agent: &str, ended: &Ended, command: Option<&str>) -> String {
+    match ended.why {
+        Why::NotInstalled => not_installed_reason(agent, ended.code, command),
+        why => ended_line(agent, ended.code, why),
+    }
+}
+
 /// Whether the program of a command is `npx`, as a person writes it and as Windows has it: `npx`, `npx.cmd`, `C:\Program Files\nodejs\npx.cmd`.
 fn is_npx(program: &str) -> bool {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program);
