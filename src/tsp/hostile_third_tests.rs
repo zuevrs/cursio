@@ -454,19 +454,22 @@ fn what_a_frame_costs_the_host_is_told_in_time_and_memory() {
         need(children.last().map(String::as_str) != Some("r2499") && children.len() == 100_000, || "the frame was done whole".to_string())
     });
     // A surface of a hundred thousand nodes and frames of one operation each: what the screen is made of is made again for each, and is the pane's lock held for it.
-    // This is a cost that is told and not mended here (the paint is the server's, which holds the lock): about 50 ms a frame in this program, so the cell is given
-    // the CPU of forty rounds more than the floor, and no bound is put on the figure that it prints.
-    matrix.cell_costing("200 frames of one operation on a surface of 100,000 nodes", 40_000_000, 41, 3, || {
+    // This is a cost that is told and not mended here (the paint is the server's, which holds the lock): about 50 ms a frame in this program. What the cell holds is the
+    // COUNT of it: each frame lays out each of the rows once and not more (the nodes that are laid out are counted, `LAID`), and no bound is put on the CPU that it prints,
+    // which is two or three times as much on a busy machine for the same count. Forty frames say it as well as two hundred did, in a fifth of the time.
+    matrix.cell_counted("40 frames of one operation on a surface of 100,000 nodes", 40_000_000, 3, || {
         let mut tsp = with_rows(100_000);
         tsp.paint();
+        let laid_at_first = LAID.with(std::cell::Cell::get);
         let took = cpu_of(|| {
-            for at in 0..200 {
+            for at in 0..40 {
                 feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 500_000 + at, "ops": [["set", "r5", { "tone": "accent" }]] }));
                 tsp.paint();
             }
         });
-        eprintln!("MEASURE tsp frame | 200 frames of one operation on a surface of 100,000 nodes | {} ms of CPU for feed and paint", took.as_millis());
-        Ok(())
+        let laid = LAID.with(std::cell::Cell::get) - laid_at_first;
+        eprintln!("MEASURE tsp frame | 40 frames of one operation on a surface of 100,000 nodes | {} ms of CPU for feed and paint, {laid} rows laid out", took.as_millis());
+        need(laid == 40 * 100_000, || format!("{laid} rows were laid out for 40 frames of a surface of 100,000 rows: a frame lays out each row once"))
     });
     matrix.end();
 }

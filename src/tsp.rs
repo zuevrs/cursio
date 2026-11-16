@@ -2074,6 +2074,13 @@ fn rich(value: Option<&Value>) -> String {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many nodes `Layout::lines` has laid out on this thread. What a paint costs is a visit of each node of the surface, and the tests count the visits and do
+    /// not time them: the same paint costs a busy machine two or three times what it costs a quiet one.
+    static LAID: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct Layout<'a> {
     surface: &'a Surface,
     cols: usize,
@@ -2221,6 +2228,8 @@ impl Layout<'_> {
     }
 
     fn lines(&self, id: &str, out: &mut Vec<String>) {
+        #[cfg(test)]
+        LAID.with(|laid| laid.set(laid.get() + 1));
         let Some(node) = self.surface.nodes.get(id) else { return };
         if node.hidden() {
             return;
