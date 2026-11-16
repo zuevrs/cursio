@@ -502,6 +502,7 @@ mod failed_command_press;
 mod closed_line_words;
 mod continue_beside_retry;
 mod quiet_stopped_line;
+mod failed_turn_card;
 mod tabular_figures;
 mod count_rolls;
 mod verb_entry;

@@ -1298,6 +1298,12 @@ pub struct ChatView {
     /// The failed turn that `Try again` said once (the row of its footer) and how many rows the conversation had then: the button stays drawn
     /// until the agent takes the message up, and a second press before that is the same press (`retry`).
     retry_said: Option<(usize, usize)>,
+    /// The failed turn whose card over the field the person put away with its cross (the row of its footer and the words it ended with): the card stays away
+    /// for that failure and is there again for the next one (`error_card`).
+    error_dismissed: Option<(usize, String)>,
+    /// Whether this view draws the foot over its field, where the way out of a failed turn stands as a card (`foot`): the Thread does at every frame, and the card
+    /// of a side lists rows only, so the way out of its failed turn stays on the line of the turn.
+    draws_foot: std::cell::Cell<bool>,
     /// Why the Thread could not be drawn, while it cannot: a panic of the frame or of a row was caught (`undrawable`), and the card with Reload
     /// and Open in Terminal stands where the list and the field were until Reload draws it again. None while it draws.
     undrawn: Option<undrawable::Undrawn>,
@@ -1879,6 +1885,8 @@ impl ChatView {
             stop_wait: Default::default(),
             stops_pressed: 0,
             retry_said: None,
+            error_dismissed: None,
+            draws_foot: std::cell::Cell::new(false),
             undrawn: None,
             drawn: false,
             still: false,

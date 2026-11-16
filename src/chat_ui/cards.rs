@@ -1495,7 +1495,12 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-retry"))
             .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.retry(cx)).ok();
+                // The card of a failed turn has done what it was for once the question is said (`error_card`), so the view is drawn again at once.
+                view.update(cx, |this, cx| {
+                    this.retry(cx);
+                    cx.notify();
+                })
+                .ok();
             }),
         || "chat-retry".to_string(),
     )
@@ -1552,19 +1557,207 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
         .tab_stop(true)
 }
 
-/// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`)
-/// and, on the last turn only, the one thing to do about it (`Try again`, `Switch model`, `Switch account` or `Sign in`, and `Copy request ID`
-/// where the service gave one). What the program said is behind `more`. An older error keeps its line and has no button: the newest owns it.
-/// Nothing is red but the mark, and the mark of a limit is the amber of waiting: a limit ends by itself or another agent goes on with it
-/// (`workspace::limit_mark`, the dot and the ring of the pane say the same).
+/// The mark of a turn that failed and its ink: the danger tone, and the amber of waiting where it is a limit, which ends by itself or another agent goes on with
+/// (`workspace::limit_mark`, the dot and the ring of the pane say the same). Nothing else of a failure is red.
+pub(super) fn failure_mark(words: &str, theme: Theme) -> (&'static str, gpui_kit::Hsla) {
+    let (icon, danger) = ended(How::Failed, theme);
+    if crate::accounts::is_rate_limit_error(chat_states::clean_error_words(words)) { (icon, theme.waiting) } else { (icon, danger) }
+}
+
+/// What the newest failed turn says of itself and what can be done about it, for the card over the field (`ChatView::error_card`).
+pub(super) struct FailureWays {
+    /// The sentence, the ways out as the words know them, and what the program said (`chat_states::plain_error_for`).
+    pub(super) plain: chat_states::Plain,
+    /// The buttons of the ways out, the first one first.
+    pub(super) buttons: Vec<AnyElement>,
+    /// `Copy request ID` as a quiet word, where the service gave an id.
+    pub(super) copy_id: Option<AnyElement>,
+}
+
+/// The ways out of the newest failed turn, drawn: `Try again`, `Switch model`, `Switch account` or `Sign in`, and the other agent that a limit can be got round with.
+/// The first way out is what the failure asks for; where it has a second (a refusal of the agent's provider) it is drawn the same way, after the first. Where the
+/// service gave an id of the request, `Copy request ID` is a quiet word that goes at the left of the foot. It is asked while the view is being drawn (the card
+/// stands in the foot), so what it needs of the view is read off `this` and never through the view's handle, which cannot be read then.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, model_setting: Option<chat::Setting>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> FailureWays {
+    let next_profile = crate::accounts::product_for_command(&[], who)
+        .and_then(crate::accounts::another_ready_profile)
+        .map(|p| p.profile);
+    // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for a limit only.
+    // A refusal of the agent's provider (`engine::own_log`) is asked the same for its second way out: another agent that is ready.
+    let clean = chat_states::clean_error_words(words);
+    let next = if next_profile.is_none() && (crate::accounts::is_rate_limit_error(clean) || crate::vendors::own_log::words_of(clean).is_some()) {
+        this.next_agent(cx)
+    } else {
+        None
+    };
+    let plain = chat_states::plain_error_for(words, next_profile.as_deref(), next.as_ref().map(|next| next.vendor), crate::limits::now());
+    let local = this.local;
+    let request_id = chat_states::extract_request_id(clean);
+    let mut action_els: Vec<AnyElement> = Vec::new();
+    // The first way out and, where the failure has one (a refusal of the agent's provider), the second, drawn the same way and in that order.
+    // A way to sign in that the agent has is its own screen; an agent with none to go to (one that Cursio does not know, dsh with no
+    // `tui` profile) says only what happened, and offers the retry that every line has. Two ways that come to the same are one button.
+    let mut offered: Vec<chat_states::Action> = Vec::new();
+    for action in [plain.action.clone(), plain.also.clone()].into_iter().flatten() {
+        let action = chat_states::action_here(action, who, local);
+        if !offered.contains(&action) {
+            offered.push(action);
+        }
+    }
+    for action in offered {
+        let label = action.label();
+        match action {
+            chat_states::Action::SwitchModel => {
+                // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
+                // has no model to choose has nothing to pick from, and the line then offers what every line does.
+                let settings: Vec<chat::Setting> = model_setting.clone().into_iter().collect();
+                match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
+                    Some(control) => {
+                        let live = this.card_theme.clone();
+                        let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
+                            .key_context(crate::controls::stop_context("chat-error-model"))
+                            .dropdown_caret(true)
+                            .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
+                        action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
+                    }
+                    None => action_els.push(retry_button(theme, view, cx)),
+                }
+            }
+            chat_states::Action::SwitchAccount { profile } => {
+                let view = view.clone();
+                action_els.push(
+                    named(
+                        error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
+                            view.update(cx, |this, cx| this.switch_account_and_carry_on(profile.clone(), cx)).ok();
+                        }),
+                        || "chat-error-switch-account".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            chat_states::Action::SignIn => {
+                let view = view.clone();
+                action_els.push(
+                    named(
+                        error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
+                            view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
+                        }),
+                        || "chat-error-sign-in".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            // The limit line's own way on: the list of agents' choice for the agent that is ready, which goes on in this pane with the old messages
+            // above `Continued with ...` (`Workspace::pick_agent`).
+            chat_states::Action::ContinueWith(_) => {
+                let (view, id) = (view.clone(), next.as_ref().map(|next| next.id.clone()).unwrap_or_default());
+                action_els.push(
+                    named(
+                        error_button(Button::new(("chat-limit-continue", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-limit-continue")).on_click(move |_: &ClickEvent, _, cx| {
+                            view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false })).ok();
+                        }),
+                        || "chat-limit-continue".to_string(),
+                    )
+                    .into_any_element(),
+                );
+            }
+            chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
+        }
+    }
+    let copy_id = request_id.map(|req_id| {
+        named(
+            thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
+            }),
+            || "chat-error-copy-request-id".to_string(),
+        )
+        .into_any_element()
+    });
+    FailureWays { plain, buttons: action_els, copy_id }
+}
+
+/// The cross of the card over the field that has the way out of a failed turn: the card goes away for that failure and is there again for the next one
+/// (`ChatView::dismiss_error`). A quiet round-cornered square, as the cross of every card is. Named `chat-error-card-dismiss`.
+pub(super) fn dismiss_error_button(ix: usize, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    let mut button = icon_button(("chat-error-card-dismiss", ix), assets::CLOSE, theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+        view.update(cx, |this, cx| this.dismiss_error(ix, cx)).ok();
+    });
+    button.interactivity().tooltip(widgets::tip(tr!("Dismiss"), None, None, theme));
+    named(button, || "chat-error-card-dismiss".to_string()).into_any_element()
+}
+
+/// The word that opens what the program said of a failure, or shuts it: `more` and `less`, in the quiet ink. The line of the turn and the card over the field
+/// each have one, with the name of its own, and both flip the same `err-N` of the turn, so the two say the same. `handle` is the word's stop of the Tab key
+/// (`ChatView::stop_handle`), which the caller asks of the view because the card is drawn while the view is being drawn and cannot be read through its handle.
+pub(super) fn failure_more(ix: usize, name: &'static str, handle: FocusHandle, expanded: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let view = view.clone();
+    let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
+    let toggle = div()
+        .id((name, ix))
+        .flex_none()
+        .h(px(PILL))
+        .min_w(px(PILL))
+        .flex()
+        .items_center()
+        .cursor_pointer()
+        .rounded(px(crate::design::R_SMALL))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .hover(move |style| style.text_color(theme.text))
+        .child(label)
+        .on_click(move |_: &ClickEvent, _, cx| {
+            view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
+        });
+    named(crate::controls::key_stop(toggle, &handle, format!("{name}-{ix}"), &theme), move || format!("{name}-{ix}")).into_any_element()
+}
+
+/// How many lines of what the program said the card shows before it cuts them and offers `more`.
+pub(super) const ERROR_TEXT_LINES: usize = 3;
+/// How high a line of what the program said is drawn, in points.
+pub(super) const ERROR_TEXT_LINE: f32 = 18.0;
+/// How high what the program said grows when it is open: it scrolls inside the card past that.
+pub(super) const ERROR_TEXT_MOST: f32 = 200.0;
+/// The widest that a glyph of the mono font is, in ems, for counting lines: over the 0.6 that the fonts of the window have, so that a text is never counted shorter than it is.
+const MONO_EM: f32 = 0.64;
+
+/// Whether what the program said takes more lines than the card shows (`ERROR_TEXT_LINES`) where its words are `width` points wide. It is a rule of the words and
+/// the width, not a measure of the layout, as `user_fold` is, so that `more` is the same in every frame; it counts at the widest glyph, so a text that is cut
+/// always has its `more`.
+pub(super) fn details_need_more(details: &str, width: f32) -> bool {
+    let per_line = ((width / (MONO_EM * (THREAD_META - 0.5))).floor() as usize).max(1);
+    details.trim_end().lines().map(|line| line.chars().count().div_ceil(per_line).max(1)).sum::<usize>() > ERROR_TEXT_LINES
+}
+
+/// The way out of the failed turn at `ix` for its own line, where the view has no foot to hold the card over its field (the card of a side lists rows only): the
+/// same buttons as the card has, drawn after the line. None for a Thread, which has the card, and for a turn that is not the newest failed one.
+pub(super) fn line_ways(ix: usize, words: &str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<FailureWays> {
+    view.read_with(cx, |this, cx| {
+        let log = this.terminal.read(cx).chat()?;
+        if this.draws_foot.get() || log.retry().is_none_or(|retry| retry.row != ix) {
+            return None;
+        }
+        let model_setting = log.settings.iter().find(|s| s.category == "model" || s.id == "model").cloned();
+        Some(failure_ways(this, ix, words, log.author_of(ix), model_setting, theme, view, cx))
+    })
+    .ok()
+    .flatten()
+}
+
+/// One line in the transcript for a turn that failed: a mark of the danger tone, what happened in plain words (`chat_states::plain_error`) and how long the turn
+/// ran. What the program said is behind `more`. It has no button: the way out of the newest failed turn is the card over the field (`failure_ways`,
+/// `ChatView::error_card`), and an older error keeps its line as the newest does; only a view with no foot to hold the card has its way out on the line (`ways`,
+/// `line_ways`). While the card is up (`carded`) it also carries what the program said, so the line shows it again only where there is no card (the cross put it
+/// away). Nothing is red but the mark, and the mark of a limit is the amber of waiting (`failure_mark`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn turn_error_line(
     ix: usize,
     words: &str,
     secs: u64,
     again: bool,
-    who: &str,
-    model_setting: Option<chat::Setting>,
+    carded: bool,
+    ways: Option<FailureWays>,
     expanded: bool,
     actions: AnyElement,
     theme: Theme,
@@ -1572,129 +1765,13 @@ pub(super) fn turn_error_line(
     view: &WeakEntity<ChatView>,
     cx: &App,
 ) -> AnyElement {
-    let next_profile = crate::accounts::product_for_command(&[], who)
-        .and_then(crate::accounts::another_ready_profile)
-        .map(|p| p.profile);
-    // Where no account of the agent is ready, a limit may be got round with another agent that is (`continue_with`): asked of the window for the
-    // newest line only, which owns the button, and only for a limit.
-    // A refusal of the agent's provider (`engine::own_log`) is asked the same for its second way out: another agent that is ready.
-    let clean = chat_states::clean_error_words(words);
-    let next = if again && next_profile.is_none() && (crate::accounts::is_rate_limit_error(clean) || crate::vendors::own_log::words_of(clean).is_some()) {
-        view.read_with(cx, |this, cx| this.next_agent(cx)).ok().flatten()
-    } else {
-        None
-    };
-    let plain = chat_states::plain_error_for(words, next_profile.as_deref(), next.as_ref().map(|next| next.vendor), crate::limits::now());
-    let local = view.read_with(cx, |this, _| this.local).unwrap_or(true);
-    let request_id = chat_states::extract_request_id(chat_states::clean_error_words(words));
-    let (icon, danger) = ended(How::Failed, theme);
-    let danger = if crate::accounts::is_rate_limit_error(chat_states::clean_error_words(words)) { theme.waiting } else { danger };
+    // The sentence and what was said do not depend on who could go on with what: that is the card's (`failure_ways`).
+    let plain = chat_states::plain_error_for(words, None, None, crate::limits::now());
+    let (icon, danger) = failure_mark(words, theme);
     let more = (!plain.details.is_empty()).then(|| {
         let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("chat-error-more-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
-        let view = view.clone();
-        let label = if expanded { chat_states::words::LESS } else { chat_states::words::MORE };
-        let toggle = div()
-            .id(("chat-error-more", ix))
-            .flex_none()
-            .h(px(PILL))
-            .min_w(px(PILL))
-            .flex()
-            .items_center()
-            .cursor_pointer()
-            .rounded(px(crate::design::R_SMALL))
-            .text_size(px(THREAD_META))
-            .text_color(dim(theme))
-            .hover(move |style| style.text_color(theme.text))
-            .child(label)
-            .on_click(move |_: &ClickEvent, _, cx| {
-                view.update(cx, |this, cx| this.toggle(&format!("err-{ix}"), ix, cx)).ok();
-            });
-        named(crate::controls::key_stop(toggle, &handle, format!("chat-error-more-{ix}"), &theme), move || format!("chat-error-more-{ix}")).into_any_element()
+        failure_more(ix, "chat-error-more", handle, expanded, theme, view)
     });
-    let mut action_els: Vec<AnyElement> = Vec::new();
-    if again {
-        // The first way out and, where the failure has one (a refusal of the agent's provider), the second, drawn the same way and in that order.
-        // A way to sign in that the agent has is its own screen; an agent with none to go to (one that Cursio does not know, dsh with no
-        // `tui` profile) says only what happened, and offers the retry that every line has. Two ways that come to the same are one button.
-        let mut offered: Vec<chat_states::Action> = Vec::new();
-        for action in [plain.action.clone(), plain.also.clone()].into_iter().flatten() {
-            let action = chat_states::action_here(action, who, local);
-            if !offered.contains(&action) {
-                offered.push(action);
-            }
-        }
-        for action in offered {
-            let label = action.label();
-            match action {
-                chat_states::Action::SwitchModel => {
-                    // The menu is the one of the chip of the model: the models that the agent has, without how much it thinks. An agent that
-                    // has no model to choose has nothing to pick from, and the line then offers what every line does.
-                    let settings: Vec<chat::Setting> = model_setting.clone().into_iter().collect();
-                    match chat_options::footer(who, &settings).model.filter(|control| !control.rows.is_empty()) {
-                        Some(control) => {
-                            let live = view.read_with(cx, |this, _| this.card_theme.clone()).unwrap_or_else(|_| LiveTheme::new(std::cell::Cell::new(theme)));
-                            let chip = error_button(Button::new(("chat-error-model", ix)).label(label), theme, cx)
-                                .key_context(crate::controls::stop_context("chat-error-model"))
-                                .dropdown_caret(true)
-                                .dropdown_menu_with_anchor(Anchor::BottomLeft, model_menu::list_menu(model_menu::Part::Model, &control, live, view));
-                            action_els.push(named(div().flex_none().child(chip), || "chat-error-model".to_string()).into_any_element());
-                        }
-                        None => action_els.push(retry_button(theme, view, cx)),
-                    }
-                }
-                chat_states::Action::SwitchAccount { profile } => {
-                    let view = view.clone();
-                    action_els.push(
-                        named(
-                            error_button(Button::new(("chat-error-switch-account", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-switch-account")).on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |this, cx| this.switch_account_and_carry_on(profile.clone(), cx)).ok();
-                            }),
-                            || "chat-error-switch-account".to_string(),
-                        )
-                        .into_any_element(),
-                    );
-                }
-                chat_states::Action::SignIn => {
-                    let view = view.clone();
-                    action_els.push(
-                        named(
-                            error_button(Button::new(("chat-error-sign-in", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-error-sign-in")).on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |_, cx| cx.emit(ChatEvent::OpenTerminal)).ok();
-                            }),
-                            || "chat-error-sign-in".to_string(),
-                        )
-                        .into_any_element(),
-                    );
-                }
-                // The limit line's own way on: the list of agents' choice for the agent that is ready, which goes on in this pane with the old messages
-                // above `Continued with ...` (`Workspace::pick_agent`).
-                chat_states::Action::ContinueWith(_) => {
-                    let (view, id) = (view.clone(), next.as_ref().map(|next| next.id.clone()).unwrap_or_default());
-                    action_els.push(
-                        named(
-                            error_button(Button::new(("chat-limit-continue", ix)).label(label), theme, cx).key_context(crate::controls::stop_context("chat-limit-continue")).on_click(move |_: &ClickEvent, _, cx| {
-                                view.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: id.clone(), alt: false })).ok();
-                            }),
-                            || "chat-limit-continue".to_string(),
-                        )
-                        .into_any_element(),
-                    );
-                }
-                chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
-            }
-        }
-        if let Some(req_id) = request_id {
-            action_els.push(
-                named(
-                    error_button(Button::new(("chat-error-copy-id", ix)).label(chat_states::words::COPY_REQUEST_ID), theme, cx).key_context(crate::controls::stop_context("chat-error-copy-request-id")).on_click(move |_: &ClickEvent, _, cx| {
-                        cx.write_to_clipboard(ClipboardItem::new_string(req_id.clone()));
-                    }),
-                    || "chat-error-copy-request-id".to_string(),
-                )
-                .into_any_element(),
-            );
-        }
-    }
     let line = named(
         div()
             .w_full()
@@ -1719,12 +1796,12 @@ pub(super) fn turn_error_line(
                     .children(chat_states::after_words(secs).map(|after| named(div().flex_none().text_color(dim(theme)).child(SharedString::from(after)), move || format!("chat-error-after-{ix}")))),
             )
             .children(more)
-            .children(action_els)
+            .children(ways.into_iter().flat_map(|ways| ways.buttons.into_iter().chain(ways.copy_id)))
             .child(actions),
         move || format!("chat-error-line-{ix}"),
     );
-    // What the program said, as it said it, under the line.
-    let said = (expanded && !plain.details.is_empty()).then(|| {
+    // What the program said, as it said it, under the line, where the card over the field is not carrying it.
+    let said = (expanded && !carded && !plain.details.is_empty()).then(|| {
         named(
             div()
                 .w_full()

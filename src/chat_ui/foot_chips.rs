@@ -132,6 +132,8 @@ impl ChatView {
         // in the card of `+N` or are folded behind it, are named again only by the frame that draws them.
         forget_named("chat-foot-chip-");
         forget_named("chat-foot-card");
+        // The rows are drawn after this, and read it: the way out of a failed turn is the card from here, not a button on its line.
+        self.draws_foot.set(true);
         // What the pills say, and what the plan says, in this order: each says which card of the Thread it stands for (`spans.watch`), and the first to
         // say it is the one that is asked.
         let mut acts = self.pills_above(working, cx);
@@ -192,12 +194,16 @@ impl ChatView {
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let opacity = if held_back { 0.0 } else { 1.0 };
+        // The way out of a turn that failed stands over the field of itself, as the card of a chip does, in the place that a card has. It gives way to what the person asks
+        // for: the card that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
+        let error_card = if asking || held_back { None } else { self.error_card(cx) };
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();
             // The working line alone is the line, in the place that it has with chips: the first thing of it, 12 points in from the card's left side.
             let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line().when(held_back, |line| line.invisible()).child(pill_slot(pill))));
-            return Foot { line, card: None };
+            let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
+            return Foot { line, card };
         }
         let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
@@ -217,6 +223,7 @@ impl ChatView {
         };
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
         acts.forget_unplaced();
+        let body = body.or_else(|| error_card.map(|card| vec![card]));
         // The card is in a box that is the line's place, so that it stands over the line as it stood over the row; it is no part of the line, which is drawn after
         // the field (see `Foot`).
         let card = body.map(|parts| spot().child(self.card_shell(parts, list, cx)).into_any_element());

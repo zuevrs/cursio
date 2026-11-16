@@ -64,9 +64,21 @@ fn a_second_press_on_try_again_before_the_agent_has_taken_the_first_does_not_say
         let boxes = drawn_boxes(window, cx);
         assert!(boxes.contains_key("chat-retry"), "the failed turn offers Try again: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>());
         forget_told();
-        // A double click: the second press comes before the agent has said that it took the first (no agent runs here, and none says it).
+        // A double click: the second press comes before the agent has said that it took the first (no agent runs here, and none says it). Mended to the new fact (his A942): the
+        // way out is a card over the field that goes with its first press, so the second press falls where the button was, at the very same point, and finds nothing there.
+        let (x, y) = crate::probe::centre("chat-retry").expect("the failed turn offers Try again");
         click_on(window, cx, "chat-retry");
-        click_on(window, cx, "chat-retry");
+        assert!(crate::probe::centre("chat-retry").is_none(), "the card has done what it was for with the first press");
+        let position = gpui_kit::point(px(x), px(y));
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 2, first_mouse: false }),
+            cx,
+        );
+        window.dispatch_event(
+            gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 2 }),
+            cx,
+        );
+        window.render_frame(cx);
     })
     .unwrap();
     let says = said_so().into_iter().filter(|input| matches!(input, chat::Input::Say { text, .. } if text == "fix the build")).count();

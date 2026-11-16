@@ -352,6 +352,86 @@ impl ChatView {
         }))
     }
 
+    /// The way out of the newest turn that failed, as a card over the field (his A942, as Cursor and T3 Code have it), the Thread's one card (`thread_card`) on the
+    /// field's seat, which follows the width of the pane as the card of the queue does. The head is the mark of the failure (the amber of waiting where it is a limit),
+    /// the sentence, how long the turn ran in the quiet words, and the cross that puts the card away. Under it is what the program said, three lines of it in the quiet
+    /// ink and `more` where it runs on. The foot is the way out as the line of the turn used to draw it (`failure_ways`): the first button raised, the second where the
+    /// failure has one, and `Copy request ID` as a quiet word at the left where the service gave an id. The line of the turn keeps the failure and has no button.
+    /// It is there for the newest failed turn only (`ChatLog::retry`: a message sent takes it away), is put away by its cross until the next failure
+    /// (`error_dismissed`), and gives way to a card that a chip opens (`foot`).
+    pub(super) fn error_card(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::thread_card::{self, Foot, Head, Seat, ThreadCard};
+        let theme = self.theme;
+        let (row, words, secs, who, model_setting) = {
+            let log = self.terminal.read(cx).chat()?;
+            let row = log.retry()?.row;
+            // A press on its way out (`Try again`, `Switch account` that carries on) has said the question, and the card has done what it was for until the agent takes it up.
+            if self.retry_said == Some((row, log.items.len())) {
+                return None;
+            }
+            let Some(Item::Footer { how: How::Failed, words, secs }) = log.items.get(row) else { return None };
+            let model_setting = log.settings.iter().find(|s| s.category == "model" || s.id == "model").cloned();
+            (row, words.clone(), *secs, log.author_of(row).to_string(), model_setting)
+        };
+        if self.error_dismissed.as_ref().is_some_and(|(at, said)| *at == row && *said == words) {
+            return None;
+        }
+        let view = cx.entity().downgrade();
+        let ways = failure_ways(self, row, &words, &who, model_setting, theme, &view, cx);
+        let (icon, danger) = failure_mark(&words, theme);
+        let expanded = self.is_open(&format!("err-{row}"), false);
+        let mut head = Head::new(("chat-error-card", row), ways.plain.line.clone())
+            .sign(glyph(icon, 12.0, danger))
+            .title_ink(theme.text)
+            .actions([dismiss_error_button(row, theme, &view, cx)]);
+        if let Some(after) = chat_states::after_words(secs) {
+            head = head.note(after);
+        }
+        // What the program said, as it said it: the room of its words is the card's, less what the card and its parts keep at each side.
+        let details = &ways.plain.details;
+        let said = (!details.is_empty()).then(|| {
+            let pane = self.rail.read(cx).room().map_or(COLUMN, |(pane, _)| pane).min(COLUMN);
+            let width = pane - 2.0 * self.column_margin() - 2.0 * (thread_card::ROOM + thread_card::SIDE);
+            let long = details_need_more(details, width);
+            let text = div()
+                .id(("chat-error-card-text", row))
+                .w_full()
+                .min_w_0()
+                .text_size(px(THREAD_META - 0.5))
+                .line_height(px(ERROR_TEXT_LINE))
+                .font_family(self.mono.clone())
+                .text_color(dim(theme))
+                .when(long && !expanded, |this| this.line_clamp(ERROR_TEXT_LINES).text_ellipsis())
+                .when(long && expanded, |this| this.max_h(px(ERROR_TEXT_MOST)).overflow_y_scroll())
+                .child(SharedString::from(details.clone()));
+            let more = long.then(|| failure_more(row, "chat-error-card-more", self.stop_handle(&format!("chat-error-card-more-{row}"), cx), expanded, theme, &view));
+            div().w_full().min_w_0().px(px(thread_card::SIDE)).pb(px(S1)).flex().flex_col().items_start().child(text).children(more)
+        });
+        let mut card = ThreadCard::new(Seat::Field, theme).named("chat-error-card").head(head).parts(said);
+        if !ways.buttons.is_empty() || ways.copy_id.is_some() {
+            card = card.foot(Foot::new().lead(ways.copy_id).actions(ways.buttons));
+        }
+        Some(card.element())
+    }
+
+    /// The cross of the card of a failed turn: the card is put away for this failure (its row and the words it ended with), and the line of the turn, which does not
+    /// show what the program said while the card carries it, takes it back behind its `more`.
+    pub(super) fn dismiss_error(&mut self, row: usize, cx: &mut Context<Self>) {
+        let words = match self.terminal.read(cx).chat().and_then(|log| log.items.get(row)) {
+            Some(Item::Footer { words, .. }) => words.clone(),
+            _ => return,
+        };
+        let near = self.near_the_end(cx);
+        self.error_dismissed = Some((row, words));
+        if let Some(rows) = self.list_rows_of(row) {
+            self.list.update(cx, |list, cx| {
+                list.remeasure_items(rows, cx);
+            });
+        }
+        self.keep_the_end(near, cx);
+        cx.notify();
+    }
+
     /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long) where the live line under the last row does not say it, it waits
     /// to be answered, it is over. Nothing when nothing is. `covered` and `wants_middle` are what the room asked for in this frame (see
     /// `chat_states::pill_says_start`), and `line_up` is whether the quiet line of the start has come (`live_line::start_facts`): the pill is

@@ -810,7 +810,7 @@ pub(super) fn pointed_with_the_line(actions: Div, group: SharedString) -> Div {
 pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat::Fold, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, stamp, edits, finished, who, model_setting, expanded) = view
+    let (again, answer, stamp, edits, finished, carded, expanded) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let stamp = this
@@ -821,21 +821,12 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .map(|at| clock_words(at, when::wall(), &crate::sessions::utc_offset));
             let edits = log.map(|log| turn_edits(&log.items, ix, &super::govern::folder_of(&log.cwd))).unwrap_or_default();
             let finished = log.map_or(0, |log| cursor::finished_children(&log.items, ix));
-            // The end of a turn is the agent's that said it: its account is the one a failure of the turn is about.
-            let who = log.map(|log| log.author_of(ix).to_string()).unwrap_or_default();
-            let model_setting = log
-                .and_then(|log| log.settings.iter().find(|s| s.category == "model" || s.id == "model").cloned());
             let expanded = this.is_open(&format!("err-{ix}"), false);
-            (
-                log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix),
-                log.and_then(|log| turn_answer(&log.items, ix)),
-                stamp,
-                edits,
-                finished,
-                who,
-                model_setting,
-                expanded,
-            )
+            let again = log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix);
+            // The newest failed turn has its way out in a card over the field (`ChatView::error_card`), which also carries what the program said, until its cross puts it away.
+            // A view that draws no foot (the card of a side) has no card, and the way out stays on the line (`line_ways`).
+            let carded = again && this.draws_foot.get() && !this.error_dismissed.as_ref().is_some_and(|(row, said)| *row == ix && said == words);
+            (again, log.and_then(|log| turn_answer(&log.items, ix)), stamp, edits, finished, carded, expanded)
         })
         .unwrap_or_default();
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
@@ -896,7 +887,8 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         )
         .into_any_element()
     } else if how == How::Failed {
-        div().group(group).child(turn_error_line(ix, words, secs, again, &who, model_setting, expanded, actions, theme, mono, view, cx)).into_any_element()
+        let ways = again.then(|| line_ways(ix, words, theme, view, cx)).flatten();
+        div().group(group).child(turn_error_line(ix, words, secs, again, carded, ways, expanded, actions, theme, mono, view, cx)).into_any_element()
     } else if how == How::Stopped {
         // The end of a turn says how long the turn ran (b2035): `Stopped after 3m 12s`.
         let stop_words = chat_states::stopped_line_words_after(words, secs);

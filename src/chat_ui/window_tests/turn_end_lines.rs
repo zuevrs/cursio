@@ -29,7 +29,8 @@ fn the_line_of_a_failed_turn_says_after_how_long_it_ran_and_the_time_is_the_turn
         assert_eq!(times.len(), 1, "one line ends the turn, and it has the time of the turn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-error")).collect::<Vec<_>>());
         let after = boxes[&times[0]];
         assert!(after.2 > 20.0 && after.3 <= 24.0, "it is a few quiet words on the line, not a row of its own: {after:?}");
-        assert!(boxes.contains_key("chat-retry"), "and the line still offers Try again");
+        // Mended to the new fact (his A942): the way out of the newest failure is the card over the field, and the line keeps the failure only.
+        assert!(boxes.contains_key("chat-retry") && boxes.contains_key("chat-error-card"), "and the card over the field still offers Try again");
     })
     .unwrap();
 }
