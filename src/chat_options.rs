@@ -477,8 +477,16 @@ fn is_context_option(setting: &chat::Setting) -> bool {
 /// The marker that an id of a model carries for the long window, as Claude Code writes it (`sonnet[1m]`).
 const LONG_WINDOW: &str = "[1m]";
 
+#[cfg(test)]
+thread_local! {
+    /// How many times `without_long_window` was asked on this thread: the test that pins that an id is read for the marker once counts it.
+    static LONG_WINDOW_LOOKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The id without the marker of the long window: none for an id that does not end with it (in any case).
 fn without_long_window(id: &str) -> Option<&str> {
+    #[cfg(test)]
+    LONG_WINDOW_LOOKS.with(|looks| looks.set(looks.get() + 1));
     let cut = id.len().checked_sub(LONG_WINDOW.len())?;
     (id.is_char_boundary(cut) && id[cut..].eq_ignore_ascii_case(LONG_WINDOW)).then(|| &id[..cut])
 }
@@ -506,7 +514,9 @@ fn windows_in(model: &chat::Setting) -> Vec<Windows> {
         .iter()
         .enumerate()
         .filter_map(|(long, choice)| {
-            let usual = model.choices.iter().position(|other| Some(other.value.as_str()) == without_long_window(&choice.value))?;
+            // Read once for the choice, and not again for each choice that it is compared with: a build that is not optimised made the call inside the comparison every time.
+            let usual_id = without_long_window(&choice.value)?;
+            let usual = model.choices.iter().position(|other| other.value == usual_id)?;
             Some(Windows { usual, long })
         })
         .collect()
@@ -1405,6 +1415,9 @@ mod hostile_tests;
 
 #[cfg(test)]
 mod usual_mode_tests;
+
+#[cfg(test)]
+mod window_lookups_tests;
 
 #[cfg(test)]
 mod tests {
