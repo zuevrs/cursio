@@ -124,7 +124,13 @@ impl Cassette {
     pub(super) fn try_play(&self, talk: &mut Talk) -> Result<Vec<chat::Event>, String> {
         let card = crate::vendors::acp_vendor(&self.command(), "", self.is_rpc());
         let kept_back = if card.is_some_and(|card| !card.acp_quirks.says_subagents()) { SUBAGENTS } else { &[] };
-        let stated_since = if card.is_some_and(|card| card.acp_quirks.wants_plan_document()) { PLAN } else { &[] };
+        let mut stated_since: Vec<&'static str> = Vec::new();
+        if card.is_some_and(|card| card.acp_quirks.wants_plan_document()) {
+            stated_since.extend(PLAN);
+        }
+        if card.is_some_and(|card| !card.air.is_empty()) {
+            stated_since.extend(AIR);
+        }
         let mut player = Player { bridge: self.is_rpc().then(OmpRpcBridge::new), kept_back, stated_since, ..Player::default() };
         talk.ev(Ev::Start);
         player.settle(talk);
@@ -162,8 +168,8 @@ struct Player {
     left_out: HashSet<String>,
     /// The keys of the client's capabilities that the wire was recorded with and that the card of its agent has stopped saying since (`SUBAGENTS`).
     kept_back: &'static [&'static str],
-    /// The keys of the client's capabilities that the card of the agent says now and the wire was recorded without (`PLAN`).
-    stated_since: &'static [&'static str],
+    /// The keys of the client's capabilities that the card of the agent says now and the wire was recorded without (`PLAN`, `AIR`).
+    stated_since: Vec<&'static str>,
     told: Vec<chat::Event>,
 }
 
@@ -178,6 +184,12 @@ const SUBAGENTS: &[&str] = &["subagents", "_meta.subagents"];
 /// one: the engine says the wire's keys and this one; a wire that has the key itself (a recording made since) is compared with it as it is.
 const PLAN: &[&str] = &["plan"];
 
+/// What the card of Claude Code and of Codex says in `initialize` now and their recordings, made before, do not have: `_meta.jetbrains`, the AIR extensions that the Thread takes
+/// (`VendorSpec::air`, `build317_air_extensions_first`: the version and the two capabilities that something in the Thread reads). The recorded fact stays as it was recorded and
+/// the pin is mended to the new one, as for `PLAN`: the engine says the wire's keys and this subtree; a wire that has it itself (a recording made since) is compared with it as it is.
+/// What the engine says there, to the letter, is pinned by `air.rs` (`the_two_bridges_are_told_which_extensions_the_thread_takes`).
+const AIR: &[&str] = &["_meta.jetbrains"];
+
 /// The value with the key at this path (`_meta.subagents`) taken out of it, when it has one.
 fn without(value: &mut Value, path: &str) {
     match path.split_once('.') {
@@ -191,6 +203,14 @@ fn without(value: &mut Value, path: &str) {
                 map.remove(path);
             }
         }
+    }
+}
+
+/// Whether the value has a key at this path (`_meta.jetbrains`).
+fn has(value: &Value, path: &str) -> bool {
+    match path.split_once('.') {
+        Some((head, rest)) => value.get(head).is_some_and(|inner| has(inner, rest)),
+        None => value.get(path).is_some(),
     }
 }
 
@@ -258,8 +278,8 @@ impl Player {
         }
         let mut said = self.sent[at].value.clone();
         if want == "initialize" {
-            for path in self.stated_since {
-                if wire["params"]["clientCapabilities"].get(path).is_none() {
+            for path in &self.stated_since {
+                if !has(&wire["params"]["clientCapabilities"], path) {
                     without(&mut said["params"]["clientCapabilities"], path);
                 }
             }

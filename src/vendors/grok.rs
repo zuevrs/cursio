@@ -134,6 +134,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     // No command of Grok CLI opens a second screen onto a session that runs (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
+    air: &[],
 };
 
 impl VendorHooks for GrokHooks {

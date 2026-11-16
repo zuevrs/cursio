@@ -507,6 +507,10 @@ pub struct VendorSpec {
     /// that runs, so an agent whose only way back is to start itself again says so in one line.
     #[cfg(feature = "gui")]
     pub join: join::Door,
+    /// The AIR extensions (`_meta.jetbrains.air`, `acp::air`) that the agent's ACP bridge takes when the client names them in `initialize`: the names of the capabilities that Cursio declares to it,
+    /// and exactly the ones that something in the Thread reads (`build317`: `sessionFailure`, `recommendedValue`). Empty for an agent with no such bridge: its `initialize` is then byte for byte what it
+    /// was before, with no `jetbrains` word in it. A new fact about which extension a bridge takes goes here, in the card of that agent.
+    pub air: &'static [&'static str],
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

@@ -28,6 +28,11 @@ fn capabilities_for(card: Option<&'static crate::vendors::VendorSpec>, interacti
     if card.is_some_and(|card| card.acp_quirks.wants_plan_document()) {
         capabilities["plan"] = json!({});
     }
+    // The AIR extensions of an agent whose bridge takes them (`VendorSpec::air`): exactly the capabilities that something in the Thread reads. An agent whose card
+    // names none is told nothing of them, and its `initialize` is what it was.
+    if let Some(card) = card.filter(|card| !card.air.is_empty()) {
+        capabilities["_meta"]["jetbrains"] = air::client_meta(card.air);
+    }
     if interactive {
         // The agent may ask the user for words, and for choices, and to open a link (which the user is asked first).
         capabilities["elicitation"] = json!({"form": {}, "url": {}});
@@ -268,6 +273,8 @@ impl Engine {
         if self.opts.name.is_none() {
             self.tell_first_prompt(out);
         }
+        // What the agent says of its AIR extensions (the goal and the actions it takes of it, the capabilities it has) is kept for the session.
+        self.air = air::Said::of(&result);
         let can = result.get("agentCapabilities").unwrap_or(&Value::Null);
         self.can_load = can.get("loadSession").and_then(Value::as_bool).unwrap_or(false);
         self.can_resume = can.get("sessionCapabilities").and_then(|sessions| sessions.get("resume")).is_some_and(|resume| !resume.is_null());
