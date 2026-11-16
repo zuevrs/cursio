@@ -37,8 +37,6 @@
 //! test's own hang). It is a grep, and the rule it keeps is the one in `testkit/slack.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::path::Path;
 
 /// A time of this many milliseconds or more is a hang and not a stall: it is left alone.
 const LONG_MS: f64 = 60_000.0;
@@ -737,26 +735,9 @@ fn is_bare_assertion(masked: &str, at: usize, condition: &str) -> bool {
     })
 }
 
-/// Every source file of the program, by path from the crate's folder.
-fn read_sources() -> BTreeMap<String, String> {
-    fn walk(dir: &Path, root: &Path, into: &mut BTreeMap<String, String>) {
-        let Ok(entries) = fs::read_dir(dir) else { return };
-        let mut entries: Vec<_> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-        entries.sort();
-        for path in entries {
-            if path.is_dir() {
-                walk(&path, root, into);
-            } else if path.extension().is_some_and(|extension| extension == "rs")
-                && let (Ok(text), Ok(relative)) = (fs::read_to_string(&path), path.strip_prefix(root))
-            {
-                into.insert(relative.to_string_lossy().replace('\\', "/"), text);
-            }
-        }
-    }
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut sources = BTreeMap::new();
-    walk(&root.join("src"), root, &mut sources);
-    sources
+/// Every source file of the program, by path from the crate's folder: the tree that the test program reads once for every lint that looks at it.
+fn read_sources() -> &'static BTreeMap<String, String> {
+    crate::testkit::sources::rust_files()
 }
 
 /// What the program has now, before the lines that stay on purpose are left out: for each file, the lines that are bare, each with what it is.
@@ -787,7 +768,7 @@ fn stays_on_purpose(path: &str, line: &str) -> bool {
 fn found_in_the_program() -> BTreeMap<String, BTreeMap<usize, &'static str>> {
     let sources = read_sources();
     let mut found = BTreeMap::new();
-    for (path, lines) in bare_in(&sources) {
+    for (path, lines) in bare_in(sources) {
         let text = &sources[&path];
         let counted: BTreeMap<usize, &'static str> =
             lines.into_iter().filter(|(line, _)| !stays_on_purpose(&path, text.lines().nth(line - 1).unwrap_or(""))).collect();
@@ -848,7 +829,7 @@ fn the_table_is_in_order_and_each_row_says_what_and_why() {
 #[test]
 fn every_line_that_stays_bare_on_purpose_is_still_one_that_would_be_counted() {
     let sources = read_sources();
-    let all = bare_in(&sources);
+    let all = bare_in(sources);
     let mut last = ("", "");
     for (file, piece, why) in ON_PURPOSE {
         assert!((*file, *piece) > last, "{file}: {piece:?} is out of order or twice (the table is sorted by path, then by the piece)");

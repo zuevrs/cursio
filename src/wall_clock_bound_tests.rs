@@ -23,7 +23,6 @@
 //! PATH, like those of `look_rules`: a file that is moved takes its row along.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
 
 /// A bound of fewer milliseconds than this is refused in a new assertion. A bound of 250 ms is where the places that were looked at and
 /// kept begin (`library_import.rs`, `library_cmd.rs` and `paste_chip/tests.rs` hold exactly 250 on what blocks for ever when it is a fault).
@@ -160,44 +159,65 @@ fn raw_string_hashes(chars: &[char], at: usize) -> Option<usize> {
     (chars.get(at + 1 + hashes) == Some(&'"')).then_some(hashes)
 }
 
-/// The assert macros: the text between the brackets of each call and the line it begins on.
-fn assertions(code: &str) -> Vec<(usize, &str)> {
+/// Where each line of a text begins, so that the line of a place is looked up (`line_of`) and not counted from the top of the file each time: a test
+/// file of ten thousand lines holds thousands of assertions and as many names, and the count of every line above each of them was most of what this
+/// test did (it was 16 s of CPU alone on a quiet laptop and ten times that on a busy one).
+struct Lines {
+    starts: Vec<usize>,
+}
+
+impl Lines {
+    fn of(code: &str) -> Lines {
+        Lines { starts: std::iter::once(0).chain(code.match_indices('\n').map(|(at, _)| at + 1)).collect() }
+    }
+
+    /// The line, counted from 1, that the byte `at` is on: one more than the newlines before it.
+    fn line_of(&self, at: usize) -> usize {
+        self.starts.partition_point(|start| *start <= at)
+    }
+}
+
+/// The assert macros: the text between the brackets of each call and the line it begins on, in the order of the code. One look through the code finds
+/// them all: each name of `NAMES` has `assert` in it, with `debug_` before it or `_eq`, `_ne` or `_matches` after it.
+fn assertions<'a>(code: &'a str, lines: &Lines) -> Vec<(usize, &'a str)> {
     const NAMES: &[&str] = &["assert", "assert_eq", "assert_ne", "debug_assert", "debug_assert_eq", "debug_assert_ne", "assert_matches"];
+    const WORD: &str = "assert";
     let mut found = Vec::new();
-    for name in NAMES {
-        for (at, _) in code.match_indices(name) {
-            let before = code[..at].chars().next_back();
-            if before.is_some_and(|c| c.is_alphanumeric() || c == '_') {
-                continue;
-            }
-            let rest = &code[at + name.len()..];
-            let Some(rest) = rest.strip_prefix('!').map(str::trim_start) else { continue };
-            if !rest.starts_with(['(', '[', '{']) {
-                continue;
-            }
-            let begins = code.len() - rest.len() + 1;
-            let mut depth = 0;
-            let mut end = None;
-            for (offset, c) in rest.char_indices() {
-                match c {
-                    '(' | '[' | '{' => depth += 1,
-                    ')' | ']' | '}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            end = Some(offset);
-                            break;
-                        }
+    for (at, _) in code.match_indices(WORD) {
+        // The macro begins at the `debug_` that stands before the word, when one does.
+        let start = if code[..at].ends_with("debug_") { at - "debug_".len() } else { at };
+        if code[..start].chars().next_back().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+            continue;
+        }
+        let rest = &code[at + WORD.len()..];
+        let suffix = ["_eq", "_ne", "_matches"].into_iter().find(|suffix| rest.starts_with(suffix)).unwrap_or("");
+        if !NAMES.contains(&&code[start..at + WORD.len() + suffix.len()]) {
+            continue;
+        }
+        let Some(rest) = rest[suffix.len()..].strip_prefix('!').map(str::trim_start) else { continue };
+        if !rest.starts_with(['(', '[', '{']) {
+            continue;
+        }
+        let begins = code.len() - rest.len() + 1;
+        let mut depth = 0;
+        let mut end = None;
+        for (offset, c) in rest.char_indices() {
+            match c {
+                '(' | '[' | '{' => depth += 1,
+                ')' | ']' | '}' => {
+                    depth -= 1;
+                    if depth == 0 {
+                        end = Some(offset);
+                        break;
                     }
-                    _ => {}
                 }
-            }
-            if let Some(end) = end {
-                let line = code[..at].matches('\n').count() + 1;
-                found.push((line, &code[begins..begins + end - 1]));
+                _ => {}
             }
         }
+        if let Some(end) = end {
+            found.push((lines.line_of(start), &code[begins..begins + end - 1]));
+        }
     }
-    found.sort_by_key(|(line, _)| *line);
     found
 }
 
@@ -290,7 +310,7 @@ fn up_to_semicolon(text: &str) -> &str {
 
 /// Every `let`, `const` and `static` of the code that gives a name a value, in the order of the file. A pattern (`let Some(x) = ...`,
 /// `let (a, b) = ...`) is not a name that holds a value, and is left out.
-fn definitions(code: &str) -> Vec<Definition> {
+fn definitions(code: &str, lines: &Lines) -> Vec<Definition> {
     let mut found = Vec::new();
     for keyword in ["let ", "const ", "static "] {
         for (at, _) in code.match_indices(keyword) {
@@ -315,7 +335,7 @@ fn definitions(code: &str) -> Vec<Definition> {
                 continue;
             };
             let value = up_to_semicolon(&after[eq.0 + 1..]).trim();
-            found.push(Definition { line: code[..at].matches('\n').count() + 1, at, name: name.to_string(), value: value.to_string() });
+            found.push(Definition { line: lines.line_of(at), at, name: name.to_string(), value: value.to_string() });
         }
     }
     found.sort_by_key(|definition| definition.at);
@@ -558,10 +578,30 @@ fn ratio_of_times(left: &str, right: &str, line: usize, defs: &[Definition]) -> 
 /// The lines of the assertions that hold a RATIO of two times to an upper bound, in a function that reads the wall clock and reads no CPU clock
 /// at all: the readings of such a function are what a stall of the machine moves, and a ratio of them moves with it. A function that reads
 /// the thread's own clock, as the four that were mended (r65), is what the cure looks like and is let through.
-fn ratio_lines(code: &str, defs: &[Definition]) -> Vec<usize> {
-    let bodies = function_bodies(code);
+fn ratio_lines(code: &str, asserted: &[(usize, &str)], defs: &[Definition], passes: &mut Passes) -> Vec<usize> {
+    let mut bodies: Option<Vec<(usize, usize)>> = None;
     let mut found = Vec::new();
-    for (line, statement) in assertions(code) {
+    for &(line, statement) in asserted {
+        // The comparisons that hold a ratio of two times come first: they are few, and the function that an assertion stands in is looked for, and
+        // searched for the clocks that it reads, only for those (it was for every assertion of the tree).
+        let mut ratios = 0;
+        for (at, _) in statement.match_indices('<') {
+            let (before, after) = (&statement[..at], &statement[at + 1..]);
+            if before.ends_with(['<', ':']) || after.starts_with('<') {
+                continue;
+            }
+            let right = after.strip_prefix('=').unwrap_or(after);
+            if ratio_of_times(left_operand(before), right_operand(right), line, defs) {
+                ratios += 1;
+            }
+        }
+        if ratios == 0 {
+            continue;
+        }
+        let bodies = bodies.get_or_insert_with(|| {
+            passes.bodies += 1;
+            function_bodies(code)
+        });
         let offset = statement.as_ptr() as usize - code.as_ptr() as usize;
         let Some((from, to)) = bodies.iter().copied().filter(|(from, to)| (*from..*to).contains(&offset)).min_by_key(|(from, to)| to - from) else {
             continue;
@@ -570,41 +610,53 @@ fn ratio_lines(code: &str, defs: &[Definition]) -> Vec<usize> {
         if !WALL_CLOCKS.iter().any(|clock| body.contains(clock)) || CPU_CLOCKS.iter().any(|clock| body.contains(clock)) {
             continue;
         }
-        for (at, _) in statement.match_indices('<') {
-            let (before, after) = (&statement[..at], &statement[at + 1..]);
-            if before.ends_with(['<', ':']) || after.starts_with('<') {
-                continue;
-            }
-            let right = after.strip_prefix('=').unwrap_or(after);
-            if ratio_of_times(left_operand(before), right_operand(right), line, defs) {
-                found.push(line);
-            }
-        }
+        found.extend(std::iter::repeat_n(line, ratios));
     }
     found
 }
 
-/// The lines of a file with an assertion that holds a measured time under `SHORTEST_MS`, or a ratio of two wall-clock times to a bound.
-fn short_lines(text: &str) -> Vec<usize> {
-    let code = code_only(text);
-    let defs = definitions(&code);
-    let mut lines: Vec<usize> = assertions(&code).into_iter().flat_map(|(line, statement)| std::iter::repeat_n(line, short_bounds(statement, line, &defs))).collect();
-    lines.extend(ratio_lines(&code, &defs));
-    lines.sort_unstable();
-    lines
+/// How many looks through a file were made to read it, each counted once however many assertions the file holds: the test of
+/// `a_file_is_looked_through_once_for_each_reading_and_only_when_it_can_hold_a_bound` pins them, since a clock cannot say that a cost does not grow.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Passes {
+    /// The comments and strings blanked, the places of the lines found, and the assertions found: none of them for a file that has no `assert` in it.
+    code: usize,
+    lines: usize,
+    assertions: usize,
+    /// The names that the file gives a value: only for a file with an assertion that has a `<` in it.
+    definitions: usize,
+    /// The bodies of its functions: only for a file with an assertion that holds a ratio of two times.
+    bodies: usize,
 }
 
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = std::fs::read_dir(dir) else { return };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            sources(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            found.push(path);
-        }
+/// The lines of a file with an assertion that holds a measured time under `SHORTEST_MS`, or a ratio of two wall-clock times to a bound.
+fn short_lines(text: &str) -> Vec<usize> {
+    short_lines_counted(text).0
+}
+
+/// `short_lines`, and the looks through the file that it took.
+fn short_lines_counted(text: &str) -> (Vec<usize>, Passes) {
+    let mut passes = Passes::default();
+    // A file with no `assert` in it holds no assertion, so none of the rest is done for it.
+    if !text.contains("assert") {
+        return (Vec::new(), passes);
     }
+    let code = code_only(text);
+    passes.code = 1;
+    let places = Lines::of(&code);
+    passes.lines = 1;
+    let asserted = assertions(&code, &places);
+    passes.assertions = 1;
+    // Only an assertion with a `<` in it can hold a bound or a ratio: of a file that has none the names and the functions are not read.
+    if !asserted.iter().any(|(_, statement)| statement.contains('<')) {
+        return (Vec::new(), passes);
+    }
+    let defs = definitions(&code, &places);
+    passes.definitions = 1;
+    let mut found: Vec<usize> = asserted.iter().flat_map(|&(line, statement)| std::iter::repeat_n(line, short_bounds(statement, line, &defs))).collect();
+    found.extend(ratio_lines(&code, &asserted, &defs, &mut passes));
+    found.sort_unstable();
+    (found, passes)
 }
 
 #[test]
@@ -616,16 +668,12 @@ fn a_test_holds_no_measured_time_under_250_ms_but_in_the_places_that_were_looked
     #[allow(clippy::absurd_extreme_comparisons, reason = "the cap of the table is 0 now and the guard says `at most`, which is what it checks")]
     let within_the_cap = seen <= SEEN_AT_MOST;
     assert!(within_the_cap, "SEEN only shrinks: a row is never added to it, and SEEN_AT_MOST only goes down");
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&root.join("src"), &mut files);
+    // The tree is read once for the whole test program (`testkit::sources`), and each file is looked through once.
     let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for file in &files {
-        let name = file.strip_prefix(root).unwrap_or(file).to_string_lossy().replace('\\', "/");
-        let Ok(text) = std::fs::read_to_string(file) else { continue };
-        let lines = short_lines(&text);
+    for (name, text) in crate::testkit::sources::rust_files() {
+        let lines = short_lines(text);
         if !lines.is_empty() {
-            found.insert(name, lines);
+            found.insert(name.clone(), lines);
         }
     }
     // A file may stand in both tables (its old place that was kept, and a place that the second reading found).
@@ -742,7 +790,8 @@ fn a_name_that_holds_no_short_time_is_no_short_bound() {
     assert!(lines("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {\n    let took = started.elapsed();\n    assert!(took >= WITHIN);\n}").is_empty());
     assert!(lines("const WITHIN: Duration = Duration::from_millis(40);\nfn t() {\n    while started.elapsed() < WITHIN { wait(); }\n}").is_empty());
     // A pattern, a let that holds no value and a name inside a string are no names.
-    assert!(definitions(&code_only("fn t() {\n    let Some(x) = y else { return };\n    let (a, b) = (1, 2);\n    let s = \"let z = 3;\";\n}")).iter().all(|d| d.name != "x" && d.name != "a" && d.name != "z"));
+    let code = code_only("fn t() {\n    let Some(x) = y else { return };\n    let (a, b) = (1, 2);\n    let s = \"let z = 3;\";\n}");
+    assert!(definitions(&code, &Lines::of(&code)).iter().all(|d| d.name != "x" && d.name != "a" && d.name != "z"));
 }
 
 /// The ratios of two times that were read on the wall clock (`fix139`, i4, b416), each written as a hostile test would hide it, and what is let
@@ -779,7 +828,8 @@ fn the_bodies_of_functions_and_the_values_of_names_are_read_from_the_code() {
     let code = code_only("fn a(x: [u8; 3]) -> u32 {\n    let n = 1;\n    { n }\n}\ntrait T { fn b(&self); }\nfn c() where X: Y { let m = 2; }\n");
     let bodies: Vec<&str> = function_bodies(&code).into_iter().map(|(from, to)| code[from..to].trim()).collect();
     assert_eq!(bodies, ["{\n    let n = 1;\n    { n }\n}", "{ let m = 2; }"]);
-    let defs = definitions(&code_only("const A: u64 = 4;\nlet mut b = Duration::from_millis(5);\nlet c: u32 = 7;\nstatic D: Duration = Duration::from_secs(1);"));
+    let text = code_only("const A: u64 = 4;\nlet mut b = Duration::from_millis(5);\nlet c: u32 = 7;\nstatic D: Duration = Duration::from_secs(1);");
+    let defs = definitions(&text, &Lines::of(&text));
     let seen: Vec<(&str, usize, &str)> = defs.iter().map(|d| (d.name.as_str(), d.line, d.value.as_str())).collect();
     assert_eq!(seen, [("A", 1, "4"), ("b", 2, "Duration::from_millis(5)"), ("c", 3, "7"), ("D", 4, "Duration::from_secs(1)")]);
     assert_eq!(bound_of("4"), Some(Bound::Number(4.0)));
@@ -792,4 +842,45 @@ fn the_bodies_of_functions_and_the_values_of_names_are_read_from_the_code() {
     assert_eq!(bound_of("Duration::from_millis(n)"), None);
     assert_eq!(bound_of("4 + n"), None);
     assert_eq!(bound_of("slow()"), None);
+}
+
+#[test]
+fn the_line_of_a_place_is_one_more_than_the_newlines_above_it() {
+    let code = "a\n\nbc\n   \nlast";
+    let lines = Lines::of(code);
+    for at in 0..=code.len() {
+        assert_eq!(lines.line_of(at), code[..at].matches('\n').count() + 1, "the line of the byte {at}");
+    }
+}
+
+#[test]
+fn every_assert_macro_is_found_by_its_name_and_no_other_word_is() {
+    let code = "debug_assert!(a);\nassert_eq!(b, c);\nxassert!(d);\nmy_assert_ne!(e);\ndebug_assert_matches!(f);\nassert_matches!(g, _);\ndebug_assert_ne!(h, i);\nassert_eq_x!(j);\nassert !(k);\nassert![l];\nassert_ne!{m}\n";
+    assert_eq!(assertions(code, &Lines::of(code)), [(1, "a"), (2, "b, c"), (6, "g, _"), (7, "h, i"), (10, "l"), (11, "m")]);
+}
+
+/// What a clock cannot say, a count does. The cost of this test grew with the SQUARE of the assertions of a file (the lines above each were counted for
+/// each, and the function that holds each was searched for the clocks that it reads), which a quiet laptop paid in 16 s and a busy one in ten times that.
+/// A file is now looked through once for each of its readings, however many assertions it has, and not at all for the readings that it cannot need.
+#[test]
+fn a_file_is_looked_through_once_for_each_reading_and_only_when_it_can_hold_a_bound() {
+    // No assertion in the file: nothing is read.
+    let (found, passes) = short_lines_counted("fn a() { let x = 1; }\n");
+    assert_eq!((found, passes), (Vec::new(), Passes::default()));
+    // Assertions with no `<` in them: the code and its assertions are read, the names and the functions are not.
+    let plain = "fn t() {\n".to_string() + &"    assert_eq!(a, b);\n".repeat(5_000) + "}\n";
+    let (found, passes) = short_lines_counted(&plain);
+    assert!(found.is_empty());
+    assert_eq!(passes, Passes { code: 1, lines: 1, assertions: 1, definitions: 0, bodies: 0 });
+    // Five thousand assertions that hold a short bound: one look of each kind, the functions are not read, and every line is the right one.
+    let many = "fn t() {\n".to_string() + &"    assert!(took < Duration::from_millis(30));\n".repeat(5_000) + "}\n";
+    let (found, passes) = short_lines_counted(&many);
+    assert_eq!(found, (2..5_002).collect::<Vec<usize>>());
+    assert_eq!(passes, Passes { code: 1, lines: 1, assertions: 1, definitions: 1, bodies: 0 });
+    // Two thousand ratios of wall-clock times: the functions are read once, for all of them.
+    let head = "fn t() {\n    let a = Instant::now();\n    let slow = a.elapsed();\n    let fast = a.elapsed();\n";
+    let ratios = head.to_string() + &"    assert!(slow.as_secs_f64() / fast.as_secs_f64() < 3.0);\n".repeat(2_000) + "}\n";
+    let (found, passes) = short_lines_counted(&ratios);
+    assert_eq!(found, (5..2_005).collect::<Vec<usize>>());
+    assert_eq!(passes, Passes { code: 1, lines: 1, assertions: 1, definitions: 1, bodies: 1 });
 }
