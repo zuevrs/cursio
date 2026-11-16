@@ -130,6 +130,7 @@ mod ask_key_hints;
 mod todo_marks;
 mod plan_window;
 mod ask_lost_answer;
+mod ask_record;
 mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
