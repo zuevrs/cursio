@@ -332,6 +332,9 @@ fn a_turn_that_runs() -> Vec<Event> {
 fn drawn_at_width(window: &mut Window, cx: &mut App, width: f32) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
     window.resize(gpui_kit::size(px(width), px(760.0)));
     window.bounds_changed(cx);
+    // The Stop that has just come in place of Send eases its size and its fill over `Dur::FAST`: the boxes are read when it has arrived, never in the middle of it
+    // (the square stood a point off the middle of the button in two runs of three on the mini, r295's gate).
+    crate::widgets::advance_clock(std::time::Duration::from_millis(600));
     frames_of(window, cx)
 }
 

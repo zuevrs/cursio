@@ -52,7 +52,9 @@ pub fn ready_list(limited: Option<VendorId>, candidates: &[Candidate], last_used
     ready
 }
 
-/// The agent that a Thread that is limited with `limited` goes on with: the first of `ready_list`. None where no agent is ready.
+/// The agent that a Thread that is limited with `limited` goes on with: the first of `ready_list`. None where no agent is ready. Only the tests read it now: the window lists every
+/// ready agent (`ready_list`), so in the app it is dead code (the gate's clippy said so when the sign-in card began to list them all).
+#[cfg(test)]
 pub fn next_ready_agent(limited: Option<VendorId>, candidates: &[Candidate], last_used: &[VendorId]) -> Option<VendorId> {
     ready_list(limited, candidates, last_used).first().copied()
 }
