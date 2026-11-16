@@ -1,4 +1,4 @@
-//! The line that ends a turn that did not go well (b2035, the study `research105a`, R04): it carries the time that the turn ran, in its quiet tone after
+//! The line that ends a turn that did not go well (b2035): it carries the time that the turn ran, in its quiet tone after
 //! the sentence (`after 3m 12s`). The words of the time are in `tests/end_words.rs`.
 
 use super::*;

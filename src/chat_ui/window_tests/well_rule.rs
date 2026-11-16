@@ -1,4 +1,4 @@
-//! The output of a command in its well (b2030, the study `research105a`, R03): ONE rule down the left edge of the lines that it printed, drawn as one box
+//! The output of a command in its well (b2030): ONE rule down the left edge of the lines that it printed, drawn as one box
 //! for the whole run of them and not as a sign in front of each line (a row of signs has a seam wherever two rows meet, and the seams do not agree at
 //! every zoom). The height of the well at rest, the count under it and the fade are in `well_cap.rs`.
 

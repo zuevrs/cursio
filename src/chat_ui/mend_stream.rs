@@ -1,4 +1,4 @@
-//! The answer that is being written, where it stops inside a mark (`b2042`, the study `research105a`, R27; the way of MonoCode's `mend_stream`).
+//! The answer that is being written, where it stops inside a mark (`b2042`; the way of MonoCode's `mend_stream`).
 //!
 //! An agent's words come in pieces, and a piece may end in the middle of a mark: `the **very`, a lone backtick, `[the docs](https://exam`. Markdown reads
 //! a mark that is not closed as the letters that it is made of, so the answer showed a raw `**` or a backtick, and `](https://exam` with half an address,

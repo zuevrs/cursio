@@ -1,4 +1,4 @@
-//! The failed command under the closed line of a turn (b2036, the study `research105a`, R09): one press on `last command failed` opens the run straight on
+//! The failed command under the closed line of a turn (b2036): one press on `last command failed` opens the run straight on
 //! the command that failed, with its output open and in view, instead of making the person look for it through a list of rows; a second press shuts the run.
 
 use super::follow_and_line::{Boxes, began};

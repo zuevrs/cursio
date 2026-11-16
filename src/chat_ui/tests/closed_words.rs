@@ -1,4 +1,4 @@
-//! What the closed line of a run says (b2039, the study `research105a`, R08), as words. The drawing is in `window_tests/closed_line_words.rs`.
+//! What the closed line of a run says (b2039), as words. The drawing is in `window_tests/closed_line_words.rs`.
 
 use crate::activity::{self, Tally};
 

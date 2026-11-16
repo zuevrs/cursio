@@ -1599,7 +1599,7 @@ pub(super) fn fold_words_of_run(
 
 /// `fold_words_of_run` for the line as it stands: `open` says whether the run is open. The CLOSED line of a turn whose time is told says the time and
 /// little else (`Worked for 1s`, with the note that the last command failed drawn after it by `fold_row`), and the OPENED run has what was done in its
-/// head (`Worked for 1s · explored 1 file, ran 4 commands · +2 -1 in 1 file`): b2039, the study's R08, as Cursor's closed turn is its time and an arrow.
+/// head (`Worked for 1s · explored 1 file, ran 4 commands · +2 -1 in 1 file`): b2039, as Cursor's closed turn is its time and an arrow.
 /// A run with no time told says what was done either way, since a line has to say something.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn fold_words_of_run_in(

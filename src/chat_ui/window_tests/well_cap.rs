@@ -1,4 +1,4 @@
-//! The well of a command's output at rest (b2031 with b2034, the study `research105a`, R03): a box that is a whole number of lines tall, so that no line is
+//! The well of a command's output at rest (b2031 with b2034): a box that is a whole number of lines tall, so that no line is
 //! cut in half, with the last line faded into the ground of the well and the count of the lines that are left quiet under it. The arithmetic is in
 //! `tests/well_lines.rs`; the windows that these tests draw are the ones of `well_rule.rs`.
 

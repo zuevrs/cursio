@@ -1501,7 +1501,7 @@ pub(super) fn retry_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) 
     .into_any_element()
 }
 
-/// What is done about a turn that the person stopped, besides saying the same message again (b2045, the study's R31): `Continue` goes on from where the agent
+/// What is done about a turn that the person stopped, besides saying the same message again (b2045): `Continue` goes on from where the agent
 /// stopped. The press is the one of the strip that offers it where a restart cut a turn (`ChatView::continue_after_stop`: the agent is told `continue`, and checks
 /// whether its last step finished before it goes on); only its place is new, the last `Stopped` line, beside `Try again`. It is the same raised button, with the
 /// sign of a play before its word. Named `chat-stopped-continue`.

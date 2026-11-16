@@ -1,4 +1,4 @@
-//! The well of a command's output, as arithmetic (b2030 to b2034, the study `research105a`): the numbers that a window test would need a whole Thread to
+//! The well of a command's output, as arithmetic (b2030 to b2034): the numbers that a window test would need a whole Thread to
 //! read. The drawing is in `window_tests/well_rule.rs` and `well_cap.rs`.
 
 use crate::chat::Detail;

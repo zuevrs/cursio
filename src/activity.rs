@@ -634,7 +634,7 @@ pub fn fold_line(worked: Option<String>, tally: &Tally) -> String {
     }
 }
 
-/// What the CLOSED line of a run says (b2039, the study's R08; Cursor's closed turn is its time and an arrow): the time when it is told (`Worked for 1s`), and what
+/// What the CLOSED line of a run says (b2039; Cursor's closed turn is its time and an arrow): the time when it is told (`Worked for 1s`), and what
 /// the tools did only where no time is told (a turn of several runs, a session told again), since a line has to say something. What was done and what it changed
 /// (`explored 1 file, ran 4 commands · +2 -1 in 1 file`) is the head of the OPENED run: `fold_line`.
 pub fn closed_line(worked: Option<String>, tally: &Tally) -> String {
