@@ -886,9 +886,10 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         )
         .into_any_element()
     } else if how == How::Failed {
-        div().group(group).child(turn_error_line(ix, words, again, &who, model_setting, expanded, actions, theme, mono, view, cx)).into_any_element()
+        div().group(group).child(turn_error_line(ix, words, secs, again, &who, model_setting, expanded, actions, theme, mono, view, cx)).into_any_element()
     } else if how == How::Stopped {
-        let stop_words = chat_states::stopped_line_words(words);
+        // The end of a turn says how long the turn ran (b2035): `Stopped after 3m 12s`.
+        let stop_words = chat_states::stopped_line_words_after(words, secs);
         named(
             div()
                 .w_full()
