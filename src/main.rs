@@ -1162,6 +1162,9 @@ mod turn_check;
 mod pinned_strings_tests;
 
 #[cfg(test)]
+mod build_stamp_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::{BTreeMap, BTreeSet};

@@ -72,10 +72,11 @@ fn the_test_binary_of_cargo_is_not_cursio_and_would_run_the_tests_again_if_it_we
 #[test]
 fn the_numbers_of_the_rule_are_the_ones_that_build_rs_writes() {
     // The commit is 9 digits (`--short=9`) and the changes 7 (`{:07x}`): the rule takes 8 to 12 of the first and 7 of the second. If
-    // `build.rs` writes another number, the file of a build that is run is no longer known by its name, and this says so.
-    let writes = include_str!("../build.rs");
-    assert!(writes.contains(r#""--short=9""#), "build.rs does not ask for 9 digits of the commit any more");
-    assert!(writes.contains(r#"format!("{head}+{:07x}""#), "build.rs does not write 7 digits of the changes any more");
+    // the id that `build.rs` writes has another number, the file of a build that is run is no longer known by its name, and this says so.
+    // The id is made in `release/stamp.rs` now (`build.rs` takes it from there, so that a test can make it on a repository of its own).
+    let writes = include_str!("../release/stamp.rs");
+    assert!(writes.contains(r#""--short=9""#), "release/stamp.rs does not ask for 9 digits of the commit any more");
+    assert!(writes.contains(r#"format!("{head}+{:07x}""#), "release/stamp.rs does not write 7 digits of the changes any more");
 }
 
 #[test]
