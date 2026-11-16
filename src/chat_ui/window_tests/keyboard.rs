@@ -369,6 +369,12 @@ fn the_way_back_to_the_latest_is_in_the_walk_of_tab_and_enter_on_it_brings_a_rea
         assert!(boxes.contains_key("chat-latest"), "the pill is drawn: {:?}", names_with(&boxes, "chat-"));
         tab_to(window, cx, &view, "chat-latest");
         press(window, cx, "enter");
+    })
+    .unwrap();
+    // The way back glides (`build309`, his A900c): the clock goes on until it is over, and the reader is at the end as the cut put him.
+    cx.executor().advance_clock(moment);
+    crate::widgets::advance_clock(moment);
+    cx.update_window(handle, |_, window, cx| {
         for _ in 0..3 {
             window.render_frame(cx);
         }

@@ -3,6 +3,7 @@
 //! at rest, and the frames that follow are drawn by hand; the rows are read in each frame. A button's move is one run of frames that go the
 //! same way: no bounce (rows that go one way and then the other), and no second move (a run, a quiet frame, another run).
 
+use super::jump_glide::Quiet;
 use super::scroll_scan::*;
 use super::*;
 use crate::probe;
@@ -101,11 +102,15 @@ fn say(scene: &str, pane: (f32, f32), button: &str, scan: &Scan) {
     record(&Move::of(scan).line(button, scene, pane, scan));
 }
 
+/// Mended to the new fact over `his A900c` (`build309`): where motion is wanted the way back glides in about 200 ms and puts the list on its end when it is over
+/// (`jump_glide.rs` says how), so it is one move in one frame for a reader who asked for less motion, which is what this says; the window of each scene asks for it.
 #[gpui_kit::test]
 fn the_way_back_to_the_latest_is_one_move_in_one_frame_to_the_end(cx: &mut TestAppContext) {
     let mut faults: Vec<String> = Vec::new();
     for (scene, pane) in [("rec_long", BIG), ("rec_long_new", BIG), ("at_work", BIG), ("rec_long", SMALL)] {
         let opened = scene_named(scene).open(cx, pane);
+        // Declared after the window, so it is given back before the window is let go (the window's lock reads the flag then).
+        let _quiet = Quiet::on(cx);
         for from in [60.0, 300.0] {
             opened.put(cx, Start::Above(from));
             let scan = opened.scan_of(cx, |opened, cx| opened.press(cx, "chat-latest"));

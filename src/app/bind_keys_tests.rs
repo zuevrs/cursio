@@ -87,8 +87,11 @@ fn the_old_list_is_the_one_the_task_dumped() {
     // Mended again to the new fact in b1668: four lines more, `ctrl-p` and `ctrl-n` as the line above and the line below in the Thread's field (the context
     // `Composer > Input`) and as the arrows among the rows that the field offers (`Offering > Input`), each put beside the arrow it follows where the table
     // binds it: 230 + 4 = 234, and the last line is still the one that it always was, four places later.
+    // Mended again to the new fact over `his A900c` (the keys that page a Thread, `build309`): four lines more, `pageup`, `pagedown`, `home` and `end` for the
+    // Thread's page up, page down, start and end in the context of the Thread, put beside the two prompt lines where the table binds them (the field's own
+    // are in the deeper context `Input` and win while it has the keyboard): 234 + 4 = 238, and the last line is still the one that it always was, four places later.
     let lines: Vec<&str> = OLD_KEYS.lines().collect();
-    assert_eq!(lines.len(), 234);
+    assert_eq!(lines.len(), 238);
     assert_eq!(lines[0], "cmd-q\tcursio::Quit\t");
-    assert_eq!(lines[233], "escape\tcursio::OfferClose\tOffering > Input");
+    assert_eq!(lines[237], "escape\tcursio::OfferClose\tOffering > Input");
 }

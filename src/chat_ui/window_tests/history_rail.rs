@@ -1,6 +1,7 @@
 //! The strip at the side of a Thread, in a real window of GPUI's test context: where it stands, when it hides, where a press on it goes, how the
 //! ticks grow under the pointer, and the one card that comes by the tick that is lit. The input is the window's own (`dispatch_event`), never a call of the view.
 
+use super::jump_glide::let_the_jump_end;
 use super::*;
 use crate::chat_ui::history_rail::{CARD_MAX, CARD_W, FRAME, INSET, NARROWEST, PEAK, REST, THICK, frame_height};
 use std::cell::Cell;
@@ -121,8 +122,9 @@ fn a_press_on_the_strip_goes_to_the_nearest_of_his_messages(cx: &mut TestAppCont
         (dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0)
     };
     // A press a little under the middle of the fifth tick is still nearest to it, and not to the sixth.
+    // The jump that a press takes glides (`build309`, his A900c): the clock goes on until it is over, and the list is where the cut put it.
     cx.update_window(handle, |_, window, cx| press_at(window, cx, x, y4 + 3.0)).unwrap();
-    settle(cx, handle);
+    let_the_jump_end(cx, handle);
     let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 12, cx)).unwrap();
     let at = at.expect("his fifth message (the item 12) is drawn: the Thread went to it");
     assert!((at - S4).abs() <= 2.0, "it lands where a row lands under the top of the list, {S4} points: {at}");
@@ -134,7 +136,7 @@ fn a_press_on_the_strip_goes_to_the_nearest_of_his_messages(cx: &mut TestAppCont
         (seventh.1 + seventh.3 / 2.0, eighth.1 + eighth.3 / 2.0)
     };
     cx.update_window(handle, |_, window, cx| press_at(window, cx, x, (y7 + y8) / 2.0 + 1.0)).unwrap();
-    settle(cx, handle);
+    let_the_jump_end(cx, handle);
     let (eighth, ninth) = cx.update_window(handle, |_, _, cx| (row_under_top(&view, 21, cx), row_under_top(&view, 24, cx))).unwrap();
     assert!(ninth.is_some_and(|top| (top - S4).abs() <= 2.0), "a press nearer to the ninth tick goes to the ninth message (the item 24): {eighth:?} {ninth:?}");
 }
@@ -187,14 +189,14 @@ fn a_press_on_either_tick_of_two_goes_to_its_message_and_the_mark_follows_it(cx:
     let centre = |dash: (f32, f32, f32, f32)| (dash.0 + dash.2 / 2.0, dash.1 + dash.3 / 2.0);
     let (x, y0) = centre(drawn["history-tick-0"]);
     cx.update_window(handle, |_, window, cx| press_at(window, cx, x, y0)).unwrap();
-    settle(cx, handle);
+    let_the_jump_end(cx, handle);
     let first = cx.update_window(handle, |_, _, cx| row_under_top(&view, 0, cx)).unwrap();
     assert!(first.is_some_and(|top| (top - S4).abs() <= 2.0), "a press on the first tick goes to his first message (the item 0): {first:?}");
     let after = boxes(cx, handle);
     assert_eq!(after["history-rail-active"], after["history-tick-0"], "and the first is the one that is read now");
     let (x, y1) = centre(after["history-tick-1"]);
     cx.update_window(handle, |_, window, cx| press_at(window, cx, x, y1)).unwrap();
-    settle(cx, handle);
+    let_the_jump_end(cx, handle);
     let second = cx.update_window(handle, |_, _, cx| row_under_top(&view, 3, cx)).unwrap();
     assert!(second.is_some_and(|top| (top - S4).abs() <= 2.0), "a press on the second goes to his second message (the item 3): {second:?}");
     let last = boxes(cx, handle);
@@ -463,7 +465,7 @@ fn an_answer_that_grows_is_no_tick_and_a_new_message_has_one_that_is_read(cx: &m
     size_to(cx, handle, 1280.0, 700.0);
     let tick = boxes(cx, handle)["history-tick-3"];
     cx.update_window(handle, |_, window, cx| press_at(window, cx, tick.0 + 2.0, tick.1 + tick.3 / 2.0)).unwrap();
-    settle(cx, handle);
+    let_the_jump_end(cx, handle);
     let up = boxes(cx, handle);
     assert_eq!(up["history-rail-active"], up["history-tick-3"], "the press put the mark at his fourth message");
     assert!(up.contains_key("history-card"), "the pointer is still on the strip: the card is up");
@@ -658,6 +660,7 @@ fn the_keys_alone_bring_the_card_move_the_lit_tick_go_and_give_the_focus_back(cx
     assert!((card.1 - (tick.1 + tick.3 / 2.0 - 5.0)).abs() <= 0.5, "the card went with it and hangs from the tick that is lit: {card:?} {tick:?}");
     // Enter goes there.
     key(cx, handle, "enter");
+    let_the_jump_end(cx, handle);
     let at = cx.update_window(handle, |_, _, cx| row_under_top(&view, 36, cx)).unwrap();
     assert!(at.is_some_and(|top| (top - S4).abs() <= 2.0), "the Thread went to his message 9 (the item 36): {at:?}");
     let went = boxes(cx, handle);

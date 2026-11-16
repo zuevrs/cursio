@@ -2,6 +2,7 @@
 //! has nowhere to go, so the strip's mark moves to the message that was pressed, the row of that message flashes once where motion is wanted
 //! (and the mark alone moves where it is not), and the mark follows the reader again as soon as he moves the Thread.
 
+use super::jump_glide::let_the_jump_end;
 use super::*;
 use crate::chat::{Event, How};
 use crate::chat_ui::history_rail::FLASH;
@@ -127,7 +128,8 @@ fn a_message_that_is_not_in_sight_is_taken_to_and_does_not_flash(cx: &mut TestAp
     let (_guard, handle, view) = at_the_end(cx);
     assert!(row_of(&view, 0, cx).is_none_or(|(_, bottom)| bottom < boxes(cx, handle)["chat-transcript"].1), "the first message is not in sight at the end");
     press_on(cx, handle, "history-tick-0");
-    settle(cx, handle);
+    // The jump that a press takes glides (`build309`, his A900c): the clock goes on until it is over, and the list is where the cut put it.
+    let_the_jump_end(cx, handle);
     let after = boxes(cx, handle);
     assert_eq!(after["history-rail-active"], after["history-tick-0"], "the Thread went to the first message and it is the one that is read");
     assert!(!after.contains_key("history-rail-flash"), "a press that took the Thread somewhere is seen by that: {:?}", after.keys().collect::<Vec<_>>());

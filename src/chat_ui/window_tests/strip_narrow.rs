@@ -3,6 +3,7 @@
 //! 400 it goes and the words have the whole row. The rules by themselves are `tests/strip_narrow.rs`; its helpers are shared with
 //! `strip_left.rs`.
 
+use super::jump_glide::let_the_jump_end;
 use super::*;
 use crate::chat_ui::history_rail::{AIR, FRAME, INSET, NARROWEST, REACH, roomy_from};
 use std::collections::BTreeMap;
@@ -206,7 +207,8 @@ fn a_press_on_a_tick_in_a_narrow_pane_goes_to_its_message(cx: &mut TestAppContex
         window.dispatch_event(gpui_kit::PlatformInput::MouseUp(up), cx);
     })
     .unwrap();
-    settle(cx, handle);
+    // The jump that a press takes glides (`build309`, his A900c): the clock goes on until it is over, and the list is where the cut put it.
+    let_the_jump_end(cx, handle);
     // His fifth message is the item 12 (a turn is three items here).
     let at = cx.update_window(handle, |_, _, cx| view.read(cx).spans.borrow().span_of(12).map(|(top, _)| top - view.read(cx).spans.borrow().top())).unwrap();
     let at = at.expect("his fifth message is drawn: the Thread went to it");
