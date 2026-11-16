@@ -1778,24 +1778,28 @@ pub(super) fn goal_row(words: &strip::GoalWords, theme: Theme, mono: &SharedStri
     // What the goal is matters more than what is spent of it, and nothing is ever cut to a piece that reads as something else (a budget
     // of `12` for `12.4k / 50k`): where the pane has no room for the whole of the budget it goes under the objective with the ways, and
     // the line has two rows. The objective keeps a few words on the first row (`min_w`), and the ways stay together at the right.
+    // A row of the card that holds it (`thread_card`): its height, the room at its sides, the size of its words and the box of its mark are the rows'.
     let line = div()
         .w_full()
         .min_w_0()
-        .px(px(S3))
-        .py(px(S1 + 2.0))
+        .min_h(px(thread_card::ROW))
+        .px(px(thread_card::SIDE))
         .flex()
         .flex_wrap()
         .items_center()
-        .gap_x(px(S2))
+        .gap_x(px(thread_card::GAP))
         .gap_y(px(S1))
-        .text_size(px(META))
-        .child(glyph(assets::ZAP, 12.0, mark))
+        .text_size(px(thread_card::NAME))
+        .line_height(px(thread_card::LINE))
+        .child(div().flex_none().w(px(thread_card::SIGN)).h(px(thread_card::LINE)).flex().items_center().justify_center().child(glyph(assets::ZAP, 12.0, mark)))
         .child(div().flex_none().font_weight(FontWeight::MEDIUM).text_color(head).child(SharedString::from(words.head.clone())))
         .child(div().flex_1().min_w(px(110.0)).truncate().text_color(dim).child(SharedString::from(words.objective.clone())))
         .when_some(words.budget.clone(), |this, budget| {
-            this.child(div().flex_none().whitespace_nowrap().font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)))
+            this.child(
+                div().flex_none().whitespace_nowrap().text_size(px(thread_card::FIGURE)).font_family(mono.clone()).text_color(theme.text_faint).child(SharedString::from(budget)),
+            )
         })
-        .child(div().flex().flex_none().items_center().gap(px(S1)).ml_auto().children(words.ways.iter().map(|way| button(*way))));
+        .child(div().flex().flex_none().items_center().gap(px(S1)).ml_auto().text_size(px(thread_card::FIGURE)).children(words.ways.iter().map(|way| button(*way))));
     named(line, || "chat-goal-line".to_string()).into_any_element()
 }
 
@@ -1808,48 +1812,43 @@ pub(super) struct PlanParts<'a> {
     pub(super) open: bool,
 }
 
-/// The plan at work as the lines of the strip: how far it has come and which step is at work, in a line, with a thin line of how far; the
-/// steps (done, at work, still to take) or, where the list says more than the steps, its phases, when it is open.
-fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> Vec<AnyElement> {
+/// The plan at work as the parts of the card: in the head how far it has come and which step is at work (the ring, `3 of 7 Steps`, what is blocked and the step at work), with a
+/// thin line of how far; when it is open, the steps (done, at work, still to take: a row of the card each) or, where the list says more than the steps, its phases, and in the
+/// foot the way to the plan in the Thread.
+fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> thread_card::ThreadCard {
+    use thread_card::{Foot, Head, Row, Seat};
+
     let PlanParts { strip, steps, phases, open } = plan;
-    let dim = dim(theme);
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
     let item = strip.item;
     let toggle = view.clone();
     let reveal = view.clone();
     // What is blocked is said in the head as well as in the list, as the drawer says it: a list that is shut must not hide it.
     let blocked = phases.map_or(0, |phases| crate::acp::plan::tally(phases).blocked);
-    let head = div()
-        .id("plan-toggle")
-        .w_full()
-        .flex()
-        .items_center()
-        .gap(px(S2))
-        .px(px(S3))
-        .py(px(S1 + 2.0))
-        .cursor_pointer()
-        .hover(|style| style.bg(theme.pill_hover))
-        .tooltip(widgets::tip("Plan", None, crate::keymap::live::mac_only("\u{2325}\u{2318}P").map(str::to_string), theme))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
-        })
-        .child(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
-        .child(div().flex_none().text_size(px(META)).font_weight(FontWeight::MEDIUM).text_color(theme.text).child(SharedString::from(strip.words())))
-        .children((blocked > 0).then(|| blocked_chip(blocked, theme)))
-        .when_some(strip.doing.clone(), |this, doing| {
-            this.child(div().min_w_0().truncate().text_size(px(META)).text_color(dim).child(SharedString::from(format!("\u{b7} {doing}"))))
-        })
-        .child(div().flex_1())
-        .child(glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint));
-    let head = named(head, || "plan-toggle".to_string());
+    let mut head = Head::new(("plan", 0), strip.words())
+        .sign(widgets::ring(percent, 14.0, if blocked > 0 { theme.warn } else { theme.text_dim }))
+        .press(
+            move |_: &ClickEvent, _, cx| {
+                toggle.update(cx, |this, cx| this.toggle_strip(cx)).ok();
+            },
+            widgets::tip("Plan", None, crate::keymap::live::mac_only("\u{2325}\u{2318}P").map(str::to_string), theme),
+        )
+        .actions([glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_UP }, 12.0, theme.text_faint).into_any_element()])
+        .mark("plan-toggle");
+    if blocked > 0 {
+        head = head.chip(blocked_chip(blocked, theme));
+    }
+    if let Some(doing) = strip.doing.clone() {
+        head = head.note(format!("\u{b7} {doing}"));
+    }
     let line = div()
         .w_full()
         .h(px(2.0))
         .bg(theme.card_border)
         .child(div().h_full().w(relative(strip.done as f32 / strip.of.max(1) as f32)).bg(theme.text_dim));
-    let mut lines = vec![head.into_any_element(), line.into_any_element()];
+    let card = card.head(head).parts([line]);
     if !open {
-        return lines;
+        return card;
     }
     let list = div()
         .id("plan-steps")
@@ -1858,63 +1857,47 @@ fn plan_lines(plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &Wea
         .overflow_y_scroll()
         .flex()
         .flex_col()
-        .gap(px(if phases.is_some() { S2 } else { S1 }))
-        .px(px(S3))
-        .py(px(S2));
+        // The phases are lists of their own, which keep their room; the steps are rows of the card and have it in themselves.
+        .when(phases.is_some(), |this| this.gap(px(S2)).px(px(thread_card::SIDE)).py(px(S2)));
     // Known by name, so that a script reads what the open strip lists.
     let list = named(list, || "plan-steps".to_string());
     let list = match phases {
         Some(phases) => list.children(phase_rows(phases, theme, mono)),
-        None => list.children(steps.iter().map(|step| {
-            let (mark, color): (AnyElement, _) = match step.status {
-                StepStatus::Done => (glyph(assets::CHECK, 12.0, theme.ok).into_any_element(), dim),
-                StepStatus::Doing if widgets::moves() => (widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "plan-doing"), theme.text),
-                StepStatus::Doing => (widgets::dot(theme.working(), 7.0).into_any_element(), theme.text),
-                StepStatus::Pending => (div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(), dim),
+        None => list.children(steps.iter().enumerate().map(|(at, step)| {
+            let mark: AnyElement = match step.status {
+                StepStatus::Done => glyph(assets::CHECK, 12.0, theme.ok).into_any_element(),
+                StepStatus::Doing if widgets::moves() => widgets::spinner(crate::controls::ICON_SMALL, theme.working(), "plan-doing"),
+                StepStatus::Doing => widgets::dot(theme.working(), 7.0).into_any_element(),
+                StepStatus::Pending => div().size(px(7.0)).rounded_full().border_1().border_color(theme.text_faint).into_any_element(),
             };
-            div()
-                .flex()
-                .items_start()
-                .gap(px(S2))
-                .text_size(px(ROW))
-                .text_color(color)
-                .when(step.status == StepStatus::Doing, |this| this.font_weight(FontWeight::MEDIUM))
-                .child(div().w(px(16.0)).h(px(20.0)).flex_none().flex().items_center().justify_center().child(mark))
-                .child(div().flex_1().min_w_0().child(SharedString::from(step.what.clone())))
+            let row = Row::new(("plan-step", at)).sign(mark).name(step.what.clone()).wraps();
+            match step.status {
+                StepStatus::Doing => row.medium(),
+                StepStatus::Done | StepStatus::Pending => row.quiet(),
+            }
+            .element(Seat::Field, theme, false)
         })),
     };
-    let to_plan = div()
-        .id("plan-reveal")
-        .px(px(S3))
-        .pb(px(S2))
-        .cursor_pointer()
-        .text_size(px(META))
-        // accent: press — the word button that goes to the plan in the Thread
-        .text_color(legible(theme.accent, theme))
-        .child("Go to the plan in the Thread")
-        .on_click(move |_: &ClickEvent, _, cx| {
-            reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
-        });
-    // Open, it ends in its last row and the room under it: the strip has no line of its own, in the calm way the card has none inside it, and
-    // what is under it, the queued lines or the field, begins where this ends.
-    lines.extend([list.into_any_element(), to_plan.into_any_element()]);
-    lines
+    // accent: press — the word button that goes to the plan in the Thread
+    let to_plan = thread_card::action(("plan-reveal", 0), "plan-reveal", tr!("Go to the plan in the Thread"), legible(theme.accent, theme)).on_click(move |_: &ClickEvent, _, cx| {
+        reveal.update(cx, |this, cx| this.reveal(item, cx)).ok();
+    });
+    card.parts([list]).foot(Foot::new().actions([to_plan.into_any_element()]))
 }
 
 /// The card of the chip `Plan` (build125; it was the strip docked over the field): one card, as wide as the card of the field, with the goal of the agent
 /// first, when it has one, and the plan under it, when one is at work. Each is the card alone when the other is not there: a goal outlasts the plan of a
 /// turn, and a plan needs no goal. The card in the Thread is where the plan is looked at; this is only so that the plan is not lost when that card is
-/// scrolled away.
+/// scrolled away. It is the Thread's one card on the field's seat (`thread_card::ThreadCard`), as the card of the queue is: the same frame, head and rows.
 pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> AnyElement {
-    // A card that stands over the row of chips and no longer docks to the field: the corner of the anatomy on all four sides, the ground of the
-    // Thread's own cards, and no line, no edge and no shadow of its own (a card has no line inside it: the goal and the plan are two rows of it).
-    // Only how far the plan has come is a line, because it is a measure and not a rule.
-    let card = div().w_full().min_w_0().flex().flex_col().overflow_hidden().rounded(px(anatomy::CORNER)).bg(card_ground(theme)).children(goal);
-    let card = match plan {
-        Some(plan) => card.children(plan_lines(plan, theme, mono, view)),
+    use thread_card::{Seat, ThreadCard};
+
+    let card = ThreadCard::new(Seat::Field, theme).named("plan-strip").parts(goal);
+    match plan {
+        Some(plan) => plan_lines(card, plan, theme, mono, view),
         None => card,
-    };
-    named(card, || "plan-strip".to_string()).into_any_element()
+    }
+    .element()
 }
 
 /// The phases of a list of to-dos as rows: a head for each phase (its name and how many of its tasks are over) and a row for each task, with its

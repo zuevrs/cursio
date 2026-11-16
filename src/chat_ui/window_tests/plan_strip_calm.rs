@@ -79,7 +79,9 @@ fn is_its_rows(cx: &mut TestAppContext, goal: bool, plan: bool) {
                     rows += exact("plan-steps").3;
                     assert!(strip.3 > rows, "the way to the plan is under the steps {when}: {strip:?} for {rows}");
                 } else {
-                    assert!((strip.3 - rows).abs() < 0.05, "the card is {} high and its rows are {rows} {when}", strip.3);
+                    // MENDED to the new fact (build315): the card is the one card of the Thread, which keeps its room (`ROOM`, 4 points) above its first row and under its last.
+                    let room = 2.0 * crate::chat_ui::thread_card::ROOM;
+                    assert!((strip.3 - rows - room).abs() < 0.05, "the card is {} high and its rows are {rows} and its room all round {room} {when}", strip.3);
                 }
             })
             .unwrap();

@@ -300,7 +300,10 @@ fn the_goal_is_the_first_line_of_the_card_of_the_plan_and_the_card_with_no_plan_
             // Its card is the goal's line alone, as wide as the card of the field, over the row of chips, and it takes no room of the row.
             let boxes = drawn_with_card(window, cx, &view, "chat-foot-chip-plan", width);
             as_wide_as_the_card(&boxes, "plan-strip", &when);
-            as_wide_as_the_card(&boxes, "chat-goal-line", &when);
+            // MENDED to the new fact (build315): the line is a row of the one card, so it stands in the card's room (`thread_card::ROOM`) at the left and at the right, as every row of a card does.
+            let (field, goal) = (boxes["chat-field"], boxes["chat-goal-line"]);
+            let room = crate::chat_ui::thread_card::ROOM;
+            assert!((goal.0 - field.0 - room).abs() < 0.5 && (goal.2 - (field.2 - 2.0 * room)).abs() < 0.5, "the goal's line is a row of the card, in its room {when}: {goal:?} in {field:?}");
             assert!(!boxes.contains_key("plan-toggle"), "there is no plan {when}: {:?}", names_with(&boxes, "plan-"));
             let (strip, line, row) = (boxes["plan-strip"], boxes["chat-goal-line"], boxes["chat-foot-row"]);
             assert!(line.1 >= strip.1 - 0.5 && line.1 + line.3 <= strip.1 + strip.3 + 0.5, "the goal's line is inside the card {when}: {line:?} in {strip:?}");

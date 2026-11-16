@@ -38,11 +38,11 @@ const PERMISSION_HEAD: usize = 160;
 /// How many lines of a command or a change the sunken block shows before `show all`.
 pub(super) const CODE_LINES: usize = 6;
 
-/// How tall a row of the card is.
-pub(super) const ROW_HEIGHT: f32 = controls::ROW;
-/// One line of what a row says: the label of a choice, and a line of the words that are written in the last row. A row is this and the
+/// How tall a row of the card is: the height of a row of every card of the Thread (`thread_card::ROW`), so a question is read at the pitch of the lines around it.
+pub(super) const ROW_HEIGHT: f32 = thread_card::ROW;
+/// One line of what a row says: the label of a choice, and a line of the words that are written in the last row (`thread_card::LINE`). A row is this and the
 /// padding above and below it.
-pub(super) const LINE_HEIGHT: f32 = ROW_HEIGHT - 10.0;
+pub(super) const LINE_HEIGHT: f32 = thread_card::LINE;
 /// What a card that asks for a secret says under its question: where the value goes, and that it goes nowhere else.
 pub(crate) const SECRET_NOTE: &str = "What you type goes to the agent and is kept nowhere else.";
 
@@ -1211,7 +1211,7 @@ pub(crate) fn settles(spec: &Spec, draft: &Draft) -> bool {
 /// "this one" beyond what the row's tone says, and it needs no accent.
 fn letter_of(theme: Theme, at: usize, picked: bool) -> Div {
     let (ink, fill) = letter_colours(theme, picked);
-    controls::key_cap_over(badge_of(at), ink, fill)
+    thread_card::key_hint(badge_of(at), ink, fill)
 }
 
 /// The ink and the fill of the cap of a letter. A letter is words, so it is read at 4.5 to 1: the faintest grey of a dark look reads 4.35 to 1
@@ -1237,9 +1237,9 @@ fn row_of(frame: Frame, inside: impl IntoElement) -> AnyElement {
         .flex()
         .items_start()
         .gap(px(design::MD))
-        .px(px(design::SM))
-        .py(px(5.0))
-        .rounded(px(R_CONTROL))
+        .px(px(thread_card::SIDE))
+        .py(px((ROW_HEIGHT - LINE_HEIGHT) / 2.0))
+        .rounded(px(design::R_SMALL))
         .text_size(px(THREAD_ROW))
         .when(!letter, |this| this.bg(lit(theme, HOVER_STEP)))
         .when(!off, |this| {
