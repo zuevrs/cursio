@@ -932,12 +932,13 @@ pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
 /// What the library's row of choices (`TabBar::segmented`: every row of choices on the pages of the Settings) lays over its chosen tab, for the tab at `at` of a row whose chosen
 /// tab is `chosen`. The library fills that tab with its `background`, the raised tone alone, and on a dark look the well it stands in is a third of that tone, so the two were one
 /// colour (Cursio Dark 1.09 : 1; the Settings on the Glass 1.0 to 1.1): the tab takes the lift of `chosen_lift_colour` over its fill, as a choice of ours takes `design::chosen`.
-/// It is the tab's own box with the library's corner (the track's `RADIUS_CARD` less `HAIR`), no part of the layout and no target of a press, and the words come under it,
+/// It is the tab's own box with the rung of the ladder just above the library's corner (the library's is the track's `RADIUS_CARD` less `HAIR`, 8, which is no rung: the lift takes 10, so it
+/// is never drawn outside the tab's curve), no part of the layout and no target of a press, and the words come under it,
 /// which they cannot tell: the text over the text's own colour at 15 per cent is the text. The library slides its own fill from the tab it leaves, so for a moment the lift
 /// is on the tab and the fill is on its way. Nothing for a tab that is not chosen, and nothing on a light look. A new row of the library says it too (a test reads every file).
 pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Div> {
     let colour = chosen_lift_colour(theme).filter(|_| chosen == Some(at))?;
-    Some(div().absolute().top_0().left_0().size_full().rounded(px(RADIUS_CARD - HAIR)).bg(colour))
+    Some(div().absolute().top_0().left_0().size_full().rounded(px(RADIUS_CARD)).bg(colour))
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
