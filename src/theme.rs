@@ -752,10 +752,19 @@ impl Theme {
     /// painted at its own alpha on that hid the two multiplied: 94.2 per cent in a dark look and 89.4 in a light one, where the table says 82 and 72 (`fix412`, which found it with the numbers of its day, 84
     /// and 74 for a dark look: 95.8 per cent; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the
     /// ground and the card together hide what the table says: `1 - (1 - card.a) / (1 - ground.a)` (0.438 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
+    ///
+    /// The exception is a DARK look on the glass that the system tints itself (`tint_counted`, macOS 26; build323, his A937a: «у нас стекло хуже чем у рекс», the fifth time). There the card paints NOTHING: the
+    /// pane is the ground, one tone with the list. Every dark card is darker than the list's composed tone over any desktop but a nearly black one (a card of 19 of 255 under a list that composes to 40 and over, because the
+    /// list holds the lighter desktop under its fill), so each alpha above nothing sinks the pane below the list (his picture: list 40, pane 35 and 32) and none can lift it: Rex's pane is its list within three levels
+    /// (48 50 52 and 49 51 54). The number the words are read at (`Alphas::pane`, which `card` holds) is untouched and is still held to the same contrast; the words are asked on a pane that is no darker than the
+    /// sidebar they already read on. The light round each pane (the rim) and the gaps between the panes are the ground's own, so the pane is still seen as a plate.
     pub fn card_on_ground(&self) -> Hsla {
         let ground = self.window_ground().a;
         if !self.cards_lie_on_the_ground() || ground >= 1.0 {
             return self.card;
+        }
+        if self.tint_counted && self.appearance == Appearance::Dark {
+            return Hsla { a: 0.0, ..self.card };
         }
         Hsla { a: (1.0 - (1.0 - self.card.a) / (1.0 - ground)).clamp(0.0, 1.0), ..self.card }
     }

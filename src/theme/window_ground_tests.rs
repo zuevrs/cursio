@@ -59,6 +59,56 @@ fn a_card_that_lies_on_no_see_through_ground_is_painted_as_it_is_in_classic() {
     }
 }
 
+/// A dark look on the glass of macOS 26 is ONE tone from the list to the pane (build323, his A937a, «у нас стекло хуже чем у рекс», the fifth time after A707, A836, A865 and A912c). In his two pictures Rex's list is 48 50 52 and its
+/// front pane 49 51 54, and ours was a list of 40 and a pane of 35: a card sunk into the window. A pane's tone over a desktop is its card laid on the ground, and the ground is the list's own tone over that desktop, so a card
+/// that keeps more of itself than the list does is darker than the list wherever its colour is darker than the list is there (Cursio Dark's card, 19 of 255, is darker than its list over every desktop but a nearly black one). So what is asked
+/// is that the card adds nothing to the ground: over a mid grey and over white (each under the tint that the system lays, which is what the hold reads, `held_desktop`) the pane is the list's tone, within 0 to 3 levels of it and
+/// never darker, in every dark look. Pure arithmetic: no window and no picture (the offscreen build never wears the glass of macOS 26, `Platform::here`).
+#[test]
+fn a_dark_pane_on_the_glass_of_macos_26_is_one_tone_with_the_list_over_a_mid_grey_and_over_white_and_never_darker() {
+    use crate::glass_style::{Platform, Strength};
+    let levels = |colour: Hsla| {
+        let rgb = colour.to_rgb();
+        [rgb.r, rgb.g, rgb.b].map(|part| (part * 255.0).round() as i32)
+    };
+    let mid_grey = to_hsla(Rgb { r: 0x80, g: 0x80, b: 0x80 });
+    let (mut apart, mut read) = (Vec::new(), 0);
+    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
+        for (name, desktop) in [("a mid grey", mid_grey), ("white", white())] {
+            // What the window's own layers lie on: the desktop under the system's tint.
+            let behind = glass.held_desktop(desktop);
+            let (list, pane) = (levels(over(glass.glass_fills.side, behind)), levels(glass.pane_over(behind)));
+            let step = [0, 1, 2].map(|part| pane[part] - list[part]);
+            if step.iter().any(|step| !(0..=3).contains(step)) {
+                apart.push(format!("{} over {name}: the list is {list:?} and the pane {pane:?}, {step:?} from it", scheme.name));
+            }
+            read += 1;
+        }
+    }
+    assert!(apart.is_empty(), "{} of {read} panes are not one tone with their list:\n{}", apart.len(), apart.join("\n"));
+    assert!(read >= 2 * 10, "the dark looks of the catalogue were read: {read}");
+}
+
+/// What build323 does not touch: a light look on the glass of macOS 26 and a dark look on the older Mac's glass keep the card that the table says (`card_on_ground`, fix412), laid on the ground so that the two hide what the table of
+/// the Glass says a pane hides. Only the pane of a dark look on the glass that the system tints is painted as the ground itself.
+#[test]
+fn a_light_look_and_the_older_macs_glass_keep_the_card_that_the_table_says() {
+    use crate::glass_style::{Platform, Strength};
+    for scheme in schemes::all() {
+        let dark = scheme.family == Appearance::Dark;
+        for platform in [Platform::Mac, Platform::MacTinted] {
+            let glass = Theme::from_scheme(scheme).glassy_on(platform, Strength::Calm);
+            if dark && platform == Platform::MacTinted {
+                continue;
+            }
+            let (ground, card) = (glass.window_ground(), glass.card_on_ground());
+            let hidden = 1.0 - (1.0 - ground.a) * (1.0 - card.a);
+            assert!((hidden - glass.card.a).abs() < 1e-5 && card.a > 0.0, "{} on {platform:?}: a ground of {} and a card of {} hide {hidden}, the table says {}", scheme.name, ground.a, card.a, glass.card.a);
+        }
+    }
+}
+
 /// The light over the window's top edge (`Theme::window_rim`, fix414) is the Glass of a Mac's in the look it is in, and nothing else has it: Classic is solid and has no glass edge to catch light.
 #[test]
 fn the_rim_of_light_is_worn_by_the_glass_of_a_mac_in_the_look_it_is_in_and_by_classic_not_at_all() {
