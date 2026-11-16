@@ -1340,11 +1340,6 @@ pub struct ChatView {
     /// The message whose column the pointer is on, for the buttons under an answer that fade in with it (`cards::Pointed`, F14): told by the clear layer over the
     /// column (`cards::pointer_here`) and compared with the pointer at every frame, so a row that was rebuilt while the pointer was on it is never left lit.
     strip_hover: Option<usize>,
-    /// Whether the list has just come back from what hid it (the wait for a saved session) and how far its arrival is (`quiet_start::ListFade`).
-    list_fade: crate::quiet_start::ListFade,
-    /// The message whose column the pointer is on, for the buttons under an answer that fade in with it (`cards::Pointed`, F14): told by the clear layer over the
-    /// column (`cards::pointer_here`) and compared with the pointer at every frame, so a row that was rebuilt while the pointer was on it is never left lit.
-    strip_hover: Option<usize>,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1870,8 +1865,6 @@ impl ChatView {
             folder_forms_for: Default::default(),
             retracted: 0,
             nested: Default::default(),
-            list_fade: Default::default(),
-            strip_hover: None,
             list_fade: Default::default(),
             strip_hover: None,
         };
