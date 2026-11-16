@@ -1,10 +1,11 @@
 //! A saved Thread that has just loaded comes in over 150 ms (F05 of the study of the Thread's feel, b2019): the WHOLE list goes from clear to whole, once for each load, where it
 //! used to be there in full in the frame that its session was ready. The quiet start (a quarter second in which nothing is shown while a session loads) stays as it was, and
 //! nothing else fades: a Thread that opens with its rows, a live turn, a row that is added, a run that asks for no motion. What is pinned is what the window was given: the
-//! strength of the fills that the list paints (a message's box, one quad of wide size, has its colour's alpha scaled by the opacity of the list), with the clock stepped by hand.
+//! strength of the fills that the list paints (the ground of a code block, one quad of wide size, has its colour's alpha scaled by the opacity of the list; a past message of
+//! his has no box since build306, so it paints no fill to read), with the clock stepped by hand.
 
 use super::mascot::{inside, pass, without_motion};
-use super::scroll_scan::{finished, said, user};
+use super::scroll_scan::{done, finished, said, user};
 use super::*;
 use std::time::Duration;
 
@@ -13,9 +14,16 @@ fn loading() -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: false, session: Some("s1".into()) }, Event::Loading { total: 40 }]
 }
 
+/// A turn whose answer holds a code block. A past message of his has no box since build306 and an answer has none, so the ground of the block is the one wide fill that the list
+/// still paints at rest, and the strength of the list is read from it.
+fn boxed() -> Vec<Event> {
+    vec![user("Show it"), Event::Started, said("Here it is:\n\n```rust\nfn main() {}\n```\n".into(), true), done()]
+}
+
 /// What it hears when the session is read: the turns, and then the word that the agent is ready.
 fn read() -> Vec<Event> {
     let mut told = finished(8);
+    told.extend(boxed());
     told.push(Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) });
     told
 }
@@ -31,7 +39,7 @@ fn hears(cx: &mut TestAppContext, terminal: &Entity<Terminal>, told: Vec<Event>)
     cx.run_until_parked();
 }
 
-/// One frame at the clock where it is, and how strongly the list was drawn in it: the strongest of the fills of the quads as wide as a message's box that lie in the list
+/// One frame at the clock where it is, and how strongly the list was drawn in it: the strongest of the fills of the quads as wide as a code block's ground that lie in the list
 /// (a quad that the list paints at an opacity has its colour's alpha scaled by it).
 fn strength(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) -> f32 {
     cx.update_window(handle, |_, window, cx| {
@@ -73,7 +81,7 @@ fn a_saved_thread_that_has_just_loaded_comes_in_over_150_ms_whole_and_not_in_one
     let end = strength(cx, handle, &view);
     pass(cx, Duration::from_millis(5_000));
     let whole = strength(cx, handle, &view);
-    assert!(whole > 0.01, "a loaded Thread paints its messages' boxes: the strongest fill is {whole}");
+    assert!(whole > 0.01, "a loaded Thread paints the ground of its code block: the strongest fill is {whole}");
     assert!(first <= whole * 0.2, "in the frame that the list comes it is clear: {first} against {whole}");
     assert!(early > first + 0.05 * whole && early < whole * 0.98, "50 ms in it is on its way, neither clear nor whole: {first} then {early} then {whole}");
     assert!((end - whole).abs() <= 0.005 * whole, "175 ms in it is whole: {end} against {whole}");
@@ -87,11 +95,11 @@ fn a_turn_that_is_alive_in_a_loaded_thread_fades_nothing(cx: &mut TestAppContext
     hears(cx, &terminal, read());
     pass(cx, Duration::from_millis(5_000));
     let whole = strength(cx, handle, &view);
-    assert!(whole > 0.01, "a loaded Thread paints its messages' boxes: the strongest fill is {whole}");
+    assert!(whole > 0.01, "a loaded Thread paints the ground of its code block: the strongest fill is {whole}");
 
     // A turn of its own, which an agent is at work on: the words come and no frame of the list is thinner than the list was.
     hears(cx, &terminal, vec![user("And one more thing"), Event::Started, Event::Working { doing: None, secs: 0 }]);
-    assert!(strength(cx, handle, &view) >= whole - 1e-4, "a message that is added is drawn whole in its frame");
+    assert!(strength(cx, handle, &view) >= whole - 1e-4, "a message that is added leaves the list as whole as it was in its frame");
     hears(cx, &terminal, vec![said("It is done.".into(), true)]);
     assert!(strength(cx, handle, &view) >= whole - 1e-4, "an answer that comes is drawn whole in its frame");
 }
@@ -100,6 +108,7 @@ fn a_turn_that_is_alive_in_a_loaded_thread_fades_nothing(cx: &mut TestAppContext
 fn a_thread_that_opens_with_its_rows_draws_them_whole_in_its_first_frame(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let mut told = finished(8);
+    told.extend(boxed());
     told.push(Event::Hello { who: "Claude".into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) });
     let (_guard, handle, _terminal, view) = chat_window(cx, true, told);
     let first = strength(cx, handle, &view);
