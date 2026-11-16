@@ -331,6 +331,8 @@ mod context_switch;
 mod model_change;
 // The card that says what a switch of agent ends, where the old agent left programs running (b2080): asked by the window before the switch, answered by two buttons.
 mod leaving;
+// The amber chip at the end of the row over the field that says the agent's cache of the history has run out, and its card (b2069); the row's kind is `foot_row::Kind::Cold`.
+mod cold_chip;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
 pub use resume_at::ResumeState;
@@ -1145,6 +1147,8 @@ pub struct ChatView {
     model_watch: model_change::Watch,
     /// The switch of agent that waits for the person's word while the card of `leaving.rs` stands (none the rest of the time).
     leaving: Option<leaving::Leaving>,
+    /// What the Thread keeps of the amber chip of a cold cache between frames (`cold_chip.rs`).
+    cold: cold_chip::Cold,
     /// What the window says of the go-on by hand of the stop at a row, asked while the limit line draws (`resume_at.rs`): none where nothing gave it, which offers nothing.
     resume_source: Option<resume_at::Source>,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
@@ -1801,6 +1805,9 @@ impl ChatView {
                     // A Thread that is kept as a picture counts nothing (`still`).
                     if !this.still && this.terminal.read(cx).chat().is_some_and(|log| log.working.is_some() || (tray::is_read_second(second) && !log.running.is_empty())) {
                         cx.notify();
+                    } else if !this.still && this.cold_comes(cx) {
+                        // An idle Thread whose agent keeps its cache for an hour is drawn once at the moment the hour ends, so that its chip comes without a key or a pointer (`cold_chip.rs`).
+                        cx.notify();
                     }
                 });
                 if alive.is_err() {
@@ -1843,6 +1850,7 @@ impl ChatView {
             stamps: HashMap::new(),
             model_watch: model_change::Watch::default(),
             leaving: None,
+            cold: cold_chip::Cold::default(),
             resume_source: None,
             arrived: HashMap::new(),
             empty: true,

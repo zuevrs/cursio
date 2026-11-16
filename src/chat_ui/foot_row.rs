@@ -10,7 +10,7 @@
 //! `foot_chips.rs`.
 
 /// What can stand in the row, in the ONE order that the row has them: what the agent is doing (its plan, its helpers, what waits for it), what is offered
-/// to the message, and then the state of the folder (its changes, the server that the session started), and last what the agent left running. The branch is no kind of
+/// to the message, and then the state of the folder (its changes, the server that the session started), then what the agent left running, and last that the agent's cache of the history has run out (b2069). The branch is no kind of
 /// it now: where the Thread works, `folder > branch`, is the chain at the left of the bar's foot (`branch_chip`). A kind
 /// that has nothing to say has no chip, and the order of the others does not move. What the Thread has off (`Undo off`) has no kind (fix227, the owner's A612): it is
 /// a state that calls for nothing, and a Thread with no way back has no `Undo All`; the engine still tells the word (`chat::QuietKey::Undo`).
@@ -23,12 +23,14 @@ pub(super) enum Kind {
     Changes,
     Ports,
     Running,
+    /// The agent's cache of the history has run out (b2069, `cold_chip.rs`): the next message reads all of it again.
+    Cold,
 }
 
 impl Kind {
     /// All of them, in the order of the row.
     #[cfg(test)]
-    pub(super) const ALL: [Kind; 7] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running];
+    pub(super) const ALL: [Kind; 8] = [Kind::Plan, Kind::Agents, Kind::Queue, Kind::Files, Kind::Changes, Kind::Ports, Kind::Running, Kind::Cold];
 
     /// The name of its chip, which a script presses (`ctl chat-foot-chip-plan`).
     pub(super) fn probe(self) -> &'static str {
@@ -40,6 +42,7 @@ impl Kind {
             Kind::Changes => "chat-foot-chip-changes",
             Kind::Ports => "chat-foot-chip-ports",
             Kind::Running => "chat-foot-chip-running",
+            Kind::Cold => "chat-foot-chip-cold",
         }
     }
 }
@@ -105,6 +108,9 @@ pub(super) struct Facts {
     /// How many programs the agent left running (`chat::ChatLog::running`, b869): the chip `Running 2` is the last of the row and the first to be folded, and
     /// it is there only while there are some, as the plan's is only while it has steps. It is no call on the person, so it has no dot.
     pub running: usize,
+    /// What the chip of a cold cache says (`Cache cold · 887k`, b2069), where the agent's hold on the history has run out: the very last chip of the row, with no dot, since it
+    /// calls for nothing before a message is written.
+    pub cold: Option<String>,
     /// Whether the Thread asks the person something in a card of its own (a question, a permission, a plan to approve): that card is the one thing over
     /// the field then, and the row is not drawn. It is what the person has to answer, and nothing stands over it.
     pub asking: bool,
@@ -231,6 +237,9 @@ pub(super) fn chips(facts: &Facts) -> Vec<Chip> {
     if facts.running > 0 {
         put(Kind::Running, format!("Running {}", facts.running), None, false);
     }
+    if let Some(text) = &facts.cold {
+        put(Kind::Cold, text.clone(), None, false);
+    }
     chips
 }
 
@@ -353,6 +362,7 @@ mod tests {
             changes: Some("Commit".into()),
             ports: Some("127.0.0.1:3000".into()),
             running: 0,
+            cold: None,
             asking: false,
         }
     }
@@ -368,6 +378,7 @@ mod tests {
             changes: has(Kind::Changes).then(|| "Commit".to_string()),
             ports: has(Kind::Ports).then(|| "127.0.0.1:3000".to_string()),
             running: usize::from(has(Kind::Running)),
+            cold: has(Kind::Cold).then(|| "Cache cold \u{b7} 887k".to_string()),
             ..Facts::default()
         }
     }
