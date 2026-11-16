@@ -224,6 +224,7 @@ impl Find {
                 contains_folded(text, needle)
             }
             Item::Report { name, state, said, .. } => contains_folded(&report_words(name, *state, said), needle),
+            Item::Failure(failure) => contains_folded(&super::notes::failure_words(failure), needle),
             Item::Tool(tool) => {
                 contains_folded(&tool.title, needle)
                     || tool.args.as_deref().is_some_and(|args| contains_folded(args, needle))
@@ -395,6 +396,7 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::Undone { turn, again, words, .. } => (9u8, *turn, *again, words.len()).hash(&mut hasher),
         Item::Report { pane, name, state, said } => (10u8, *pane, name.len(), *state as u8, said.len(), quick_str_hash(said)).hash(&mut hasher),
         Item::RunEnded { name, how, secs, exit } => (11u8, name.len(), *how as u8, *secs, *exit).hash(&mut hasher),
+        Item::Failure(failure) => (11u8, failure.id.len(), failure.revision, failure.title.len(), quick_str_hash(&failure.title), failure.details.len(), failure.actions.len()).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -439,6 +441,7 @@ fn words(item: &Item) -> String {
         Item::Said(text) => out = plain_of_said(text),
         Item::Thought(text) | Item::Note { text, .. } | Item::Undone { words: text, .. } => out.push_str(text),
         Item::Report { name, state, said, .. } => out.push_str(&report_words(name, *state, said)),
+        Item::Failure(failure) => out.push_str(&super::notes::failure_words(failure)),
         Item::Tool(tool) => {
             line(&mut out, &tool.title);
             if let Some(args) = &tool.args {

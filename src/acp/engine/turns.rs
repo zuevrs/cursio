@@ -194,6 +194,10 @@ impl Engine {
     }
 
     pub(super) fn turn_over(&mut self, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        // A record of a failure that comes with the answer to the prompt (AIR `sessionFailure`) is a row of the Thread before the end of the turn is.
+        if let Ok(value) = &result {
+            self.air_answered(value, out);
+        }
         // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
         let Some(result) = self.try_again(result, out) else {
             return;

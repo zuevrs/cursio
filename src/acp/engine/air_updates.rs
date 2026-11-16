@@ -17,6 +17,13 @@ impl Engine {
         }
     }
 
+    /// What the answer to a prompt says besides how it ended: a record of a failure (`PromptResponse._meta`).
+    pub(super) fn air_answered(&mut self, answer: &Value, out: &mut Vec<Out>) {
+        if let Some(failure) = air::failure_of(answer.get("_meta")) {
+            self.window(out, chat::Event::Failure { failure });
+        }
+    }
+
     // ---- the goal of the session
 
     /// The goal as the agent says it now. It is the state of the session and no work that goes on between turns: the actions that the agent listed in its
