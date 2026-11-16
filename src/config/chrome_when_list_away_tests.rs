@@ -1,7 +1,7 @@
 //! `chrome_when_list_away` (design40): whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`always`) or come only under
 //! the pointer (`hover`). The two words and no others (a word that is not one is a mistake of the file with its line, and the rest of the file is kept); one key when
-//! the setting writes it; what a window does until the file says a word (a person's own window the trial's way, a window that a script drives and a unit test the old way); the
-//! template names it at the word a window has; and the reference says what it does and what it does not do.
+//! the setting writes it; what a window does until the file says a word (`always`: in a person's own window by the owner's word of 2026-11-16 12:55, and in a window that a script drives and a unit test as it
+//! always was); the template names it at the word a window has; and the reference says what it does and what it does not do.
 
 use super::*;
 use crate::config_edit::{Pick, apply};
@@ -46,9 +46,17 @@ fn a_file_that_says_nothing_leaves_a_window_that_a_script_drives_and_a_unit_test
     assert_eq!(Config::default().chrome_when_list_away(), expected);
 }
 
+// His word of 2026-11-16 12:55 (A932a): `chrome_when_list_away = "always"` is the better default, so a person's own window keeps the traffic lights and the two top buttons drawn while the
+// list of the vertical tabs is put away until he chooses `On hover` in Settings or by the palette line. The line that sets it is `ChromeWhenListAway::UNTIL_SAID`; this pin is the other
+// half, so that a change of that word is a deliberate edit of this line too and not a quiet one that the template and the reference follow.
+#[test]
+fn a_persons_own_window_keeps_the_top_buttons_drawn_until_he_chooses_on_hover() {
+    assert_eq!(ChromeWhenListAway::UNTIL_SAID, ChromeWhenListAway::Always, "the word of 2026-11-16 12:55: the buttons stay drawn until `hover` is chosen");
+}
+
 #[test]
 fn what_a_persons_own_window_does_until_the_file_says_is_the_one_line_that_the_template_names() {
-    // The way of the trial is one constant, and the template's commented line says the same word, so that the line that flips it flips the document with it.
+    // What a person's own window does until the file says a word is one constant, and the template's commented line says the same word, so that the line that flips it flips the document with it.
     let line = format!("# chrome_when_list_away = \"{}\"", ChromeWhenListAway::UNTIL_SAID.word());
     assert_eq!(TEMPLATE.lines().filter(|template| *template == line).count(), 1, "the template does not say `{line}`");
     assert_eq!(Config::parse(&line[2..]).unwrap().chrome_when_list_away, Some(ChromeWhenListAway::UNTIL_SAID), "and what it says reads back");

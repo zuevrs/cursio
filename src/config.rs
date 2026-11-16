@@ -2071,9 +2071,10 @@ pub enum ChromeWhenListAway {
 }
 
 impl ChromeWhenListAway {
-    /// What a person's own window does until the file says a word. `hover` while the way is a trial that the owner is looking at; what ships is his word after he has
-    /// seen it, and it is this one line (`config::chrome_when_list_away_tests` pins that the file's template names the same word).
-    pub const UNTIL_SAID: ChromeWhenListAway = ChromeWhenListAway::Hover;
+    /// What a person's own window does until the file says a word. `always`, by the owner's word of 2026-11-16 12:55 (A932a, after he had seen `hover` as a trial: `chrome_when_list_away = "always"`
+    /// is probably the better default): the window keeps the traffic lights and the two top buttons drawn while the list is put away, and `hover` is a choice (Settings, Appearance, or the
+    /// palette line). It is this one line, and `config::chrome_when_list_away_tests` pins this word and that the file's template and the reference name the same one.
+    pub const UNTIL_SAID: ChromeWhenListAway = ChromeWhenListAway::Always;
 
     /// The word the file has for it.
     pub fn word(self) -> &'static str {
@@ -4579,7 +4580,7 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # brings them, as a pill over the top left corner, while the pointer is in the top row there; the pill goes 1.2 seconds after the pointer has left it. A window in
 # full screen or under 700 points wide keeps "always", and so does every window while the list is shown. Settings, Appearance, "Bar when the list
 # is away" and the palette's "Show the top buttons only on hover while the tab list is away" write this.
-# chrome_when_list_away = "hover"
+# chrome_when_list_away = "always"
 
 # The command palette (Shift-Command-P) starts coding agents in a new tab, or
 # beside the current pane with Command-Return. The usual ones (claude, codex,
