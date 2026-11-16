@@ -327,6 +327,8 @@ pub use git_turn_card::GitAct;
 // What the Thread says when the ground under it moves (a compaction, a model that changed, an agent that left programs running, a cold cache, a limit waited out):
 // the small things those rows share.
 mod context_switch;
+// A change of the model or of the effort that the agent made by itself, said once in the Thread (b2076): what is watched; its row is `notes/model_line.rs`.
+mod model_change;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -1125,6 +1127,8 @@ pub struct ChatView {
     /// When the end of a turn was seen to come, by its place among the items: the time of day that is said under the answer. The
     /// turns that were there before the window showed the conversation have none.
     stamps: HashMap<usize, SystemTime>,
+    /// What the Thread knows of its own model and effort: the last look, what the person set by hand (that is theirs and has its own note) and the lines that it wrote when the agent changed one (`model_change.rs`).
+    model_watch: model_change::Watch,
     /// The rows that came a moment ago, by their place: what each was when it came, and when. They fade in, once, and only where motion
     /// is wanted (see `note_arrivals`).
     arrived: HashMap<usize, (u64, Instant)>,
@@ -1819,6 +1823,7 @@ impl ChatView {
             stops: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
+            model_watch: model_change::Watch::default(),
             arrived: HashMap::new(),
             empty: true,
             ring: (false, 0),
