@@ -32,6 +32,10 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
+/// Files that a git on Windows cannot tell are changed: written again with as many bytes, with their time put back (b2103).
+#[cfg(windows)]
+mod restored_times;
+
 /// Where the refs are: one folder of them for each scope.
 const NAMESPACE: &str = "refs/cursio/checkpoints/";
 
@@ -914,6 +918,10 @@ struct Survey {
     ignored: Vec<u8>,
     /// How the files looked (see `Looks`); none when they cannot be told apart from files that are written again.
     looks: Option<u128>,
+    /// When the survey began (b2103): the index that a snapshot keeps warm is made as old as this, so that a file that is written while the snapshot reads is looked at by the next one
+    /// (`restored_times::as_old_as`). Windows only: nothing else reads it.
+    #[cfg(windows)]
+    began: SystemTime,
 }
 
 /// How the files of a snapshot looked when `survey` read them: their paths, sizes and times (and what the system has besides: the time of the file's own record and its
@@ -1105,6 +1113,8 @@ impl<'a> Tally<'a> {
 }
 
 fn survey(repo: &Repo) -> Result<Survey> {
+    #[cfg(windows)]
+    let began = SystemTime::now();
     let limits = &repo.limits;
     let own = agents_own(repo);
     // What a shadow store kept from an earlier look and ignores now is not a file of the folder. It is asked first, for it is quick (the store's
@@ -1153,7 +1163,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
         return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
     }
     drop(now_ignored);
-    Ok(Survey { left_out, ignored, looks: looks.finish() })
+    Ok(Survey { left_out, ignored, looks: looks.finish(), #[cfg(windows)] began })
 }
 
 /// How a refusal words why, for these limits: the note that says it once is only about what is said here.
@@ -1233,6 +1243,22 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
     // An agent's own folder is not added either. It is not told as left out (it is not the person's and is nothing to look for), and a tracked
     // file in it stays as the index has it, the same at the start and at the end of a turn, so that a turn never has it among its changes.
     let own = agents_own(repo);
+    // A file that was written again with as many bytes and has its time put back is the same file to a git that goes by the times that the index kept, which on Windows are not
+    // moved by a write (b2103, `restored_times`): its entry is taken out of the copy of the index, so that `add` below has none to go by the stat of and reads the file. Nothing is asked of git for a turn that has none.
+    #[cfg(windows)]
+    {
+        let mut hidden = restored_times::hidden_writes(&repo.top, &index.path);
+        hidden.retain(|path| !seen.left_out.contains(path) && !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
+        if !hidden.is_empty() {
+            let mut names = Vec::new();
+            for path in &hidden {
+                names.extend_from_slice(path);
+                names.push(0);
+            }
+            // Where this is not done (git says no), the entry stays as the index has it: the snapshot is what it was.
+            let _ = git.say(&["update-index", "--force-remove", "-z", "--stdin"], Some(names));
+        }
+    }
     let plain = seen.left_out.is_empty() && own.is_empty();
     let asked: &[&str] = if plain { &["add", "-A", "--ignore-errors"] } else { &["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"] };
     let said = if plain {
@@ -1279,6 +1305,9 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
     let id = git.text(&["write-tree"])?;
     if repo.shadow {
         index.keep_warm(&repo.git_dir);
+        // As old as the snapshot began, so that a file that is written while it reads is looked at by the next one (`restored_times::as_old_as`).
+        #[cfg(windows)]
+        restored_times::as_old_as(&repo.git_dir.join("index"), seen.began);
     }
     Ok(Tree { id, left_out, notes })
 }
@@ -3226,3 +3255,6 @@ mod warm_tests;
 mod line_ends_kept_tests;
 #[cfg(test)]
 mod call_count_tests;
+mod restored_time_tests;
+#[cfg(all(test, windows))]
+mod restored_index_tests;
