@@ -7,7 +7,7 @@
 //! `flex_wrap` does and a window test holds to the same number); the drawing is `thumbnail`.
 
 use super::*;
-use gpui_kit::{ObjectFit, StyledImage as _, img};
+use gpui_kit::{ObjectFit, RenderOnce, StyledImage as _, img};
 use std::rc::Rc;
 
 /// The side of a thumbnail, in points: as high as the card of a file (the kit's `Size::XSmall`), so that a row of thumbnails and a row of
@@ -112,8 +112,8 @@ impl Removal {
 /// One thumbnail: the picture cut to a square by what it shows most of (a wide screenshot loses its sides, not its middle), on a well that
 /// shows where the picture is clear or is not there, with the edge of the design round it so that a picture as light as the pane is found.
 /// `id` is the chip's own (`chat-file-chip`, `user-file-chip`, `msg-edit-file-chip`) and `name` is what a script calls the thumbnail (the
-/// caller names it): the x of a thumbnail that can be taken off (`removal`: the field, the box that edits) is `{name}-remove`. It stands on
-/// the corner while the pointer is on the thumbnail or the keyboard is on the x. The larger picture shows where the pointer rests, as it
+/// caller names it): the x of a thumbnail that can be taken off (`removal`: the field, the box that edits) is `{name}-remove`. It fades in on
+/// the corner while the pointer is on the thumbnail or the keyboard is on the x (`remove_button`). The larger picture shows where the pointer rests, as it
 /// did on the card (`picture_tip`), under it the name and the weight (`caption`).
 pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id: (&'static str, usize), name: &str, removal: Option<Removal>, theme: Theme) -> gpui_kit::Stateful<Div> {
     let well = design::fill(&theme, Tone::Sunken);
@@ -124,11 +124,9 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
     let picture = img(crate::picture_cache::source(path)).absolute().inset_0().size_full().rounded(px(design::R_SMALL)).object_fit(ObjectFit::Cover).with_fallback(gone);
     // The edge is laid over the picture (what comes later is in front), and takes no room.
     let rim = div().absolute().inset_0().rounded(px(design::R_SMALL)).edged(design::edge_on(&theme, well));
-    let group = SharedString::from(format!("{}-{}", id.0, id.1));
-    let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), group.clone(), theme));
+    let remove = removal.map(|removal| remove_button(removal, format!("{name}-remove"), theme));
     div()
         .id(id)
-        .group(group)
         .relative()
         .flex_none()
         .size(px(THUMB))
@@ -147,10 +145,10 @@ pub(super) fn thumbnail(path: &str, called: Option<&str>, size: Option<u64>, id:
 /// The x on the corner of a thumbnail: a disc of `REMOVE` in a box of `controls::HIT` that reaches `HANG` past the thumbnail's top and right
 /// edges (into the room round it, which a row has: the gap, the padding of a box). The box is on the corner and not over the middle, so
 /// that a press in the middle of a picture takes nothing off (it may be meant to look at it), and the pointer that overshoots the corner is
-/// still on the x. It is in the layout and in the walk of the Tab key all the time and is faded in where the pointer is on the thumbnail
-/// (`group`) or on the box, or the keyboard is on it (`cards::when_pointed`). The disc is a solid fill of a floating tone with the edge of
-/// the design, so that it reads over a picture of any colour.
-fn remove_button(removal: Removal, name: String, group: SharedString, theme: Theme) -> AnyElement {
+/// still on the x. It is in the layout and in the walk of the Tab key all the time and is faded in, over `COME` (100 ms), where the pointer is on the
+/// thumbnail or on the box, or the keyboard is on it, and out over the same when it goes (`cards::pointed_fade`, as the buttons under an answer are; `PointedX`
+/// says where the pointer is). The disc is a solid fill of a floating tone with the edge of the design, so that it reads over a picture of any colour.
+fn remove_button(removal: Removal, name: String, theme: Theme) -> AnyElement {
     let Removal { stop, take_off } = removal;
     let (fill, over, down) = (design::fill(&theme, Tone::Floating), design::hover(&theme, Tone::Floating), design::pressed(&theme, Tone::Floating));
     let face_group = SharedString::from(format!("{name}-face"));
@@ -186,6 +184,67 @@ fn remove_button(removal: Removal, name: String, group: SharedString, theme: The
         })
         .child(face);
     let button = crate::controls::key_stop(button, &stop, name.clone(), &theme);
-    // The part of the box that is past the picture is not in the thumbnail's group: it shows the x by itself.
-    named(when_pointed(button, group).hover(|style| style.opacity(1.0)), move || name).into_any_element()
+    PointedX { name, button }.into_any_element()
+}
+
+/// The x of a thumbnail, faded in with the pointer (`remove_button`). The pointer is on it where it is on the thumbnail or on the box of the x, which reaches past the thumbnail's corner (the
+/// part of the box that is past the picture shows the x by itself). A clear layer over the thumbnail reads that at every frame and at every move of the pointer (as `cards::pointer_here` does
+/// for a message), so that a thumbnail that was rebuilt, or that took the place of one that was taken off, is never left lit. It takes no press: its hitboxes are normal ones, which everything over
+/// or under them keeps hearing through. `name` is the x's own, which also keeps what the pointer is on from one frame to the next.
+#[derive(IntoElement)]
+struct PointedX {
+    name: String,
+    button: gpui_kit::Stateful<Div>,
+}
+
+impl RenderOnce for PointedX {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let PointedX { name, button } = self;
+        let here = window.use_keyed_state(SharedString::from(format!("{name}-pointed")), cx, |_, _| false);
+        let on = *here.read(cx);
+        let watch = gpui_kit::canvas(
+            |bounds, window, _| {
+                // The thumbnail, and the box of the x that reaches `HANG` past its top and right edges.
+                let hit = px(crate::controls::HIT);
+                let corner = gpui_kit::Bounds::new(gpui_kit::point(bounds.right() + px(HANG) - hit, bounds.top() - px(HANG)), gpui_kit::size(hit, hit));
+                (window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal), window.insert_hitbox(corner, gpui_kit::HitboxBehavior::Normal))
+            },
+            {
+                let here = here.clone();
+                move |_, (thumb, corner): (gpui_kit::Hitbox, gpui_kit::Hitbox), window, cx| {
+                    // At this frame, told once it is drawn, and at every move of the pointer after it.
+                    let now = thumb.is_hovered(window) || corner.is_hovered(window);
+                    if *here.read(cx) != now {
+                        let here = here.clone();
+                        window.defer(cx, move |_, cx| put_pointed(&here, now, cx));
+                    }
+                    window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, window, cx| {
+                        if phase.bubble() {
+                            put_pointed(&here, thumb.is_hovered(window) || corner.is_hovered(window), cx);
+                        }
+                    });
+                }
+            },
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
+        let button = named(button, {
+            let name = name.clone();
+            move || name
+        });
+        let fade = pointed_fade(SharedString::from(format!("{name}-fade")).into(), on, button, window, cx);
+        div().absolute().top_0().left_0().size_full().child(watch).child(fade)
+    }
+}
+
+/// Puts where the pointer is (on the thumbnail or on the box of its x) into what `PointedX` is drawn by, and wakes the view that draws it where that changed.
+fn put_pointed(state: &Entity<bool>, now: bool, cx: &mut App) {
+    if *state.read(cx) != now {
+        state.update(cx, |state, cx| {
+            *state = now;
+            cx.notify();
+        });
+    }
 }
