@@ -210,7 +210,7 @@ fn a_trackpad_swipe_past_the_end_of_a_thread_stretches_it_a_little_and_it_comes_
     packet(cx, handle, spot, -60.0, TouchPhase::Moved);
     let held = pulled(cx, handle, &view, rest);
     eprintln!("build308 F02: the end of the Thread is pulled by {held} points while a finger holds it (build110 on the kit's own list: 1 to 36; build197 k3: 0)");
-    assert!(held < -1.0 && held >= -24.5, "the end of the Thread is drawn out a few points while the finger holds it, 24 at most, the rows going up: {held}");
+    assert!((-24.5..-1.0).contains(&held), "the end of the Thread is drawn out a few points while the finger holds it, 24 at most, the rows going up: {held}");
     assert!(!is_scrolled_up(cx, &view), "and the list did not move: the Thread follows its end still");
     // It lets go, and the edge comes back.
     packet(cx, handle, spot, 0.0, TouchPhase::Ended);

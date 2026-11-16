@@ -167,7 +167,7 @@ fn a_swipe_past_the_start_of_a_thread_draws_the_rows_out_at_the_top_and_they_com
     opened.settle(cx, 300);
     let rest = opened.draw(cx);
     let (most, _) = pull_past_the_end(&opened, cx, &rest, 12, 60.0);
-    assert!(most < -6.0 && most >= -24.5, "the rows are drawn down from the top by a few points, 24 at most: {most}");
+    assert!((-24.5..-6.0).contains(&most), "the rows are drawn down from the top by a few points, 24 at most: {most}");
     opened.settle(cx, 500);
     assert!(drawn_up(&rest, &opened.read(cx)).abs() < 0.01, "and they come back");
 }
