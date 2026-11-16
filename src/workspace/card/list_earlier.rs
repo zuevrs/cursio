@@ -1,10 +1,13 @@
 //! The last group of the list of tabs, `Earlier` (`build130_tab_list_one_list`): where the Sessions section that shared the column with the tabs went. The list is
-//! ONE list and its last group is the project's earlier sessions. Closed it is one row, the word `Earlier`; open it takes the BODY OF THE SESSIONS PANEL in place
-//! (`build297_sessions_in_the_list`, his A857, the study `research95`, R3): the filter and its funnel, the rows with their buttons and menus, `More sessions`,
-//! `No title (N)`, the row of the other place (`All folders`) and `Archived (N)`, the very rows the panel draws (`session_rows::earlier_section` and `sessions_head`, not a
-//! copy of them), and the list scrolls as one: the body is a part of the tab list's own scroll area and the rows that are built are the ones that area shows (`Sight`).
+//! ONE list and its last group is the project's earlier sessions, the one door to them. Closed it is one row, the word `Earlier` and how many there are; open it takes
+//! the BODY OF THE SESSIONS PANEL in place (`build297_sessions_in_the_list`, his A857, the study `research95`, R3; `design61_sessions_one_column`, his A904, way C): the
+//! filter and its funnel, the rows with their buttons and menus, `Show N more` and `No title (N)`, the very rows the panel draws (`session_rows::earlier_section` and
+//! `sessions_head`, not a copy of them), and the list scrolls as one: the body is a part of the tab list's own scroll area and the rows that are built are the ones
+//! that area shows (`Sight`). What the panel's foot says besides, the funnel says here: its menu holds the two places (`This project` and `All folders`) and the switch
+//! `Show archived`, so the group has no row of the other place and no `Archived (N)`. There is no group `Running` in it (his A904: «активные вряд ли нужны»): a session
+//! that runs on this computer and that no pane of this window holds is no row while it runs (`running_now`), and an ordinary one when it stops.
 //!
-//! There is ONE flag for it, `Sessions open`: the word opens and closes the group, ⌥⌘S and the palette's `Archived sessions` open it and take the keyboard to its rows
+//! There is ONE flag for it, `Sessions open`: the word opens and closes the group, ⌥⌘S and the palette's `Archived sessions` open it, ⌥⌘S takes the keyboard to its filter
 //! (`focus_sessions_panel`), and the panel at the left is not drawn beside a list of tabs at all (`files_panel::docks`). Where the list is not on the screen (the strip,
 //! a list that is put away, a window too narrow for it, the drawer of a hidden list) the flag opens the panel as it always did.
 //!
@@ -14,7 +17,7 @@
 
 use super::session_rows::{Filter, Item, Sight, arrange_noted};
 use super::*;
-use crate::design::{self, Tone};
+use crate::design;
 use crate::sidebar as model;
 use crate::workspace::sidebar::{HEADING, SIDE};
 use model::EarlierRow;
@@ -30,7 +33,7 @@ const HEAD_FLOOR: f32 = crate::design::rhythm::CONTROL + crate::design::SM;
 pub(in crate::workspace) struct EarlierList {
     /// The group is open: `Sessions open`, the one flag the panel has.
     open: bool,
-    /// How many sessions there are to list (those the person did not archive): what the word says while the body is there.
+    /// How many sessions there are to list (those the person did not archive): what the word says, shut or open.
     total: usize,
     /// How many are archived and have not been worked on since.
     archived: usize,
@@ -106,15 +109,17 @@ impl Workspace {
     }
 
     /// How many sessions the project has to list and how many were put away: what files told of, and what the agents said they had once the panel has heard them.
-    /// None while they are not read. The filter's words do not narrow it (a word typed in the body is for the body's rows).
+    /// None while they are not read. The filter's words do not narrow it (a word typed in the body is for the body's rows). A session that runs where no pane of the
+    /// window holds it is no row of the open body while it runs (`earlier_all`), so the number that stands over the open body leaves it out too.
     fn earlier_counts(&self, root: &Path, cx: &gpui_kit::App) -> Option<EarlierCounts> {
         let files = self.earlier_now(root, cx)?;
-        let mut rows: Vec<Seen> = files.into_iter().cloned().map(Seen::File).collect();
+        let running = self.running_ids(root, cx);
+        let mut rows: Vec<Seen> = files.into_iter().filter(|past| !running.contains(&past.id)).cloned().map(Seen::File).collect();
         if !self.card_askers().is_empty()
             && let Some(told) = self.asked_shown(root)
         {
             let at_work = self.sessions_at_work(cx);
-            rows.extend(told.rows.into_iter().filter(|said| !at_work.contains(&said.id.as_str())).map(Seen::Said));
+            rows.extend(told.rows.into_iter().filter(|said| !at_work.contains(&said.id.as_str()) && !running.contains(&said.id)).map(Seen::Said));
         }
         let items: Vec<Item> = rows.iter().map(Item::of).collect();
         let home = crate::procinfo::home();
@@ -154,7 +159,8 @@ impl Workspace {
     pub(in crate::workspace) fn enter_earlier_body(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.areas.let_go();
         self.files.card.session_pick = 0;
-        self.focus_sessions_panel(window, cx);
+        self.ask_to_see_the_sessions(window);
+        self.focus_session_rows(window, cx);
     }
 
     /// A key opened the group, or its fold of the archived sessions: the list of tabs is scrolled once to its word and the first rows of its body
@@ -194,17 +200,32 @@ impl Workspace {
     pub(in crate::workspace) fn side_earlier(&self, list: &EarlierList, width: f32, top: f32, view: f32, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let keyed = window.last_input_was_keyboard() && self.rail_has_keys(window, cx);
         let ringed = keyed && self.areas.earlier() == Some(0);
-        let head = self.earlier_head(list.open, list.open.then_some(list.total), ringed, cx);
+        // The word says how many sessions are behind it, shut or open (the task's `Earlier 37`); a project with none to list says the word alone.
+        let head = self.earlier_head(list.open, (list.total > 0).then_some(list.total), ringed, cx);
         let body = list.open.then(|| self.earlier_body(width, top + list.section_top(), view, window, cx));
         probe::named(div().w_full().flex_none().flex().flex_col().child(head).children(body), || "side-earlier".to_string()).into_any_element()
     }
 
-    /// The word `Earlier` as a heading of the list that is pressed: small and quiet, with the chevron that says which way it goes, and, while the group is open,
-    /// `count` of the sessions it has in the word's own quiet ink.
+    /// What the keyboard stands on when it is on the word `Earlier`: a handle kept with the card's stops, but not one of the Tab key (`card_stop_handle` makes those), for the
+    /// word is reached by the arrow keys of the list and by the Escape of the open group's filter, never by Tab.
+    pub(in crate::workspace) fn earlier_stop(&self, cx: &gpui_kit::App) -> FocusHandle {
+        self.files.card.stops.borrow_mut().entry("side-earlier-head".to_string()).or_insert_with(|| cx.focus_handle()).clone()
+    }
+
+    /// The word `Earlier` as a heading of the list that is pressed: small and quiet, with the chevron that says which way it goes, and `count` of the sessions it
+    /// has in the word's own quiet ink.
     fn earlier_head(&self, open: bool, count: Option<usize>, ringed: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        // The word is a stop for the keyboard as the row of a tab is (not one of the Tab key): the Escape of the open group's filter gives the keyboard to it, and it hears the
+        // keys of the list (`rail_key`) from there, however far the list is scrolled from the row of the tab in front.
+        let focus = self.earlier_stop(cx);
         let head = div()
             .id("side-earlier-head")
+            .track_focus(&focus)
+            .key_context(controls::stop_context("side-earlier-head"))
+            // A press of the pointer does not move the keyboard to the word, as it does not to the row of a tab.
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.rail_key(event, window, cx)))
             .relative()
             .mx(px(SIDE))
             // The word starts where the marks of the rows do.
@@ -264,7 +285,7 @@ impl Workspace {
             let machine = self.machine.clone().unwrap_or_default();
             (rows.child(computer_gone(&machine, "sessions", "sessions-open-computers", theme, cx)), std::rc::Rc::new(Vec::new()))
         } else {
-            self.earlier_section(rows, &root, rect, 0, Some(above), ringed, Some(sight), self.earlier_scope_row(cx), window, cx)
+            self.earlier_section(rows, &root, rect, 0, Some(above), ringed, Some(sight), window, cx)
         };
         let head = self.sessions_head(&items, window, cx);
         probe::named(
@@ -272,25 +293,5 @@ impl Workspace {
             || "side-earlier-body".to_string(),
         )
         .into_any_element()
-    }
-
-    /// The row of the other place the list can be of, under the sessions and over the archived ones: `All folders` while the list is of this project, and the
-    /// project's own word while it is of all folders. It does what the funnel's two places do (`set_session_scope`) and is none on another computer, whose list is of
-    /// its project only.
-    fn earlier_scope_row(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        let theme = self.theme;
-        let (here, all) = self.funnel_place()?;
-        let (words, icon) = if all { (here, assets::FOLDER) } else { ("All folders", assets::HISTORY) };
-        let row = probe::named(
-            div()
-                .id("session-scope")
-                .cursor_pointer()
-                .rounded(px(design::R_CONTROL))
-                .hover_tone(&theme, Tone::Raised)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.set_session_scope(!all, cx)))
-                .child(fold_row_with(icon, words, theme)),
-            || "session-scope".to_string(),
-        );
-        Some(div().flex_none().w_full().flex().flex_col().child(row).into_any_element())
     }
 }

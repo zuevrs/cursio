@@ -19,7 +19,8 @@ pub(super) enum Tail {
     Ask(String),
     /// The fold of the sessions with no title: `No title (N)`, or `Hide no title (N)` when it is open. It stands above `Archived (N)`.
     Untitled,
-    /// The fold at the foot: `Archived (N)`, or `Hide archived (N)` when it is open.
+    /// The fold at the foot of the panel: `Archived (N)`, or `Hide archived (N)` when it is open. The open group of the list of tabs has no such row (the funnel's
+    /// switch says it), so it has no such stop either.
     Archived,
 }
 
@@ -69,7 +70,9 @@ impl Workspace {
         let (filter, arranged) = (&cached.filter, &cached.arranged);
         let most = session_rows::rest_shown(self.files.card.more, filter, arranged.rest.len());
         let folds = session_rows::folds_back(self.files.card.more, filter, arranged.rest.len());
-        tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, arranged.archived > 0)
+        // The group `Earlier` of the list of tabs has no fold of the archived ones at its foot: the switch is in its funnel (`funnel_lines_in_list`), so no stop is there.
+        let fold = arranged.archived > 0 && !self.files.card.in_list.get();
+        tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold)
     }
 
     /// What a press does on a stop (the click of its row, and Enter and Space on it).

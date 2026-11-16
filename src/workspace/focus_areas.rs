@@ -15,7 +15,9 @@
 //! rows from there (`Areas::pick`), drawn as the same ring on the row, and Return opens the tab that is picked and takes the keyboard into its
 //! pane, Escape gives the keyboard back to the pane. The walk goes on from the last tab into the word of the list's last group, `Earlier`
 //! (`Areas::earlier`): Return on it opens or closes the group, and Down on the open word puts the keyboard in the rows of its body, the Sessions list with the keys of
-//! its own (`sessions_list_key`; ⌥⌘S goes there too). The body is a part of the list's area for F6: the keyboard in it is in the Rail.
+//! its own (`sessions_list_key`). ⌥⌘S opens the group and puts the keyboard in its FILTER; Escape there gives it back to the word (what was typed stays), a second
+//! Escape on the open word folds the group, and a third gives the keyboard to the pane (`design61_sessions_one_column`, s3). The body is a part of the list's area
+//! for F6: the keyboard in it is in the Rail.
 
 use super::*;
 use crate::design;
@@ -173,9 +175,10 @@ impl Workspace {
         shown
     }
 
-    /// Whether the list of the tabs has the keyboard: the stop of the row of the tab in front is what holds it.
+    /// Whether the list of the tabs has the keyboard: the stop of the row of the tab in front is what holds it, or the word of the group `Earlier`, which the Escape of
+    /// the open group's filter puts it on (`session_filter_to_list`): that word is drawn however far the list is scrolled, and the row of a tab far above it is not.
     pub(super) fn rail_has_keys(&self, window: &Window, cx: &gpui_kit::App) -> bool {
-        self.card_stop_handle(&format!("side-tab-{}", self.active), cx).is_focused(window)
+        self.card_stop_handle(&format!("side-tab-{}", self.active), cx).is_focused(window) || self.earlier_stop(cx).is_focused(window)
     }
 
     /// The area that has the keyboard, by the contexts of the keys along its path (the two panels name themselves, `dock_card` and the
@@ -361,8 +364,9 @@ impl Workspace {
     /// What the list of the tabs does with a key while it has the keyboard: Up, Down, Home and End move the pick (round the ends, as the other
     /// lists do, and stopping at an end for a key that is held) over the tabs and then over the rows of the group `Earlier`, Return and Space
     /// open the picked tab and give the keyboard to its pane (on a row of `Earlier` they do what a press on it does), Escape gives the keyboard
-    /// back to the pane that had it.
-    fn rail_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+    /// back to the pane that had it, except on the word of an open `Earlier`, where it folds the group first. The row of a tab hears them, and so does the word of the group
+    /// `Earlier` when the keyboard stands on it (`earlier_head`).
+    pub(super) fn rail_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let m = &event.keystroke.modifiers;
         if m.control || m.alt || m.platform || m.function || m.shift {
             return;
@@ -438,6 +442,13 @@ impl Workspace {
             }
             "escape" => {
                 cx.stop_propagation();
+                // The word of the OPEN group has the pick (the Escape of its filter put it there, `session_filter_to_list`): this Escape folds the group and the keyboard stays
+                // on the word, and the next one gives it back to the pane (`design61_sessions_one_column`, s3).
+                if self.files.sessions.open && self.areas.earlier.is_some_and(|place| place < earlier.len()) {
+                    self.toggle_earlier(window, cx);
+                    cx.notify();
+                    return;
+                }
                 self.areas.let_go();
                 self.focus_current(window, cx);
                 cx.notify();

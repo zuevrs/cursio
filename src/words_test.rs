@@ -1453,8 +1453,10 @@ mod translations {
     /// r294 raised the Thread row by 1 at the merge, by what the workers of that round wrote before they were told the rule (the agent tabs of the model menu, `agent_tabs.rs` and
     /// `model_menu/tabs_view.rs`: `Search agents`, `Add an agent`, `More agents`); `b1898` takes it too and lowers the row again.
     /// fix434 put the sentences of the rows `Sidebar swipe` and `Auto-hide the tab list`, and the title of the second, through `tr!`: Settings goes from 1923 to 1916 (the scanner of this file said so).
+    /// `design61_sessions_one_column` (his A904, way C) lowered Workspace by one: the funnel's `Show archived` and the group's `Show N more` are written through `tr!`
+    /// from the start, and the row `All folders` of the group's foot went with the funnel's two places. It stood at 2583 on its own tree; at the merge it takes that one off the 2640 that r289 and r290 left, so the row reads 2639.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2640),
+        ("Workspace", 2639),
         ("Settings", 1916),
         ("Thread", 1300),
         ("Other window files", 941),
