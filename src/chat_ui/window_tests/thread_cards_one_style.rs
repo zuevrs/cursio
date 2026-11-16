@@ -1,0 +1,218 @@
+//! The forms of the Thread on the one card (`build315`, his A914a and A914b): the card at the end of a turn that changed files, the queue and a message that was taken into the turn, drawn
+//! in a window of GPUI's test context and read by the names that a script knows them by. The measures themselves are pinned in `tests/thread_cards.rs`; here it is that the cards
+//! stand on them, one under the other, in the places the head, the rows and the foot are. No agent runs: the program of the pane is told by hand.
+
+use super::*;
+use crate::chat::{Detail, How};
+use crate::chat_ui::thread_card as card;
+
+/// A turn that changed `count` files, each by a line out and two in.
+fn files(count: usize) -> Vec<Event> {
+    let mut said = vec![Event::User { text: "touch them".into(), queued: false, files: Vec::new() }];
+    for file in 0..count {
+        let path = format!("src/part{file}.rs");
+        let details = vec![Detail::File(path.clone()), Detail::Removed("old".into()), Detail::Added("new".into()), Detail::Added("newer".into())];
+        said.extend([
+            Event::ToolBegan { id: format!("t{file}"), title: format!("Editing {path}"), kind: "edit".into(), parent: None, agent: None, args: None },
+            Event::ToolEnded { id: format!("t{file}"), title: format!("Edited {path}"), ok: true, details, stopped: false },
+        ]);
+    }
+    said.extend([Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: "done".into(), secs: 2 }]);
+    said
+}
+
+/// The window at this size, drawn until it settles, and the boxes of what is named in it.
+fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+    window.resize(gpui_kit::size(px(width), px(height)));
+    window.bounds_changed(cx);
+    for _ in 0..3 {
+        window.render_frame(cx);
+    }
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+fn near(a: f32, b: f32) -> bool {
+    (a - b).abs() < 0.6
+}
+
+/// The place that the card of the turn is named by, and the card's box.
+fn the_card(boxes: &Boxes) -> (String, (f32, f32, f32, f32)) {
+    let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
+    let card = boxes[&format!("chat-turn-edits-{at}")];
+    (at, card)
+}
+
+#[gpui_kit::test]
+fn twelve_files_are_one_card_of_a_head_four_rows_and_a_foot_that_opens_the_rest_where_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, files(12));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 860.0, 1500.0);
+        let (at, frame) = the_card(&boxes);
+        let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
+        let get = |name: &str| *boxes.get(&format!("{name}-{at}")).unwrap_or_else(|| panic!("{name}-{at} is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+        // The head: the title and its numbers at the left, Review at the right, on one line over the first row.
+        let (lead, review) = (get("turn-changes"), get("chat-review"));
+        let row = |k: usize| *boxes.get(&format!("chat-edit-{at}-{k}")).unwrap_or_else(|| panic!("file {k} has a row"));
+        assert!(review.0 >= lead.0 + lead.2 - 1.0, "Review stands at the right of the title and its numbers: {review:?} {lead:?}");
+        assert!(near(review.1 + review.3 / 2.0, lead.1 + lead.3 / 2.0), "and on their line: {review:?} {lead:?}");
+        assert!(lead.1 + lead.3 <= row(0).1 + 0.5 && lead.1 >= frame.1, "the head is in the card, over the first row: {lead:?} {:?}", row(0));
+        // Four rows, each as high as the card's row is and one pitch under the one before it, in the card's padding, and not a fifth.
+        for k in 0..4 {
+            assert!(near(row(k).3, card::ROW), "file {k} has the card's row height: {:?}", row(k));
+            assert!(near(row(k).0, frame.0 + card::ROOM) && near(row(k).2, frame.2 - 2.0 * card::ROOM), "and its width, inside the card's padding: {:?} {frame:?}", row(k));
+            if k > 0 {
+                assert!(near(row(k).1 - row(k - 1).1, card::ROW), "and stands one row under the one before it: {:?} {:?}", row(k - 1), row(k));
+            }
+        }
+        assert!(!boxes.contains_key(&format!("chat-edit-{at}-4")), "the fifth place is the row that shows more, not a file");
+        // The foot: the row that shows more, of the same measures, and the quiet words of the card at its right on its line.
+        let (more, undo, keep) = (get("chat-edits-more"), get("turn-revert"), get("turn-keep-all"));
+        assert!(near(more.3, card::ROW) && near(more.0, row(3).0) && near(more.1 - row(3).1, card::ROW), "Show 8 more is a row of the card's height that begins where theirs begin, one pitch under them: {more:?} {:?}", row(3));
+        assert!(more.0 + more.2 <= undo.0 + 1.0 && more.2 >= card::MORE_MIN, "it ends where the quiet words of the card begin and keeps its own room: {more:?} {undo:?}");
+        assert!(near(undo.1 + undo.3 / 2.0, more.1 + more.3 / 2.0) && near(keep.1 + keep.3 / 2.0, more.1 + more.3 / 2.0), "Undo all and Keep all are on the line of the foot: {undo:?} {keep:?} {more:?}");
+        assert!(undo.0 + undo.2 <= keep.0 + 1.0, "Undo all and then Keep all: {undo:?} {keep:?}");
+        // The ends of the quiet words are one place: Review in the head and Keep all in the foot end where the rows end, the card's room and the row's side (`S3`) in from the edge.
+        assert!(near(keep.0 + keep.2, frame.0 + frame.2 - card::ROOM - card::SIDE) && near(review.0 + review.2, keep.0 + keep.2), "Review and Keep all end at one place, S3 in from the card's edge: {review:?} {keep:?} {frame:?}");
+        let before: Vec<_> = (0..4).map(row).collect();
+
+        // Pressed, the rest is listed where it is: the four rows stay where they stood, the other eight come under them, and the row is gone.
+        view.update(cx, |view, cx| view.toggle(&format!("edits-more-{ix}"), ix, cx));
+        let boxes = drawn(window, cx, 860.0, 1500.0);
+        for k in 0..12 {
+            assert!(boxes.contains_key(&format!("chat-edit-{at}-{k}")), "file {k} has a row once the rest is listed");
+        }
+        assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "and the row that listed them is gone");
+        for (k, was) in before.iter().enumerate() {
+            assert_eq!(boxes[&format!("chat-edit-{at}-{k}")], *was, "row {k} did not move when the rest came");
+        }
+        assert!(near(boxes[&format!("chat-edit-{at}-11")].1 - boxes[&format!("chat-edit-{at}-10")].1, card::ROW), "the new rows are as the first are");
+        // The card is the one, so Undo all and Keep all are still in its foot, under the last of the rows.
+        let last = boxes[&format!("chat-edit-{at}-11")];
+        let (undo, keep) = (boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")]);
+        assert!(undo.1 >= last.1 + last.3 - 1.0 && keep.1 >= last.1 + last.3 - 1.0, "Undo all and Keep all stand under the last row: {undo:?} {keep:?} {last:?}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn three_files_are_listed_whole_with_no_row_that_shows_more_and_the_foot_is_only_the_quiet_words(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, _view) = chat_window(cx, true, files(3));
+    cx.update_window(handle, |_, window, cx| {
+        for width in [700.0f32, 400.0] {
+            let boxes = drawn(window, cx, width, 900.0);
+            let (at, frame) = the_card(&boxes);
+            for k in 0..3 {
+                assert!(boxes.contains_key(&format!("chat-edit-{at}-{k}")), "file {k} has a row at {width}px");
+            }
+            assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "three files have no row that shows more at {width}px");
+            let (last, undo, keep) = (boxes[&format!("chat-edit-{at}-2")], boxes[&format!("turn-revert-{at}")], boxes[&format!("turn-keep-all-{at}")]);
+            assert!(near(undo.1 + undo.3 / 2.0, last.1 + last.3 + card::ROW / 2.0) && near(keep.1 + keep.3 / 2.0, undo.1 + undo.3 / 2.0), "the foot is one row of the card's height under the last file at {width}px: {undo:?} {keep:?} {last:?}");
+            assert!(keep.0 + keep.2 <= frame.0 + frame.2 && undo.0 >= frame.0, "and its words are inside the card at {width}px: {undo:?} {keep:?} {frame:?}");
+        }
+    })
+    .unwrap();
+}
+
+fn waiting(text: &str, files: &[&str]) -> Event {
+    Event::User { text: text.into(), queued: true, files: files.iter().map(|file| file.to_string()).collect() }
+}
+
+fn at_work(and: Vec<Event>) -> Vec<Event> {
+    let mut said = vec![Event::User { text: "Running turn".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("Inspecting".into()), secs: 3 }];
+    said.extend(and);
+    said
+}
+
+#[gpui_kit::test]
+fn the_queue_is_the_same_card_a_head_and_a_row_for_each_line_with_steer_at_its_right(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work(vec![waiting("First queued", &[]), waiting("Second queued", &["/tmp/a.png"])]));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        let get = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", boxes.keys().collect::<Vec<_>>()));
+        let (strip, head) = (get("chat-queued-strip"), get("chat-queued-head"));
+        assert!(near(head.3, card::ROW), "the head has the card's row height: {head:?}");
+        assert!(head.1 >= strip.1 && near(head.0, strip.0 + card::ROOM), "and is in the card, inside its padding: {head:?} {strip:?}");
+        for n in 0..2 {
+            let row = get(&format!("chat-queued-row-{n}"));
+            assert!(near(row.3, card::ROW), "line {n} has the card's row height: {row:?}");
+            assert!(near(row.1, head.1 + head.3 + n as f32 * card::ROW), "and stands one row under the one before it, the first under the head: {row:?} {head:?}");
+            // The menu, the cross and Steer are on the line, from the left to the right in that order, inside the row: Steer is last, at the edge where the quiet words of the card end.
+            let (steer, more, back) = (get(&format!("queue-send-now-{n}")), get(&format!("queue-more-{n}")), get(&format!("queue-take-back-{n}")));
+            assert!(more.0 + more.2 <= back.0 + 1.0 && back.0 + back.2 <= steer.0 + 1.0, "the menu, the cross, Steer in that order: {more:?} {back:?} {steer:?}");
+            assert!(more.0 >= row.0 + row.2 / 2.0 && steer.0 + steer.2 <= row.0 + row.2 + 0.5, "at the right of line {n}: {more:?} {steer:?} {row:?}");
+            for (name, way) in [("Steer", steer), ("the menu", more), ("the cross", back)] {
+                assert!(way.1 >= row.1 - 0.5 && way.1 + way.3 <= row.1 + row.3 + 0.5, "{name} is on line {n}: {way:?} {row:?}");
+            }
+        }
+        assert!(get("chat-queued-row-1").1 + card::ROW <= strip.1 + strip.3, "both lines are in the card: {strip:?}");
+        assert_eq!(boxes.keys().filter(|name| name.starts_with("chat-queued-row-")).count(), 2, "one row for each message that waits");
+        as_wide_as_the_card(&boxes, "chat-queued-strip", "when the queue is open");
+    })
+    .unwrap();
+}
+
+/// Where the message with these words stands among the items of the Thread.
+fn item_of(terminal: &Entity<Terminal>, words: &str, cx: &App) -> usize {
+    let log = terminal.read(cx).chat().expect("a Thread");
+    log.items.iter().position(|item| matches!(item, crate::chat::Item::User { text, .. } if text == words)).expect("the message is among the items")
+}
+
+#[gpui_kit::test]
+fn a_message_taken_into_the_turn_is_the_persons_row_with_a_quiet_mark(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work(vec![waiting("Take this now", &[])]));
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn(window, cx, 860.0, 760.0);
+        assert!(!boxes.keys().any(|name| name.starts_with("msg-steered-")), "a message that waits has no mark: {:?}", boxes.keys().collect::<Vec<_>>());
+        // The agent takes it INTO the turn: it is begun while the turn goes on. Its row is the person's own row and says so, once.
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Started], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        let ix = item_of(&terminal, "Take this now", cx);
+        let boxes = drawn(window, cx, 860.0, 760.0);
+        let (copy, mark) = (
+            *boxes.get(&format!("msg-copy-{ix}")).unwrap_or_else(|| panic!("the message has its row among the items: {:?}", boxes.keys().collect::<Vec<_>>())),
+            *boxes.get(&format!("msg-steered-{ix}")).unwrap_or_else(|| panic!("the row says Steered: {:?}", boxes.keys().collect::<Vec<_>>())),
+        );
+        assert!(mark.3 <= card::LINE, "the mark is quiet, one line high: {mark:?}");
+        assert!(mark.1 + mark.3 <= copy.1 + copy.3 + 40.0, "and it is by the row: {mark:?} {copy:?}");
+        assert_eq!(boxes.keys().filter(|name| name.starts_with("msg-steered-")).count(), 1, "the mark is on that row only");
+        assert!(!boxes.contains_key("chat-queued-strip"), "and nothing waits any more");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_message_that_is_begun_when_the_turn_is_over_is_the_next_turn_and_has_no_mark(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work(vec![waiting("Next turn", &[])]));
+    cx.update_window(handle, |_, window, cx| {
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Fine, words: "done".into(), secs: 3 }, Event::Started], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        let ix = item_of(&terminal, "Next turn", cx);
+        let boxes = drawn(window, cx, 860.0, 760.0);
+        assert!(boxes.contains_key(&format!("msg-copy-{ix}")), "the message was taken as the next turn: {:?}", boxes.keys().collect::<Vec<_>>());
+        assert!(!boxes.keys().any(|name| name.starts_with("msg-steered-")), "and it has no mark: {:?}", boxes.keys().collect::<Vec<_>>());
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_steer_that_came_back_says_so_in_the_card_of_the_queue_in_the_words_of_the_note(cx: &mut TestAppContext) {
+    let note = format!("{}\nClaude Code did not take it while it works", chat::STEER_BACK);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work(vec![waiting("Take this now", &[])]));
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(860.0), px(760.0)));
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        assert!(!boxes.contains_key("chat-queue-steer-back"), "nothing came back yet");
+        terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Note { text: note.clone(), bad: true }], cx));
+        view.update(cx, |view, cx| view.sync(cx));
+        let boxes = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
+        let (strip, said) = (boxes["chat-queued-strip"], *boxes.get("chat-queue-steer-back").unwrap_or_else(|| panic!("the card says that the steer came back: {:?}", boxes.keys().collect::<Vec<_>>())));
+        assert!(said.1 >= strip.1 && said.1 + said.3 <= strip.1 + strip.3 + 0.5, "and it says it inside the card: {said:?} {strip:?}");
+        let log = terminal.read(cx).chat().unwrap();
+        assert_eq!(log.steer_back_for("Take this now"), Some(note.as_str()), "in the words of the Thread's own note");
+        assert_eq!(log.steer_back_for("another message"), None, "for that message only");
+    })
+    .unwrap();
+}

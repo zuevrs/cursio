@@ -920,7 +920,7 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
             for gone in ["chat-above-changes", "chat-above-commit"] {
                 assert!(!boxes.contains_key(gone), "{gone} is not drawn while the card of the changes is on screen, at {width}px: {:?}", names_with(&boxes, "chat-above"));
             }
-            // The line of the turn: its names, the title at the left, and the ways on at the right in the order review, undo all, keep all.
+            // The card of the turn: its names, the head (the title and its numbers at the left, Review at the right) over the rows, and the foot (Undo all, Keep all) under them.
             let at = boxes.keys().find_map(|name| name.strip_prefix("chat-turn-edits-")).expect("the card of the turn").to_string();
             let card = boxes[&format!("chat-turn-edits-{at}")];
             for old in ["turn-changes", "turn-keep-all", "turn-revert", "turn-open-changes", "chat-review"] {
@@ -933,29 +933,23 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
                 boxes[&format!("turn-edits-open-{at}")],
             );
             assert_eq!(open, boxes[&format!("turn-open-changes-{at}")], "the two names of Review are one control");
-            assert!(title.0 < keep.0 || title.1 < keep.1, "the title comes first at {width}px: {title:?} {keep:?}");
-            assert!(open.0 + open.2 <= revert.0 + 1.0 && revert.0 + revert.2 <= keep.0 + 1.0, "review, undo all, keep all run left to right at {width}px: {open:?} {revert:?} {keep:?}");
+            let rows: Vec<_> = (0..2).map(|row| boxes[&format!("chat-edit-{at}-{row}")]).collect();
+            // As Cursor draws it: the title and Review are the head, over the first row, Review at the right of the title; Undo all and Keep all are the foot, under the last row,
+            // from the left to the right.
+            assert!(title.1 + title.3 <= rows[0].1 + 0.5 && open.1 + open.3 <= rows[0].1 + 0.5, "the title and Review are the head, over the rows at {width}px: {title:?} {open:?} {:?}", rows[0]);
+            assert!(open.0 >= title.0 + title.2 - 1.0, "Review is at the right of the title at {width}px: {open:?} {title:?}");
+            assert!(revert.1 >= rows[1].1 + rows[1].3 - 0.5 && keep.1 >= rows[1].1 + rows[1].3 - 0.5, "Undo all and Keep all are the foot, under the last row at {width}px: {revert:?} {keep:?} {:?}", rows[1]);
+            assert!(revert.0 + revert.2 <= keep.0 + 1.0, "undo all and keep all run left to right at {width}px: {revert:?} {keep:?}");
             for (name, control) in [("keep", keep), ("revert", revert), ("review", open)] {
                 assert!(control.0 >= card.0 - 1.0 && control.0 + control.2 <= card.0 + card.2 + 1.0, "{name} is in the card at {width}px: {control:?} {card:?}");
                 assert!(control.3 <= 28.0, "{name} is a control of the ladder (20, 24, 28, 32) at {width}px: {control:?}");
             }
-            // It is open at rest: a row for each file, each as high as a row is, and no row to open more of two files.
-            for row in 0..2 {
-                let line = boxes[&format!("chat-edit-{at}-{row}")];
+            // It is open at rest and does not fold: a row for each file, each as high as the card's row is, and no row to open more of two files.
+            for (row, line) in rows.iter().enumerate() {
                 assert!(line.3 >= 24.0 && line.3 <= 40.0, "a file's row is a row at {width}px: {line:?}");
-                assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0);
+                assert!(line.0 >= card.0 - 1.0 && line.0 + line.2 <= card.0 + card.2 + 1.0, "file {row} is in the card at {width}px");
             }
             assert!(!boxes.contains_key(&format!("chat-edits-more-{at}")), "two files have no row that shows more at {width}px");
-            // Pressed, the card is its line alone, and the files are one press away.
-            let ix: usize = at.parse().expect("the card is named by the place of its end of turn");
-            view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
-            window.render_frame(cx);
-            crate::probe::forget();
-            window.render_frame(cx);
-            let boxes = boxes_drawn();
-            assert!(!boxes.contains_key(&format!("chat-edit-{at}-0")), "the files of the turn are shut when the card is pressed, at {width}px");
-            // Open again for the next width.
-            view.update(cx, |view, cx| view.toggle(&format!("edits-{ix}"), ix, cx));
         })
         .unwrap();
     }
@@ -1039,8 +1033,9 @@ fn a_card_of_more_than_five_files_lists_four_and_a_row_like_theirs_that_lists_th
         let (file, more) = (boxes[&format!("chat-edit-{at}-3")], boxes[&format!("chat-edits-more-{at}")]);
         let near = |a: f32, b: f32| (a - b).abs() < 0.5;
         assert!(near(more.3, file.3), "the row that shows more is as high as a file's row: {more:?} {file:?}");
-        assert!(near(more.3, 28.0), "and it is a row of 28 points: {more:?}");
-        assert!(near(more.0, file.0) && near(more.2, file.2), "and as wide, where a file's row is: {more:?} {file:?}");
+        assert!(near(more.3, crate::chat_ui::thread_card::ROW), "and it is a row of the card's height (26 points): {more:?}");
+        let undo = boxes[&format!("turn-revert-{at}")];
+        assert!(near(more.0, file.0) && more.0 + more.2 <= undo.0 + 1.0, "and it begins where a file's row does and ends where the quiet words of the card begin: {more:?} {file:?} {undo:?}");
         assert!(more.1 >= file.1 + file.3 - 1.0, "and it comes after the four: {more:?} {file:?}");
         assert!(more.1 + more.3 <= card.1 + card.3 + 1.0, "and it is in the card: {more:?} {card:?}");
         // Pressed, the other three have a row and the row that showed them is gone.

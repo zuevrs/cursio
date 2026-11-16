@@ -206,7 +206,7 @@ fn the_buttons_of_an_ended_thread_are_in_the_walk_of_tab_in_the_order_they_are_r
 }
 
 #[gpui_kit::test]
-fn the_files_card_is_walked_by_tab_from_its_title_to_keep_all_and_enter_on_review_asks_for_the_list_of_changes(cx: &mut TestAppContext) {
+fn the_files_card_is_walked_by_tab_from_review_through_its_files_to_keep_all_and_enter_on_review_asks_for_the_list_of_changes(cx: &mut TestAppContext) {
     let said = vec![
         Event::User { text: "fix it".into(), queued: false, files: Vec::new() },
         Event::ToolBegan { id: "e1".into(), title: "Edit /w/src/a.rs".into(), kind: "edit".into(), parent: None, agent: None, args: None },
@@ -216,15 +216,21 @@ fn the_files_card_is_walked_by_tab_from_its_title_to_keep_all_and_enter_on_revie
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     let (heard, _listening) = watch_events(&view, cx);
     let footer = cx.update(|cx| view.read(cx).terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::Footer { .. })).unwrap());
-    let (title, review, undo, keep) = (format!("turn-changes-{footer}"), format!("turn-open-changes-{footer}"), format!("turn-revert-{footer}"), format!("turn-keep-all-{footer}"));
+    let (title, review, file, undo, keep) = (
+        format!("turn-changes-{footer}"),
+        format!("turn-open-changes-{footer}"),
+        format!("chat-edit-{footer}-0"),
+        format!("turn-revert-{footer}"),
+        format!("turn-keep-all-{footer}"),
+    );
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_wide(window, cx);
-        for name in [&title, &review, &undo, &keep] {
+        for name in [&title, &review, &file, &undo, &keep] {
             assert!(boxes.contains_key(name.as_str()), "{name} is drawn: {:?}", boxes.keys().collect::<Vec<_>>());
         }
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
-        assert!(in_order(&seen, &[&title, &review, &undo, &keep]), "the card is read from its title to Keep All: {seen:?}");
+        assert!(in_order(&seen, &[&review, &file, &undo, &keep]), "the card is read from Review in its head, through its files, to Keep All in its foot: {seen:?}");
         tab_to(window, cx, &view, &review);
         press(window, cx, "enter");
     })
@@ -251,8 +257,8 @@ fn the_rows_of_the_queue_are_in_the_walk_of_tab_each_with_its_send_now_and_its_m
         to_the_field(window, cx, &view);
         let seen = tabbed(window, cx, &view);
         assert!(
-            in_order(&seen, &["queue-send-now-0", "queue-more-0", "queue-send-now-1", "queue-more-1"]),
-            "the rows of the queue, from the top, each with its two: {seen:?}"
+            in_order(&seen, &["queue-send-now-0", "queue-more-0", "queue-take-back-0", "queue-send-now-1", "queue-more-1", "queue-take-back-1"]),
+            "the rows of the queue, from the top, each with its three: {seen:?}"
         );
     })
     .unwrap();
