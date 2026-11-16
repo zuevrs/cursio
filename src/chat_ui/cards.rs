@@ -2453,251 +2453,147 @@ pub(super) fn queue_menu(
     }
 }
 
-/// The title in the head of the card of a turn's changes (`3 Files Changed`), the one part of the head that gives way: the numbers after it and the buttons at its right keep their whole
-/// width, and where the head is narrower than all of them the title breaks at its space and only its first line is seen (`3 Files`), where it used to keep its width and let a button
-/// be painted over the end of the numbers. With room it is one line in a box of its own size. The box is made by the first of its two children, the title in one line and not drawn: it
-/// gives the box its width and height. The second is the title laid over it, as wide as the box, so that it breaks where the box is narrower and the box cuts off the line that does
-/// not fit. Known by `turn-title-N`.
-fn changed_title(ix: usize, title: SharedString, theme: Theme) -> Div {
-    named(
-        div()
-            .relative()
-            .min_w_0()
-            .overflow_hidden()
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(theme.text)
-            .child(div().whitespace_nowrap().invisible().child(title.clone()))
-            .child(div().absolute().top_0().left_0().w_full().child(title)),
-        move || format!("turn-title-{ix}"),
-    )
-}
-
-/// The one line at the end of a turn that changed files: `3 Files Changed +19 −3`, which a press opens to a row for each file (the badge
-/// of its language, its bare name, plain counts, and a press on it shows what was changed in it), and at its right the three things to
-/// do with the changes: `Review` them in the list of the window, `Undo All` (take the turn's changes back) and `Keep All`. It is one lit
-/// step of the pane, with no frame, and open: what the turn did is in sight and a press on the title shuts it (and what a person shut
-/// stays shut). With more than five files only four have a row and the fifth row, `Show 2 more`, looks like theirs and lists the rest
-/// where they are (`turn::card_rows`); a card opened up to `MOST_EDITED` ends with words that say where the others are. `Undo All` is
-/// what `Revert Turn` was and what the checkpoint line's `Undo` was (`turn::checkpoint_yields`): one way back, not two.
+/// The card at the end of a turn that changed files, as Cursor draws it: a head that says `12 Files Changed`, with what was added and taken away beside it and `Review` at its
+/// right; the first four files with a row each at once (`turn::card_rows`: up to five files are all listed), each with the badge of its language, its name and its figures, and a
+/// press on a row shows what was changed in it; with more files than that the foot's row, `Show 8 more`, lists the rest where they are, the card growing from it (`motion::reveal`
+/// over `thread_card::EASE`, and where motion is not wanted the card is as it ends up), and a card opened up to `MOST_EDITED` ends with words that say where the others are. In the
+/// foot, at the right, `Undo all` takes the turn's changes back (what `Revert Turn` was and what the checkpoint line's `Undo` was, `turn::checkpoint_yields`: one way back, not two)
+/// and `Keep all` keeps them. It is the Thread's one card (`thread_card::ThreadCard` on its `Seat::Thread`): the frame, the pitch of the rows, the sizes of the words and the
+/// quiet words are the card's, and this function says only what is in them. The card does not fold: what the turn did is in sight.
 pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    use thread_card::{Foot, Head, Row, Seat, ThreadCard};
+    let seat = Seat::Thread;
     let dim = dim(theme);
     let (added, removed) = files.iter().fold((0, 0), |(added, removed), file| (added + file.added, removed + file.removed));
-    let key = format!("edits-{ix}");
-    let open = view.read_with(cx, |this, _| this.is_open(&key, true)).unwrap_or(true);
     let more_key = format!("edits-more-{ix}");
-    let more_open = view.read_with(cx, |this, _| this.is_open(&more_key, false)).unwrap_or(false);
+    let (more_open, moving) = view.read_with(cx, |this, _| this.disclosure(&more_key, false, thread_card::EASE)).unwrap_or((false, None));
     let turn_state = view.read_with(cx, |this, _| this.turn_change_state(ix)).unwrap_or_default();
-    let title = turn::changed_words(files.len());
-    let chevron = |open: bool| glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, 12.0, theme.text_faint);
-    let (shut, keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone(), view.clone());
+    let (keep_view, revert_view, review) = (view.clone(), view.clone(), view.clone());
     let kept = turn_state == chat_tools::HunkState::Accepted;
     let reverted = turn_state == chat_tools::HunkState::Rejected || undo::footer_undone(ix, view, cx);
-    let card = card_ground(theme);
+    let ground = seat.ground(theme);
     // The rows of the card that a press opens are stops of the keyboard, each with a handle that is kept from frame to frame (`stops`).
     let stop_of = |name: &str| view.read_with(cx, |this, cx| this.stop_handle(name, cx)).unwrap_or_else(|_| cx.focus_handle());
-    // What can be done is words that are buttons: a tone under `Review`, the other two with nothing round them until they are pointed at.
-    // The stop is known by the name that a script presses the word with (`turn-open-changes-N`, `turn-revert-N`, `turn-keep-all-N`).
-    let word = |id: (&'static str, usize), stop: String, label: &'static str, kind: widgets::Kind, ink: Option<gpui_kit::Hsla>| {
-        let button = widgets::button(id, label, kind, theme)
-            .h(px(24.0))
-            .px(px(S3))
-            .rounded(px(design::R_SMALL))
-            .text_size(px(THREAD_META))
-            .tab_stop(true)
-            .key_context(crate::controls::stop_context(stop));
-        match ink {
-            Some(ink) => button.text_color(ink),
-            None => button,
+    // What can be done is quiet words (`thread_card::action`, the card's one shape of them), each known by the name that a script presses it with and by the name that it was
+    // known by before (`turn-open-changes-N`, `turn-revert-N`, `turn-keep-all-N`).
+    let review = named(
+        named(
+            named(
+                thread_card::action(("review", ix), format!("turn-open-changes-{ix}"), tr!("Review"), dim).on_click(move |_: &ClickEvent, _, cx| {
+                    review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
+                }),
+                move || format!("chat-review-{ix}"),
+            ),
+            move || format!("turn-open-changes-{ix}"),
+        ),
+        move || format!("turn-edits-open-{ix}"),
+    )
+    .into_any_element();
+    let undo = named(
+        named(
+            div().child(if reverted {
+                thread_card::said(("turn-revert", ix), tr!("Undone"), red(theme)).into_any_element()
+            } else {
+                thread_card::action(("turn-revert", ix), format!("turn-revert-{ix}"), tr!("Undo all"), dim)
+                    .on_click(move |_: &ClickEvent, window, cx| {
+                        revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
+                    })
+                    .into_any_element()
+            }),
+            move || format!("turn-revert-{ix}"),
+        ),
+        move || format!("turn-edits-revert-{ix}"),
+    )
+    .into_any_element();
+    let keep = named(
+        named(
+            thread_card::action(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { tr!("Kept") } else { tr!("Keep all") }, if kept { green(theme) } else { theme.text }).on_click(move |_: &ClickEvent, _, cx| {
+                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
+            }),
+            move || format!("turn-keep-all-{ix}"),
+        ),
+        move || format!("turn-edits-keep-{ix}"),
+    )
+    .into_any_element();
+
+    let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
+    // The first rows are there at once; the rest come when the foot's row is pressed, and go the same way (`glide`).
+    let first = turn::card_rows(files.len(), false, MOST_EDITED);
+    let listed = turn::card_rows(files.len(), true, MOST_EDITED);
+    let row_of = |at: usize| -> Row {
+        let file = &files[at];
+        let key = format!("edit-{ix}-{at}");
+        let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
+        // A badge for the languages that have one; the others keep the picture of a file.
+        let sign: AnyElement = match cursor::kind_of(&file.path) {
+            Some(kind) => cursor::file_badge(kind, theme, ground).into_any_element(),
+            None => {
+                let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
+                glyph(icon, crate::controls::ICON_SMALL, dim).into_any_element()
+            }
+        };
+        let toggle = view.clone();
+        let name = format!("chat-edit-{ix}-{at}");
+        let row = Row::new(("edited", ix * 1000 + at))
+            .sign(sign)
+            // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
+            .folder(&dirs[at])
+            .name(crate::os_paths::last_part(&file.path).to_string())
+            .figures(thread_card::figures((file.added, file.removed), seat, theme, mono))
+            .lit(diff)
+            .press(move |_: &ClickEvent, _, cx| {
+                let key = key.clone();
+                toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+            })
+            .stop(stop_of(&name), name.clone())
+            .mark(name);
+        if diff {
+            let body = div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono));
+            row.under(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
+        } else {
+            row
         }
     };
-    let header = div()
-        .w_full()
-        .min_h(px(32.0))
-        .px(px(S3))
-        .flex()
-        .flex_wrap()
-        .items_center()
-        .gap_x(px(S2))
-        .text_size(px(THREAD_ROW))
-        .child(named(
-            crate::controls::key_stop(
-                div()
-                    .id(("edits", ix))
-                    .flex_1()
-                    .min_w(px(140.0))
-                    .h(px(32.0))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .rounded(px(design::R_SMALL))
-                    .cursor_pointer()
-                    .on_click({
-                        let key = key.clone();
-                        move |_: &ClickEvent, _, cx| {
-                            let key = key.clone();
-                            shut.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                        }
-                    })
-                    .child(div().w(px(12.0)).flex_none().child(chevron(open)))
-                    .child(changed_title(ix, SharedString::from(title), theme))
-                    .child(named(counts_chip((added, removed), theme, mono), move || format!("turn-counts-{ix}"))),
-                &stop_of(&format!("turn-changes-{ix}")),
-                format!("turn-changes-{ix}"),
-                &theme,
-            ),
-            move || format!("turn-changes-{ix}"),
-        ))
-        .child(
-            div()
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(S1))
-                .child(named(
-                    named(
-                        named(
-                            word(("review", ix), format!("turn-open-changes-{ix}"), "Review", widgets::Kind::Secondary, None).on_click(move |_: &ClickEvent, _, cx| {
-                                review.update(cx, |_, cx| cx.emit(ChatEvent::Review)).ok();
-                            }),
-                            move || format!("chat-review-{ix}"),
-                        ),
-                        move || format!("turn-open-changes-{ix}"),
-                    ),
-                    move || format!("turn-edits-open-{ix}"),
-                ))
-                .child(named(
-                    named(
-                        div().child(if reverted {
-                            div()
-                                .id(("turn-revert", ix))
-                                .h(px(24.0))
-                                .px(px(S3))
-                                .flex()
-                                .items_center()
-                                .text_size(px(THREAD_META))
-                                .text_color(red(theme))
-                                .child("Undone")
-                                .into_any_element()
-                        } else {
-                            word(("turn-revert", ix), format!("turn-revert-{ix}"), "Undo all", widgets::Kind::Quiet, Some(dim))
-                                .on_click(move |_: &ClickEvent, window, cx| {
-                                    revert_view.update(cx, |this, cx| this.revert_turn_changes(ix, window, cx)).ok();
-                                })
-                                .into_any_element()
-                        }),
-                        move || format!("turn-revert-{ix}"),
-                    ),
-                    move || format!("turn-edits-revert-{ix}"),
-                ))
-                .child(named(
-                    named(
-                        word(("turn-keep", ix), format!("turn-keep-all-{ix}"), if kept { "Kept" } else { "Keep all" }, widgets::Kind::Quiet, Some(if kept { green(theme) } else { theme.text }))
-                            .on_click(move |_: &ClickEvent, _, cx| {
-                                keep_view.update(cx, |this, cx| this.keep_turn_changes(ix, cx)).ok();
-                            }),
-                        move || format!("turn-keep-all-{ix}"),
-                    ),
-                    move || format!("turn-edits-keep-{ix}"),
-                )),
-        );
-    let rows = open.then(|| {
-        let dirs = cursor::dirs_shown(&files.iter().map(|file| file.path.as_str()).collect::<Vec<_>>());
-        let plan = turn::card_rows(files.len(), more_open, MOST_EDITED);
-        let shown = files.iter().take(plan.shown).enumerate().map(|(at, file)| {
-            let key = format!("edit-{ix}-{at}");
-            let diff = view.read_with(cx, |this, _| this.is_open(&key, false)).unwrap_or(false);
-            let name = crate::os_paths::last_part(&file.path).to_string();
-            // A badge for the languages that have one; the others keep the picture of a file.
-            let lead: AnyElement = match cursor::kind_of(&file.path) {
-                Some(kind) => cursor::file_badge(kind, theme, card).into_any_element(),
-                None => {
-                    let icon = if highlight::Lang::from_path(std::path::Path::new(&file.path)).is_some() { assets::FILE_CODE } else { assets::FILE };
-                    glyph(icon, crate::controls::ICON_SMALL, dim).into_any_element()
-                }
-            };
-            let toggle = view.clone();
-            // The row is lit one step more than the card is, when it is pointed at: the card is itself one step up from the pane.
-            let on = design::pressed(&theme, Tone::Raised);
-            let line = div()
-                .id(("edited", ix * 1000 + at))
-                .w_full()
-                .h(px(28.0))
-                .px(px(S3))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .rounded(px(design::R_SMALL))
-                .cursor_pointer()
-                .hover(move |style| style.bg(on))
-                .text_size(px(THREAD_ROW))
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                })
-                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(lead))
-                // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .overflow_hidden()
-                        .child(div().min_w_0().truncate().text_color(dim).child(SharedString::from(dirs[at].clone())))
-                        .child(div().flex_none().text_color(theme.text).child(SharedString::from(name))),
-                )
-                .child(cursor::plain_counts((file.added, file.removed), theme, mono))
-                .child(chevron(diff));
-            let line = crate::controls::key_stop(line, &stop_of(&format!("chat-edit-{ix}-{at}")), format!("chat-edit-{ix}-{at}"), &theme);
-            let line = named(line, move || format!("chat-edit-{ix}-{at}"));
-            div()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(line)
-                .when(diff, |this| {
-                    let body = div().w_full().px(px(S2)).pb(px(S2)).child(details_most(&file.lines, MOST_DETAIL, theme, mono));
-                    this.child(named(body, move || format!("chat-edit-diff-{ix}-{at}")))
-                })
-        });
-        // The last row is the one that lists the rest, which has the look of a file's row (its height, its tone under the pointer, a quiet
-        // picture where the file's badge is); once the rest is listed, what is left past the cap is words, since only `Review` has them.
-        let more = plan.more.map(|more| {
-            if more_open {
-                return div().w_full().px(px(S3)).py(px(S1)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(turn::more_words(more))).into_any_element();
-            }
-            let toggle = view.clone();
-            let key = more_key.clone();
-            let on = design::pressed(&theme, Tone::Raised);
-            let line = div()
-                .id(("edits-more", ix))
-                .w_full()
-                .h(px(28.0))
-                .px(px(S3))
-                .flex()
-                .items_center()
-                .gap(px(S2))
-                .rounded(px(design::R_SMALL))
-                .cursor_pointer()
-                .hover(move |style| style.bg(on))
-                .text_size(px(THREAD_ROW))
-                .text_color(dim)
-                .on_click(move |_: &ClickEvent, _, cx| {
-                    let key = key.clone();
-                    toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
-                })
-                .child(div().w(px(16.0)).flex_none().flex().items_center().justify_center().child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint)))
-                .child(div().flex_1().min_w_0().truncate().child(SharedString::from(turn::show_more_words(more))));
-            let line = crate::controls::key_stop(line, &stop_of(&format!("chat-edits-more-{ix}")), format!("chat-edits-more-{ix}"), &theme);
-            named(line, move || format!("chat-edits-more-{ix}")).into_any_element()
-        });
-        div().w_full().flex().flex_col().pb(px(S1)).children(shown).children(more)
+    let glided = if more_open || moving.is_some() { listed.shown.saturating_sub(first.shown) } else { 0 };
+    // The row that lists the rest, which has the look of a file's row (its height, its tone under the pointer, a quiet picture where the file's badge is); once the rest is
+    // listed, what is left past the cap is words, since only `Review` has them.
+    let more = if more_open { listed.more } else { first.more };
+    let more_row = more.map(|more| {
+        if more_open {
+            return Row::new(("edits-left", ix)).name(turn::more_words(more));
+        }
+        let toggle = view.clone();
+        let key = more_key.clone();
+        let name = format!("chat-edits-more-{ix}");
+        Row::new(("edits-more", ix))
+            .sign(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
+            .name(turn::show_more_words(more))
+            .press(move |_: &ClickEvent, _, cx| {
+                let key = key.clone();
+                toggle.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+            })
+            .stop(stop_of(&name), name.clone())
+            .mark(name)
     });
-    let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(S3)).pb(px(S1)).child(line));
-    named(
-        div().w_full().flex().flex_col().rounded(px(design::R_CONTROL)).bg(card).edged(user_box::edge(&theme)).overflow_hidden().child(header).children(undo_line).children(rows),
-        move || format!("chat-turn-edits-{ix}"),
-    )
-    .into_any_element()
+    let undo_line = undo::footer_line(ix, theme, view, cx).map(|line| div().w_full().px(px(thread_card::SIDE)).pb(px(S1)).child(line));
+    let head = Head::new(("edits", ix), turn::changed_words(files.len()))
+        .count(named(thread_card::figures((added, removed), seat, theme, mono), move || format!("turn-counts-{ix}")))
+        .actions([review])
+        .title_mark(format!("turn-title-{ix}"))
+        .lead_mark(format!("turn-changes-{ix}"));
+    let foot = Foot::new().actions([undo, keep]);
+    let foot = match more_row {
+        Some(row) => foot.more(row),
+        None => foot,
+    };
+    ThreadCard::new(seat, theme)
+        .named(format!("chat-turn-edits-{ix}"))
+        .head(head)
+        .parts(undo_line)
+        .rows((0..first.shown).map(&row_of))
+        .glide((first.shown..first.shown + glided).map(&row_of), moving, ("edits-more-reveal", ix))
+        .foot(foot)
+        .element()
 }
 /// The chip of a file that is a card: the card in a box of its own, known by `id`. A picture has no card (`media_row::thumbnail` is its chip).
 pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit::Stateful<Div> {
