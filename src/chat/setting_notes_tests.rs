@@ -2,7 +2,7 @@
 //! the words are one function for both doors, five moves of a slider leave one note with the last value, an answer or another setting ends the run, a
 //! move that comes back to where the run began takes the note away, and an agent's refusal leaves its red note alone.
 
-use super::setting_notes::{Called, Noted, WHAT_CONTEXT, WHAT_MODE, WHAT_MODEL, WHAT_THINKING, set_words};
+use super::setting_notes::{Called, Noted, WHAT_CONTEXT, WHAT_MODE, WHAT_MODEL, WHAT_THINKING, drawn, set_words};
 use super::*;
 
 fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting {
@@ -382,4 +382,22 @@ fn the_run_is_about_one_setting_by_its_words_as_well_as_its_id() {
     let other = Called { what: WHAT_CONTEXT, title: "1M".into() };
     assert_eq!(pressed(&mut log, "model", "c", &other), Noted::Added);
     assert_eq!(words(&log), vec!["Model set to B.", "Context set to 1M."]);
+}
+
+/// What the window draws for the note of a change is `what: title`, whichever of the four things changed, and a title keeps whatever it holds (a full stop, the words
+/// `set to`); a note that is not the words of `set_words` has none, so every other note is drawn as it was.
+#[test]
+fn the_drawn_words_of_a_change_are_what_it_is_of_and_its_title_and_no_other_note_has_any() {
+    for (what, title, said) in [
+        (WHAT_THINKING, "Default", "Thinking: Default"),
+        (WHAT_MODEL, "Claude Opus 4.1", "Model: Claude Opus 4.1"),
+        (WHAT_MODE, "build", "Mode: build"),
+        (WHAT_CONTEXT, "1M", "Context: 1M"),
+        (WHAT_MODEL, "GPT-5.2 set to go.", "Model: GPT-5.2 set to go."),
+    ] {
+        assert_eq!(drawn(&set_words(what, title)).as_deref(), Some(said), "{what} {title}");
+    }
+    for not in ["", "Model set to", "Model set to .", "Model set to  .", "Sandbox set to Read only.", "model set to x.", "effort did not change to high: no", "Continued with Codex", "Thinking: Default"] {
+        assert_eq!(drawn(not), None, "{not:?}");
+    }
 }
