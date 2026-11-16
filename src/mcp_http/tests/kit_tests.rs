@@ -61,7 +61,7 @@ fn answer(status: u16) -> Said {
 
 #[test]
 fn a_hostile_request_that_the_place_changed_is_sent_again_and_the_try_that_comes_as_written_is_the_one_that_counts() {
-    // The loopback of the laptop gave the door the chunked request with no trailer (a clean one, 200) twice, and as it was written the third time.
+    // The loopback of that Windows machine gave the door the chunked request with no trailer (a clean one, 200) twice, and as it was written the third time.
     let mut answers = vec![200, 200, 400].into_iter();
     let (said, tries) = answered_as_wanted_for(400, Duration::from_secs(30), || answer(answers.next().expect("no try after the one that was wanted")));
     assert_eq!((said.status, tries), (400, 3), "{said:?}");
