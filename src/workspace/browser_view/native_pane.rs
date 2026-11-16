@@ -1,0 +1,1322 @@
+//! The pane of the Browser while the person's own pages are the system's web view (`browser_view = "native"`): the tabs of those pages, the place the page is put in, the keys that are
+//! the page's and the keys that are the window's, the `...` menu, the find strip, the history and the settings of the browser, the pick of an element for the agent, and the way
+//! between the person's browser and the agent's. What a web view is and what it was told is `crate::browser::native`; this file is the window's side of it, and the one place of the
+//! window that holds a `Host`.
+//!
+//! TWO BROWSERS, ONE PANE. The person's pages (`Source::Person`) are drawn by the system, keep their logins between runs in a store of their own (`crate::browser::profile`), and are
+//! never given to the agent. The agent's browser is the Chromium it drives with `cursio browser`, and it is still shown as pictures (`Source::Agent`, everything else of
+//! `browser_view.rs`): a page that an agent opens brings the pane to it, and a chip puts the person back to their own pages. Typing an address always opens it in the person's pages.
+//!
+//! WHERE THE PAGE STANDS. The system's view is not an element of the window: the window's composition gives a container that is put between what the window draws and what it draws
+//! over it (`Window::enable_window_composition`), and the page card's prepaint puts that container in the card's rectangle (`Host::place`). A frame that does not draw the card hides
+//! it, by a canvas at the end of the window's children (`native_sentinel`). Everything the window lays over its panes (menus, sheets, the palette) is drawn in one deferred
+//! layer while the page is native (`workspace.rs`, `render`), so that it stands over the page and not under it.
+
+use super::*;
+use crate::browser::native::{
+    self as web,
+    history::History as Visited,
+    model::{self, Act, Chord, PageState, Refusal, Route, TabId},
+    pick as picker, Events, Go, Host,
+};
+use crate::browser::profile;
+use crate::config::BrowserView;
+
+/// Whose pages the pane shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Source {
+    /// The person's own, drawn by the system.
+    Person,
+    /// The agent's, as pictures of the browser it drives.
+    Agent,
+}
+
+/// A card that stands in the page's place while it is open.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Sheet {
+    History,
+    Settings,
+}
+
+/// What a line of the `...` menu does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MenuDo {
+    ZoomIn,
+    ZoomOut,
+    ZoomReset,
+    Find,
+    CopyLink,
+    OpenOutside,
+    Inspect,
+    History,
+    Settings,
+}
+
+/// A tab of the person's pages and what its page says of itself.
+struct NativeTab {
+    id: TabId,
+    page: PageState,
+}
+
+/// The strip that looks for words in the page.
+#[derive(Default)]
+struct Finding {
+    open: bool,
+    field: Option<Entity<Field>>,
+    /// What the last search found: nothing yet, something, or nothing.
+    found: Option<bool>,
+}
+
+struct NativeMenu {
+    popup: Entity<PopupMenu>,
+    /// Where the menu hangs from, in the points the layer is given.
+    at: (f32, f32),
+    _let_go: Subscription,
+}
+
+/// What the window keeps of the person's native pages.
+pub(super) struct Native {
+    host: Rc<dyn Host>,
+    events: Arc<Events>,
+    _reader: Task<()>,
+    tabs: Vec<NativeTab>,
+    current: TabId,
+    next: TabId,
+    pub(super) source: Source,
+    sheet: Option<Sheet>,
+    /// The word of this window's picks: a message of a page that does not carry it is not one of ours.
+    nonce: String,
+    visited: Visited,
+    finding: Finding,
+    menu: Option<NativeMenu>,
+    /// Whether the page's place was drawn in the frame that is being made (`native_sentinel` hides the view when it was not).
+    placed: Rc<Cell<bool>>,
+    /// The agent's page as the pictures last said it, kept while the person's own pages are in front.
+    agent_at: At,
+    /// The numbers of the outlines that the page has: the chips that went to the prompt.
+    marked: Vec<u32>,
+    /// Whether the page's script is picking an element now.
+    picking: bool,
+    /// The line in the foot is information, not a refusal.
+    said_info: bool,
+}
+
+/// What a tab is called on its chip: the page's title, or where it is, or `New tab`.
+fn tab_label(page: &PageState) -> String {
+    let title = page.title.trim();
+    if !title.is_empty() {
+        return title.to_string();
+    }
+    let place = shown_address(&page.url);
+    if place.is_empty() { tr!("New tab").to_string() } else { place }
+}
+
+/// Whether a page has nothing to draw yet: no address, or the blank page, and no load on its way.
+fn is_blank(page: &PageState) -> bool {
+    !page.loading && (page.url.is_empty() || page.url == "about:blank")
+}
+
+/// A colour as a page's style says it.
+fn css(colour: Hsla) -> String {
+    let rgb = colour.to_rgb();
+    let part = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
+    format!("rgba({}, {}, {}, {:.2})", part(rgb.r), part(rgb.g), part(rgb.b), rgb.a)
+}
+
+/// Seconds since the epoch, as the history writes a visit.
+fn now_seconds() -> u64 {
+    SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|since| since.as_secs()).unwrap_or(0)
+}
+
+/// A word that a page cannot guess: made of the clock and the process, once for a window.
+fn fresh_nonce() -> String {
+    use std::hash::{BuildHasher, Hasher};
+    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
+    hasher.write_u128(SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).map(|since| since.as_nanos()).unwrap_or(0));
+    hasher.write_u32(std::process::id());
+    format!("cp-{:016x}", hasher.finish())
+}
+
+impl Workspace {
+    // ---- whether the pages are native ---------------------------------------------------------------------------------------------
+
+    /// The window has the person's native pages.
+    pub(in crate::workspace) fn native_active(&self) -> bool {
+        self.browser.native.is_some()
+    }
+
+    /// The pane shows the person's own pages, as the system draws them.
+    pub(super) fn native_person(&self) -> bool {
+        self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person)
+    }
+
+    /// The tab of the person's pages that is in front.
+    fn native_tab(&self) -> Option<&NativeTab> {
+        let native = self.browser.native.as_ref()?;
+        native.tabs.iter().find(|tab| tab.id == native.current)
+    }
+
+    /// There is a page of the web in front that can be picked from.
+    pub(super) fn native_page_ready(&self) -> bool {
+        self.native_tab().is_some_and(|tab| model::allowed_page(&tab.page.url) && tab.page.failed.is_none())
+    }
+
+    /// Whether a line in the foot is information, as the native page said it.
+    pub(super) fn native_said_info(&self) -> bool {
+        self.browser.native.as_ref().is_some_and(|native| native.said_info)
+    }
+
+    /// What the pictures of the agent's browser say of its page: it is where the window reads the page while the agent's browser is in front, and is kept aside while the
+    /// person's own pages are.
+    pub(super) fn browser_agent_at(&mut self, at: At, cx: &mut Context<Self>) {
+        match self.browser.native.as_mut().filter(|native| native.source == Source::Person) {
+            Some(native) => native.agent_at = merge_frame_at(&native.agent_at, at),
+            None => {
+                self.browser.at = merge_frame_at(&self.browser.at, at);
+                self.annotate_followed(cx);
+            }
+        }
+    }
+
+    /// A line was said in the foot by something that is not the native page: it is a refusal until it says otherwise.
+    pub(super) fn native_said(&mut self, info: bool) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.said_info = info;
+        }
+    }
+
+    /// Says a line in the foot: information (`info`) or a refusal.
+    fn native_say(&mut self, text: String, info: bool, cx: &mut Context<Self>) {
+        self.browser_say(text, cx);
+        self.native_said(info);
+    }
+
+    // ---- making and ending them ----------------------------------------------------------------------------------------------------
+
+    /// Called with every frame: makes the native pages when a pane of the Browser is drawn and the file asks for them (and the system can), lets go of them when the file no
+    /// longer does, and puts what the window knows into the web view: where the keyboard is, and whether an element is being picked.
+    pub(in crate::workspace) fn native_follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let said = self.config.browser_view;
+        if self.browser.native_seen.map(|(seen, _)| seen) != Some(said) {
+            // The system is asked what it can do only where the file wants native pages: a window of the pictures never opens WebKit.
+            let wanted = said.unwrap_or(model::DEFAULT_VIEW) == BrowserView::Native && model::resolve(said, web::caps()) == BrowserView::Native;
+            self.browser.native_seen = Some((said, wanted));
+        }
+        if !self.browser.native_seen.is_some_and(|(_, wanted)| wanted) {
+            if self.browser.native.is_some() {
+                self.native_stop(cx);
+            }
+            return;
+        }
+        if self.browser.native.is_none() {
+            if self.browser.native_failed || !self.browser_shown() {
+                return;
+            }
+            self.native_start(window, cx);
+        }
+        self.native_reconcile(window, cx);
+    }
+
+    /// Makes the host and the first tab. A failure is kept and the pane keeps its pictures for the rest of the window's life.
+    fn native_start(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.native_failed = true;
+        let root = match profile::ensure() {
+            Ok(root) => root,
+            Err(why) => {
+                log::warn!("the person's browser folder was not made: {}", crate::io_words::why(&why));
+                return;
+            }
+        };
+        let (wake, mut woken) = futures::channel::mpsc::unbounded::<()>();
+        let events = Events::new(wake);
+        let host: Rc<dyn Host> = match web::create(window, events.clone(), &root) {
+            Ok(host) => Rc::from(host),
+            Err(why) => {
+                log::warn!("the native page was not made: {why}");
+                return;
+            }
+        };
+        let reader = cx.spawn_in(window, async move |this, cx| {
+            while woken.next().await.is_some() {
+                if this.update_in(cx, |this, window, cx| this.native_hears(window, cx)).is_err() {
+                    break;
+                }
+            }
+        });
+        self.browser.native = Some(Native {
+            host,
+            events,
+            _reader: reader,
+            tabs: Vec::new(),
+            current: 0,
+            next: 1,
+            source: Source::Person,
+            sheet: None,
+            nonce: fresh_nonce(),
+            visited: Visited::load(&profile::history_file()),
+            finding: Finding::default(),
+            menu: None,
+            placed: Rc::default(),
+            agent_at: At::default(),
+            marked: Vec::new(),
+            picking: false,
+            said_info: false,
+        });
+        self.browser.native_failed = false;
+        self.native_open_tab(None, window, cx);
+        cx.notify();
+    }
+
+    /// The pages are let go of: the file asks for the pictures again.
+    fn native_stop(&mut self, cx: &mut Context<Self>) {
+        self.browser.native = None;
+        self.browser.annotate.suspend();
+        self.browser.at = At::default();
+        cx.notify();
+    }
+
+    /// What the window knows, put into the web view for this frame.
+    fn native_reconcile(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // An agent's browser that is not there is not shown: the person's own pages are.
+        if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Agent)
+            && matches!(self.browser.conn, Conn::Idle | Conn::NoBrowser(_) | Conn::Failed(_) | Conn::Disconnected)
+        {
+            self.native_show(Source::Person, cx);
+            self.native_say(tr!("The agent has no browser open").to_string(), true, cx);
+        }
+        // The chips that went away from the prompt take their outlines off the page.
+        self.annotate_prune(cx);
+        let numbers = self.browser.annotate.numbers();
+        let picking = self.browser.annotate.is_on();
+        let theme = self.theme;
+        let shown = self.browser_shown();
+        let page_has = self.browser.focus.is_focused(window);
+        let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let drawn = shown && native.source == Source::Person && native.sheet.is_none() && !blank;
+        let want = drawn && page_has;
+        if native.host.has_focus() != want {
+            native.host.focus(want);
+        }
+        let pick = drawn && picking;
+        if pick != native.picking {
+            native.picking = pick;
+            if pick {
+                let script = picker::start_script(&native.nonce, &css(theme.pick), &css(theme.pick.opacity(0.14)), &css(theme.on_pick));
+                native.host.script(native.current, &script);
+            } else {
+                native.host.script(native.current, picker::STOP);
+            }
+        }
+        if numbers != native.marked {
+            native.marked = numbers.clone();
+            native.host.script(native.current, &picker::keep_script(&numbers));
+        }
+    }
+
+    /// What the page now in front says of itself is put where the rest of the window reads it (`Browser::at`).
+    fn native_mirror_at(&mut self) {
+        let Some(native) = self.browser.native.as_ref().filter(|native| native.source == Source::Person) else { return };
+        let index = native.tabs.iter().position(|tab| tab.id == native.current).unwrap_or(0);
+        if let Some(tab) = native.tabs.get(index) {
+            self.browser.at = At { tab: index, url: tab.page.url.clone(), title: tab.page.title.clone(), loading: tab.page.loading };
+        }
+    }
+
+    /// The person's pages or the agent's are in front. Going to the person's puts their page back where the window reads it, and going to the agent's puts back what the
+    /// pictures last said.
+    fn native_show(&mut self, source: Source, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        if native.source == source {
+            return;
+        }
+        native.source = source;
+        native.menu = None;
+        self.browser.annotate.forget();
+        match source {
+            Source::Person => {
+                std::mem::swap(&mut native.agent_at, &mut self.browser.at);
+                self.native_mirror_at();
+            }
+            Source::Agent => {
+                native.sheet = None;
+                std::mem::swap(&mut native.agent_at, &mut self.browser.at);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The person took over the agent's browser while the pane showed its pictures: the address of that page opens in a tab of the person's own pages (their logins, their
+    /// store), and the agent's actions wait as they do on the pictures until control is handed back. Nothing but the address goes from one browser to the other.
+    pub(super) fn native_took_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.browser.native.as_ref().is_some_and(|native| native.source == Source::Agent) {
+            return;
+        }
+        let url = self.browser.at.url.clone();
+        if model::allowed_page(&url) {
+            self.native_open_tab(Some(url), window, cx);
+        } else {
+            self.native_show(Source::Person, cx);
+        }
+    }
+
+    /// An agent opened a page: the pane is brought to the agent's browser, which the window then looks for (`browser_follow`).
+    pub(super) fn native_agent_opened(&mut self, cx: &mut Context<Self>) {
+        self.native_show(Source::Agent, cx);
+    }
+
+    // ---- tabs ---------------------------------------------------------------------------------------------------------------------
+
+    /// A new tab of the person's pages, in front, at `url` or blank.
+    fn native_open_tab(&mut self, url: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+        self.native_show(Source::Person, cx);
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let id = native.next;
+        let target = url.unwrap_or_default();
+        if let Err(why) = native.host.open(id, &target) {
+            log::warn!("a page was not opened: {why}");
+            self.native_say(tr!("The page could not be opened").to_string(), false, cx);
+            return;
+        }
+        native.next += 1;
+        native.host.select(id);
+        native.tabs.push(NativeTab { id, page: PageState { url: target.clone(), loading: !target.is_empty(), ..PageState::default() } });
+        native.current = id;
+        native.sheet = None;
+        self.native_in_front_changed(window, cx);
+    }
+
+    /// The tab `id` is in front.
+    fn native_select_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        self.native_show(Source::Person, cx);
+        let Some(native) = self.browser.native.as_mut() else { return };
+        if !native.tabs.iter().any(|tab| tab.id == id) {
+            return;
+        }
+        let changed = native.current != id;
+        native.host.select(id);
+        native.current = id;
+        native.sheet = None;
+        if changed {
+            self.native_in_front_changed(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// The tab `id` is closed. The last one is replaced by a blank tab: the pane always has a page to type an address in.
+    fn native_close_tab(&mut self, id: TabId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let Some(at) = native.tabs.iter().position(|tab| tab.id == id) else { return };
+        native.host.close(id);
+        native.tabs.remove(at);
+        if native.tabs.is_empty() {
+            self.native_open_tab(None, window, cx);
+            return;
+        }
+        if native.current == id {
+            let next = native.tabs[at.min(native.tabs.len() - 1)].id;
+            native.host.select(next);
+            native.current = next;
+            self.native_in_front_changed(window, cx);
+        } else {
+            cx.notify();
+        }
+    }
+
+    /// Another page is in front: what was picked on the one before is let go of, the search is cleared, and the page is where the window reads it.
+    fn native_in_front_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.annotate.forget();
+        if let Some(native) = self.browser.native.as_mut() {
+            native.picking = false;
+            native.marked.clear();
+            native.menu = None;
+            native.finding.found = None;
+            native.host.find(native.current, "", false);
+        }
+        self.native_mirror_at();
+        let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
+        if blank {
+            self.browser_edit_address(window, cx);
+        } else {
+            let focus = self.browser.focus.clone();
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    // ---- going somewhere ----------------------------------------------------------------------------------------------------------
+
+    /// An address was typed (or a link of a Thread opened): it is opened in the tab in front, or in a new one where none is. Always the person's pages: the address bar is theirs.
+    pub(super) fn native_navigate(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.native_show(Source::Person, cx);
+        if let Some(field) = &self.browser.field {
+            field.update(cx, |field, cx| field.preset(&url, window, cx));
+        }
+        let Some(native) = self.browser.native.as_mut() else { return };
+        native.sheet = None;
+        let current = native.current;
+        match native.tabs.iter_mut().find(|tab| tab.id == current) {
+            Some(tab) => {
+                native.host.go(current, Go::Url(url.clone()));
+                tab.page.url = url;
+                tab.page.loading = true;
+                tab.page.failed = None;
+            }
+            None => {
+                self.native_open_tab(Some(url), window, cx);
+                return;
+            }
+        }
+        self.native_mirror_at();
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What the person did to the page with the toolbar, a key or the mouse, as `Cmd` words it for the pictures. True when the native pages took it (and so did every verb of the
+    /// pictures that has no meaning for them); false when the pictures are in front and the command is theirs.
+    pub(super) fn native_send(&self, cmd: &Cmd) -> bool {
+        let Some(native) = self.browser.native.as_ref().filter(|native| native.source == Source::Person) else { return false };
+        let Some(tab) = native.tabs.iter().find(|tab| tab.id == native.current) else { return true };
+        match cmd {
+            Cmd::Back => native.host.go(tab.id, Go::Back),
+            Cmd::Forward => native.host.go(tab.id, Go::Forward),
+            // A page that did not load is asked for again by its address: a reload of the error page would show the error.
+            Cmd::Reload if tab.page.failed.is_some() => native.host.go(tab.id, Go::Url(tab.page.url.clone())),
+            Cmd::Reload => native.host.go(tab.id, Go::Reload),
+            Cmd::InputStop => native.host.go(tab.id, Go::Stop),
+            Cmd::Navigate { url } => native.host.go(tab.id, Go::Url(url.clone())),
+            _ => {}
+        }
+        true
+    }
+
+    // ---- what the web view tells ----------------------------------------------------------------------------------------------------
+
+    /// The web view woke the window: everything it queued is taken in.
+    fn native_hears(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(events) = self.browser.native.as_ref().map(|native| native.events.clone()) else { return };
+        for event in events.take() {
+            self.native_hear(event, window, cx);
+        }
+        cx.notify();
+    }
+
+    fn native_hear(&mut self, event: web::Event, window: &mut Window, cx: &mut Context<Self>) {
+        match event {
+            web::Event::Page { tab, change } => self.native_page_said(tab, change, cx),
+            web::Event::NewTab { url, .. } => self.native_open_tab(Some(url), window, cx),
+            web::Event::Refused { what, .. } => {
+                let words = match what {
+                    Refusal::Download(name) if !name.is_empty() => tr_f!("{name} was not downloaded: downloads are not kept here", name = name),
+                    Refusal::Download(_) => tr!("A download was refused: downloads are not kept here").to_string(),
+                    Refusal::Address => tr!("That link leaves the web and was not followed").to_string(),
+                    Refusal::Unshowable => tr!("That file cannot be shown here and was not downloaded").to_string(),
+                };
+                self.native_say(words, false, cx);
+            }
+            web::Event::Pressed => {
+                if self.browser.native.as_ref().is_some_and(|native| native.source == Source::Person) {
+                    let focus = self.browser.focus.clone();
+                    window.focus(&focus, cx);
+                }
+            }
+            web::Event::Script { tab, json } => self.native_script_said(tab, &json, cx),
+            web::Event::Found { tab, found } => {
+                if let Some(native) = self.browser.native.as_mut().filter(|native| native.current == tab) {
+                    native.finding.found = Some(found);
+                }
+            }
+            web::Event::Crashed { .. } => self.native_say(tr!("The page stopped and was loaded again").to_string(), true, cx),
+            web::Event::Cleared => self.native_say(tr!("Browsing data cleared").to_string(), true, cx),
+        }
+    }
+
+    /// A tab's page said something of itself.
+    fn native_page_said(&mut self, tab: TabId, change: model::Change, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let Some(entry) = native.tabs.iter_mut().find(|entry| entry.id == tab) else { return };
+        let (title_or_end, url_changed) = match &change {
+            model::Change::Title(_) | model::Change::Loading(false) => (true, false),
+            model::Change::Url(url) => (false, *url != entry.page.url),
+            _ => (false, false),
+        };
+        entry.page.apply(change);
+        let (url, title, failed) = (entry.page.url.clone(), entry.page.title.clone(), entry.page.failed.is_some());
+        if title_or_end && !failed && native.visited.visit(&url, &title, now_seconds()) {
+            let _ = native.visited.save(&profile::history_file());
+        }
+        let front = native.current == tab && native.source == Source::Person;
+        if front {
+            self.native_mirror_at();
+            if url_changed {
+                self.annotate_followed(cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// The script of the pick spoke: an element was pointed at, or Escape ended the pick.
+    fn native_script_said(&mut self, tab: TabId, json: &str, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_ref().filter(|native| native.current == tab && native.source == Source::Person) else { return };
+        match picker::decode(json, &native.nonce) {
+            Some(picker::Said::End) => self.annotate_end(cx),
+            Some(picker::Said::Picked(picked)) => self.native_picked(*picked, cx),
+            None => {}
+        }
+    }
+
+    /// An element was pointed at: it is read as the agent's browser reads one, goes to the prompt as a chip, and keeps its outline on the page under the chip's number.
+    fn native_picked(&mut self, picked: picker::Picked, cx: &mut Context<Self>) {
+        let (url, title) = self.native_tab().map(|tab| (tab.page.url.clone(), tab.page.title.clone())).unwrap_or_default();
+        match picker::read(&picked, &url, &title) {
+            Err(miss) => self.native_say(miss.words(), true, cx),
+            Ok((annotation, outline)) => {
+                self.browser.annotate.asked += 1;
+                if !picked.shift {
+                    self.annotate_end(cx);
+                }
+                let before = self.browser.annotate.numbers();
+                self.annotate_picked(annotation, outline, cx);
+                let after = self.browser.annotate.numbers();
+                if let Some(native) = self.browser.native.as_mut() {
+                    for n in after.iter().filter(|n| !before.contains(n)) {
+                        native.host.script(native.current, &picker::mark_script(*n));
+                    }
+                    native.marked = after;
+                }
+            }
+        }
+    }
+
+    // ---- keys -----------------------------------------------------------------------------------------------------------------------
+
+    /// A key that came up from the page's place (the system's view takes its own keys first; the window's chords and the ones the system routes through the window arrive
+    /// here). What is the browser's is done; the page's and the window's go on.
+    pub(super) fn native_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let pc = crate::keymap::windows::windows_keys();
+        let held = &event.keystroke.modifiers;
+        let layout = crate::keymap::live::layout();
+        let key = if crate::keymap::windows::arrives_as(pc, layout.as_deref(), ".", event.keystroke.key.as_str(), held) { "." } else { event.keystroke.key.as_str() };
+        let chord = Chord { key, secondary: crate::keymap::windows::secondary_as(pc, held), ctrl: held.control && !pc, alt: held.alt, shift: held.shift };
+        if let Route::Browser(act) = model::route(&chord, pc) {
+            self.native_act(act, window, cx);
+            cx.stop_propagation();
+        }
+    }
+
+    /// Does what a browser key or a line of the menu says.
+    fn native_act(&mut self, act: Act, window: &mut Window, cx: &mut Context<Self>) {
+        match act {
+            Act::Address => self.browser_edit_address(window, cx),
+            Act::Reload => self.browser_send(Cmd::Reload),
+            Act::Back => self.browser_send(Cmd::Back),
+            Act::Forward => self.browser_send(Cmd::Forward),
+            Act::ToTerminal => self.browser_hands_back(window, cx),
+            Act::ZoomIn => self.native_zoom(1, cx),
+            Act::ZoomOut => self.native_zoom(-1, cx),
+            Act::ZoomReset => self.native_zoom(0, cx),
+            Act::Find => self.native_open_find(window, cx),
+        }
+    }
+
+    /// A command of the window that the native page takes while it has the keyboard: find, and the size of what is read. False where the command is the window's.
+    pub(in crate::workspace) fn native_command(&mut self, command: &Command, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.native_person() || !self.browser_shown() || !(self.browser_has_keyboard(window) || self.native_find_has_keyboard(window, cx)) {
+            return false;
+        }
+        match command {
+            Command::Find => self.native_act(Act::Find, window, cx),
+            Command::FindNext => self.native_find_step(false, cx),
+            Command::FindPrevious => self.native_find_step(true, cx),
+            Command::Bigger => self.native_act(Act::ZoomIn, window, cx),
+            Command::Smaller => self.native_act(Act::ZoomOut, window, cx),
+            Command::ActualSize => self.native_act(Act::ZoomReset, window, cx),
+            _ => return false,
+        }
+        true
+    }
+
+    /// The page is made larger (`by` above 0), smaller (below 0), or its own size (0).
+    fn native_zoom(&mut self, by: i32, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let current = native.current;
+        let Some(tab) = native.tabs.iter_mut().find(|tab| tab.id == current) else { return };
+        let zoom = model::step_zoom(tab.page.zoom, by);
+        tab.page.zoom = zoom;
+        native.host.zoom(current, zoom);
+        let words = tr_f!("Zoom {percent}%", percent = model::percent(zoom));
+        self.native_say(words, true, cx);
+    }
+
+    // ---- find in the page --------------------------------------------------------------------------------------------------------
+
+    /// Whether the find strip's field has the keyboard.
+    fn native_find_has_keyboard(&self, window: &Window, cx: &gpui_kit::App) -> bool {
+        self.browser.native.as_ref().and_then(|native| native.finding.field.as_ref()).is_some_and(|field| field.read(cx).focus.is_focused(window))
+    }
+
+    /// The find strip opens, and the keyboard goes to its field with what was looked for last chosen.
+    fn native_open_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let theme = self.theme;
+        let Some(native) = self.browser.native.as_mut() else { return };
+        native.finding.open = true;
+        let field = match native.finding.field.clone() {
+            Some(field) => field,
+            None => {
+                let field = cx.new(|cx| Field::new(tr!("Find in page"), theme, 12.5, window, cx));
+                cx.subscribe_in(&field, window, |this, _, _: &FieldEvent, _, cx| this.native_find_changed(cx)).detach();
+                native.finding.field = Some(field.clone());
+                field
+            }
+        };
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        field.update(cx, |field, cx| field.select_all(window, cx));
+        cx.notify();
+    }
+
+    /// The words in the strip changed: the page is searched as they are typed.
+    fn native_find_changed(&mut self, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let text = native.finding.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
+        native.finding.found = None;
+        native.host.find(native.current, &text, false);
+        cx.notify();
+    }
+
+    /// The next hit, or the one before.
+    fn native_find_step(&mut self, backwards: bool, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        let text = native.finding.field.as_ref().map(|field| field.read(cx).text().to_string()).unwrap_or_default();
+        if !text.is_empty() {
+            native.host.find(native.current, &text, backwards);
+        }
+    }
+
+    /// The strip closes, the marks leave the page and the keyboard goes back to it.
+    fn native_close_find(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.finding.open = false;
+            native.finding.found = None;
+            native.host.find(native.current, "", false);
+        }
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// A key in the find strip: Enter goes to the next hit (Shift: the one before), Escape closes it.
+    fn native_find_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        match event.keystroke.key.as_str() {
+            "enter" => self.native_find_step(event.keystroke.modifiers.shift, cx),
+            "escape" => self.native_close_find(window, cx),
+            _ => return,
+        }
+        cx.stop_propagation();
+    }
+
+    // ---- the `...` menu ------------------------------------------------------------------------------------------------------------
+
+    /// The menu opens under the button that was pressed.
+    fn native_open_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
+        let page = self.native_page_ready();
+        let lines: Vec<(MenuDo, &'static str, &'static str, bool, String)> = vec![
+            (MenuDo::ZoomIn, "native-menu-zoom-in", tr!("Zoom in"), page, "\u{2318}=".to_string()),
+            (MenuDo::ZoomOut, "native-menu-zoom-out", tr!("Zoom out"), page, "\u{2318}-".to_string()),
+            (MenuDo::ZoomReset, "native-menu-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, "\u{2318}0".to_string()),
+            (MenuDo::Find, "native-menu-find", tr!("Find in page"), page, "\u{2318}F".to_string()),
+            (MenuDo::CopyLink, "native-menu-copy-link", tr!("Copy link"), page, String::new()),
+            (MenuDo::OpenOutside, "native-menu-open-outside", tr!("Open in your browser"), page, String::new()),
+            (MenuDo::Inspect, "native-menu-inspect", tr!("Inspect page"), page, String::new()),
+            (MenuDo::History, "native-menu-history", tr!("History"), true, String::new()),
+            (MenuDo::Settings, "native-menu-settings", tr!("Browser settings"), true, String::new()),
+        ];
+        let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
+            menu = menu.min_w(px(232.0));
+            for (index, (what, key, label, enabled, keys)) in lines.into_iter().enumerate() {
+                if index == 3 || index == 7 {
+                    menu = menu.separator();
+                }
+                let this = this.clone();
+                menu = menu.item(
+                    PopupMenuItem::element(move |_, _| {
+                        let look = controls::MenuLook { keys: (!keys.is_empty()).then(|| keys.clone().into()), ..Default::default() };
+                        probe::named(controls::menu_line(label, look, enabled, theme), move || key.to_string())
+                    })
+                    .disabled(!enabled)
+                    .on_click(move |_, window, cx| {
+                        this.update(cx, |this, cx| this.native_menu_do(what, window, cx)).ok();
+                    }),
+                );
+            }
+            menu
+        });
+        let let_go = cx.subscribe_in(&popup, window, |this, _, _: &DismissEvent, window, cx| this.native_close_menu(window, cx));
+        let focus = popup.focus_handle(cx);
+        window.focus(&focus, cx);
+        let at = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)));
+        if let Some(native) = self.browser.native.as_mut() {
+            native.menu = Some(NativeMenu { popup, at, _let_go: let_go });
+        }
+        cx.notify();
+    }
+
+    fn native_close_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        if native.menu.take().is_some() {
+            self.focus_current(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The menu's layer, drawn with what the window lays over its panes.
+    pub(in crate::workspace) fn native_menu_layer(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let menu = self.browser.native.as_ref()?.menu.as_ref()?;
+        let this = cx.entity();
+        let away: widgets::MenuDismiss = Rc::new(move |window, cx| {
+            this.update(cx, |this, cx| this.native_close_menu(window, cx));
+        });
+        Some(popover_kit::layer("native-menu", &menu.popup, menu.at, away))
+    }
+
+    fn native_menu_do(&mut self, what: MenuDo, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.menu = None;
+        }
+        self.focus_current(window, cx);
+        match what {
+            MenuDo::ZoomIn => self.native_zoom(1, cx),
+            MenuDo::ZoomOut => self.native_zoom(-1, cx),
+            MenuDo::ZoomReset => self.native_zoom(0, cx),
+            MenuDo::Find => self.native_open_find(window, cx),
+            MenuDo::CopyLink => {
+                if let Some(url) = self.native_tab().map(|tab| tab.page.url.clone()).filter(|url| model::allowed_page(url)) {
+                    cx.write_to_clipboard(ClipboardItem::new_string(url));
+                    self.native_say(tr!("Link copied").to_string(), true, cx);
+                }
+            }
+            MenuDo::OpenOutside => self.browser_open_page_outside(cx),
+            MenuDo::Inspect => {
+                let opened = self.browser.native.as_ref().is_some_and(|native| native.host.inspect(native.current));
+                if !opened {
+                    self.native_say(tr!("This page cannot be inspected here").to_string(), true, cx);
+                }
+            }
+            MenuDo::History => self.native_open_sheet(Sheet::History, cx),
+            MenuDo::Settings => self.native_open_sheet(Sheet::Settings, cx),
+        }
+        cx.notify();
+    }
+
+    fn native_open_sheet(&mut self, sheet: Sheet, cx: &mut Context<Self>) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.sheet = Some(sheet);
+        }
+        cx.notify();
+    }
+
+    fn native_close_sheet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(native) = self.browser.native.as_mut() {
+            native.sheet = None;
+        }
+        let focus = self.browser.focus.clone();
+        window.focus(&focus, cx);
+        cx.notify();
+    }
+
+    /// What the browser kept of the person (logins, cookies, caches, and the pages seen) is taken away.
+    fn native_clear_data(&mut self, cx: &mut Context<Self>) {
+        let Some(native) = self.browser.native.as_mut() else { return };
+        native.host.clear_data();
+        if native.visited.clear() {
+            let _ = native.visited.save(&profile::history_file());
+        }
+        cx.notify();
+    }
+
+    // ---- what is drawn --------------------------------------------------------------------------------------------------------------
+
+    /// The pane while the person's own pages are in front: their tabs, the strip that finds, the page's place and the line at the foot. None while the agent's browser is.
+    pub(super) fn native_body(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.native_person() {
+            return None;
+        }
+        Some(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .flex_col()
+                .children(self.native_taken_strip(cx))
+                .child(self.native_tabs(cx))
+                .children(self.native_find_strip(cx))
+                .child(self.native_page(cx))
+                .child(self.browser_status(cx))
+                .into_any_element(),
+        )
+    }
+
+    /// The chips of the person's tabs, the plus, and the chip that goes to the agent's browser where it has one.
+    fn native_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let (chips, current): (Vec<(TabId, String)>, TabId) = match self.browser.native.as_ref() {
+            Some(native) => (native.tabs.iter().map(|tab| (tab.id, tab_label(&tab.page))).collect(), native.current),
+            None => (Vec::new(), 0),
+        };
+        div()
+            .flex_none()
+            .h(px(TABS_HEIGHT))
+            .px(px(8.0))
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .overflow_hidden()
+            .children(chips.into_iter().map(|(id, label)| {
+                let n = id as usize;
+                let front = id == current;
+                probe::named(
+                    div()
+                        .id(("native-tab", n))
+                        .flex_none()
+                        .h(px(22.0))
+                        .min_w(px(48.0))
+                        .max_w(px(140.0))
+                        .pl(px(9.0))
+                        .pr(px(3.0))
+                        .flex()
+                        .items_center()
+                        .gap(px(2.0))
+                        .rounded(px(design::R_SMALL))
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .text_color(if front { theme.text } else { theme.text_dim })
+                        .when(front, |tab| tab.selected_tone(&theme, Tone::Raised))
+                        .when(!front, |tab| tab.hover_tone(&theme, Tone::Raised))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_select_tab(id, window, cx)))
+                        .child(div().flex_1().min_w_0().truncate().child(SharedString::from(label)))
+                        .child(probe::named(
+                            controls::small_button(("native-tab-close", n), assets::CLOSE, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                this.native_close_tab(id, window, cx);
+                                cx.stop_propagation();
+                            })),
+                            move || format!("native-tab-close-{n}"),
+                        )),
+                    move || format!("native-tab-{n}"),
+                )
+            }))
+            .child(probe::named(
+                controls::icon_button("native-newtab", assets::PLUS, theme)
+                    .tooltip(widgets::tip(tr!("New tab"), None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.native_open_tab(None, window, cx))),
+                || "native-newtab".to_string(),
+            ))
+            .child(div().flex_1())
+            .children(self.native_agent_chip(cx))
+    }
+
+    /// Whether an agent has a browser that can be looked at: it is showing, or a page was opened in it.
+    fn native_agent_here(&self) -> bool {
+        matches!(self.browser.conn, Conn::Live(_)) || self.browser.seen_open.is_some()
+    }
+
+    /// The chip that brings the pane to the agent's browser.
+    fn native_agent_chip(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.native_agent_here() {
+            return None;
+        }
+        let theme = self.theme;
+        Some(probe::named(
+            div()
+                .id("native-source-agent")
+                .flex_none()
+                .h(px(22.0))
+                .px(px(9.0))
+                .flex()
+                .items_center()
+                .rounded(px(design::R_SMALL))
+                .text_size(px(11.5))
+                .cursor_pointer()
+                .text_color(theme.text_dim)
+                .hover_tone(&theme, Tone::Raised)
+                .tooltip(widgets::tip(tr!("The browser an agent drives"), None, None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_show(Source::Agent, cx)))
+                .child(SharedString::from(tr!("Agent's browser"))),
+            || "native-source-agent".to_string(),
+        ).into_any_element())
+    }
+
+    /// While control of the agent's browser is the person's and the pane shows their own pages: one row that says the agent waits, and hands control back.
+    fn native_taken_strip(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.browser.agent.taken_over {
+            return None;
+        }
+        let theme = self.theme;
+        Some(
+            div()
+                .flex_none()
+                .h(px(TABS_HEIGHT))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(8.0))
+                .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_dim).child(SharedString::from(tr!("The agent's browser is waiting for you"))))
+                .child(probe::named(
+                    div()
+                        .id("native-hand-back")
+                        .flex_none()
+                        .h(px(22.0))
+                        .px(px(8.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(design::R_SMALL))
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .text_color(theme.text)
+                        .hover_tone(&theme, Tone::Raised)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.browser_hand_back(window, cx);
+                            this.native_show(Source::Agent, cx);
+                        }))
+                        .child(SharedString::from(tr!("Hand back"))),
+                    || "native-hand-back".to_string(),
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// While the agent's browser is in front, the row that says so and goes back to the person's own pages.
+    pub(super) fn native_source_bar(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.native_active() || self.native_person() {
+            return None;
+        }
+        let theme = self.theme;
+        Some(
+            div()
+                .flex_none()
+                .h(px(TABS_HEIGHT))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(4.0))
+                .child(probe::named(
+                    div()
+                        .id("native-source-person")
+                        .flex_none()
+                        .h(px(22.0))
+                        .px(px(9.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(design::R_SMALL))
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .text_color(theme.text_dim)
+                        .hover_tone(&theme, Tone::Raised)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.native_show(Source::Person, cx);
+                            let focus = this.browser.focus.clone();
+                            window.focus(&focus, cx);
+                        }))
+                        .child(SharedString::from(tr!("Your browser"))),
+                    || "native-source-person".to_string(),
+                ))
+                .child(
+                    div()
+                        .flex_none()
+                        .h(px(22.0))
+                        .px(px(9.0))
+                        .flex()
+                        .items_center()
+                        .rounded(px(design::R_SMALL))
+                        .text_size(px(11.5))
+                        .text_color(theme.text)
+                        .selected_tone(&theme, Tone::Raised)
+                        .child(SharedString::from(tr!("Agent's browser"))),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The strip that finds words in the page, while it is open.
+    fn native_find_strip(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let native = self.browser.native.as_ref().filter(|native| native.finding.open)?;
+        let field = native.finding.field.clone()?;
+        let theme = self.theme;
+        let found = native.finding.found;
+        Some(
+            div()
+                .flex_none()
+                .h(px(32.0))
+                .px(px(8.0))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .child(probe::named(
+                    controls::field_well(&theme, FieldState::Focused)
+                        .id("native-find")
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(design::SM))
+                        .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.native_find_key(event, window, cx)))
+                        .child(field),
+                    || "native-find".to_string(),
+                ))
+                .children((found == Some(false)).then(|| {
+                    div().flex_none().text_size(px(11.5)).text_color(theme.warn).child(SharedString::from(tr!("Not found")))
+                }))
+                .child(probe::named(
+                    controls::icon_button("native-find-prev", assets::ARROW_LEFT, theme)
+                        .tooltip(widgets::tip(tr!("Previous"), None, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_find_step(true, cx))),
+                    || "native-find-prev".to_string(),
+                ))
+                .child(probe::named(
+                    controls::icon_button("native-find-next", assets::ARROW_RIGHT, theme)
+                        .tooltip(widgets::tip(tr!("Next"), None, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_find_step(false, cx))),
+                    || "native-find-next".to_string(),
+                ))
+                .child(probe::named(
+                    controls::icon_button("native-find-close", assets::CLOSE, theme)
+                        .tooltip(widgets::tip(tr!("Close"), None, None, theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.native_close_find(window, cx))),
+                    || "native-find-close".to_string(),
+                ))
+                .into_any_element(),
+        )
+    }
+
+    /// The page's place. The system's view is put in it by the canvas (`Host::place`); a page with nothing to draw says so, and a card (history, settings) stands where the page
+    /// would.
+    fn native_page(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = self.theme;
+        let Some(native) = self.browser.native.as_ref() else { return div().into_any_element() };
+        let (host, placed, area) = (native.host.clone(), native.placed.clone(), self.browser.area.clone());
+        let blank = self.native_tab().is_none_or(|tab| is_blank(&tab.page));
+        let sheet = native.sheet;
+        let draws = !blank && sheet.is_none();
+        probe::named(
+            div()
+                .id("browser-page")
+                .flex_1()
+                .min_h_0()
+                .relative()
+                .overflow_hidden()
+                .tone(&theme, Tone::Sunken)
+                .track_focus(&self.browser.focus)
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.native_key(event, window, cx)))
+                .child(
+                    canvas(
+                        move |bounds, window, cx| {
+                            area.set((f32::from(bounds.origin.x), f32::from(bounds.origin.y), f32::from(bounds.size.width), f32::from(bounds.size.height)));
+                            // While a pane or a tab is carried the page stands aside: the drop places are drawn in the window and the pointer is the window's.
+                            if draws && !cx.has_active_drag() {
+                                host.place(window, Some(bounds));
+                                placed.set(true);
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .size_full(),
+                )
+                .when(blank && sheet.is_none(), |page| {
+                    page.child(
+                        div().size_full().flex().flex_col().child(
+                            state_block(Phase::Empty, Room::Page, tr!("Open a page"), &theme)
+                                .icon(assets::GLOBE)
+                                .hint(tr!("Type an address above, or let an agent open one")),
+                        ),
+                    )
+                })
+                .children(sheet.map(|sheet| self.native_sheet(sheet, cx))),
+            || "browser-page".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The history of the pages seen, or the settings of the browser, in the page's place.
+    fn native_sheet(&self, sheet: Sheet, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let visited: Vec<(String, String)> = match (sheet, self.browser.native.as_ref()) {
+            (Sheet::History, Some(native)) => {
+                native.visited.list("", 200).into_iter().map(|visit| (visit.url.clone(), if visit.title.is_empty() { shown_address(&visit.url) } else { visit.title.clone() })).collect()
+            }
+            _ => Vec::new(),
+        };
+        let title = match sheet {
+            Sheet::History => tr!("History"),
+            Sheet::Settings => tr!("Browser settings"),
+        };
+        let head = div()
+            .flex_none()
+            .h(px(36.0))
+            .px(px(design::MD))
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(div().flex_1().text_size(px(13.0)).text_color(theme.text).child(SharedString::from(title)))
+            .child(probe::named(
+                controls::icon_button("native-sheet-close", assets::CLOSE, theme)
+                    .tooltip(widgets::tip(tr!("Close"), None, None, theme))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.native_close_sheet(window, cx))),
+                || "native-sheet-close".to_string(),
+            ));
+        let body = match sheet {
+            Sheet::History => {
+                let empty = visited.is_empty();
+                div()
+                    .id("native-history")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(design::SM))
+                    .flex()
+                    .flex_col()
+                    .children(visited.into_iter().enumerate().map(|(n, (url, label))| {
+                        let go = url.clone();
+                        probe::named(
+                            div()
+                                .id(("native-visit", n))
+                                .flex_none()
+                                .h(px(28.0))
+                                .px(px(design::SM))
+                                .flex()
+                                .items_center()
+                                .gap(px(8.0))
+                                .rounded(px(design::R_SMALL))
+                                .cursor_pointer()
+                                .hover_tone(&theme, Tone::Raised)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.native_navigate(go.clone(), window, cx)))
+                                .child(div().flex_none().max_w(px(280.0)).truncate().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(label)))
+                                .child(div().flex_1().min_w_0().truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(shown_address(&url)))),
+                            move || format!("native-visit-{n}"),
+                        )
+                    }))
+                    .children(empty.then(|| div().px(px(design::SM)).py(px(design::SM)).text_size(px(12.5)).text_color(theme.text_faint).child(SharedString::from(tr!("Nothing yet")))))
+            }
+            Sheet::Settings => div()
+                .id("native-settings")
+                .flex_1()
+                .min_h_0()
+                .px(px(design::MD))
+                .flex()
+                .flex_col()
+                .gap(px(design::SM))
+                .child(div().text_size(px(12.5)).text_color(theme.text_dim).child(SharedString::from(tr!(
+                    "The pages you open here keep their logins between runs, in a store that only this app reads. The browser an agent drives never sees it."
+                ))))
+                .child(probe::named(
+                    div().flex_none().flex().child(
+                        controls::destructive_button("native-clear-data", tr!("Clear browsing data"), false, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.native_clear_data(cx))),
+                    ),
+                    || "native-clear-data".to_string(),
+                )),
+        };
+        probe::named(
+            div().absolute().top_0().left_0().size_full().flex().flex_col().tone(&theme, Tone::Sunken).child(head).child(body),
+            || "native-sheet".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// The `...` button of the address bar, while the person's pages are in front.
+    pub(super) fn native_menu_button(&self, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        if !self.native_person() {
+            return None;
+        }
+        let theme = self.theme;
+        Some(
+            probe::named(
+                controls::icon_button("browser-menu", assets::MORE, theme)
+                    .tooltip(widgets::tip(tr!("More"), None, None, theme))
+                    .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.native_open_menu(event.position(), window, cx))),
+                || "browser-menu".to_string(),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// The last child of the window: it hides the system's view in a frame that did not draw the page's place (the card is not there: another tab is in front, the pane is
+    /// closed, a sheet covers it). None where the pages are pictures.
+    pub(in crate::workspace) fn native_sentinel(&self) -> Option<gpui_kit::AnyElement> {
+        let native = self.browser.native.as_ref()?;
+        let (host, placed) = (native.host.clone(), native.placed.clone());
+        Some(
+            canvas(
+                move |_, window, _| {
+                    if !placed.replace(false) {
+                        host.place(window, None);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .w(gpui_kit::px(0.0))
+            .h(gpui_kit::px(0.0))
+            .into_any_element(),
+        )
+    }
+
+    /// What the native pages say, for a scripted run.
+    pub(super) fn native_describe(&self, out: &mut String) {
+        let Some(native) = self.browser.native.as_ref() else { return };
+        out.push_str(&format!(
+            "  native: {}, {} tabs, front {}{}{}\n",
+            if native.source == Source::Person { "person" } else { "agent" },
+            native.tabs.len(),
+            native.current,
+            if native.finding.open { ", finding" } else { "" },
+            match native.sheet {
+                Some(Sheet::History) => ", history",
+                Some(Sheet::Settings) => ", settings",
+                None => "",
+            },
+        ));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tab_is_called_by_its_title_then_its_place_then_new_tab() {
+        let mut page = PageState::default();
+        assert_eq!(tab_label(&page), "New tab");
+        page.url = "https://example.com/docs/".to_string();
+        assert_eq!(tab_label(&page), "example.com/docs");
+        page.title = "  Docs  ".to_string();
+        assert_eq!(tab_label(&page), "Docs");
+    }
+
+    #[test]
+    fn a_page_with_no_address_and_no_load_has_nothing_to_draw() {
+        let mut page = PageState::default();
+        assert!(is_blank(&page));
+        page.url = "about:blank".to_string();
+        assert!(is_blank(&page));
+        page.loading = true;
+        assert!(!is_blank(&page));
+        page.loading = false;
+        page.url = "https://example.com/".to_string();
+        assert!(!is_blank(&page));
+    }
+
+    #[test]
+    fn a_colour_is_said_as_a_page_reads_it() {
+        assert_eq!(css(gpui_kit::hsla(0.0, 0.0, 1.0, 1.0)), "rgba(255, 255, 255, 1.00)");
+        assert_eq!(css(gpui_kit::hsla(0.0, 0.0, 0.0, 0.5)), "rgba(0, 0, 0, 0.50)");
+    }
+
+    #[test]
+    fn the_word_of_a_window_is_not_the_word_of_the_next_one() {
+        let (one, two) = (fresh_nonce(), fresh_nonce());
+        assert!(one.starts_with("cp-") && one.len() >= 19, "{one}");
+        assert_ne!(one, two);
+    }
+}

@@ -9,6 +9,10 @@ impl Workspace {
 
     /// Everything the menus, the keys and the palette can ask for.
     pub(super) fn run_command(&mut self, command: Command, window: &mut Window, cx: &mut Context<Self>) {
+        // Find and the size of what is read are the person's own page's while it has the keyboard (`browser_view/native_pane.rs`).
+        if self.native_command(&command, window, cx) {
+            return;
+        }
         match command {
             // A Thread, or a plain shell where `new_tab` says so; New Terminal is the shell whatever it says (`agent_switch.rs`).
             Command::NewTab => self.open_new_tab(window, cx),

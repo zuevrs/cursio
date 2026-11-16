@@ -2401,6 +2401,8 @@ impl Render for Workspace {
         self.keep_sidebar_menu(window, cx);
         self.keep_ages(window, cx);
         self.follow_files(cx);
+        // The person's own pages in the Browser are made, kept and let go of here, before the frame is built (`browser_view/native_pane.rs`).
+        self.native_follow(window, cx);
         self.follow_projects(cx);
         // What GitHub and git say of the branch of each folder that a Thread is shown in (the chip over the field).
         self.branch_follow(window, cx);
@@ -2667,6 +2669,9 @@ impl Render for Workspace {
         // The pocket that a carried pane parks in, and the pile of the parked ones, or the hand that fans them.
         layer.extend(self.render_park(area, window, cx));
         root = self.slide_layer(root, layer, (f32::from(viewport.width), f32::from(viewport.height)));
+        // While the person's own pages in the Browser are the system's view, everything laid over the panes below is one layer drawn with `deferred`: the window's composition puts
+        // the view between the panes and that layer, so a menu, a sheet or the palette is over the page and not under it. With the pictures nothing is changed.
+        let (mut root, panes) = if self.native_active() { (div().absolute().top_0().left_0().size_full(), Some(root)) } else { (root, None) };
         // The sidebar is over the layer, so that it can be reached while the panes still slide over where it is.
         let leaving = self.sidebar_leaving();
         if edges.list() > 0.0 || leaving.is_some() {
@@ -2732,6 +2737,10 @@ impl Render for Workspace {
         if let Some(menu) = &self.pane_menu {
             root = root.child(self.render_pane_menu(menu, cx));
         }
+        // The `...` menu of the person's own page in the Browser.
+        if let Some(menu) = self.native_menu_layer(cx) {
+            root = root.child(menu);
+        }
         if let Some(menu) = &self.sidebar.menu {
             root = root.child(self.render_tab_menu(menu, cx));
         }
@@ -2769,7 +2778,10 @@ impl Render for Workspace {
         if let Some(palette) = &self.palette {
             root = root.child(palette.clone());
         }
-        root
+        match panes {
+            Some(panes) => panes.child(gpui_kit::deferred(root)).children(self.native_sentinel()),
+            None => root,
+        }
     }
 }
 
