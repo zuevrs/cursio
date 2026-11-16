@@ -195,7 +195,7 @@ impl Workspace {
             || self.sidebar.one_row.head_row.borrow().as_ref().is_some_and(|row| row.top.iter().any(|(pane, _)| *pane == id))
     }
 
-    /// How many buttons the corner draws: the way back for the list, and Sessions unless the person hid it. None where the corner draws none at rest (`OneRow::hover`): they are
+    /// How many buttons the corner draws: the way back for the list, and the new tab's plus unless the person hid it. None where the corner draws none at rest (`OneRow::hover`): they are
     /// the pill's then, and its room is the corner's padding.
     pub(super) fn corner_button_count(&self) -> usize {
         if self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.hover) { 0 } else { self.pill_button_count() }
@@ -209,11 +209,12 @@ impl Workspace {
         self.pill_buttons(cx)
     }
 
-    /// The way back for the list and Sessions (unless the person hid it): what the corner holds, and what the second capsule of the pill holds.
+    /// The way back for the list and the new tab's plus (unless the person hid it): what the corner holds, and what the second capsule of the pill holds. The Sessions button was the
+    /// second one until `build311_horizontal_project_chip` (his A914c): the older sessions are ⇧⌘S, the palette, a line of the `...` menu and the list's group `Earlier`.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut buttons = vec![self.show_toggle(cx).into_any_element()];
-        if !self.config.bar_buttons().has("sessions") {
-            buttons.push(self.sessions_toggle(cx).into_any_element());
+        if !self.config.bar_buttons().has("new-tab") {
+            buttons.push(self.capsule_new_tab(cx));
         }
         buttons
     }
@@ -235,7 +236,12 @@ impl Workspace {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
-            .filter(|id| if *id == "side-eye" { super::sidebar::funnel_has_a_line(false, true) } else { hidden.has(id) })
+            // The Sessions button is in no corner or pill any more, so its line is always here (`chrome_buttons::plan`).
+            .filter(|id| match *id {
+                "side-eye" => super::sidebar::funnel_has_a_line(false, true),
+                "sessions" => true,
+                _ => hidden.has(id),
+            })
             .collect()
     }
 
@@ -251,7 +257,7 @@ impl Workspace {
             self.put_the_lights(middle, window);
             return;
         }
-        // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `sessions` after this).
+        // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `new-tab` after this).
         for name in ["sessions", "palette", "new-tab", "files", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
             probe::forget_exact(name);
         }
