@@ -92,7 +92,17 @@ fn the_rows_of_the_thoughts_go_with_no_gap_where_they_were_and_come_back_as_they
         assert!(before.contains_key("chat-fold-1") && off.contains_key("chat-fold-2") && !off.contains_key("chat-fold-1"), "the run begins with the call now: {:?}", off.keys().collect::<Vec<_>>());
         // The head of the agent over the turn is named by the row it stands over, as the line of the run is: a thought before, the first call after.
         // The words of a thought's row are a box of their own (`chat-thinking-label-N`, which says where the line has no picture before them) and go with the row.
-        let rest = |boxes: &Boxes| boxes.keys().filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-thinking-label-") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
+        // MENDED to the new facts of b2032 and b2033: where a thought has its row the row says the work and the live line keeps quiet, so the line is there only when the
+        // row is gone (`say_it_once.rs`), and the words of a run at work are named by the run's first item as its line is.
+        assert!(!before.contains_key("chat-live-line") && off.contains_key("chat-live-line"), "the line says `thinking` only where the thought has no row: {:?}", off.keys().filter(|name| name.starts_with("chat-live")).collect::<Vec<_>>());
+        let rest = |boxes: &Boxes| {
+            boxes
+                .keys()
+                .filter(|name| !name.starts_with("chat-thought") && !name.starts_with("chat-thinking-label-") && !name.starts_with("chat-fold-") && !name.starts_with("chat-head-"))
+                .filter(|name| !name.starts_with("chat-live-") && !name.starts_with("chat-runwords-"))
+                .cloned()
+                .collect::<Vec<String>>()
+        };
         assert_eq!(rest(&off), rest(&before), "everything else is still drawn: the words of the work, the answer and what is at the end of the list");
         let heads = |boxes: &Boxes| boxes.keys().filter(|name| name.starts_with("chat-head-")).cloned().collect::<Vec<String>>();
         // One agent said all of this turn, so no head stands over it (fix176, t3: a head tells the agents of a Thread apart). Where the head of a second

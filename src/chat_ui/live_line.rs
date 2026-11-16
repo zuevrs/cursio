@@ -237,6 +237,14 @@ pub(super) fn call_words(items: &[Item]) -> Option<String> {
     doing.act_words()
 }
 
+/// Where in the items the call of this turn that is at work stands (`running_call`'s, as an index): the Thread knows from it whether that call has a row in sight.
+pub(super) fn running_call_at(items: &[Item]) -> Option<usize> {
+    items.iter().enumerate().rev().take_while(|(_, item)| !matches!(item, Item::User { .. })).find_map(|(at, item)| match item {
+        Item::Tool(tool) if tool.parent.is_none() && tool.state == ToolState::Running => Some(at),
+        _ => None,
+    })
+}
+
 /// The call of this turn that is at work, the last one, not counting what a helper does under it.
 fn running_call(items: &[Item]) -> Option<&Tool> {
     items
@@ -289,6 +297,10 @@ pub(super) struct Facts {
     /// How long the start had gone on when the frame was drawn (`began_ago`, from `Terminal::start_age`): a Thread whose first frame comes late (a tab that was
     /// not in front when it opened) has been starting for that long, and its line must not wait for the quiet once more. Zero for a turn.
     pub began_ago: Duration,
+    /// A row of the Thread that is drawn is at work and says so itself (`ChatView::row_tells_the_work`: the newest thought, or the call that goes on,
+    /// with its own shimmer): the line then says nothing of the verb and what it is done to, and keeps its room. It still speaks where no row can, which
+    /// is a wait for an answer, a Stop that was not heard, a quiet agent and a turn that is sent again. Never of a start.
+    pub carried: bool,
 }
 
 impl Facts {
@@ -303,6 +315,12 @@ impl Facts {
     /// These facts of a turn whose Stop of this window has gone unheard (`yes`); a start has no Stop to say it of.
     pub(super) fn not_stopped(mut self, yes: bool) -> Facts {
         self.not_stopped = yes && !self.start;
+        self
+    }
+
+    /// These facts of a turn in which a row that is drawn says the work already (`yes`); a start has no row to say it.
+    pub(super) fn carried(mut self, yes: bool) -> Facts {
+        self.carried = yes && !self.start;
         self
     }
 }
@@ -344,6 +362,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         start: false,
         not_stopped: false,
         began_ago: Duration::ZERO,
+        carried: false,
     })
 }
 
@@ -385,6 +404,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         start: true,
         not_stopped: false,
         began_ago: Duration::ZERO,
+        carried: false,
     })
 }
 
@@ -446,6 +466,9 @@ pub(super) struct Laid {
     pub line: Option<Shown>,
     pub room: f32,
     pub frames: bool,
+    /// The line is up but says nothing, because a row of the Thread that is at work says it (`Facts::carried`): nothing is drawn, and the room is kept, so
+    /// that the Thread does not move each time the work changes hands between a row and the line.
+    pub quiet: bool,
 }
 
 /// The room under the last row that the line keeps, and the move it makes between none and `ROOM`: as the room of the rest, so that where
@@ -496,6 +519,11 @@ pub(super) struct Live {
     /// When the last entry began. A verb that changes again within `CALM` of it takes the place of the old in one frame, so that a run of calls that
     /// each last a third of a second does not make the words move at each one.
     entered: Option<Instant>,
+    /// When the line last had to come (`COME_AFTER`): the first frame of the stretch of work, and again the first frame in which no row says the work
+    /// (`Facts::carried`).
+    gap: Option<Instant>,
+    /// That the line has had its room in this stretch of work: it is kept while a row says the work in its place.
+    kept: bool,
     reserve: Reserve,
 }
 
@@ -513,10 +541,11 @@ impl Live {
     /// is the line's own current value, as the time is.
     pub(super) fn lay_with(&mut self, facts: Option<&Facts>, tries: Option<crate::chat::Retrying>, now: Instant, moves: bool) -> Laid {
         let mut frames = false;
+        let mut by_row = false;
         let line = match facts {
             None => {
                 (self.since, self.said, self.up, self.heard) = (None, None, None, None);
-                (self.changed, self.entered) = (None, None);
+                (self.changed, self.entered, self.gap, self.kept) = (None, None, None, false);
                 self.waiting = false;
                 None
             }
@@ -527,13 +556,6 @@ impl Live {
                 let line = words_with(true, facts.doing.as_deref(), secs, tries).expect("the agent is at work");
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
                 let at_once = facts.steady || tries.is_some();
-                // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `START_AFTER` after the START, which is older
-                // than the first frame where the Thread was not in front when it opened (`began_ago`).
-                let (waited, come) = if facts.start {
-                    (now.saturating_duration_since(since).max(facts.began_ago), START_AFTER)
-                } else {
-                    (now.saturating_duration_since(since), COME_AFTER)
-                };
                 let heard_at = match self.heard {
                     Some((news, at)) if news == facts.news => at,
                     _ => {
@@ -556,56 +578,81 @@ impl Live {
                 // while it stands the notice of a quiet agent and the words of a wait for an answer have nothing to add to it.
                 let not_stopped = facts.not_stopped.then(|| not_stopped_words(facts.agent));
                 let (quiet, waits) = if not_stopped.is_some() { (None, None) } else { (quiet, waits) };
-                if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
-                    self.said = Some((said.clone(), now));
-                }
-                let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
-                match self.up.as_mut() {
-                    None if at_once || waited >= come => self.up = Some((said, now)),
-                    None => frames = true,
-                    Some((up, _)) if *up != said => {
-                        if at_once || now.saturating_duration_since(said_at) >= HOLD {
-                            // A new VERB comes in (the new words rise into place and the old ones go up and out); a new file or command under the same verb
-                            // takes the place of the old in one frame, and so does a verb that changes again while the last entry is still young.
-                            let enters = moves && !at_once && up.verb != said.verb && self.entered.is_none_or(|at| now.saturating_duration_since(at) >= CALM);
-                            if enters {
-                                self.changed = Some((up.clone(), now));
-                                self.entered = Some(now);
-                            } else {
-                                self.changed = None;
-                            }
-                            *up = said;
-                        } else {
-                            frames = true;
-                        }
+                // A row of the Thread that is at work says the work by its own shimmer (`Facts::carried`): the line keeps quiet, and speaks only where no row
+                // can: the first moments of the work, the gap between two calls, and a wait, a Stop that was not heard, a silence or a retry, which are no
+                // row's words.
+                by_row = facts.carried && !facts.start && tries.is_none() && quiet.is_none() && waits.is_none() && not_stopped.is_none();
+                // A notice that no row can say, when it is due in a stretch of work that the line has kept quiet in, is told in its frame and fades in as it comes: it waits
+                // for no 300 ms, which are there to keep a line from flashing at the first moments of a turn.
+                let at_once = at_once || (self.kept && (quiet.is_some() || waits.is_some() || not_stopped.is_some()));
+                if by_row {
+                    // It begins again, after `COME_AFTER`, in the first frame in which no row says the work; its room stays once it has had it.
+                    (self.said, self.up, self.changed, self.entered, self.gap) = (None, None, None, None, None);
+                    self.kept |= at_once || now.saturating_duration_since(since) >= COME_AFTER;
+                    frames |= !self.kept;
+                    None
+                } else {
+                    let gap = *self.gap.get_or_insert(now);
+                    // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `START_AFTER` after the START, which is older
+                    // than the first frame where the Thread was not in front when it opened (`began_ago`).
+                    let (waited, come) = if facts.start {
+                        (now.saturating_duration_since(since).max(facts.began_ago), START_AFTER)
+                    } else {
+                        (now.saturating_duration_since(gap), COME_AFTER)
+                    };
+                    if self.said.as_ref().is_none_or(|(held, _)| *held != said) {
+                        self.said = Some((said.clone(), now));
                     }
-                    Some(_) => {}
+                    let said_at = self.said.as_ref().map_or(now, |(_, at)| *at);
+                    match self.up.as_mut() {
+                        None if at_once || waited >= come => self.up = Some((said, now)),
+                        None => frames = true,
+                        Some((up, _)) if *up != said => {
+                            if at_once || now.saturating_duration_since(said_at) >= HOLD {
+                                // A new VERB comes in (the new words rise into place and the old ones go up and out); a new file or command under the same verb
+                                // takes the place of the old in one frame, and so does a verb that changes again while the last entry is still young.
+                                let enters = moves && !at_once && up.verb != said.verb && self.entered.is_none_or(|at| now.saturating_duration_since(at) >= CALM);
+                                if enters {
+                                    self.changed = Some((up.clone(), now));
+                                    self.entered = Some(now);
+                                } else {
+                                    self.changed = None;
+                                }
+                                *up = said;
+                            } else {
+                                frames = true;
+                            }
+                        }
+                        Some(_) => {}
+                    }
+                    let entry = self.changed.as_ref().and_then(|(old, began)| {
+                        let gone = now.saturating_duration_since(*began);
+                        (moves && gone < widgets::Dur::NORMAL).then(|| Entry {
+                            old_verb: old.verb.clone(),
+                            old_rest: old.rest.clone(),
+                            came: (gone.as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0),
+                            went: (gone.as_secs_f32() / widgets::Dur::FAST.as_secs_f32()).min(1.0),
+                        })
+                    });
+                    if entry.is_none() {
+                        self.changed = None;
+                    }
+                    frames |= entry.is_some();
+                    let shown = self.up.as_ref().map(|(up, came)| {
+                        let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
+                        // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
+                        // should not have to look for the button that ends it.
+                        let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
+                        Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha, entry }
+                    });
+                    self.kept |= shown.is_some();
+                    shown
                 }
-                let entry = self.changed.as_ref().and_then(|(old, began)| {
-                    let gone = now.saturating_duration_since(*began);
-                    (moves && gone < widgets::Dur::NORMAL).then(|| Entry {
-                        old_verb: old.verb.clone(),
-                        old_rest: old.rest.clone(),
-                        came: (gone.as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0),
-                        went: (gone.as_secs_f32() / widgets::Dur::FAST.as_secs_f32()).min(1.0),
-                    })
-                });
-                if entry.is_none() {
-                    self.changed = None;
-                }
-                frames |= entry.is_some();
-                self.up.as_ref().map(|(up, came)| {
-                    let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
-                    // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
-                    // should not have to look for the button that ends it.
-                    let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha, entry }
-                })
             }
         };
-        self.reserve.aim(if line.is_some() { ROOM } else { 0.0 }, now, moves);
+        self.reserve.aim(if line.is_some() || self.kept { ROOM } else { 0.0 }, now, moves);
         frames |= line.as_ref().is_some_and(|shown| shown.alpha < 1.0) || self.reserve.moving(now);
-        Laid { room: self.reserve.at(now), line, frames }
+        Laid { room: self.reserve.at(now), line, frames, quiet: by_row }
     }
 }
 

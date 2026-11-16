@@ -12,6 +12,7 @@
 //! moves the executor's clock, which the pace of the words reads (`reveal`), together with the motion clock.
 
 use super::follow_and_line::{Boxes, began, drawn, hear, pass, thread_at_work};
+use super::thought_line::ended;
 use super::*;
 use crate::chat::Event;
 use crate::probe::drawn_of;
@@ -62,6 +63,8 @@ fn table(frames: &[Seen]) -> String {
 
 #[gpui_kit::test]
 fn a_row_that_comes_when_the_line_has_settled_never_stands_over_it_and_the_line_comes_up_with_the_row(cx: &mut TestAppContext) {
+    // MENDED to the new fact of b2032 (say it once): a call that is at work has the row that says the work and the line goes in the frame the row comes
+    // (`say_it_once.rs`), so the row that comes over a line that stays is a call that comes already over; the pins are as they were.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
@@ -75,7 +78,7 @@ fn a_row_that_comes_when_the_line_has_settled_never_stands_over_it_and_the_line_
     assert!(before.contains_key("chat-live-line"), "the line has settled before the call comes");
     let settled = exact("chat-live-line");
 
-    let mut frames = vec![seen(0, &hear(cx, handle, &terminal, &view, vec![began("t1", "cargo test", "execute")]), "chat-tool-")];
+    let mut frames = vec![seen(0, &hear(cx, handle, &terminal, &view, vec![began("t1", "cargo test", "execute"), ended("t1", "cargo test")]), "chat-tool-")];
     let mut gone = 0;
     for ms in MOMENTS {
         pass(ms - gone);

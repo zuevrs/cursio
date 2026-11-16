@@ -254,7 +254,7 @@ impl ChatView {
             let facts = term
                 .chat()
                 .and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()))
-                .map(|facts| facts.began_ago(term.start_age()).not_stopped(unheard));
+                .map(|facts| facts.began_ago(term.start_age()).not_stopped(unheard).carried(term.chat().is_some_and(|log| self.row_tells_the_work(log))));
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())
@@ -264,7 +264,7 @@ impl ChatView {
         }
         // A plugin that checks turns holds the end of this turn (`turn_hold`): its words hang under the last row as the live line does, in the room that the line
         // would keep, and never while the line stands (the agent works: the hold is for the turn that ended).
-        let hold = self.turn_hold(cx).filter(|_| laid.line.is_none());
+        let hold = self.turn_hold(cx).filter(|_| laid.line.is_none() && !laid.quiet);
         // In a Thread that is not wide the question of an `ask` and its two buttons do not stand on one line (`turn_hold::stacked`).
         let hold_stacked = turn_hold::stacked(self.narrow_class());
         let room = self.room_for_rows(room.max(laid.room).max(hold.as_ref().map_or(0.0, |hold| turn_hold::room(hold, hold_stacked))), window);

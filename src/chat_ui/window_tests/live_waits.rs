@@ -98,7 +98,9 @@ fn a_codex_whose_last_word_says_it_waits_is_said_to_wait_in_the_line_after_twent
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(300);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
-    assert!(boxes.contains_key("chat-live-line"), "the line has come: {:?}", names(&boxes));
+    // MENDED to the new fact of b2032 (say it once): the thought has its row, which says the work by its shimmer, so the line keeps quiet until it has what no row
+    // can say, which is this wait (`say_it_once.rs`); the pin of the 20 s below is as it was.
+    assert!(!boxes.contains_key("chat-live-line"), "the row of the thought says the work and the line keeps quiet: {:?}", names(&boxes));
     assert_eq!(waits(&boxes), None, "it has told nothing for no time yet: {:?}", names(&boxes));
     let mut seen = Vec::new();
     for secs in 1..=30u64 {
