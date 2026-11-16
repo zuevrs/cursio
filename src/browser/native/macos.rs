@@ -38,7 +38,7 @@ const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme 
 /// The version that a page's scripts are told the browser is, in the way that Safari says it: a site that tells browsers by this word takes the page for Safari's own.
 const SAFARI: &str = "Version/18.0 Safari/605.1.15";
 
-/// The system's WebKit, linked as the other frameworks of the program are (and only by the build that shows native pages: no other carries it, and no web view is made by the link alone).
+// The system's WebKit, linked as the other frameworks of the program are (and only by the build that shows native pages: no other carries it, and no web view is made by the link alone).
 #[cfg(feature = "native-browser")]
 #[link(name = "WebKit", kind = "framework")]
 unsafe extern "C" {}
