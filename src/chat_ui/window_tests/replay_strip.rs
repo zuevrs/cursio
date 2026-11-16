@@ -1,10 +1,12 @@
-//! The buttons and the time under the last answer of a Thread that was told its session again (build225 item 1, his hand check C123).
+//! The time under the answers of a Thread that was told its session again (build225 item 1, his hand check C123).
 //!
 //! A Thread that came back from the agent's own screen is told what was said in its session, and a replay has no footer (`ChatLog::history`: a
-//! replay is no turn, and the turns in it are read as over). What the buttons for good and the time under the last answer of a turn that is over
-//! were read from was that footer, so the Thread that left had both under its last answer and the Thread that came back had neither. Each test is
-//! told to the window as the program of the pane tells it, in the way that one agent replays (no agent runs), and reads what `strip_facts` says of
-//! the answers and of the message that began the last turn. The times are the file's: the rows of the preview carry them (`PreviewRow::at`).
+//! replay is no turn, and the turns in it are read as over). What the buttons and the time under the last answer of a turn that is over were
+//! read from was that footer, so the Thread that left had both under its last answer and the Thread that came back had neither. Since his A933g
+//! no button stands for good under the last answer (they come with the pointer under every answer, `strip_fade.rs`), and what is pinned here is
+//! the time that is left of it: each test is told to the window as the program of the pane tells it, in the way that one agent replays (no agent
+//! runs), and reads what `strip_facts` says of the answers and of the messages. The times are the file's: the rows of the preview carry them
+//! (`PreviewRow::at`).
 
 use super::omp_field_stays::{Begins, omp_window};
 use super::replay_times::{answered, asked, clock_of, file_time, hear, settle, timed_preview};
@@ -60,12 +62,11 @@ fn message_at(terminal: &Entity<Terminal>, n: usize, cx: &mut TestAppContext) ->
     cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().position(|item| matches!(item, Item::User { text, .. } if *text == asked(n))).expect("the message is in the Thread"))
 }
 
-/// What the strip under the item `ix` says: whether its buttons stand for good, and the time of day under it.
-fn facts(view: &Entity<ChatView>, terminal: &Entity<Terminal>, ix: usize, cx: &mut TestAppContext) -> (bool, Option<String>) {
+/// What the strip under the item `ix` says of its time: the time of day under it, none where none is made up.
+fn facts(view: &Entity<ChatView>, terminal: &Entity<Terminal>, ix: usize, cx: &mut TestAppContext) -> Option<String> {
     cx.update(|cx| {
         let item = terminal.read(cx).chat().and_then(|log| log.items.get(ix).cloned()).expect("the item is in the Thread");
-        let facts = strip_facts(ix, &item, &view.downgrade(), cx).expect("the conversation is there");
-        (facts.for_good, facts.stamp)
+        strip_facts(ix, &item, &view.downgrade(), cx).expect("the conversation is there").stamp
     })
 }
 
@@ -86,9 +87,9 @@ fn comes_back(
     (guard, handle, terminal, view)
 }
 
-/// The last answer of the three has its buttons for good and the time that the file gave it, an older one shows its buttons when it is pointed at and
-/// has its time too, and so do the messages: the Thread that comes back is the Thread that left (a footer is no part of it: the replay has none).
-fn the_last_turn_is_standing(cx: &mut TestAppContext, who: &str, shape: fn(usize) -> Vec<Event>, extra: Vec<Event>, what: &str) {
+/// Every answer of the three has the time that the file gave it, the last as an older one has, and so do the messages: the Thread that comes back is the
+/// Thread that left (a footer is no part of it: the replay has none).
+fn the_turns_have_their_times(cx: &mut TestAppContext, who: &str, shape: fn(usize) -> Vec<Event>, extra: Vec<Event>, what: &str) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, _handle, terminal, view) = comes_back(cx, who, shape, extra);
     assert!(
@@ -96,36 +97,34 @@ fn the_last_turn_is_standing(cx: &mut TestAppContext, who: &str, shape: fn(usize
         "{what}: the replay is closed by no footer, and nothing of it is a turn that was lived here"
     );
     for n in 0..3 {
-        let (standing, time) = facts(&view, &terminal, answer_at(&terminal, n, cx), cx);
+        let time = facts(&view, &terminal, answer_at(&terminal, n, cx), cx);
         assert_eq!(time, Some(clock_of(file_time(n))), "{what}: the answer {n} has the time that the file gave it, read after the replay took the rows' place");
-        assert_eq!(standing, n == 2, "{what}: the buttons stand for good under the last answer only ({n})");
-        let (box_standing, box_time) = facts(&view, &terminal, message_at(&terminal, n, cx), cx);
+        let box_time = facts(&view, &terminal, message_at(&terminal, n, cx), cx);
         assert_eq!(box_time, Some(clock_of(file_time(n))), "{what}: and the message {n} has its time as it had");
-        assert_eq!(box_standing, n == 2, "{what}: the corner of his box stands for good on the message that began the last turn only ({n})");
     }
     assert!(cx.update(|cx| view.read(cx).stamps.is_empty()), "{what}: none of it is stamped with the moment that the window loaded it");
 }
 
 #[gpui_kit::test]
-fn the_last_answer_of_a_session_that_claude_code_told_again_has_its_buttons_for_good_and_its_time(cx: &mut TestAppContext) {
-    the_last_turn_is_standing(cx, "Claude Code", claude, Vec::new(), "claude code");
+fn the_last_answer_of_a_session_that_claude_code_told_again_has_its_time_as_an_older_one_has(cx: &mut TestAppContext) {
+    the_turns_have_their_times(cx, "Claude Code", claude, Vec::new(), "claude code");
 }
 
 #[gpui_kit::test]
-fn the_last_answer_of_a_session_that_codex_told_again_has_its_buttons_for_good_and_the_line_before_its_work_has_none(cx: &mut TestAppContext) {
-    the_last_turn_is_standing(cx, "Codex", codex, Vec::new(), "codex");
-    // The first thing that it said in a turn is a line that it goes on from: it has neither the standing buttons nor the end of a turn to be stamped with.
+fn the_last_answer_of_a_session_that_codex_told_again_has_its_time_and_the_line_before_its_work_has_none(cx: &mut TestAppContext) {
+    the_turns_have_their_times(cx, "Codex", codex, Vec::new(), "codex");
+    // The first thing that it said in a turn is a line that it goes on from: it has no end of a turn to be stamped with.
     let _clock = widgets::step_clock_in_test();
     let (_guard, _handle, terminal, view) = comes_back(cx, "Codex", codex, Vec::new());
     let line = cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::Said(text) if text.starts_with("I will read"))).unwrap());
-    assert_eq!(facts(&view, &terminal, line, cx), (false, None), "the agent goes on from it");
+    assert_eq!(facts(&view, &terminal, line, cx), None, "the agent goes on from it");
 }
 
 #[gpui_kit::test]
-fn the_last_answer_of_a_session_that_omp_told_again_has_them_too_with_its_notice_after_it(cx: &mut TestAppContext) {
+fn the_last_answer_of_a_session_that_omp_told_again_has_its_time_too_with_its_notice_after_it(cx: &mut TestAppContext) {
     // omp puts a notice after the last answer when its session is loaded: the last row of the replay is not the answer, and the turn still ends there.
     let notice = Event::Note { text: "Connected to MCP servers: node_repl, context7, hindsight.".into(), bad: false };
-    the_last_turn_is_standing(cx, "omp", omp, vec![notice], "omp");
+    the_turns_have_their_times(cx, "omp", omp, vec![notice], "omp");
 }
 
 #[gpui_kit::test]
@@ -136,38 +135,34 @@ fn a_turn_that_is_still_at_work_on_the_agents_side_when_the_session_is_loaded_is
     let (_guard, handle, terminal, view) = comes_back(cx, "omp", omp, Vec::new());
     hear(cx, &terminal, &view, at_work);
     settle(cx, handle);
-    let (last, began) = (answer_at(&terminal, 2, cx), message_at(&terminal, 2, cx));
-    assert_eq!(facts(&view, &terminal, last, cx), (false, None), "the turn goes on: its last answer is no end, and has no time under it as a lived turn has none");
-    assert!(!facts(&view, &terminal, began, cx).0, "nor does the message that began it have its corner for good");
-    assert_eq!(facts(&view, &terminal, answer_at(&terminal, 1, cx), cx).1, Some(clock_of(file_time(1))), "an older turn is over, and has its time");
+    let last = answer_at(&terminal, 2, cx);
+    assert_eq!(facts(&view, &terminal, last, cx), None, "the turn goes on: its last answer is no end, and has no time under it as a lived turn has none");
+    assert_eq!(facts(&view, &terminal, answer_at(&terminal, 1, cx), cx), Some(clock_of(file_time(1))), "an older turn is over, and has its time");
     assert!(cx.update(|cx| !terminal.read(cx).chat().unwrap().items.iter().any(|item| matches!(item, Item::Footer { .. }))), "no footer is made for it");
-    // The agent says its end: the footer is the end of that turn, as it was before a replay was read by the strip, and the answer under which the buttons
-    // stand is the last that was said.
+    // The agent says its end: the footer is the end of that turn, as it was before a replay was read by the strip, and the answer under which the time
+    // stands is the last that was said.
     hear(cx, &terminal, &view, vec![Event::Done { how: How::Fine, words: String::new(), secs: 9 }]);
     settle(cx, handle);
-    let (standing, time) = facts(&view, &terminal, last, cx);
-    assert!(standing, "the turn ended: its last answer has its buttons for good");
-    assert!(time.is_some(), "and the time of its end, which is the moment that the window heard it");
+    assert!(facts(&view, &terminal, last, cx).is_some(), "the turn ended: its last answer has the time of its end, which is the moment that the window heard it");
 }
 
 #[gpui_kit::test]
-fn a_replay_that_no_file_was_read_for_has_the_buttons_for_good_and_no_time_and_a_turn_lived_after_it_is_the_last_that_is_over(cx: &mut TestAppContext) {
+fn a_replay_that_no_file_was_read_for_has_no_time_made_up_and_a_turn_lived_after_it_is_stamped_when_it_ends(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = omp_window(cx, Begins::Asked("s-1"), vec![Event::Reset, hello_of("omp", false)]);
     hear(cx, &terminal, &view, (0..3).flat_map(omp).collect());
     hear(cx, &terminal, &view, vec![hello_of("omp", true), Event::Resumed { loaded: true, told: 0 }]);
     settle(cx, handle);
     let last = answer_at(&terminal, 2, cx);
-    assert_eq!(facts(&view, &terminal, last, cx), (true, None), "the last answer stands for good, and no time is made up for it: no file gave one");
-    // The person goes on in this window: the turn that they live is the last that is over when it ends, and the turn that was told is not.
+    assert_eq!(facts(&view, &terminal, last, cx), None, "no time is made up for the last answer: no file gave one");
+    // The person goes on in this window: the turn that they live is stamped when it ends.
     hear(cx, &terminal, &view, vec![Event::User { text: "and now this".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 0 }]);
     hear(cx, &terminal, &view, vec![said("The new answer.".into())]);
     settle(cx, handle);
     let live = cx.update(|cx| terminal.read(cx).chat().unwrap().items.iter().rposition(|item| matches!(item, Item::Said(text) if text == "The new answer.")).unwrap());
-    assert_eq!(facts(&view, &terminal, live, cx), (false, None), "it goes on: no end yet");
+    assert_eq!(facts(&view, &terminal, live, cx), None, "it goes on: no end yet");
     hear(cx, &terminal, &view, vec![Event::Done { how: How::Fine, words: String::new(), secs: 3 }]);
     settle(cx, handle);
-    let (standing, time) = facts(&view, &terminal, live, cx);
-    assert!(standing && time.is_some(), "its end is a footer that the window stamped as it came");
-    assert!(!facts(&view, &terminal, last, cx).0, "and the last answer that was told again is an older turn now");
+    assert!(facts(&view, &terminal, live, cx).is_some(), "its end is a footer that the window stamped as it came");
+    assert_eq!(facts(&view, &terminal, last, cx), None, "and the answer that was told again has no time made up for it still");
 }

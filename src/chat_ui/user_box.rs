@@ -4,11 +4,10 @@
 //! be edited lights the card to `card_pointed`. The box's edge (`edge`) is for the cards that still have a line round them: the pinned prompt, the
 //! box that edits and the card of the files changed. Here also:
 //! how his words are cut when they are too long to be shown whole (`Cut`), the room that the corner (the time, Copy and the arrow back)
-//! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
+//! takes from the last line of the words. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
 use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, dim};
-use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
@@ -115,18 +114,6 @@ pub(super) fn key(ix: usize) -> String {
     format!("user-{ix}")
 }
 
-/// Whether the message at `ix` is the one that began the last turn that is over: the last thing that the user said (a message that waits
-/// is not yet said) is it, and a footer ends the turn that follows. The corner of its box is there for good, as the buttons under the last
-/// answer are, where the corner of the others shows when the pointer is on them.
-///
-/// A turn that was told again from a session (the first `history` items, `ChatLog::history`) has no footer: the last of them is over where what
-/// was told ends, while the agent is quiet (`idle`, read again each frame, so that a turn that goes on is never closed this way), as the turn
-/// that the same Thread lived here was (build225 item 1).
-pub(super) fn begins_last_turn(items: &[Item], history: usize, idle: bool, ix: usize) -> bool {
-    items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })) == Some(ix)
-        && (items[ix + 1..].iter().any(|item| matches!(item, Item::Footer { .. })) || (idle && ix < history.min(items.len())))
-}
-
 // ---- the tone of the box --------------------------------------------------------------------------------------------------------
 
 /// How plainly his box must stand out from the pane by its tone alone, at the desktop that a window is mostly seen over, as the web counts
@@ -223,7 +210,7 @@ pub(super) fn fade_lit(theme: &Theme) -> (Hsla, Hsla) {
 }
 
 /// The theme that the corner of a message is set in: its quiet words are moved towards the text as far as they must be to read on the card's fill,
-/// at rest and as the wash of the pointer lights it (the corner is shown where the pointer is, and for good on the last turn's message).
+/// at rest and as the wash of the pointer lights it (the corner is shown where the pointer is, on every message: his A933g took away the one that stood for good).
 pub(super) fn corner_theme(theme: Theme) -> Theme {
     let (rest, lit) = (ground(&theme), card_pointed(&theme));
     let quiet = dim(theme);
@@ -236,7 +223,7 @@ pub(super) fn corner_theme(theme: Theme) -> Theme {
 mod tests {
     use super::super::{COLUMN, PROSE_LINE, S2, S4};
     use super::*;
-    use crate::chat::How;
+    use crate::chat::Item;
 
     fn lines(count: usize) -> String {
         (1..=count).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")
@@ -347,25 +334,6 @@ mod tests {
         // Mended to the new fact (fix321): the 40 of the time is `TIME_ROOM` now, and a dated stamp is given its day over it.
         let wanted = TIME_ROOM + most as f32 * STRIP + (most as f32 - 1.0) * 2.0;
         assert!(CORNER_ROOM >= wanted, "the corner needs {wanted} for {most} buttons and the time, and is given {CORNER_ROOM}");
-    }
-
-    #[test]
-    fn the_corner_is_there_for_good_only_on_the_message_that_began_the_last_turn_that_is_over() {
-        let said = |text: &str| Item::User { text: text.into(), queued: false, files: Vec::new() };
-        let waits = |text: &str| Item::User { text: text.into(), queued: true, files: Vec::new() };
-        let footer = || Item::Footer { how: How::Fine, words: "done".into(), secs: 1 };
-        let items = vec![said("one"), Item::Said("a".into()), footer(), said("two"), Item::Said("b".into()), footer()];
-        assert!(!begins_last_turn(&items, 0, true, 0), "an older turn: the corner shows when it is pointed at");
-        assert!(begins_last_turn(&items, 0, true, 3));
-        assert!(!begins_last_turn(&items, 0, true, 1), "an answer is no message of his");
-        // A turn that goes on has no footer yet: nothing is for good while the agent works.
-        let going = vec![said("one"), Item::Said("a".into()), footer(), said("two"), Item::Said("b".into())];
-        assert!(!begins_last_turn(&going, 0, true, 3));
-        // A message that waits is not yet said: the last turn is still the one before it.
-        let waiting = vec![said("one"), Item::Said("a".into()), footer(), waits("later")];
-        assert!(begins_last_turn(&waiting, 0, true, 0));
-        assert!(!begins_last_turn(&waiting, 0, true, 3));
-        assert!(!begins_last_turn(&[], 0, true, 0));
     }
 
     #[test]

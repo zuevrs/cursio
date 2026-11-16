@@ -1,7 +1,7 @@
 //! The buttons under an answer fade in over 100 ms when the pointer comes onto the message and out when it leaves (F14 of the study of the Thread's feel, b2021), where they
 //! flashed in one frame. What is read is the opacity that the window recorded for the copy button (`probe::drawn_of`), with both clocks that the window lives by stepped
-//! by hand: the motion clock, and the executor's, which the kit's value transitions read. The last answer of a turn that is over has its buttons for good, and a run that asks
-//! for no motion has them there or not in the frame that the pointer comes or goes.
+//! by hand: the motion clock, and the executor's, which the kit's value transitions read. The last answer of a turn that is over has them with the pointer too, as every other
+//! answer has (his A933g: they stood under it all the time before), and a run that asks for no motion has them there or not in the frame that the pointer comes or goes.
 
 use super::mascot::{pass as step, without_motion};
 use super::message_time::{at, boxes, middle, move_to, said, settle, size_to, tell, user};
@@ -26,8 +26,7 @@ fn later(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatVie
     settle(cx, handle);
 }
 
-/// Two turns that are over: 0 and 3 the user, 1 and 4 the answers, 2 and 5 the ends. The strip of the answer at 4 stands for good, the one of the answer at 1 shows with the
-/// pointer.
+/// Two turns that are over: 0 and 3 the user, 1 and 4 the answers, 2 and 5 the ends. The strip of the answer at 4 and the one of the answer at 1 show with the pointer.
 fn two_turns() -> Vec<Event> {
     let end = || Event::Done { how: How::Fine, words: "done".into(), secs: 1 };
     vec![user("fix the build"), said("It is fixed."), end(), user("and the tests"), said("They pass."), end()]
@@ -42,7 +41,8 @@ fn the_buttons_under_an_older_answer_fade_in_over_100_ms_with_the_pointer_and_ou
     tell(cx, handle, &terminal, &view, two_turns());
     later(cx, handle, &view, 1_000);
     assert!(is("msg-copy-1", 0.0), "an older answer's buttons are clear while the pointer is elsewhere: {}", clear("msg-copy-1"));
-    assert!(is("msg-copy-4", 1.0), "the last answer of a turn that is over has its buttons for good: {}", clear("msg-copy-4"));
+    // Mended to the new fact (his A933g): the last answer of a turn that is over had its buttons for good, and is clear while the pointer is elsewhere as the older one is.
+    assert!(is("msg-copy-4", 0.0), "the last answer of a turn that is over has its buttons clear too: {}", clear("msg-copy-4"));
 
     // The pointer comes onto the older answer: they come in over 100 ms, an ease-out (seven eighths of the way at the half).
     let (x, y) = middle(at(&boxes(cx, handle), "chat-said-1"));
@@ -54,7 +54,7 @@ fn the_buttons_under_an_older_answer_fade_in_over_100_ms_with_the_pointer_and_ou
     assert!(half > 0.6 && half < 0.99, "50 ms in they are on their way, neither clear nor whole: {half}");
     later(cx, handle, &view, 60);
     assert!(is("msg-copy-1", 1.0), "110 ms in they are whole: {}", clear("msg-copy-1"));
-    assert!(is("msg-copy-4", 1.0), "and the last answer's are as they were");
+    assert!(is("msg-copy-4", 0.0), "and the last answer's are as they were: clear, the pointer is on the other row");
 
     // The pointer goes off the message: they go out over the same time.
     move_to(cx, handle, 4.0, 4.0);
@@ -65,6 +65,46 @@ fn the_buttons_under_an_older_answer_fade_in_over_100_ms_with_the_pointer_and_ou
     assert!(fading > 0.01 && fading < 0.4, "50 ms in they are on their way out: {fading}");
     later(cx, handle, &view, 60);
     assert!(is("msg-copy-1", 0.0), "110 ms in they are gone: {}", clear("msg-copy-1"));
+}
+
+/// A turn that is over: 0 the user, 1 the answer, 2 the end. The answer is the last of the last turn that is over, and it has the time that the end came at (`msg-time-1`).
+fn one_turn() -> Vec<Event> {
+    vec![user("fix the build"), said("It is fixed."), Event::Done { how: How::Fine, words: "done".into(), secs: 1 }]
+}
+
+#[gpui_kit::test]
+fn the_buttons_and_the_time_under_the_last_answer_of_a_finished_turn_come_with_the_pointer_on_its_row_and_are_clear_without_it(cx: &mut TestAppContext) {
+    // His A933g: `copy`, `fork` and the time stood under the last answer all the time, and came with the pointer under an older one. They come with the pointer under every
+    // answer now, and the last answer keeps the room under it for them, so nothing moves when they show.
+    let _clock = crate::widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
+    size_to(cx, handle, 860.0, 1_700.0);
+    later(cx, handle, &view, 2_000);
+    tell(cx, handle, &terminal, &view, one_turn());
+    later(cx, handle, &view, 1_000);
+    let rest = boxes(cx, handle);
+    for name in ["msg-copy-1", "msg-time-1"] {
+        assert!(is(name, 0.0), "{name}: no pointer is on the row of the last answer of a turn that is over, and its line is clear: {}", clear(name));
+    }
+
+    // The pointer comes onto the row: the buttons and the time are whole in 110 ms.
+    let (x, y) = middle(at(&rest, "chat-said-1"));
+    move_to(cx, handle, x, y);
+    later(cx, handle, &view, 110);
+    for name in ["msg-copy-1", "msg-time-1"] {
+        assert!(is(name, 1.0), "{name}: the pointer is on the row and its line is whole: {}", clear(name));
+    }
+    let shown = boxes(cx, handle);
+    for name in ["chat-said-1", "msg-strip-1", "msg-copy-1", "msg-time-1"] {
+        assert_eq!(at(&shown, name), at(&rest, name), "{name} did not move when the line came: the room under the last answer is kept");
+    }
+
+    // The pointer goes: they are clear again.
+    move_to(cx, handle, 4.0, 4.0);
+    later(cx, handle, &view, 110);
+    for name in ["msg-copy-1", "msg-time-1"] {
+        assert!(is(name, 0.0), "{name}: the pointer is gone and its line is clear again: {}", clear(name));
+    }
 }
 
 #[gpui_kit::test]

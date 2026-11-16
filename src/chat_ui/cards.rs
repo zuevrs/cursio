@@ -1819,8 +1819,9 @@ pub(super) fn turn_end(items: &[Item], history: usize, idle: bool, ix: usize) ->
     None
 }
 
-/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it are shown there
-/// all the time, as the copy and the time of day are at the end of that turn, where they are most wanted.
+/// Whether the message at `ix` is the last that the agent said in the last turn that is over. The buttons under it no longer stand for good
+/// (his A933g: they come with the pointer under every answer, and a picture of the foot row showed `copy`, `fork` and the time all the time under
+/// this one); what still reads this is the signature of the answer's rows (`code_blocks::build_rows_range`).
 ///
 /// A turn with a footer is over at it, and it is the last of them when no footer comes after (`last_footer`). The last turn that was told again
 /// from a session has no footer: it is the last turn that is over while it is the end of what was told (`turn_end` says whether it is over) and no
@@ -1841,9 +1842,6 @@ pub(super) fn closes_last_turn(items: &[Item], history: usize, last_footer: Opti
 pub(super) struct StripFacts {
     pub(super) actions: Vec<Action>,
     pub(super) copied: bool,
-    /// The buttons are shown whether or not the pointer is on the message: it is the last answer of the last turn that is over, or
-    /// the message that began that turn.
-    pub(super) for_good: bool,
     /// The buttons have no room of their own under the answer: they stand in the room that the next row has above it (`Slot::over`).
     pub(super) over: bool,
     pub(super) focus: FocusHandle,
@@ -1890,14 +1888,8 @@ pub(super) fn strip_facts(ix: usize, item: &Item, view: &WeakEntity<ChatView>, c
             None => Then::Revert,
         };
         let can_edit = by_user && edit_box::editable(actual, &chat_msgs::Now::of(log));
-        let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
-            this.render_summary.last_footer
-        } else {
-            log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
-        };
-        let for_good = if by_user { user_box::begins_last_turn(&log.items, log.history, idle, ix) } else { closes_last_turn(&log.items, log.history, last_footer, idle, ix) };
         let over = !by_user && this.slots.get(ix).is_some_and(|slot| slot.over);
-        Some(StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, can_edit })
+        Some(StripFacts { actions, copied, over, focus, confirm, stamp, asking, then, can_edit })
     })
     .ok()
     .flatten()
@@ -1934,8 +1926,8 @@ pub(super) fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString
     element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
 }
 
-/// The line of the buttons under an answer that is not the last of a turn that is over, faded in over `COME` (100 ms) when the pointer comes onto the message and out
-/// over the same when it leaves (F14), where `when_pointed` flashed them. `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`);
+/// The line of the buttons under an answer, faded in over `COME` (100 ms) when the pointer comes onto the message and out
+/// over the same when it leaves (F14), where `when_pointed` flashed them; the last answer of a turn that is over has it too (his A933g). `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`);
 /// the keyboard among the buttons shows them at once, as it did. Where motion is not wanted the line is there or not in the frame that the pointer comes or goes.
 #[derive(IntoElement)]
 struct Pointed {
@@ -2012,13 +2004,14 @@ pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement
 
 /// The buttons under what the agent said: copy and fork (`chat_msgs::actions` says which a message has now). They are in the
 /// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`Pointed`) or
-/// the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
+/// the keyboard is among them, under every answer (his A933g: the last answer of a turn that is over had them for good, and now keeps only
+/// the room), and stay while a question is under the message. A script knows each as
 /// `msg-NAME-N`, N being the place of the message among the items; the copy is also `chat-copy-N`, the name that the copy at the end of a
 /// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
 /// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
 /// said has its buttons in the corner of its box instead (`user_row`).
 pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
+    let StripFacts { actions, copied, over, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
     }
@@ -2076,14 +2069,14 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .children(buttons)
         .when(copied, |this| this.child(div().px(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child("Copied")))
         .children(time);
-    // Under the last answer of a turn that is over, or while a question is under the message, the buttons are there for good; under every other answer they fade in
-    // with the pointer (`Pointed`, which the layer over the message's column, `pointer_here`, tells).
-    let pointed = !for_good && questions.is_none();
-    let on = pointed && view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
+    // While a question is under the message its buttons stay in sight; under every answer, the last of a turn that is over too (his A933g), they fade in with the
+    // pointer (`Pointed`, which the layer over the message's column, `pointer_here`, tells).
     match questions {
         Some(questions) => Some(div().w_full().flex().flex_col().child(line).child(questions).into_any_element()),
-        None if pointed => Some(Pointed { ix, on, line }.into_any_element()),
-        None => Some(line.into_any_element()),
+        None => {
+            let on = view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
+            Some(Pointed { ix, on, line }.into_any_element())
+        }
     }
 }
 
@@ -2113,8 +2106,8 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
 
 /// The corner of his box: the time that he said it, quiet, and the buttons of his message (`chat_msgs::actions`), at the right, as wide as
 /// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
-/// faded in while the pointer is over the message or the keyboard is among its buttons, and is there for good under the last turn that is
-/// over (`StripFacts::for_good`). No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
+/// faded in while the pointer is over the message or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
+/// one that began the last turn that is over), and stays while a question is under the message. No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
 /// own: it does not open or cut the box under it.
 pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> gpui_kit::Stateful<Div> {
     // The corner is on the box, which is a lit step of its own in every scheme: its quiet words and the tone of a lit button follow it.
@@ -2146,7 +2139,7 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         .gap(px(2.0))
         .children(time)
         .children(buttons);
-    if facts.for_good || has_questions { corner } else { when_pointed(corner, group) }
+    if has_questions { corner } else { when_pointed(corner, group) }
 }
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would

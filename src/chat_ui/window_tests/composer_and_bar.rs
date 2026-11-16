@@ -153,12 +153,8 @@ fn the_buttons_of_what_the_user_said_are_in_the_corner_of_its_box_with_its_time_
             let one_line = 2.0 * S2 + PROSE * PROSE_LINE;
             assert!((card.3 - one_line).abs() <= 2.0, "the box of a short message is {one_line} high with its corner, got {card:?}");
         }
-        // The buttons are shown for good only under the last turn that is over.
-        let weak = view.downgrade();
-        let first = Item::User { text: "fix the build".into(), queued: false, files: Vec::new() };
-        let last = Item::User { text: "and the tests".into(), queued: false, files: Vec::new() };
-        assert!(!strip_facts(0, &first, &weak, cx).expect("facts").for_good, "an older turn shows its corner when it is pointed at");
-        assert!(strip_facts(3, &last, &weak, cx).expect("facts").for_good, "the last turn that is over has it for good");
+        // Mended to the new fact (his A933g): the corner of the message that began the last turn is not shown for good either; that it comes with the pointer on every message
+        // is pinned in `user_unframed.rs`.
         let send = boxes["chat-send"];
         assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the box of Send does not move while the button inside it grows, got {send:?}");
         // What was said by the agent has no pill: its buttons are a row of their own, and its time is a line.

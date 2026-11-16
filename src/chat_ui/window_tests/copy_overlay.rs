@@ -1,7 +1,8 @@
 //! The copy line under an older answer (`fix8_copy_overlay`): it stands where the line of the last answer stands in flow, wholly under the
 //! answer's bottom edge, and keeps no room of its own, so the next row stands 28 points from the answer (the line and 4 points of air) where
 //! it stood 38; it is lit by the pointer being on the answer or on the line itself, and no row moves when it shows. The last answer of a turn
-//! that is over keeps what it had: the line in the open, in the room under it, and it is at the same place when a row comes after it.
+//! that is over keeps what it had of room: the line in the room under it, at the same place when a row comes after it; the pointer lights it too, as it lights every
+//! line, where it stood in the open before (his A933g).
 //! The rule that says which answer is which is `list_slots::row_after_answer` (`tests/strip_over.rs`).
 
 use super::*;
@@ -123,7 +124,7 @@ fn a_thread_that_keeps_checkpoints_has_the_same_28_points_for_the_checkpoint_of_
 }
 
 #[gpui_kit::test]
-fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_open_in_the_room_under_it(cx: &mut TestAppContext) {
+fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_room_under_it_and_the_older_one_has_none(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, two_turns());
     size_to(cx, handle, 860.0, 760.0);
     let found = boxes(cx, handle);
@@ -135,9 +136,10 @@ fn the_last_answer_of_a_turn_that_is_over_keeps_its_line_in_the_open_in_the_room
         let weak = view.downgrade();
         let item = Item::Said(String::new());
         let facts = strip_facts(4, &item, &weak, cx).expect("facts");
-        assert!(facts.for_good && !facts.over, "the last answer shows its line for good and keeps its room");
+        // Mended to the new fact (his A933g): both lines come with the pointer now, the last answer's no longer stands in the open; what tells them apart is the room.
+        assert!(!facts.over, "the last answer keeps its room");
         let facts = strip_facts(1, &item, &weak, cx).expect("facts");
-        assert!(!facts.for_good && facts.over, "the older one shows it when it is pointed at and keeps no room");
+        assert!(facts.over, "the older one keeps no room");
         let _ = &terminal;
     });
 }
@@ -233,8 +235,8 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
     assert!((STRIP_GAP - 1.0..STRIP_GAP + STRIP / 2.0).contains(&gap), "and the next message stands {STRIP_GAP} points under the answer, and not {} as it did: {gap}", STEP + STRIP);
     let weak = view.downgrade();
     let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
-    assert!(facts.for_good && facts.over, "until its turn ends the line is still shown for good, and it has no room of its own");
-    // The turn is answered and ends: the line of the first answer goes back to being shown when it is pointed at, and nothing moves.
+    assert!(facts.over, "the line has no room of its own now that a row comes after the answer, while the turn of that row goes on");
+    // The turn is answered and ends: nothing moves.
     hear(cx, &[said(&answer("second")), end()]);
     settle(cx, handle);
     let ended = boxes(cx, handle);
@@ -243,7 +245,7 @@ fn an_answer_gives_up_its_room_when_a_message_comes_after_it_and_no_row_moves_wh
         assert_eq!(at(&ended, name), at(&begun, name), "{name} did not move when the turn ended");
     }
     let facts = cx.read(|cx| strip_facts(1, &Item::Said(String::new()), &weak, cx).expect("facts"));
-    assert!(!facts.for_good && facts.over, "the first answer is an older one now");
+    assert!(facts.over, "the first answer is an older one now: it has no room of its own");
     let (last, last_strip) = (at(&ended, "chat-said-4"), at(&ended, "msg-strip-4"));
     assert!((last_strip.1 - bottom(last)).abs() <= 1.0, "the new last answer has its line in the room under it: {last_strip:?} under {last:?}");
 }
