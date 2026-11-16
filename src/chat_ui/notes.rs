@@ -222,6 +222,10 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if !bad && let Some(short) = crate::chat::setting_notes::drawn(text) {
         return event_rule(ix, &short, theme, window, view);
     }
+    // A compaction has a row of its own: a hairline with its numbers on it when it was done, one warm line with `Try again` when it could not be (`compaction.rs`).
+    if let Some(kind) = compaction::kind_of(text, bad) {
+        return compaction::row(ix, kind, theme, view, window, cx);
+    }
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
@@ -376,7 +380,9 @@ mod failure;
 mod instruction;
 mod new_tab;
 mod report;
+pub(super) mod compaction;
 
+pub(super) use compaction::wears_a_time;
 pub(super) use new_tab::{ON_ITS_WAY, Refusal};
 pub(super) use failure::{row as failure_row, words_of as failure_words};
 pub(super) use report::row as report_row;
