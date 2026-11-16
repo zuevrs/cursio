@@ -1528,6 +1528,7 @@ pub(super) fn error_button(button: Button, theme: Theme, cx: &App) -> Button {
 pub(super) fn turn_error_line(
     ix: usize,
     words: &str,
+    secs: u64,
     again: bool,
     who: &str,
     model_setting: Option<chat::Setting>,
@@ -1680,7 +1681,9 @@ pub(super) fn turn_error_line(
                     .items_center()
                     .gap(px(S2))
                     .child(div().flex_none().child(glyph(icon, 12.0, danger)))
-                    .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line))),
+                    .child(div().min_w_0().text_color(if again { theme.text } else { dim(theme) }).child(SharedString::from(plain.line)))
+                    // How long the turn ran before it failed, in the quiet colour after the sentence (b2035): `after 3m 12s`. Named `chat-error-after-N`.
+                    .children(chat_states::after_words(secs).map(|after| named(div().flex_none().text_color(dim(theme)).child(SharedString::from(after)), move || format!("chat-error-after-{ix}")))),
             )
             .children(more)
             .children(action_els)

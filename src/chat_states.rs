@@ -1868,6 +1868,25 @@ pub fn stopped_line_words(raw_words: &str) -> String {
     "Stopped".to_string()
 }
 
+/// What an end of a turn says of how long the turn ran, after its first words: `after 3m 12s` (b2035, the study `research105a` R04: every end of a turn carries
+/// its duration, as Orca's `Interrupted after ...` and `Failed after ...` do). It is the turn's own time, told with the end (`Event::Done`), and no clock is read
+/// here. None where that time is not known: a turn that was told again from a history has none, and a turn that ran less than a second says nothing of it.
+pub fn after_words(secs: u64) -> Option<String> {
+    (secs > 0).then(|| tr_f!("after {took}", took = crate::elapsed::took_secs(secs)))
+}
+
+/// `stopped_line_words`, with the time that the turn ran after its first word: `Stopped after 3m 12s`, `Stopped after 3m 12s · out of output tokens`,
+/// `Stopped after 3m 12s, may still be running`. A turn with no known time says the words of `stopped_line_words`, as it did.
+pub fn stopped_line_words_after(raw_words: &str, secs: u64) -> String {
+    let plain = stopped_line_words(raw_words);
+    let Some(after) = after_words(secs) else {
+        return plain;
+    };
+    // The first word is what ends at the first thing that is no letter (the comma of `Stopped, may still be running`, the space before a reason).
+    let (head, tail) = plain.split_at(plain.find(|ch: char| !ch.is_alphabetic()).unwrap_or(plain.len()));
+    format!("{head} {after}{tail}")
+}
+
 impl Render for States {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // The controls of a state that was left are not there any more.
