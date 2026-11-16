@@ -1898,13 +1898,90 @@ pub(super) fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString
     element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
 }
 
+/// The line of the buttons under an answer that is not the last of a turn that is over, faded in over `COME` (100 ms) when the pointer comes onto the message and out
+/// over the same when it leaves (F14), where `when_pointed` flashed them. `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`);
+/// the keyboard among the buttons shows them at once, as it did. Where motion is not wanted the line is there or not in the frame that the pointer comes or goes.
+#[derive(IntoElement)]
+struct Pointed {
+    ix: usize,
+    on: bool,
+    line: gpui_kit::Stateful<Div>,
+}
+
+impl RenderOnce for Pointed {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        // The kit's transition runs on the wall clock, which a run that steps its motion by hand (`CURSIO_MOTION=step`) cannot step: there the line is there or not at once, as
+        // a picture of such a run wants it (of how things end up).
+        let time = if widgets::moves() && !widgets::step_mode() { widgets::Tempo::COME.time } else { Duration::ZERO };
+        let id: gpui_kit::ElementId = ("chat-strip-fade", self.ix).into();
+        let shown = gpui_kit::base::motion::transition(id, if self.on { 1.0_f32 } else { 0.0 }, gpui_kit::base::motion::Transition::new(time), window, cx);
+        crate::probe::with_opacity(shown, (0.0, 0.0), self.line.opacity(shown).in_focus(|style| style.opacity(1.0)))
+    }
+}
+
+impl ChatView {
+    /// The pointer is on the column of the message at `ix` (`here`) or has left it: the buttons under the message fade in or out (`Pointed`). Only one message has it at a
+    /// time, and a message that says it has left when the pointer is on another one changes nothing.
+    pub(super) fn set_strip_hover(&mut self, ix: usize, here: bool, cx: &mut Context<Self>) {
+        let next = if here {
+            Some(ix)
+        } else if self.strip_hover == Some(ix) {
+            None
+        } else {
+            return;
+        };
+        if self.strip_hover != next {
+            self.strip_hover = next;
+            cx.notify();
+        }
+    }
+}
+
+/// A clear layer of the size of a message's column that tells the Thread whether the pointer is on the message (`ChatView::strip_hover`), for the buttons under it that fade
+/// in with the pointer (`Pointed`). It paints nothing and takes no press: its hitbox is a normal one, which everything over or under it keeps hearing through, and it
+/// stands first in the column, where the column's own box is. What it says is compared with what the Thread holds at every frame and at every move of the pointer, so a row
+/// that was rebuilt, or scrolled away and back while the pointer was somewhere else, is never left lit.
+pub(super) fn pointer_here(ix: usize, view: &WeakEntity<ChatView>) -> AnyElement {
+    let view = view.clone();
+    let check = {
+        let view = view.clone();
+        std::rc::Rc::new(move |here: bool, cx: &mut App| {
+            if view.read_with(cx, |this, _| (this.strip_hover == Some(ix)) != here).unwrap_or(false) {
+                view.update(cx, |this, cx| this.set_strip_hover(ix, here, cx)).ok();
+            }
+        })
+    };
+    gpui_kit::canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, gpui_kit::HitboxBehavior::Normal),
+        move |_, hitbox, window, cx| {
+            // At this frame, told once it is drawn (the library's own hover does the same), and at every move after it.
+            let here = hitbox.is_hovered(window);
+            if view.read_with(cx, |this, _| (this.strip_hover == Some(ix)) != here).unwrap_or(false) {
+                let check = check.clone();
+                window.defer(cx, move |_, cx| check(here, cx));
+            }
+            window.on_mouse_event(move |_: &gpui_kit::MouseMoveEvent, phase, window, cx| {
+                if phase.bubble() {
+                    check(hitbox.is_hovered(window), cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// The buttons under what the agent said: copy and fork (`chat_msgs::actions` says which a message has now). They are in the
-/// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`group` is its
-/// column) or the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
+/// row all the time, so that nothing moves when they show: they are faded in while the pointer is over the message (`Pointed`) or
+/// the keyboard is among them, and are there for good under the last answer of a turn that is over. A script knows each as
 /// `msg-NAME-N`, N being the place of the message among the items; the copy is also `chat-copy-N`, the name that the copy at the end of a
 /// turn had. The copy is the first of the buttons and the strip starts at the column, so that the buttons of every message stand at one x;
-/// the time that its turn ended is quiet at the other end. What the user said has its buttons in the corner of its box instead (`user_row`).
-pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> Option<AnyElement> {
+/// the time that its turn ended is quiet, right after the last button (one cluster at the left, not a column away at the other edge). What the user
+/// said has its buttons in the corner of its box instead (`user_row`).
+pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
     let StripFacts { actions, copied, for_good, over, focus, confirm, stamp, asking, then, .. } = strip_facts(ix, item, view, cx)?;
     if actions.is_empty() {
         return None;
@@ -1960,12 +2037,16 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
         .flex()
         .items_center()
         .gap(px(2.0))
-        .when(!for_good && questions.is_none(), |this| when_pointed(this, group))
         .children(buttons)
         .when(copied, |this| this.child(div().px(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child("Copied")))
         .children(time);
+    // Under the last answer of a turn that is over, or while a question is under the message, the buttons are there for good; under every other answer they fade in
+    // with the pointer (`Pointed`, which the layer over the message's column, `pointer_here`, tells).
+    let pointed = !for_good && questions.is_none();
+    let on = pointed && view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
     match questions {
         Some(questions) => Some(div().w_full().flex().flex_col().child(line).child(questions).into_any_element()),
+        None if pointed => Some(Pointed { ix, on, line }.into_any_element()),
         None => Some(line.into_any_element()),
     }
 }
