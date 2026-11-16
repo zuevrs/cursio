@@ -1096,15 +1096,24 @@ struct Btn {
     weight: Weight,
     tip: Option<String>,
     off: bool,
+    /// The key that the button says in a cap after its label (`key_hints`), and the number of the ask that a script finds the cap by.
+    key: Option<(key_hints::Key, u64)>,
 }
 
 /// How far the fill of a button of the foot goes beyond its label at each side, in points. The box that a script has for a button is the
 /// label's, and the button is this much wider both ways.
 pub(super) const BUTTON_PAD: f32 = 14.0;
 
-fn foot_button(Btn { id, name, label, weight, tip, off }: Btn, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+fn foot_button(Btn { id, name, label, weight, tip, off, key }: Btn, theme: Theme, cx: &mut App, on: impl Fn(&mut Window, &mut App) + 'static) -> AnyElement {
+    let under = match weight {
+        Weight::Primary => key_hints::Under::Primary,
+        Weight::Quiet => key_hints::Under::Quiet,
+        Weight::Ghost => key_hints::Under::Ghost,
+    };
     let button = gpui_kit::component::button::Button::new(id)
         .label(SharedString::from(label))
+        // A button that cannot be pressed now keeps its cap, dim, so that the row does not move when it can.
+        .when_some(key, |button, (key, ask)| button.child(key_hints::cap(key, ask, under, theme, off)))
         .with_size(Size::Small)
         .h(px(controls::CONTROL))
         .px(px(BUTTON_PAD))
@@ -1148,7 +1157,7 @@ fn way_on_buttons(id: u64, label: &str, list: &super::agent_list::AgentList, off
     let first = list.rows.first().map(|row| row.id.clone()).unwrap_or_default();
     let go = door.clone();
     let main = foot_button(
-        Btn { id: ("ask-continue-with", id as usize).into(), name: "chat-continue-with".to_string(), label: label.to_string(), weight: Weight::Ghost, tip: None, off },
+        Btn { id: ("ask-continue-with", id as usize).into(), name: "chat-continue-with".to_string(), label: label.to_string(), weight: Weight::Ghost, tip: None, off, key: None },
         theme,
         cx,
         move |_, cx| {
@@ -1766,15 +1775,18 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         WayOn::Agents { label, list } if spec.sign_in => Some(way_on_buttons(id, label, list, off, look.door.clone(), theme, cx)),
         _ => None,
     };
+    // The keys that the buttons say (`key_hints`): Return's cap is on the button that the keyboard's ring is round, once the keyboard has been used in the card.
+    let keyed = look.focused && draft.keys;
     let buttons = match &spec.foot {
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
             let sendable = draft.can_send(spec, words);
+            let says = |act: Act| key_hints::key_of(act, spec, draft, keyed).map(|key| (key, id));
             // The card that asks to sign in has no button that gives it up: its rows are the ways, and leaving is Escape.
             let mut buttons = Vec::new();
             if !spec.sign_in {
                 buttons.push(foot_button(
-                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off },
+                    Btn { id: ("ask-skip", id as usize).into(), name: format!("chat-ask-{id}-skip"), label: "Skip".to_string(), weight: Weight::Ghost, tip: None, off, key: says(Act::Skip) },
                     theme,
                     cx,
                     move |window, cx| skip(Act::Skip, window, cx),
@@ -1784,7 +1796,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             // that row is the one that is open, since words are sent when the person says they are done.
             if !spec.answers_by_pick() || draft.other {
                 buttons.push(foot_button(
-                    Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: send_label(spec).to_string(), weight: Weight::Primary, tip: None, off: off || !sendable },
+                    Btn { id: ("ask-send", id as usize).into(), name: format!("chat-ask-{id}-send"), label: send_label(spec).to_string(), weight: Weight::Primary, tip: None, off: off || !sendable, key: says(Act::Send) },
                     theme,
                     cx,
                     move |window, cx| send(Act::Send, window, cx),
@@ -1794,18 +1806,22 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             anatomy::foot(buttons).flex_none().into_any_element()
         }
         Foot::Permit { allow, reject, always } => {
+            // What the `Always allow` button says of what it covers depends on the room the line has for it beside the other two, as it was. The keys that the buttons say
+            // (`key_hints`) come after the words and never take their room: where the line has no room left for the caps beside the words that were chosen, the buttons say
+            // none (a hint is not worth a second line of buttons).
+            let others: Vec<&str> = reject.iter().map(|verb| verb.label.as_str()).chain(std::iter::once(allow.label.as_str())).collect();
+            let said = always.as_ref().map(|always| always_words::words(always, &others, look.across));
+            let caps = key_hints::fit(said.as_ref().map(|said| said.label.as_str()), &others, look.across);
+            let says = |act: Act| if caps { key_hints::key_of(act, spec, draft, keyed).map(|key| (key, id)) } else { None };
             let mut buttons = Vec::new();
-            if let Some(always) = always {
+            if let (Some(always), Some(said)) = (always, said) {
                 let name = match always.offer {
                     Some(offer) => format!("chat-ask-{id}-{offer}"),
                     None => format!("chat-ask-session-{id}"),
                 };
                 let tap = on.clone();
-                // What the button says of what it covers depends on the room the line has for it beside the other two.
-                let others: Vec<&str> = reject.iter().map(|verb| verb.label.as_str()).chain(std::iter::once(allow.label.as_str())).collect();
-                let said = always_words::words(always, &others, look.across);
                 buttons.push(foot_button(
-                    Btn { id: ("ask-always", id as usize).into(), name, label: said.label, weight: Weight::Ghost, tip: Some(said.tip), off },
+                    Btn { id: ("ask-always", id as usize).into(), name, label: said.label, weight: Weight::Ghost, tip: Some(said.tip), off, key: says(Act::Always) },
                     theme,
                     cx,
                     move |window, cx| tap(Act::Always, window, cx),
@@ -1814,7 +1830,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             if let Some(reject) = reject {
                 let tap = on.clone();
                 buttons.push(foot_button(
-                    Btn { id: ("ask-reject", id as usize).into(), name: format!("chat-ask-{id}-{}", reject.offer), label: reject.label.clone(), weight: Weight::Quiet, tip: None, off },
+                    Btn { id: ("ask-reject", id as usize).into(), name: format!("chat-ask-{id}-{}", reject.offer), label: reject.label.clone(), weight: Weight::Quiet, tip: None, off, key: says(Act::Reject) },
                     theme,
                     cx,
                     move |window, cx| tap(Act::Reject, window, cx),
@@ -1830,13 +1846,14 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                     // The one way of a sign-in has what the agent says of it for its tip (its name for it may be a command).
                     tip: spec.sign_tip.clone(),
                     off,
+                    key: says(Act::Allow),
                 },
                 theme,
                 cx,
                 move |window, cx| tap(Act::Allow, window, cx),
             ));
             // The ring of the keyboard is on the button it is on, while the card has it (as the rows have theirs).
-            let ring = look.focused && draft.keys;
+            let ring = keyed;
             let mut ringed: Vec<AnyElement> =
                 buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, (ring && draft.cursor == Some(at)).then_some(id), theme)).collect();
             let allow = ringed.pop();
@@ -2076,6 +2093,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 mod plan_body;
 mod plan_steps;
 mod always_words;
+mod key_hints;
 pub(super) use plan_body::said_above as plan_said_above;
 #[cfg(test)]
 pub(super) use plan_body::fold_height as plan_fold;
@@ -2095,6 +2113,8 @@ mod always_words_tests;
 mod secret_card_tests;
 #[cfg(test)]
 mod sign_in_words_tests;
+#[cfg(test)]
+mod key_hint_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

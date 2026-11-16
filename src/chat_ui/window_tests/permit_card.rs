@@ -81,10 +81,14 @@ fn the_first_tab_shows_a_ring_round_allow_that_takes_nothing_from_the_button_and
         let tabbed = drawn_again(window, cx);
         let ring = *tabbed.get("chat-ask-1-ring").unwrap_or_else(|| panic!("the ring is drawn after the first Tab: {:?}", names_with(&tabbed, "chat-ask-")));
         let allow = tabbed["chat-ask-1-0"];
-        // The button is what it was: the same place and the same size, the ring takes two points from nothing.
-        for (was, is, what) in [(allow_at_rest.0, allow.0, "x"), (allow_at_rest.1, allow.1, "y"), (allow_at_rest.2, allow.2, "width"), (allow_at_rest.3, allow.3, "height")] {
+        // The button is what it was but for the key that came on it: the same y, the same height and the same right edge (the foot stands flush right), the ring takes two points from
+        // nothing. MENDED to the new fact (b2060, N04): the keyboard is on Allow now, so its Return shows on it (`Allow ↵`), and the button is as wide as its key is more.
+        let cap = *tabbed.get("chat-key-ask-1-return").unwrap_or_else(|| panic!("Allow says its key once the keyboard is on it: {:?}", names_with(&tabbed, "chat-")));
+        for (was, is, what) in [(allow_at_rest.1, allow.1, "y"), (allow_at_rest.3, allow.3, "height"), (allow_at_rest.0 + allow_at_rest.2, allow.0 + allow.2, "right edge")] {
             assert!((was - is).abs() < 0.25, "the {what} of Allow was {was} and is {is} with the ring on it");
         }
+        let grew = allow.2 - allow_at_rest.2;
+        assert!(grew >= cap.2 - 0.25 && grew <= cap.2 + 12.0, "Allow grew by {grew} for a key {} wide and the space before it", cap.2);
         // The ring lies round the button, outside its box by the two points of the ring of every control, so it is not drawn over its fill.
         let button = pill(allow);
         let want = (button.0 - 2.0, button.1 - 2.0, button.2 + 4.0, button.3 + 4.0);
