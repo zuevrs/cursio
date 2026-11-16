@@ -60,9 +60,10 @@ fn a_command_that_has_run_for_six_seconds_has_how_long_and_a_quiet_stop_command_
         .unwrap();
 }
 
+// One window to a test: a window test holds the lock of the process for as long as its guard lives, and a second `chat_window` under the first one's guard waits for it for good.
 #[gpui_kit::test]
-fn under_five_seconds_a_command_has_no_button_and_no_time_and_a_command_nobody_can_name_never_has_one(cx: &mut TestAppContext) {
-    // Under five seconds: the engine names it, the row is too young for a press.
+fn under_five_seconds_a_command_has_no_button_and_no_time_though_the_engine_names_it(cx: &mut TestAppContext) {
+    // The engine names it, the row is too young for a press.
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_build(Some(("b1", StopState::Running))));
     handle
         .update(cx, |_, window, cx| {
@@ -73,6 +74,10 @@ fn under_five_seconds_a_command_has_no_button_and_no_time_and_a_command_nobody_c
             assert!(names_with(&boxes, "chat-stop-command").is_empty() && names_with(&boxes, "chat-command-time").is_empty(), "three seconds: {:?}", names_with(&boxes, "chat-"));
         })
         .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_command_that_nobody_can_name_has_no_button_however_long_it_runs(cx: &mut TestAppContext) {
     // No word of a process (an agent whose call has no process the window can see): twelve seconds are not enough.
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_build(None));
     handle
@@ -83,7 +88,10 @@ fn under_five_seconds_a_command_has_no_button_and_no_time_and_a_command_nobody_c
             assert!(names_with(&boxes, "chat-stop-command").is_empty() && names_with(&boxes, "chat-command-time").is_empty(), "nothing names a process: {:?}", names_with(&boxes, "chat-"));
         })
         .unwrap();
-    // The engine named another call: this one has none.
+}
+
+#[gpui_kit::test]
+fn a_process_that_the_engine_named_for_another_call_gives_this_one_no_button(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, a_build(Some(("somebody-else", StopState::Running))));
     handle
         .update(cx, |_, window, cx| {
