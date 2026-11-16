@@ -317,6 +317,8 @@ mod suggest;
 mod later_ask;
 // The card of the helpers that one agent started, from three of them on: one head that counts them, a row for each, `Stop all`, and the ones that are over folded.
 mod helper_group;
+// What a helper's own Thread says: whose helper it is and the brief that it was sent, and where each answer went.
+mod helper_intro;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
