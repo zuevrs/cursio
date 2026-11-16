@@ -1,7 +1,8 @@
 //! What the rows of a Thread do when the width of the pane changes (a split, a dock that opens, the drag of an edge; `scroller/reflow.rs`): the row at the
-//! top of the list keeps its place, the rows after a paragraph that wraps again come to theirs over a tenth of a second and a little more and do not jump,
-//! and a window that wants no motion, one that is not in front and a change of more than a screenful move them at once, as they were moved before. The
-//! numbers are read the way the scan reads them (`scroll_scan`): from where the rows were drawn in each frame, with the clock moved by hand.
+//! top of the list keeps its place (a reader at the end of the Thread goes on following the end), the rows after a paragraph that wraps again come to theirs over a
+//! tenth of a second and a little more and do not jump, and a window that wants no motion, one that is not in front and a change of more than 160 points in one row
+//! move them at once, as they were moved before. The numbers are read the way the scan reads them (`scroll_scan`): from where the rows were drawn in each frame, with the
+//! clock moved by hand.
 //!
 //! The row that changes most is found first in a window that wants no motion, where every row is at its new height in the frame that follows the change
 //! (`plan`); the same Thread is then opened again and the same change is drawn frame by frame, and the distance between that row and the one after it,
@@ -9,6 +10,7 @@
 
 use super::scroll_scan::*;
 use super::*;
+use crate::chat_ui::scroller::reflow::MOST;
 use crate::chat_ui::scroller::rows_asked;
 
 /// How far above the end of the Thread the reader is. Far enough that the rows under the one at the top fill the pane at either width: a Thread that has less than a pane under
@@ -84,8 +86,13 @@ fn top_held(plan: &Plan, tops: &[f32]) -> bool {
 /// Reads the plan of a change of the pane from `from` to `to` for a Thread that the reader has scrolled up in: where the rows are in the frame that follows the change in a
 /// window that wants no motion (it is the layout at the new width, which every row has at once), against where they were.
 fn plan(cx: &mut TestAppContext, scene: &Scene, from: (f32, f32), to: (f32, f32)) -> Plan {
+    plan_at(cx, scene, from, to, Start::Above(ABOVE))
+}
+
+/// The same for a reader who is where `start` says.
+fn plan_at(cx: &mut TestAppContext, scene: &Scene, from: (f32, f32), to: (f32, f32), start: Start) -> Plan {
     let opened = scene.open(cx, from);
-    opened.put(cx, Start::Above(ABOVE));
+    opened.put(cx, start);
     let before = opened.draw(cx);
     let calm = Calm::on(cx);
     resize(&opened, cx, (to.0, from.1));
@@ -135,8 +142,14 @@ impl Holds {
 /// A window of the Thread that has been drawn at `from` and is put where `plan` read it, with the pane then taken to `to`: the frames that follow, the first at once and the others
 /// `FRAME` after one another, `frames` of them. What each of them drew: the distance of the plan's row from the one after it, and the top of the row at the top of the list.
 fn track(cx: &mut TestAppContext, scene: &Scene, plan: &Plan, from: (f32, f32), to: (f32, f32), frames: usize, told: Told) -> (Vec<f32>, Vec<f32>) {
+    let (heights, tops, _) = track_at(cx, scene, plan, (from, to), frames, told, Start::Above(ABOVE));
+    (heights, tops)
+}
+
+/// The same for a reader who is where `start` says; and in each frame, whether the list follows the end.
+fn track_at(cx: &mut TestAppContext, scene: &Scene, plan: &Plan, (from, to): ((f32, f32), (f32, f32)), frames: usize, told: Told, start: Start) -> (Vec<f32>, Vec<f32>, Vec<bool>) {
     let opened = scene.open(cx, from);
-    opened.put(cx, Start::Above(ABOVE));
+    opened.put(cx, start);
     let before = opened.draw(cx);
     let same = rows_of(&before).into_iter().find(|row| row.item == plan.row).expect("the row of the plan is in sight again");
     assert!((same.height - plan.old).abs() < 0.5, "the Thread is drawn as it was when it was planned: {} against {}", same.height, plan.old);
@@ -151,7 +164,11 @@ fn track(cx: &mut TestAppContext, scene: &Scene, plan: &Plan, from: (f32, f32), 
         (Some(row), Some(next)) => next - row,
         _ => f32::NAN,
     };
-    (seen.iter().map(distance).collect(), seen.iter().map(|snap| snap.top_of(plan.top.0).unwrap_or(f32::NAN)).collect())
+    (
+        seen.iter().map(distance).collect(),
+        seen.iter().map(|snap| snap.top_of(plan.top.0).unwrap_or(f32::NAN)).collect(),
+        seen.iter().map(|snap| snap.follows).collect(),
+    )
 }
 
 /// Reduce motion asked for, and given back when the test ends, well or not (`widgets::ASKED_FOR_LESS` is the process's). A test that goes on to open another window after it
@@ -233,12 +250,40 @@ fn a_wider_pane_eases_the_rows_that_wrap_again_the_other_way_and_the_row_at_the_
     assert!(top_held(&plan, &tops), "the row at the top of the list stands where it stood in every frame: {tops:.1?} against {} before and {} at the new width", plan.top.1, plan.top_after);
 }
 
+/// A reader at the end of the Thread is who a split or a dock meets most: the list follows the end, and the rows that were in sight settle to their new heights in the same way,
+/// the list going on following the end in every frame.
+#[gpui_kit::test]
+fn a_reader_at_the_end_of_the_thread_sees_the_rows_ease_and_the_list_goes_on_following_the_end(cx: &mut TestAppContext) {
+    let scene = thread(30);
+    let plan = plan_at(cx, &scene, BIG, SMALL, Start::End);
+    eprintln!("at the end: the row {} was {:.1} tall and is {:.1}", plan.row, plan.old, plan.new);
+    assert!(plan.new > plan.old + 20.0, "the answers wrap into more lines in the narrow pane: {} to {}", plan.old, plan.new);
+    let (heights, _, follows) = track_at(cx, &scene, &plan, (BIG, SMALL), 10, Told::Front, Start::End);
+    eprintln!("at the end: the box of the row, at 0, 17, 33, 50, 67, 83, 100, 117, 133 and 150 ms: {heights:.1?}");
+    assert!(follows.iter().all(|follows| *follows), "the list goes on following the end in every frame: {follows:?}");
+    assert!((heights[0] - plan.old).abs() < 1.0, "in the frame that changes the pane the row is as tall as it was: {} against {}", heights[0], plan.old);
+    assert!(heights[1] > plan.old + 3.0 && heights[1] < plan.new - 3.0, "17 ms after, it is on its way: {} between {} and {}", heights[1], plan.old, plan.new);
+    assert!(heights.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "and it never goes back on the way: {heights:?}");
+    assert!((heights[9] - plan.new).abs() < 0.5, "150 ms after it is as tall as it is: {} against {}", heights[9], plan.new);
+}
+
 /// A change of more than 160 points in one row is not eased: the pane's change is a jump of the page, and the row is as tall as it is one frame after (the frame that changes
-/// the pane has the height that the row was, the list having measured the new one in it for the first time).
+/// the pane has the height that the row was, the list having measured the new one in it for the first time). Answers that change by less settle in the same kind of Thread, which
+/// is what tells a rule that holds a row back from a list in which no row settles.
 #[gpui_kit::test]
 fn a_row_that_changes_by_more_than_160_points_is_as_tall_as_it_is_one_frame_after_the_change(cx: &mut TestAppContext) {
     // A tall pane, so that an answer and the row after it are both drawn at either width (at the narrow one the answer is taller than a pane of `SMALL`'s height).
     let (wide, narrow) = ((BIG.0, 1_600.0), (SMALL.0, 1_600.0));
+    // Answers of fifty words change by about a hundred points: they settle.
+    let near = long_turns(8, 50);
+    let near_plan = plan(cx, &near, wide, narrow);
+    eprintln!("near: the row {} was {:.1} tall and is {:.1}", near_plan.row, near_plan.old, near_plan.new);
+    assert!(near_plan.new - near_plan.old > 40.0 && near_plan.new - near_plan.old < MOST, "a short answer wraps into more lines, but not by a page: {} to {}", near_plan.old, near_plan.new);
+    let (settling, _) = track(cx, &near, &near_plan, wide, narrow, 4, Told::Front);
+    eprintln!("near: the box of the row, at 0, 17, 33 and 50 ms: {settling:.1?}");
+    assert!((settling[0] - near_plan.old).abs() < 1.0, "in the frame that changes the pane the row is as tall as it was: {} against {}", settling[0], near_plan.old);
+    assert!(settling[1] > near_plan.old + 3.0 && settling[1] < near_plan.new - 3.0, "17 ms after, it is on its way: {} between {} and {}", settling[1], near_plan.old, near_plan.new);
+    // Answers of a hundred and sixty words change by a page: they do not.
     let scene = long_turns(8, 160);
     let plan = plan(cx, &scene, wide, narrow);
     eprintln!("long: the row {} was {:.1} tall and is {:.1}", plan.row, plan.old, plan.new);
