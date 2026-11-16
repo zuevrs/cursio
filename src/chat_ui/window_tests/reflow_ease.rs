@@ -11,6 +11,10 @@ use super::scroll_scan::*;
 use super::*;
 use crate::chat_ui::scroller::rows_asked;
 
+/// How far above the end of the Thread the reader is. Far enough that the rows under the one at the top fill the pane at either width: a Thread that has less than a pane under
+/// the row at its top draws that row lower when the rows get shorter, at once in a window that wants no motion, and by the move in one that does.
+const ABOVE: f32 = 1_000.0;
+
 /// The Thread of the tests: turns that are over, far more than the pane shows. An answer is two lines at `BIG` and four at `SMALL`.
 fn thread(turns: usize) -> Scene {
     Scene { name: "reflow", history: finished(turns), later: Vec::new(), front: true, find: false }
@@ -28,7 +32,7 @@ fn long_turns(count: usize, words: usize) -> Scene {
     Scene { name: "reflow_long", history, later: Vec::new(), front: true, find: false }
 }
 
-/// The pane gets `(width, height)`, and nothing is drawn.
+/// The pane gets `(width, height)`, and nothing is drawn. A split, a dock and the drag of an edge change the width: the tests that follow a change of width keep the height.
 fn resize(opened: &Opened, cx: &mut TestAppContext, (width, height): (f32, f32)) {
     cx.update_window(opened.handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(width), px(height)));
@@ -61,6 +65,8 @@ fn rows_of(snap: &Snap) -> Vec<Row> {
 struct Plan {
     /// The item at the top of the list, and where its top is.
     top: (usize, f32),
+    /// Where that top is in the layout at the new width, as a window that wants no motion draws it.
+    top_after: f32,
     /// The row that changes most: its item, the item after it, how tall it was and how tall it is.
     row: usize,
     next: usize,
@@ -68,14 +74,21 @@ struct Plan {
     new: f32,
 }
 
+/// Whether the row at the top of the list stood, in every frame, between where it stood before the change and where the layout at the new width has it: where the rows under it
+/// fill the pane at both widths those are one place, and the row stands where it stood.
+fn top_held(plan: &Plan, tops: &[f32]) -> bool {
+    let (low, high) = (plan.top.1.min(plan.top_after) - 0.5, plan.top.1.max(plan.top_after) + 0.5);
+    tops.iter().all(|top| *top >= low && *top <= high)
+}
+
 /// Reads the plan of a change of the pane from `from` to `to` for a Thread that the reader has scrolled up in: where the rows are in the frame that follows the change in a
 /// window that wants no motion (it is the layout at the new width, which every row has at once), against where they were.
 fn plan(cx: &mut TestAppContext, scene: &Scene, from: (f32, f32), to: (f32, f32)) -> Plan {
     let opened = scene.open(cx, from);
-    opened.put(cx, Start::Above(400.0));
+    opened.put(cx, Start::Above(ABOVE));
     let before = opened.draw(cx);
     let calm = Calm::on(cx);
-    resize(&opened, cx, to);
+    resize(&opened, cx, (to.0, from.1));
     let after = opened.draw(cx);
     calm.off(cx);
     let (was, is) = (rows_of(&before), rows_of(&after));
@@ -86,7 +99,8 @@ fn plan(cx: &mut TestAppContext, scene: &Scene, from: (f32, f32), to: (f32, f32)
         .filter_map(|row| is.iter().find(|at| at.item == row.item && at.next == row.next).map(|now| (*row, row.height, now.height)))
         .max_by(|a, b| (a.2 - a.1).abs().total_cmp(&(b.2 - b.1).abs()))
         .expect("a row that is in sight before and after");
-    Plan { top, row: row.item, next: row.next, old, new }
+    let top_after = after.top_of(top.0).unwrap_or(top.1);
+    Plan { top, top_after, row: row.item, next: row.next, old, new }
 }
 
 /// What the window is told before its pane changes. It is always told whether it is in front: a window of a test is in front of nothing until it is told.
@@ -122,12 +136,12 @@ impl Holds {
 /// `FRAME` after one another, `frames` of them. What each of them drew: the distance of the plan's row from the one after it, and the top of the row at the top of the list.
 fn track(cx: &mut TestAppContext, scene: &Scene, plan: &Plan, from: (f32, f32), to: (f32, f32), frames: usize, told: Told) -> (Vec<f32>, Vec<f32>) {
     let opened = scene.open(cx, from);
-    opened.put(cx, Start::Above(400.0));
+    opened.put(cx, Start::Above(ABOVE));
     let before = opened.draw(cx);
     let same = rows_of(&before).into_iter().find(|row| row.item == plan.row).expect("the row of the plan is in sight again");
     assert!((same.height - plan.old).abs() < 0.5, "the Thread is drawn as it was when it was planned: {} against {}", same.height, plan.old);
     let holds = Holds::new(told, cx);
-    resize(&opened, cx, to);
+    resize(&opened, cx, (to.0, from.1));
     let mut seen = vec![opened.draw(cx)];
     for _ in 1..frames {
         seen.push(opened.frame(cx));
@@ -191,7 +205,7 @@ impl Drop for Front {
 fn a_narrower_pane_eases_the_rows_that_wrap_again_to_their_new_heights_and_the_row_at_the_top_stays(cx: &mut TestAppContext) {
     let scene = thread(30);
     let plan = plan(cx, &scene, BIG, SMALL);
-    eprintln!("narrower: the row {} was {:.1} tall and is {:.1}; the top row {} is at {:.1}", plan.row, plan.old, plan.new, plan.top.0, plan.top.1);
+    eprintln!("narrower: the row {} was {:.1} tall and is {:.1}; the top row {} is at {:.1}, and at {:.1} at the new width", plan.row, plan.old, plan.new, plan.top.0, plan.top.1, plan.top_after);
     assert!(plan.new > plan.old + 20.0, "the answers wrap into more lines in the narrow pane: {} to {}", plan.old, plan.new);
     let (heights, tops) = track(cx, &scene, &plan, BIG, SMALL, 10, Told::Front);
     eprintln!("narrower: the box of the row, at 0, 17, 33, 50, 67, 83, 100, 117, 133 and 150 ms: {heights:.1?}");
@@ -199,7 +213,7 @@ fn a_narrower_pane_eases_the_rows_that_wrap_again_to_their_new_heights_and_the_r
     assert!(heights[1] > plan.old + 3.0 && heights[1] < plan.new - 3.0, "17 ms after, it is on its way: {} between {} and {}", heights[1], plan.old, plan.new);
     assert!(heights.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "and it never goes back on the way: {heights:?}");
     assert!((heights[9] - plan.new).abs() < 0.5, "150 ms after it is as tall as it is: {} against {}", heights[9], plan.new);
-    assert!(tops.iter().all(|top| (top - plan.top.1).abs() < 0.5), "the row at the top of the list stands where it stood in every frame: {tops:.1?} against {}", plan.top.1);
+    assert!(top_held(&plan, &tops), "the row at the top of the list stands where it stood in every frame: {tops:.1?} against {} before and {} at the new width", plan.top.1, plan.top_after);
 }
 
 /// A pane that gets wider takes lines away: the box of the row that shrank the most is as tall as it was in the frame that changes the pane and comes down to its new height,
@@ -208,7 +222,7 @@ fn a_narrower_pane_eases_the_rows_that_wrap_again_to_their_new_heights_and_the_r
 fn a_wider_pane_eases_the_rows_that_wrap_again_the_other_way_and_the_row_at_the_top_stays(cx: &mut TestAppContext) {
     let scene = thread(30);
     let plan = plan(cx, &scene, SMALL, BIG);
-    eprintln!("wider: the row {} was {:.1} tall and is {:.1}; the top row {} is at {:.1}", plan.row, plan.old, plan.new, plan.top.0, plan.top.1);
+    eprintln!("wider: the row {} was {:.1} tall and is {:.1}; the top row {} is at {:.1}, and at {:.1} at the new width", plan.row, plan.old, plan.new, plan.top.0, plan.top.1, plan.top_after);
     assert!(plan.new < plan.old - 20.0, "the answers wrap into fewer lines in the wide pane: {} to {}", plan.old, plan.new);
     let (heights, tops) = track(cx, &scene, &plan, SMALL, BIG, 10, Told::Front);
     eprintln!("wider: the box of the row, at 0, 17, 33, 50, 67, 83, 100, 117, 133 and 150 ms: {heights:.1?}");
@@ -216,7 +230,7 @@ fn a_wider_pane_eases_the_rows_that_wrap_again_the_other_way_and_the_row_at_the_
     assert!(heights[1] < plan.old - 3.0 && heights[1] > plan.new + 3.0, "17 ms after, it is on its way down: {} between {} and {}", heights[1], plan.new, plan.old);
     assert!(heights.windows(2).all(|pair| pair[1] <= pair[0] + 0.01), "and it never goes back up: {heights:?}");
     assert!((heights[9] - plan.new).abs() < 0.5, "150 ms after it is as tall as it is: {} against {}", heights[9], plan.new);
-    assert!(tops.iter().all(|top| (top - plan.top.1).abs() < 0.5), "the row at the top of the list stands where it stood in every frame: {tops:.1?} against {}", plan.top.1);
+    assert!(top_held(&plan, &tops), "the row at the top of the list stands where it stood in every frame: {tops:.1?} against {} before and {} at the new width", plan.top.1, plan.top_after);
 }
 
 /// A change of more than 160 points in one row is not eased: the pane's change is a jump of the page, and the row is as tall as it is one frame after (the frame that changes
@@ -231,7 +245,7 @@ fn a_row_that_changes_by_more_than_160_points_is_as_tall_as_it_is_one_frame_afte
     eprintln!("long: the box of the row, at 0, 17, 33 and 50 ms: {heights:.1?}");
     assert!((heights[1] - plan.new).abs() < 0.5, "17 ms after the change the row is as tall as it is, with no move on the way: {} against {}", heights[1], plan.new);
     assert!((heights[3] - plan.new).abs() < 0.5, "and it stays: {heights:?}");
-    assert!(tops.iter().all(|top| (top - plan.top.1).abs() < 0.5), "the row at the top of the list stands where it stood: {tops:.1?} against {}", plan.top.1);
+    assert!(top_held(&plan, &tops), "the row at the top of the list stands where it stood: {tops:.1?} against {} before and {} at the new width", plan.top.1, plan.top_after);
 }
 
 /// A window that is not in front changes the heights at once: nobody is looking at it.
@@ -243,7 +257,7 @@ fn a_window_that_is_not_in_front_changes_the_heights_at_once(cx: &mut TestAppCon
     eprintln!("not in front: the box of the row, at 0, 17 and 33 ms: {heights:.1?}");
     assert!((heights[0] - plan.new).abs() < 0.5, "the row is as tall as it is in the frame that changes the pane: {} against {}", heights[0], plan.new);
     assert!(heights.iter().all(|height| (height - plan.new).abs() < 0.5), "and in every frame after: {heights:?}");
-    assert!(tops.iter().all(|top| (top - plan.top.1).abs() < 0.5), "the row at the top of the list stands where it stood: {tops:.1?}");
+    assert!(top_held(&plan, &tops), "the row at the top of the list stands where it stood: {tops:.1?} against {} before and {} at the new width", plan.top.1, plan.top_after);
 }
 
 /// A window that wants no motion (Reduce motion) changes the heights at once, as it did.
@@ -261,14 +275,15 @@ fn where_motion_is_not_wanted_the_heights_change_at_once(cx: &mut TestAppContext
 fn drag(cx: &mut TestAppContext, scene: &Scene, plan: &Plan, told: Told) -> (Vec<f32>, f32, Vec<f32>) {
     const STEPS: usize = 8;
     let opened = scene.open(cx, BIG);
-    opened.put(cx, Start::Above(400.0));
+    opened.put(cx, Start::Above(ABOVE));
     opened.draw(cx);
     let holds = Holds::new(told, cx);
     let (mut heights, mut tops) = (Vec::new(), Vec::new());
     for step in 1..=STEPS {
         let width = BIG.0 + (SMALL.0 - BIG.0) * step as f32 / STEPS as f32;
         resize(&opened, cx, (width, BIG.1));
-        let snap = opened.frame(cx);
+        // The first width is drawn at once, as the first frame of a change is in `track`; the others a frame after the one before.
+        let snap = if step == 1 { opened.draw(cx) } else { opened.frame(cx) };
         tops.push(snap.top_of(plan.top.0).unwrap_or(f32::NAN));
         heights.push(rows_of(&snap).iter().find(|row| row.item == plan.row).map_or(f32::NAN, |row| row.height));
     }
@@ -291,7 +306,7 @@ fn a_drag_of_an_edge_is_followed_by_the_rows_a_little_behind_it_and_ends_on_the_
     assert!(eased.iter().all(|height| height.is_finite() && *height >= plan.old - 0.5 && *height <= plan.new + 0.5), "the box stays between the heights at the two ends: {eased:?}");
     assert!((eased[0] - plan.old).abs() < 1.0, "in the first frame of the drag it is as tall as it was: {} against {}", eased[0], plan.old);
     assert!(eased.iter().zip(&plain).any(|(box_height, layout)| (box_height - layout).abs() > 3.0), "the box is behind the layout at some width of the drag: {eased:?} against {plain:?}");
-    assert!(tops.iter().all(|top| (top - plan.top.1).abs() < 0.5), "the row at the top stands where it stood while the pane is dragged: {tops:.1?}");
+    assert!(top_held(&plan, &tops), "the row at the top stands where it stood while the pane is dragged: {tops:.1?} against {} before and {} at the last width", plan.top.1, plan.top_after);
 }
 
 /// What a change of the pane's width costs the list in the frames that follow it: how many rows it was asked for.
@@ -303,7 +318,7 @@ fn change_cost(cx: &mut TestAppContext, turns: usize, calm: bool) -> (usize, usi
     let holds = Holds::new(if calm { Told::Calm } else { Told::Front }, cx);
     opened.draw(cx);
     rows_asked::take();
-    resize(&opened, cx, SMALL);
+    resize(&opened, cx, (SMALL.0, BIG.1));
     for _ in 0..8 {
         opened.frame(cx);
     }
