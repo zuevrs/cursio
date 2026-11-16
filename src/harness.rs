@@ -255,7 +255,18 @@ fn script_file(name: &str) -> String {
 /// they are read with this host's own spelling of the keys (`Keystroke::parse_with_os`), as the kit's keymap loader reads a binding.
 fn keystroke_of_words(words: &str, cx: &gpui_kit::AsyncApp) -> Result<Keystroke, gpui_kit::InvalidKeystrokeError> {
     let os = cx.update(|cx| cx.platform_info().os);
-    Keystroke::parse_with_os(words, os)
+    Keystroke::parse_with_os(&host_keys_of(words), os)
+}
+
+/// The words of a key as this host says them. A script is written once for every host and says `cmd` for the key that a Mac calls Command, which is the key that
+/// the window reads as its secondary one (`keymap::windows::secondary`): Control on a PC. Left as it is, `cmd-t` is the Windows key and `t` there, which nothing
+/// binds, and every script that presses a shortcut failed on Windows. Words that name no `cmd` and every word on a Mac or in the window's own tests (they press the Mac's
+/// keys and pin what the table says of them) stay as they are.
+fn host_keys_of(words: &str) -> String {
+    if !crate::keymap::windows::windows_keys() {
+        return words.to_string();
+    }
+    words.split('-').map(|part| if part.eq_ignore_ascii_case("cmd") { "ctrl" } else { part }).collect::<Vec<_>>().join("-")
 }
 
 /// The workspace of the machine in front, if it is connected.
@@ -3354,6 +3365,8 @@ fn held_keys(text: &str) -> Modifiers {
     let mut modifiers = Modifiers::none();
     for word in text.split_whitespace() {
         match word {
+            // `cmd` is the host's secondary key, as `host_keys_of` says for a key: Control on a PC.
+            "cmd" if crate::keymap::windows::windows_keys() => modifiers.control = true,
             "cmd" => modifiers.platform = true,
             "shift" => modifiers.shift = true,
             "alt" => modifiers.alt = true,
@@ -3796,3 +3809,5 @@ mod win_steps_tests;
 mod win_stand_in_tests;
 #[cfg(test)]
 mod win_pager_tests;
+#[cfg(test)]
+mod pc_keys_tests;
