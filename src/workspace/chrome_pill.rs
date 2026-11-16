@@ -145,9 +145,9 @@ impl Workspace {
         self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && self.vertical() && super::one_row::one_row_allowed(crate::caption::windows_window())
     }
 
-    /// How many buttons the pill's second capsule holds: the way back for the list, and Sessions unless the person hid it.
+    /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
     pub(super) fn pill_button_count(&self) -> usize {
-        1 + usize::from(!self.config.bar_buttons().has("sessions"))
+        1 + usize::from(!self.config.bar_buttons().has("new-tab"))
     }
 
     /// Where the capsules stand, at the interface scale there is now. The capsule of the window's own buttons is as wide as the size the system draws them (`lights_fit`), so that they

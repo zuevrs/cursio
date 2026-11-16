@@ -2024,9 +2024,9 @@ impl Workspace {
         // The head's buttons (`build130_tab_list_one_list`): the one that puts the whole list away first.
         // The drawer of a hidden list has no hide button: its buttons stand where the bar's own stand (the drawer covers the bar there).
         let hide_button = (!in_drawer).then(|| self.hide_toggle(cx));
-        // Sessions has no button in the column that is in the layout: its group `Earlier` is where the sessions open, in place (`build297_sessions_in_the_list`, his A857, R3).
-        // The drawer of a hidden list has the panel, and its button stands where the bar's own would (the drawer covers the bar there).
-        let sessions_button = (!at_right && in_drawer).then(|| self.sessions_toggle(cx));
+        // Sessions has no button in the column that is in the layout: its group `Earlier` is where the sessions open, in place (`build297_sessions_in_the_list`, his A857, R3). The
+        // drawer of a hidden list has none either since `build311_horizontal_project_chip` (his A912a, the clock is drawn nowhere): the panel is ⇧⌘S, the palette and a line of the
+        // `...` menu, and the plus that is in the drawer's foot is the one new tab button there.
         let door_button = if in_drawer {
             (!at_right).then(|| self.list_toggle(cx).into_any_element())
         } else {
@@ -2051,9 +2051,8 @@ impl Workspace {
             .justify_between()
             // The window has no title bar of its own to drag it by: the empty part of this row does the job (under the buttons on a Mac, between them on Windows).
             .children(crate::caption::drag_under_row())
-            // Rex's first row: the button that puts the list away at the left and the button of the sessions after it, so that the bar over the panes has neither. In the
-            // drawer of a hidden list the second button is the one that puts the drawer away: it stands where the bar's own button for the drawer is (the drawer
-            // covers the bar there).
+            // Rex's first row: the button that puts the list away at the left. In the drawer of a hidden list the button is the one that puts the drawer away: it stands where
+            // the bar's own button for the drawer is (the drawer covers the bar there).
             .child(
                 div()
                     .flex()
@@ -2061,7 +2060,6 @@ impl Workspace {
                     .items_center()
                     .gap(px(crate::design::rhythm::BETWEEN_THINGS))
                     .children(hide_button)
-                    .children(sessions_button)
                     .children(door_button),
             )
             .children(crate::caption::drag_between())
