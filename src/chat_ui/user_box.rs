@@ -1,24 +1,27 @@
-//! The box that holds what the user said, as plain data and plain functions, so that it is tested without a window (`chat_ui::user_row`
-//! draws it): when his words are too long to be shown whole, the room that the corner of the box (the time, Copy and the arrow back)
+//! What the user said, as plain data and plain functions, so that it is tested without a window (`chat_ui::user_row` draws it). A past
+//! message of his words has NO box (his A909a: Cursor draws none, and he chose it): the words stand at the text edge in the prose's ink, and
+//! the pointer on one that can be edited lights the row with the one wash of the window and no edge. The box's tone and edge below (`ground`,
+//! `edge`, `card_pointed`) are for what is still a card: the pinned prompt, the box that edits and the card of the files changed. Here also:
+//! how his words are cut when they are too long to be shown whole (`Cut`), the room that the corner (the time, Copy and the arrow back)
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, STRIP, dim};
+use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, STRIP, dim, pane};
 use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
 
-/// How many lines of his words the box shows while it is cut: three and a half, as Cursor's does. The half line, faded into the box,
+/// How many lines of his words a message shows while it is cut: three and a half, as Cursor's does. The half line, faded into the pane,
 /// is what says that there is more.
 pub(super) const CUT_LINES: f32 = 3.5;
 
-/// How high his words are while the box is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 24 for the
-/// prose's 24), 84 points. It was 77 for the 14-point prose and 68 for the 13-point one.
+/// How high his words are while the message is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 24
+/// for the prose's 24), 84 points. It was 77 for the 14-point prose and 68 for the 13-point one.
 pub(super) const CUT_HEIGHT: f32 = PROSE_LINE_DRAWN * CUT_LINES;
 
 /// How high the fade is, in the words, above the place where they are cut: a line of the prose and two points, 26 (it was 24 over a line of
-/// 22, the same share of a line). The box's own padding below it is the same tone, whole.
+/// 22, the same share of a line). The padding of the message below it is the pane's own colour, whole.
 pub(super) const FADE: f32 = PROSE_LINE_DRAWN + 2.0;
 
 /// How far in from the column's edge the words of every row stand: the padding that the box of his message has at its sides, and the room that the
@@ -160,10 +163,11 @@ pub(super) fn edge(theme: &Theme) -> Hsla {
     theme.outline_of(ground(theme))
 }
 
-/// The colours that the fade of a cut box runs between: the box's own tone, clear and whole, so that it ends where the box goes on.
+/// The colours that the fade of a cut message runs between: the pane's own colour, clear and whole, so that it ends where the
+/// message goes on. (Mended to the new fact, his A909a: it ended in the box's tone, and a message has no box.)
 pub(super) fn fade(theme: &Theme) -> (Hsla, Hsla) {
-    let ground = ground(theme);
-    (design::fade(ground, 0.0), ground)
+    let pane = pane(*theme);
+    (design::fade(pane, 0.0), pane)
 }
 
 /// The theme that the corner of the box is set in: its quiet words are moved towards the text as far as they must be to read on the box,
@@ -382,6 +386,8 @@ mod tests {
 
     #[test]
     fn his_box_is_told_from_the_pane_by_its_tone_in_every_scheme() {
+        // Mended to the new fact (his A909a): a past message of his words has no box; this tone is what the places that are still cards are filled with (the
+        // pinned prompt, the box that edits, the card of the files changed), so the numbers stand as they were and say what those are.
         for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
             let seen = contrast(ground(theme), pane_over(theme, typical(theme), true));
             assert!(seen >= TOLD, "{name}: the box is {seen:.3} to 1 of the pane, under {TOLD}");
@@ -451,11 +457,13 @@ mod tests {
     }
 
     #[test]
-    fn the_fade_of_a_cut_box_ends_in_the_tone_of_the_box_and_starts_clear() {
+    fn the_fade_of_a_cut_message_ends_in_the_panes_own_colour_and_starts_clear() {
+        // Mended to the new fact (his A909a): the fade ended in the tone of the box, and a message has no box; it ends in the pane's own colour,
+        // which is where the words go on.
         for (name, theme) in looks() {
             let (from, to) = fade(&theme);
-            assert_eq!(to, ground(&theme), "{name}: it ends in the box's own tone");
-            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same tone, clear");
+            assert_eq!(to, pane(theme), "{name}: it ends in the pane's own colour");
+            assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same colour, clear");
         }
     }
 
