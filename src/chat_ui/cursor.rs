@@ -87,12 +87,6 @@ pub(super) fn dirs_shown(paths: &[&str]) -> Vec<String> {
     paths.iter().zip(&names).map(|(path, name)| if count[*name] > 1 { path[..path.len() - name.len()].to_string() } else { String::new() }).collect()
 }
 
-/// `+3 −2` for a row of a list, with a little more between the two than the head of a card has: it is `rows::counts_line`, the one that
-/// draws every count of changed lines.
-pub(super) fn plain_counts(counts: (usize, usize), theme: Theme, mono: &SharedString) -> Div {
-    counts_line(counts, S2, theme, Some(mono))
-}
-
 // ---- what the child agents of a turn did -------------------------------------------------------------------------------------
 
 /// How many child agents (the background tasks of the turn) the turn that the footer at `footer` ends started and saw through to their
