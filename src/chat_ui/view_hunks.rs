@@ -617,7 +617,7 @@ impl ChatView {
         }
 
         // Otherwise revert the turn's file patches directly on disk (inverse patch application with conflict check).
-        let (cwd, pending_hunks, all_ids) = self
+        let (cwd, pending_hunks, pending_at, all_ids) = self
             .terminal
             .read(cx)
             .chat()
@@ -629,6 +629,8 @@ impl ChatView {
                     .rposition(|item| matches!(item, Item::User { queued: false, .. }))
                     .map_or(0, |at| at + 1);
                 let mut hunks = Vec::new();
+                // Where in `ids` the hunk at the same place of `hunks` is.
+                let mut hunk_at = Vec::new();
                 let mut ids = Vec::new();
                 for (at, item) in log.items[start..end].iter().enumerate() {
                     let row_ix = start + at;
@@ -644,15 +646,19 @@ impl ChatView {
                             let idx = hunk.index;
                             if self.hunk_state(&id, idx) != chat_tools::HunkState::Rejected {
                                 hunks.push((fallback.clone(), hunk));
+                                hunk_at.push(ids.len());
                             }
                             ids.push((id.clone(), idx, row_ix));
                         }
                     }
                 }
-                (cwd, hunks, ids)
+                (cwd, hunks, hunk_at, ids)
             })
             .unwrap_or_default();
 
+        // The hunks (by their place in `all_ids`) whose file the undo left as it was: a file that the turn made is written whole by the agent, and what is put back of it is nothing, so it is left
+        // (`chat_tools::apply_hunk`). They are not marked as put back, and a turn that has one is not undone.
+        let mut left = std::collections::HashSet::new();
         if self.local && !pending_hunks.is_empty() {
             let any_exists = pending_hunks.iter().any(|(fallback, hunk)| {
                 hunk.path.as_deref().or(fallback.as_deref()).is_some_and(|raw| {
@@ -669,14 +675,20 @@ impl ChatView {
                     }
                 })
             });
-            if any_exists
-                && let Err(err) = chat_tools::revert_turn_hunks(&cwd, &pending_hunks)
-            {
-                self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
-                return;
+            if any_exists {
+                match chat_tools::revert_turn_hunks_marking(&cwd, &pending_hunks) {
+                    Ok((_, put_back)) => left.extend(pending_at.iter().zip(&put_back).filter(|(_, wrote)| !**wrote).map(|(at, _)| *at)),
+                    Err(err) => {
+                        self.terminal.update(cx, |terminal, cx| terminal.note(&err, cx));
+                        return;
+                    }
+                }
             }
         }
-        for (id, h, row_ix) in all_ids {
+        for (at, (id, h, row_ix)) in all_ids.into_iter().enumerate() {
+            if left.contains(&at) {
+                continue;
+            }
             self.hunk_states.insert((id, h), chat_tools::HunkState::Rejected);
             if let Some(rows) = self.list_rows_of(row_ix) {
                 self.list.update(cx, |list, cx| {
@@ -684,8 +696,10 @@ impl ChatView {
                 });
             }
         }
-        self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
-        self.clear_undo_for_footer(footer_ix, cx);
+        if left.is_empty() {
+            self.kept_turns.insert(footer_ix, chat_tools::HunkState::Rejected);
+            self.clear_undo_for_footer(footer_ix, cx);
+        }
         if let Some(rows) = self.list_rows_of(footer_ix) {
             self.list.update(cx, |list, cx| {
                 list.remeasure_items(rows, cx);

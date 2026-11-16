@@ -1032,15 +1032,25 @@ pub fn revert_hunk(cwd: &std::path::Path, fallback_path: Option<&str>, hunk: &To
 /// Reverts a sequence of hunks from a turn in reverse order on disk, validating all hunks for conflicts before writing any file.
 /// Returns the number of distinct files written.
 pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<usize, String> {
+    revert_turn_hunks_marking(cwd, hunks).map(|(count, _)| count)
+}
+
+/// `revert_turn_hunks`, and with the number of files that it wrote, which of the hunks were put back: one answer for each hunk, in the order that they were given, true where the file
+/// of the hunk was written. A file that comes to nothing from something is a file that the turn made, and it is left as it is (`apply_hunk`), so its hunks are false: what a window
+/// marks as put back is what was.
+pub fn revert_turn_hunks_marking(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHunk)]) -> Result<(usize, Vec<bool>), String> {
     // (the file, its name in the hunk, what it comes to, and whether it had text when this began)
     let mut staged: Vec<(std::path::PathBuf, String, String, bool)> = Vec::new();
-    for (fallback, hunk) in hunks.iter().rev() {
+    // The file of each hunk, in the order that they were given.
+    let mut targets = vec![std::path::PathBuf::new(); hunks.len()];
+    for (at, (fallback, hunk)) in hunks.iter().enumerate().rev() {
         let raw_path = hunk
             .path
             .as_deref()
             .or(fallback.as_deref())
             .ok_or_else(|| "No file path associated with hunk".to_string())?;
         let target = resolve_hunk_path(cwd, raw_path)?;
+        targets[at] = target.clone();
         let current = if let Some((_, _, content, _)) = staged.iter().find(|(p, ..)| *p == target) {
             content.clone()
         } else {
@@ -1053,16 +1063,17 @@ pub fn revert_turn_hunks(cwd: &std::path::Path, hunks: &[(Option<String>, ToolHu
             staged.push((target, raw_path.to_string(), next, !current.is_empty()));
         }
     }
-    let mut count = 0;
+    let mut written: Vec<std::path::PathBuf> = Vec::new();
     for (target, raw_path, content, had_text) in staged {
         // A file that comes to nothing from something is a file that the turn wrote whole, a file that it made: it is left as it is, and is not written empty (see `apply_hunk`).
         if content.is_empty() && had_text {
             continue;
         }
         write_whole(&target, &content).map_err(|err| format!("Writing {raw_path} failed: {}", crate::io_words::why(&err)))?;
-        count += 1;
+        written.push(target);
     }
-    Ok(count)
+    let put_back = targets.iter().map(|target| written.contains(target)).collect();
+    Ok((written.len(), put_back))
 }
 
 /// Reverts any non-conflicting files' hunks from a turn in reverse order on disk, skipping files whose hunks conflict.
