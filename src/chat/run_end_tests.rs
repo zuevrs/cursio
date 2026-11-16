@@ -40,7 +40,7 @@ fn the_end_of_a_program_is_one_row_at_the_end_of_the_thread_with_what_the_engine
 #[test]
 fn a_dump_says_the_end_in_one_line_that_is_no_note() {
     let log = told(vec![ended("npm run dev", 720), Event::RunEnded { name: "make".into(), how: End::Stopped, secs: 4, exit: Some(2) }]);
-    let said = log.describe();
+    let said = log.describe().join("\n");
     assert!(said.contains("run ended: npm run dev 720s"), "{said}");
     assert!(said.contains("run stopped: make 4s exit 2"), "{said}");
     assert!(!said.contains("note"), "a script that waits for a note does not find this one: {said}");
