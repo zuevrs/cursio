@@ -491,10 +491,48 @@ impl ChatView {
         self.placing.screen_way.as_ref().map_or(crate::chat_offer::ScreenWay::Button, |source| source(cx))
     }
 
-    /// The agent that this Thread can go on with, when it is stopped at a limit that no account of its own agent gets round: none where the window has
-    /// not said how to ask, where the Thread is not to be switched from here, and where no other agent is ready.
-    pub(super) fn next_agent(&self, cx: &App) -> Option<crate::chat_states::continue_with::Next> {
+    /// What the window says this Thread could go on with when its own agent cannot go on: none where the window has not said how to ask and where the Thread
+    /// is not to be switched from here; otherwise every agent that is ready (`Next::ready`, which may be nobody).
+    pub(super) fn next_ways(&self, cx: &App) -> Option<crate::chat_states::continue_with::Next> {
         self.placing.next.as_ref()?(cx)
+    }
+
+    /// The agent that this Thread can go on with, when it is stopped at a limit that no account of its own agent gets round: none where the window has
+    /// not said how to ask, where the Thread is not to be switched from here, where no other agent is ready, and where the agent that stopped says it has
+    /// room again (the limit lifted: the retry is the way on).
+    pub(super) fn next_agent(&self, cx: &App) -> Option<crate::chat_states::continue_with::Ready> {
+        let next = self.next_ways(cx).filter(|next| !next.lifted)?;
+        next.ready.into_iter().next()
+    }
+
+    /// What a card that asks to sign in says of going on with another agent (`ask_card::WayOn`), from what the window says is ready: the button for the first
+    /// of the agents, which the chevron beside it opens with the rest (`agent_list`), where an agent is ready; one line that says so, where none is; and nothing
+    /// where the window cannot switch this Thread or has not said how to ask. Every agent that is here stands in the list, the one that asks to sign in never.
+    pub(super) fn sign_in_way_on(&self, cx: &App) -> super::ask_card::WayOn {
+        use super::agent_list::{AgentList, AgentRow};
+        use super::ask_card::WayOn;
+        let Some(next) = self.next_ways(cx) else {
+            return WayOn::Unsaid;
+        };
+        let Some(first) = next.ready.first() else {
+            return WayOn::Nobody;
+        };
+        let label = crate::chat_states::Action::ContinueWith(first.vendor).label().into_owned();
+        let rows = next
+            .ready
+            .iter()
+            .map(|ready| AgentRow {
+                id: ready.id.clone(),
+                name: ready.name.clone(),
+                word: String::new(),
+                command: String::new(),
+                note: String::new(),
+                lacks: String::new(),
+                in_use: false,
+                open: 0,
+            })
+            .collect();
+        WayOn::Agents { label, list: AgentList { rows, ..AgentList::default() } }
     }
 
     /// The list of offers is `list_height` tall for the rows it shows (the same ones `offers_list` draws), when one is open.

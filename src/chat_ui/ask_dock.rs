@@ -563,10 +563,10 @@ impl ChatView {
             self.ask.lit = None;
         }
         let mut spec = self.ask_spec(&ask, ix, cx);
-        // A card that asks to sign in has the limit line's way on, with the agent that is ready (`next_agent`, never the agent that asks). It is filled here, where the card is drawn:
-        // the keys read `ask_spec` too, and they have no button of it to count.
+        // A card that asks to sign in has the limit line's way on with the agent that is ready, a chevron for the others where more than one is, and a line that says so where none
+        // is (`sign_in_way_on`, never the agent that asks). It is filled here, where the card is drawn: the keys read `ask_spec` too, and they have no button of it to count.
         if spec.sign_in {
-            spec.continue_with = self.next_agent(cx).map(|next| (next.id, crate::chat_states::Action::ContinueWith(next.vendor).label().into_owned()));
+            spec.way_on = self.sign_in_way_on(cx);
         }
         self.ask.permit = spec.permits() && !self.ask.draft.shut;
         let theme = self.theme;

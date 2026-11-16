@@ -6,6 +6,10 @@
 //! Thread for it (`Next`, `NextSource`). The press itself is the list of agents' own (`ChatEvent::PickAgent`, `Workspace::pick_agent`, which
 //! goes on in the same pane with the old messages above `Continued with Codex`): nothing here starts an agent.
 //!
+//! The card that says an agent is not signed in has the same way on (his A916a, «А почему продолжить в Клауд коде. А если нет его. А если вообще больше ничего нет»):
+//! `Continue with NAME` for the agent used last, a chevron that opens every agent that is ready where there are two or more (`ready_list`: the whole list, in the
+//! order of the button), and one quiet line where none is (`Next::ready` is empty). The limit line reads the first of the list only.
+//!
 //! An agent is ready for this when its program is here, it is not said to be signed out (`welcome::plan::Dot::of`: one that is here and has not
 //! said it is signed out is ready, as the first screen has it), and the plan it told of has no full window (`limits::said_for`, which only
 //! Claude Code and Codex fill in; every other agent counts as having room). It is never the agent that is limited. The order is the agent used
@@ -35,13 +39,22 @@ impl Candidate {
     }
 }
 
-/// The agent that a Thread that is limited with `limited` goes on with: the one that is ready, never `limited` itself, the one used last first
-/// (`last_used` lists the agents, the latest first) and then the order of the cards. None where no agent is ready. `limited` is none for a
-/// Thread whose agent is not one of the cards (one that the person wrote an entry for): any agent that is ready may then be chosen.
-pub fn next_ready_agent(limited: Option<VendorId>, candidates: &[Candidate], last_used: &[VendorId]) -> Option<VendorId> {
+/// Every agent that a Thread that is limited with `limited` can go on with: the ones that are ready, never `limited` itself, each once, the one used last first
+/// (`last_used` lists the agents, the latest first) and then the order of the cards. Empty where no agent is ready. `limited` is none for a Thread whose agent is
+/// not one of the cards (one that the person wrote an entry for): any agent that is ready may then be listed.
+pub fn ready_list(limited: Option<VendorId>, candidates: &[Candidate], last_used: &[VendorId]) -> Vec<VendorId> {
     let card = |agent: VendorId| VendorId::ALL.iter().position(|each| *each == agent).unwrap_or(usize::MAX);
     let used = |agent: VendorId| last_used.iter().position(|each| *each == agent).unwrap_or(usize::MAX);
-    candidates.iter().filter(|candidate| Some(candidate.agent) != limited && candidate.ready()).min_by_key(|candidate| (used(candidate.agent), card(candidate.agent))).map(|candidate| candidate.agent)
+    let mut ready: Vec<VendorId> = candidates.iter().filter(|candidate| Some(candidate.agent) != limited && candidate.ready()).map(|candidate| candidate.agent).collect();
+    // The two keys tell every agent from every other, so an agent that was told twice stands twice in a row and is dropped by `dedup`.
+    ready.sort_by_key(|agent| (used(*agent), card(*agent)));
+    ready.dedup();
+    ready
+}
+
+/// The agent that a Thread that is limited with `limited` goes on with: the first of `ready_list`. None where no agent is ready.
+pub fn next_ready_agent(limited: Option<VendorId>, candidates: &[Candidate], last_used: &[VendorId]) -> Option<VendorId> {
+    ready_list(limited, candidates, last_used).first().copied()
 }
 
 /// How an agent that the catalogue has stands, as the two facts that `next_ready_agent` reads: whether it is installed and whether it is
@@ -69,16 +82,30 @@ pub fn has_room(said: &Said) -> bool {
     said.old.is_none() && (said.five.is_some() || said.week.is_some() || said.month.is_some()) && !is_full(Some(said))
 }
 
-/// What the window tells a Thread that is stopped at a limit: the agent it can go on with, and the id that the list of agents knows it by.
+/// An agent that a Thread can go on with: the card it is, the id that the list of agents knows it by, and the name that its row says.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Next {
+pub struct Ready {
     pub vendor: VendorId,
     /// What the catalogue and the config know it by (`claude-code`): the id that `ChatEvent::PickAgent` carries.
     pub id: String,
+    /// What the catalogue calls it (`Claude Code`): the name of its row in the list of agents.
+    pub name: String,
 }
 
-/// Where the window gets it from, when the Thread asks (once for a limit line that owns its button). None where the Thread cannot be switched
-/// from here (it is on another computer, or it is a Manager's), or where no agent is ready.
+/// What the window tells a Thread that cannot go on with its own agent (stopped at a limit, or at the card that asks to sign in): every agent it could go on with, and
+/// whether the agent itself says that it has room again.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Next {
+    /// The agents that are ready, in the order of `ready_list`: the first is the one that the button names, and where there are more they are behind its chevron. Empty
+    /// where no agent is ready.
+    pub ready: Vec<Ready>,
+    /// The agent that stopped told, freshly, that it has room (`has_room`): its limit lifted, and the limit line goes back to the retry, which works. Only the limit line
+    /// reads it; the card that asks to sign in has no limit.
+    pub lifted: bool,
+}
+
+/// Where the window gets it from, when the Thread asks (once for a limit line that owns its button, and for each frame of a card that asks to sign in). None where the
+/// Thread cannot be switched from here (it is on another computer, or it is a Manager's); where no agent is ready the list is empty.
 pub type NextSource = Rc<dyn Fn(&gpui_kit::App) -> Option<Next>>;
 
 #[cfg(test)]
@@ -172,6 +199,30 @@ mod tests {
         // An agent used that is among the candidates twice is still one agent.
         let twice = [all_ready[1], all_ready[1], all_ready[2]];
         assert_eq!(next_ready_agent(Some(VendorId::Claude), &twice, &[]), Some(VendorId::Codex));
+    }
+
+    #[test]
+    fn two_ready_agents_give_a_list_of_both_with_the_one_used_last_first_one_gives_a_list_of_one_and_none_an_empty_list() {
+        let all_ready = candidates([true; 3], [true; 3], [false; 3]);
+        // Claude is the one that asks: Codex and Gemini are ready, and with nothing used the order of the cards is the order.
+        assert_eq!(ready_list(Some(VendorId::Claude), &all_ready, &[]), [VendorId::Codex, VendorId::Gemini]);
+        // The one used last is first, whatever the cards say, and the first of the list is what `next_ready_agent` gives.
+        assert_eq!(ready_list(Some(VendorId::Claude), &all_ready, &[VendorId::Gemini]), [VendorId::Gemini, VendorId::Codex]);
+        assert_eq!(ready_list(Some(VendorId::Claude), &all_ready, &[VendorId::Codex, VendorId::Gemini]), [VendorId::Codex, VendorId::Gemini]);
+        assert_eq!(next_ready_agent(Some(VendorId::Claude), &all_ready, &[VendorId::Gemini]), Some(VendorId::Gemini));
+        // An agent that is not ready is not in the list, and one that is ready stands alone in it.
+        assert_eq!(ready_list(Some(VendorId::Claude), &candidates([true, true, false], [true; 3], [false; 3]), &[]), [VendorId::Codex], "Gemini is not here");
+        assert_eq!(ready_list(Some(VendorId::Claude), &candidates([true; 3], [true, false, true], [false; 3]), &[]), [VendorId::Gemini], "Codex is signed out");
+        // None ready, and nothing known, are the empty list (a card then says so).
+        assert!(ready_list(Some(VendorId::Claude), &candidates([true; 3], [true; 3], [false, true, true]), &[]).is_empty(), "the others are full");
+        assert!(ready_list(Some(VendorId::Claude), &[], &[]).is_empty(), "nothing is known of any agent");
+        // One that was told twice is one agent; a Thread whose agent is none of the cards leaves none out; the agent that asks is never in the list.
+        let twice = [all_ready[1], all_ready[1], all_ready[2]];
+        assert_eq!(ready_list(Some(VendorId::Claude), &twice, &[]), [VendorId::Codex, VendorId::Gemini]);
+        assert_eq!(ready_list(None, &all_ready, &[]), THREE);
+        for asking in THREE {
+            assert!(!ready_list(Some(asking), &all_ready, &[asking]).contains(&asking), "{asking:?} asks and is not offered");
+        }
     }
 
     #[test]

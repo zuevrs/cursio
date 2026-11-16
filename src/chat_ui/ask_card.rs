@@ -231,9 +231,22 @@ pub(crate) struct Spec {
     pub sign_in: bool,
     /// What the agent says of the one way of a sign-in, for the tip of its button.
     pub sign_tip: Option<String>,
-    /// The way on that a sign-in card has besides the way in: the agent that the Thread could go on with (its id) and the words of the quiet button that stands beside `Sign in`,
-    /// `Continue with NAME`, as the limit line has it. The Thread's dock fills it where an agent is ready (`ChatView::next_agent`, never the agent that asks to sign in); `spec_of` leaves it empty.
-    pub continue_with: Option<(String, String)>,
+    /// What a sign-in card says of going on with another agent, besides the way in (`WayOn`). The Thread's dock fills it where the window knows what is ready
+    /// (`ChatView::sign_in_way_on`, never the agent that asks to sign in); `spec_of` leaves it unsaid.
+    pub way_on: WayOn,
+}
+
+/// What a card that asks to sign in says of going on with another agent (his A916a: «А почему продолжить в Клауд коде. А если нет его. А если вообще больше ничего нет»).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) enum WayOn {
+    /// Nothing: the window cannot switch this Thread (it is on another computer, or a Manager's) or has not been asked.
+    #[default]
+    Unsaid,
+    /// The Thread can be switched and no other agent is ready: one quiet line says so under the card's own words, and there is no button.
+    Nobody,
+    /// Agents are ready: the quiet button `label` (`Continue with NAME`, the first of `list`) beside `Sign in`, and where `list` has more than one agent a chevron at its
+    /// right edge that opens them all as the agent chip's list does (`agent_list::fill_menu`), the one used last first.
+    Agents { label: String, list: super::agent_list::AgentList },
 }
 
 impl Spec {
@@ -834,7 +847,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         secret: false,
         sign_in: false,
         sign_tip: None,
-        continue_with: None,
+        way_on: WayOn::Unsaid,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -1095,27 +1108,78 @@ fn foot_button(Btn { id, name, label, weight, tip, off }: Btn, theme: Theme, cx:
         .font_weight(FontWeight::MEDIUM)
         .rounded(px(R_CONTROL))
         .disabled(off)
-        .map(|button| match weight {
-            Weight::Primary => button.primary(),
-            // A button that is a step lit over the card, and one that is a word until it is pointed at.
-            Weight::Quiet => button.custom(
-                ButtonCustomVariant::new(cx)
-                    .color(lit(theme, SELECTED_STEP))
-                    .foreground(theme.text)
-                    .hover(lit(theme, PRESSED_STEP))
-                    .active(lit(theme, 0.20)),
-            ),
-            Weight::Ghost => button.custom(
-                ButtonCustomVariant::new(cx)
-                    .color(gpui_kit::transparent_black())
-                    .foreground(dim(theme))
-                    .hover(lit(theme, HOVER_STEP))
-                    .active(lit(theme, SELECTED_STEP)),
-            ),
-        })
+        .map(|button| weighed(button, weight, theme, cx))
         .when_some(tip, |button, tip| button.tooltip(tip))
         .on_click(move |_: &ClickEvent, window, cx| on(window, cx));
     named(button, move || name.clone()).into_any_element()
+}
+
+/// What a button of the foot looks like for its weight: the primary fill, a button that is a step lit over the card, and one that is a word until it is pointed at.
+fn weighed(button: gpui_kit::component::button::Button, weight: Weight, theme: Theme, cx: &App) -> gpui_kit::component::button::Button {
+    match weight {
+        Weight::Primary => button.primary(),
+        // A button that is a step lit over the card, and one that is a word until it is pointed at.
+        Weight::Quiet => button.custom(
+            ButtonCustomVariant::new(cx)
+                .color(lit(theme, SELECTED_STEP))
+                .foreground(theme.text)
+                .hover(lit(theme, PRESSED_STEP))
+                .active(lit(theme, 0.20)),
+        ),
+        Weight::Ghost => button.custom(
+            ButtonCustomVariant::new(cx)
+                .color(gpui_kit::transparent_black())
+                .foreground(dim(theme))
+                .hover(lit(theme, HOVER_STEP))
+                .active(lit(theme, SELECTED_STEP)),
+        ),
+    }
+}
+
+/// The way on of a sign-in card where an agent is ready (`WayOn::Agents`): the quiet button `label`, which goes on with the first agent of `list`, and, where more than one is
+/// ready, a chevron right after it that opens all of them as the agent chip's list does (`agent_list::fill_menu`, the one used last first). A press on the button and a press on a
+/// row ask the window the same thing (`ChatEvent::PickAgent`, `Workspace::pick_agent`). Neither is one of the keyed buttons of the card: they take no stop of its ring and no
+/// letter. A script knows them as `chat-continue-with` and `chat-continue-with-more`.
+fn way_on_buttons(id: u64, label: &str, list: &super::agent_list::AgentList, off: bool, door: WeakEntity<ChatView>, theme: Theme, cx: &mut App) -> AnyElement {
+    let first = list.rows.first().map(|row| row.id.clone()).unwrap_or_default();
+    let go = door.clone();
+    let main = foot_button(
+        Btn { id: ("ask-continue-with", id as usize).into(), name: "chat-continue-with".to_string(), label: label.to_string(), weight: Weight::Ghost, tip: None, off },
+        theme,
+        cx,
+        move |_, cx| {
+            go.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: first.clone(), alt: false })).ok();
+        },
+    );
+    if list.rows.len() < 2 {
+        return main;
+    }
+    // The chevron is as quiet as the word beside it (`weighed`) and made as the small buttons that open a list are (`cards::more_button`): a square of the foot's height with
+    // the picture in it, and the list's own tip.
+    let caret = weighed(gpui_kit::component::button::Button::new(("ask-continue-with-caret", id as usize)), Weight::Ghost, theme, cx)
+        .compact()
+        .with_size(Size::XSmall)
+        .h(px(controls::CONTROL))
+        .w(px(controls::CONTROL))
+        .px(px(0.0))
+        .rounded(px(R_CONTROL))
+        .disabled(off)
+        .child(glyph(assets::CHEVRON_DOWN, controls::ICON_SMALL, dim(theme)));
+    let pick: super::agent_list::PickAgent = Rc::new(move |agent: &str, alt: bool, _: &mut Window, cx: &mut App| {
+        door.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: agent.to_string(), alt })).ok();
+    });
+    let list = list.clone();
+    let more = named(
+        div().flex_none().child(widgets::list_button(
+            ("ask-continue-with-more", id as usize),
+            caret,
+            Anchor::BottomRight,
+            move |menu, _, _| super::agent_list::fill_menu(menu, &list, pick.clone(), theme),
+            widgets::tip(tr!("Choose another agent"), None, None, theme),
+        )),
+        || "chat-continue-with-more".to_string(),
+    );
+    div().flex_none().flex().items_center().gap(px(2.0)).child(main).child(more).into_any_element()
 }
 
 /// The lines of the block that a command or a change is shown in: sunken, mono, with no line round it. Added lines and removed ones take a
@@ -1550,7 +1614,9 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             ))
         })
         // What the agent adds under the question is the dim line of the head (`anatomy::sub`).
-        .children(spec.notes.iter().map(|note| anatomy::sub(dim(theme)).child(SharedString::from(note.clone()))));
+        .children(spec.notes.iter().map(|note| anatomy::sub(dim(theme)).child(SharedString::from(note.clone()))))
+        // Where no other agent is signed in on this Mac the card of a sign-in says so, once, under its own line: there is nothing to go on with, and no button for it.
+        .children((spec.sign_in && spec.way_on == WayOn::Nobody).then(|| named(anatomy::sub(dim(theme)).child(tr!("No other agent is signed in on this Mac.")), || "chat-continue-with-none".to_string())));
     let head = div()
         .w_full()
         .flex()
@@ -1633,18 +1699,12 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     });
     let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
     // The way on that a sign-in card has besides its way in: `Continue with NAME`, as the limit line has it, which asks the window to go on with the agent that is ready
-    // (`ChatEvent::PickAgent`, `Workspace::pick_agent`). A quiet word, not one of the keyed buttons: it takes no stop of the keyboard's ring and no letter.
-    let continue_with = spec.continue_with.clone().filter(|_| spec.sign_in).map(|(agent, label)| {
-        let door = look.door.clone();
-        foot_button(
-            Btn { id: ("ask-continue-with", id as usize).into(), name: "chat-continue-with".to_string(), label, weight: Weight::Ghost, tip: None, off },
-            theme,
-            cx,
-            move |_, cx| {
-                door.update(cx, |_, cx| cx.emit(ChatEvent::PickAgent { id: agent.clone(), alt: false })).ok();
-            },
-        )
-    });
+    // (`ChatEvent::PickAgent`, `Workspace::pick_agent`), and a chevron after it where more than one is ready. A quiet word, not one of the keyed buttons: it takes no stop of
+    // the keyboard's ring and no letter.
+    let continue_with = match &spec.way_on {
+        WayOn::Agents { label, list } if spec.sign_in => Some(way_on_buttons(id, label, list, off, look.door.clone(), theme, cx)),
+        _ => None,
+    };
     let buttons = match &spec.foot {
         Foot::Pick => {
             let (skip, send) = (on.clone(), on.clone());
@@ -1771,7 +1831,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         card
     };
     // The rows of a sign-in answer by a press and the card has no button to give it up: its foot would be an empty strip, unless the way on is there.
-    let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other && spec.continue_with.is_none();
+    let bare = spec.sign_in && matches!(spec.foot, Foot::Pick) && spec.answers_by_pick() && !draft.other && !matches!(spec.way_on, WayOn::Agents { .. });
     named(card.when(!bare, |card| card.child(foot)), move || format!("chat-ask-{id}")).into_any_element()
 }
 
@@ -2002,7 +2062,7 @@ mod tests {
             secret: false,
             sign_in: false,
             sign_tip: None,
-            continue_with: None,
+            way_on: WayOn::Unsaid,
         }
     }
 
