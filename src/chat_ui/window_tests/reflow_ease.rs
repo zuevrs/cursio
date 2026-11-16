@@ -237,11 +237,13 @@ fn a_wider_pane_eases_the_rows_that_wrap_again_the_other_way_and_the_row_at_the_
 /// the pane has the height that the row was, the list having measured the new one in it for the first time).
 #[gpui_kit::test]
 fn a_row_that_changes_by_more_than_160_points_is_as_tall_as_it_is_one_frame_after_the_change(cx: &mut TestAppContext) {
+    // A tall pane, so that an answer and the row after it are both drawn at either width (at the narrow one the answer is taller than a pane of `SMALL`'s height).
+    let (wide, narrow) = ((BIG.0, 1_600.0), (SMALL.0, 1_600.0));
     let scene = long_turns(8, 160);
-    let plan = plan(cx, &scene, BIG, SMALL);
+    let plan = plan(cx, &scene, wide, narrow);
     eprintln!("long: the row {} was {:.1} tall and is {:.1}", plan.row, plan.old, plan.new);
     assert!(plan.new > plan.old + 200.0, "a long answer wraps into many more lines in the narrow pane: {} to {}", plan.old, plan.new);
-    let (heights, tops) = track(cx, &scene, &plan, BIG, SMALL, 4, Told::Front);
+    let (heights, tops) = track(cx, &scene, &plan, wide, narrow, 4, Told::Front);
     eprintln!("long: the box of the row, at 0, 17, 33 and 50 ms: {heights:.1?}");
     assert!((heights[1] - plan.new).abs() < 0.5, "17 ms after the change the row is as tall as it is, with no move on the way: {} against {}", heights[1], plan.new);
     assert!((heights[3] - plan.new).abs() < 0.5, "and it stays: {heights:?}");
