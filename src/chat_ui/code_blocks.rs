@@ -491,7 +491,8 @@ pub(super) fn ensure_split_said(cache: &impl SaidStore, ix: usize, text: &str) -
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.split.then(|| found.clone());
     }
-    let raw = blocks_held(text, hold);
+    let mended = if hold { mend_stream::mend(text) } else { None };
+    let raw = blocks_held(mended.as_deref().unwrap_or(text), hold);
     let cut_len = row_blocks_count(&raw);
     let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
     if !split {
@@ -510,7 +511,10 @@ pub(super) fn ensure_said(cache: &impl SaidStore, ix: usize, text: &str) -> Cach
     if let Some(found) = cache.borrow().get(&ix).filter(|c| c.len == len && c.hash == hash) {
         return found.clone();
     }
-    let raw = blocks_held(text, hold);
+    // The answer that is still being said may stop inside a mark: the view is given the text with the marks that are open closed (b2042). The cache is keyed by
+    // the text as it is, and what is stored is never this.
+    let mended = if hold { mend_stream::mend(text) } else { None };
+    let raw = blocks_held(mended.as_deref().unwrap_or(text), hold);
     let cut_len = row_blocks_count(&raw);
     let split = cut_len > 1 && (cut_len > SPLIT_BLOCKS || len > SPLIT_BYTES);
     let raw = if split { row_blocks_from(raw) } else { raw };

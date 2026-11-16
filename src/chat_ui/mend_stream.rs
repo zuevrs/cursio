@@ -1,0 +1,189 @@
+//! The answer that is being written, where it stops inside a mark (`b2042`, the study `research105a`, R27; the way of MonoCode's `mend_stream`).
+//!
+//! An agent's words come in pieces, and a piece may end in the middle of a mark: `the **very`, a lone backtick, `[the docs](https://exam`. Markdown reads
+//! a mark that is not closed as the letters that it is made of, so the answer showed a raw `**` or a backtick, and `](https://exam` with half an address,
+//! until the rest came and the line turned into bold, code or a link: a flash of the syntax at the end of every answer that has any. What is in view of an
+//! answer that is being said (`code_blocks::ensure_said`, while `SaidStore::held`) is mended here for the view alone: the marks that are open at its end are
+//! closed (`the **very**`), a mark that has just been typed and has nothing after it is not shown, and an address that is not whole is not shown (`the docs`).
+//! What is stored, copied and found is never mended: the text of the answer is what the agent said, and when it has said all of it nothing is mended any more.
+//!
+//! Only the last paragraph can be open (the lines after the last blank line that stands outside a code fence); a code fence that is not closed is the code
+//! block that is drawn as its source while it is written (`open_at`), and is left to that. The marks that are read are `**`, `*` and `~~` where they open a word
+//! (not `a*b` or `src/*.rs`), and the backtick: an underscore is the letter of too many names (`_config.yml`) to be told apart from emphasis by its start.
+
+/// `shown` with the marks that are open at its end closed, or none where nothing is open (the common case: nothing is made).
+pub(super) fn mend(shown: &str) -> Option<String> {
+    let start = last_paragraph(shown)?;
+    let tail = &shown[start..];
+    let mended = close_marks(tail)?;
+    Some(format!("{}{}", &shown[..start], mended))
+}
+
+/// Where the last paragraph of `text` begins, as a byte place: after the last blank line or the end of the last fence that stands outside a fence. None where
+/// the text ends inside a fence, which is a block of code and no prose.
+fn last_paragraph(text: &str) -> Option<usize> {
+    let mut fence: Option<(u8, usize)> = None;
+    let mut start = 0;
+    let mut at = 0;
+    for line in text.split_inclusive('\n') {
+        let next = at + line.len();
+        let trimmed = line.trim_start_matches(' ');
+        let marker = trimmed.as_bytes().first().copied().unwrap_or(0);
+        let width = trimmed.bytes().take_while(|b| *b == marker).count();
+        let is_fence = line.len() - trimmed.len() <= 3 && matches!(marker, b'`' | b'~') && width >= 3;
+        match fence {
+            Some((opened, count)) => {
+                if is_fence && marker == opened && width >= count && trimmed[width..].trim().is_empty() {
+                    fence = None;
+                    start = next;
+                }
+            }
+            None if is_fence => fence = Some((marker, width)),
+            None if line.trim().is_empty() => start = next,
+            None => {}
+        }
+        at = next;
+    }
+    fence.is_none().then_some(start)
+}
+
+/// Whether a line begins a block of its own (a list item, a quotation, a heading): what was left open in the line before does not reach into it.
+fn begins_block(line: &str) -> bool {
+    let line = line.trim_start_matches(' ');
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    line.starts_with("- ")
+        || line.starts_with("+ ")
+        || line.starts_with("* ")
+        || line.starts_with('>')
+        || line.starts_with('#')
+        || ((1..=9).contains(&digits) && matches!(line.as_bytes().get(digits), Some(b'.' | b')')) && line[digits + 1..].starts_with(' '))
+}
+
+/// Whether a mark may open after `previous`: at the start, after a space, or after a sign that opens (a bracket, a quotation mark, a dash, a colon).
+fn may_open_after(previous: Option<char>) -> bool {
+    previous.is_none_or(|ch| ch.is_whitespace() || "([{\"'\u{201c}\u{2018}\u{2014}\u{2013}-:;,".contains(ch))
+}
+
+/// What is open at the end of a paragraph.
+#[derive(Default)]
+struct Open<'a> {
+    /// The marks of emphasis that were opened and not closed, the innermost last.
+    marks: Vec<&'a str>,
+    /// The width of the backtick run that opened a span of code that goes on.
+    code: Option<usize>,
+    /// The `[` of a link and the `]` before an address that does not end: the address is not whole yet.
+    link: Option<(usize, usize)>,
+    /// Where a mark that was just typed begins, with nothing after it: it has nothing to be about yet.
+    dangling: Option<usize>,
+}
+
+fn scan(tail: &str) -> Open<'_> {
+    let mut open = Open::default();
+    let mut brackets: Vec<usize> = Vec::new();
+    let mut at = 0;
+    'lines: for line in tail.split_inclusive('\n') {
+        if open.code.is_none() && begins_block(line) {
+            open.marks.clear();
+        }
+        let line_at = at;
+        let last_line = line_at + line.len() == tail.len();
+        let mut skip = 0;
+        for (place, ch) in line.char_indices() {
+            if place < skip {
+                continue;
+            }
+            let here = line_at + place;
+            match ch {
+                '`' => {
+                    let width = line[place..].bytes().take_while(|b| *b == b'`').count();
+                    skip = place + width;
+                    match open.code {
+                        Some(opened) if opened == width => open.code = None,
+                        None if last_line && place + width == line.len() => open.dangling = Some(here),
+                        None => open.code = Some(width),
+                        _ => {}
+                    }
+                }
+                _ if open.code.is_some() => {}
+                '\\' => skip = place + 1 + line[place + 1..].chars().next().map_or(0, char::len_utf8),
+                '[' => brackets.push(here),
+                ']' if line[place + 1..].starts_with('(') => {
+                    let opened = brackets.pop();
+                    // The address ends at its closing bracket; where it does not, it is not whole yet.
+                    match tail[here + 2..].find(')') {
+                        Some(end) => skip = place + 2 + end + 1,
+                        None => {
+                            open.link = opened.map(|opened| (opened, here));
+                            break 'lines;
+                        }
+                    }
+                }
+                ']' => {
+                    brackets.pop();
+                }
+                '*' | '~' => {
+                    let width = line[place..].bytes().take_while(|b| *b == ch as u8).count();
+                    skip = place + width;
+                    let previous = tail[..here].chars().next_back();
+                    let next = line[place + width..].chars().next();
+                    let lone = line[..place].trim().is_empty();
+                    let rule = width >= 3 && lone && line[place..].chars().all(|c| c == ch || c.is_whitespace());
+                    let bullet = lone && width == 1 && ch == '*' && next.is_none_or(char::is_whitespace);
+                    if rule || bullet || width > 3 || (ch == '~' && width != 2) {
+                        continue;
+                    }
+                    let mark = &line[place..place + width];
+                    if previous.is_some_and(|c| !c.is_whitespace()) && open.marks.last() == Some(&mark) {
+                        open.marks.pop();
+                    } else if next.is_some_and(|c| !c.is_whitespace()) && may_open_after(previous) {
+                        open.marks.push(mark);
+                    } else if next.is_none() && last_line && previous.is_none_or(char::is_whitespace) {
+                        open.dangling = Some(here);
+                    }
+                }
+                _ => {}
+            }
+        }
+        at += line.len();
+    }
+    open
+}
+
+/// `tail`, a paragraph that may be open at its end, with what is open closed; none where nothing is.
+fn close_marks(tail: &str) -> Option<String> {
+    let open = scan(tail);
+    if open.marks.is_empty() && open.code.is_none() && open.link.is_none() && open.dangling.is_none() {
+        return None;
+    }
+    let mut text = match open.link {
+        // An address that does not end is left out with its bracket: the words of the link are shown, as words (a picture's are not).
+        Some((first, _)) if first > 0 && tail.as_bytes()[first - 1] == b'!' => tail[..first - 1].to_string(),
+        Some((first, here)) => format!("{}{}", &tail[..first], &tail[first + 1..here]),
+        None => tail[..open.dangling.unwrap_or(tail.len())].to_string(),
+    };
+    // A mark that is half typed as a closer (`**bold*`) is typed out whole by the closers that follow, not twice.
+    let ends = text.trim_end().len();
+    let half = |mark: u8, whole: usize| {
+        let run = text[..ends].bytes().rev().take_while(|b| *b == mark).count();
+        (run > 0 && run < whole && text[..ends - run].chars().next_back().is_some_and(|ch| !ch.is_whitespace())).then_some(run)
+    };
+    let trailing = match (open.code, open.marks.last()) {
+        (Some(width), _) => half(b'`', width),
+        (None, Some(mark)) => half(mark.as_bytes()[0], mark.len()),
+        (None, None) => None,
+    };
+    if let Some(run) = trailing {
+        text.replace_range(ends - run..ends, "");
+    }
+    // The marks go before the white space at the end: a mark that closes has no space in front of it.
+    let space = text.len() - text.trim_end().len();
+    let rest = text.split_off(text.len() - space);
+    if let Some(width) = open.code {
+        text.push_str(&"`".repeat(width));
+    }
+    for mark in open.marks.into_iter().rev() {
+        text.push_str(mark);
+    }
+    text.push_str(&rest);
+    Some(text)
+}
