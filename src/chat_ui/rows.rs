@@ -441,6 +441,11 @@ pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
     head_of(who, theme, false, move || format!("chat-head-{ix}-{known}"))
 }
 
+/// How the sender of a prompt that another agent sent is called: as its pane is (`lead`), or `pane 2` where the pane has no name.
+pub(super) fn sender_name(sender: &crate::control::Sender<'_>) -> String {
+    sender.name.map_or_else(|| format!("pane {}", sender.pane), str::to_string)
+}
+
 /// The head of a prompt that another agent sent (`control::tagged`, read back by `control::untagged`), over the card of its words: the sender's face and its
 /// name, made as the head of an agent's turn is, so that the Thread of a helper says whose prompt it is reading and a person's own message has none. The
 /// sender is named as its pane is (`lead`), or `pane 2` where the pane has no name; the head says no more than the mark does (it does not say that the sender
@@ -448,7 +453,7 @@ pub(super) fn head_row(ix: usize, who: &str, theme: Theme) -> AnyElement {
 /// While the sender's pane is still in the window the head is a button that opens it (`Open lead`, `ChatEvent::FamilyOpen`, the door that every other name
 /// of a helper or a lead is); a pane that is gone leaves the words alone, as a head has always been.
 pub(super) fn sender_head(ix: usize, sender: &crate::control::Sender<'_>, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let who = sender.name.map_or_else(|| format!("pane {}", sender.pane), str::to_string);
+    let who = sender_name(sender);
     let known = crate::probe::slug(&who, || "agent".to_string());
     let probe = format!("chat-sender-{ix}-{known}");
     let pane = sender.pane;
@@ -847,10 +852,15 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             .then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| turn::empty_turn_words(log, ix))).ok().flatten())
             .flatten()
             .map(|words| empty_turn_line(ix, words, theme));
-        let row = if card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() {
+        // The answer of a helper ends with where it went (`Delivered to Claude Code`), where the prompt that asked for it was an agent's.
+        let delivered = (how == How::Fine && fold != chat::Fold::Earlier)
+            .then(|| view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| helper_intro::delivered_to(&log.items, ix))).ok().flatten())
+            .flatten()
+            .map(|name| helper_intro::delivered_line(ix, &name, stamp.as_deref(), theme));
+        let row = if card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() && delivered.is_none() {
             div().w_full().h(px(0.0))
         } else {
-            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).children(nothing)
+            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).children(nothing).children(delivered)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }
@@ -1016,6 +1026,13 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .flatten();
     if let Some(editing) = editing {
         return edit_row(ix, item, editing, theme, view, cx);
+    }
+    // The first prompt of a helper's Thread, which another agent sent: the line that says whose helper it is, and the brief as a card of the Thread's one card.
+    if let Some(sender) = sender.as_ref()
+        && files.is_empty()
+        && view.read_with(cx, |this, cx| this.terminal.read(cx).chat().is_some_and(|log| helper_intro::opens(&log.items, ix))).unwrap_or(false)
+    {
+        return helper_intro::opening(ix, sender, text, theme, view, cx);
     }
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
     let can_edit = facts.as_ref().is_some_and(|facts| facts.can_edit);

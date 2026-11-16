@@ -142,3 +142,4 @@ mod page_keys;
 mod mode_in_foot;
 mod live_line_waits;
 mod helper_group;
+mod helper_intro;

@@ -161,6 +161,8 @@ fn end_is_bare(items: &[Item], slots: &[Slot], at: usize) -> bool {
             (*how == chat::How::Fine || slots[at].fold == chat::Fold::Earlier)
                 && cards::turn_counts(items, at, "").is_empty()
                 && cursor::finished_children(items, at) == 0
+                // The line that says where a helper's answer went is a line of its own: the answer keeps its room above it.
+                && (slots[at].fold == chat::Fold::Earlier || super::helper_intro::delivered_to(items, at).is_none())
         }
         // The checkpoint of a turn that changed no file has no line (`checkpoint_row` draws it with no height), and every turn of a Thread in a
         // git folder ends with one: taking it for a line of its own left every older answer its room, and the overlay was never there.

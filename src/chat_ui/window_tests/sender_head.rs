@@ -31,8 +31,11 @@ fn a_prompt_that_another_agent_sent_has_a_head_with_the_senders_name_over_its_ca
         window.bounds_changed(cx);
         let boxes = frames_of(window, cx);
         let names = || boxes.keys().filter(|name| name.starts_with("chat-sender") || name.starts_with("msg-box")).collect::<Vec<_>>();
+        // The first prompt of a Thread that an agent sent opens it as a helper's (b2070): the name of `lead` is in the line over the brief, a card of the Thread's one card,
+        // and not over a box of the person's own words; every later prompt of an agent keeps the head over its box.
         let head = boxes.get("chat-sender-0-lead").copied().unwrap_or_else(|| panic!("the first prompt has the head of `lead`: {:?}", names()));
-        let card = boxes["msg-box-0"];
+        let card = boxes["chat-brief-0"];
+        assert!(!boxes.contains_key("msg-box-0"), "the brief is no box of the person's own words: {:?}", names());
         assert!(head.1 + head.3 <= card.1 + 0.5, "the head is over the card, not in it: {head:?} {card:?}");
         assert!(head.3 > 0.0 && (head.3 - 20.0).abs() <= 1.0, "it is one line of the height that a head has: {head:?}");
         assert!(!boxes.keys().any(|name| name.starts_with("chat-sender-3")), "the person's own message has no head: {:?}", names());
