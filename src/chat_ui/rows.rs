@@ -900,6 +900,24 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
     } else if how == How::Stopped {
         // The end of a turn says how long the turn ran (b2035): `Stopped after 3m 12s`.
         let stop_words = chat_states::stopped_line_words_after(words, secs);
+        // After his own Stop the last line offers `Continue` beside `Try again` (b2045): the agent goes on from where it stopped. At rest the line is the mark and its words, so the
+        // two buttons keep their room and are seen where the pointer is on the line and where the keyboard is among them, as the buttons of an older answer are (his A933g, A942).
+        let ways = again.then(|| {
+            let among = view.read_with(cx, |this, cx| this.group_handle(&format!("chat-stopped-ways-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+            let ways = div()
+                .id(("chat-stopped-ways", ix))
+                .track_focus(&among)
+                .opacity(0.0)
+                .group_hover(group.clone(), |style| style.opacity(1.0))
+                .in_focus(|style| style.opacity(1.0))
+                .flex()
+                .items_center()
+                .gap(px(S2))
+                .child(retry_button(theme, view, cx))
+                .child(continue_button(theme, view, cx));
+            // Known as `chat-retry-ways-N`, which a frame forgets with `chat-retry` when the line is no longer the last (`ChatView::draw`).
+            named(ways, move || format!("chat-retry-ways-{ix}"))
+        });
         named(
             div()
                 .w_full()
@@ -912,8 +930,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
                 .text_color(dim(theme))
                 .child(crate::controls::stop_mark(color))
                 .child(div().min_w_0().child(SharedString::from(stop_words)))
-                // After his own Stop the last line offers `Continue` beside `Try again` (b2045): the agent goes on from where it stopped.
-                .when(again, |this| this.child(retry_button(theme, view, cx)).child(continue_button(theme, view, cx)))
+                .children(ways)
                 .child(actions),
             move || format!("chat-stopped-line-{ix}"),
         )
