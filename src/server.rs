@@ -5805,6 +5805,25 @@ fn hear_surface(pane: &Pane, inner: &mut PaneInner, bytes: &[u8]) -> Vec<u8> {
     shown
 }
 
+/// The most of a program's output that is taken together before the screen it describes is painted (`hear_surface_burst`): a program that prints without a pause is painted after
+/// this much, and not never. It is two reads of the buffer of `read_pane`, so that the pane's lock is held for no more than a flood of plain output holds it.
+const SURFACE_BURST: usize = 256 << 10;
+
+/// `hear_surface` for what a program printed in as many reads as the pseudo-terminal made of it. What is already there behind the first read (`more` appends the next read to what is
+/// held and says whether there was one; it does not wait for it) is taken with it, up to `SURFACE_BURST`, and the screen is painted once for all of it. A screen that was painted for
+/// each read had the whole document laid out for each, under the pane's lock (tens of milliseconds for a hundred thousand nodes), and a program that prints each frame as a write of its own makes
+/// a read of each. What the program said is heard as if one read had brought it all: its messages in their order, the news of each frame to the windows, and one acknowledgement that
+/// covers the frames before it. A read that comes alone is heard at once.
+fn hear_surface_burst(pane: &Pane, inner: &mut PaneInner, first: &[u8], mut more: impl FnMut(&mut Vec<u8>) -> bool) -> Vec<u8> {
+    let mut together = first.to_vec();
+    while together.len() < SURFACE_BURST {
+        if !more(&mut together) {
+            break;
+        }
+    }
+    hear_surface(pane, inner, &together)
+}
+
 // ---- the threads of a pane -------------------------------------------------
 
 /// The folder the plugins are to be told a pane is in, when it is another than the one they were last told (`told`, which is kept):
@@ -5823,6 +5842,8 @@ fn plugins_told_of_cwd(told: &mut Option<String>, now: Option<&str>) -> Option<S
 /// passes the bytes on to every window that is looking.
 fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
     let mut buffer = vec![0_u8; 128 * 1024];
+    // Where the reads that are already there behind the first are taken, for a program that draws (`hear_surface_burst`).
+    let mut behind = Vec::new();
     loop {
         // A synchronized update that never ends is cut short, as in the window.
         let deadline = lock(&pane.inner).parser.sync_timeout().sync_timeout();
@@ -5871,7 +5892,16 @@ fn read_pane(server: Arc<Server>, pane: Arc<Pane>, file: pty::Master) {
         let inner = &mut *guard;
         let shown;
         let bytes = if inner.tsp.is_some() {
-            shown = hear_surface(&pane, inner, &buffer[..read]);
+            shown = hear_surface_burst(&pane, inner, &buffer[..read], |held| {
+                behind.resize(buffer.len(), 0);
+                match pty::read_timeout(&file, &mut behind, 0) {
+                    Ok(Some(came)) if came > 0 => {
+                        held.extend_from_slice(&behind[..came]);
+                        true
+                    }
+                    _ => false,
+                }
+            });
             &shown[..]
         } else {
             &buffer[..read]
@@ -6975,6 +7005,11 @@ mod plugin_deny;
 #[cfg(test)]
 #[path = "server_plugin_deny_tests.rs"]
 mod plugin_deny_tests;
+
+/// That the screen of a program that draws with the Tern Surface Protocol is painted once for the frames that come together, and a frame that comes alone at once (b1785).
+#[cfg(test)]
+#[path = "server_surface_paint_tests.rs"]
+mod surface_paint_tests;
 
 fn start_daemon() -> std::io::Result<()> {
     #[cfg(unix)]
