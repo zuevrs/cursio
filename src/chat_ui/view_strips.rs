@@ -485,6 +485,8 @@ impl ChatView {
                     div().flex_none().font_features(motion::tabular()).child(SharedString::from(format!("\u{b7} {}", crate::elapsed::took_secs(secs.max(1))))),
                     || "chat-edge-time".to_string(),
                 ))
+                // The questions that the agent asked and does not wait for stand here as one quiet capsule, which opens them (`later_ask`).
+                .children(self.later_capsule(log, cx.entity().downgrade()))
                 .into_any_element(),
         )
     }

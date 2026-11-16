@@ -206,6 +206,10 @@ pub struct Shape {
     /// behind `Details`. A window that does not know the field draws the question and its list as before (`build240`).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub sign_in: bool,
+    /// The agent asked this and does not wait for the answer (`Event::Later`, opened with `Input::OpenLater`): the card says that the agent can keep working, and the rail is
+    /// not told that the agent waits. A window that does not know the field draws the card as any other.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub later: bool,
 }
 
 fn is_zero(count: &usize) -> bool {
@@ -634,6 +638,17 @@ pub enum Event {
         #[serde(default)]
         values: Vec<(String, String)>,
     },
+    /// A question that the agent asked and does not wait for (Codex's `request_user_input_async`, `acp::engine::air_later`): a quiet capsule at the end of the working line,
+    /// `? 2 questions`, which opens into the card of an ask when it is pressed (`Input::OpenLater`). `id` is the id that the card will have, `count` how many questions it holds and
+    /// `title` the first of them. It is no ask that waits: the field is free, the live line does not say that the agent waits and `ChatLog::asked` does not see it.
+    Later {
+        id: u64,
+        count: usize,
+        #[serde(default)]
+        title: String,
+    },
+    /// The capsule `id` is gone: it was opened, or the agent took the question back.
+    LaterGone { id: u64 },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1110,6 +1125,8 @@ pub enum Input {
     /// A turn of another branch of the session was picked in the Tree window: omp is asked to stand there (`navigate_tree`, inside the one session file) and the Thread is told
     /// again as it is on that branch, with the words of that turn for the field. `id` is the turn's own name in omp's tree. Only omp's bridge takes it.
     GoToTurn { id: String },
+    /// The capsule of a question that the agent does not wait for was pressed (`Event::Later::id`): the question is asked as a card, in front of whatever waits.
+    OpenLater { ask: u64 },
 }
 
 /// An event as it is written on the screen, where only a window that knows of
@@ -1658,6 +1675,9 @@ pub struct ChatLog {
     pub suggestion: Option<(u64, String)>,
     /// The values that the agent recommends for its settings, `(setting id, value)` (`Event::Recommended`).
     pub recommended: Vec<(String, String)>,
+    /// The questions that the agent asked and does not wait for, `(id, how many questions, the first)` (`Event::Later`): one capsule in the working line stands for them until they are
+    /// opened, taken back or the turn ends. No part of what waits for the person: `asked` never says them.
+    pub later: Vec<(u64, usize, String)>,
     /// The last link that was to be opened `(seq, url)` (`Event::OpenUrl`); the window opens a link whose `seq` it has not seen.
     pub open_url: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
@@ -2533,6 +2553,8 @@ impl ChatLog {
                 self.working = None;
                 self.purposes.clear();
                 self.foreground.clear();
+                // The bridge takes the questions that it did not wait for back when the turn ends: the capsule goes with it.
+                self.later.clear();
                 let (from, apart) = (self.after_footer(), self.jobs_apart());
                 if how != How::Fine {
                     self.give_up_asks();
@@ -2721,6 +2743,11 @@ impl ChatLog {
             Event::Suggestion { text } => self.suggestion = text.map(|text| (self.told, text)),
             Event::Failure { failure } => self.record_failure(failure),
             Event::Recommended { values } => self.recommended = values,
+            Event::Later { id, count, title } => match self.later.iter_mut().find(|(known, ..)| *known == id) {
+                Some(held) => *held = (id, count, title),
+                None => self.later.push((id, count, title)),
+            },
+            Event::LaterGone { id } => self.later.retain(|(known, ..)| *known != id),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
@@ -4375,6 +4402,7 @@ mod tests {
                     plan: Some("# Plan\n\n1. Look\n2. Change".into()),
                     secret: true,
                     sign_in: true,
+                    later: true,
                 },
             },
             Event::Over,
@@ -4394,6 +4422,8 @@ mod tests {
                 },
             },
             Event::Recommended { values: vec![("model".into(), "sonnet".into())] },
+            Event::Later { id: 7, count: 2, title: "Which environment?".into() },
+            Event::LaterGone { id: 7 },
         ];
         let key = test_key();
         for event in events {
@@ -4420,6 +4450,7 @@ mod tests {
             Input::Step { ask: 3, to: 0, chosen: vec![], text: None },
             Input::Attach { ask: 3, files: vec!["/p/a b.txt".into(), "/p/\u{e9}.png".into()] },
             Input::Attach { ask: 3, files: vec![] },
+            Input::OpenLater { ask: 7 },
         ] {
             let written = input_command(&input);
             let json = written.strip_prefix("\x1b]7701;").and_then(|rest| rest.strip_suffix('\x07')).unwrap();

@@ -60,6 +60,9 @@ pub struct Form {
     pub message: String,
     pub fields: Vec<Field>,
     pub pictures: Vec<crate::chat::AskPicture>,
+    /// The agent does not wait for the answer (`_meta.codex.delivery: "async"`, `acp::engine::air_later`): the window shows a capsule that opens into the card, and the card
+    /// says that the agent can keep working. Never read from the agent's form by `form_of`: the engine sets it.
+    pub later: bool,
 }
 
 /// How the words that go with an option are made: `label`, and `description` after it when there is one.
@@ -327,7 +330,7 @@ pub fn form_of(params: &Value) -> Option<Form> {
     {
         only.secret = true;
     }
-    Some(Form { message, fields, pictures: Vec::new() })
+    Some(Form { message, fields, pictures: Vec::new(), later: false })
 }
 
 impl Field {

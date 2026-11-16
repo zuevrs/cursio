@@ -247,6 +247,8 @@ pub(crate) enum WayOn {
     /// Agents are ready: the quiet button `label` (`Continue with NAME`, the first of `list`) beside `Sign in`, and where `list` has more than one agent a chevron at its
     /// right edge that opens them all as the agent chip's list does (`agent_list::fill_menu`), the one used last first.
     Agents { label: String, list: super::agent_list::AgentList },
+    /// The agent asked this and does not wait for the answer (`Shape::later`): the foot says that it can keep working.
+    pub later: bool,
 }
 
 impl Spec {
@@ -848,6 +850,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         sign_in: false,
         sign_tip: None,
         way_on: WayOn::Unsaid,
+        later: shape.later,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -1698,6 +1701,10 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         spec.step.map(|(at, of)| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} of {of}", at + 1))).into_any_element())
     });
     let pending = (spec.behind > 0).then(|| div().text_size(px(THREAD_META)).text_color(dim(theme)).child(SharedString::from(format!("{} pending", spec.pending()))));
+    // A question that the agent asked and does not wait for says so, quietly: it can be answered when the person likes, and the turn goes on without it.
+    let later = spec.later.then(|| {
+        named(div().text_size(px(THREAD_META)).text_color(dim(theme)).child(tr!("The agent can keep working")), move || format!("chat-ask-{id}-later"))
+    });
     // The way on that a sign-in card has besides its way in: `Continue with NAME`, as the limit line has it, which asks the window to go on with the agent that is ready
     // (`ChatEvent::PickAgent`, `Workspace::pick_agent`), and a chevron after it where more than one is ready. A quiet word, not one of the keyed buttons: it takes no stop of
     // the keyboard's ring and no letter.
@@ -1786,7 +1793,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
     };
     // The note, the places of a set and the count of what waits stand at the left of the buttons while there is room for both, and over them
     // when there is not (the buttons are never given less than they need).
-    let left = steps.is_some() || pending.is_some() || note.is_some();
+    let left = steps.is_some() || pending.is_some() || later.is_some() || note.is_some();
     let foot = div()
         .w_full()
         .flex()
@@ -1796,7 +1803,7 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
         .gap_x(px(anatomy::GAP))
         .gap_y(px(anatomy::GAP))
         .when(left, |foot| {
-            foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(anatomy::GAP)).children(steps).children(pending).children(note))
+            foot.child(div().flex_1().min_w_0().flex().items_center().gap(px(anatomy::GAP)).children(steps).children(pending).children(later).children(note))
         })
         .child(buttons);
     // The frame of a card of step 2 (`frame`): the anatomy's corner and padding, the tight shadow and the one ring.
@@ -2063,6 +2070,7 @@ mod tests {
             sign_in: false,
             sign_tip: None,
             way_on: WayOn::Unsaid,
+            later: false,
         }
     }
 
