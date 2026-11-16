@@ -56,12 +56,44 @@ pub struct GitCard {
     pub rejected: Option<String>,
 }
 
+/// How the checks of a pull request ended, as one quiet line of the Thread (`b2073`, N18): the pull request, the commit its checks ran at, how many checks it has
+/// and how many of them failed. The window makes it when the poll of the folder says that the checks of a pull request whose head is a commit of a card of
+/// this Thread are done (`workspace/git_bar/turn_card.rs`), once for each (pull request, commit, outcome).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct CiLine {
+    /// The folder of the project, as the window knows it.
+    pub root: String,
+    pub number: u64,
+    /// The commit that the pull request stood at when its checks ended, in the seven letters that a hash is said in.
+    pub sha: String,
+    /// How many checks it has, and how many of them failed or were cancelled (none where all passed).
+    pub total: usize,
+    pub failed: usize,
+    /// When the window saw them end, in milliseconds since 1970: the time at the right of the line.
+    pub at: u64,
+    /// The setting that hides these lines is off (`ChatLog::hide_ci`): the line stays where it is, as a row of no height.
+    pub hidden: bool,
+}
+
+impl CiLine {
+    /// Whether all the checks passed.
+    pub fn passed(&self) -> bool {
+        self.failed == 0
+    }
+
+    /// The line says the same of the same checks: the same pull request at the same commit, and the same outcome. The time is no part of it.
+    pub fn same_as(&self, other: &CiLine) -> bool {
+        self.root == other.root && self.number == other.number && self.sha == other.sha && self.passed() == other.passed()
+    }
+}
 
 /// A line of git in the Thread.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum GitRow {
     /// What a turn did.
     Turn(GitCard),
+    /// How the checks of a pull request ended.
+    Ci(CiLine),
 }
 
 impl GitRow {
@@ -87,6 +119,15 @@ impl GitRow {
                 }
                 out
             }
+            GitRow::Ci(line) => format!(
+                "git ci: #{} {} at {}, {} of {} checks failed{}",
+                line.number,
+                if line.passed() { "green" } else { "failing" },
+                line.sha,
+                line.failed,
+                line.total,
+                if line.hidden { " [hidden]" } else { "" }
+            ),
         }
     }
 }
@@ -149,7 +190,7 @@ impl ChatLog {
         for at in (0..self.items.len()).rev() {
             let did = {
                 let Item::Git(row) = &mut self.items[at] else { continue };
-                let GitRow::Turn(card) = &mut **row;
+                let GitRow::Turn(card) = &mut **row else { continue };
                 let newest = !seen.contains(&card.root);
                 seen.push(card.root.clone());
                 change(card, newest)
@@ -170,11 +211,40 @@ impl ChatLog {
         self.items.iter().filter_map(|item| match item {
             Item::Git(row) => match &**row {
                 GitRow::Turn(card) => Some(card),
+                GitRow::Ci(_) => None,
             },
             _ => None,
         })
     }
 
+    /// Puts the line of how the checks of a pull request ended where what is new goes. False where the Thread has a line that says the same already (the
+    /// same pull request at the same commit with the same outcome).
+    pub fn put_ci(&mut self, line: CiLine) -> bool {
+        let said = self.items.iter().any(|item| matches!(item, Item::Git(found) if matches!(&**found, GitRow::Ci(have) if have.same_as(&line))));
+        if said {
+            return false;
+        }
+        self.put(Item::Git(Box::new(GitRow::Ci(line))));
+        true
+    }
+
+    /// Hides the lines of how checks ended, or shows them again (the setting `thread_ci_lines`): a hidden line stays where it is, as a row of no height, so that no place of
+    /// the log moves. True where a line changed.
+    pub fn hide_ci(&mut self, hidden: bool) -> bool {
+        let mut first = None;
+        for (at, item) in self.items.iter_mut().enumerate() {
+            let Item::Git(row) = item else { continue };
+            let GitRow::Ci(line) = &mut **row else { continue };
+            if line.hidden != hidden {
+                line.hidden = hidden;
+                first.get_or_insert(at);
+            }
+        }
+        let Some(at) = first else { return false };
+        self.told += 1;
+        self.touch(at);
+        true
+    }
 
     /// Where the checkpoint of a turn goes: under its footer, before a card of what the turn made in git that was put there first (the card is made from git's
     /// own log and can be quicker than the snapshot of the files, and `Item::Checkpoint` is what stands right under a footer for every reader of the rows).

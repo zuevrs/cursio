@@ -699,3 +699,6 @@ mod issue_chips_window_tests;
 // The card of what a turn did in git (`b2072`) is read in windows of the same stand-ins.
 #[path = "git_card_window_tests.rs"]
 mod git_card_window_tests;
+// The line of how the checks of that pull request ended (`b2073`).
+#[path = "git_ci_window_tests.rs"]
+mod git_ci_window_tests;
