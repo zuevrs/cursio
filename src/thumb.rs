@@ -291,7 +291,7 @@ pub fn messages(items: &[Item]) -> Vec<Message> {
             Item::Said(text) => Some(Message { said: Said::Agent, len: text.chars().count() }),
             Item::Ask(ask) if ask.answer.is_none() => Some(Message { said: Said::Ask, len: 0 }),
             Item::Tool(_) | Item::Plan(_) | Item::Ask(_) => Some(Message { said: Said::Tool, len: 0 }),
-            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => None,
+            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::RunEnded { .. } => None,
         })
         .collect();
     let old = out.len().saturating_sub(MESSAGES);

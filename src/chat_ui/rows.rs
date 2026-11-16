@@ -225,6 +225,7 @@ pub(super) fn signature(item: &Item) -> u64 {
         Item::Checkpoint { turn, files, .. } => (8u8, turn, files).hash(&mut hasher),
         Item::Undone { turn, again, words, around, .. } => (9u8, turn, again, words, around.is_some()).hash(&mut hasher),
         Item::Report { pane, name, state, said } => (10u8, pane, name, *state as u8, said).hash(&mut hasher),
+        Item::RunEnded { name, how, secs, exit } => (11u8, name, *how as u8, secs, exit).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -570,6 +571,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
             Item::Footer { how, words, secs } => footer_row(ix, *how, words, super::list_slots::footer_secs(*secs), slot.fold, theme, mono, view, cx),
             Item::Note { text, bad } => notes::row(ix, text, *bad, theme, view, window, cx),
             Item::Report { pane, name, state, said } => notes::report_row(ix, *pane, name, *state, said, theme, view, window, cx),
+            Item::RunEnded { name, how, secs, exit } => run_end::row(ix, name, *how, *secs, *exit, theme),
             Item::Checkpoint { turn, scope, root, files } => {
                 // The line at the end of a turn that changed files has the way back (`Undo All`, through this very checkpoint): a second
                 // line with another one would say it twice, so this one has no height (the item is still there for the line to use).

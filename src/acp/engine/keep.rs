@@ -233,6 +233,7 @@ fn adds_a_row(event: &chat::Event) -> bool {
             | chat::Event::Answered { .. }
             | chat::Event::Note { .. }
             | chat::Event::Truncated { .. }
+            | chat::Event::RunEnded { .. }
     )
 }
 
