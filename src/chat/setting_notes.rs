@@ -29,6 +29,17 @@ pub fn set_words(what: &str, title: &str) -> String {
     format!("{what} set to {title}.")
 }
 
+/// The words that the Thread DRAWS for the note of a change (`Model: Claude Opus 4.1`), or none for a note that is not one: what the value is of and its title, with no `set to` and
+/// no full stop, because the window draws the note as an event of the Thread (a hairline, these words, a hairline) and an event is a name and its value. Only the four words of
+/// `set_words` are known (`WHAT_MODEL`, `WHAT_THINKING`, `WHAT_MODE`, `WHAT_CONTEXT`). The note itself keeps its whole words, which a Find, a copy of the Thread and a saved Thread read.
+pub fn drawn(text: &str) -> Option<String> {
+    let body = text.strip_suffix('.')?;
+    [WHAT_MODEL, WHAT_THINKING, WHAT_MODE, WHAT_CONTEXT].into_iter().find_map(|what| {
+        let title = body.strip_prefix(what)?.strip_prefix(" set to ")?;
+        (!title.trim().is_empty()).then(|| format!("{what}: {title}"))
+    })
+}
+
 /// What the window calls a change that it makes: what the value is of (`WHAT_MODEL` and the others) and the value's title, as the menu that chose it shows it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Called {

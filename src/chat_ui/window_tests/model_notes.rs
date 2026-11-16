@@ -346,14 +346,18 @@ fn the_words_of_a_line_that_was_changed_in_place_are_drawn_cut_with_details_in_a
     assert_eq!(cx.update(|cx| view.read(cx).find.count()), 0, "the find does not keep a match for words that are not there any more");
     step(cx, handle, |_, cx| view.update(cx, |view, cx| view.find_update(false, cx, |find, items| find.ask(items, "Gamma"))));
     assert_eq!(cx.update(|cx| view.read(cx).find.count()), 1, "and finds the words that are");
-    // A pane too narrow for the long name cuts the line and has `Details` for it, as it has for any note that does not fit.
+    // A pane too narrow for the long name draws the change as an event of the Thread, whose words the pane wraps (the owner's A933b: a hairline, the words, a hairline; the line that is
+    // kept, found and saved is the whole one, and `Details` is for the notes that are no setting's).
     let short = narrow(cx);
     assert!(names_with(&short, "chat-note-more-").is_empty(), "the words of the short line fit in a narrow pane: {:?}", names_with(&short, "chat-note-"));
     choose(cx, "d");
     assert_eq!(lines(cx, &terminal), [format!("Model set to {long}.")], "still one line");
     let cut = narrow(cx);
     let at = items_of(cx, &terminal) - 1;
-    assert!(cut.contains_key(&format!("chat-note-more-{at}")), "the long words are cut and have Details: {:?}", names_with(&cut, "chat-note-"));
+    assert!(cut.contains_key(&format!("chat-note-rule-{at}")), "the change is drawn as an event of the Thread: {:?}", names_with(&cut, "chat-note-"));
+    assert!(!cut.contains_key(&format!("chat-note-more-{at}")), "and its long words are wrapped, not cut with Details: {:?}", names_with(&cut, "chat-note-"));
+    let (rule, words) = (cut[&format!("chat-note-rule-{at}")], cut[&format!("chat-note-{at}")]);
+    assert!(words.0 >= rule.0 - 0.5 && words.0 + words.2 <= rule.0 + rule.2 + 0.5, "the words stay inside the line of the pane: {rule:?} {words:?}");
 }
 
 #[gpui_kit::test]

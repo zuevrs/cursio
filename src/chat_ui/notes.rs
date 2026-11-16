@@ -1,6 +1,7 @@
 //! A note of the conversation (`Item::Note`): what the window or the agent says besides the answer, in the chat's own small words, so that
 //! it can be selected and copied as everything else that is said is. A note has ONE look: a small grey line (red only for a failure) of
-//! plain words, with no mark of Markdown, no longer than a line of the narrowest pane; what more it said is behind `Details`.
+//! plain words, with no mark of Markdown, no longer than a line of the narrowest pane; what more it said is behind `Details`. The one note that is
+//! drawn another way is the change of a setting, which is an event of the Thread and stands between two hairlines (`event_rule`).
 
 use super::*;
 
@@ -217,6 +218,10 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if bad && crate::chat::is_new_tab_note(text) && view.read_with(cx, |this, _| this.refused_for(ix).is_some()).unwrap_or(false) {
         return new_tab::row(ix, text, theme, view, cx);
     }
+    // The change of a setting (`Thinking set to Default.`) is an event of the Thread, drawn as one (`event_rule`), with its short words.
+    if !bad && let Some(short) = crate::chat::setting_notes::drawn(text) {
+        return event_rule(ix, &short, theme, window, view);
+    }
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
@@ -255,6 +260,25 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     let rule = (!bad && text == super::carry_summary::EARLIER_SESSION)
         .then(|| named(design::divider(&theme, Tone::Ground).mb(px(S2)), move || format!("chat-earlier-rule-{ix}")));
     div().w_full().relative().flex().flex_col().child(width_mark(&seen, view)).children(rule).child(line).children(more).into_any_element()
+}
+
+/// The note of a change of a setting as an event of the Thread (the owner's A933b: `Thinking set to Default.` stood among the words of the Thread as a stray grey sentence): a hairline,
+/// the short words (`setting_notes::drawn`, `Thinking: Default`) in the middle of the line, a hairline. The words are as wide as they measure and the hairlines share the rest
+/// evenly, so the words are in the middle; they are set by the library as every note's words are, so a drag selects them, in `text_faint` and the size of the other notes. The line
+/// is `chat-note-rule-{ix}` and the words are `chat-note-{ix}`.
+fn event_rule(ix: usize, short: &str, theme: Theme, window: &Window, view: &WeakEntity<ChatView>) -> AnyElement {
+    let hairline = || div().flex_1().min_w_0().child(design::divider(&theme, Tone::Ground));
+    let ink = theme.text_faint;
+    let words = div()
+        .flex_initial()
+        .min_w_0()
+        .w(px(measured(window, short) + 2.0 * SLACK))
+        .text_size(px(THREAD_META))
+        .text_color(ink)
+        .line_height(relative(1.5))
+        .child(prose_view_inked(("chat-note", part_id(ix, 0)), SharedString::from(markdown_of(short)), theme, Some(ink), view));
+    let line = div().w_full().flex().items_center().gap(px(S2)).child(hairline()).child(named(words, move || format!("chat-note-{ix}"))).child(hairline());
+    named(line, move || format!("chat-note-rule-{ix}")).into_any_element()
 }
 
 /// What a note shows in a pane whose line is `room` points wide, the words measured in the window's own font (b474: a test reads what the line
