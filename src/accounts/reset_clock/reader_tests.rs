@@ -127,6 +127,9 @@ fn the_clock_reader_is_defined_once_and_the_window_reads_that_one() {
     let at = |needle: &str| -> Vec<String> {
         all.iter().filter(|(_, text)| text.contains(needle)).map(|(path, _)| path.strip_prefix(&root).unwrap_or(path).display().to_string()).collect()
     };
+    // A path is shown as the system writes it (`accounts\reset_clock.rs` on Windows, which has a backslash where this has a slash), so the one that it is
+    // compared with is written the same way.
+    let reader_file = std::path::Path::new("accounts").join("reset_clock.rs").display().to_string();
     for needle in [
         "fn clock_reset(words: &str, lower: &str, now: i64)",
         "fn zone_named(name: &str) -> Option<Rc<Zone>>",
@@ -135,7 +138,7 @@ fn the_clock_reader_is_defined_once_and_the_window_reads_that_one() {
         "fn reset_at(zone: &Zone, on: On",
         "static ZONES: RefCell<",
     ] {
-        assert_eq!(at(needle), ["accounts/reset_clock.rs"], "`{needle}` stands in these files of the source");
+        assert_eq!(at(needle), [reader_file.as_str()], "`{needle}` stands in these files of the source");
     }
     let window = std::fs::read_to_string(root.join("workspace/limit_resume.rs")).expect("workspace/limit_resume.rs");
     assert!(window.contains("accounts::reset_clock::clock_reset("), "the window does not read the clock reader of the accounts");
