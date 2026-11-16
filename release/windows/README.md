@@ -1,8 +1,7 @@
 # The Windows guard
 
-Cursio runs on Windows: the native window, the session server and every verb are built for `x86_64-pc-windows-msvc`, and there is a first,
-unsigned build for 64-bit Windows 11 (the zip that "The Windows image" below makes; [../../README.md](../../README.md#on-windows) says
-how to start it and what does not work yet). The Windows work (the `os_*` modules, the native window) was done in many changes at once,
+Cursio runs on Windows in a rough first form: there is a first, unsigned build for 64-bit Windows 11 (the zip that "The Windows image"
+below makes), and [../../README.md](../../README.md#on-windows) says how to start it and lists what does not work yet. The Windows work (the `os_*` modules, the native window) was done in many changes at once,
 and a guard keeps them from undoing each other and keeps new code from making it worse. This folder is the guard's tools and the
 Windows image's files (the zip, the installer's script, the scenes and the proofs). The rules for people who write code are in
 [../../docs/WINDOWS.md](../../docs/WINDOWS.md).
