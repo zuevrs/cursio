@@ -2236,12 +2236,35 @@ impl Host {
         Ok(format!("a new tab, and it is the one used now: {}", self.navigated(&target)))
     }
 
+    /// When the tab in use is `closing`, which is about to be closed, the use moves to the first other tab of `pages` BEFORE the close: there is then no moment in which the tab
+    /// in use is none, or one that is going. A browser goes on listing a page for a while after it was told to close it, and the session that it gives for that page is gone at
+    /// once; whatever looked for the tab in use in that while (the pump of a view does at every turn, and an error of its look ends the view with a failed card) was given that
+    /// page, and was told so. When the other tab cannot be had the use is left as it is, and `close_tab` clears it after the close, as it did.
+    fn move_off(&self, closing: &str, pages: &[Value]) {
+        let in_use = |state: &State| state.tab.as_ref().is_some_and(|tab| tab.target == closing);
+        if !in_use(&lock(&self.state)) {
+            return;
+        }
+        let other = pages.iter().filter_map(|page| page.get("targetId")?.as_str()).find(|id| *id != closing);
+        let Some(Ok(tab)) = other.map(|id| self.attach(id)) else { return };
+        let mut state = lock(&self.state);
+        // Not if the use moved while the other tab was being had: that is a tab chosen since.
+        if in_use(&state) {
+            if !state.seen.contains(&tab.target) {
+                state.seen.push(tab.target.clone());
+            }
+            state.tab = Some(tab);
+            state.refs.clear();
+        }
+    }
+
     fn close_tab(&self, index: Option<usize>) -> Result<String, String> {
         let target = match index {
             Some(index) => self.nth_page(index)?,
             None => self.tab()?.0,
         };
-        if self.pages()?.len() <= 1 {
+        let pages = self.pages()?;
+        if pages.len() <= 1 {
             // A browser with no tab at all is one that may end: the last tab is
             // emptied, not closed.
             let (_, session) = self.tab()?;
@@ -2251,6 +2274,7 @@ impl Host {
             lock(&self.state).refs.clear();
             return Ok("it is the last tab, so it is emptied, not closed; 1 tab left".to_string());
         }
+        self.move_off(&target, &pages);
         self.cdp.call(None, "Target.closeTarget", json!({"targetId": target}))?;
         {
             let mut state = lock(&self.state);
