@@ -3164,6 +3164,27 @@ impl BrowserPanel {
     }
 }
 
+/// What the person's own pages in the Browser are drawn by (`browser_view`).
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum BrowserView {
+    /// The system's own web view, a real view of the window with the person's logins kept between runs; a page that an agent opens is still shown as pictures. Where the system
+    /// cannot do it the pictures are shown (`browser::native::model::resolve`).
+    Native,
+    /// Pictures of the page that the agent's browser draws, as the pane has always shown it.
+    Mirror,
+}
+
+impl BrowserView {
+    /// The word the file has for it.
+    pub fn word(self) -> &'static str {
+        match self {
+            BrowserView::Native => "native",
+            BrowserView::Mirror => "mirror",
+        }
+    }
+}
+
 /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`) and which catalog indices
 /// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -3718,6 +3739,10 @@ pub struct Config {
     /// written, `ChromeWhenListAway::UNTIL_SAID` in a person's own window and `always` in a window that a script drives and in a unit test, unless
     /// `CURSIO_CHROME=calm` (as the calm set of buttons is). Read it through `chrome_when_list_away`.
     pub chrome_when_list_away: Option<ChromeWhenListAway>,
+    /// `native` or `mirror`: what the Browser's pages that the person opens are drawn by (`browser/native`). `native` is the system's own web view (macOS 14 and later) with the
+    /// person's logins kept between runs; `mirror` is the pictures of the agent's browser. Not written, the window's own default (`browser::native::model::DEFAULT_VIEW`), and
+    /// `mirror` wherever the system cannot show the native page. Read it through `browser::native::model::resolve`.
+    pub browser_view: Option<BrowserView>,
 }
 
 impl Config {
@@ -3920,6 +3945,7 @@ impl Default for Config {
             bar_buttons_hidden: None,
             pane_buttons_hidden: None,
             chrome_when_list_away: None,
+            browser_view: None,
         }
     }
 }
@@ -5101,6 +5127,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # panes has a way to it, and the keyboard stays where it was) or "manual" (nothing opens
 # by itself: "New Browser tab" in the palette, or the tile Browser of a new tab, makes one).
 # browser_panel = "auto"
+# What the pages you open in the Browser are drawn by: "native" (the system's own web view: your
+# logins stay between runs, and a page an agent opens is still shown as pictures; it needs macOS 14
+# or later and a Cursio built with it, and any other Cursio shows the pictures) or "mirror"
+# (pictures of the agent's browser, as the pane has always shown it).
+# browser_view = "mirror"
 # The browser that agents use, when you want a particular one: the program of a Chromium
 # (Chrome, Chromium, Brave, Edge), or the app that holds one. The card in Settings (Tools,
 # Browser) writes it with "Choose a browser" and takes it out with "Use the one Cursio finds".
@@ -8204,6 +8235,15 @@ mod tests {
         assert_eq!(Config::parse("browser_panel = \"auto\"").unwrap().browser_panel, BrowserPanel::Auto);
         assert!(Config::parse("browser_panel = \"sometimes\"").is_err());
         assert_eq!((BrowserPanel::Auto.word(), BrowserPanel::Manual.word()), ("auto", "manual"));
+    }
+
+    #[test]
+    fn the_browser_view_is_what_the_file_says_and_nothing_when_it_says_nothing() {
+        assert_eq!(Config::parse("").unwrap().browser_view, None);
+        assert_eq!(Config::parse("browser_view = \"native\"").unwrap().browser_view, Some(BrowserView::Native));
+        assert_eq!(Config::parse("browser_view = \"mirror\"").unwrap().browser_view, Some(BrowserView::Mirror));
+        assert!(Config::parse("browser_view = \"both\"").is_err());
+        assert_eq!((BrowserView::Native.word(), BrowserView::Mirror.word()), ("native", "mirror"));
     }
 
     #[test]

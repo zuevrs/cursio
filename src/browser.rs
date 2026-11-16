@@ -48,6 +48,10 @@ mod standing;
 pub mod stream;
 pub mod viewer;
 mod win;
+#[cfg(feature = "gui")]
+pub mod native;
+#[cfg(feature = "gui")]
+pub mod profile;
 
 pub use standing::{Standing, place_of, standing};
 #[cfg(any(feature = "gui", test))]

@@ -85,6 +85,11 @@ gui = [
 # when the window is hidden, the display is asleep or the screen is locked.
 # Not for release builds: it compiles GPUI's test support in.
 offscreen = ["gui", "gpui-kit/test-support", "dep:image"]
+# The person's own pages in the Browser drawn by the system's web view (`browser_view = "native"`, `src/browser/native/`). A native view can stand between the window's
+# panes and what the window lays over them (its menus, sheets and palette) only where the window is drawn in layers, which GPUI Fast does and the GPUI that the program
+# is built on by default does not. The feature switches the whole renderer to GPUI Fast, so it is a build of its own and never the default: without it `native` in the
+# file is read as `mirror`.
+native-browser = ["gui", "gpui-kit/gpui-fast"]
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # The screen as an agent's eyes and hands (`cursio screen`): the list of windows,

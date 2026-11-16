@@ -1,0 +1,796 @@
+//! The person's pages on the Mac: one `WKWebView` for each tab, all in the container view that the window's composition gives (`Window::enable_window_composition`: a layer-backed `NSView`
+//! that clips what is in it, between the window's own content and its overlays, so a popover of the window is drawn OVER the page). WebKit is not linked: the framework is opened
+//! the first time a window asks (`caps`), so a Cursio that never shows a native page does not carry it. The classes are named and called by `msg_send!` and nothing in this file is
+//! typed by a binding crate, which a build with no network does not have.
+//!
+//! Every callback of the system lands in `Wire`, which does nothing but turn it into an `Event` for the window: no window code runs inside WebKit's calls. What a page may be taken to
+//! is decided by `model::navigation`, never here.
+
+use super::model::{self, Caps, Change, Navigation, Place, Refusal, TabId};
+use super::{Event, Events, Go, Host};
+use block2::{DynBlock, RcBlock};
+use gpui_kit::{Bounds, Pixels, Window, px};
+use objc2::rc::{Allocated, Retained};
+use objc2::runtime::{AnyClass, AnyObject, Bool, Sel};
+use objc2::{AllocAnyThread, DefinedClass, define_class, msg_send, sel};
+use objc2_foundation::{NSObject, NSObjectProtocol, NSPoint, NSRect, NSSize, NSString};
+use std::cell::{Cell, RefCell};
+use std::ffi::{CStr, c_char, c_void};
+use std::path::Path;
+use std::ptr::{NonNull, null_mut};
+use std::sync::{Arc, OnceLock};
+
+/// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
+const CANCEL: isize = 0;
+const ALLOW: isize = 1;
+
+/// The name of the world that the pick's script runs in, and of the handler that it talks through: a page's own scripts are in another world and can neither see them nor answer.
+const WORLD: &str = "cursio-pick";
+
+/// What of a web view is watched (key-value observing): the page's title, address, whether it loads, and whether it can go back and forward. A page that changes its address with
+/// no navigation (`history.pushState`) changes no other way that a delegate hears of.
+const WATCHED: [&str; 5] = ["title", "URL", "loading", "canGoBack", "canGoForward"];
+
+/// A web view that has nothing to show yet: a page that is the colour of the system's own, so that a new tab is not a white block in a dark window.
+const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><body style=\"background:Canvas\"></body>";
+
+/// The version that a page's scripts are told the browser is, in the way that Safari says it: a site that tells browsers by this word takes the page for Safari's own.
+const SAFARI: &str = "Version/18.0 Safari/605.1.15";
+
+/// The framework is a system one, found here on every Mac that has a WebKit to speak of.
+const WEBKIT: &CStr = c"/System/Library/Frameworks/WebKit.framework/WebKit";
+
+/// Opens WebKit once. False when the system will not (it is not there).
+fn webkit() -> bool {
+    static OPENED: OnceLock<bool> = OnceLock::new();
+    *OPENED.get_or_init(|| {
+        // SAFETY: `dlopen` with a constant path; the handle is never closed, so the framework stays for the run.
+        !unsafe { libc::dlopen(WEBKIT.as_ptr(), libc::RTLD_LAZY | libc::RTLD_GLOBAL) }.is_null()
+    })
+}
+
+fn class(name: &CStr) -> Result<&'static AnyClass, String> {
+    AnyClass::get(name).ok_or_else(|| format!("the system has no {}", name.to_string_lossy()))
+}
+
+fn ns(text: &str) -> Retained<NSString> {
+    NSString::from_str(text)
+}
+
+/// The words of an `NSString`.
+fn text_of(object: &AnyObject) -> String {
+    // SAFETY: every object that is read here is an `NSString` (the callers read `absoluteString`, `title`, `domain` and the like).
+    let bytes: *const c_char = unsafe { msg_send![object, UTF8String] };
+    if bytes.is_null() {
+        return String::new();
+    }
+    // SAFETY: `UTF8String` is a NUL-ended string that lives as long as the object.
+    unsafe { CStr::from_ptr(bytes) }.to_string_lossy().into_owned()
+}
+
+fn responds(object: &AnyObject, selector: Sel) -> bool {
+    // SAFETY: `respondsToSelector:` is NSObject's own.
+    let yes: Bool = unsafe { msg_send![object, respondsToSelector: selector] };
+    yes.as_bool()
+}
+
+/// The address that an `NSURL` is (nothing for no URL).
+fn address_of(url: Option<&AnyObject>) -> String {
+    let Some(url) = url else { return String::new() };
+    // SAFETY: the object is an `NSURL`.
+    let text: Option<Retained<AnyObject>> = unsafe { msg_send![url, absoluteString] };
+    text.as_deref().map(text_of).unwrap_or_default()
+}
+
+fn request_address(request: &AnyObject) -> String {
+    // SAFETY: the object is an `NSURLRequest`.
+    let url: Option<Retained<AnyObject>> = unsafe { msg_send![request, URL] };
+    address_of(url.as_deref())
+}
+
+fn url_of(address: &str) -> Option<Retained<AnyObject>> {
+    let nsurl = class(c"NSURL").ok()?;
+    // SAFETY: `URLWithString:` is given a string and answers a URL or nothing.
+    unsafe { msg_send![nsurl, URLWithString: &*ns(address)] }
+}
+
+fn request_of(address: &str) -> Option<Retained<AnyObject>> {
+    let url = url_of(address)?;
+    let nsrequest = class(c"NSURLRequest").ok()?;
+    // SAFETY: `requestWithURL:` is given a URL.
+    unsafe { msg_send![nsrequest, requestWithURL: &*url] }
+}
+
+/// A line of text made safe to put in a page of HTML.
+fn escaped(text: &str) -> String {
+    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+}
+
+/// What was last told of a page, so that a change is told once.
+#[derive(Default)]
+struct Last {
+    url: String,
+    title: String,
+    loading: bool,
+    back: bool,
+    forward: bool,
+}
+
+struct Wires {
+    events: Arc<Events>,
+    tab: TabId,
+    last: RefCell<Last>,
+}
+
+define_class!(
+    // SAFETY: `NSObject` has no subclassing requirements and `Wire` does not implement `Drop`.
+    #[unsafe(super(NSObject))]
+    #[name = "CursioPageWire"]
+    #[ivars = Wires]
+    struct Wire;
+
+    unsafe impl NSObjectProtocol for Wire {}
+
+    impl Wire {
+        /// A watched key of the web view changed (key-value observing).
+        #[unsafe(method(observeValueForKeyPath:ofObject:change:context:))]
+        fn observed(&self, _key: Option<&NSString>, view: Option<&AnyObject>, _change: Option<&AnyObject>, _context: *mut c_void) {
+            if let Some(view) = view {
+                self.read(view);
+            }
+        }
+
+        /// A navigation is about to begin: the model says whether the page may go there (`model::navigation`).
+        #[unsafe(method(webView:decidePolicyForNavigationAction:decisionHandler:))]
+        fn action(&self, _view: &AnyObject, action: &AnyObject, decision: &DynBlock<dyn Fn(isize)>) {
+            decision.call((self.decide(action),));
+        }
+
+        /// The answer to a navigation is here: a file that the page would not show is a download, and downloads are refused.
+        #[unsafe(method(webView:decidePolicyForNavigationResponse:decisionHandler:))]
+        fn response(&self, _view: &AnyObject, response: &AnyObject, decision: &DynBlock<dyn Fn(isize)>) {
+            decision.call((self.judge(response),));
+        }
+
+        #[unsafe(method(webView:didFailProvisionalNavigation:withError:))]
+        fn failed_to_begin(&self, view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
+            self.failed(view, error);
+        }
+
+        #[unsafe(method(webView:didFailNavigation:withError:))]
+        fn failed_to_end(&self, view: &AnyObject, _navigation: Option<&AnyObject>, error: &AnyObject) {
+            self.failed(view, error);
+        }
+
+        /// The process that draws the page ended: the page is loaded again, and the window says so.
+        #[unsafe(method(webViewWebContentProcessDidTerminate:))]
+        fn terminated(&self, view: &AnyObject) {
+            // SAFETY: `reload` is the web view's own; its answer is the navigation, which is not needed.
+            let _: Option<Retained<AnyObject>> = unsafe { msg_send![view, reload] };
+            self.ivars().events.push(Event::Crashed { tab: self.ivars().tab });
+        }
+
+        /// A page asked for a window (a link with a target, `window.open`): a new tab of the window has it, and the web view makes none.
+        #[unsafe(method_id(webView:createWebViewWithConfiguration:forNavigationAction:windowFeatures:))]
+        fn new_window(&self, _view: &AnyObject, _configuration: &AnyObject, action: &AnyObject, _features: &AnyObject) -> Option<Retained<AnyObject>> {
+            // SAFETY: the action is a `WKNavigationAction`.
+            let request: Option<Retained<AnyObject>> = unsafe { msg_send![action, request] };
+            let address = request.as_deref().map(request_address).unwrap_or_default();
+            if let Navigation::NewTab(url) = model::navigation(&address, Place::NewWindow) {
+                self.ivars().events.push(Event::NewTab { from: self.ivars().tab, url });
+            }
+            None
+        }
+
+        /// What the script of the pick said.
+        #[unsafe(method(userContentController:didReceiveScriptMessage:))]
+        fn said(&self, _controller: &AnyObject, message: &AnyObject) {
+            // SAFETY: the message is a `WKScriptMessage`; its body is a property list, and only a string is read.
+            let body: Option<Retained<AnyObject>> = unsafe { msg_send![message, body] };
+            let (Some(body), Ok(string)) = (body, class(c"NSString")) else { return };
+            // SAFETY: `isKindOfClass:` is NSObject's own.
+            let is_string: Bool = unsafe { msg_send![&*body, isKindOfClass: string] };
+            if is_string.as_bool() {
+                self.ivars().events.push(Event::Script { tab: self.ivars().tab, json: text_of(&body) });
+            }
+        }
+    }
+);
+
+impl Wire {
+    fn new(events: Arc<Events>, tab: TabId) -> Retained<Wire> {
+        let this = Wire::alloc().set_ivars(Wires { events, tab, last: RefCell::new(Last::default()) });
+        // SAFETY: `NSObject`'s `init` is its designated initializer.
+        unsafe { msg_send![super(this), init] }
+    }
+
+    fn push(&self, change: Change) {
+        self.ivars().events.push(Event::Page { tab: self.ivars().tab, change });
+    }
+
+    /// Reads what a web view is and tells what changed since the last time.
+    fn read(&self, view: &AnyObject) {
+        // SAFETY: the object is a `WKWebView`; these are its own properties.
+        let (url, title, loading, back, forward) = unsafe {
+            let url: Option<Retained<AnyObject>> = msg_send![view, URL];
+            let title: Option<Retained<AnyObject>> = msg_send![view, title];
+            let loading: Bool = msg_send![view, isLoading];
+            let back: Bool = msg_send![view, canGoBack];
+            let forward: Bool = msg_send![view, canGoForward];
+            (address_of(url.as_deref()), title.as_deref().map(text_of).unwrap_or_default(), loading.as_bool(), back.as_bool(), forward.as_bool())
+        };
+        let mut told = Vec::new();
+        {
+            let mut last = self.ivars().last.borrow_mut();
+            if url != last.url {
+                last.url = url.clone();
+                told.push(Change::Url(url));
+            }
+            if title != last.title {
+                last.title = title.clone();
+                told.push(Change::Title(title));
+            }
+            if loading != last.loading {
+                last.loading = loading;
+                told.push(Change::Loading(loading));
+            }
+            if back != last.back || forward != last.forward {
+                last.back = back;
+                last.forward = forward;
+                told.push(Change::History { back, forward });
+            }
+        }
+        for change in told {
+            self.push(change);
+        }
+    }
+
+    /// What is done with a navigation: the model decides by the address and where it is asked; a download is refused here, where the action says so.
+    fn decide(&self, action: &AnyObject) -> isize {
+        // SAFETY: the action is a `WKNavigationAction`; `targetFrame` is nothing for a new window.
+        let (request, frame, download) = unsafe {
+            let request: Option<Retained<AnyObject>> = msg_send![action, request];
+            let frame: Option<Retained<AnyObject>> = msg_send![action, targetFrame];
+            let download = if responds(action, sel!(shouldPerformDownload)) {
+                let yes: Bool = msg_send![action, shouldPerformDownload];
+                yes.as_bool()
+            } else {
+                false
+            };
+            (request, frame, download)
+        };
+        let address = request.as_deref().map(request_address).unwrap_or_default();
+        let place = match &frame {
+            None => Place::NewWindow,
+            Some(frame) => {
+                // SAFETY: the frame is a `WKFrameInfo`.
+                let main: Bool = unsafe { msg_send![&**frame, isMainFrame] };
+                if main.as_bool() { Place::Main } else { Place::Frame }
+            }
+        };
+        let tab = self.ivars().tab;
+        if download {
+            self.ivars().events.push(Event::Refused { tab, what: Refusal::Download(file_name(&address)) });
+            return CANCEL;
+        }
+        match model::navigation(&address, place) {
+            Navigation::Allow => ALLOW,
+            Navigation::NewTab(url) => {
+                self.ivars().events.push(Event::NewTab { from: tab, url });
+                CANCEL
+            }
+            Navigation::Cancel => {
+                // A frame of a page that goes somewhere that is not the web is not worth a line; the page that the person is on is.
+                if place != Place::Frame && !address.is_empty() && address != "about:blank" {
+                    self.ivars().events.push(Event::Refused { tab, what: Refusal::Address });
+                }
+                CANCEL
+            }
+        }
+    }
+
+    /// What is done with the answer to a navigation: shown, or refused as a download (a file that the web view cannot show, or one the server says to save).
+    fn judge(&self, response: &AnyObject) -> isize {
+        let http_class = class(c"NSHTTPURLResponse").ok();
+        // SAFETY: the object is a `WKNavigationResponse`; its `response` is an `NSURLResponse`.
+        let (shown, main, attached, name) = unsafe {
+            let shown: Bool = msg_send![response, canShowMIMEType];
+            let main: Bool = msg_send![response, isForMainFrame];
+            let reply: Option<Retained<AnyObject>> = msg_send![response, response];
+            let mut attached = false;
+            let mut name = String::new();
+            if let Some(reply) = reply.as_deref() {
+                let http: Bool = http_class.map_or(Bool::NO, |class| msg_send![reply, isKindOfClass: class]);
+                if http.as_bool() {
+                    let value: Option<Retained<AnyObject>> = msg_send![reply, valueForHTTPHeaderField: &*ns("Content-Disposition")];
+                    attached = value.as_deref().map(text_of).is_some_and(|value| value.trim_start().to_ascii_lowercase().starts_with("attachment"));
+                }
+                let suggested: Option<Retained<AnyObject>> = msg_send![reply, suggestedFilename];
+                name = suggested.as_deref().map(text_of).unwrap_or_default();
+            }
+            (shown.as_bool(), main.as_bool(), attached, name)
+        };
+        if shown && !attached {
+            return ALLOW;
+        }
+        if main {
+            // A file that the server says to save, or one that has a name, is a download; one that has neither is a kind of page that the web view cannot show.
+            let what = if attached || !name.is_empty() { Refusal::Download(name) } else { Refusal::Unshowable };
+            self.ivars().events.push(Event::Refused { tab: self.ivars().tab, what });
+        }
+        CANCEL
+    }
+
+    /// A page did not load: the window is told why, and the web view shows a page that says it (as a browser does), in the colours of the system.
+    fn failed(&self, view: &AnyObject, error: &AnyObject) {
+        // SAFETY: the object is an `NSError`.
+        let (code, domain, why, failing) = unsafe {
+            let code: isize = msg_send![error, code];
+            let domain: Option<Retained<AnyObject>> = msg_send![error, domain];
+            let why: Option<Retained<AnyObject>> = msg_send![error, localizedDescription];
+            let info: Option<Retained<AnyObject>> = msg_send![error, userInfo];
+            let failing: Option<Retained<AnyObject>> = info.as_deref().and_then(|info| msg_send![info, objectForKey: &*ns("NSErrorFailingURLStringKey")]);
+            (code, domain.as_deref().map(text_of).unwrap_or_default(), why.as_deref().map(text_of).unwrap_or_default(), failing.as_deref().map(text_of).unwrap_or_default())
+        };
+        // Stopped by the person (-999) or by a decision that said no (WebKit's own 102, "frame load interrupted"): nothing failed.
+        if code == -999 || (domain == "WebKitErrorDomain" && code == 102) {
+            return;
+        }
+        let why = crate::graphemes::head(why.trim(), 200).to_string();
+        self.push(Change::Failed(why.clone()));
+        if model::allowed_page(&failing) {
+            let page = format!(
+                "<!doctype html><meta charset=utf-8><meta name=color-scheme content=\"light dark\"><title>{title}</title>\
+                 <style>body{{font:14px -apple-system,system-ui,sans-serif;color:CanvasText;background:Canvas;display:flex;min-height:70vh;align-items:center;justify-content:center;margin:0}}\
+                 main{{max-width:440px;padding:24px;text-align:center}}h1{{font-size:17px;font-weight:600;margin:0 0 8px}}p{{margin:6px 0;opacity:.7;word-break:break-word}}</style>\
+                 <main><h1>{title}</h1><p>{why}</p><p>{address}</p></main>",
+                title = escaped(&tr!("This page could not be opened")),
+                why = escaped(&why),
+                address = escaped(&crate::graphemes::head(&failing, 300)),
+            );
+            let base = url_of(&failing);
+            // SAFETY: `loadHTMLString:baseURL:` is given a string and a URL.
+            let _: Option<Retained<AnyObject>> = unsafe { msg_send![view, loadHTMLString: &*ns(&page), baseURL: base.as_deref()] };
+        }
+    }
+}
+
+/// The name of a file that an address ends in (nothing when it does not name one).
+fn file_name(address: &str) -> String {
+    let path = address.split(['?', '#']).next().unwrap_or_default();
+    let last = path.rsplit('/').next().unwrap_or_default();
+    if last.contains('.') { crate::graphemes::head(last, 80).to_string() } else { String::new() }
+}
+
+struct Tab {
+    id: TabId,
+    web: Retained<AnyObject>,
+    wire: Retained<Wire>,
+}
+
+/// The layer of the window that the pages stand in: the window's own composition, which only a build with the feature `native-browser` has (GPUI Fast: `Window::enable_window_composition`).
+/// A build without it says so and the window keeps its pictures.
+#[cfg(feature = "native-browser")]
+mod surface {
+    use gpui_kit::{Bounds, Pixels, Window, WindowCompositionSurface};
+
+    pub struct Surface(WindowCompositionSurface);
+
+    impl Surface {
+        /// Takes the window into composition and makes the container; the number is the container's `NSView`.
+        pub fn new(window: &Window) -> Result<(Surface, usize), String> {
+            let composition = window.enable_window_composition().map_err(|error| format!("the window cannot hold a native view: {error}"))?;
+            let surface = composition.create_native_surface().map_err(|error| format!("the native view could not be made: {error}"))?;
+            let handle = surface.platform_surface().and_then(|surface| surface.platform_handle()).map_err(|error| format!("the native view has no handle: {error}"))?;
+            let pointer = *handle.downcast::<usize>().map_err(|_| "the native view is not an AppKit view".to_string())?;
+            Ok((Surface(surface), pointer))
+        }
+
+        /// The container is put in `bounds` (the window's points) and shown. False when the window has no surface to put it in.
+        pub fn show(&self, window: &Window, bounds: Bounds<Pixels>) -> bool {
+            let Ok(surface) = self.0.platform_surface() else { return false };
+            let _ = surface.set_bounds(bounds.to_device_pixels(window.scale_factor()));
+            let _ = surface.set_visible(true);
+            true
+        }
+
+        pub fn hide(&self) {
+            if let Ok(surface) = self.0.platform_surface() {
+                let _ = surface.set_visible(false);
+            }
+        }
+    }
+}
+
+/// The same, for the build that has no layers in the window: it cannot make the container, so no native page is ever made.
+#[cfg(not(feature = "native-browser"))]
+mod surface {
+    use gpui_kit::{Bounds, Pixels, Window};
+
+    pub struct Surface;
+
+    impl Surface {
+        pub fn new(_window: &Window) -> Result<(Surface, usize), String> {
+            Err("this build has no layers in the window to put a native view in (the feature `native-browser`)".to_string())
+        }
+
+        pub fn show(&self, _window: &Window, _bounds: Bounds<Pixels>) -> bool {
+            false
+        }
+
+        pub fn hide(&self) {}
+    }
+}
+
+/// What this Mac can do for a native page.
+pub fn caps() -> Caps {
+    if !webkit() {
+        return Caps::default();
+    }
+    let persistent = AnyClass::get(c"WKWebsiteDataStore").is_some_and(|store| {
+        // SAFETY: `respondsToSelector:` asked of a class, which is an object.
+        let yes: Bool = unsafe { msg_send![store, respondsToSelector: sel!(dataStoreForIdentifier:)] };
+        yes.as_bool()
+    }) && AnyClass::get(c"WKWebView").is_some();
+    Caps { composition: cfg!(feature = "native-browser"), persistent_store: persistent }
+}
+
+/// The pages of a window on a Mac: the container that the composition gives, a web view in it for each tab, and the store that they keep their logins in.
+pub struct Page {
+    surface: surface::Surface,
+    container: Retained<AnyObject>,
+    events: Arc<Events>,
+    store: Retained<AnyObject>,
+    world: Retained<AnyObject>,
+    tabs: RefCell<Vec<Tab>>,
+    shown: Cell<Option<TabId>>,
+    /// The tab and size that the web view was last fitted to the container for.
+    fitted: Cell<(Option<TabId>, f64, f64)>,
+    monitor: RefCell<Option<Retained<AnyObject>>>,
+}
+
+impl Page {
+    /// A host in `window`, with the person's store named by `root`. Opens WebKit, takes the window into composition and makes the container; any of them can fail, and the window then
+    /// keeps its pictures.
+    pub fn new(window: &Window, events: Arc<Events>, root: &Path) -> Result<Page, String> {
+        if !webkit() {
+            return Err("WebKit could not be opened".to_string());
+        }
+        if !caps().persistent_store {
+            return Err("this Mac's WebKit cannot keep logins between runs".to_string());
+        }
+        let identifier = model::uuid_text(model::store_identifier(root));
+        // SAFETY: plain messages to Foundation and WebKit classes that were found above; each answer is checked.
+        let (store, world) = unsafe {
+            let alloc: Allocated<AnyObject> = msg_send![class(c"NSUUID")?, alloc];
+            let uuid: Option<Retained<AnyObject>> = msg_send![alloc, initWithUUIDString: &*ns(&identifier)];
+            let uuid = uuid.ok_or_else(|| "the store's name is not an identifier".to_string())?;
+            let store: Option<Retained<AnyObject>> = msg_send![class(c"WKWebsiteDataStore")?, dataStoreForIdentifier: &*uuid];
+            let world: Option<Retained<AnyObject>> = msg_send![class(c"WKContentWorld")?, worldWithName: &*ns(WORLD)];
+            (store.ok_or_else(|| "the store could not be opened".to_string())?, world.ok_or_else(|| "the world of the pick could not be made".to_string())?)
+        };
+        let (surface, pointer) = surface::Surface::new(window)?;
+        // SAFETY: the pointer is the container's `NSView`, which `surface` keeps alive; it is retained once more so that it outlives any order of drops.
+        let container = unsafe { Retained::retain(pointer as *mut AnyObject) }.ok_or_else(|| "the native view is empty".to_string())?;
+        let page = Page {
+            surface,
+            container,
+            events,
+            store,
+            world,
+            tabs: RefCell::new(Vec::new()),
+            shown: Cell::new(None),
+            fitted: Cell::new((None, 0.0, 0.0)),
+            monitor: RefCell::new(None),
+        };
+        page.watch_presses();
+        Ok(page)
+    }
+
+    /// A mouse press on the page is told to the window, which then gives the page its focus (the system gives the web view the keyboard, and the window's own focus is told).
+    fn watch_presses(&self) {
+        let container = &*self.container as *const AnyObject as usize;
+        let events = self.events.clone();
+        let handler = RcBlock::new(move |event: NonNull<AnyObject>| -> *mut AnyObject {
+            let container = container as *const AnyObject;
+            // SAFETY: the monitor is removed before the container goes (`Drop`), and the event is the system's own `NSEvent`.
+            unsafe {
+                let event_ref = event.as_ref();
+                let same: Option<Retained<AnyObject>> = msg_send![event_ref, window];
+                let mine: Option<Retained<AnyObject>> = msg_send![&*container, window];
+                if let (Some(same), Some(mine)) = (same, mine)
+                    && Retained::as_ptr(&same) == Retained::as_ptr(&mine)
+                {
+                    let at: NSPoint = msg_send![event_ref, locationInWindow];
+                    let local: NSPoint = msg_send![&*container, convertPoint: at, fromView: None::<&AnyObject>];
+                    let hidden: Bool = msg_send![&*container, isHidden];
+                    let bounds: NSRect = msg_send![&*container, bounds];
+                    let inside = local.x >= 0.0 && local.y >= 0.0 && local.x < bounds.size.width && local.y < bounds.size.height;
+                    if inside && !hidden.as_bool() {
+                        events.push(Event::Pressed);
+                    }
+                }
+            }
+            event.as_ptr()
+        });
+        // The mask is the three buttons going down: left (1), right (3) and the others (25).
+        let mask: u64 = (1 << 1) | (1 << 3) | (1 << 25);
+        let Ok(nsevent) = class(c"NSEvent") else { return };
+        // SAFETY: `addLocalMonitorForEventsMatchingMask:handler:` copies the block and answers the token that removes it.
+        let token: Option<Retained<AnyObject>> = unsafe { msg_send![nsevent, addLocalMonitorForEventsMatchingMask: mask, handler: &*handler] };
+        *self.monitor.borrow_mut() = token;
+    }
+
+    /// Makes a tab's web view, with its wire, and puts it in the container (hidden).
+    fn make(&self, id: TabId) -> Result<Tab, String> {
+        let wire = Wire::new(self.events.clone(), id);
+        // SAFETY: plain messages to WebKit classes that exist (`webkit()` opened them) with the arguments their headers say.
+        let web = unsafe {
+            let configuration: Retained<AnyObject> = msg_send![class(c"WKWebViewConfiguration")?, new];
+            let _: () = msg_send![&*configuration, setWebsiteDataStore: &*self.store];
+            let _: () = msg_send![&*configuration, setApplicationNameForUserAgent: &*ns(SAFARI)];
+            let controller: Option<Retained<AnyObject>> = msg_send![&*configuration, userContentController];
+            if let Some(controller) = controller {
+                let _: () = msg_send![&*controller, addScriptMessageHandler: &*wire, contentWorld: &*self.world, name: &*ns(super::pick::HANDLER)];
+            }
+            let preferences: Option<Retained<AnyObject>> = msg_send![&*configuration, preferences];
+            if let Some(preferences) = preferences
+                && responds(&preferences, sel!(_setDeveloperExtrasEnabled:))
+            {
+                let _: () = msg_send![&*preferences, _setDeveloperExtrasEnabled: Bool::YES];
+            }
+            let allocated: Allocated<AnyObject> = msg_send![class(c"WKWebView")?, alloc];
+            let frame = NSRect::new(NSPoint::new(0.0, 0.0), NSSize::new(0.0, 0.0));
+            let web: Retained<AnyObject> = msg_send![allocated, initWithFrame: frame, configuration: &*configuration];
+            let _: () = msg_send![&*web, setNavigationDelegate: &*wire];
+            let _: () = msg_send![&*web, setUIDelegate: &*wire];
+            let _: () = msg_send![&*web, setAllowsBackForwardNavigationGestures: Bool::YES];
+            if responds(&web, sel!(setInspectable:)) {
+                let _: () = msg_send![&*web, setInspectable: Bool::YES];
+            }
+            // Width and height follow the container between the window's own asks (`NSViewWidthSizable | NSViewHeightSizable`).
+            let _: () = msg_send![&*web, setAutoresizingMask: 18usize];
+            let _: () = msg_send![&*web, setHidden: Bool::YES];
+            for key in WATCHED {
+                let _: () = msg_send![&*web, addObserver: &*wire, forKeyPath: &*ns(key), options: 0usize, context: null_mut::<c_void>()];
+            }
+            let _: () = msg_send![&*self.container, addSubview: &*web];
+            web
+        };
+        Ok(Tab { id, web, wire })
+    }
+
+    /// Lets go of a tab's web view in the order that the system wants: the watching ends before the object does.
+    fn release(&self, tab: &Tab) {
+        // SAFETY: undoing what `make` did, on the same objects.
+        unsafe {
+            for key in WATCHED {
+                let _: () = msg_send![&*tab.web, removeObserver: &*tab.wire, forKeyPath: &*ns(key)];
+            }
+            let _: () = msg_send![&*tab.web, setNavigationDelegate: None::<&AnyObject>];
+            let _: () = msg_send![&*tab.web, setUIDelegate: None::<&AnyObject>];
+            let _: () = msg_send![&*tab.web, stopLoading];
+            let configuration: Option<Retained<AnyObject>> = msg_send![&*tab.web, configuration];
+            let controller: Option<Retained<AnyObject>> = configuration.as_deref().and_then(|configuration| msg_send![configuration, userContentController]);
+            if let Some(controller) = controller {
+                let _: () = msg_send![&*controller, removeScriptMessageHandlerForName: &*ns(super::pick::HANDLER), contentWorld: &*self.world];
+            }
+            let _: () = msg_send![&*tab.web, removeFromSuperview];
+        }
+    }
+
+    fn web_of(&self, tab: TabId) -> Option<Retained<AnyObject>> {
+        self.tabs.borrow().iter().find(|held| held.id == tab).map(|held| held.web.clone())
+    }
+
+    /// The shown tab's web view is as big as the container. Asked after the container moves and after another tab is shown.
+    fn fit(&self) {
+        // SAFETY: `bounds` and `setFrame:` are the view's own.
+        unsafe {
+            let bounds: NSRect = msg_send![&*self.container, bounds];
+            let now = (self.shown.get(), bounds.size.width, bounds.size.height);
+            if self.fitted.get() == now {
+                return;
+            }
+            self.fitted.set(now);
+            if let Some(web) = self.shown.get().and_then(|tab| self.web_of(tab)) {
+                let _: () = msg_send![&*web, setFrame: NSRect::new(NSPoint::new(0.0, 0.0), bounds.size)];
+            }
+        }
+    }
+
+    /// Loads a page that has no address (a blank tab).
+    fn blank(&self, web: &AnyObject) {
+        // SAFETY: `loadHTMLString:baseURL:` with a string and no base.
+        let _: Option<Retained<AnyObject>> = unsafe { msg_send![web, loadHTMLString: &*ns(BLANK), baseURL: None::<&AnyObject>] };
+    }
+}
+
+impl Drop for Page {
+    fn drop(&mut self) {
+        if let (Some(monitor), Ok(nsevent)) = (self.monitor.borrow_mut().take(), class(c"NSEvent")) {
+            // SAFETY: the token is what `addLocalMonitorForEventsMatchingMask:handler:` answered.
+            let _: () = unsafe { msg_send![nsevent, removeMonitor: &*monitor] };
+        }
+        let tabs: Vec<Tab> = self.tabs.borrow_mut().drain(..).collect();
+        for tab in &tabs {
+            self.release(tab);
+        }
+        let _ = &self.surface;
+    }
+}
+
+impl Host for Page {
+    fn place(&self, window: &mut Window, bounds: Option<Bounds<Pixels>>) {
+        match bounds.filter(|bounds| bounds.size.width > px(2.0) && bounds.size.height > px(2.0)) {
+            Some(bounds) => {
+                if self.surface.show(window, bounds) {
+                    self.fit();
+                }
+            }
+            None => self.surface.hide(),
+        }
+    }
+
+    fn open(&self, tab: TabId, url: &str) -> Result<(), String> {
+        let made = self.make(tab)?;
+        let web = made.web.clone();
+        self.tabs.borrow_mut().push(made);
+        if url.is_empty() {
+            self.blank(&web);
+        } else {
+            self.go(tab, Go::Url(url.to_string()));
+        }
+        Ok(())
+    }
+
+    fn select(&self, tab: TabId) {
+        // SAFETY: `setHidden:` is the view's own.
+        for held in self.tabs.borrow().iter() {
+            let _: () = unsafe { msg_send![&*held.web, setHidden: Bool::new(held.id != tab)] };
+        }
+        self.shown.set(Some(tab));
+        self.fit();
+    }
+
+    fn close(&self, tab: TabId) {
+        let removed = {
+            let mut tabs = self.tabs.borrow_mut();
+            tabs.iter().position(|held| held.id == tab).map(|at| tabs.remove(at))
+        };
+        if let Some(removed) = removed {
+            self.release(&removed);
+            if self.shown.get() == Some(tab) {
+                self.shown.set(None);
+            }
+        }
+    }
+
+    fn go(&self, tab: TabId, to: Go) {
+        let Some(web) = self.web_of(tab) else { return };
+        // SAFETY: the navigation messages of a `WKWebView`; the navigation each answers is not needed.
+        unsafe {
+            match to {
+                Go::Url(address) => {
+                    if !model::allowed_page(&address) {
+                        return;
+                    }
+                    if let Some(request) = request_of(address.trim()) {
+                        let _: Option<Retained<AnyObject>> = msg_send![&*web, loadRequest: &*request];
+                    }
+                }
+                Go::Back => {
+                    let _: Option<Retained<AnyObject>> = msg_send![&*web, goBack];
+                }
+                Go::Forward => {
+                    let _: Option<Retained<AnyObject>> = msg_send![&*web, goForward];
+                }
+                Go::Reload => {
+                    let _: Option<Retained<AnyObject>> = msg_send![&*web, reload];
+                }
+                Go::Stop => {
+                    let _: () = msg_send![&*web, stopLoading];
+                }
+            }
+        }
+    }
+
+    fn zoom(&self, tab: TabId, zoom: f64) {
+        if let Some(web) = self.web_of(tab) {
+            // SAFETY: `setPageZoom:` takes a number.
+            let _: () = unsafe { msg_send![&*web, setPageZoom: zoom.clamp(0.25, 5.0)] };
+        }
+    }
+
+    fn find(&self, tab: TabId, text: &str, backwards: bool) {
+        let Some(web) = self.web_of(tab) else { return };
+        let Ok(find_class) = class(c"WKFindConfiguration") else { return };
+        let events = self.events.clone();
+        let done = RcBlock::new(move |result: NonNull<AnyObject>| {
+            // SAFETY: the result is a `WKFindResult`.
+            let found: Bool = unsafe { msg_send![result.as_ref(), matchFound] };
+            events.push(Event::Found { tab, found: found.as_bool() });
+        });
+        // SAFETY: `findString:withConfiguration:completionHandler:` is given a string, a configuration and a block, which it copies.
+        unsafe {
+            let configuration: Retained<AnyObject> = msg_send![find_class, new];
+            let _: () = msg_send![&*configuration, setBackwards: Bool::new(backwards)];
+            let _: () = msg_send![&*configuration, setCaseSensitive: Bool::NO];
+            let _: () = msg_send![&*configuration, setWraps: Bool::YES];
+            let _: () = msg_send![&*web, findString: &*ns(text), withConfiguration: &*configuration, completionHandler: &*done];
+        }
+    }
+
+    fn script(&self, tab: TabId, source: &str) {
+        let Some(web) = self.web_of(tab) else { return };
+        // SAFETY: `evaluateJavaScript:inFrame:inContentWorld:completionHandler:` with no frame (the page's main one) and no handler.
+        let _: () = unsafe {
+            msg_send![&*web, evaluateJavaScript: &*ns(source), inFrame: None::<&AnyObject>, inContentWorld: &*self.world, completionHandler: None::<&DynBlock<dyn Fn(*mut AnyObject, *mut AnyObject)>>]
+        };
+    }
+
+    fn inspect(&self, tab: TabId) -> bool {
+        let Some(web) = self.web_of(tab) else { return false };
+        if !responds(&web, sel!(_inspector)) {
+            return false;
+        }
+        // SAFETY: the inspector object is the web view's own; `show` is asked only where it answers.
+        unsafe {
+            let inspector: Option<Retained<AnyObject>> = msg_send![&*web, _inspector];
+            match inspector {
+                Some(inspector) if responds(&inspector, sel!(show)) => {
+                    let _: () = msg_send![&*inspector, show];
+                    true
+                }
+                _ => false,
+            }
+        }
+    }
+
+    fn focus(&self, on: bool) {
+        // SAFETY: the window's responder messages, on the main thread.
+        unsafe {
+            let window: Option<Retained<AnyObject>> = msg_send![&*self.container, window];
+            let Some(window) = window else { return };
+            if on {
+                if let Some(web) = self.shown.get().and_then(|tab| self.web_of(tab)) {
+                    let _: Bool = msg_send![&*window, makeFirstResponder: &*web];
+                }
+            } else if self.has_focus() {
+                let content: Option<Retained<AnyObject>> = msg_send![&*self.container, superview];
+                if let Some(content) = content {
+                    let _: Bool = msg_send![&*window, makeFirstResponder: &*content];
+                }
+            }
+        }
+    }
+
+    fn has_focus(&self) -> bool {
+        // SAFETY: the window's first responder is asked; it is a view when it is inside the container.
+        unsafe {
+            let window: Option<Retained<AnyObject>> = msg_send![&*self.container, window];
+            let Some(window) = window else { return false };
+            let responder: Option<Retained<AnyObject>> = msg_send![&*window, firstResponder];
+            let Some(responder) = responder else { return false };
+            let Ok(view_class) = class(c"NSView") else { return false };
+            let is_view: Bool = msg_send![&*responder, isKindOfClass: view_class];
+            if !is_view.as_bool() {
+                return false;
+            }
+            let inside: Bool = msg_send![&*responder, isDescendantOf: &*self.container];
+            inside.as_bool()
+        }
+    }
+
+    fn clear_data(&self) {
+        let (Ok(store_class), Ok(date_class)) = (class(c"WKWebsiteDataStore"), class(c"NSDate")) else { return };
+        let events = self.events.clone();
+        let done = RcBlock::new(move || events.push(Event::Cleared));
+        // SAFETY: `removeDataOfTypes:modifiedSince:completionHandler:` is given the set of every kind of data, the beginning of time and a block, which it copies.
+        unsafe {
+            let types: Retained<AnyObject> = msg_send![store_class, allWebsiteDataTypes];
+            let since: Retained<AnyObject> = msg_send![date_class, distantPast];
+            let _: () = msg_send![&*self.store, removeDataOfTypes: &*types, modifiedSince: &*since, completionHandler: &*done];
+        }
+    }
+}
