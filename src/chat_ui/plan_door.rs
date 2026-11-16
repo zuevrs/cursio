@@ -11,6 +11,9 @@ use crate::chat::ChatLog;
 use gpui_kit::component::Disableable as _;
 use super::undo::quiet;
 
+/// Where else a plan goes from its door: the arrow of agents and `Save to file…` (b2078).
+pub(super) mod leaves;
+
 /// What the field of the new Thread starts with, over the plan: one line that says what the plan is for, so that the plan, sent as it stands, asks for
 /// something (a list of steps alone would be a message with no request in it).
 pub(crate) const LEAD: &str = "Implement this plan:";
@@ -209,22 +212,28 @@ impl ChatView {
     }
 }
 
-/// The two buttons under the plan row `ix`, in a row of their own, or none where the door is shut. A script knows them as `chat-plan-door-KEY`,
-/// `chat-plan-copy-KEY` and `chat-plan-implement-KEY`, KEY being `ask-N` for the plan of the ask N and the number of the row for a card of steps.
+/// The buttons under the plan row `ix`, in a row of their own, or none where the door is shut: `Copy plan`, `Save to file…` (where the Thread works in a folder of this
+/// computer), `Implement in a new Thread` and, where the window gave the Thread a list of agents, the arrow beside it that lists them (`leaves::with_menu`); and under the row,
+/// while it is open, the card of `Save to file…`. A script knows them as `chat-plan-door-KEY` (the row), `chat-plan-copy-KEY`, `chat-plan-save-KEY`,
+/// `chat-plan-implement-KEY` and `chat-plan-implement-more-KEY`, KEY being `ask-N` for the plan of the ask N and the number of the row for a card of steps.
 /// `inset` is how far the row is from the left of what it stands under, so that the words of the first button begin where the words above them do (a
 /// button has a padding of its own).
 pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
-    let (door, copied) = view
+    let (door, copied, saved, folder, agents, card) = view
         .read_with(cx, |this, cx| {
             let door = this.terminal.read(cx).chat().map_or(Door::Shut, |log| door_at(log, ix));
             let copied = this.copied.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
-            (door, copied)
+            let saved = this.leaves.saved.is_some_and(|(at, since)| at == ix && widgets::now().saturating_duration_since(since) < COPIED);
+            let folder = this.plan_folder(cx);
+            let agents = this.agents_source().and_then(|source| source(cx)).filter(|list| !list.rows.is_empty());
+            let card = this.leaves.drawer.as_ref().filter(|drawer| drawer.ix == ix).map(|drawer| (drawer.field.clone(), drawer.said.clone()));
+            (door, copied, saved, folder, agents, card)
         })
         .ok()?;
     if door == Door::Shut {
         return None;
     }
-    let (copy, implement) = (view.clone(), view.clone());
+    let (copy, implement, save) = (view.clone(), view.clone(), view.clone());
     let copy_key = key.clone();
     let copy_button = named(
         quiet(("plan-copy", ix), if copied { "Copied" } else { "Copy plan" }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
@@ -232,6 +241,16 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
         }),
         move || format!("chat-plan-copy-{copy_key}"),
     );
+    // It writes a file and tells nobody, so it is there while the agent works too; it is not there where the Thread has no folder on this computer to write in.
+    let save_key = key.clone();
+    let save_button = folder.as_ref().map(|_| {
+        named(
+            quiet(("plan-save", ix), if saved { tr!("Saved") } else { tr!("Save to file\u{2026}") }, dim(theme)).on_click(move |_: &ClickEvent, window, cx| {
+                save.update(cx, |this, cx| this.save_plan_open(ix, window, cx)).ok();
+            }),
+            move || format!("chat-plan-save-{save_key}"),
+        )
+    });
     let implement_key = key.clone();
     let implement_button = named(
         quiet(("plan-implement", ix), "Implement in a new Thread", dim(theme)).disabled(door == Door::Copy).on_click(move |_: &ClickEvent, _, cx| {
@@ -239,11 +258,34 @@ pub(super) fn under(key: String, ix: usize, inset: f32, theme: Theme, view: &Wea
         }),
         move || format!("chat-plan-implement-{implement_key}"),
     );
-    Some(
+    // The arrow beside it: the same plan to another agent. It is dim with the button, and stands in the same place as the button's own row, so that the two wrap together.
+    let more_key = key.clone();
+    let arrow = agents.map(|list| {
+        let menu = leaves::with_menu(list, key.clone(), ix, theme, view);
+        let button = super::cards::icon_button(("plan-implement-more", ix), assets::CHEVRON_DOWN, theme, cx).disabled(door == Door::Copy);
         named(
-            div().id(("plan-door", ix)).w_full().flex().flex_wrap().items_center().gap(px(S1)).pl(px(inset)).child(copy_button).child(implement_button),
-            move || format!("chat-plan-door-{key}"),
+            div().flex_none().child(widgets::list_button(("plan-implement-more-list", ix), button, Anchor::BottomRight, menu, widgets::tip(tr!("Implement with another agent"), None, None, theme))),
+            move || format!("chat-plan-implement-more-{more_key}"),
         )
-        .into_any_element(),
-    )
+    });
+    let row = named(
+        div()
+            .id(("plan-door", ix))
+            .w_full()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(S1))
+            .pl(px(inset))
+            .child(copy_button)
+            .children(save_button)
+            .child(div().flex_none().flex().items_center().child(implement_button).children(arrow)),
+        {
+            let key = key.clone();
+            move || format!("chat-plan-door-{key}")
+        },
+    );
+    let folder_words = folder.map(|folder| folder.to_string_lossy().into_owned()).unwrap_or_default();
+    let card = card.map(|(field, said)| leaves::drawer(&key, ix, &folder_words, &field, said.as_ref(), theme, view));
+    Some(div().id(("plan-leaves", ix)).w_full().flex().flex_col().gap(px(S1)).child(row).children(card).into_any_element())
 }
