@@ -16,6 +16,11 @@
 //! The move is a pure function of time (`Glide`): a frame that comes late gives the list what is due at that moment and no more, and a test
 //! says where the rows are at any millisecond. Where motion is not wanted (`widgets::moves`: Reduce motion, a scripted run) there is no move at
 //! all, the notch is left to the handler of the wheel under the glide and the rows jump, as they did.
+//!
+//! The same move carries the jumps (`go`: the way to a message, a Find hit, a tick of the rail, the way back to the latest). A jump is a move that
+//! has a place to end on: it begins from where the rows are, and when it is over the list is put on that place exactly (`Landing`), so that the heights
+//! that the way was counted from, which may not all have been measured, never decide where the reader is left. A hand that takes the list some other
+//! way while a jump runs (the wheel, a finger of a pad) takes the jump's end away with it.
 
 use super::RETAKE;
 use crate::design::springs::{Glide, SOFT, Spring};
@@ -31,6 +36,15 @@ pub(in crate::chat_ui) fn spring() -> Spring {
     SOFT.quicker(QUICKER)
 }
 
+/// How much quicker than the table's soft move a jump runs: a way of a few hundred to a few thousand points is over in about 200 ms, from 160 for a short one
+/// to 270 for the longest that is carried whole.
+const JUMP_QUICKER: f32 = 1.8;
+
+/// The spring of a jump.
+pub(in crate::chat_ui) fn jump_spring() -> Spring {
+    SOFT.quicker(JUMP_QUICKER)
+}
+
 /// What is not worth a move: a notch that has no more room than this to go is left to the handler of the wheel under the glide, which has nowhere to take it either.
 const NOTHING: f32 = 0.01;
 
@@ -44,6 +58,15 @@ pub(in crate::chat_ui) struct Room {
     pub down: f32,
 }
 
+/// Where a jump leaves the list when its move is over.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::chat_ui) enum Landing {
+    /// On a row of the Thread, `inset` points into it: the place that `ListState::scroll_to` takes.
+    Row { item: usize, inset: f32 },
+    /// At the end of the Thread, which the list follows again.
+    End,
+}
+
 /// What the move gives the list in one frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(in crate::chat_ui) struct Step {
@@ -51,6 +74,8 @@ pub(in crate::chat_ui) struct Step {
     pub by: f32,
     /// Whether the move goes on, so that another frame is wanted.
     pub more: bool,
+    /// Where the list is put when the move is over, which is in this frame when it is set: only a jump has one.
+    pub land: Option<Landing>,
 }
 
 /// The move of one list, in points from where it began; none while no notch is being given.
@@ -59,6 +84,8 @@ pub(in crate::chat_ui) struct Wheel {
     glide: Option<Glide<1>>,
     /// How much of the move the list has been given: the move's own number at the last frame.
     given: f32,
+    /// Where the move leaves the list when it is over, if it is a jump (`go`); none for a wheel and a page key.
+    land: Option<Landing>,
 }
 
 impl Wheel {
@@ -99,30 +126,59 @@ impl Wheel {
         } else {
             self.glide = Some(Glide::between(spring(), [base], [to], now));
         }
+        // A hand has the list now: the end that a jump had is not where it is going any more.
+        self.land = None;
         true
+    }
+
+    /// A jump of `by` points from where the rows are (later in the Thread when it is more than nothing) that ends on `land`: the list is taken there by a move of
+    /// `jump_spring`, and put on `land` exactly when the move is over. A jump that comes while a move runs the same way goes on from where that is, at the speed it has,
+    /// to the new end; one the other way lets go of what was left and turns from where the rows are, at rest (as a notch does, for the same reason). The way is the
+    /// caller's to have held within the room that the list has.
+    pub(in crate::chat_ui) fn go(&mut self, by: f32, land: Landing, now: Instant) {
+        let onward = self.glide.is_some_and(|glide| (glide.target()[0] - self.given) * by >= 0.0);
+        match self.glide.as_mut() {
+            Some(glide) if onward => glide.retarget([self.given + by], now),
+            _ => {
+                self.glide = Some(Glide::between(jump_spring(), [0.0], [by], now));
+                self.given = 0.0;
+            }
+        }
+        self.land = Some(land);
     }
 
     /// What the move gives the list in the frame that is drawn at `now`: where it is, less what the list has had. Where motion is not wanted, or once the move
     /// is over, it is all that is left of it, and the move ends.
     pub(in crate::chat_ui) fn step(&mut self, now: Instant) -> Step {
         let Some(glide) = self.glide else {
-            return Step { by: 0.0, more: false };
+            return Step { by: 0.0, more: false, land: None };
         };
         let at = glide.drawn(now)[0];
         let by = at - self.given;
         let over = !crate::widgets::moves() || glide.settled(now);
+        let land = if over { self.land } else { None };
         if over {
             self.cancel();
         } else {
             self.given = at;
         }
-        Step { by, more: !over }
+        Step { by, more: !over, land }
     }
 
-    /// What was left of the move is let go of, and the rows stay where they are: a hand took the list some other way (a finger of a pad, a jump).
+    /// Rows were added or taken out at or after `start`: a jump that was to end on a row from there on has no row to end on that it can be sure of, and ends where
+    /// its move ends.
+    pub(in crate::chat_ui) fn rows_moved_from(&mut self, start: usize) {
+        if matches!(self.land, Some(Landing::Row { item, .. }) if item >= start) {
+            self.land = None;
+        }
+    }
+
+    /// What was left of the move is let go of, and the rows stay where they are: a hand took the list some other way (a finger of a pad, a jump that is a cut). A
+    /// jump's end goes with it.
     pub(in crate::chat_ui) fn cancel(&mut self) {
         self.glide = None;
         self.given = 0.0;
+        self.land = None;
     }
 
     /// Whether a move is on its way (for the tests: the list's own frames ask `step`).
