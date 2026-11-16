@@ -625,8 +625,11 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .when_some(line.tries.clone(), |this, tries| {
             this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
         })
+        // How long the turn has gone on rolls to its next number (`motion::Rolling`, a count: only a number that moved makes it roll).
         .when_some(line.time.clone(), |this, time| {
-            this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {time}"))), || "chat-live-time".to_string()))
+            this.child(
+                motion::Rolling::new("chat-live-time-roll", SharedString::from(format!("\u{b7} {time}")), THREAD_META, dim(theme)).count().natural().probe("chat-live-time"),
+            )
         })
         // A narrow pane cuts these words with an ellipsis and never wraps them: the line is one line.
         .when_some(line.quiet.clone(), |this, quiet| {

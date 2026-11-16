@@ -242,6 +242,12 @@ pub(super) fn tabular() -> gpui_kit::FontFeatures {
     TABULAR.get_or_init(|| gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))).clone()
 }
 
+/// The numbers in some words, each as the run of digits it is written with (`Explored 12 files, ran 3 commands` has `12` and `3`). What a count
+/// is, to `Roll::say_count`: a line rolls when these change, and not when only the words around them do.
+pub(super) fn numbers(words: &str) -> Vec<&str> {
+    words.split(|ch: char| !ch.is_ascii_digit()).filter(|run| !run.is_empty()).collect()
+}
+
 impl Roll {
     /// A line that says `words` as of `now`: it was not rolled to, so it does not roll, but its hold begins.
     pub(super) fn new(words: &str, now: Instant) -> Roll {
@@ -255,6 +261,17 @@ impl Roll {
             self.gone = Some(std::mem::replace(&mut self.shown, words.to_string()));
             self.since = now;
         }
+    }
+
+    /// As `say`, for a line that is a count (`Explored 12 files`, how long a turn has gone on): it rolls only where a number in it changed. New words that leave every
+    /// number as it was (`Reading 2 files` becoming `Searching 2 files`) are no count that moved: the line takes them in place, at once, and does not
+    /// roll, and it never rolls to a number that it already shows.
+    pub(super) fn say_count(&mut self, words: &str, now: Instant) {
+        if words != self.shown && numbers(words) == numbers(&self.shown) {
+            self.shown = words.to_string();
+            return;
+        }
+        self.say(words, now);
     }
 
     /// What is drawn as of `now`.
@@ -294,24 +311,64 @@ pub(super) struct Rolling {
     words: SharedString,
     size: f32,
     colour: gpui_kit::Hsla,
+    /// The words are a count (`Roll::say_count`): the digits stand each in the same width (`tabular`), and the line rolls only where a number changed.
+    count: bool,
+    /// The line is as wide as its words and no wider, one flex item among others (the time at the end of the live line), where a line that is
+    /// not has the width it is given and is cut with an ellipsis where that is less than its words.
+    natural: bool,
+    /// The name that a script finds the line by, on its box (it stands for the roll too).
+    probe: Option<String>,
 }
 
 impl Rolling {
     pub(super) fn new(id: impl Into<ElementId>, words: impl Into<SharedString>, size: f32, colour: gpui_kit::Hsla) -> Self {
-        Self { id: id.into(), words: words.into(), size, colour }
+        Self { id: id.into(), words: words.into(), size, colour, count: false, natural: false, probe: None }
+    }
+
+    /// The words are a count: tabular digits, and a roll only where a number moved.
+    pub(super) fn count(mut self) -> Self {
+        self.count = true;
+        self
+    }
+
+    /// The line is as wide as its words (a flex item that is never cut).
+    pub(super) fn natural(mut self) -> Self {
+        self.natural = true;
+        self
+    }
+
+    /// The name of the line's box for a script.
+    pub(super) fn probe(mut self, name: impl Into<String>) -> Self {
+        self.probe = Some(name.into());
+        self
     }
 }
 
 impl RenderOnce for Rolling {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let (size, colour) = (self.size, self.colour);
-        let line = move |words: &str| div().min_w_0().truncate().text_size(px(size)).text_color(colour).child(SharedString::from(words.to_string()));
+        let (size, colour, count, natural) = (self.size, self.colour, self.count, self.natural);
+        let line = move |words: &str| {
+            let line = div().text_size(px(size)).text_color(colour);
+            let line = if natural { line.flex_none().whitespace_nowrap() } else { line.min_w_0().truncate() };
+            let line = if count { line.font_features(tabular()) } else { line };
+            line.child(SharedString::from(words.to_string()))
+        };
+        // The box is named for a script, and while it rolls it has a second name (`-rolling`), so that a script can tell a line at rest from one that moves.
+        let probe = self.probe.clone();
+        let named_as = move |element: Div, rolling: bool| match &probe {
+            Some(name) => {
+                let (still, moving) = (name.clone(), format!("{name}-rolling"));
+                let element = named(element, move || still);
+                if rolling { named(element, move || moving) } else { element }
+            }
+            None => element,
+        };
         if !widgets::moves() {
-            return line(&self.words).into_any_element();
+            return named_as(line(&self.words), false).into_any_element();
         }
         let now = widgets::now();
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Roll::new(&self.words, now));
-        state.update(cx, |roll, _| roll.say(&self.words, now));
+        state.update(cx, |roll, _| if count { roll.say_count(&self.words, now) } else { roll.say(&self.words, now) });
         // The line is looked at again when a roll is to begin: the hold is a time, and no one else asks for a frame then.
         let wait = state.read(cx).hold_left(&self.words, now);
         if !widgets::step_mode()
@@ -326,7 +383,7 @@ impl RenderOnce for Rolling {
         }
         let roll = state.read(cx);
         match roll.frame(now) {
-            Frame::Still(shown) => line(shown).into_any_element(),
+            Frame::Still(shown) => named_as(line(shown), false).into_any_element(),
             Frame::Rolling { leaving, coming, done } => {
                 if !widgets::step_mode() {
                     window.request_animation_frame();
@@ -335,14 +392,19 @@ impl RenderOnce for Rolling {
                 let height = size * LINE;
                 // Both lines are the one line's room, and the box is clipped to it: the old one goes up out of it, and the new one comes in
                 // from under it, a whole line each (translateY from 100% to 0 and from 0 to -100%).
-                div()
-                    .relative()
-                    .overflow_hidden()
-                    .min_w_0()
-                    .h(px(height))
-                    .child(line(leaving).absolute().w_full().top(px(-way * height)).opacity(1.0 - way))
-                    .child(line(coming).absolute().w_full().top(px((1.0 - way) * height)).opacity(way))
-                    .into_any_element()
+                let room = div().relative().overflow_hidden().h(px(height));
+                let room = if count {
+                    // A count is a flex item among others (the time at the end of the live line, the words of a fold line before its chevron): the new words
+                    // stand in the flow, so that the box is as wide as they are and nothing beside it moves for the roll, and the old ones hang over them.
+                    let room = if natural { room.flex_none() } else { room.min_w_0() };
+                    room.child(line(leaving).absolute().left_0().w_full().top(px(-way * height)).opacity(1.0 - way))
+                        .child(line(coming).relative().top(px((1.0 - way) * height)).opacity(way))
+                } else {
+                    room.min_w_0()
+                        .child(line(leaving).absolute().w_full().top(px(-way * height)).opacity(1.0 - way))
+                        .child(line(coming).absolute().w_full().top(px((1.0 - way) * height)).opacity(way))
+                };
+                named_as(room, true).into_any_element()
             }
         }
     }

@@ -1634,6 +1634,12 @@ pub(super) fn fold_words_of_run_in(
     (if open { activity::fold_line(time, &tally) } else { activity::closed_line(time, &tally) }, tally.failed)
 }
 
+/// Whether the run that ends before `end` is of the turn that the agent is still at (`working`): no message of a person and no end of a turn comes after
+/// it. Only the line of such a run changes its numbers under the eye; the line of a turn that is over, or of an earlier one, says what it said.
+fn run_at_work(items: &[Item], end: usize, working: bool) -> bool {
+    working && !items.get(end..).unwrap_or(&[]).iter().any(|item| matches!(item, Item::User { queued: false, .. } | Item::Footer { .. }))
+}
+
 /// The work of a turn, as one quiet line: how long the agent worked (`Worked for 6m 34s`) when that is the whole of the turn's work,
 /// else what it did (`Ran 4 commands, read 2 files`); it opens to show the rows that are in it. `count` rows are in it, the one that
 /// the line is of the first of them.
@@ -1643,7 +1649,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
     // `note`: the last command of the turn failed and the turn is over. It is not part of the words, so that a narrow pane cuts the words and keeps it.
     // Its probe is `chat-last-failed-N` and not `chat-fold-note-N`: the layout lint of the scripts takes every `chat-fold-` box that ends in a number for a
     // row of the list, and this one stands inside its row (it said `overlap` in `chat_layout_gui.sh`, fix186 t2).
-    let (words, note) = view
+    let (words, note, at_work) = view
         .read_with(cx, |this, cx| {
             this.terminal
                 .read(cx)
@@ -1652,7 +1658,7 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
                     let took: Duration = (ix..ix + count).filter_map(|at| this.took.get(&at).map(Took::how_long)).sum();
                     let child = |at: usize| this.tree.parent(at).is_some();
                     let (words, _) = fold_words_of_run_in(&log.items, ix, count, open, worked, Some(took.as_secs()), child);
-                    (words, turn::last_command_failed(&log.items, ix, ix + count, child))
+                    (words, turn::last_command_failed(&log.items, ix, ix + count, child), run_at_work(&log.items, ix + count, log.working.is_some()))
                 })
                 .unwrap_or_default()
         })
@@ -1679,8 +1685,13 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .hover(|style| style.bg(theme.pill_hover))
         .text_size(px(THREAD_ROW))
         .text_color(dim)
-        // The words of a fold line count up as the agent works, in digits of one width (`motion::tabular`).
-        .child(div().min_w_0().truncate().font_features(motion::tabular()).child(words))
+        // The words of a run that the agent is still adding to count up as it works: they are a count (`motion::Rolling`), which rolls to the next number
+        // and never to the same one. The line of a run whose turn is over (or is of an earlier turn) says what it said: there is nothing for it to roll to.
+        .child(if at_work {
+            motion::Rolling::new(("chat-run-words", ix), words, THREAD_ROW, dim).count().probe(format!("chat-runwords-{ix}")).into_any_element()
+        } else {
+            div().min_w_0().truncate().child(words).into_any_element()
+        })
         .when(note, |this| {
             // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
             // one it shuts the run, as a press on the rest of the line does.
