@@ -5,11 +5,32 @@
 //! The list is drawn by the one `side_column`, which stands at its edge by `TabsSide`, and the rules that were written for a list at the left (the drawer's
 //! pointer, the swipe, the drag of the list's own edge) are fed a mirrored x (`sidebar::from_edge`), so a list at the right is the same rules seen in a
 //! mirror and none of them is written twice. A list at the left lays out as it always did, to the point.
+//!
+//! Each edge of the window has ONE sidebar (build314, his A914e: two sidebars at the right "did not look good"): with the list at the right the Files and Changes panel
+//! stands at the LEFT of the panes, where the Sessions panel stands, and the list is alone at the right (`FilesAt`, `Workspace::files_edge`).
 
 use super::one_surface::Margins;
 use super::*;
 use crate::layout::Rect;
 use crate::sidebar::{self as model, Edges};
+
+/// The edge of the panes that the Files and Changes panel stands at. It is the panel's own place and not the panel's identity (`files_panel::Side` is that: the Sessions panel is
+/// `Side::Left` and the Files and Changes panel is `Side::Right`, which is what their widths, their memory and their names are keyed by, whichever edge they stand at).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum FilesAt {
+    /// Beside the panes' right edge: where the panel has always stood, and where it stands with the list at the left.
+    #[default]
+    Right,
+    /// Beside the panes' left edge, inside the Sessions panel where that one is drawn: the list stands at the right, so the panel goes to the other edge.
+    Left,
+}
+
+impl FilesAt {
+    /// Whether the panel stands at the panes' left edge.
+    pub(super) fn left(self) -> bool {
+        self == FilesAt::Left
+    }
+}
 
 /// Where the cards stand under the bar (or at the window's top edge in a window in one row): the panes' room and the two panels beside them.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,20 +39,36 @@ pub(super) struct Room {
     pub(super) panes: Rect,
     /// The Sessions panel, which stands at the left of the panes (beside the list when the list is at the left): none when it is not drawn.
     pub(super) sessions: Option<Rect>,
-    /// The Files and Changes panel, which stands at the right of the panes (beside the list when the list is at the right: from the window's edge, the
-    /// list, then the panel): none when it is not drawn.
+    /// The Files and Changes panel: at the right of the panes, at the window's right edge, where the list stands at the left; with the list at the right, at the left of the panes
+    /// (`FilesAt`), after the Sessions panel where that one is drawn: none when it is not drawn.
     pub(super) files: Option<Rect>,
 }
 
+/// How much of the panes' width a panel takes beside them, with the gap after it: nothing where it is not drawn.
+fn beside(dock: f32, margins: Margins) -> f32 {
+    if dock > 0.0 { dock + margins.between } else { 0.0 }
+}
+
+/// Where the first card that is not the Sessions panel begins at the window's left: after the list where that stands at the left, the ground, and the Sessions panel with its gap where
+/// that is drawn. The Files and Changes panel begins there when it stands at the left of the panes (`FilesAt::Left`), and the pointer measures its width from there (`files_width_at`).
+pub(super) fn first_left(edges: Edges, margins: Margins, sessions: f32) -> f32 {
+    edges.left + margins.left + beside(sessions, margins)
+}
+
 /// The cards for a window `window` (width, height) with the list at `edges`, the cards beginning `top` down, and the panels drawn at the widths `docks`
-/// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window). The panes keep the ground that `margins` says at the window's edge, beside the list
-/// and at the foot, and what it says beside a panel: the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside a list, in a window of
-/// a Mac in either style, and 12 points and 8 on a ground in a window of Windows (`one_surface.rs`).
-pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins) -> Room {
+/// (sessions, files; 0 for one that is not drawn: `Workspace::docks` of the window), the Files and Changes panel at the edge `files_at` says. The panes keep the ground that `margins` says at the
+/// window's edge, beside the list and at the foot, and what it says beside a panel: the one gutter of 8 at the foot, between the cards and at each side where no list stands, and none beside
+/// a list, in a window of a Mac in either style, and 12 points and 8 on a ground in a window of Windows (`one_surface.rs`). This is the one place where the room is worked out: the bar,
+/// the focus ring and the drag of a panel's edge ask it, and none of them carries a copy of the sums.
+pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32), margins: Margins, files_at: FilesAt) -> Room {
     let (width, height) = window;
     let (sessions, files) = docks;
-    let beside_left = if sessions > 0.0 { sessions + margins.between } else { 0.0 };
-    let beside_right = if files > 0.0 { files + margins.between } else { 0.0 };
+    let (files_before, files_after) = match files_at {
+        FilesAt::Left => (beside(files, margins), 0.0),
+        FilesAt::Right => (0.0, beside(files, margins)),
+    };
+    let beside_left = beside(sessions, margins) + files_before;
+    let beside_right = files_after;
     let tall = (height - top - margins.bottom).max(0.0);
     Room {
         panes: Rect::new(
@@ -41,8 +78,32 @@ pub(super) fn room(window: (f32, f32), edges: Edges, top: f32, docks: (f32, f32)
             tall,
         ),
         sessions: (sessions > 0.0).then(|| Rect::new(edges.left + margins.left, top, sessions, tall)),
-        files: (files > 0.0).then(|| Rect::new(width - edges.right - margins.right - files, top, files, tall)),
+        files: (files > 0.0).then(|| match files_at {
+            FilesAt::Right => Rect::new(width - edges.right - margins.right - files, top, files, tall),
+            FilesAt::Left => Rect::new(first_left(edges, margins, sessions), top, files, tall),
+        }),
     }
+}
+
+/// How wide a pointer at `pointer` (in design points) makes the Files and Changes panel by its edge: from the panes' right edge to the pointer where the panel stands at the right
+/// (the pointer is the panel's left side), and from where the panel begins to the pointer where it stands at the left (the pointer is its right side). The window is `window_width` wide.
+pub(super) fn files_width_at(files_at: FilesAt, pointer: f32, window_width: f32, edges: Edges, margins: Margins, sessions: f32) -> f32 {
+    match files_at {
+        FilesAt::Right => window_width - edges.right - margins.right - pointer,
+        FilesAt::Left => pointer - first_left(edges, margins, sessions),
+    }
+}
+
+/// Where the panel's box is drawn while it crosses to the other edge of the panes, `done` of the way: the whole way back at the start and its own place at the end, slow at both ends as
+/// the panes' own slide is (`sidebar::sway_offset`). `from` is where its left side stood before, `to` where it stands now.
+pub(super) fn crossing_x(from: f32, to: f32, done: f32) -> f32 {
+    to + (from - to) * (1.0 - widgets::settle_in_out(done))
+}
+
+/// Where the strip that is taken to resize a panel stands: across the gap between the panel and the panes, its middle on the side of the panel that faces them (the right side of a panel at the
+/// left of the panes, the left side of one at their right). The strip is 10 points wide.
+pub(super) fn dock_edge_x(rect: Rect, panes_at_right: bool) -> f32 {
+    if panes_at_right { rect.x + rect.w - 5.0 } else { rect.x - 5.0 }
 }
 
 impl Workspace {
@@ -89,7 +150,17 @@ impl Workspace {
     /// Where the cards stand in a window of this size, the panels at the widths they are drawn at: what `render` lays out, asked for by what must know it between frames.
     pub(super) fn card_room(&self, window: (f32, f32)) -> Room {
         let width = window.0;
-        room(window, self.list_edges(width), self.cards_top(width), self.docks(width), self.margins(width))
+        room(window, self.list_edges(width), self.cards_top(width), self.docks(width), self.margins(width), self.files_edge(width))
+    }
+
+    /// The edge of the panes that the Files and Changes panel stands at in a window this wide (build314, his A914e: one sidebar for each edge of the window): the one the list does NOT
+    /// stand at. With the list at the left the panel is at the right, as it always was; with the list at the right it is at the LEFT, where the Sessions panel stands. It follows the
+    /// SETTING and not what is drawn at the moment, so that it does not jump to the other edge each time the list's drawer comes or goes: a list that hides itself, or that is put
+    /// away in a window of Windows, still leaves the panel at the left. Two windows keep it at the right: one that has no room for the list (under `WINDOW_LEAST` the strip has the tabs
+    /// and there is no list at any edge), and a window of a Mac in one row (`one_row`: the list is put away, nothing is at the right edge, and the first card at the left wears the
+    /// window's buttons, which only the Sessions panel is made to do).
+    pub(super) fn files_edge(&self, window_width: f32) -> FilesAt {
+        if self.list_at_right() && self.list_room(window_width) > 0.0 && !self.one_row(window_width) { FilesAt::Left } else { FilesAt::Right }
     }
 
     /// Whether the list stands at the right edge, shown or in its drawer (the bar keeps the lights and Sessions at the left then, and the head of the

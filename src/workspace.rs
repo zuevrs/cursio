@@ -1583,6 +1583,14 @@ struct FilesPanel {
     /// How wide the panel at the left and the one at the right were drawn in the last frame (0: not drawn, closed or with no
     /// room). A scripted run reads it, and the bar tells from it where the project is named.
     drawn: std::cell::Cell<(f32, f32)>,
+    /// The edge of the panes that the panel at the right stood at in the last frame (`tabs_side::FilesAt`): the bar's button follows it, and a scripted run reads it.
+    at: std::cell::Cell<tabs_side::FilesAt>,
+    /// Where the panel's left side was drawn in the last frame and at which edge, and the panel that is crossing to the other edge now (`files_panel::Crossing`).
+    stood: Option<(f32, tabs_side::FilesAt)>,
+    crossing: Option<files_panel::Crossing>,
+    crossings: u64,
+    /// The wake that draws the window once more when the glide is over, so that the panel is put back under the panes' layer and its edge to drag comes back.
+    crossing_end: Option<Task<()>>,
     /// Key `(root, tree.revision(), here, changed_only)` of the last `sync_files_list` run.
     list_revision: Option<(PathBuf, u64, Option<PathBuf>, bool)>,
     /// How many times `sync_files_list` rebuilt the tree items from `tree.rows()`.
@@ -2435,6 +2443,9 @@ impl Render for Workspace {
         // a panel that is open and has no room is not drawn (see `fit_docks`).
         let (sessions_width, files_width) = self.docks(f32::from(viewport.width));
         self.files.drawn.set((sessions_width, files_width));
+        // With the list at the right the files and the changes stand at the LEFT of the panes, so that each edge of the window has one sidebar (`tabs_side::FilesAt`).
+        let files_at = self.files_edge(f32::from(viewport.width));
+        self.files.at.set(files_at);
         let bar_h = self.bar_height();
         // A list that is put away leaves one row: the bar is not drawn and the cards (the panes and the panels beside them) begin the gutter of 8 below the window's top edge, as they
         // keep it at the other three, so the heads of the panes are the row (`one_row.rs`).
@@ -2443,7 +2454,9 @@ impl Render for Workspace {
         // The ground the cards leave: the one gutter of 8 all round and between the cards, none beside a list, in a window of a Mac in either style; the rim of a ground in a window of
         // Windows (`one_surface.rs`).
         let margins = self.margins(f32::from(viewport.width));
-        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins);
+        let cards = tabs_side::room((f32::from(viewport.width), f32::from(viewport.height)), edges, top, (sessions_width, files_width), margins, files_at);
+        // A panel that went to the other edge since the frame before glides across (`files_panel::Crossing`); the panes are laid out where they end.
+        self.follow_files_edge(cards.files.map(|rect| (rect.x, files_at)), cx);
         let area = cards.panes;
         self.surface.set(one_surface::Surface { panes: area, margins });
         self.know_panes_for_autobalance();
@@ -2659,12 +2672,11 @@ impl Render for Workspace {
             layer.push(self.render_sessions(rect, window, cx).into_any_element());
             layer.push(self.render_dock_edge(files_panel::Side::Left, rect, cx).into_any_element());
         }
+        // The panel of the files and the changes: before the panes, or over them while it glides to the other edge (`render_files_layers`).
+        let mut files_over_panes = Vec::new();
         if let Some(rect) = cards.files {
-            // The panel is painted before the panes, and Tab goes by what was painted first: its stops would come between the tab strip and
-            // the head of the pane (from the far right back to the middle). A group of its own, one step later than the rest, puts them
-            // where the panel is on the screen, after the panes, and paints nothing differently.
-            layer.push(div().absolute().top_0().left_0().size_full().tab_group().tab_index(1).child(self.render_files(rect, window, cx)).into_any_element());
-            layer.push(self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element());
+            let (files, over) = self.render_files_layers(rect, window, cx);
+            if over { files_over_panes = files } else { layer.extend(files) }
         }
         // The names of what a float draws are not where they were when it is gone.
         probe::forget_named("float-");
@@ -2674,6 +2686,7 @@ impl Render for Workspace {
         }
         // The line round the pane that has the keyboard, when it is not the pane's own border of the one point it always was (`focus_border`).
         layer.extend(self.render_focus_line(&layout.panes, focused));
+        layer.extend(files_over_panes);
         // The bar's buttons over the heads of the cards: after the cards, which they stand on, and before what floats over the panes.
         if over {
             layer.push(self.render_bar(edges, window, cx).into_any_element());

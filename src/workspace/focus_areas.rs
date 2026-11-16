@@ -163,10 +163,16 @@ impl Workspace {
         if sessions_width > 0.0 && folder {
             shown.push(Area::Sessions);
         }
-        shown.push(Area::Panes);
         // A plugin's page keeps its own keyboard. The changes hold the keyboard by the handle of the card's body in every state of it
         // (`changes_list_is_drawn`), so they are an area with no folder too.
-        if files_width > 0.0 && self.files.card.view != card::View::Plugin && (folder || self.files.card.view == card::View::Changes) {
+        let files = files_width > 0.0 && self.files.card.view != card::View::Plugin && (folder || self.files.card.view == card::View::Changes);
+        // The files and the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`): they are first from the left then, after the sessions.
+        let files_first = self.files.at.get().left();
+        if files && files_first {
+            shown.push(Area::Files);
+        }
+        shown.push(Area::Panes);
+        if files && !files_first {
             shown.push(Area::Files);
         }
         if rail && self.list_at_right() {
@@ -295,7 +301,7 @@ impl Workspace {
         let (sessions_width, files_width) = self.files.drawn.get();
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
-        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width), self.margins(width));
+        let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width), self.margins(width), self.files.at.get());
         // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22).
         let column = (height - bar_row() - sidebar::FOOT).max(0.0);
         let list = self.list_width(width);
