@@ -1,0 +1,596 @@
+//! The one card of the Thread: what the card of the files that a turn changed, the queue of messages that wait, the plan and the questions
+//! (`build315_thread_cards_one_style`, his A914a and A914b: «чтобы все были качественно проработаны в едином стиле», with Cursor's `12 Files Changed`
+//! card as the picture) all draw their frame, their head, their rows and their foot from. Before it each of them had a frame, a pitch and a size of
+//! words of its own: a changes card of `R_CONTROL` over rows of 28 with the words at 14, 11 and 12, a queue of `R_PANEL` over rows of 28 with the words at 11,
+//! a plan of `R_PANEL` with a head at 11 and rows at 12, an ask card with rows of 32.
+//!
+//! A card is a column of PARTS, each made here and put in the order it is asked for:
+//!
+//! - the FRAME (`Seat::frame`): one corner of the ladder, one fill, one edge, `ROOM` of room all round, and nothing else. There are two seats, because
+//!   there are two places a card stands: `Seat::Thread`, among the rows of the Thread, is the box of the user's own words (`R_CONTROL`, `card_ground`,
+//!   `user_box::edge`); `Seat::Field`, the card that a chip under the field opens (the queue, the plan), is the field's own surface (`R_PANEL`,
+//!   `field_ground`, `design::edge_on`), so a card that sits on the field is of the field's family. The two seats share everything under the frame.
+//! - the HEAD (`Head`): the card's name in the quiet ink at the size of a row, what is counted beside it, and at the right the card's own quiet words
+//!   (`action`).
+//! - the ROWS (`Row`): a mark, the name (with its folder before it, cut by `graphemes` from the left, never in the name), the figures at the right
+//!   edge in the mono font so that they stand in one column, and the ways that show while the pointer or the keyboard is on the row. A row is
+//!   `ROW` high, the box of a row of a tool, so the card keeps the pitch of the Thread's own lines.
+//! - the FOOT (`Foot`): the row that opens the rest in place (`Show 8 more`, with the glide of `ThreadCard::glide` where motion is wanted and none where
+//!   it is not) and the card's own quiet words at the right, the main one last.
+//!
+//! Every number is the Thread's own (`THREAD_ROW`, `THREAD_META`, `rich::TOOL_BOX`, the S scale and the ladder of `design`) and every colour comes
+//! from the `Theme`: the figures are words, so they are `ok` and `danger` fitted to the card's ground (`legible_on`), never the dots' tokens.
+//! `tests/thread_cards.rs` pins how they hang together. The key that does what a row does is a cap (`key_hint`), the one the ask rows draw
+//! their letter with, and it is a row's mark (`Row::sign`) where a row has a key.
+
+use super::rich::{TOOL_BOX, TOOL_LINE};
+use super::*;
+use crate::controls;
+
+/// The height of a row, of the head and of the foot: the box of a row of a tool (`rich::TOOL_BOX`, 26), so that the lines of a card keep the pitch of the
+/// Thread's own and the card is as tall as its lines say.
+pub(super) const ROW: f32 = TOOL_BOX;
+/// The line that the words of a row stand on: the line of a row of a tool (`rich::TOOL_LINE`, 22), the box less two points above and below.
+pub(super) const LINE: f32 = TOOL_LINE;
+/// The room all round, between the frame and the parts: with `SIDE` it puts the first mark and the last word of a row `S3` (12) from the edge of the card.
+pub(super) const ROOM: f32 = S1;
+/// The room inside a row, between its edge and what it holds: the wash of a row that is pointed at is a rounded box that stands `ROOM` in from the frame.
+pub(super) const SIDE: f32 = S2;
+/// The room between the parts of a row.
+pub(super) const GAP: f32 = S2;
+/// The room between the figures of a row, between a word and the next of the quiet words at the right, and between a row's ways.
+pub(super) const CLOSE: f32 = S1;
+/// How wide the mark of a row is: an icon of the window (`controls::ICON`, 16).
+pub(super) const SIGN: f32 = controls::ICON;
+/// The size of the name of a row and of the title of a head: a row of a tool's (`THREAD_ROW`).
+pub(super) const NAME: f32 = THREAD_ROW;
+/// The size of the figures of a row and of its ways: the small words of a row of a tool (`THREAD_META`).
+pub(super) const FIGURE: f32 = THREAD_META;
+/// The move of the rest of a card that opens in place: the drawer's (`widgets::Tempo::DRAWER`), the same that a tool card opens with.
+pub(super) const EASE: widgets::Tempo = widgets::Tempo::DRAWER;
+/// How many letters of a folder stand before the name of a file, at most (`folder_cut`).
+pub(super) const FOLDER_MOST: usize = 24;
+
+/// Where a card stands, which is what its frame is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Seat {
+    /// Among the rows of the Thread: the box of what the user said and the card of the files that a turn changed.
+    Thread,
+    /// Over the field, the card that a chip under it opens (what waits for the agent, the plan of its work): the field's own surface, in the family of the box it stands over.
+    Field,
+}
+
+impl Seat {
+    /// The corner, a rung of the ladder: a card of the Thread is a control's box (`R_CONTROL`), a card on the field is a panel's (`R_PANEL`, the field's own).
+    pub(super) fn corner(self) -> f32 {
+        match self {
+            Seat::Thread => design::R_CONTROL,
+            Seat::Field => design::R_PANEL,
+        }
+    }
+
+    /// What the card is filled with, solid.
+    pub(super) fn ground(self, theme: Theme) -> gpui_kit::Hsla {
+        match self {
+            Seat::Thread => card_ground(theme),
+            Seat::Field => field_ground(theme),
+        }
+    }
+
+    /// The colour of the one edge, mixed into the card's own fill (`Surface::edged` draws it inside the box, so it takes no room).
+    pub(super) fn edge(self, theme: Theme) -> gpui_kit::Hsla {
+        match self {
+            Seat::Thread => user_box::edge(&theme),
+            Seat::Field => design::edge_on(&theme, field_ground(theme)),
+        }
+    }
+
+    /// The frame: a column as wide as its place, its corner, its fill and its edge, with `ROOM` all round and what overflows cut at the corner. No
+    /// shadow and no border are said after this (`look_rules`): a shadow said later replaces the edge.
+    pub(super) fn frame(self, theme: Theme) -> Div {
+        div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(ROOM)).rounded(px(self.corner())).bg(self.ground(theme)).edged(self.edge(theme))
+    }
+}
+
+/// What a press on a part does.
+pub(super) type Press = Box<dyn Fn(&ClickEvent, &mut Window, &mut App) + 'static>;
+
+/// A folder as it stands before the name of a file: the folder whole when it is short, and else its END, from a part of the path on and with an
+/// ellipsis before it, so that what tells two files of one name apart (the last folders) is what stays. The cut is by whole grapheme clusters
+/// (`graphemes::tail`), and the name of the file is never cut here: it is not passed in.
+pub(super) fn folder_cut(folder: &str, most: usize) -> String {
+    if folder.chars().count() <= most {
+        return folder.to_string();
+    }
+    let tail = crate::graphemes::tail(folder, most);
+    let begins_a_part = folder[..folder.len() - tail.len()].ends_with('/') || tail.starts_with('/');
+    // A cut that fell inside a part of the path leaves the half of a word: that part is let go and what is left begins at the next one.
+    let rest = if begins_a_part { tail } else { tail.split_once('/').map(|(_, rest)| rest).filter(|rest| !rest.is_empty()).unwrap_or(tail) };
+    format!("\u{2026}/{}", rest.trim_start_matches('/'))
+}
+
+/// The quiet word of a card that does something (`Review`, `Undo all`, `Steer`): no outline, a tone under it while the pointer is on it. The one shape of it,
+/// `undo::quiet`, so that no card has a button of its own; `stop` is the name that the Tab key's stop answers to and a script presses it by.
+pub(super) fn action(id: (&'static str, usize), stop: impl Into<SharedString>, label: &'static str, ink: gpui_kit::Hsla) -> Button {
+    super::undo::quiet(id, label, ink).key_context(controls::stop_context(stop))
+}
+
+/// A quiet word that does nothing, in the box that `action` has: what a quiet word became once it was done (`Undone`).
+pub(super) fn said(id: (&'static str, usize), words: &'static str, ink: gpui_kit::Hsla) -> gpui_kit::Stateful<Div> {
+    div().id(id).h(px(PILL)).px(px(SIDE)).flex().items_center().text_size(px(FIGURE)).text_color(ink).child(words)
+}
+
+/// The cap that says which key does what a row does: the letter of an answer, the key of a way. It is `controls::key_cap_over` in the colours it is
+/// given, which are the row's own (a letter that is picked is the card's ground on the text); the one cap of the Thread's cards, so a key reads
+/// the same on every row that has one, and a row's mark where it has one (`Row::sign`).
+pub(super) fn key_hint(text: impl Into<SharedString>, ink: gpui_kit::Hsla, fill: gpui_kit::Hsla) -> Div {
+    controls::key_cap_over(text, ink, fill)
+}
+
+/// `+3 −2` for the right edge of a row or of a head: the words of `rows::count_pieces` in the mono font, so that the numbers of the rows stand in a
+/// column, each fitted to the card's ground as a word is (`figure_ink`). A count of nothing is no piece at all.
+pub(super) fn figures(counts: (usize, usize), seat: Seat, theme: Theme, mono: &SharedString) -> Div {
+    div().flex_none().flex().gap(px(CLOSE)).text_size(px(FIGURE)).line_height(px(LINE)).font_family(mono.clone()).children(
+        rows::count_pieces(counts, theme).into_iter().map(move |(words, _)| div().text_color(figure_ink(&words, seat, theme)).child(SharedString::from(words))),
+    )
+}
+
+/// The ink of one piece of the figures: `ok` for what was added (`+3`) and `danger` for what was taken away (`−2`), moved towards the text by as little as makes
+/// it read 4.5 to 1 on the card's own ground (`legible_on`). They are words, so they are never the tokens of the dots (`waiting`, `done`).
+pub(super) fn figure_ink(words: &str, seat: Seat, theme: Theme) -> gpui_kit::Hsla {
+    legible_on(if words.starts_with('+') { theme.ok } else { theme.danger }, seat.ground(theme), theme)
+}
+
+/// A row of a card.
+pub(super) struct Row {
+    id: (&'static str, usize),
+    sign: Option<AnyElement>,
+    folder: Option<String>,
+    name: SharedString,
+    quiet: bool,
+    wraps: bool,
+    medium: bool,
+    lit: bool,
+    figures: Option<AnyElement>,
+    ways: Vec<AnyElement>,
+    kept_by: Option<FocusHandle>,
+    press: Option<Press>,
+    stop: Option<(FocusHandle, SharedString)>,
+    marks: Vec<String>,
+    under: Option<AnyElement>,
+}
+
+impl Row {
+    /// A row called `id`, which is also what the pointer's wash and the ways are told apart by.
+    pub(super) fn new(id: (&'static str, usize)) -> Self {
+        Row {
+            id,
+            sign: None,
+            folder: None,
+            name: SharedString::default(),
+            quiet: false,
+            wraps: false,
+            medium: false,
+            lit: false,
+            figures: None,
+            ways: Vec::new(),
+            kept_by: None,
+            press: None,
+            stop: None,
+            marks: Vec::new(),
+            under: None,
+        }
+    }
+
+    /// The mark before the name: a file's badge, a glyph, a letter's cap (`key_hint`).
+    pub(super) fn sign(mut self, sign: impl IntoElement) -> Self {
+        self.sign = Some(sign.into_any_element());
+        self
+    }
+
+    /// The name of the row, one line cut with an ellipsis at its end.
+    pub(super) fn name(mut self, name: impl Into<SharedString>) -> Self {
+        self.name = name.into();
+        self
+    }
+
+    /// The folder that stands before the name, quiet and cut from its left (`folder_cut`); nothing when it is empty.
+    pub(super) fn folder(mut self, folder: &str) -> Self {
+        self.folder = (!folder.is_empty()).then(|| folder_cut(folder, FOLDER_MOST));
+        self
+    }
+
+    /// The name in the quiet ink: a row that is words and not a thing (`Show 8 more`, a step that is done).
+    pub(super) fn quiet(mut self) -> Self {
+        self.quiet = true;
+        self
+    }
+
+    /// The name wraps, as many lines as it takes, and the row is as tall as they are: for a row that holds a sentence.
+    pub(super) fn wraps(mut self) -> Self {
+        self.wraps = true;
+        self
+    }
+
+    /// The name in the text's ink and medium: the row that is the one at work.
+    pub(super) fn medium(mut self) -> Self {
+        self.medium = true;
+        self
+    }
+
+    /// The row is lit as it is when it is pointed at, for as long as `lit` is true: the row whose body is open.
+    pub(super) fn lit(mut self, lit: bool) -> Self {
+        self.lit = lit;
+        self
+    }
+
+    /// What is counted for the row, at its right edge (`figures`).
+    pub(super) fn figures(mut self, figures: impl IntoElement) -> Self {
+        self.figures = Some(figures.into_any_element());
+        self
+    }
+
+    /// The ways that the row has: they show when the pointer is on it or the keyboard is among them (`kept_by` is a handle that says so), and at
+    /// rest the row is its words.
+    pub(super) fn ways(mut self, ways: impl IntoIterator<Item = AnyElement>, kept_by: FocusHandle) -> Self {
+        self.ways = ways.into_iter().collect();
+        self.kept_by = Some(kept_by);
+        self
+    }
+
+    /// What a press on the row does. A row that has one is pointed at with a hand and lit under the pointer.
+    pub(super) fn press(mut self, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
+        self.press = Some(Box::new(press));
+        self
+    }
+
+    /// The row is a stop of the Tab key called `name` (`controls::key_stop`): Enter and Space press it, and it has the one ring of the keyboard.
+    pub(super) fn stop(mut self, handle: FocusHandle, name: impl Into<SharedString>) -> Self {
+        self.stop = Some((handle, name.into()));
+        self
+    }
+
+    /// A name that a script knows the row by (the row can have several: the old names stay beside the new).
+    pub(super) fn mark(mut self, name: impl Into<String>) -> Self {
+        self.marks.push(name.into());
+        self
+    }
+
+    /// What opens under the row: the lines of a file's diff.
+    pub(super) fn under(mut self, body: impl IntoElement) -> Self {
+        self.under = Some(body.into_any_element());
+        self
+    }
+
+    /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width.
+    pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
+        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, ways, kept_by, press, stop, marks, under } = self;
+        let wash = design::hover_over(&theme, seat.ground(theme));
+        let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
+        let ink = if quiet { dim(theme) } else { theme.text };
+        // A row that does something when it is pressed, and a row that has ways to show, is lit under the pointer: the ways are what the pointer is there for.
+        let pressable = press.is_some() || stop.is_some() || !ways.is_empty();
+        let mut row = div()
+            .id(id)
+            .group(group.clone())
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .px(px(SIDE))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(NAME))
+            .line_height(px(LINE))
+            .text_color(ink)
+            .when(grow, |this| this.flex_1())
+            .when(!grow, |this| this.w_full())
+            .when(wraps, |this| this.min_h(px(ROW)).py(px((ROW - LINE) / 2.0)).items_start())
+            .when(!wraps, |this| this.h(px(ROW)))
+            .when(pressable, move |this| this.hover(move |style| style.bg(wash)))
+            .when(lit, move |this| this.bg(wash));
+        if let Some(press) = press {
+            row = row.cursor_pointer().on_click(move |event, window, cx| press(event, window, cx));
+        }
+        if let Some((handle, stop_name)) = stop {
+            row = controls::key_stop(row, &handle, stop_name, &theme);
+        }
+        let name_part = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .when(!wraps, |this| this.overflow_hidden())
+            .children(folder.map(|folder| div().flex_none().text_color(dim(theme)).child(SharedString::from(folder))))
+            .child(div().min_w_0().when(!wraps, |this| this.truncate()).when(medium, |this| this.font_weight(FontWeight::MEDIUM)).child(name));
+        let ways_part = (!ways.is_empty()).then(|| {
+            let ways_id: SharedString = format!("{}-{}-ways", id.0, id.1).into();
+            div()
+                .id(ways_id)
+                .when_some(kept_by, |this, handle| this.track_focus(&handle))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(CLOSE))
+                .opacity(0.0)
+                .group_hover(group.clone(), |style| style.opacity(1.0))
+                .in_focus(|style| style.opacity(1.0))
+                .children(ways)
+        });
+        row = row
+            .children(sign.map(|sign| div().flex_none().w(px(SIGN)).h(px(LINE)).flex().items_center().justify_center().child(sign)))
+            .child(name_part)
+            .children(figures)
+            .children(ways_part);
+        for mark in marks {
+            row = named(row, move || mark);
+        }
+        match under {
+            Some(body) => div().w_full().flex().flex_col().child(row).child(body).into_any_element(),
+            None => row.into_any_element(),
+        }
+    }
+}
+
+/// What a head says when the pointer rests on it, for a head that is pressed.
+pub(super) type Tip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static>;
+
+/// The head of a card: its name, and what the card says of how it stands.
+pub(super) struct Head {
+    id: (&'static str, usize),
+    title: SharedString,
+    sign: Option<AnyElement>,
+    count: Option<AnyElement>,
+    chips: Vec<AnyElement>,
+    note: Option<SharedString>,
+    actions: Vec<AnyElement>,
+    press: Option<Press>,
+    tip: Option<Tip>,
+    marks: Vec<String>,
+    title_marks: Vec<String>,
+    lead_marks: Vec<String>,
+}
+
+impl Head {
+    /// A head called `id` that says `title`: the name of the card in the quiet ink, at the size of a row.
+    pub(super) fn new(id: (&'static str, usize), title: impl Into<SharedString>) -> Self {
+        Head {
+            id,
+            title: title.into(),
+            sign: None,
+            count: None,
+            chips: Vec::new(),
+            note: None,
+            actions: Vec::new(),
+            press: None,
+            tip: None,
+            marks: Vec::new(),
+            title_marks: Vec::new(),
+            lead_marks: Vec::new(),
+        }
+    }
+
+    /// A mark before the title (the plan's ring).
+    pub(super) fn sign(mut self, sign: impl IntoElement) -> Self {
+        self.sign = Some(sign.into_any_element());
+        self
+    }
+
+    /// What is counted, beside the title (`figures`).
+    pub(super) fn count(mut self, count: impl IntoElement) -> Self {
+        self.count = Some(count.into_any_element());
+        self
+    }
+
+    /// A small state that the head carries after its title (the plan's `blocked`).
+    pub(super) fn chip(mut self, chip: impl IntoElement) -> Self {
+        self.chips.push(chip.into_any_element());
+        self
+    }
+
+    /// A quiet line after the title that is cut where the head runs out (what the plan is at now).
+    pub(super) fn note(mut self, note: impl Into<SharedString>) -> Self {
+        self.note = Some(note.into());
+        self
+    }
+
+    /// The card's own quiet words at the right of the head (`action`), the main one last.
+    pub(super) fn actions(mut self, actions: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.actions.extend(actions);
+        self
+    }
+
+    /// The whole head is pressed (a plan opens and shuts by its head): it is pointed at with a hand and lit under the pointer, and says `tip` when it rests.
+    pub(super) fn press(mut self, press: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static, tip: impl Fn(&mut Window, &mut App) -> gpui_kit::AnyView + 'static) -> Self {
+        self.press = Some(Box::new(press));
+        self.tip = Some(Box::new(tip));
+        self
+    }
+
+    /// A name that a script knows the whole head by.
+    pub(super) fn mark(mut self, name: impl Into<String>) -> Self {
+        self.marks.push(name.into());
+        self
+    }
+
+    /// A name for the title alone: the box that gives way, which a script reads the title's width and height from.
+    pub(super) fn title_mark(mut self, name: impl Into<String>) -> Self {
+        self.title_marks.push(name.into());
+        self
+    }
+
+    /// A name for what stands at the left of the head, the title and what is counted beside it, which is all of it but the card's own words at the right.
+    pub(super) fn lead_mark(mut self, name: impl Into<String>) -> Self {
+        self.lead_marks.push(name.into());
+        self
+    }
+
+    fn element(self, seat: Seat, theme: Theme) -> AnyElement {
+        let Head { id, title, sign, count, chips, note, actions, press, tip, marks, title_marks, lead_marks } = self;
+        let wash = design::hover_over(&theme, seat.ground(theme));
+        let mut head = div()
+            .id(id)
+            .w_full()
+            .min_w_0()
+            .h(px(ROW))
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .px(px(SIDE))
+            .rounded(px(design::R_SMALL))
+            .text_size(px(NAME))
+            .line_height(px(LINE))
+            .when(press.is_some(), move |this| this.cursor_pointer().hover(move |style| style.bg(wash)));
+        if let Some(press) = press {
+            head = head.on_click(move |event, window, cx| press(event, window, cx));
+        }
+        if let Some(tip) = tip {
+            head = head.tooltip(tip);
+        }
+        // The title is the one part of the head that gives way: what is counted after it and the card's own words at its right keep their whole width, and where the head is
+        // narrower than all of them the title breaks at its space and only its first line is seen (`3 Files`), where a title that kept its width let a button be painted over the
+        // end of the numbers. With room it is one line in a box of its own size. The box is made by the first of its two children, the title in one line and not drawn: it
+        // gives the box its width and height. The second is the title laid over it, as wide as the box, so that it breaks where the box is narrower, and the box cuts off the
+        // line that does not fit.
+        let mut title = div()
+            .relative()
+            .min_w_0()
+            .overflow_hidden()
+            .text_color(dim(theme))
+            .child(div().whitespace_nowrap().invisible().child(title.clone()))
+            .child(div().absolute().top_0().left_0().w_full().child(title));
+        for mark in title_marks {
+            title = named(title, move || mark);
+        }
+        // What stands at the left is one box: the title that gives way and what is counted beside it, which keeps its whole width; the note, where there is one, takes what
+        // is left, and where there is none the box does, so that the card's own words stand at the right edge.
+        let mut lead = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .child(title)
+            .children(count.map(|count| div().flex_none().child(count)))
+            .children(chips)
+            .children(note.map(|note| div().flex_1().min_w_0().truncate().text_size(px(FIGURE)).text_color(dim(theme)).child(note)));
+        for mark in lead_marks {
+            lead = named(lead, move || mark);
+        }
+        let mut head = head
+            .children(sign.map(|sign| div().flex_none().w(px(SIGN)).h(px(LINE)).flex().items_center().justify_center().child(sign)))
+            .child(lead)
+            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).children(actions)));
+        for mark in marks {
+            head = named(head, move || mark);
+        }
+        head.into_any_element()
+    }
+}
+
+/// The foot of a card: the row that opens the rest, and the card's own quiet words at the right.
+pub(super) struct Foot {
+    more: Option<Row>,
+    actions: Vec<AnyElement>,
+}
+
+impl Foot {
+    pub(super) fn new() -> Self {
+        Foot { more: None, actions: Vec::new() }
+    }
+
+    /// The row that opens the rest of the card in place (`Show 8 more`): a row of its own measures, with `···` for its mark and its words quiet.
+    pub(super) fn more(mut self, row: Row) -> Self {
+        self.more = Some(row.quiet());
+        self
+    }
+
+    /// The card's own quiet words, the main one last (`Undo all`, `Keep all`).
+    pub(super) fn actions(mut self, actions: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.actions.extend(actions);
+        self
+    }
+
+    fn element(self, seat: Seat, theme: Theme) -> AnyElement {
+        let Foot { more, actions } = self;
+        div()
+            .w_full()
+            .min_w_0()
+            .h(px(ROW))
+            .flex()
+            .items_center()
+            .gap(px(GAP))
+            .children(more.map(|row| row.element(seat, theme, true)))
+            .when(!actions.is_empty(), |this| this.child(div().flex_1()))
+            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).children(actions)))
+            .into_any_element()
+    }
+}
+
+/// The card: its seat, and its parts in the order they were asked for.
+pub(super) struct ThreadCard {
+    seat: Seat,
+    theme: Theme,
+    parts: Vec<AnyElement>,
+    name: Option<String>,
+}
+
+impl ThreadCard {
+    pub(super) fn new(seat: Seat, theme: Theme) -> Self {
+        ThreadCard { seat, theme, parts: Vec::new(), name: None }
+    }
+
+    /// The name that a script knows the card by.
+    pub(super) fn named(mut self, name: impl Into<String>) -> Self {
+        self.name = Some(name.into());
+        self
+    }
+
+    /// The head, in the place the card has come to.
+    pub(super) fn head(mut self, head: Head) -> Self {
+        self.parts.push(head.element(self.seat, self.theme));
+        self
+    }
+
+    /// The rows, one under the other.
+    pub(super) fn rows(mut self, rows: impl IntoIterator<Item = Row>) -> Self {
+        let (seat, theme) = (self.seat, self.theme);
+        self.parts.extend(rows.into_iter().map(|row| row.element(seat, theme, false)));
+        self
+    }
+
+    /// Rows that come in place when the rest is opened and go the same way when it is shut (`motion::reveal` over `EASE`): the card grows from the row above
+    /// them and comes clear as it does. Where motion is not wanted `moving` is `None` and they are as they end up, with no timer started. The caller gives
+    /// them while the rest is open or on its way, and none otherwise.
+    pub(super) fn glide(mut self, rows: impl IntoIterator<Item = Row>, moving: Option<motion::Moving>, place: (&'static str, usize)) -> Self {
+        let (seat, theme) = (self.seat, self.theme);
+        let body = div().w_full().flex().flex_col().children(rows.into_iter().map(|row| row.element(seat, theme, false)));
+        self.parts.push(motion::reveal(body, place, moving, EASE));
+        self
+    }
+
+    /// The foot.
+    pub(super) fn foot(mut self, foot: Foot) -> Self {
+        self.parts.push(foot.element(self.seat, self.theme));
+        self
+    }
+
+    /// Anything that is the caller's own and stands in the card's column, between its parts (a line that says an undo is at work, the progress of a plan): none, one or
+    /// many, in the order they are given.
+    pub(super) fn parts<E: IntoElement>(mut self, parts: impl IntoIterator<Item = E>) -> Self {
+        self.parts.extend(parts.into_iter().map(IntoElement::into_any_element));
+        self
+    }
+
+    /// The card as the box it is, for a caller that has more to say of the box itself (a card that clears as a whole says its opacity).
+    pub(super) fn frame(self) -> Div {
+        let frame = self.seat.frame(self.theme).children(self.parts);
+        match self.name {
+            Some(name) => named(frame, move || name),
+            None => frame,
+        }
+    }
+
+    pub(super) fn element(self) -> AnyElement {
+        self.frame().into_any_element()
+    }
+}
