@@ -104,7 +104,14 @@ impl Workspace {
         // on a network share that is gone holds the one that asks for the system's own time-out, and the window stood still before it was on the screen (b1624).
         // A folder that did not answer is kept as there, for a lock or a colour is the person's, and a share that is asleep is no reason to lose it.
         let there = if this_mac {
-            let named: Vec<PathBuf> = state.locked.iter().cloned().chain(state.project_colours.keys().map(PathBuf::from)).collect();
+            // The project the strip was scoped to is asked of the disk in the same batch: one that is gone is every project again (`strip_scope.rs`).
+            let named: Vec<PathBuf> = state
+                .locked
+                .iter()
+                .cloned()
+                .chain(state.project_colours.keys().map(PathBuf::from))
+                .chain(state.strip_scope.iter().cloned())
+                .collect();
             projects::dirs_within(&named, projects::FOLDER_WITHIN)
         } else {
             HashMap::new()
@@ -264,6 +271,7 @@ impl Workspace {
             key_run: key_run::Here::from_state(&state.key_runs_allowed),
             isolation: isolation::State::from_state(state.task_worktree_told),
             last_editor: state.last_editor.as_deref().and_then(crate::editor::Editor::from_word),
+            strip_scope: strip_scope::restored(state.strip_scope.clone(), persist, this_mac, still_there),
         };
         workspace.restore(&state, window, cx);
         workspace.start_listening(window, cx);

@@ -6060,6 +6060,10 @@ pub struct State {
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub folded: Vec<std::path::PathBuf>,
+    /// The project whose tabs the strip showed alone, by the chip at the left of the tabs (its root folder). Not said: every project's, which is what the strip always showed
+    /// (`workspace/strip_scope.rs`). A project whose folder is gone is not kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub strip_scope: Option<std::path::PathBuf>,
     /// Whether it was the screen, and not the conversation, that a pane showed when its program tells one:
     /// what the user chose last with the two words at the top of a pane.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
@@ -6489,6 +6493,8 @@ impl State {
             }
         }
         self.folded = folded;
+        // The strip's scope is of the project too: one that was picked in a copy of it is the project itself.
+        self.strip_scope = self.strip_scope.take().map(|path| crate::projects::main_project_of(&path, home));
         // A lock is of the project, so a lock that was set in a copy of it is the lock of the project itself.
         let mut locked: Vec<std::path::PathBuf> = Vec::with_capacity(self.locked.len());
         for path in self.locked.drain(..) {
@@ -8030,6 +8036,7 @@ mod tests {
             session_all: true,
             session_chips: vec!["claude".into(), "omp".into()],
             folded: vec!["/Users/me/code/other".into()],
+            strip_scope: Some("/Users/me/code/app".into()),
             screen_first: true,
             sidebar_width: Some(300.0),
             sidebar_width_right: Some(270.0),
@@ -8208,6 +8215,10 @@ mod tests {
         assert!(text.contains(r#""folded":["/Users/me/code/other"]"#));
         // (`sessions_folded` has the word in it too, so the key is looked for with its quotes.)
         assert!(!serde_json::to_string(&State { folded: Vec::new(), ..state.clone() }).unwrap().contains(r#""folded":"#));
+        // The project the strip was scoped to is written as its folder, and a strip of every project writes no key (`workspace/strip_scope.rs`): a layout from before the chip reads as that.
+        assert!(text.contains(r#""strip_scope":"/Users/me/code/app""#), "{text}");
+        assert!(!serde_json::to_string(&State { strip_scope: None, ..state.clone() }).unwrap().contains("strip_scope"));
+        assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().strip_scope, None);
     }
 
     #[test]
@@ -8579,6 +8590,7 @@ mod tests {
                 PathBuf::from("/"),
             ],
             folded: vec![archived_copy.clone(), repo.clone()],
+            strip_scope: Some(live_copy.clone()),
             tabs: vec![TabState {
                 root: NodeState::Leaf { pane: 1, cwd: Some(live_copy.to_string_lossy().into_owned()) },
                 focused: 1,
@@ -8614,6 +8626,8 @@ mod tests {
         assert!(crate::projects::same_folder(&state.projects[0], &repo));
         assert_eq!(state.folded.len(), 1);
         assert!(crate::projects::same_folder(&state.folded[0], &repo));
+        // The strip's scope, picked in a copy of the project, is the project.
+        assert!(crate::projects::same_folder(state.strip_scope.as_deref().expect("a scope stays a scope"), &repo));
         assert!(crate::projects::same_folder(
             std::path::Path::new(state.tabs[0].kept_with.as_deref().unwrap()),
             &repo

@@ -417,6 +417,8 @@ impl Workspace {
                 if self.active > ix || self.active >= self.tabs.len() {
                     self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
                 }
+                // A strip that shows one project keeps the tab in front among that project's (`strip_scope.rs`).
+                self.keep_to_scope(ix);
             }
         }
         self.drop_pane(id, cx);
@@ -453,6 +455,8 @@ impl Workspace {
         } else if ix < self.active || self.active >= self.tabs.len() {
             self.active = self.active.saturating_sub(1).min(self.tabs.len() - 1);
         }
+        // A strip that shows one project keeps the tab in front among that project's: the last tab of the scope closing is every project again (`strip_scope.rs`).
+        self.keep_to_scope(ix);
         self.focus_current(window, cx);
         self.touch(cx);
         cx.notify();

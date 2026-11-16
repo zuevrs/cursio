@@ -122,6 +122,7 @@ impl Workspace {
                 open.sort();
                 open
             },
+            strip_scope: self.strip_scope.clone(),
             closed_tabs: self.closed.clone(),
             sidebar_split: None,
             sessions_folded: false,
@@ -210,6 +211,8 @@ impl Workspace {
         // A project that was removed or renamed since the lock was set has no lock to write down.
         self.drop_gone_locks();
         self.drop_gone_colours();
+        // So has a scope of the strip: it is every project again.
+        self.drop_gone_scope();
         let state = self.state(cx);
         let text = serde_json::to_string(&state).ok()?;
         // A write that did not go through is not what was written last: the layout is written again, as it was when the save was the window's own.

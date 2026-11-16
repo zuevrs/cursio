@@ -558,8 +558,9 @@ impl Workspace {
             }
         }
         // What the chip in the bar says of the project the pane in front is in. A pane in no project has no chip (build130_tab_list_one_list), and no pane has one while the list of
-        // tabs stands in the layout (its headings are the projects: build297_sessions_in_the_list), so the line says `none` and not a word the bar does not draw.
-        out.push_str(&match self.bar_project().filter(|_| !self.files.card.in_list.get()) {
+        // tabs stands in the layout (its headings are the projects: build297_sessions_in_the_list), so the line says `none` and not a word the bar does not draw. With the tabs along
+        // the top the bar has the strip's chip instead (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two): its line is `strip scope`, below.
+        out.push_str(&match self.bar_project().filter(|_| !self.files.card.in_list.get() && self.vertical()) {
             Some(found) => format!(
                 "bar: projects chip: {}{}\n",
                 projects::name_of(&found.root),
@@ -567,6 +568,8 @@ impl Workspace {
             ),
             None => "bar: projects chip: none\n".to_string(),
         });
+        // The scope of the strip and what it leaves out, and the chip's menu while it is open.
+        out.push_str(&self.scope_report(cx));
         // The notice that a newer Cursio is out, when there is one: a script waits for this line and not for a guess of how long a start takes.
         if let Some(line) = self.describe_update(cx) {
             out.push_str(&line);
