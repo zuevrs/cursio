@@ -238,8 +238,8 @@ impl ChatView {
                 // How tall the menu will be is said by its plan, and where it opens by what room the chip has (`newroom::menu_place`). The list of a menu with its row of tabs gives
                 // rows up before the menu gives up its place over the chip (`menu_fit`).
                 let (way, rows, tall) = if agents.is_some() && self.menu_tabbed() {
-                    let (least, most, door) = (agent_tabs::LEAST_ROWS, agent_tabs::list_rows(control), self.is_omp_thread(cx));
-                    let (way, rows, tall) = self.menu_fit(at, least..=most.max(least), |rows| newroom::menus::first_tabbed(control, extras.len(), door, rows));
+                    let (least, most) = (agent_tabs::LEAST_ROWS, agent_tabs::list_rows(control));
+                    let (way, rows, tall) = self.menu_fit(at, least..=most.max(least), |rows| newroom::menus::first_tabbed(control, extras.len(), rows));
                     (way, Some(rows), tall)
                 } else {
                     let tall = newroom::menus::first(control, extras.len(), agents.is_some());

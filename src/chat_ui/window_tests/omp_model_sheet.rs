@@ -334,6 +334,43 @@ fn the_pointer_resting_on_the_model_row_of_an_omp_thread_opens_no_list_beside_it
     .unwrap();
 }
 
+/// An agent that is ready, as the window's list of agents has it.
+fn ready_agent(name: &str, in_use: bool) -> crate::chat_ui::agent_list::AgentRow {
+    crate::chat_ui::agent_list::AgentRow { id: crate::catalogue::slug(name), name: name.into(), word: String::new(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
+}
+
+/// The window's list when omp is the Thread's agent and Claude Code and Codex are ready too, so that the first menu has the row of tabs.
+fn omp_and_two_more_ready() -> crate::chat_ui::agent_list::AgentList {
+    crate::chat_ui::agent_list::AgentList {
+        rows: vec![ready_agent("omp", true), ready_agent("Claude Code", false), ready_agent("Codex", false)],
+        current: "omp".into(),
+        ..crate::chat_ui::agent_list::AgentList::default()
+    }
+}
+
+/// His A937d (why does omp have two places to choose the model): the first menu of an omp Thread had the list of the tab and, beside it, a row `Model` that opened omp's own window of
+/// models. The tab lists the models, the row is gone, and omp's window stays where its settings have it (`omp settings`, on its `model` tab).
+#[gpui_kit::test]
+fn the_model_menu_of_an_omp_thread_with_the_row_of_tabs_has_the_list_and_omp_settings_and_no_row_of_the_model(cx: &mut TestAppContext) {
+    let (_guard, handle, _terminal, view) = models_and_levels_thread(cx);
+    super::model_agent_tabs::tell(cx, &view, omp_and_two_more_ready);
+    cx.update_window(handle, |_, window, cx| {
+        drawn_again(window, cx);
+        click_on(window, cx, "chat-model-picker");
+    })
+    .unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = drawn_again(window, cx);
+        let names = names_with(&boxes, "chat-");
+        assert!(boxes.contains_key("chat-model-menu") && boxes.contains_key("chat-model-tabs") && boxes.contains_key("chat-model-tab-omp"), "the first menu has the row of tabs, omp's lit: {names:?}");
+        assert!(!boxes.contains_key("chat-model-row-model"), "no row of the model: the list of the tab is the one place to choose it: {names:?}");
+        assert!(names_with(&boxes, "chat-setting-model-").len() >= 3, "the list of the tab has omp's three models: {names:?}");
+        assert!(boxes.contains_key("chat-model-row-omp-settings"), "omp's settings, whose model tab is its window of models, are still a row of the menu: {names:?}");
+        assert!(boxes.contains_key("chat-effort-card"), "and the levels are still the block under the rows: {names:?}");
+    })
+    .unwrap();
+}
+
 #[gpui_kit::test]
 fn the_window_asks_omp_for_its_models_again_and_follows_the_models_that_come_back(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = models_thread(cx);
