@@ -232,9 +232,6 @@ pub fn keep_script(numbers: &[u32]) -> String {
     format!("(function(){{var s=window.__cursioPickState;if(s&&s.alive){{s.keep([{}]);}}}})();", list.join(","))
 }
 
-/// The script that takes the outlines away and ends the pick.
-pub const CLEAR: &str = "(function(){var s=window.__cursioPickState;if(s&&s.alive){s.clear();}})();";
-
 /// What the page that was pointed at said: the answers of the protocol's calls that `annotate::pick` makes, kept from one message, so that it reads this page exactly as it reads the
 /// agent's browser.
 pub struct Prefetched {
@@ -490,6 +487,6 @@ mod tests {
         assert!(mark_script(3).contains("s.mark(3)"));
         assert!(keep_script(&[1, 3]).contains("s.keep([1,3])"));
         assert!(keep_script(&[]).contains("s.keep([])"));
-        assert!(STOP.contains("s.stop()") && CLEAR.contains("s.clear()"));
+        assert!(STOP.contains("s.stop()"));
     }
 }

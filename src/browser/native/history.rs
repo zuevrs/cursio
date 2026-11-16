@@ -81,21 +81,6 @@ impl History {
         true
     }
 
-    /// The title that the page at `url` has now (a page's title comes after its address). False when the page is not in the history or has this title.
-    pub fn retitle(&mut self, url: &str, title: &str) -> bool {
-        let title = tidy(title);
-        if title.is_empty() {
-            return false;
-        }
-        match self.visits.iter_mut().find(|visit| visit.url == url.trim()) {
-            Some(visit) if visit.title != title => {
-                visit.title = title;
-                true
-            }
-            _ => false,
-        }
-    }
-
     /// The pages that every word of `query` is in the title or the address of, newest first (all of them for no words), at most `most`.
     pub fn list(&self, query: &str, most: usize) -> Vec<&Visit> {
         let words: Vec<String> = query.split_whitespace().map(str::to_lowercase).collect();
@@ -116,10 +101,12 @@ impl History {
         had
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.visits.len()
     }
 
+    #[cfg(test)]
     pub fn is_empty(&self) -> bool {
         self.visits.is_empty()
     }
@@ -185,18 +172,6 @@ mod tests {
         assert_eq!(history.list("", 1)[0].title, "two lines and a bell");
         history.visit("https://b.example/", &"x".repeat(MOST_TITLE * 3), 2);
         assert_eq!(history.list("", 1)[0].title.chars().count(), MOST_TITLE);
-    }
-
-    #[test]
-    fn a_title_that_comes_after_its_page_is_put_to_it() {
-        let mut history = History::default();
-        history.visit("https://a.example/", "", 1);
-        history.visit("https://b.example/", "", 2);
-        assert!(history.retitle("https://a.example/", "A"));
-        assert!(!history.retitle("https://a.example/", "A"));
-        assert!(!history.retitle("https://c.example/", "C"), "a page that is not there");
-        assert!(!history.retitle("https://a.example/", "  "), "nothing to put");
-        assert_eq!(history.list("", 10)[1].title, "A");
     }
 
     #[test]
