@@ -462,17 +462,17 @@ fn a_message_wakes_a_host_that_is_asleep_in_its_long_wait_at_once() {
 
 #[test]
 fn a_plugin_that_ended_with_its_output_held_open_is_noticed_in_a_look_and_not_at_the_next_resync() {
-    // The shell ends at once, and the `sleep` that it left behind holds the end of its output open for three seconds: no end of output is told
-    // to the host in that time, so only its look at the process can see that the plugin is gone.
-    let running = run_host("held", &[("held", "(sleep 3 &); exit 0")], budgets(Duration::from_secs(30)));
+    // The shell ends at once, and the program that it left behind (a `sleep`, and a `ping` on a Windows, whose shell has no `sleep`) holds the end of
+    // its output open for two minutes: no end of output is told to the host in that time, so only its look at the process can see that the plugin is
+    // gone. The resync is two minutes off as well, so that a host that waited for either is told from one that was a little slow, and what is waited
+    // for is the state, for half a minute: not a time that the host takes. On a Windows with a program that looks at every file and every process
+    // it starts the shell, writes the line about the failure and ends what the plugin left in more than a second, and that is no part of what is held here.
+    let script = if cfg!(windows) { "start /b ping -n 120 127.0.0.1 >nul & exit 0" } else { "(sleep 120 &); exit 0" };
+    let running = run_host_resyncing("held", &[("held", script)], budgets(Duration::from_secs(30)), Some(Duration::from_secs(120)));
     running.host.set_enabled("held", true, false, "cli").expect("a person turns it on");
-    let on = Instant::now();
-    let failed = wait_until(ms(1500), || running.probe.failed_at("held").is_some());
-    let at = running.probe.failed_at("held");
+    let failed = wait_until(Duration::from_secs(30), || running.probe.failed_at("held").is_some());
     running.stop();
-    assert!(failed, "the host did not see in 1.5 s that the plugin had ended (it looks at a running plugin every 25 ms)");
-    let noticed = at.expect("a time").saturating_duration_since(on);
-    assert!(noticed < ms(1200), "noticed after {noticed:?}");
+    assert!(failed, "the host did not see in 30 s that the plugin had ended (it looks at a running plugin every 25 ms, and its resync was two minutes off)");
 }
 
 #[test]
