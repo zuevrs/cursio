@@ -137,3 +137,4 @@ mod wheel_glide;
 mod thread_cards;
 mod air_goal;
 mod reflow_ease;
+mod jump_glide;

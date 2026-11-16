@@ -435,6 +435,7 @@ mod wake_note_row;
 mod thread_foot;
 mod scroll_feel;
 mod wheel_glide;
+mod jump_glide;
 mod thread_rubber_band;
 mod reflow_ease;
 mod details_fold;

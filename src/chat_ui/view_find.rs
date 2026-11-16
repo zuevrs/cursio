@@ -56,8 +56,20 @@ impl ChatView {
         self.reveal_inset(ix, 0.0, cx);
     }
 
+    /// `reveal` as a move, where motion is wanted and the way is one to glide (`scroller::jump::way`): a Find hit, a tick of the rail, a message far from the one
+    /// that is read. Where it is not, the list goes at once, as `reveal` does.
+    pub(super) fn glide_to(&mut self, ix: usize, cx: &mut Context<Self>) {
+        self.walk_let_go();
+        self.reveal_how(ix, 0.0, true, cx);
+    }
+
     /// `reveal`, with the item stood `inset` points higher than the list's padding puts it (the message of a page in a narrow pane).
     pub(super) fn reveal_inset(&mut self, ix: usize, inset: f32, cx: &mut Context<Self>) {
+        self.reveal_how(ix, inset, false, cx);
+    }
+
+    /// `reveal_inset`, and the list goes to the row as a move when `gliding`.
+    fn reveal_how(&mut self, ix: usize, inset: f32, gliding: bool, cx: &mut Context<Self>) {
         if ix < self.from {
             self.widen_to(ix.saturating_sub(chat_msgs::STEP), cx);
         }
@@ -102,7 +114,11 @@ impl ChatView {
             };
             let target = row + part_offset;
             self.list.update(cx, |list, cx| {
-                list.scroll_to_item_at(target, inset, cx);
+                if gliding {
+                    list.glide_to_item_at(target, inset, cx);
+                } else {
+                    list.scroll_to_item_at(target, inset, cx);
+                }
             });
         }
         cx.notify();
@@ -278,7 +294,7 @@ impl ChatView {
         let now = self.find.item();
         self.find_rows(was, now, was_asked != self.find.query(), cx);
         if let Some(ix) = now.filter(|_| scroll) {
-            self.reveal(ix, cx);
+            self.glide_to(ix, cx);
         }
         cx.notify();
     }

@@ -29,6 +29,10 @@
 //! the list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the band's,
 //! as it was, and so is every wheel where motion is not wanted.
 //!
+//! The same move carries the jumps (`glide_to_item_at`, `glide_to_end`: the way to a message, a Find hit, a tick of the rail, the way back to the latest), which
+//! are counted in the heights that the list has and put the list on the place exactly when the move is over (`jump`, `wheel::Landing`). A way that cannot be counted, and every way where
+//! motion is not wanted, is a cut as it always was.
+//!
 //! And the rows settle when the pane's width changes (`reflow`, build310, F08): a split, a dock that opens or the drag of an edge wraps the paragraphs again, and each row that gains or
 //! loses a line goes to its new height over about a tenth of a second, where it moved every row under it by a whole line in one frame. The row at the top of the list stays where it is.
 //! The list forgets the height of every row when its width changes, so the heights of the rows that were on the screen are read from it just before, in the frame of the change, by a
@@ -54,10 +58,12 @@ use std::time::{Duration, Instant};
 
 use super::scroll_log;
 
+pub(in crate::chat_ui) mod jump;
 pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
+use jump::Way;
 use reflow::Reflow;
-use wheel::{Room, Wheel};
+use wheel::{Landing, Room, Wheel};
 
 /// How far past the box the list builds rows (the library's number).
 const LIST_OVERDRAW: Pixels = px(400.);
@@ -110,10 +116,12 @@ pub struct MessageScrollerState {
     logged: Option<scroll_log::Place>,
     /// How many times the rows were changed (`reset`, `splice`): what a reader that keeps row numbers asks, to know that they may have moved.
     generation: u64,
-    /// The glide of a mouse wheel that is on its way, if one is (`wheel`).
+    /// The glide of a mouse wheel that is on its way, if one is (`wheel`). A page key and a jump are the same move.
     wheel: Wheel,
     /// The heights that the rows had before the pane's width changed, for the rows that settle to their new ones (`reflow`): shared with the closure that draws the rows.
     reflow: Rc<RefCell<Reflow>>,
+    /// The padding over the first row and under the last that the last frame gave the list: the range of a move is the list's with it in.
+    padding: f32,
 }
 
 impl MessageScrollerState {
@@ -132,7 +140,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0 }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -187,6 +195,9 @@ impl MessageScrollerState {
         let neighbor = old_range.start.checked_sub(1);
         // The rows from the place of the splice on are other rows than they were, and what was kept of their heights is of rows that are not there.
         self.reflow.borrow_mut().forget_from(old_range.start);
+        if count != old_range.len() {
+            self.wheel.rows_moved_from(old_range.start);
+        }
         self.list_state.splice(old_range, count);
         self.generation += 1;
 
@@ -258,12 +269,94 @@ impl MessageScrollerState {
         cx.notify();
     }
 
+    /// What is left of a move that is on its way (a wheel, a page key, a jump) is let go of, and the rows stay where they are: another mover has the list.
+    pub(in crate::chat_ui) fn let_go(&mut self) {
+        self.wheel.cancel();
+    }
+
+    /// `scroll_to_item_at`, as a move where the way is known and motion is wanted (`glide_to`): the list is taken to the row and put on it exactly when the move is
+    /// over. Where it is not, the list is put on it at once, as `scroll_to_item_at` does. False, with nothing changed, when there is no such row.
+    pub(in crate::chat_ui) fn glide_to_item_at(&mut self, index: usize, inset: f32, cx: &mut Context<Self>) -> bool {
+        if index >= self.list_state.item_count() {
+            return false;
+        }
+        self.glide_to(Landing::Row { item: index, inset: inset.max(0.0) }, cx) || self.scroll_to_item_at(index, inset, cx)
+    }
+
+    /// `scroll_to_end`, as a move where the way is known and motion is wanted: the list follows its end again when the move is over.
+    pub(in crate::chat_ui) fn glide_to_end(&mut self, cx: &mut Context<Self>) {
+        if !self.glide_to(Landing::End, cx) {
+            self.scroll_to_end(cx);
+        }
+    }
+
+    /// The list as it stands: how far it can go each way, with the padding of the last frame in it.
+    fn room(&self) -> Room {
+        room_of(&self.list_state, self.padding)
+    }
+
+    /// How far a page key takes the list: its height less the margin that keeps the last line that was read in sight. Nought before the first frame.
+    pub(in crate::chat_ui) fn page(&self) -> f32 {
+        jump::page_length(f32::from(self.list_state.viewport_bounds().size.height))
+    }
+
+    /// Where the row at `item` stands, `inset` points into it, counted from the start of the rows in the heights that the list has: where `scroll_to` would put the
+    /// list. The list does not tell it for a row above the one that is in view, so it is put there and back; no frame is drawn between, and the follow of the end,
+    /// which a put stops, is begun again.
+    fn place_of(&self, item: usize, inset: f32) -> f32 {
+        let list = &self.list_state;
+        let (was, follows) = (list.logical_scroll_top(), list.is_following_tail());
+        list.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) });
+        let place = -f32::from(list.scroll_px_offset_for_scrollbar().y);
+        if follows {
+            list.set_follow_mode(FollowMode::Tail);
+        } else {
+            list.scroll_to(was);
+        }
+        place
+    }
+
+    /// The list is taken to `land` as a move, if motion is wanted and the way is one to glide (`jump::way`): true, with the move begun. False, with nothing changed,
+    /// where the caller is to put the list there at once.
+    fn glide_to(&mut self, land: Landing, cx: &mut Context<Self>) -> bool {
+        if !crate::widgets::moves() || self.page() <= 0.0 {
+            return false;
+        }
+        let room = self.room();
+        let (from, end) = (room.up, room.up + room.down);
+        let top = self.list_state.logical_scroll_top();
+        let (to, rows) = match land {
+            Landing::End => (end, self.list_state.item_count().saturating_sub(top.item_ix)),
+            Landing::Row { item, inset } => (self.place_of(item, inset).clamp(0.0, end), item.abs_diff(top.item_ix)),
+        };
+        let Way::Glide { first, by } = jump::way(from, to, self.page(), rows) else {
+            return false;
+        };
+        if let Some(first) = first {
+            // Too far to be seen: the list is put one page short of the end of the way, and that page is the move.
+            self.wheel.cancel();
+            self.list_state.set_offset_from_scrollbar(point(px(0.), px(-first)));
+        }
+        self.wheel.go(by, land, crate::widgets::now());
+        cx.notify();
+        true
+    }
+
     /// What the glide of a mouse wheel gives the list in the frame that is drawn at `now`, if one is on its way (`wheel`). True while it has more to give,
-    /// so that the frame that is being drawn asks for the next. It asks for none itself and notifies nothing: it is called from the draw of the list.
+    /// so that the frame that is being drawn asks for the next. It asks for none itself and notifies nothing: it is called from the draw of the list. A jump that
+    /// is over puts the list on its place here, in the frame in which the last of the move is given.
     fn wheel_frame(&mut self, now: Instant) -> bool {
         let step = self.wheel.step(now);
         if step.by != 0.0 {
             self.scroll_by(step.by);
+        }
+        match step.land {
+            Some(Landing::Row { item, inset }) => self.list_state.scroll_to(ListOffset { item_ix: item, offset_in_item: px(inset) }),
+            Some(Landing::End) => {
+                self.list_state.set_follow_mode(FollowMode::Tail);
+                self.list_state.scroll_to_end();
+            }
+            None => {}
         }
         step.more
     }
@@ -272,6 +365,19 @@ impl MessageScrollerState {
     #[cfg(test)]
     pub(in crate::chat_ui) fn wheel_goes(&self) -> bool {
         self.wheel.is_going()
+    }
+
+    /// Where the list stands, in points from the start of its rows (nought where they fit in the box): what a test reads of a jump or of a page key.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn place(&self) -> f32 {
+        self.room().up
+    }
+
+    /// Every row is measured in the next frame, as in a list that the reader has been through from its start to its end: the places of the rows are then the true
+    /// ones, and a way over them is known. A list measures the rows that it draws and no others, so a test that wants a known way asks for this.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn measure_every_row(&self) {
+        let _ = self.list_state.clone().measure_all();
     }
 
     fn valid_range(&self, range: &Range<usize>) -> bool {
@@ -292,17 +398,22 @@ struct Padded {
 }
 
 impl Padded {
-    /// How far the list can still go from where it stands, each way, the padding counted: nothing where the rows fit in the box, as the handler measures it
-    /// (it lets the wheel through there).
+    /// How far the list can still go from where it stands, each way, the padding counted (`room_of`).
     fn room(&self) -> Room {
-        let rows = self.list.max_offset_for_scrollbar().y;
-        if rows <= px(0.) {
-            return Room::default();
-        }
-        let end = f32::from(rows + self.padding);
-        let from = (-f32::from(self.list.scroll_px_offset_for_scrollbar().y)).clamp(0.0, end);
-        Room { up: from, down: end - from }
+        room_of(&self.list, f32::from(self.padding))
     }
+}
+
+/// How far a list can still go from where it stands, each way, with `padding` points of padding over its first row and under its last counted: nothing where the
+/// rows fit in the box, as the handler measures it (it lets the wheel through there).
+fn room_of(list: &ListState, padding: f32) -> Room {
+    let rows = list.max_offset_for_scrollbar().y;
+    if rows <= px(0.) {
+        return Room::default();
+    }
+    let end = f32::from(rows) + padding;
+    let from = (-f32::from(list.scroll_px_offset_for_scrollbar().y)).clamp(0.0, end);
+    Room { up: from, down: end - from }
 }
 
 impl ScrollbarHandle for Padded {
@@ -514,7 +625,12 @@ impl RenderOnce for MessageScroller {
         let root_id = self.id.clone();
         // The glide of a mouse wheel gives the list what is due of it in this frame, before the list is read and laid out, and asks for the next frame while
         // it has more to give (a scripted run steps its clock by hand and asks for none).
-        if self.state.update(cx, |state, _| state.wheel_frame(crate::widgets::now())) && !crate::widgets::step_mode() {
+        let padding = f32::from(self.padding.0 + self.padding.1);
+        if self.state.update(cx, |state, _| {
+            state.padding = padding;
+            state.wheel_frame(crate::widgets::now())
+        }) && !crate::widgets::step_mode()
+        {
             window.request_animation_frame();
         }
         let glide_state = self.state.clone();
@@ -676,7 +792,7 @@ impl RenderOnce for MessageScroller {
                                 .bg(tokens.colors.background)
                                 .text_color(tokens.colors.foreground)
                                 .on_click(move |_, _, cx| {
-                                    state.update(cx, |state, cx| state.scroll_to_end(cx));
+                                    state.update(cx, |state, cx| state.glide_to_end(cx));
                                 })
                                 .when_some(jump_button_renderer, |button, renderer| renderer(button))
                                 .when(!show_jump_button, |button| button.disabled(true)),

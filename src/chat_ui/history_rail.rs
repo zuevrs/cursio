@@ -754,7 +754,7 @@ impl HistoryRail {
     /// The Thread goes to the item `item`, a message of the person.
     fn go(&mut self, item: usize, cx: &mut Context<Self>) {
         self.went_to(item, cx);
-        self.chat.update(cx, |chat, cx| chat.reveal(item, cx)).ok();
+        self.chat.update(cx, |chat, cx| chat.glide_to(item, cx)).ok();
     }
 
     /// The Thread is taken to the message `item` by something that is not the strip's own press (the keys between messages): the strip marks it as it marks

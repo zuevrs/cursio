@@ -177,6 +177,12 @@ impl ChatView {
         }
     }
 
+    /// Another move has the list (a page key, a jump to a row that is far): the walk's own glide, if it is on its way, is over, so that two moves do not give the list
+    /// their steps and the one that ends does not put the list back where it was going.
+    pub(super) fn walk_let_go(&mut self) {
+        self.walk.glide = None;
+    }
+
     /// Where the key goes and the list on its way there; what it was.
     fn take_the_step(&mut self, way: Toward, cx: &mut Context<Self>) -> Step {
         if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
@@ -187,7 +193,7 @@ impl ChatView {
             Step::Message(item) => self.go_to_message(item, cx),
             Step::End => {
                 self.walk = Walk::default();
-                self.list.update(cx, |list, cx| list.scroll_to_end(cx));
+                self.list.update(cx, |list, cx| list.glide_to_end(cx));
                 cx.notify();
             }
             Step::Stay => {}
@@ -251,12 +257,14 @@ impl ChatView {
         self.rail.update(cx, |rail, cx| rail.went_to(item, cx));
         match glide {
             Some(distance) => {
+                // A jump that is on its way to somewhere else is let go of: two moves would give the list their steps both.
+                self.list.update(cx, |list, _| list.let_go());
                 self.walk.glide = Some(Glide { item, began: widgets::now(), distance, moved: 0.0 });
                 cx.notify();
             }
             None => {
                 self.walk.glide = None;
-                self.reveal(item, cx);
+                self.glide_to(item, cx);
             }
         }
     }
