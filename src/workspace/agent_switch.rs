@@ -11,7 +11,7 @@ use super::handoff::{chat_is_working, unsent_brief_words};
 use super::*;
 use crate::catalogue::{self, Kind as EntryKind};
 use crate::chat;
-use crate::chat_states::continue_with::{self, Candidate, Next};
+use crate::chat_states::continue_with::{self, Candidate, Next, Ready};
 use crate::chat_ui::agent_list::{self, AgentList, AgentRow, PickAgent};
 use crate::chat_ui::carried::CONTINUED;
 use crate::config::NewTabOpens;
@@ -564,19 +564,19 @@ impl Workspace {
         list
     }
 
-    /// The agent that the Thread in `id` can go on with when its own agent is stopped at a limit (`chat_states::continue_with::next_ready_agent`): the one
-    /// that is here, not said to be signed out and with room in the plan it told of, the one used last first. None where the Thread is not to be
-    /// switched from here (another computer, a Manager, omp's own screen) and where no agent is ready: the limit line then keeps its retry. What the
-    /// choice then does is the list's own (`pick_agent`), which refuses a Thread that is at work and goes on in the same pane.
+    /// What the Thread in `id` can go on with when its own agent cannot (`chat_states::continue_with::ready_list`): every agent that is here, not said to be
+    /// signed out and with room in the plan it told of, the one used last first. The limit line offers the first of them and keeps its retry where there is none;
+    /// the card that asks to sign in offers the first and, behind a chevron, the rest, and says so where there is none. None where the Thread is not to be
+    /// switched from here (another computer, a Manager, omp's own screen). What the choice then does is the list's own (`pick_agent`), which refuses a Thread
+    /// that is at work and goes on in the same pane.
     pub(super) fn continue_choice_for(&self, id: PaneId, cx: &gpui_kit::App) -> Option<Next> {
         if !self.is_switchable_thread(id, cx) || self.session.is_manager(id) {
             return None;
         }
         let who = self.panes.get(&id)?.terminal.read(cx).chat()?.who.clone();
-        // The limit lifts while its line is shown: the agent that stopped tells, freshly, that it has room. The offer goes and the retry is the way on.
-        if crate::limits::said_for(&who).is_some_and(|said| continue_with::has_room(&said)) {
-            return None;
-        }
+        // The limit lifts while its line is shown: the agent that stopped tells, freshly, that it has room. The offer of the limit line goes and the retry is the
+        // way on (`Next::lifted`); the card that asks to sign in has no limit and does not read it.
+        let lifted = crate::limits::said_for(&who).is_some_and(|said| continue_with::has_room(&said));
         let merged = catalogue::merged(&self.config);
         let dirs = agents::search_dirs();
         let vendor_of = |entry: &catalogue::Entry| crate::vendors::by_name(&entry.name);
@@ -595,9 +595,14 @@ impl Workspace {
         // The agents in the order they were used in, the latest first, as the memory of the projects keeps them.
         let last_used: Vec<crate::vendors::VendorId> =
             self.projects.agents.saved().iter().filter_map(|(_, agent)| merged.entries.iter().find(|entry| entry.id == *agent).and_then(vendor_of)).collect();
-        let vendor = continue_with::next_ready_agent(crate::vendors::by_name(&who), &facts, &last_used)?;
-        let (_, entry) = candidates.iter().find(|(candidate, _)| candidate.agent == vendor && candidate.ready())?;
-        Some(Next { vendor, id: entry.id.clone() })
+        let ready = continue_with::ready_list(crate::vendors::by_name(&who), &facts, &last_used)
+            .into_iter()
+            .filter_map(|vendor| {
+                let (_, entry) = candidates.iter().find(|(candidate, _)| candidate.agent == vendor && candidate.ready())?;
+                Some(Ready { vendor, id: entry.id.clone(), name: entry.name.clone() })
+            })
+            .collect();
+        Some(Next { ready, lifted })
     }
 
     /// The list of agents as a popover, to stand in the slot of the pane's menu (`Door::Agents`): a row is a choice (`pick_agent`, which puts the
@@ -941,6 +946,7 @@ pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
 mod tests {
     use super::*;
     use crate::catalogue::State as Standing;
+    use gpui_kit::TestAppContext;
 
     fn entry(id: &str, kind: EntryKind) -> catalogue::Entry {
         catalogue::Entry {
@@ -1191,5 +1197,32 @@ mod tests {
             shape: chat::Shape::default(),
         };
         assert!(is_at_work(&heard(vec![chat::Event::Started, question])), "a question of the agent's own");
+    }
+
+    // His A916a: the card that asks to sign in offers every agent that is ready and not the first alone, and a Thread with none is told an empty list, not nothing.
+    #[gpui_kit::test]
+    fn the_window_tells_every_agent_that_is_ready_with_the_one_used_last_first(cx: &mut TestAppContext) {
+        use super::super::limit_continue_window_tests::{at_its_limit, no_accounts, PANE};
+        let _store = no_accounts("switch-ready-list");
+        let here = crate::testkit::PROGRAM_HERE;
+        let scene = at_its_limit(cx, "switch-ready-list", "Claude Code", &[("Claude Code", here), ("Codex", here), ("Gemini CLI", here)], false, false);
+        let ids = |cx: &mut TestAppContext| {
+            cx.update(|cx| scene.ws.read(cx).continue_choice_for(PANE, cx)).map(|next| next.ready.into_iter().map(|ready| (ready.id, ready.name)).collect::<Vec<_>>())
+        };
+        let pair = |id: &str, name: &str| (id.to_string(), name.to_string());
+        assert_eq!(ids(cx), Some(vec![pair("codex", "Codex"), pair("gemini-cli", "Gemini CLI")]), "both that are here, in the order of the cards where none was used, and never the agent that asks");
+        // The window noted that Gemini was the agent used last in some project.
+        cx.update(|cx| scene.ws.update(cx, |ws, _| assert!(ws.projects.agents.note(Path::new("/projects/alpha"), "gemini-cli"))));
+        assert_eq!(ids(cx), Some(vec![pair("gemini-cli", "Gemini CLI"), pair("codex", "Codex")]), "the one used last is first");
+    }
+
+    #[gpui_kit::test]
+    fn where_no_agent_is_ready_the_window_tells_an_empty_list_and_not_nothing(cx: &mut TestAppContext) {
+        use super::super::limit_continue_window_tests::{at_its_limit, no_accounts, NOT_HERE, PANE};
+        let _store = no_accounts("switch-ready-none");
+        let scene = at_its_limit(cx, "switch-ready-none", "Claude Code", &[("Claude Code", crate::testkit::PROGRAM_HERE), ("Gemini CLI", NOT_HERE)], false, false);
+        let next = cx.update(|cx| scene.ws.read(cx).continue_choice_for(PANE, cx)).expect("a Thread of this computer can be switched");
+        assert!(next.ready.is_empty(), "the other agent is not here: {next:?}");
+        assert!(!next.lifted, "no limit was told of");
     }
 }

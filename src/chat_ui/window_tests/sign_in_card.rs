@@ -8,7 +8,9 @@ use super::edit_and_revert::Boxes;
 use super::*;
 use crate::chat_ui::Detail;
 use crate::chat::AskKind;
-use crate::chat_ui::ask_card::{SIGN_IN, SIGN_IN_NOTE, send_label};
+use crate::chat_states::continue_with::{Next, NextSource, Ready};
+use crate::chat_ui::ask_card::{SIGN_IN, SIGN_IN_NOTE, WayOn, send_label};
+use crate::vendors::VendorId;
 
 /// What the agent said of why it wants signing in, as the engine keeps it for the card.
 const WHY: [&str; 2] = ["No API key found for the default provider.", "Use /login to log into a provider."];
@@ -145,48 +147,152 @@ fn a_sign_in_with_several_ways_keeps_its_rows_and_has_no_button_to_give_it_up(cx
         .unwrap();
 }
 
-/// What a sign-in card of `ways` draws of its way on to another agent when the window says that Claude Code is ready (`ready`) or says nothing, and what a press on it tells
-/// the window (the ids of the agents it was asked to go on with, and whether ⌥ was held).
-fn way_on(cx: &mut TestAppContext, ways: &[(&str, &str)], ready: bool, id: u64) -> (bool, Vec<(String, bool)>) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![asks_to_sign_in(id, "pi", ways)]);
-    let told = std::rc::Rc::new(std::cell::RefCell::new(Vec::<(String, bool)>::new()));
+/// An agent that the window says the Thread could go on with.
+fn ready(vendor: VendorId, id: &str, name: &str) -> Ready {
+    Ready { vendor, id: id.to_string(), name: name.to_string() }
+}
+
+/// What a press on an agent's button or row tells the window: the ids that it was asked to go on with, and whether ⌥ was held.
+type Told = std::rc::Rc<std::cell::RefCell<Vec<(String, bool)>>>;
+
+/// Where the presses of the agent buttons of a window are heard (`ChatEvent::PickAgent`).
+fn listen(cx: &mut TestAppContext, view: &gpui_kit::Entity<ChatView>) -> Told {
+    let told = Told::default();
     let listening = told.clone();
     cx.update(|cx| {
-        cx.subscribe(&view, move |_, event: &ChatEvent, _| {
+        cx.subscribe(view, move |_, event: &ChatEvent, _| {
             if let ChatEvent::PickAgent { id, alt } = event {
                 listening.borrow_mut().push((id.clone(), *alt));
             }
         })
         .detach()
     });
-    if ready {
-        let source: crate::chat_states::continue_with::NextSource =
-            std::rc::Rc::new(|_: &gpui_kit::App| Some(crate::chat_states::continue_with::Next { vendor: crate::vendors::VendorId::Claude, id: "claude-code".to_string() }));
-        cx.update(|cx| view.update(cx, |view, _| view.set_next_agent_source(source)));
+    told
+}
+
+/// The window says `next` of what the Thread could go on with (it says nothing where it has not been told: a Thread it cannot switch).
+fn say(cx: &mut TestAppContext, view: &gpui_kit::Entity<ChatView>, next: Next) {
+    let source: NextSource = std::rc::Rc::new(move |_: &gpui_kit::App| Some(next.clone()));
+    cx.update(|cx| view.update(cx, |view, _| view.set_next_agent_source(source)));
+}
+
+/// The words of the button for an agent, as the card of the agent has them.
+fn continue_label(vendor: VendorId) -> String {
+    format!("Continue with {}", vendor.spec().display_name)
+}
+
+/// What a sign-in card of `ways` draws of its way on to another agent when the window says `next` (none: nothing), and what a press on its button told the window.
+struct Seen {
+    /// What the card says of it (`ChatView::sign_in_way_on`, which the dock fills `Spec::way_on` from).
+    way: WayOn,
+    /// The names of the boxes that are drawn for it: `chat-continue-with` (the button), `chat-continue-with-more` (the chevron) and `chat-continue-with-none` (the line).
+    names: Vec<String>,
+    told: Vec<(String, bool)>,
+}
+
+fn way_on(cx: &mut TestAppContext, ways: &[(&str, &str)], next: Option<Next>, id: u64) -> Seen {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![asks_to_sign_in(id, "pi", ways)]);
+    let told = listen(cx, &view);
+    if let Some(next) = next {
+        say(cx, &view, next);
     }
-    let drawn = handle
+    let (way, names) = handle
         .update(cx, |_, window, cx| {
             view.update(cx, |view, cx| view.ask_sync(window, cx));
-            let there = drawn_at(window, cx, 700.0).contains_key("chat-continue-with");
-            if there {
+            let way = view.read(cx).sign_in_way_on(cx);
+            let boxes = drawn_at(window, cx, 700.0);
+            let names: Vec<String> = boxes.keys().filter(|name| name.starts_with("chat-continue-with")).cloned().collect();
+            if boxes.contains_key("chat-continue-with") {
                 click_named(window, cx, "chat-continue-with");
             }
-            there
+            (way, names)
         })
         .unwrap();
     let told = told.borrow().clone();
-    (drawn, told)
+    Seen { way, names, told }
 }
 
 // A789b: the card `pi is not signed in` had `Details` and `Sign in` and nothing else, and Escape: no way on to an agent that is signed in. The limit line has `Continue with NAME`
-// for the same trouble; the card takes the same button, for the same agent, as a quiet word beside `Sign in`.
+// for the same trouble; the card takes the same button, for the same agent, as a quiet word beside `Sign in`. With ONE agent ready that is all there is: no chevron.
 #[gpui_kit::test]
-fn a_sign_in_card_has_a_quiet_way_on_with_the_agent_that_is_ready_and_none_where_no_agent_is(cx: &mut TestAppContext) {
+fn one_ready_agent_gives_the_button_and_no_chevron_and_a_press_goes_on_with_it(cx: &mut TestAppContext) {
     let several = [("Sign in with a browser", "opens a page to sign in"), ("Sign in in a terminal", "runs pi's own login")];
-    for (ways, id) in [(&ONE_WAY[..], 46_u64), (&several[..], 47)] {
-        assert_eq!(way_on(cx, ways, true, id), (true, vec![("claude-code".to_string(), false)]), "{} way(s): the button is drawn, and its press asks the window to go on with Claude Code, in this pane", ways.len());
-        assert_eq!(way_on(cx, ways, false, id), (false, Vec::new()), "{} way(s): no agent is ready, and the card is as it was", ways.len());
+    for (ways, id, lifted) in [(&ONE_WAY[..], 46_u64, false), (&several[..], 47, false), (&ONE_WAY[..], 51, true)] {
+        let next = Next { ready: vec![ready(VendorId::Claude, "claude-code", "Claude Code")], lifted };
+        let seen = way_on(cx, ways, Some(next), id);
+        assert_eq!(seen.names, ["chat-continue-with"], "{} way(s): the button is drawn and no chevron stands after it", ways.len());
+        assert_eq!(seen.told, [("claude-code".to_string(), false)], "{} way(s): its press asks the window to go on with Claude Code, in this pane", ways.len());
+        // A limit that lifted is the limit line's: a card that asks to sign in has none, and still has its way on.
+        match seen.way {
+            WayOn::Agents { label, list } => {
+                assert_eq!(label, continue_label(VendorId::Claude), "the words of the button");
+                assert_eq!(list.rows.len(), 1, "one agent is ready: {list:?}");
+            }
+            other => panic!("{} way(s), lifted {lifted}: one agent is ready: {other:?}", ways.len()),
+        }
     }
+}
+
+// His A916a, the first case: with two agents ready the button names the one used last and a chevron at its right edge opens both, that one first; a press on a row goes on with it.
+#[gpui_kit::test]
+fn two_ready_agents_give_the_button_a_chevron_that_opens_both_with_the_one_used_last_first(cx: &mut TestAppContext) {
+    // The window says them in the order it has them: the one used last first (`continue_with::ready_list`).
+    let next = Next { ready: vec![ready(VendorId::Gemini, "gemini-cli", "Gemini CLI"), ready(VendorId::Codex, "codex", "Codex")], lifted: false };
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, vec![asks_to_sign_in(48, "pi", &ONE_WAY)]);
+    let told = listen(cx, &view);
+    say(cx, &view, next);
+    handle
+        .update(cx, |_, window, cx| {
+            view.update(cx, |view, cx| view.ask_sync(window, cx));
+            match view.read(cx).sign_in_way_on(cx) {
+                WayOn::Agents { label, list } => {
+                    assert_eq!(label, continue_label(VendorId::Gemini), "the button names the agent used last");
+                    let ids: Vec<&str> = list.rows.iter().map(|row| row.id.as_str()).collect();
+                    assert_eq!(ids, ["gemini-cli", "codex"], "the chevron opens both, the one used last first");
+                }
+                other => panic!("two agents are ready: {other:?}"),
+            }
+            let boxes = drawn_at(window, cx, 700.0);
+            assert!(boxes.contains_key("chat-continue-with") && boxes.contains_key("chat-continue-with-more"), "the button and the chevron: {:?}", boxes.keys().collect::<Vec<_>>());
+            assert!(!boxes.contains_key("chat-continue-with-none"), "an agent is ready, so the line that says none is not drawn");
+            let (button, chevron) = (boxes["chat-continue-with"], boxes["chat-continue-with-more"]);
+            assert!(chevron.0 + 1.0 >= button.0 + button.2, "the chevron stands at the right edge of the button, not over it: {button:?} {chevron:?}");
+            // The chevron opens the list: a row for each, the one used last on top.
+            click_named(window, cx, "chat-continue-with-more");
+            let rows = ["agent-list-gemini-cli", "agent-list-codex"];
+            let mut open = super::menus_and_slash::drawn_again(window, cx);
+            for _ in 0..6 {
+                if rows.iter().all(|row| open.contains_key(*row)) {
+                    break;
+                }
+                open = super::menus_and_slash::drawn_again(window, cx);
+            }
+            assert!(rows.iter().all(|row| open.contains_key(*row)), "the list shows both agents: {:?}", open.keys().collect::<Vec<_>>());
+            assert!(open[rows[0]].1 < open[rows[1]].1, "the one used last is the first row: {open:?}");
+            // A press on the second row goes on with that agent, in this pane.
+            click_named(window, cx, rows[1]);
+        })
+        .unwrap();
+    assert_eq!(told.borrow().clone(), [("codex".to_string(), false)], "a row goes on with its agent");
+}
+
+// His A916a, the last case: where no agent is ready the card says so in one quiet line under its own and has no button for it.
+#[gpui_kit::test]
+fn no_ready_agent_gives_the_line_and_no_button(cx: &mut TestAppContext) {
+    let several = [("Sign in with a browser", "opens a page to sign in"), ("Sign in in a terminal", "runs pi's own login")];
+    for (ways, id) in [(&ONE_WAY[..], 49_u64), (&several[..], 50)] {
+        let seen = way_on(cx, ways, Some(Next::default()), id);
+        assert_eq!(seen.way, WayOn::Nobody, "{} way(s): the window can switch the Thread and no agent is ready", ways.len());
+        assert_eq!(seen.names, ["chat-continue-with-none"], "{} way(s): the line is drawn, and no button and no chevron", ways.len());
+        assert!(seen.told.is_empty(), "{} way(s): nothing was pressed", ways.len());
+    }
+}
+
+#[gpui_kit::test]
+fn where_the_window_cannot_switch_the_thread_the_card_says_nothing_of_going_on(cx: &mut TestAppContext) {
+    let seen = way_on(cx, &ONE_WAY, None, 52);
+    assert_eq!(seen.way, WayOn::Unsaid, "no word of the window is no way on and no line");
+    assert!(seen.names.is_empty(), "the card is as it was: {:?}", seen.names);
 }
 
 #[gpui_kit::test]
