@@ -281,7 +281,7 @@ fn the_menu_of_a_new_tabs_page_has_only_what_is_done_to_the_pane_and_a_thread_th
             terminal.update(cx, |terminal, cx| {
                 let mut told = vec![
                     crate::chat::Event::Reset,
-                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: format!("/w/{id}").into(), ready: true, session: Some(format!("sess-{id}").into()) },
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: format!("/w/{id}"), ready: true, session: Some(format!("sess-{id}")) },
                     crate::chat::Event::Forkable { can: true },
                 ];
                 if had_a_message {
