@@ -525,3 +525,4 @@ mod note_rule;
 mod ring_size;
 mod pill_goes;
 mod effort_menu_steady;
+mod live_line_stopping;
