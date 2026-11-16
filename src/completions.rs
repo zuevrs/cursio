@@ -171,7 +171,7 @@ pub const VERBS: &[Verb] = &[
         "sessions",
         "the sessions that agents had before, a project's or all of Codex's",
         &[],
-        &["--all", "--product", "--json", "--machine", "--find", "--help"],
+        &["--root", "--product", "--within", "--limit", "--all", "--archived", "--find", "--json", "--machine", "--help"],
         More::Nothing,
     ),
     verb(
@@ -1044,6 +1044,8 @@ mod names_tests;
 mod disk_failure_tests;
 #[cfg(test)]
 mod powershell_tests;
+#[cfg(test)]
+mod parser_flags_tests;
 
 #[cfg(test)]
 mod tests {
