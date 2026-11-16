@@ -2472,8 +2472,9 @@ impl Render for Workspace {
             // paints nothing of its own (`side_column`), it IS the ground, so the rim is the list's colour and the one line between them is the card's own. On the Glass it is
             // the sidebar's fill, and a card lies on it, so over the glass a dark card is about 96 per cent solid where it was 84, a light one about 89 where it was 72. In
             // Classic it is the same tone, solid: nothing used to be laid there, the system's glass showed in the list, the bar and the gaps, a grey as light as the desktop
-            // round a card that is darker (`fix314`). A window of Windows has its own ground, which `caption` lays under this one, and it is left to that.
-            .when(!crate::caption::windows_window(), |root| root.bg(self.theme.window_ground()))
+            // round a card that is darker (`fix314`). A window of Windows has its own ground, which `caption` lays under this one, and it is left to that. While the Board is open on the Glass
+            // this is the Board's own solid ground (`header_ground`), so the header that stands above the Board is not see-through over a Board that is not (`fix441`).
+            .when(!crate::caption::windows_window(), |root| root.bg(self.header_ground()))
             .key_context("Workspace")
             // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {

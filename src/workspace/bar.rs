@@ -809,7 +809,7 @@ impl Workspace {
         // What waits for the person is a count by the funnel in the foot while the list is in the layout and the Board's button is hidden (`funnel_count`, `side_column`): the bar does
         // not bring its button back for it then, and a window that has no column has the button come back as it always did.
         let waits_in_the_bar = alerts.total() > 0 && doors.board != Some(chrome_buttons::Home::Funnel);
-        let ground = strip_ground(&theme);
+        let ground = strip_ground(&theme, self.header_ground());
 
         let pad_left = if left > 0.0 {
             controls::LG
@@ -1562,11 +1562,12 @@ fn door_tip(alerts: Alerts, theme: Theme) -> impl Fn(&mut Window, &mut gpui_kit:
     move |window, cx| widgets::tip_with("Board".to_string(), line.clone(), theme)(window, cx)
 }
 
-/// What the strip of tabs lies on, which is the colour its edge fades must end in. The bar paints nothing of its own, so the strip lies on what the window is laid on: the sidebar's
-/// tone (`Theme::window_ground`). A fade of the ground tone, which in a dark look is a good step darker than the sidebar's, was a dark band at the end of the strip. A window of
-/// Windows lays no ground of its own (its backdrop is `caption::under`, the ground tone), so the ground tone is what lies under the strip there.
-fn strip_ground(theme: &Theme) -> Hsla {
-    if crate::caption::windows_window() { design::fill(theme, Tone::Ground) } else { theme.window_ground() }
+/// What the strip of tabs lies on, which is the colour its edge fades must end in. The bar paints nothing of its own, so the strip lies on what the window is laid on, which is `header`
+/// (`Workspace::header_ground`): the sidebar's tone (`Theme::window_ground`), and the Board's own solid ground while the Board is open on the Glass (fix441). A fade of the ground tone, which in
+/// a dark look is a good step darker than the sidebar's, was a dark band at the end of the strip. A window of Windows lays no ground of its own (its backdrop is `caption::under`, the ground
+/// tone), so the ground tone is what lies under the strip there.
+fn strip_ground(theme: &Theme, header: Hsla) -> Hsla {
+    if crate::caption::windows_window() { design::fill(theme, Tone::Ground) } else { header }
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.
