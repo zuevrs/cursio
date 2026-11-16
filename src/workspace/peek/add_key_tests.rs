@@ -14,7 +14,7 @@ use std::fs;
 use std::process::Command;
 
 /// A folder of the test's own, taken away when the test is over.
-struct Folder(PathBuf);
+pub(super) struct Folder(pub(super) PathBuf);
 
 impl Folder {
     fn new(name: &str) -> Folder {
@@ -44,7 +44,7 @@ fn git(dir: &Path, args: &[&str]) {
 }
 
 /// A project with `f.txt` of ten lines committed, then written over at line 5 and not staged.
-fn project(name: &str) -> Folder {
+pub(super) fn project(name: &str) -> Folder {
     let folder = Folder::new(name);
     let dir = folder.0.as_path();
     git(dir, &["init", "-q", "-b", "main"]);
@@ -68,15 +68,15 @@ fn conversation() -> Vec<Event> {
     ]
 }
 
-struct Scene {
+pub(super) struct Scene {
     _guard: crate::probe::WindowGuard,
-    handle: AnyWindowHandle,
-    workspace: Entity<Workspace>,
+    pub(super) handle: AnyWindowHandle,
+    pub(super) workspace: Entity<Workspace>,
 }
 
 /// A window with one tab that is a Thread, the real keys bound, and the project in `folder`. The lines of a change can be picked out only in the kit's
 /// viewer (`diff_kit`, a prototype that is off unless the config says so), so `kit` turns it on; the comments are the usual view's too.
-fn scene(cx: &mut TestAppContext, folder: &Path, kit: bool) -> Scene {
+pub(super) fn scene(cx: &mut TestAppContext, folder: &Path, kit: bool) -> Scene {
     let folder = folder.to_path_buf();
     let (guard, handle, workspace) = window(cx, move |window, cx| {
         crate::app::bind_keys(cx);
@@ -103,7 +103,7 @@ fn scene(cx: &mut TestAppContext, folder: &Path, kit: bool) -> Scene {
 }
 
 /// One frame of the window, a little time after the last one, and what was asked away from the window comes back.
-fn frame(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn frame(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
         crate::widgets::advance_clock(Duration::from_millis(300));
         window.render_frame(cx);
@@ -113,7 +113,7 @@ fn frame(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// The change of `f.txt` over the panes, as a click in the list of changes opens it, and frames until it is read.
-fn open(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn open(cx: &mut TestAppContext, scene: &Scene) {
     cx.update_window(scene.handle, |_, window, cx| {
         scene.workspace.update(cx, |ws, cx| ws.card_peek(Change { path: "f.txt".to_string(), mark: files::Mark::Modified }, Some(gitops::Scope::Unstaged), window, cx))
     })
@@ -128,7 +128,7 @@ fn open(cx: &mut TestAppContext, scene: &Scene) {
 }
 
 /// A key as a person presses it, through the window's own dispatch, and the frames after it.
-fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
+pub(super) fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
     cx.update_window(scene.handle, |_, window, cx| window.press(keys, cx)).expect("the window is open");
     cx.run_until_parked();
     frame(cx, scene);
@@ -137,6 +137,29 @@ fn press(cx: &mut TestAppContext, scene: &Scene, keys: &str) {
 
 fn draft(cx: &mut TestAppContext, scene: &Scene) -> String {
     scene.workspace.read_with(cx, |ws, cx| ws.panes[&1].chat.as_ref().expect("a Thread").read(cx).draft(cx))
+}
+
+/// Everything that went to the agent's field: the words in it, and the words of each review that stands under a chip there (a file of the
+/// window's own whose first line is the review's), so that a test asks what the agent is told, not how the field holds it.
+pub(super) fn told(cx: &mut TestAppContext, scene: &Scene) -> String {
+    scene.workspace.read_with(cx, |ws, cx| {
+        let chat = ws.panes[&1].chat.as_ref().expect("a Thread").read(cx);
+        let mut said = chat.draft(cx);
+        for path in chat.attached() {
+            if let Ok(text) = fs::read_to_string(&path)
+                && text.starts_with(diff::REVIEW_HEAD)
+            {
+                said.push('\n');
+                said.push_str(&text);
+            }
+        }
+        said
+    })
+}
+
+/// The notes of the review that the window keeps, as they stand.
+pub(super) fn notes(cx: &mut TestAppContext, scene: &Scene) -> Vec<diff::Comment> {
+    scene.workspace.read_with(cx, |ws, _| ws.files.card.review.as_ref().map(|review| review.comments.clone()).unwrap_or_default())
 }
 
 /// The lines of the change are picked out as the viewer would hand them over: the line that is put in at 5 (the piece 0, its line 2 after the one that is
@@ -188,10 +211,13 @@ fn command_l_adds_the_comments_that_were_written_as_one_message_as_the_button_of
         ws.files.card.review = Some(Review { root, comments: vec![comment] });
     });
     frame(cx, &scene);
-    assert!(draft(cx, &scene).is_empty(), "nothing is on the line yet");
+    assert!(told(cx, &scene).is_empty(), "nothing is on the line yet");
     press(cx, &scene, "cmd-l");
-    let said = draft(cx, &scene);
+    let said = told(cx, &scene);
     assert!(said.contains("why was this changed?"), "the comment is on the line of the agent: {said:?}");
     assert!(said.contains("f.txt"), "with the name of its file: {said:?}");
-    assert!(scene.workspace.read_with(cx, |ws, _| ws.files.card.review.is_none()), "and the review is spent, as it is by the button");
+    // Mended to the new fact (b2081, N26): the button no longer spends the review. The note stays on its line and says that it went; this line
+    // said `the review is spent, as it is by the button` and asked for `review.is_none()`.
+    let kept = notes(cx, &scene);
+    assert!(kept.len() == 1 && matches!(kept[0].sent, diff::Sent::To { .. }), "the note stays after the button and says that it went: {kept:?}");
 }

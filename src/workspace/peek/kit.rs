@@ -228,14 +228,101 @@ pub(super) fn neighbour(paths: &[&str], current: &str, forward: bool) -> Option<
     Some(files[to])
 }
 
-/// A comment that was put down, under its line, with a button to take it back. `left` is how far in it starts.
+/// What a click on a button of a card does.
+pub(super) type Does = Box<dyn Fn(&ClickEvent, &mut Window, &mut gpui_kit::App)>;
+
+/// How a note stands with the agent: not told to one yet, handed over (the card says to whom and when), or handed over and written over since
+/// (b2081: a note stays on its line after it went, and says so).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Mood {
+    New,
+    Sent,
+    Edited,
+}
+
+/// What the card of a note says, as words (`note_facts`); `note_row` only draws them.
+#[derive(Clone, Debug)]
+pub(super) struct NoteFacts {
+    /// What the person wrote.
+    pub(super) words: String,
+    /// Where it is, `line 5`; nothing where the line is not known.
+    pub(super) place: String,
+    pub(super) mood: Mood,
+    /// How it stands: `sent to Alpha · 16:02`, `edited, not sent`; nothing for a note that is new.
+    pub(super) state: String,
+}
+
+/// The hours and minutes of a moment where the person is (`16:02`), as a card says when a note went.
+pub(super) fn clock_of(at: std::time::SystemTime) -> String {
+    let since = at.duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_secs() as i64);
+    let day = (since + crate::sessions::utc_offset(at)).rem_euclid(86_400);
+    format!("{:02}:{:02}", day / 3_600, day % 3_600 / 60)
+}
+
+/// The words of a note's card, from the note and what was done with it.
+pub(super) fn note_facts(comment: &diff::Comment) -> NoteFacts {
+    let place = match comment.number() {
+        Some((number, false)) => tr_f!("line {number}", number = number),
+        Some((number, true)) => tr_f!("old line {number}", number = number),
+        None => String::new(),
+    };
+    let (mood, state) = match &comment.sent {
+        diff::Sent::Not => (Mood::New, String::new()),
+        diff::Sent::To { who, at } => (Mood::Sent, tr_f!("sent to {who} · {time}", who = who, time = clock_of(*at))),
+        diff::Sent::Edited => (Mood::Edited, tr!("edited, not sent").to_string()),
+    };
+    NoteFacts { words: comment.said.clone(), place, mood, state }
+}
+
+/// A note that was put down, as a card under its line (b2081, N26): that it is yours and where, how it stands with the agent (a dot, and in
+/// words: sent to whom and when, or written over since and not sent), its words, and what can be done with it: `Edit` and `Remove`, and `Add to
+/// prompt` where it was written over after it went. `left` is how far in it starts. The card is neutral: a state is told by its dot and words.
 pub(super) fn note_row(
     theme: Theme,
     ix: usize,
-    said: &str,
+    facts: &NoteFacts,
     left: f32,
+    edit: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
     remove: impl Fn(&ClickEvent, &mut Window, &mut gpui_kit::App) + 'static,
+    add: Option<Does>,
 ) -> gpui_kit::AnyElement {
+    // The dot is the colour of the state, its words the one that reads as text (`ok`, `warn`); a note that is new says nothing of the kind.
+    let (dot, ink) = match facts.mood {
+        Mood::New => (None, theme.text_dim),
+        Mood::Sent => (Some(theme.done), theme.ok),
+        Mood::Edited => (Some(theme.waiting), theme.warn),
+    };
+    let head = div()
+        .w_full()
+        .flex()
+        .items_center()
+        .gap(px(6.0))
+        .text_size(px(11.5))
+        .children(dot.map(|colour| widgets::dot(colour, 6.0)))
+        .child(div().flex_none().font_weight(gpui_kit::FontWeight::MEDIUM).text_color(theme.text).child(tr!("Your note")))
+        .children((!facts.place.is_empty()).then(|| div().flex_none().text_color(theme.text_faint).child(SharedString::from(facts.place.clone()))))
+        .children((!facts.state.is_empty()).then(|| div().min_w_0().truncate().text_color(ink).child(SharedString::from(facts.state.clone()))))
+        .child(div().flex_1())
+        .child(probe::named(
+            small_button(("peek-comment-edit", ix), tr!("Edit"), false, theme).tooltip(widgets::tip(tr!("Write the words over"), None, None, theme)).on_click(edit),
+            move || format!("peek-comment-edit-{ix}"),
+        ))
+        .child(probe::named(
+            small_button(("peek-comment-x", ix), tr!("Remove"), false, theme).tooltip(widgets::tip("Take the comment back", None, None, theme)).on_click(remove),
+            move || format!("peek-comment-x-{ix}"),
+        ));
+    let body = div()
+        .w_full()
+        .flex()
+        .items_end()
+        .gap(px(8.0))
+        .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(facts.words.clone())))
+        .children(add.map(|add| {
+            probe::named(
+                small_button(("peek-comment-again", ix), tr!("Add to prompt"), true, theme).tooltip(widgets::tip(tr!("Hand the new words to the agent"), None, None, theme)).on_click(add),
+                move || format!("peek-comment-again-{ix}"),
+            )
+        }));
     div()
         .flex_none()
         .w_full()
@@ -246,34 +333,16 @@ pub(super) fn note_row(
             div()
                 .w_full()
                 .flex()
-                .items_start()
-                .gap(px(8.0))
-                .pl(px(10.0))
-                .pr(px(6.0))
-                .py(px(5.0))
-                .border_l_2()
-                // accent: owed — the band of a comment in the diff view has an accent edge (B6)
-                .border_color(theme.accent)
-                // accent: owed — the band of a comment in the diff view has an accent tint (B6)
-                .bg(theme.accent.opacity(0.08))
-                .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(theme.text).child(SharedString::from(said.to_string())))
-                .child(probe::named(
-                    div()
-                        .id(("peek-comment-x", ix))
-                        .size(px(18.0))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .cursor_pointer()
-                        .hover(|style| style.bg(theme.pill_hover))
-                        .active(|style| style.bg(crate::design::press(&theme)))
-                        .child(glyph(assets::CLOSE, controls::ICON_SMALL, theme.text_faint))
-                        .tooltip(widgets::tip("Take the comment back", None, None, theme))
-                        .on_click(remove),
-                    move || format!("peek-comment-x-{ix}"),
-                )),
+                .flex_col()
+                .gap(px(4.0))
+                .px(px(12.0))
+                .py(px(8.0))
+                .rounded(px(crate::design::R_CONTROL))
+                .bg(theme.card)
+                .border_1()
+                .border_color(theme.card_border)
+                .child(head)
+                .child(body),
         )
         .into_any_element()
 }
@@ -622,10 +691,11 @@ impl Workspace {
         {
             notes.push(DiffAnnotation::line("peek-writing", DiffLinePosition::new(peek.path.clone(), side, number)));
         }
-        let said: Rc<Vec<(usize, String)>> = Rc::new(here.iter().map(|(ix, comment)| (*ix, comment.said.clone())).collect());
+        let said: Rc<Vec<(usize, NoteFacts)>> = Rc::new(here.iter().map(|(ix, comment)| (*ix, note_facts(comment))).collect());
         let field = self.files.card.field.clone();
         let this = cx.entity();
-        let (for_remove, for_add, for_leave, for_note) = (this.clone(), this.clone(), this.clone(), this.clone());
+        let (for_remove, for_edit, for_again, for_add, for_leave, for_note) =
+            (this.clone(), this.clone(), this.clone(), this.clone(), this.clone(), this.clone());
         const LEFT: f32 = 56.0;
         let diff = KitDiff::new(&kit.state)
             .header_visible(false)
@@ -633,11 +703,27 @@ impl Workspace {
             .render_annotation(move |annotation, _, _| match annotation.id() {
                 ElementId::NamedInteger(_, ix) => {
                     let ix = *ix as usize;
-                    let text = said.iter().find(|(at, _)| *at == ix).map(|(_, text)| text.clone()).unwrap_or_default();
-                    let this = for_remove.clone();
-                    note_row(theme, ix, &text, LEFT, move |_, _, cx| {
-                        this.update(cx, |this, cx| this.comment_remove(ix, cx));
-                    })
+                    let Some((_, facts)) = said.iter().find(|(at, _)| *at == ix) else { return div().into_any_element() };
+                    let (edit, remove, again) = (for_edit.clone(), for_remove.clone(), for_again.clone());
+                    // A note that went and was written over since is handed over again from its own card (`Add to prompt`).
+                    let add: Option<Does> = (facts.mood == Mood::Edited).then(|| {
+                        Box::new(move |_: &ClickEvent, window: &mut Window, cx: &mut gpui_kit::App| {
+                            again.update(cx, |this, cx| this.review_send(window, cx));
+                        }) as Does
+                    });
+                    note_row(
+                        theme,
+                        ix,
+                        facts,
+                        LEFT,
+                        move |_, window, cx| {
+                            edit.update(cx, |this, cx| this.comment_edit(ix, window, cx));
+                        },
+                        move |_, _, cx| {
+                            remove.update(cx, |this, cx| this.comment_remove(ix, cx));
+                        },
+                        add,
+                    )
                 }
                 _ => {
                     let (add, leave) = (for_add.clone(), for_leave.clone());

@@ -94,7 +94,6 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     // build54 (g_asleep): the chip `Asleep` is a state said in a word, the seventh state of a head.
     ("src/workspace/pane_view.rs", "state 7, count 1", "the chips of a pane's head say a state or how many are running"),
     ("src/workspace/peek.rs", "dot 1, icon 2", "the marker track along a change, 4 points; the keyboard rings of the round close and step buttons, icon only"),
-    ("src/workspace/peek/kit.rs", "icon 1", "the round remove cross of a diff comment, icon only"),
     ("src/workspace/rail_menus.rs", "disc 2", "the colour swatch of a tab's mark and its disc"),
     // build130_tab_list_one_list: the split line of the Sessions section went with the section.
     // MENDED to the new fact (design36): the news dot on the filter's button went when the funnel moved from the head to the foot (the rows carry the news), so the

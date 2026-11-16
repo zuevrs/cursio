@@ -13,7 +13,7 @@ use gpui_kit::Focusable as _;
 mod kit;
 mod more;
 use more::More;
-use kit::{Kit, composer_row, note_row};
+use kit::{Does, Kit, Mood, composer_row, note_facts, note_row};
 
 /// How often a change that is looked at is read again, while it is.
 const PEEK_EVERY: Duration = Duration::from_secs(2);
@@ -33,6 +33,29 @@ const NOT_HERE: &str = "The pane in front would run pasted lines as commands: br
 /// first (the review's button is the one name of that act, `Add to prompt`).
 fn review_is_full(most: usize) -> String {
     format!("{most} comments are as many as go in one message: add them to the prompt first.")
+}
+
+/// What the bar of a review and the banner over the changes say of its notes (b2081, N26): how many (and in how many files, in the banner), and
+/// where they stand with the agent: `1 note · sent`, `1 note · edited`, `3 notes · 1 sent · 1 edited`. Notes that are all new say only how
+/// many there are.
+fn review_words(tally: &diff::Tally, with_files: bool) -> String {
+    let mut words = tr_n!(tally.total, "{n} note", "{n} notes");
+    if with_files {
+        words = tr_f!("{notes} in {files}", notes = words, files = tr_n!(tally.files, "{n} file", "{n} files"));
+    }
+    if tally.total > 0 && tally.sent == tally.total {
+        words = format!("{words} · {}", tr!("sent"));
+    } else if tally.total > 0 && tally.edited == tally.total {
+        words = format!("{words} · {}", tr!("edited"));
+    } else {
+        if tally.sent > 0 {
+            words = format!("{words} · {}", tr_f!("{n} sent", n = tally.sent));
+        }
+        if tally.edited > 0 {
+            words = format!("{words} · {}", tr_f!("{n} edited", n = tally.edited));
+        }
+    }
+    words
 }
 
 /// How tall the head of the overlay is: the same as the heads of the docks beside it (`files_view::DOCK_HEAD`), so that the
@@ -722,8 +745,10 @@ impl Workspace {
                 review.comments.remove(at);
             }
             (true, None) => {}
-            (false, Some(at)) => review.comments[at].said = said,
-            (false, None) if review.comments.len() >= diff::MOST_COMMENTS => {
+            // Words written over a note that went make it ready to go again (`Comment::rewrite`).
+            (false, Some(at)) => review.comments[at].rewrite(said),
+            // The notes that went stay, so it is those that wait for the next message that fill one (`diff::MOST_COMMENTS`).
+            (false, None) if diff::tally(&review.comments).ready() >= diff::MOST_COMMENTS => {
                 cx.emit(WorkspaceEvent::Tell(review_is_full(diff::MOST_COMMENTS)));
             }
             (false, None) => review.comments.push(diff::Comment { said, ..anchor }),
@@ -777,6 +802,20 @@ impl Workspace {
         cx.notify();
     }
 
+    /// The words of a note are opened under its line to be written over, as a press on the line does (`Edit` on its card). A note whose line is
+    /// not in the change that is shown (it is under the heading of those that are not) has no line to open under.
+    fn comment_edit(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let found = {
+            let Some(peek) = self.files.card.peek.as_ref() else { return };
+            let Looked::Shown(shown) = &peek.state else { return };
+            let Some(comment) = self.files.card.review.as_ref().and_then(|review| review.comments.get(ix)) else { return };
+            shown.hunks.iter().enumerate().find_map(|(at, hunk)| hunk.lines.iter().position(|line| comment.is_on(&peek.path, line)).map(|place| (at, place)))
+        };
+        if let Some((hunk, line)) = found {
+            self.comment_on(hunk, line, window, cx);
+        }
+    }
+
     /// A comment is taken back.
     fn comment_remove(&mut self, ix: usize, cx: &mut Context<Self>) {
         let Some(review) = self.files.card.review.as_mut() else { return };
@@ -806,19 +845,29 @@ impl Workspace {
             return;
         }
         let Some(review) = self.files.card.review.as_ref() else { return };
-        let mut comments = review.comments.clone();
+        // What went stays on its line and is not told again (b2081): the notes that are new, and those that were written over since they went.
+        let mut comments: Vec<diff::Comment> = review.comments.iter().filter(|comment| comment.is_ready()).cloned().collect();
+        if comments.is_empty() {
+            return;
+        }
         comments.sort_by(|a, b| a.path.cmp(&b.path).then_with(|| a.new.or(a.old).cmp(&b.new.or(b.old))));
         let text = diff::review_for_agent(&comments);
         if target == Target::Agent {
             self.send_to_agent(Send::Review(text), window, cx);
         } else if self.paste_into_focused_or_chat(&text, window, cx) {
-            self.review_sent(window, cx);
+            self.review_sent(tr!("the pane in front"), window, cx);
         }
     }
 
-    /// The comments were sent: they are taken off the change, and the keyboard goes back to the pane.
-    pub(super) fn review_sent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.files.card.review = None;
+    /// The comments were put on the line of the agent called `who`: each that was ready now says so (to whom and when), and stays on its line, and
+    /// can be written over to be ready again. The change is put away and the keyboard goes back to the pane.
+    pub(super) fn review_sent(&mut self, who: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let at = crate::sessions::wall_now();
+        if let Some(review) = self.files.card.review.as_mut() {
+            for comment in review.comments.iter_mut().filter(|comment| comment.is_ready()) {
+                comment.hand_over(who, at);
+            }
+        }
         self.files.card.peek = None;
         self.focus_current(window, cx);
         cx.notify();
@@ -911,8 +960,8 @@ impl Workspace {
     }
 
     /// ⌘L (`add-to-prompt`): the act of the button `Add to prompt` that the change has under its head, as a key and no second button (b509). The lines that are
-    /// picked out in the kit's viewer go when there are any, else the comments that were written; with neither the head has no such button and the key does
-    /// nothing, and so while a comment is being typed (the field has the keys then).
+    /// picked out in the kit's viewer go when there are any, else the comments that are ready (written and not handed over yet, or written over since
+    /// they were: b2081); with neither the head has no such button and the key does nothing, and so while a comment is being typed (the field has the keys then).
     fn peek_add_key(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(peek) = self.files.card.peek.as_ref() else { return cx.propagate() };
         if peek.writing.is_some() {
@@ -921,8 +970,9 @@ impl Workspace {
         if !self.kit_selection().is_empty() {
             return self.kit_send_selection(window, cx);
         }
-        let written = self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()).map_or(0, |review| review.comments.len());
-        if written > 0 {
+        // The notes that went stay on their lines (b2081) and are not what the key hands over: only those that are ready are.
+        let ready = self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()).map_or(0, |review| diff::tally(&review.comments).ready());
+        if ready > 0 {
             return self.review_send(window, cx);
         }
         cx.propagate();
@@ -943,18 +993,18 @@ impl Workspace {
         };
         let target = self.hunk_target(cx);
         let label = target.label();
-        let (here, review_total) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()) {
+        let (here, review_tally) = match self.files.card.review.as_ref().filter(|review| review.root == peek.root && peek.turn.is_none()) {
             Some(review) => (
                 review.comments.iter().enumerate().filter(|(_, comment)| comment.path == peek.path).collect::<Vec<_>>(),
-                review.comments.len(),
+                diff::tally(&review.comments),
             ),
-            None => (Vec::new(), 0),
+            None => (Vec::new(), diff::Tally::default()),
         };
         let room = head_room(area.w);
         let words = send_words(target, label, room);
         let updated = peek.updated.is_some_and(|at| at.elapsed() < UPDATED_FOR);
         let kit = peek.kit.as_ref().filter(|_| matches!(peek.state, Looked::Shown(_)));
-        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_total == 0 && room.hint && peek.turn.is_none();
+        let hint = kit.is_none() && matches!(peek.state, Looked::Shown(_)) && review_tally.total == 0 && room.hint && peek.turn.is_none();
         // The arrows go to the next file of the list that the change is of: the changes of the working tree, or, for an older turn, the
         // files of that turn (`peek_neighbour`).
         let parts = Parts::of(area.w, matches!(peek.state, Looked::Shown(_)), updated, hint);
@@ -964,7 +1014,7 @@ impl Workspace {
             _ => None,
         };
         let header = self.peek_head(peek, (area.w, counts, parts), &mono, window, cx);
-        let bar = (review_total > 0).then(|| self.review_bar(review_total, target, &words, cx));
+        let bar = (review_tally.total > 0).then(|| self.review_bar(review_tally, target, &words, cx));
         let picked = if kit.is_some() { self.kit_selection() } else { Vec::new() };
         let picking = (!picked.is_empty()).then(|| self.selection_bar(picked.len(), target, &words, cx));
         let mut marks: Option<gpui_kit::Div> = None;
@@ -1530,14 +1580,25 @@ impl Workspace {
         )
     }
 
-    /// A comment that was put down, under its line, with a button to take it back.
+    /// A comment that was put down, under its line: its words, how it stands with the agent (new, handed over to whom and when, or written over
+    /// since), and the buttons to write it over or take it back, and to hand it over again where it was written over.
     fn comment_row(&self, ix: usize, comment: &diff::Comment, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
-        note_row(self.theme, ix, &comment.said, UNDER_TEXT, cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx)))
+        let facts = note_facts(comment);
+        let add: Option<Does> = (facts.mood == Mood::Edited).then(|| Box::new(cx.listener(|this, _: &ClickEvent, window, cx| this.review_send(window, cx))) as Does);
+        note_row(
+            self.theme,
+            ix,
+            &facts,
+            UNDER_TEXT,
+            cx.listener(move |this, _: &ClickEvent, window, cx| this.comment_edit(ix, window, cx)),
+            cx.listener(move |this, _: &ClickEvent, _, cx| this.comment_remove(ix, cx)),
+            add,
+        )
     }
 
     /// Under the head, while there are comments: how many, and the buttons that hand them to the agent in front (as the pane takes
     /// them) or take them all back. It is a row of its own so that nothing in the head has to give way for it.
-    fn review_bar(&self, count: usize, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
+    fn review_bar(&self, tally: diff::Tally, target: Target, words: &str, cx: &mut Context<Self>) -> gpui_kit::Div {
         let theme = self.theme;
         div()
             .flex_none()
@@ -1557,7 +1618,7 @@ impl Workspace {
                     .truncate()
                     .text_size(px(SECOND))
                     .text_color(theme.text_dim)
-                    .child(format!("{count} comment{}", if count == 1 { "" } else { "s" })),
+                    .child(SharedString::from(review_words(&tally, false))),
             )
             .child(div().flex_1())
             .child(probe::named(
@@ -1566,7 +1627,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.review_discard(cx))),
                 || "peek-review-discard".to_string(),
             ))
-            .child(probe::named(self.review_send_button("peek-review-send", target, words, cx), || "peek-review-send".to_string()))
+            // The button is there while something waits to go: notes that went stay on their lines and are not handed over a second time.
+            .children((tally.ready() > 0).then(|| probe::named(self.review_send_button("peek-review-send", target, words, cx), || "peek-review-send".to_string())))
     }
 
     /// The button that hands the comments to the agent in front, or says that it cannot.
@@ -1584,18 +1646,10 @@ impl Workspace {
         let theme = self.theme;
         let root = self.files.tree.as_ref()?.root();
         let review = self.files.card.review.as_ref().filter(|review| review.root == root)?;
-        let count = review.comments.len();
-        let mut files: Vec<&str> = review.comments.iter().map(|comment| comment.path.as_str()).collect();
-        files.sort_unstable();
-        files.dedup();
+        let tally = diff::tally(&review.comments);
         let target = self.hunk_target(cx);
         let label = send_words(target, target.label(), Room { hint: false, words: true });
-        let said = format!(
-            "{count} comment{} in {} file{}",
-            if count == 1 { "" } else { "s" },
-            files.len(),
-            if files.len() == 1 { "" } else { "s" }
-        );
+        let said = review_words(&tally, true);
         Some(
             div()
                 .flex_none()
@@ -1615,10 +1669,8 @@ impl Workspace {
                         .flex()
                         .flex_wrap()
                         .gap(px(4.0))
-                        .child(probe::named(
-                            self.review_send_button("review-send", target, &label, cx),
-                            || "review-send".to_string(),
-                        ))
+                        // Notes that went stay on their lines and are not handed over a second time: the button is there while one waits.
+                        .children((tally.ready() > 0).then(|| probe::named(self.review_send_button("review-send", target, &label, cx), || "review-send".to_string())))
                         .child(probe::named(
                             small_button("review-discard", "Discard", false, theme)
                                 .tooltip(widgets::tip("Take all the comments back", None, None, theme))
@@ -1633,8 +1685,19 @@ impl Workspace {
     /// What the review and the change that is looked at say of themselves, in words, for the harness.
     pub(super) fn peek_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         if let Some(review) = &self.files.card.review {
-            let told: Vec<String> =
-                review.comments.iter().map(|comment| format!("{} {} \"{}\"", comment.path, comment.place(), comment.said)).collect();
+            // How each note stands with the agent (b2081): nothing for one that is new, who got it, or that it was written over since it went.
+            let told: Vec<String> = review
+                .comments
+                .iter()
+                .map(|comment| {
+                    let state = match &comment.sent {
+                        diff::Sent::Not => String::new(),
+                        diff::Sent::To { who, .. } => format!(" (sent to {who})"),
+                        diff::Sent::Edited => " (edited)".to_string(),
+                    };
+                    format!("{} {} \"{}\"{state}", comment.path, comment.place(), comment.said)
+                })
+                .collect();
             out.push_str(&format!("review: {}: {}\n", review.comments.len(), told.join("; ")));
         }
         if let Some(peek) = &self.files.card.peek {
@@ -1909,6 +1972,8 @@ mod hostile_tests;
 mod more_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod add_key_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod sent_notes_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
