@@ -156,6 +156,8 @@ mod scrollback_folder_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod menus_dead_ends_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod pane_menu_low_window_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod switch_back_tests;
 // One name through both forms of a session (build225 item 3).
 #[cfg(all(test, feature = "offscreen"))]

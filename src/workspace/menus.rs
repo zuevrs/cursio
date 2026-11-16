@@ -461,8 +461,11 @@ impl Workspace {
         let says = menu.says();
         let PaneMenuLines { groups, .. } = menu;
         let aligned = groups.iter().flatten().any(|line| line.icon.is_some());
+        // A menu that is taller than the window would be cut at its foot, where the lines that are the last ones to reach are (`Close pane`): it is as tall as the window lets it be, less the margin that the layer keeps it
+        // from the window's edge at each side (`controls::popup_layer`) and the line round it on Windows, and its lines scroll.
+        let most = (f32::from(crate::scale::viewport(window).height) - 2.0 * (crate::controls::SM + 1.0)).max(160.0);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
-            menu = menu.min_w(px(268.0));
+            menu = menu.min_w(px(268.0)).max_h(px(most)).scrollable(true);
             for (ix, group) in groups.into_iter().enumerate() {
                 if ix > 0 {
                     menu = menu.separator();
