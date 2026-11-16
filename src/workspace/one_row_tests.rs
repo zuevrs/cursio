@@ -289,7 +289,9 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     // Mended again to the new fact by `build280_subscriptions_place`: the Subscriptions line stands after Automations (the Usage foot of the Sessions panel is gone).
     // Mended again to the new fact by fix417 (his A852, rule 8): a new task and Customize view have no line of the bar's menu any more.
     // Mended again to the new fact by `build294_browser_is_a_tab`: `Browser` is no line of the bar's menu any more (the browser is a tab, and no card over the panes is left to open).
-    let ours = ["side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
+    // Mended again to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the clock is drawn nowhere, so its line (`sessions`) is always one of the bar's lines and
+    // stands first in the table's order, before the funnel's.
+    let ours = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {
@@ -305,7 +307,7 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     }
     let (last, before) = (first.last().unwrap(), &first[first.len() - 2]);
     assert_eq!(last, &["close".to_string()], "Close pane stays the last line");
-    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..2], ["side-eye", "bar-board"], "the bar's lines are a group of their own, the funnel's first and then the hidden buttons: {before:?}");
+    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..3], ["sessions", "side-eye", "bar-board"], "the bar's lines are a group of their own, Sessions and the funnel's first and then the hidden buttons: {before:?}");
     let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
     assert!(ours.iter().all(|key| !second.iter().any(|line| line == key)), "no other head has them: {second:?}");
     // A line does what the bar's line did: the settings are asked for, and the menu is closed.
