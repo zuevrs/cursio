@@ -108,7 +108,7 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
             }
             // The agent's own record of a failure is what a turn that failed says: a record that is an error, in its words.
             Item::Failure(failure) if failure.error && !failure.title.trim().is_empty() => blocks.push(Block::Text(quoted(failure.title.trim()))),
-            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::RunEnded { .. } | Item::Failure(_) | Item::Git(_) => {}
+            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::Failure(_) | Item::Git(_) => {}
         }
     }
     let mut out = format!("# Thread with {who}\n");

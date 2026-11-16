@@ -613,17 +613,6 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         error: Option<String>,
     },
-    /// A program that the agent left running has ended (`b2043`): its name as the card of the tray says it, how it ended (`running::End`: on its own, or by the person's Stop),
-    /// for how long it had run, and the code it ended with where the engine could know it (it cannot for a program that is not its child, so none today, and the line then says
-    /// no code). It is told ONCE, to the windows that are there, and kept for the ones that come later while the engine lives; a Thread that is read from the agent's file has no
-    /// such line (`chat_kept` does not keep it).
-    RunEnded {
-        name: String,
-        how: crate::running::End,
-        secs: u64,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        exit: Option<i32>,
-    },
     /// What the agent says that the person will write next (AIR `promptSuggestions`, `acp::air::suggestion_of`): the first words that are not blank, shown grey in the field
     /// while it is empty, and taken with Tab; `None` takes it away (the agent said none, or a new message was sent). It is no part of the conversation, and what is told last is what is.
     Suggestion {
@@ -1560,9 +1549,6 @@ pub enum Item {
     /// helper's pane (the number it had when it was told: a Thread that is read again later may have no such pane), its name, how it stands and
     /// what it said, whole. It is no part of the agent's own session, so a Thread that is loaded from the agent's file has none.
     Report { pane: u32, name: String, state: crate::wire::AgentState, said: String },
-    /// A program that the agent left running ended (`Event::RunEnded`): ONE quiet line at the end of the Thread, made by the window and no part of anyone's words (the search
-    /// does not find it, a Markdown copy leaves it out, and a Thread that is read from the agent's file has none).
-    RunEnded { name: String, how: crate::running::End, secs: u64, exit: Option<i32> },
     /// The agent's own record of a failure (`Event::Failure`): one row for each id of an incident, whose words are the agent's.
     Failure(Failure),
     /// What the commits of a turn did in git, or how the checks of a pull request ended: a row that the window makes from git's own log and what GitHub says (`chat::git_card`,
@@ -1804,9 +1790,6 @@ pub struct ChatLog {
     /// the command runs. It is kept apart from `assigned`, whose 400 places are what the cards of child agents are read from and which a long Thread of commands would
     /// fill; it holds at most `MOST_PURPOSES` calls, goes with each command's end and with the turn's, and is no part of the rows.
     pub(crate) purposes: std::collections::HashMap<String, String>,
-    /// The ends of programs (`Event::RunEnded`) that came while a turn was at work: they wait for the turn's end, since a line that came between the words of the answer that is
-    /// being written would take its place as the last item of the Thread (`ChatView` paces and holds back what is the last). At most `MOST_HELD_ENDS`.
-    pub(crate) held_ends: Vec<Item>,
     /// The lines that each call printed in colour, by the call's id (`Event::Ink`): the card of a command draws them in those colours. As `assigned`, it is no part of the
     /// rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_INKED_CALLS`
     /// calls.
@@ -1821,8 +1804,6 @@ pub struct ChatLog {
 const MOST_ASSIGNED: usize = 400;
 /// How many commands at work keep what they say they are for (`ChatLog::purposes`): the turn that runs more keeps the first of them.
 const MOST_PURPOSES: usize = 64;
-/// How many ends of programs wait for the end of a turn (`ChatLog::held_ends`): a turn that sees more of them end keeps the first.
-const MOST_HELD_ENDS: usize = 32;
 /// How many calls keep the lines that they printed in colour (`ChatLog::inks`): a Thread that ran more keeps the first of them.
 pub(crate) const MOST_INKED_CALLS: usize = 200;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
@@ -2606,10 +2587,6 @@ impl ChatLog {
                 self.add(Item::Footer { how, words, secs });
                 // The notes that stood after this turn come back after its footer: a replay of the last turn has no message after it to come before.
                 self.put_carried_back();
-                // What ended while the turn was at work comes after the turn's end, in the order it ended.
-                for line in std::mem::take(&mut self.held_ends) {
-                    self.add(line);
-                }
             }
             // The words of omp's device, told as a note, are no row (`mounts`).
             Event::Note { text, bad: false } if mounts::read(&text).is_some() => self.mounted_by(&text),
@@ -2634,16 +2611,6 @@ impl ChatLog {
             },
             Event::Checkpoint { turn, scope, root, files } => self.add_under_footer(Item::Checkpoint { turn, scope, root, files }),
             Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said }),
-            Event::RunEnded { name, how, secs, exit } => {
-                let line = Item::RunEnded { name, how, secs, exit };
-                if self.working.as_ref().is_some_and(|working| !working.between_turns) {
-                    if self.held_ends.len() < MOST_HELD_ENDS {
-                        self.held_ends.push(line);
-                    }
-                } else {
-                    self.add(line);
-                }
-            }
             Event::Over => {
                 self.over = true;
                 self.working = None;
@@ -2655,10 +2622,6 @@ impl ChatLog {
                 // Nothing more is told of what was at work, not even of a command that the agent kept after a good end of its turn.
                 self.settle_tools(0, &[]);
                 self.stop_subagents(true);
-                // What ended while the last turn was at work has no turn's end to wait for any more.
-                for line in std::mem::take(&mut self.held_ends) {
-                    self.add(line);
-                }
             }
             Event::Login { on } => self.login = on,
             Event::Resumed { loaded, told } => {
@@ -3675,15 +3638,6 @@ impl ChatLog {
                 }
                 Item::Checkpoint { turn, files, .. } => format!("checkpoint {turn}: {files} {}", if *files == 1 { "file" } else { "files" }),
                 Item::Undone { turn, words, around, .. } => format!("undone {turn}: {words}{}", if around.is_some() { " [can be taken back]" } else { "" }),
-                Item::RunEnded { name, how, secs, exit } => format!(
-                    "run {}: {} {secs}s{}",
-                    match how {
-                        crate::running::End::Ended => "ended",
-                        crate::running::End::Stopped => "stopped",
-                    },
-                    one_line(name),
-                    exit.map_or(String::new(), |code| format!(" exit {code}"))
-                ),
                 // The agent's own record, in its own words: what a script reads is the title, which kind it is, the revision it stands at and the ways out it offers.
                 Item::Failure(failure) => format!(
                     "failure {} r{}: {} ({:?}{}){}{}",
@@ -3909,8 +3863,6 @@ pub mod export;
 mod export_tests;
 #[cfg(test)]
 mod purpose_tests;
-#[cfg(test)]
-mod run_end_tests;
 
 #[cfg(test)]
 mod tests {
@@ -4892,7 +4844,7 @@ fn said_again(items: &[Item], before: usize, at: usize) -> bool {
         return false;
     };
     matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. })
-        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Failure(_) | Item::Git(_)))
+        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::Failure(_) | Item::Git(_)))
 }
 
 /// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first
