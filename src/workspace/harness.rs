@@ -45,6 +45,13 @@ impl Workspace {
             });
             return;
         }
+        // The filter of the strip's project menu, when the keyboard is there.
+        if let Some(field) = self.scope_field()
+            && field.read(cx).focus.is_focused(window)
+        {
+            field.update(cx, |field, cx| field.type_text(text, window, cx));
+            return;
+        }
         // The name in the mark menu, when the keyboard is there.
         if let Some(field) = self.mark_menu.as_ref().map(|menu| menu.name.clone())
             && field.read(cx).focus.is_focused(window)

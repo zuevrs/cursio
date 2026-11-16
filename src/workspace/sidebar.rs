@@ -121,6 +121,8 @@ pub(super) struct TabMenu {
     /// foot (the one menu's button in the foot of the list, `open_foot_menu`).
     pub(super) rises: Option<gpui_kit::Anchor>,
     popup: Entity<PopupMenu>,
+    /// The field that the menu has in its first row, for the menu that has one (the strip's project menu): a script's `type` is given to it while it has the keyboard.
+    pub(super) field: Option<Entity<Field>>,
     _let_go: Subscription,
 }
 
@@ -2543,7 +2545,7 @@ impl Workspace {
         let focus = popup.focus_handle(cx);
         Self::focus_popup_menu_first_item(&focus, window, cx);
         self.sidebar.menu_focus = Some(focus);
-        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), rises: None, popup, _let_go: let_go });
+        self.sidebar.menu = Some(TabMenu { tab, layer, at: (f32::from(at.x), f32::from(at.y)), rises: None, popup, field: None, _let_go: let_go });
         self.pane_menu = None;
         self.files_menu = None;
         self.mark_menu = None;
