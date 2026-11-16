@@ -305,15 +305,6 @@ const ROWS: &[Row] = &[
         rate: Rate::Once,
         reason: "`remember` is true once for a change of the height and false at the frame after, so a body that stands asks nothing",
     },
-    // A NEW row (`build307_send_button_names_action`): the send button grows into a capsule with its word while a turn is at work and a message is written, and the word rolls.
-    Row {
-        file: "src/chat_ui/send_ways.rs",
-        calls: 1,
-        what: "the send button grows into a capsule that says Queue or Steer and closes again (about a quarter of a second), and its word rolls when Command is held or let go of",
-        when: When::Moving,
-        rate: Rate::Refresh,
-        reason: "`ChatView::send_pill` asks only while `Drawn::moving` is true: motion is wanted, no script holds the clock, and the width is not at its end or a word is rolling; a button at rest, with reduced motion or with a stepped clock asks nothing",
-    },
     Row {
         file: "src/chat_ui/side/card.rs",
         calls: 1,

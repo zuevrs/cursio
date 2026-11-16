@@ -449,25 +449,19 @@ impl ChatView {
             let colours = colours_of(lit, as_stop);
             forget_named(if as_stop { "chat-send" } else { "chat-stop" });
             forget_named("chat-stop-spinner");
-            // What the keys do now is what the tip, the button's name and, while a turn is at work and a message is written, the word on the button say (`send_ways`: `Send`,
-            // or `Queue` and `Steer`). With no turn at work they are the two rows and the arrow that this button has always had. The button is round or a capsule with its word
-            // (`send_ways::Pill`), and the Stop that takes its place closes up over the same glide, at the right edge, so that the row does not jump when the message goes.
-            let facts = self.send_facts(cx);
-            let look = self.send_pill(facts, sending, window, cx);
             if as_stop {
                 // Stop is the round button that Send is, with the stop square in it and no word, in the same place and of the same size: one
                 // button that changes into the other (the working indicator is the edge of the transcript's: no second spinner here).
                 let from = colours_of(self.morph.from_lit, false);
                 let button = self.stop_button(colours, from, epoch, cx);
-                named(div().flex_none().h(px(SEND)).w(px(look.width)).flex().items_center().justify_end().child(button), || "chat-stop".to_string())
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string())
             } else {
-                // Send is the arrow at the size of a button's picture, or the capsule that grows from it.
+                // Send is the arrow at the size of a button's picture.
                 let id = "chat-send";
                 let button = div()
                     .id(id)
                     .relative()
-                    .h(px(SEND))
-                    .w(px(look.width))
+                    .size(px(SEND))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -481,11 +475,14 @@ impl ChatView {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
-                    .child(send_ways::button_face(look, colours));
+                    .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
+                // What the keys do now is what the tip and the button's name say (`send_ways`: `Send`, or `Queue` and `Steer` while a turn is at
+                // work). With no turn at work they are the two rows and the arrow that this button has always had.
+                let facts = self.send_facts(cx);
                 let ways = send_ways::ways(facts);
                 let tip = send_ways::tip(facts);
                 let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
-                // A screen reader is told what a press does: the name of the button is Return's way, which a press on it is, whether it stands as the arrow or as the capsule with its word.
+                // A screen reader is told what a press does: the button has no word of its own, only the arrow.
                 let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
                 // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
                 let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
@@ -493,15 +490,14 @@ impl ChatView {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
                 // Only a button that changed fades; the first one is as it is.
                 let from = colours_of(self.morph.from_lit, false);
-                let width = look.width;
                 let faded = if epoch == 0 {
                     button.into_any_element()
                 } else {
                     widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
-                        button.bg(mix(from.fill, colours.fill, widgets::settle(time))).h(px(widgets::scaled(SEND, SEND_FROM, time))).w(px(widgets::scaled(width, SEND_FROM, time)))
+                        button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
                     })
                 };
-                named(div().flex_none().h(px(SEND)).w(px(look.width)).flex().items_center().justify_center().child(faded), move || id.to_string())
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
             }
         };
         // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin, wherever nothing stands before them: the
@@ -511,9 +507,6 @@ impl ChatView {
         let input = div()
             .min_w_0()
             .key_context(if self.offering.is_some() { "Composer Offering" } else { "Composer" })
-            // Command held or let go of while the field has the keyboard changes the word on the send button (`send_ways::watch_command`): the box of the field is on the way of the
-            // keyboard, as the button is not.
-            .on_modifiers_changed(send_ways::watch_command(window, gpui_kit::ElementId::from(("chat-send-command", cx.entity_id())), cx))
             .on_action(cx.listener(|this, _: &OfferUp, _, cx| this.offer_step(-1, cx)))
             .on_action(cx.listener(|this, _: &OfferDown, _, cx| this.offer_step(1, cx)))
             .on_action(cx.listener(|this, _: &OfferAccept, window, cx| this.offer_accept(None, window, cx)))
