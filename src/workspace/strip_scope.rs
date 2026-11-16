@@ -369,9 +369,8 @@ impl Workspace {
         let front = self.tab_root_at(self.active);
         let next = if !(0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_deref() == Some(scope.as_path())) {
             None
-        } else if front.as_deref() == Some(scope.as_path()) {
-            return;
-        } else if front.is_none() && !self.tab_is_loose_for_sure(self.active) {
+        } else if front.as_deref() == Some(scope.as_path()) || (front.is_none() && !self.tab_is_loose_for_sure(self.active)) {
+            // The tab in front is in the scope, or it is in no project for the moment only (its folder has not been looked at yet): the scope stays.
             return;
         } else {
             front
