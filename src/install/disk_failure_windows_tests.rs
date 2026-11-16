@@ -91,7 +91,8 @@ fn a_config_saved_with_a_mark_and_crlf_line_ends_is_changed_with_its_line_ends_a
     let now = std::fs::read(&path).unwrap();
     // The mark is taken off, as for a settings file of JSON (`windows_text_tests`: no parser of an agent takes it); the lines are theirs.
     assert_eq!(now, format!("{mine}agent_programs = [\"my-agent\"]\r\n").into_bytes());
-    // The copy beside it is the text of the file as it was: the mark is no part of the text, and is in the copy as little as in the new file.
-    assert_eq!(std::fs::read(backup_path(&path)).unwrap(), mine.as_bytes(), "the copy is the text of the file as it was");
+    // Mended to the new fact (75a3d8213, a day before this test was written): the copy beside it is the file as it was, byte for byte. The mark is the person's, and it stays in the
+    // copy though it is taken off the new file (`rewrite_with`: "a Windows editor's, which `os_fs::read_text` takes off, is the person's and stays in the copy").
+    assert_eq!(std::fs::read(backup_path(&path)).unwrap(), bytes, "the copy is the file as it was, with its mark");
     let _ = std::fs::remove_dir_all(&dir);
 }
