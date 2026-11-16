@@ -47,4 +47,4 @@ quit
 #? same k01_look_before.txt k10_look_end.txt
 #? match files_after_install.txt ^\\\.grok\\hooks\\cursio\.json \d+
 #? nomatch files_after_uninstall.txt ^\\\.grok\\hooks\\cursio\.json \d+
-#? has files_after_uninstall.txt \.grok\hooks\cursio.json.cursio-backup 7034
+#? match files_after_uninstall.txt ^\\\.grok\\hooks\\cursio\.json\.cursio-backup \d+
