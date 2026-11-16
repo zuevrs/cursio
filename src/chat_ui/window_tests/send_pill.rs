@@ -3,7 +3,7 @@
 //! At rest the button is the round arrow of 28 points, and the Stop that a turn at work has while nothing is written is round too. While a turn is at work and a message is written the
 //! button grows over about a third of a second into a capsule that says the word of the way the message goes: `Queue`, and `Steer` while Command is held and the agent takes a message into
 //! a turn. The capsule is as high as the other controls of the row and its word stands on their axis; the mic and the model's chip move aside for it by themselves and the words of the
-//! field keep what they had. A pane that cannot spare the room keeps the button round. Read by the boxes that the window names (no pictures: the golden check draws those on the mini); the
+//! field keep what they had. A pane that cannot spare the room keeps the button round. Read by the boxes that the window names (no pictures are drawn here); the
 //! word is known by `chat-send-word` and, for the one it says, `chat-send-word-queue` or `chat-send-word-steer`.
 
 use super::composer_and_bar::{assert_the_bar, boxes_drawn};
