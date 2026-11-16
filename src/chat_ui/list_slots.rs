@@ -413,7 +413,9 @@ pub(super) fn slots_when(
         }
         let tail = &items[from..];
         let pairs = govern::PermissionPairs::of(tail);
-        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some()).collect();
+        // The helpers of a card after its first are inside it (`helper_group`), as the steps of a helper are inside the helper: they have no row.
+        let later = super::helper_group::later_members(items, tree, from);
+        let nested: Vec<bool> = (from..count).map(|at| tree.parent(at).is_some() || later[at - from]).collect();
         // What of the tail was told again is the first of it, and as many of the first items of all as `history` says.
         let history = history.saturating_sub(from);
         let narration = if grouped { Vec::new() } else { turn::folded_narration_with(thoughts, tail, &pairs, history) };
@@ -540,7 +542,8 @@ pub(super) fn slots_when(
     let pairs = govern::PermissionPairs::of(items);
     // The calls of child agents are inside the call that began the child: they are no rows of the list, and do not begin a run of work
     // (the call is the work; the run goes on over them).
-    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some()).collect();
+    let later = super::helper_group::later_members(items, tree, 0);
+    let nested: Vec<bool> = (0..count).map(|at| tree.parent(at).is_some() || later[at]).collect();
     // A question that says again the one before it (`Try again`) has no row: its answer goes under the question that was asked first, and the
     // ends of the tries that failed are one line.
     let folds = chat::folds(items);
