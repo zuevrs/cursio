@@ -578,7 +578,8 @@ fn lit_ink(lines: &[Detail], most: usize, look: &Look, lang: Option<highlight::L
     if let Some(words) = tools::binary_words(lines) {
         return binary_el(words, look);
     }
-    let ink = (!ink.is_empty()).then_some((look.ix, ink));
+    // The row is given also where no line was printed in colour: the rule of the lines (`chat-well-rule-ROW-N`) is named by it.
+    let ink = Some((look.ix, ink));
     if !pictures::carries(lines) {
         return details_ink(lines, most.min(MOST_CARD), look.theme, look.mono, lang, ink).into_any_element();
     }

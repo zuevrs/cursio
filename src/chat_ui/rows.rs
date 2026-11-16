@@ -1838,23 +1838,9 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
     let shown = lines.iter().take(most);
     let mut reading = lang.map(|lang| Reading::new(lang, theme));
     let (row, coloured): (usize, HashMap<&str, &Inked>) = ink.map_or_else(|| (0, HashMap::new()), |(row, table)| (row, table.iter().map(|line| (line.text.as_str(), line)).collect()));
-    let mut at = 0usize;
-    // A well: the sunken tone, no frame. The lines that were added and taken away are the well with a little of green and of red in
-    // it (solid, not a tint laid over it).
-    div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .py(px(S2))
-        .rounded(px(CARD))
-        .overflow_hidden()
-        .bg(well)
-        .font_family(mono.clone())
-        .text_size(px(CODE))
-        .line_height(relative(1.45))
-        .children(shown.map(|line| {
-            let place = at;
-            at += 1;
+    // One row of the well. A row that is a line that was printed has no mark of its own: the rule down the left edge of the lines is one box for the whole
+    // run of them (`ruled`), where each line used to carry a `│` of the font, which stood in the line's own height and left a gap between two lines.
+    let mut row_of = |place: usize, line: &Detail| -> Div {
             if let Detail::File(path) = line {
                 // The head of a change: which file it is of, the room of a line under it and no rule.
                 return div()
@@ -1869,7 +1855,8 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                     .child(div().flex_1().min_w_0().truncate().child(SharedString::from(path.clone())));
             }
             let (mark, text, mut color, fill, sign) = match line {
-                Detail::Output(text) => ("\u{2502}", text.clone(), dim, None, dim),
+                // The mark of a line that was printed is the rule of its run (`ruled`), in the colour that `sign` says: `dim`.
+                Detail::Output(text) => ("", text.clone(), dim, None, dim),
                 Detail::File(path) => ("~", path.clone(), theme.text, None, dim),
                 Detail::Added(text) => ("+", text.clone(), theme.text, Some(mix(well, theme.ok, 0.16)), theme.ok),
                 Detail::Removed(text) => ("\u{2212}", text.clone(), theme.text, Some(mix(well, theme.danger, 0.16)), theme.danger),
@@ -1897,12 +1884,55 @@ pub(super) fn details_ink(lines: &[Detail], most: usize, theme: Theme, mono: &Sh
                 .px(px(S3))
                 .when_some(fill, |this, fill| this.bg(fill))
                 .text_color(color)
-                .child(div().w(px(S3)).flex_none().text_color(sign).child(mark))
+                .child(div().w(px(S3)).flex_none().text_color(sign).when(!matches!(line, Detail::Output(_)), |this| this.child(mark)))
                 .child(div().flex_1().min_w_0().truncate().child(body))
-        }))
+    };
+    // The rows go into blocks: a run of the lines that were printed is one block with its rule, every other row (a head, a line added or taken away, a
+    // gap) stands by itself.
+    let mut blocks: Vec<AnyElement> = Vec::new();
+    let mut printed: Vec<AnyElement> = Vec::new();
+    let mut runs = 0usize;
+    for (place, line) in shown.enumerate() {
+        let element = row_of(place, line).into_any_element();
+        if matches!(line, Detail::Output(_)) {
+            printed.push(element);
+            continue;
+        }
+        if !printed.is_empty() {
+            blocks.push(ruled(std::mem::take(&mut printed), row, runs, dim));
+            runs += 1;
+        }
+        blocks.push(element);
+    }
+    if !printed.is_empty() {
+        blocks.push(ruled(printed, row, runs, dim));
+    }
+    // A well: the sunken tone, no frame. The lines that were added and taken away are the well with a little of green and of red in
+    // it (solid, not a tint laid over it).
+    div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .py(px(S2))
+        .rounded(px(CARD))
+        .overflow_hidden()
+        .bg(well)
+        .font_family(mono.clone())
+        .text_size(px(CODE))
+        .line_height(relative(well::LINE_RATIO))
+        .children(blocks)
         .when(lines.len() > most, |this| {
             this.child(div().px(px(S3 + S3 + S2)).text_color(dim).child(SharedString::from(format!("\u{2026} {}", gap_words(&Detail::More(lines.len() - most)).unwrap_or_default()))))
         })
+}
+
+/// A run of the lines that a command printed, one under the other, with ONE rule down its left edge, from the top of its first line to the bottom of its last
+/// (`b2030`): a box of its own in the quiet colour of the lines, where each line carried a `│` of the font that stood in the line's own height. Named
+/// `chat-well-rule-ROW-RUN` (the run is counted from the top of the well; not `chat-rule-`, which is the thematic break of an answer), which is how a test
+/// or a script knows that it is one box.
+fn ruled(rows: Vec<AnyElement>, row: usize, run: usize, ink: gpui_kit::Hsla) -> AnyElement {
+    let rule = named(div().absolute().top_0().bottom_0().left(px(S3 + S1)).w(px(1.0)).bg(ink), move || format!("chat-well-rule-{row}-{run}"));
+    div().relative().w_full().flex().flex_col().child(rule).children(rows).into_any_element()
 }
 
 /// Whether the full view of a tool card (`whole` when told, else `shown`) has at least one line that the card at rest

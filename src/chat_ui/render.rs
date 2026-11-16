@@ -73,6 +73,7 @@ impl ChatView {
         forget_named("chat-block-run-");
         forget_named("chat-call-");
         forget_named("chat-rule-");
+        forget_named("chat-well-");
         forget_named("chat-prose-");
         forget_named("chat-heading-");
         forget_named("chat-quote-");
