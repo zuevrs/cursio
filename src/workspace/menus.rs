@@ -406,9 +406,12 @@ impl Workspace {
         }
     }
 
+    /// Opens the menu `kind` of a pane. A Browser pane and a page (the new tab's page, `start_tab.rs`) have the menu of what is done to the pane itself (`browser_menu_lines`): a page lies
+    /// over a Thread whose agent is warm and was chosen by nobody, so its session to copy, its fork and its agent's settings would be doors to nothing while nothing is chosen.
     fn open_menu_of_pane(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, kind: PaneMenuKind, window: &mut Window, cx: &mut Context<Self>) {
         self.note_focus(id, cx);
-        let menu = if self.is_browser_pane(id) { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
+        let is_page = self.panes.get(&id).is_some_and(|pane| pane.page);
+        let menu = if self.is_browser_pane(id) || is_page { self.browser_menu_lines(id, cx) } else { pane_menu_lines(kind, self.pane_facts(id, kind, cx)) };
         self.open_menu_lines(id, at, menu, window, cx);
     }
 
