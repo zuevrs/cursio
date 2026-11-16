@@ -93,8 +93,10 @@ fn a_folder_with_no_git_that_was_opened_is_a_new_tab_in_it_and_a_project_that_is
         assert_eq!(ws.tabs.len(), 2, "a new tab opens, and the one that was there stays");
         assert_eq!(front_of(ws, cx), (Some(notes.clone()), Some((notes.clone(), projects::Kind::Folder))), "the tab is in the folder, a project of its own");
         assert_eq!(ws.projects.recents.list(), std::slice::from_ref(&notes), "and it is kept with the projects that were worked in");
-        // The chip in the bar names it, as it names a repository, and has no branch to say.
-        assert!(ws.describe(cx).contains("bar: projects chip: Notes\n"), "{}", ws.describe(cx));
+        // The menu of the strip's chip lists it by its name, as it lists a repository. Mended by `build311_horizontal_project_chip` (his A912a, rule 8): the strip has the one chip, the
+        // scope's, and the old chip that named the project of the pane in front is not drawn there (`bar: projects chip: none`).
+        assert!(ws.scope_facts(cx).listed.iter().any(|listed| listed.root == notes && listed.name == "Notes"), "{:?}", ws.scope_facts(cx));
+        assert!(ws.describe(cx).contains("bar: projects chip: none\n"), "{}", ws.describe(cx));
         // What is inside it is in it, the nearest being the folder itself.
         let inside = notes.join("daily");
         std::fs::create_dir_all(&inside).expect("a subfolder");

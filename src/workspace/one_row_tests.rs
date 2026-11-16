@@ -106,8 +106,9 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
     seen.keys().map(String::as_str).collect()
 }
 
-/// The controls that only the bar has.
-const THE_BAR: [&str; 6] = ["palette", "files", "bar-more", "new-tab", "tab-strip", "strip-free"];
+/// The controls that only the bar has. The new tab's plus is not one of them any more (`build311_horizontal_project_chip`, his A914c, rule 8): the corner of a window in one row
+/// has its own, where the Sessions button stood, and the bar is not drawn there.
+const THE_BAR: [&str; 5] = ["palette", "files", "bar-more", "tab-strip", "strip-free"];
 
 /// The head of the first card keeps its own buttons inside it (the layout hunt's R04).
 #[path = "one_row_least_tests.rs"]
@@ -133,7 +134,7 @@ fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_th
         assert!(!gone.contains_key(name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
     }
     // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
-    assert!(gone.contains_key("side-show") && gone.contains_key("sessions"), "{:?}", names(&gone));
+    assert!(gone.contains_key("side-show") && gone.contains_key("new-tab") && !gone.contains_key("sessions"), "{:?}", names(&gone));
     // The Files panel at the right is a card of the row too, so its head is in the row (the gutter and the head's height down) and not 44 points down.
     cx.update(|cx| workspace.update(cx, |ws, _| ws.files.open = true));
     let with_files = boxes(cx, handle);
@@ -199,11 +200,13 @@ fn the_first_head_wears_the_room_of_the_windows_buttons_and_the_two_buttons_befo
     let (first, second) = (seen["pane-head-100"], seen["pane-head-101"]);
     // Mended to the new fact by `fix211b` and design34 (rule 8): the row begins at the gutter, 8 below the window's top edge, and not at the edge.
     assert_eq!((first[1], second[1]), (GUTTER + PANE_EDGE, GUTTER + PANE_EDGE), "both heads are in the one row, the gutter below the window's top edge inside the panes' borders");
-    let (show, sessions, tile, other_tile) = (seen["side-show"], seen["sessions"], seen["pane-head-tile-100"], seen["pane-head-tile-101"]);
+    // Mended to the new fact by `build311_horizontal_project_chip` (his A914c, rule 8): the second button of the capsule is the new tab's plus, and the Sessions button is gone.
+    let (show, plus, tile, other_tile) = (seen["side-show"], seen["new-tab"], seen["pane-head-tile-100"], seen["pane-head-tile-101"]);
     assert_eq!(show[0], BAR_LEFT, "the first control stands clear of the window's buttons where the bar's first stood: {show:?}");
-    assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= tile[0], "the way back, then Sessions, then the pane's own mark: {show:?} {sessions:?} {tile:?}");
-    assert!(sessions[0] + sessions[2] <= first[0] + first[2], "both are inside the first head: {sessions:?} {first:?}");
-    for button in [show, sessions] {
+    assert!(show[0] + show[2] <= plus[0] && plus[0] + plus[2] <= tile[0], "the way back, then the new tab's plus, then the pane's own mark: {show:?} {plus:?} {tile:?}");
+    assert!(plus[0] + plus[2] <= first[0] + first[2], "both are inside the first head: {plus:?} {first:?}");
+    assert!(!seen.contains_key("sessions"), "the clock is drawn nowhere: {:?}", names(&seen));
+    for button in [show, plus] {
         assert!((button[1] + button[3] / 2.0 - (first[1] + first[3] / 2.0)).abs() < 1.0, "the buttons are centred in the row: {button:?} {first:?}");
     }
     assert_eq!(other_tile[0] - second[0], crate::design::pane_head().left, "the other head is as it was: its mark stands at its own padding");
@@ -330,11 +333,12 @@ fn the_sessions_panel_wears_the_corner_when_it_is_open_at_the_left_and_the_first
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |ws| ws.files.sessions.open = true);
     run(cx, handle, &workspace, Command::HideTabList);
     let seen = boxes(cx, handle);
-    let (show, sessions, project, head, tile) = (seen["side-show"], seen["sessions"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
+    let (show, plus, project, head, tile) = (seen["side-show"], seen["new-tab"], seen["sessions-project"], seen["pane-head-100"], seen["pane-head-tile-100"]);
     assert_eq!(show[0], BAR_LEFT, "the corner is the panel's head: {show:?}");
     // Mended to the new fact by `fix211b` and design34 (rule 8): the one row is the gutter and the head's height down from the window's top edge, not the head's height.
     assert!(show[1] >= GUTTER && show[1] + show[3] <= GUTTER + crate::design::pane_head().height + 1.0, "in the one row: {show:?}");
-    assert!(show[0] + show[2] <= sessions[0] && sessions[0] + sessions[2] <= project[0], "the way back, Sessions, then the project of the panel: {show:?} {sessions:?} {project:?}");
+    // Mended again by `build311_horizontal_project_chip` (his A914c, rule 8): the new tab's plus stands where the Sessions button did.
+    assert!(show[0] + show[2] <= plus[0] && plus[0] + plus[2] <= project[0], "the way back, the new tab's plus, then the project of the panel: {show:?} {plus:?} {project:?}");
     assert!(head[0] > show[0] + show[2] && tile[0] - head[0] == crate::design::pane_head().left, "the pane's head is beside the panel and has only its own padding: {head:?} {tile:?}");
     assert_eq!(laid(cx, &workspace)[0].1.y, GUTTER);
 }

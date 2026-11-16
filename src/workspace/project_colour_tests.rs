@@ -238,21 +238,29 @@ fn a_swatch_pressed_in_the_menu_of_the_group_colours_the_group_and_the_edge_of_i
     assert!(!menu_is_open(cx, &scene));
 }
 
+/// Mended to the new fact of `build311_horizontal_project_chip` (his A912a, rule 8): the strip has ONE chip, `strip-scope-chip`, which names the project whose tabs the strip shows. With
+/// no scope (`All projects`) it names none and has no mark, and a right press on it opens the menu of the project of the pane in front (the colour is chosen there); with that project the
+/// scope the chip wears the mark, and the strip has the two tabs of the project, each with its edge.
 #[gpui_kit::test]
 fn the_chip_in_the_bar_and_the_tabs_of_the_strip_wear_the_colour_too(cx: &mut TestAppContext) {
     let scene = scene(cx, State::default(), TabsLayout::Horizontal, &app(), &other());
-    assert!(names(cx, &scene, "projects-chip-colour").is_empty() && names(cx, &scene, "tab-colour").is_empty());
+    assert!(names(cx, &scene, "strip-scope-colour").is_empty() && names(cx, &scene, "tab-colour").is_empty());
 
-    // The right click is on the chip that names the project of the pane in front.
-    right_click(cx, &scene, "projects-chip", "projects-chip");
+    // The right click is on the chip; with no scope it is the menu of the project of the pane in front.
+    right_click(cx, &scene, "strip-scope-chip", "strip-scope-chip");
     assert!(menu_is_open(cx, &scene), "the menu of the project is open");
     click(cx, scene.handle, "project-colour-", "project-colour-red");
     assert_eq!(colour_of(cx, &scene, &app()), Some(0));
     in_its_project(cx, &scene, &app());
-    let mark = names(cx, &scene, "projects-chip-colour");
-    assert_eq!(mark, vec!["projects-chip-colour".to_string()], "the chip has its mark; drawn now:\n{}", crate::probe::all());
+    assert!(names(cx, &scene, "strip-scope-colour").is_empty(), "All projects is no project: the chip has no mark yet");
+    scene.view.update(cx, |ws, cx| {
+        ws.strip_scope = Some(app());
+        cx.notify();
+    });
+    let mark = names(cx, &scene, "strip-scope-colour");
+    assert_eq!(mark, vec!["strip-scope-colour".to_string()], "with the project as the scope the chip has its mark; drawn now:\n{}", crate::probe::all());
     let strip = names(cx, &scene, "tab-colour");
-    assert_eq!(strip, vec!["tab-colour-0".to_string(), "tab-colour-1".to_string()], "the two tabs of the project have the edge, the third has not");
+    assert_eq!(strip, vec!["tab-colour-0".to_string(), "tab-colour-1".to_string()], "the two tabs of the project have the edge, and the third is not in the strip");
     let said = described(cx, &scene);
     assert!(said.lines().filter(|line| line.contains("[project colour: red]")).count() == 2, "{said}");
 }
@@ -260,7 +268,7 @@ fn the_chip_in_the_bar_and_the_tabs_of_the_strip_wear_the_colour_too(cx: &mut Te
 #[gpui_kit::test]
 fn the_keys_of_the_menu_reach_the_row_of_colours_and_give_the_next_one(cx: &mut TestAppContext) {
     let scene = scene(cx, State::default(), TabsLayout::Horizontal, &app(), &other());
-    right_click(cx, &scene, "projects-chip", "projects-chip");
+    right_click(cx, &scene, "strip-scope-chip", "strip-scope-chip");
     assert!(menu_is_open(cx, &scene));
     // The menu is opened with its first row lit (the lock): one press of Down reaches the colours, and Return gives the first colour.
     press(cx, &scene, "down");
@@ -268,12 +276,12 @@ fn the_keys_of_the_menu_reach_the_row_of_colours_and_give_the_next_one(cx: &mut 
     assert_eq!(colour_of(cx, &scene, &app()), Some(0), "the row gives the first colour");
     assert!(!menu_is_open(cx, &scene), "and the menu is gone");
     // The same again gives the next.
-    right_click(cx, &scene, "projects-chip", "projects-chip");
+    right_click(cx, &scene, "strip-scope-chip", "strip-scope-chip");
     press(cx, &scene, "down");
     press(cx, &scene, "enter");
     assert_eq!(colour_of(cx, &scene, &app()), Some(1));
     // Escape leaves the menu and changes nothing.
-    right_click(cx, &scene, "projects-chip", "projects-chip");
+    right_click(cx, &scene, "strip-scope-chip", "strip-scope-chip");
     press(cx, &scene, "escape");
     assert_eq!(colour_of(cx, &scene, &app()), Some(1));
 }

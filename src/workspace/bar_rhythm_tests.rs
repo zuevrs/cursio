@@ -10,7 +10,7 @@ use gpui_kit::TestAppContext;
 const WIDTHS: [f32; 4] = [410.0, 700.0, 1100.0, 1600.0];
 
 /// What the bar can draw that is pressed, by the names the scripts know; a name that a width does not draw (the room took it, or the window has no use for it) is not there.
-const PRESSED: [&str; 10] = ["tab-0", "tab-1", "new-tab", "tabs-all", "sessions", "palette", "bar-board", "files", "bar-more", "projects-chip"];
+const PRESSED: [&str; 9] = ["tab-0", "tab-1", "new-tab", "tabs-all", "strip-scope-chip", "palette", "bar-board", "files", "bar-more"];
 
 fn bar(cx: &mut TestAppContext, scene: &Scene) -> std::collections::BTreeMap<&'static str, [f32; 4]> {
     let all = spots(cx, scene.handle, "");

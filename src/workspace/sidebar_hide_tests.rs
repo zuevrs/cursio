@@ -607,9 +607,8 @@ fn the_list_button_of_the_bar_brings_the_drawer_and_the_same_place_puts_it_away_
     press_named(cx, handle, "tabs-list");
     assert!(
         !up(cx, &workspace),
-        "the same button, now the drawer's own, puts it away: {:?}, sessions {:?}, list {:?}, drawer {:?}",
+        "the same button, now the drawer's own, puts it away: {:?}, list {:?}, drawer {:?}",
         cause(cx, &workspace),
-        told.get("sessions"),
         told.get("tabs-list"),
         told.get("tabs-drawer")
     );
@@ -872,14 +871,17 @@ fn in_full_screen_the_drawers_buttons_stand_where_the_bars_buttons_stand(cx: &mu
     cx.update_window(handle, |_, window, _| window.toggle_fullscreen()).expect("the window is open");
     draw(cx, handle);
     let bar = spots(cx, handle, "");
-    let (sessions, list) = (bar["sessions"], bar["tabs-list"]);
-    assert!(sessions[0] < 40.0, "no traffic lights to leave room for: the first button begins at {}", sessions[0]);
+    // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the Sessions button that stood before it is drawn nowhere, in the bar or in the drawer, so the
+    // list's own button is the first of both.
+    let list = bar["tabs-list"];
+    assert!(list[0] < 40.0, "no traffic lights to leave room for: the first button begins at {}", list[0]);
+    assert!(!bar.contains_key("sessions"), "the bar has no Sessions button: {:?}", names(&bar));
     point_at(cx, handle, AT_THE_EDGE, MIDDLE);
     pass(cx, handle, 300);
     assert!(up(cx, &workspace), "the edge brings the drawer in full screen as it does in a window");
     let seen = spots(cx, handle, "");
-    assert_eq!(seen["sessions"], sessions, "Sessions stands where the bar's button stood: {:?}", names(&seen));
-    assert_eq!(seen["tabs-list"], list, "and so does the button that puts the drawer away");
+    assert!(!seen.contains_key("sessions"), "and the drawer has none: {:?}", names(&seen));
+    assert_eq!(seen["tabs-list"], list, "the button that puts the drawer away stands where the bar's button stood");
 }
 
 #[gpui_kit::test]

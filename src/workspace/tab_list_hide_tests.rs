@@ -160,15 +160,17 @@ fn the_first_button_of_the_head_puts_the_whole_list_away_and_the_bar_has_the_sam
         assert!(!gone.contains_key(name), "{name} is not drawn while the list is away: {:?}", names(&gone));
     }
     // Mended to the new fact by `build149` t2 (rule 8): a list that is put away leaves ONE row and no bar (his A570, `one_row.rs`), so the same button is in the
-    // first head of the panes, at the same distance from the window's left edge as the head's was and a row of the head's height down (the bar's was 44), Sessions
-    // is after it (the list is not in the layout then: its group `Earlier` is not on the screen, so the button stands where the bar's own would, `build297`), and the bar's
+    // first head of the panes, at the same distance from the window's left edge as the head's was and a row of the head's height down (the bar's was 44), the new tab's plus
+    // is after it (mended again by `build311_horizontal_project_chip`, his A914c: the Sessions button that stood there left the capsule, the older sessions are ⇧⌘S, the
+    // palette, a line of the `...` menu and the list's group `Earlier`), and the bar's
     // `side-front-name-0` (the tab in front named) and `tabs-all` (the door to the other tabs) are gone with the bar: the head names
     // the pane, and the other tabs are the list that this button brings back, the search and the overview.
-    let (show, kept) = (gone["side-show"], gone["sessions"]);
+    let (show, kept) = (gone["side-show"], gone["new-tab"]);
     assert!(near(show[0], hide[0]), "the way back is where the way away was, across: {show:?} {hide:?}");
     let head = gone["pane-head-100"];
     assert!(near(show[1] + show[3] / 2.0, head[1] + head[3] / 2.0), "and in the middle of the first head, which is the row now: {show:?} {head:?}");
-    assert!(near(kept[0], show[0] + show[2] + controls::SM), "and Sessions is one gap after it: {kept:?} {show:?}");
+    assert!(near(kept[0], show[0] + show[2] + controls::SM), "and the new tab's plus is one gap after it: {kept:?} {show:?}");
+    assert!(!gone.contains_key("sessions"), "the clock is drawn nowhere: {:?}", names(&gone));
     assert!(!gone.contains_key("side-front-name-0") && !gone.contains_key("tabs-all"), "the bar is not drawn, so neither is what it had: {:?}", names(&gone));
 
     press(cx, handle, "side-show");
@@ -299,9 +301,9 @@ fn body_of<'a>(source: &'a str, head: &str) -> &'a str {
 }
 
 #[test]
-fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
-    let sessions = body_of(include_str!("bar.rs"), "pub(super) fn sessions_toggle");
-    assert!(sessions.contains("assets::HISTORY") && !sessions.contains("assets::PANEL_LEFT"), "{sessions}");
+fn the_panel_sign_is_the_hide_button_and_the_clock_is_a_line_of_the_menu_and_no_button() {
+    // The Sessions button is gone from the bar, the corner and the drawer (`build311_horizontal_project_chip`, his A912a and A914c): the clock is the sign of a line of the menu only.
+    assert!(!include_str!("bar.rs").contains("fn sessions_toggle"), "the bar has no Sessions button any more");
     // A list at the right (`tabs_side`, build187) wears the panel at ITS edge: the two buttons ask `panel_sign`, which holds both signs, the left edge's panel for a list at the
     // left (the one a window draws for its sidebar, as it always was) and the right edge's for a list at the right.
     let sign = body_of(include_str!("sidebar_hide.rs"), "pub(super) fn panel_sign");

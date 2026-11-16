@@ -4,7 +4,8 @@
 //! of the palette, the View menu's `Go to a Project…`, and a line `Projects` of the bar's one menu, which every button that is not drawn has.
 //! The windows are GPUI's test platform and nothing is saved anywhere.
 //! Mended by `build297_sessions_in_the_list` (his A857, rule 8): with the tabs in the list the heading of each project is the way to it, so the bar has no chip at all, and no line
-//! of the one menu for it; the strip keeps the chip as it was.
+//! of the one menu for it; the strip kept the chip as it was. Mended again by `build311_horizontal_project_chip` (his A912a, rule 8): the strip's one chip is the scope's (`strip_scope.rs`),
+//! so a bar that has the strip has no second chip for the project of the pane in front; the old chip stays in the bar whose list is away (here: a list that hides itself).
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::spots;
@@ -83,9 +84,16 @@ fn chip_line(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> String {
     cx.update(|cx| workspace.read(cx).describe(cx).lines().find(|line| line.starts_with("bar: projects chip:")).unwrap_or("").to_string())
 }
 
-/// What the bar does with the chip as the pane in front goes into a project and out of it again, with the tabs in `layout` (the strip: the list has no chip at all, below).
-fn the_chip_follows_the_project(cx: &mut TestAppContext, layout: TabsLayout) {
+/// What the bar does with the old chip as the pane in front goes into a project and out of it again, in a window whose list hides itself (the bar is drawn, without a strip).
+fn the_chip_follows_the_project(cx: &mut TestAppContext) {
+    let layout = TabsLayout::Vertical;
     let (_guard, handle, workspace) = open(cx, layout);
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            ws.config.tabs_hide = crate::config::TabsHide::Auto;
+            cx.notify();
+        })
+    });
     let none = boxes_in(cx, handle, &workspace, None);
     assert!(!none.contains_key("projects-chip"), "{layout:?}: a pane in no project has no chip: {:?}", none.keys().collect::<Vec<_>>());
     assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{layout:?}: and the describe does not name a chip that is not drawn");
@@ -114,8 +122,23 @@ fn with_the_tabs_in_the_list_the_bar_has_no_chip_for_any_pane_and_the_menu_no_li
 }
 
 #[gpui_kit::test]
-fn a_pane_in_no_project_has_no_chip_and_a_pane_in_one_has_it_with_the_tabs_in_the_strip(cx: &mut TestAppContext) {
-    the_chip_follows_the_project(cx, TabsLayout::Horizontal);
+fn a_pane_in_no_project_has_no_chip_and_a_pane_in_one_has_it_with_a_list_that_hides_itself(cx: &mut TestAppContext) {
+    the_chip_follows_the_project(cx);
+}
+
+/// `build311_horizontal_project_chip` (his A912a): with the tabs along the top the bar has ONE chip, the strip's (`strip-scope-chip`), for a pane in a project and for a pane in none; the
+/// old chip that named the project of the pane in front is not drawn, the describe says `none` for it, and the one menu has no line for it (the scope chip is the project's door).
+#[gpui_kit::test]
+fn with_the_tabs_in_the_strip_the_scope_chip_is_the_one_chip_and_the_old_project_chip_is_not_drawn(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, TabsLayout::Horizontal);
+    for root in [None, Some("/work/alpha")] {
+        let seen = boxes_in(cx, handle, &workspace, root);
+        assert!(seen.contains_key("strip-scope-chip"), "{root:?}: the strip's chip is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+        assert!(!seen.contains_key("projects-chip"), "{root:?}: and no second chip for the project of the pane in front: {:?}", seen.keys().collect::<Vec<_>>());
+        assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{root:?}: the describe names no chip that is not drawn");
+        assert!(!menu_has_a_line_for(cx, &workspace, "projects-chip"), "{root:?}: and the one menu has no line for the old chip");
+        assert!(seen.contains_key("palette"), "{root:?}: the rest of the bar is drawn, and the search where it stands: {:?}", seen.keys().collect::<Vec<_>>());
+    }
 }
 
 #[gpui_kit::test]

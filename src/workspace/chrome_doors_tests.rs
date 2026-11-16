@@ -1,7 +1,8 @@
 //! The doors that moved into the list of tabs have no button in the vertical layout (`build297_sessions_in_the_list`, his A857, the study `research95`, R5): the Sessions are the
 //! list's own group `Earlier` and a project is its heading, so while the list stands in the layout, at either edge, neither the bar nor the list's head has the Sessions button
-//! or the project's chip. The strip (the tabs along the top, or a window under 480 points), a list that is put away (the window in one row, whose first head wears the Sessions
-//! button) and the drawer of a list that hides itself keep both doors where they were, and a button that a person hid is still a line of the one menu there and none where the
+//! or the project's chip. Since `build311_horizontal_project_chip` (his A912a and A914c) the clock is drawn nowhere else either: the strip (the tabs along the top, or a window under
+//! 480 points) has the chip of the scope in the place of the bar's project chip, a list that is put away (the window in one row, whose first head wears the new tab's plus) and the
+//! drawer of a list that hides itself have a line of the one menu for the Sessions, and a button that a person hid is still a line of the one menu there and none where the
 //! list holds the door. The keys, the commands and the palette's lines are the
 //! same everywhere. The plan itself is data (`chrome_buttons::plan`, its own tests); these are the windows that draw it. GPUI's test platform; nothing is saved anywhere.
 
@@ -85,12 +86,6 @@ fn names(seen: &BTreeMap<String, [f32; 4]>) -> Vec<&str> {
     seen.keys().map(String::as_str).collect()
 }
 
-/// Whether the bar holds the door `id`: its button is drawn, or it is a line of the one menu because the room or the person's choice took it (the chip is the first thing a
-/// narrow bar gives up).
-fn bar_holds(seen: &BTreeMap<String, [f32; 4]>, away: &[&'static str], id: &str) -> bool {
-    seen.contains_key(id) || away.contains(&id)
-}
-
 #[gpui_kit::test]
 fn a_wide_list_has_neither_the_sessions_button_nor_the_projects_chip_in_its_head_or_the_bar(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |_| {});
@@ -106,45 +101,53 @@ fn a_wide_list_has_neither_the_sessions_button_nor_the_projects_chip_in_its_head
     }
 }
 
+/// Mended to the new fact (`build311_horizontal_project_chip`, his A912a, rule 8): the strip has no clock and no project chip of the bar's. It has the chip of the scope at the left of
+/// the tabs (`strip_scope.rs`), and the Sessions are a line of the one menu, as they are in the chip's menu, the key and the palette.
 #[gpui_kit::test]
-fn the_tabs_along_the_top_keep_both_doors_in_the_bar(cx: &mut TestAppContext) {
+fn the_tabs_along_the_top_have_the_scopes_chip_and_a_menu_line_for_the_sessions_and_neither_old_button(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, |_| {});
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Strip);
-    assert!(seen.contains_key("sessions") && seen.contains_key("projects-chip"), "the strip's bar holds both: {:?}", names(&seen));
-    assert!(away(cx, &workspace).iter().all(|id| !["sessions", "projects-chip"].contains(id)), "and has no line for what it draws: {:?}", away(cx, &workspace));
+    assert!(seen.contains_key("strip-scope-chip"), "the strip's chip is there: {:?}", names(&seen));
+    assert!(!seen.contains_key("sessions") && !seen.contains_key("projects-chip"), "the clock and the bar's project chip are not drawn in the strip's row: {:?}", names(&seen));
+    let lines = away(cx, &workspace);
+    assert!(lines.contains(&"sessions"), "the Sessions are a line of the one menu: {lines:?}");
+    assert!(!lines.contains(&"projects-chip"), "the strip's chip is the project's door, so it has no line: {lines:?}");
 }
 
 #[gpui_kit::test]
-fn a_vertical_window_under_480_points_has_the_strip_and_keeps_both_doors(cx: &mut TestAppContext) {
+fn a_vertical_window_under_480_points_has_the_strip_and_its_chip(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 410.0, TabsLayout::Vertical, |_| {});
     let seen = boxes(cx, handle, &workspace);
     let lines = away(cx, &workspace);
     assert_eq!(column(cx, &workspace, 410.0), Column::Strip, "no room for the list: the tabs go along the top, whatever the setting says");
-    assert!(seen.contains_key("sessions"), "the Sessions button stays: {:?}", names(&seen));
-    assert!(bar_holds(&seen, &lines, "projects-chip"), "and the project is the bar's (its chip is the first to give way to the room, and then it is a line of the menu): {lines:?}");
+    assert!(seen.contains_key("strip-scope-chip"), "the strip's chip stays, narrow as the window is: {:?}", names(&seen));
+    assert!(!seen.contains_key("sessions") && !seen.contains_key("projects-chip"), "{:?}", names(&seen));
+    assert!(lines.contains(&"sessions") && !lines.contains(&"projects-chip"), "the Sessions are a line of the menu and the project is the chip's: {lines:?}");
 }
 
-/// A list that is put away is the window in one row (`one_row.rs`): no bar is drawn, and the first head wears the way back for the list and the Sessions button, which is why the
-/// list's own rows are no home for the Sessions then. The plan still gives both doors to the bar, and that window has no bar to draw the chip in, as it had none before the
-/// Sessions moved (the folder and the branch are in the head's words).
+/// A list that is put away is the window in one row (`one_row.rs`): no bar is drawn, and the first head wears the way back for the list and, since `build311_horizontal_project_chip`
+/// (his A914c), the new tab's plus in place of the clock. The Sessions are a line of the one menu there, and that window has no bar to draw the project's chip in, as it had none
+/// before the Sessions moved (the folder and the branch are in the head's words).
 #[gpui_kit::test]
-fn a_list_that_is_put_away_leaves_the_sessions_button_to_the_first_head_and_the_chip_to_the_bar_that_is_not_drawn(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_leaves_the_plus_to_the_first_head_and_the_chip_to_the_bar_that_is_not_drawn(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |ws| ws.sidebar.away = true);
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Away);
-    assert!(seen.contains_key("side-show") && seen.contains_key("sessions"), "the way back for the list, and the Sessions button after it: {:?}", names(&seen));
+    assert!(seen.contains_key("side-show") && seen.contains_key("new-tab"), "the way back for the list, and the new tab's plus after it: {:?}", names(&seen));
+    assert!(!seen.contains_key("sessions"), "the clock is gone from the capsule: {:?}", names(&seen));
     let plan = chrome_buttons::plan(chrome_buttons::Facts { column: Column::Away, hidden: &chrome_buttons::Hidden::default(), update: false, waits: false });
-    assert_eq!((plan.sessions, plan.projects), (chrome_buttons::Home::Bar, chrome_buttons::Home::Bar), "the plan leaves both doors to the bar");
+    assert_eq!((plan.sessions, plan.projects), (chrome_buttons::Home::Menu, chrome_buttons::Home::Bar), "the Sessions are a line of the menu, the chip is the bar's");
     assert!(!seen.contains_key("projects-chip"), "a window in one row has no bar, so no chip: {:?}", names(&seen));
 }
 
 #[gpui_kit::test]
-fn a_list_that_hides_itself_keeps_the_sessions_button_in_the_bar(cx: &mut TestAppContext) {
+fn a_list_that_hides_itself_has_no_clock_in_the_bar_either(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, |ws| ws.config.tabs_hide = TabsHide::Auto);
     let seen = boxes(cx, handle, &workspace);
     assert_eq!(column(cx, &workspace, 1000.0), Column::Away, "a list that is in its drawer is not in the layout");
-    assert!(seen.contains_key("sessions"), "the bar has the Sessions button, the panel is at the left as it always was: {:?}", names(&seen));
+    assert!(!seen.contains_key("sessions"), "the bar has no Sessions button: {:?}", names(&seen));
+    assert!(away(cx, &workspace).contains(&"sessions"), "the Sessions are a line of the one menu: {:?}", away(cx, &workspace));
 }
 
 #[gpui_kit::test]
@@ -191,8 +194,11 @@ fn a_button_that_was_hidden_is_a_line_of_the_menu_in_the_strip_and_none_where_th
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, move |ws| ws.config.bar_buttons_hidden = hidden());
     let seen = boxes(cx, handle, &workspace);
     assert!(!seen.contains_key("sessions") && !seen.contains_key("projects-chip"), "the person hid both: {:?}", names(&seen));
+    // Mended to the new fact (`build311_horizontal_project_chip`, rule 8): the clock is a line of the one menu with the person's word or without it, and the strip's chip of the scope is
+    // nobody's to hide, so the old word `projects-chip` does nothing to it and gives no line.
+    assert!(seen.contains_key("strip-scope-chip"), "the chip of the strip is still there: {:?}", names(&seen));
     let lines = away(cx, &workspace);
-    assert!(lines.contains(&"sessions") && lines.contains(&"projects-chip"), "each is a line of the one menu in the strip: {lines:?}");
+    assert!(lines.contains(&"sessions") && !lines.contains(&"projects-chip"), "the Sessions are a line of the one menu in the strip, the chip has none: {lines:?}");
     // The same file in the vertical layout: the list holds both doors, and the words stay in the file and do nothing.
     cx.update(|cx| {
         workspace.update(cx, |ws, cx| {
