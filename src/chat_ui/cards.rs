@@ -2006,16 +2006,21 @@ pub(super) fn do_action(view: &WeakEntity<ChatView>, action: Action, ix: usize, 
     .ok();
 }
 
-/// What shows where the pointer is on the message (`group` is its column) or the keyboard is among its buttons. It stays in the layout
-/// and in the tab order, so that nothing moves when it shows and the keyboard can reach it (an element that is not drawn is no stop of the
-/// keyboard): it is faded in, and not drawn late.
-pub(super) fn when_pointed(element: gpui_kit::Stateful<Div>, group: SharedString) -> gpui_kit::Stateful<Div> {
-    element.opacity(0.0).group_hover(group, |style| style.opacity(1.0)).in_focus(|style| style.opacity(1.0))
+/// What shows where the pointer is on a message (`on`) or the keyboard is among its buttons: `line`, faded in over `COME` (100 ms) when the pointer comes and out over the same when it goes,
+/// where a style that the library lit by the hover of a group flashed it. The line stays in the layout and in the tab order, so that nothing moves when it shows and the keyboard can
+/// reach it (an element that is not drawn is no stop of the keyboard): it is faded, and not drawn late. The keyboard among the buttons shows them at once. Where motion is not wanted the line
+/// is there or not in the frame that the pointer comes or goes. `id` is the fade's own, which the kit keeps from one frame to the next.
+pub(super) fn pointed_fade(id: gpui_kit::ElementId, on: bool, line: gpui_kit::Stateful<Div>, window: &mut Window, cx: &mut App) -> AnyElement {
+    // The kit's transition runs on the wall clock, which a run that steps its motion by hand (`CURSIO_MOTION=step`) cannot step: there the line is there or not at once, as
+    // a picture of such a run wants it (of how things end up).
+    let time = if widgets::moves() && !widgets::step_mode() { widgets::Tempo::COME.time } else { Duration::ZERO };
+    let shown = gpui_kit::base::motion::transition(id, if on { 1.0_f32 } else { 0.0 }, gpui_kit::base::motion::Transition::new(time), window, cx);
+    crate::probe::with_opacity(shown, (0.0, 0.0), line.opacity(shown).in_focus(|style| style.opacity(1.0)))
 }
 
 /// The line of the buttons under an answer, faded in over `COME` (100 ms) when the pointer comes onto the message and out
-/// over the same when it leaves (F14), where `when_pointed` flashed them; the last answer of a turn that is over has it too (his A933g). `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`);
-/// the keyboard among the buttons shows them at once, as it did. Where motion is not wanted the line is there or not in the frame that the pointer comes or goes.
+/// over the same when it leaves (F14); the last answer of a turn that is over has it too (his A933g). `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`);
+/// the keyboard among the buttons shows them at once, as it did. Where motion is not wanted the line is there or not in the frame that the pointer comes or goes (`pointed_fade`).
 #[derive(IntoElement)]
 struct Pointed {
     ix: usize,
@@ -2025,12 +2030,7 @@ struct Pointed {
 
 impl RenderOnce for Pointed {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        // The kit's transition runs on the wall clock, which a run that steps its motion by hand (`CURSIO_MOTION=step`) cannot step: there the line is there or not at once, as
-        // a picture of such a run wants it (of how things end up).
-        let time = if widgets::moves() && !widgets::step_mode() { widgets::Tempo::COME.time } else { Duration::ZERO };
-        let id: gpui_kit::ElementId = ("chat-strip-fade", self.ix).into();
-        let shown = gpui_kit::base::motion::transition(id, if self.on { 1.0_f32 } else { 0.0 }, gpui_kit::base::motion::Transition::new(time), window, cx);
-        crate::probe::with_opacity(shown, (0.0, 0.0), self.line.opacity(shown).in_focus(|style| style.opacity(1.0)))
+        pointed_fade(("chat-strip-fade", self.ix).into(), self.on, self.line, window, cx)
     }
 }
 
@@ -2191,12 +2191,28 @@ pub(super) fn corner_button(id: (&'static str, usize), icon: &'static str, theme
         .custom(look)
 }
 
+/// The corner of his message as the row sets it (`message_corner`): `line` is faded in with the pointer as the buttons under an answer are (`Pointed`), and `fades` says whether it is: a question under the
+/// message keeps it in sight. `on` is whether the pointer is on the message, as the Thread holds it (`ChatView::strip_hover`).
+#[derive(IntoElement)]
+pub(super) struct Corner {
+    ix: usize,
+    on: bool,
+    pub(super) fades: bool,
+    line: gpui_kit::Stateful<Div>,
+}
+
+impl RenderOnce for Corner {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        if self.fades { pointed_fade(("chat-corner-fade", self.ix).into(), self.on, self.line, window, cx) } else { self.line.into_any_element() }
+    }
+}
+
 /// The corner of his message: the time that he said it, quiet, and the buttons of it (`chat_msgs::actions`), at the right, as wide as
 /// `user_box::CORNER_ROOM` at the most. It is in the layout all the time, so that the box keeps its height with or without it: it is
-/// faded in while the pointer is over the message or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
-/// one that began the last turn that is over), and stays while a question is under the message. No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its
-/// own: it does not open or cut the box under it.
-pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, cx: &App) -> gpui_kit::Stateful<Div> {
+/// faded in over `COME` (100 ms) while the pointer is over the message (`Pointed`, which `pointer_here` tells) or the keyboard is among its buttons, on every message (his A933g: it was there for good on the
+/// one that began the last turn that is over), out over the same when the pointer goes, and stays while a question is under the message. Where motion is not wanted it is there or not in the frame that the pointer
+/// comes or goes. No frame and no fill but the tone that a button takes while it is pointed at. A press on a button is its own: it does not open or cut the box under it.
+pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> Corner {
     // The corner is on the box, which is a lit step of its own in every scheme: its quiet words and the tone of a lit button follow it.
     let theme = user_box::corner_theme(theme);
     let pointed = user_box::pointed(&theme);
@@ -2226,7 +2242,8 @@ pub(super) fn message_corner(ix: usize, facts: &StripFacts, has_questions: bool,
         .gap(px(2.0))
         .children(time)
         .children(buttons);
-    if has_questions { corner } else { when_pointed(corner, group) }
+    let on = view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
+    Corner { ix, on, fades: !has_questions, line: corner }
 }
 
 /// What stands under a message while taking it back is asked about or is in the way: what git says that putting the files back would

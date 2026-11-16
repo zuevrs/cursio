@@ -504,6 +504,7 @@ mod list_soft_edges;
 mod list_arrival;
 mod strip_cluster;
 mod strip_fade;
+mod pointed_corner;
 mod well_rule;
 mod well_cap;
 mod turn_end_lines;

@@ -144,7 +144,9 @@ fn a_past_message_of_one_line_has_the_fill_of_the_box_at_rest_and_no_more_and_th
 #[gpui_kit::test]
 fn the_corner_of_every_message_of_his_is_clear_until_the_pointer_is_on_its_row_and_stands_in_the_row_all_the_same(cx: &mut TestAppContext) {
     // Mended to the new fact (his A933g): the corner stood for good on the message that began the last turn that is over and came with the pointer on every other; it comes with the
-    // pointer on all of them now, and stays in sight while a question is under the message. Its opacity is what the element is given (the window records none for it).
+    // pointer on all of them now, and stays in sight while a question is under the message. Mended again to the new fact (the corner fades in and out, `cards::Pointed`'s way): its opacity is
+    // no longer the one that the element is given but the fade's, which the window records (`pointed_corner.rs` reads it drawn, at rest, at 50 ms and at 110 ms), so what is held here is whether
+    // the corner is asked to fade.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, two_turns("fix the build"));
     size_to(cx, handle, 860.0, 760.0);
     let found = boxes(cx, handle);
@@ -155,10 +157,10 @@ fn the_corner_of_every_message_of_his_is_clear_until_the_pointer_is_on_its_row_a
             let item = Item::User { text: words.into(), queued: false, files: Vec::new() };
             let facts = strip_facts(ix, &item, &weak, cx).expect("facts");
             assert!(facts.can_edit, "message {ix}: the agent is quiet, a press edits it");
-            let mut corner = message_corner(ix, &facts, false, theme, &weak, SharedString::from("a-row"), cx);
-            assert_eq!(corner.style().opacity, Some(0.0), "message {ix}: the corner is clear until the pointer is on the row, whichever turn it began");
-            let mut asked = message_corner(ix, &facts, true, theme, &weak, SharedString::from("a-row"), cx);
-            assert_eq!(asked.style().opacity, None, "message {ix}: a question under the message keeps its corner in sight");
+            let corner = message_corner(ix, &facts, false, theme, &weak, cx);
+            assert!(corner.fades, "message {ix}: the corner is clear until the pointer is on the row, whichever turn it began");
+            let asked = message_corner(ix, &facts, true, theme, &weak, cx);
+            assert!(!asked.fades, "message {ix}: a question under the message keeps its corner in sight");
         }
     });
     for ix in [0, 3] {

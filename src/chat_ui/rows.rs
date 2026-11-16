@@ -559,9 +559,8 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         return div().into_any_element();
     }
     let open_run = matches!(slot.shown, Shown::Run(_)) && run_is_open;
-    // What can be done with a message is its buttons, which show while the pointer is over the message (its whole column is the group) or
-    // the keyboard is among them: in the corner of his box, and in a row under the agent's answer.
-    let group: SharedString = format!("msg-{ix}").into();
+    // What can be done with a message is its buttons, which fade in while the pointer is over the message (its whole column: `pointer_here` tells it) or
+    // the keyboard is among them: in the corner of what the user said, and in a row under the agent's answer.
     let own = |cx: &mut App| -> AnyElement {
         match item {
             Item::User { text, files, .. } => {
@@ -570,7 +569,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 match carried {
                     Some(facts) => carried::card(&facts, text, ix, theme, view, cx),
                     None => {
-                        let row = user_row(text, files, ix, item, theme, view, group.clone(), window, cx);
+                        let row = user_row(text, files, ix, item, theme, view, window, cx);
                         // A message that was said before the agent was up has the quiet mark under its words, until the agent has it.
                         let mark = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.early_mark(ix))).ok().flatten();
                         match mark {
@@ -641,8 +640,9 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
     let inside = matches!(slot.shown, Shown::Inside(_));
     // The words that a fold has taken in have no buttons on the line of the fold.
     let strip = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { message_strip(ix, item, theme, view, cx) } else { None };
-    // The clear layer that tells the Thread whether the pointer is on this message, for the buttons that fade in with it (`cards::Pointed`).
-    let pointer = strip.as_ref().map(|_| pointer_here(ix, view));
+    // The clear layer that tells the Thread whether the pointer is on this message, for the buttons that fade in with it (`cards::Pointed`): the row of buttons under an answer and the
+    // corner of what the user said.
+    let pointer = (strip.is_some() || matches!(item, Item::User { .. })).then(|| pointer_here(ix, view));
     // The cards of the reviews that other agents made of the turn this answer ends stand under its buttons (`reviewer::card`).
     let reviews = if matches!(item, Item::Said(_)) && !matches!(slot.shown, Shown::Run(_)) { super::reviewer::review_cards(ix, theme, view, cx) } else { Vec::new() };
     let top_gap = if slot.fresh { 0.0 } else { slot.gap };
@@ -658,7 +658,6 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
         div()
             .relative()
             .pt(px(top_gap))
-            .group(group)
             .flex()
             .flex_col()
             .gap(px(S2))
@@ -1015,7 +1014,7 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 /// message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass) the cut is at the whole third line and `Show more` stands
 /// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
+pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
     let sender = crate::control::untagged(text);
     let text = sender.as_ref().map_or(text, |sender| sender.words);
@@ -1039,7 +1038,7 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let facts = strip_facts(ix, item, view, cx).filter(|facts| !facts.actions.is_empty());
     let can_edit = facts.as_ref().is_some_and(|facts| facts.can_edit);
     let questions = facts.as_ref().and_then(|facts| revert_questions(ix, facts.confirm.clone(), facts.asking.clone(), facts.then, theme, view));
-    let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, group, cx));
+    let corner = facts.as_ref().map(|facts| message_corner(ix, facts, questions.is_some(), theme, view, cx));
     // Files alone have no card to hold the corner: it is under their cards, at the right.
     let has_words = !text.trim().is_empty();
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };

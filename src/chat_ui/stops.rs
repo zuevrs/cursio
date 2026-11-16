@@ -12,7 +12,7 @@ impl ChatView {
     }
 
     /// A handle that is no stop and is only there to say that the keyboard is among what is under it: the words that show where the pointer
-    /// is on a row (`group_hover`) show where the keyboard is on it as well (`in_focus`), as `cards::when_pointed` does for a message.
+    /// is on a row (`group_hover`) show where the keyboard is on it as well (`in_focus`), as `cards::pointed_fade` does for a message.
     pub(super) fn group_handle(&self, name: &str, cx: &App) -> FocusHandle {
         self.stops.borrow_mut().entry(format!("{name}#group")).or_insert_with(|| cx.focus_handle()).clone()
     }
