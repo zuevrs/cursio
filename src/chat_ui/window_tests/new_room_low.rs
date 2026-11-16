@@ -37,6 +37,8 @@ const ROW: [&str; 3] = ["chat-new-folder", "chat-new-where", "chat-new-agent"];
 /// to the few points that were left, and its parts stood half behind the card. At each width and height of the first test the parts that the row has in a tall pane are ALL drawn, each
 /// over the card, inside the block and the pane and as tall as in the tall pane, or NONE is; the row is there exactly where the pane has the room for it (the block's own height less the
 /// 8 points under the card, which are the first that it gives), a higher pane never lacks a row that a lower one had, and the foot of the card is inside the pane in each.
+/// MENDED for r294 (build305's row, deliberate): the block is 108 now and the row needs 100, so the card of three, 103 points, has the room for it and no height of the first test leaves
+/// the row out any more; the list of this test begins with 94, a pane lower than any card of three, which is where the row gives way.
 #[gpui_kit::test]
 fn the_row_over_the_field_is_drawn_whole_or_not_at_all_in_a_pane_as_low_as_one_of_three_cards_of_a_tab(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = room_window(cx, "/home/someone/projects/work", Vec::new());
@@ -53,7 +55,7 @@ fn the_row_over_the_field_is_drawn_whole_or_not_at_all_in_a_pane_as_low_as_one_o
             let needs = block.3 - crate::scale::lens(S2);
             seen.push(format!("{width}: the row has {tall_parts:?}, its chip is {chip_high} high, the block {} and a pane needs {needs} for the row", block.3));
             let mut stood = Vec::new();
-            for height in [103.0f32, 112.0, 120.0, 140.0, 200.0] {
+            for height in [94.0f32, 103.0, 112.0, 120.0, 140.0, 200.0] {
                 let boxes = drawn(window, cx, width, height);
                 let (room, field) = (boxes.get("chat-state-room").copied(), boxes.get("chat-field").copied());
                 let parts = ROW.iter().copied().filter(|name| boxes.contains_key(*name)).collect::<Vec<_>>();
