@@ -1,4 +1,4 @@
-//! The closed line of a finished turn (b2039, the study `research105a`, R08): where the turn's time is told it says the time and little else (`Worked for 3s`,
+//! The closed line of a finished turn (b2039): where the turn's time is told it says the time and little else (`Worked for 3s`,
 //! and `last command failed` where the last command did), and what the agent did is the head of the turn once it is opened. The words are in
 //! `activity::closed_line` and `tests/closed_words.rs`; the Thread is the one of `failed_command_press.rs`.
 //!

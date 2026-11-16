@@ -1870,7 +1870,7 @@ pub fn stopped_line_words(raw_words: &str) -> String {
     "Stopped".to_string()
 }
 
-/// What an end of a turn says of how long the turn ran, after its first words: `after 3m 12s` (b2035, the study `research105a` R04: every end of a turn carries
+/// What an end of a turn says of how long the turn ran, after its first words: `after 3m 12s` (b2035: every end of a turn carries
 /// its duration, as Orca's `Interrupted after ...` and `Failed after ...` do). It is the turn's own time, told with the end (`Event::Done`), and no clock is read
 /// here. None where that time is not known: a turn that was told again from a history has none, and a turn that ran less than a second says nothing of it.
 pub fn after_words(secs: u64) -> Option<String> {

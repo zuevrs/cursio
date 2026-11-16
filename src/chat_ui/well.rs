@@ -1,5 +1,5 @@
 //! What the well of a command's output says of itself: how many lines stand in it at rest, how tall that is, and what it says of the lines under
-//! its edge (`b2031` with `b2034`, the study `research105a`, R03). A well that stopped at a height of 200 points cut a line in half wherever the
+//! its edge (`b2031` with `b2034`). A well that stopped at a height of 200 points cut a line in half wherever the
 //! 200 happened to fall (the `test result: FAILED` line of a failed run stood half a line high). Its box is the room over the first line and a
 //! whole number of lines now, so a line is shown whole or not at all; where more lines are under the edge, the last of them fades into the ground of
 //! the well (on a solid window only: a see-through one ends on the whole line and draws no gradient) and a quiet count under the well says how many

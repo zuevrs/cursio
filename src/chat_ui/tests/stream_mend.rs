@@ -1,4 +1,4 @@
-//! An answer that is being written stops inside a mark (b2042, the study `research105a`, R27; MonoCode's `streaming_tests.rs` is the pattern). The reader is the
+//! An answer that is being written stops inside a mark (b2042; MonoCode's `streaming_tests.rs` is the pattern). The reader is the
 //! text view's own parser (`parse_markdown`), so what is pinned is what a person would read: a raw `**`, a backtick or half an address in the middle of a
 //! sentence is read before the mend and is not read after it. What is stored is never changed (`mend` takes the shown part and makes another text), and an
 //! answer that is whole is not touched.

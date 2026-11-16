@@ -1,4 +1,4 @@
-//! `Continue` on the last `Stopped` line (b2045, the study `research105a`, R31): beside `Try again`, only on the last turn and only after his own Stop, and
+//! `Continue` on the last `Stopped` line (b2045): beside `Try again`, only on the last turn and only after his own Stop, and
 //! the press tells the agent to go on, once (`continue_where`: the press is the one of the strip that offers it where a restart cut a turn).
 
 use super::turn_end_lines::failed_after;

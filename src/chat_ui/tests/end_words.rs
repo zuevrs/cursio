@@ -1,4 +1,4 @@
-//! What an end of a turn says of how long the turn ran (b2035, the study `research105a`, R04), as words. The drawing is in `window_tests/turn_end_lines.rs`.
+//! What an end of a turn says of how long the turn ran (b2035), as words. The drawing is in `window_tests/turn_end_lines.rs`.
 
 use crate::chat_states;
 

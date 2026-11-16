@@ -686,7 +686,7 @@ impl ChatView {
         cx.notify();
     }
 
-    /// One press on `last command failed` of a CLOSED line (b2036, the study's R05): the run opens straight on the command that failed, with its output open, and
+    /// One press on `last command failed` of a CLOSED line (b2036): the run opens straight on the command that failed, with its output open, and
     /// the list is put on its row, in one cut and with no glide (`reveal`). Where two commands failed it is the first. A run in which no command went badly (the note
     /// was drawn for a command that the line counts and that this does not) is opened as the line opens. A press on the note of an open run shuts it, as the line
     /// does (`fold_row`).
