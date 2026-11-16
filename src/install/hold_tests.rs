@@ -3,8 +3,9 @@
 //! otherwise wait for itself the whole of `HOLD_WAIT` and then go on without any turn at all. It says that it holds the turn
 //! already, and does not wait (b47). A thread that does not have it still waits, as before. Every file is in a folder of the test's own.
 
+use super::files_tests::turn_within;
 use super::*;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 fn folder(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("cursio-hold-{name}-{}", std::process::id()));
@@ -18,16 +19,17 @@ fn a_second_hold_of_a_folder_in_the_thread_that_has_it_does_not_wait_for_itself(
     let dir = folder("itself");
     let file = dir.join("settings.json");
     let first = hold(&file);
-    let started = Instant::now();
-    let second = hold(&file);
-    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "waited {:?} for the turn that this very thread has", started.elapsed());
+    // The second is given no patience at all: a hold that had to wait for the turn would give up at once and say so, and one that knows the turn to be
+    // its thread's own neither waits nor gives up. That is what is looked at, and not how long a hold took (the first makes the file that stands for the
+    // folder, and on a Windows with a program that looks at every new file that takes a second).
+    let said = std::cell::RefCell::new(Vec::<String>::new());
+    let second = hold_for(&file, Duration::ZERO, |words| said.borrow_mut().push(words.to_string()));
+    assert!(said.borrow().is_empty(), "the second hold waited for the turn that this very thread has, and gave up: {:?}", said.borrow());
     assert!(!first.by_itself() && second.by_itself(), "the second one does not say that the turn is its own thread's already");
     drop(second);
     drop(first);
-    // Let go of both, the folder's turn is free for whoever asks.
-    let started = Instant::now();
-    let _again = hold(&dir.join("other.json"));
-    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "the turn was not free after both were let go: {:?}", started.elapsed());
+    // Let go of both, the folder's turn is free for whoever asks: it is asked for until it is given, for as long as a busy machine may take.
+    assert!(turn_within(&dir, Duration::from_secs(10)).is_some(), "the turn was not free after both were let go");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -160,9 +162,12 @@ fn the_turn_of_a_folder_makes_nothing_in_the_folder() {
 fn folders_that_are_not_the_same_are_not_the_same_turn() {
     let (a, b) = (folder("a"), folder("b"));
     let first = hold(&a.join("x.json"));
-    let started = Instant::now();
-    let second = hold(&b.join("x.json"));
-    assert!(started.elapsed() < crate::testkit::slack_below(Duration::from_secs(1), Duration::from_secs(5)), "{:?}", started.elapsed());
+    // The turn of `a` is held, and the turn of `b` is given all the same. It is asked for until it is given, and what is looked at is that it is given and
+    // not how long that took (on a Windows with a program that looks at every new file, the file that stands for a folder takes a second to make).
+    // The turn of `a`, asked for with no patience, is not given: the two are not one turn.
+    let second = turn_within(&b, Duration::from_secs(10));
+    assert!(second.is_some(), "the turn of a folder was not given while the turn of another was held");
+    assert!(hold_within(&a, Duration::ZERO).is_none(), "the turn of a folder was given while it was held");
     drop((first, second));
     let _ = std::fs::remove_dir_all(&a);
     let _ = std::fs::remove_dir_all(&b);

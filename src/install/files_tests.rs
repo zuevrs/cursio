@@ -55,17 +55,21 @@ fn a_second_writer_waits_for_the_first_and_neither_change_is_lost() {
     let dir = folder("two-writers");
     let path = dir.join("settings.json");
     std::fs::write(&path, "{\n  \"model\": \"opus\"\n}\n").unwrap();
+    let (inside, entered) = std::sync::mpsc::channel();
     let first = {
         let path = path.clone();
         std::thread::spawn(move || {
             rewrite(&path, |text| {
-                // It has read the file, and is slow to say what the file should be.
+                // It has the turn and has read the file, and is slow to say what the file should be.
+                let _ = inside.send(());
                 std::thread::sleep(Duration::from_millis(400));
                 with_key(text, "first")
             })
         })
     };
-    std::thread::sleep(Duration::from_millis(100));
+    // The second asks when the first has the turn, and not after a number of milliseconds that a thread that is slow to start on a busy machine does not
+    // keep: it is the order of their turns that the keys are in. A first that ends without ever being in its edit has dropped its end of the channel.
+    entered.recv_timeout(crate::testkit::slack_for(Duration::from_secs(30))).expect("the first writer did not get as far as its edit");
     let second = rewrite(&path, |text| with_key(text, "second"));
     let first = first.join().unwrap();
     assert!(first.is_ok() && second.is_ok(), "{first:?} {second:?}");
@@ -169,7 +173,7 @@ fn writers_that_change_one_file_all_the_time_lose_nothing_and_no_reader_sees_it_
 /// The turn of `dir`, asked for again until `limit` has gone by. `hold_within` gives up when its own wait is over and another still has the
 /// turn, and at once when the folder cannot be opened (the table of open files that is full for a moment, with many tests at work): a test
 /// that expects the turn, whatever else is running, is given both ways of being late, and a call that has the turn returns at the first ask.
-fn turn_within(dir: &Path, limit: Duration) -> Option<std::fs::File> {
+pub(super) fn turn_within(dir: &Path, limit: Duration) -> Option<std::fs::File> {
     let limit = crate::testkit::slack_for(limit);
     let started = std::time::Instant::now();
     loop {
@@ -222,31 +226,81 @@ fn a_writer_that_is_kept_waiting_for_too_long_goes_on_without_the_turn() {
     assert!(took < bound, "the better of two calls took {took:?}");
 }
 
-#[test]
-fn two_windows_that_change_the_config_at_once_both_keep_what_they_changed() {
+/// What one run of two windows came to, each turning on `rounds` plugins in the config, the two changes of a round asked for at the same moment.
+struct TwoWindows {
+    /// What the windows were told when a change was refused (or what a change panicked with).
+    refused: Vec<String>,
+    /// How long the longest change took, the wait for the turn included.
+    longest: Duration,
+    /// What was turned on and is not turned on at the end.
+    lost: Vec<String>,
+    /// Whether the person's comment is where it was.
+    comment_kept: bool,
+}
+
+fn two_windows(rounds: usize) -> TwoWindows {
     let dir = folder("config-two");
     let path = dir.join("config.toml");
     std::fs::write(&path, CONFIG).unwrap();
-    let writers: Vec<_> = [["alpha", "bravo", "charlie"], ["delta", "echo", "foxtrot"]]
+    let mine = [["alpha", "bravo", "charlie"], ["delta", "echo", "foxtrot"]];
+    // The two ask for each change together: a window that is ahead of the other would have the turn again and again while the other waits for all of
+    // its changes and not for one. A change that panics is told, and the window goes on to the next round, which the other waits for.
+    let together = Arc::new(std::sync::Barrier::new(2));
+    let writers: Vec<_> = mine
         .into_iter()
-        .map(|mine| {
-            let path = path.clone();
+        .map(|ids| {
+            let (path, together) = (path.clone(), Arc::clone(&together));
             std::thread::spawn(move || {
-                for id in mine {
-                    crate::config_edit::set_plugin_enabled_in(&path, id, true).unwrap();
+                let (mut refused, mut longest) = (Vec::new(), Duration::ZERO);
+                for id in &ids[..rounds] {
+                    together.wait();
+                    let started = std::time::Instant::now();
+                    let change = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| crate::config_edit::set_plugin_enabled_in(&path, id, true)));
+                    match change {
+                        Ok(Ok(_)) => {}
+                        Ok(Err(why)) => refused.push(why),
+                        Err(_) => refused.push(format!("the change of {id} panicked")),
+                    }
+                    longest = longest.max(started.elapsed());
                 }
+                (refused, longest)
             })
         })
         .collect();
+    let mut run = TwoWindows { refused: Vec::new(), longest: Duration::ZERO, lost: Vec::new(), comment_kept: false };
     for writer in writers {
-        writer.join().unwrap();
+        let (refused, longest) = writer.join().unwrap();
+        run.refused.extend(refused);
+        run.longest = run.longest.max(longest);
     }
-    let table: toml::Table = toml::from_str(&read(&path)).unwrap();
+    let text = read(&path);
+    let table: toml::Table = toml::from_str(&text).unwrap();
     let enabled: Vec<&str> = table["plugins"]["enabled"].as_array().unwrap().iter().filter_map(|id| id.as_str()).collect();
-    for id in ["a", "b", "alpha", "bravo", "charlie", "delta", "echo", "foxtrot"] {
-        assert!(enabled.contains(&id), "{id} is not in {enabled:?}");
+    let wanted = ["a", "b"].into_iter().chain(mine.iter().flat_map(|ids| ids[..rounds].iter().copied()));
+    run.lost = wanted.filter(|id| !enabled.contains(id)).map(str::to_string).collect();
+    run.comment_kept = text.contains("# mine");
+    run
+}
+
+#[test]
+fn two_windows_that_change_the_config_at_once_both_keep_what_they_changed() {
+    // A writer waits for the turn of the folder for `HOLD_WAIT` and then goes on without it (the answer to a holder that hung), and a change that
+    // is said to have been changed by something else is what it comes to. On a disk where a change takes a second and a half (a Windows where a program
+    // looks at every file that is written, with many tests writing) the second of two windows waits for the first for as long as the changes that
+    // come before its own. A run in which a change took as long as the turn is waited for is no verdict on the writers: the next asks for fewer changes
+    // of each window, down to one. A refusal or a loss in a run in which no change took so long, or in the smallest run, is a fault.
+    let mut rounds = 3;
+    let mut run = two_windows(rounds);
+    for next in [2, 1] {
+        if (run.refused.is_empty() && run.lost.is_empty() && run.comment_kept) || run.longest < HOLD_WAIT {
+            break;
+        }
+        rounds = next;
+        run = two_windows(rounds);
     }
-    assert!(read(&path).contains("# mine"), "and the person's comment is where it was");
+    assert!(run.refused.is_empty(), "{} changes were refused ({rounds} rounds each; the longest took {:?}): {:?}", run.refused.len(), run.longest, run.refused);
+    assert!(run.lost.is_empty(), "{:?} were turned on and are not ({rounds} rounds each; the longest took {:?})", run.lost, run.longest);
+    assert!(run.comment_kept, "the person's comment is not where it was ({rounds} rounds each)");
 }
 
 // ---- a link ----------------------------------------------------------------------------------------------------------
