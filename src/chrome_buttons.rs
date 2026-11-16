@@ -99,10 +99,16 @@ pub fn buttons(place: Place) -> impl Iterator<Item = &'static Button> {
 /// heading, so the vertical layout draws no button for either (`build297_sessions_in_the_list`, his A857). Keys, commands and the palette's lines stay.
 pub const MOVED_INTO_THE_LIST: &[&str] = &["sessions", "projects-chip"];
 
-/// The buttons of one place that a person may choose to hide in a window whose tabs are in the list (`vertical`) or along the top: the rows of Customize View. The vertical
-/// layout has no row for a door that moved into the list, for there is no button there to hide; the pane's head is the same in both layouts.
+/// The doors the strip along the top gave up (`build311_horizontal_project_chip`, his A912a and A914c): the clock of the Sessions is drawn nowhere any more (its line is in the
+/// one `...` menu, in the menu of the strip's chip, and the key, the command and the palette open it, as they do wherever the list is), and the project's chip is the strip's chip of
+/// the scope now (`Home::Chip`), which is no button a person hides: it is the one way to the project whose tabs the strip shows. The words of both stay in a person's file.
+pub const LEFT_OUT_OF_THE_STRIP: &[&str] = &["sessions", "projects-chip"];
+
+/// The buttons of one place that a person may choose to hide in a window whose tabs are in the list (`vertical`) or along the top: the rows of Customize View. Neither layout has a row
+/// for a door it does not draw (`MOVED_INTO_THE_LIST` for the list, `LEFT_OUT_OF_THE_STRIP` for the strip), for there is no button there to hide; the pane's head is the same in both.
 pub fn offered(place: Place, vertical: bool) -> impl Iterator<Item = &'static Button> {
-    buttons(place).filter(move |button| button.hideable && !(vertical && MOVED_INTO_THE_LIST.contains(&button.id)))
+    let left_out = if vertical { MOVED_INTO_THE_LIST } else { LEFT_OUT_OF_THE_STRIP };
+    buttons(place).filter(move |button| button.hideable && !left_out.contains(&button.id))
 }
 
 /// Whether a button of this id may be hidden: the ones the table says, and any plugin's button of a head. An id that is none of them is
@@ -305,6 +311,9 @@ pub enum Home {
     /// (`build297_sessions_in_the_list`, his A857). Such a door has no button in the head, the foot or the bar and no line of the one menu; its key, its command and its
     /// palette line are what they are everywhere.
     Rows,
+    /// The chip at the left of the tabs along the top, which says whose tabs the strip shows and opens the menu of the projects (`strip_scope.rs`, `build311_horizontal_project_chip`):
+    /// the Projects' home where the tabs are in the strip. It takes the place the bar's project chip had there, so that the row has one chip for the project and not two.
+    Chip,
 }
 
 /// What `plan` is asked about one frame.
@@ -335,11 +344,13 @@ pub struct Plan {
     /// with its number while something waits (`Hidden::board_back_when`) and is there all the time where the person kept it. The Board's line in the funnel's menu is no part of this:
     /// it stands there whether anything waits or not.
     pub board: Option<Home>,
-    /// The Sessions: while the list stands in the layout they are its group `Earlier` (`Rows`: no button, ⌥⌘S and the palette open it in place); everywhere else the bar's
-    /// button, the first after the traffic lights (with the panel at the left), or a line of the one menu where the person hid it.
+    /// The Sessions: while the list stands in the layout they are its group `Earlier` (`Rows`: no button, ⌥⌘S and the palette open it in place); everywhere else a line of the
+    /// one menu (`Menu`), and no button at all: the clock that stood first after the traffic lights is gone from the bar and from the pill (`build311_horizontal_project_chip`, his
+    /// A912a and A914c), and the chip's menu, ⌥⌘S, ⇧⌘S and the palette are the other ways to them.
     pub sessions: Home,
-    /// The projects: while the list stands in the layout the heading of a project is the way to it (`Rows`: no chip, ⌘O and the palette go to another project); everywhere
-    /// else the bar's chip, or a line of the one menu where the person hid it.
+    /// The projects: while the list stands in the layout the heading of a project is the way to it (`Rows`: no chip, ⌘O and the palette go to another project); where the tabs
+    /// are along the top the strip's own chip at the left of the tabs (`Chip`, which names whose tabs the strip shows); in a window whose list is away the bar's chip, or a line
+    /// of the one menu where the person hid it.
     pub projects: Home,
 }
 
@@ -351,8 +362,10 @@ pub fn plan(facts: Facts<'_>) -> Plan {
     // in the file) and is a line of the one menu where the bar would draw the button.
     let moved = |id: &str| if column { Home::Rows } else if facts.hidden.has(id) { Home::Menu } else { Home::Bar };
     Plan {
-        sessions: moved("sessions"),
-        projects: moved("projects-chip"),
+        // The clock has no button anywhere (`LEFT_OUT_OF_THE_STRIP`): a line of the one menu in every window that has no column, hidden by the person or not.
+        sessions: if column { Home::Rows } else { Home::Menu },
+        // The tabs along the top have the strip's chip, whatever the person's file says of the old project chip: it is the way to the scope, so it is never hidden.
+        projects: if facts.column == Column::Strip { Home::Chip } else { moved("projects-chip") },
         search: if facts.hidden.has("palette") { Home::Menu } else if column { Home::Head } else { Home::Bar },
         more: if column { Home::Foot } else { Home::Bar },
         update: facts.update.then_some(if column { Home::Foot } else { Home::Bar }),
@@ -676,35 +689,55 @@ mod tests {
     }
 
     /// R5 (`build297_sessions_in_the_list`, his A857, the study `research95`): the Sessions and the Projects are the list's own rows (its group `Earlier`, its project headings)
-    /// while the list stands in the layout, with no button and no line of the menu, and the bar's buttons in every window that has no column. The four windows of the order, and
-    /// the frame in which a list that was put away comes back.
+    /// while the list stands in the layout, with no button and no line of the menu. Mended to the new fact (`build311_horizontal_project_chip`, his A912a and A914c, rule 8): in every
+    /// window that has no column the Sessions are a line of the one menu and no button (the clock is gone), the Projects are the strip's chip where the tabs are along the top and the
+    /// bar's own chip where the list is away. The four windows of the order, and the frame in which a list that was put away comes back.
     #[test]
-    fn the_sessions_and_the_projects_are_the_lists_own_rows_while_the_column_is_shown_and_the_bars_buttons_everywhere_else() {
+    fn the_sessions_and_the_projects_are_the_lists_own_rows_while_the_column_is_shown_and_the_strips_chip_and_a_menu_line_everywhere_else() {
         let none = Hidden::default();
-        for (window, column, home) in [
-            ("vertical", Column::of(true, true, false), Home::Rows),
-            ("horizontal", Column::of(false, false, false), Home::Bar),
-            ("narrow, a vertical setting under 480 points", Column::of(true, false, false), Home::Bar),
-            ("the list put away, or hiding in its drawer", Column::of(true, false, true), Home::Bar),
-            ("the frame in which the list comes back", Column::of(true, true, true), Home::Rows),
+        for (window, column, sessions, projects) in [
+            ("vertical", Column::of(true, true, false), Home::Rows, Home::Rows),
+            ("horizontal", Column::of(false, false, false), Home::Menu, Home::Chip),
+            ("narrow, a vertical setting under 480 points", Column::of(true, false, false), Home::Menu, Home::Chip),
+            ("the list put away, or hiding in its drawer", Column::of(true, false, true), Home::Menu, Home::Bar),
+            ("the frame in which the list comes back", Column::of(true, true, true), Home::Rows, Home::Rows),
         ] {
             let seen = plan(Facts { column, hidden: &none, update: false, waits: false });
-            assert_eq!((seen.sessions, seen.projects), (home, home), "{window}");
+            assert_eq!((seen.sessions, seen.projects), (sessions, projects), "{window}");
         }
     }
 
+    /// The clock is drawn nowhere (`build311_horizontal_project_chip`, his A912a and A914c): whatever a person hid, whatever the window, the plan never gives the Sessions to the bar,
+    /// and the old word `sessions` in a saved list is read, kept and does nothing more than it did.
+    #[test]
+    fn the_clock_has_no_home_in_the_bar_whatever_is_hidden_and_its_old_word_stays_in_the_file() {
+        let (kept, old) = (Hidden::default(), Hidden::saved(&words(&["sessions", "bar-board"])));
+        for hidden in [&kept, &old] {
+            for column in [Column::Shown, Column::Away, Column::Strip] {
+                let seen = plan(Facts { column, hidden, update: true, waits: true });
+                assert_ne!(seen.sessions, Home::Bar, "{column:?}: the bar draws no clock");
+                assert_eq!(seen.sessions, if column == Column::Shown { Home::Rows } else { Home::Menu }, "{column:?}");
+            }
+        }
+        assert!(old.has("sessions"), "the old word is still read as hidden");
+        assert_eq!(old.written(), ["sessions", "bar-board"], "and is not rewritten by reading it");
+        assert_eq!(old.with("bar-board", false).written(), ["sessions"], "a change of another button keeps it where it was");
+    }
+
     /// A button that the person hid is a line of the one menu wherever the bar would draw it, and is nothing where the list holds the door: the word stays in the file and does
-    /// nothing there. Hiding one of the two does not hide the other.
+    /// nothing there. Hiding one of the two does not hide the other. The strip's chip is nobody's to hide (it is the way to the scope): the old word does not move it.
     #[test]
     fn a_door_that_moved_is_a_line_of_the_menu_where_its_button_was_hidden_and_none_where_the_list_holds_it() {
         let both = Hidden::saved(&words(&["sessions", "projects-chip"]));
-        for (column, home) in [(Column::Shown, Home::Rows), (Column::Away, Home::Menu), (Column::Strip, Home::Menu)] {
+        for (column, sessions, projects) in [(Column::Shown, Home::Rows, Home::Rows), (Column::Away, Home::Menu, Home::Menu), (Column::Strip, Home::Menu, Home::Chip)] {
             let seen = plan(Facts { column, hidden: &both, update: false, waits: false });
-            assert_eq!((seen.sessions, seen.projects), (home, home), "{column:?}");
+            assert_eq!((seen.sessions, seen.projects), (sessions, projects), "{column:?}");
         }
         let chip = Hidden::saved(&words(&["projects-chip"]));
+        let seen = plan(Facts { column: Column::Away, hidden: &chip, update: false, waits: false });
+        assert_eq!((seen.sessions, seen.projects), (Home::Menu, Home::Menu));
         let seen = plan(Facts { column: Column::Strip, hidden: &chip, update: false, waits: false });
-        assert_eq!((seen.sessions, seen.projects), (Home::Bar, Home::Menu));
+        assert_eq!((seen.sessions, seen.projects), (Home::Menu, Home::Chip));
     }
 
     /// The Sessions and the Projects change nothing of the other doors: the search, the menu, the mark of an update and the Board's count stand where they stood in every column.
@@ -730,8 +763,12 @@ mod tests {
             assert!(MOVED_INTO_THE_LIST.contains(&id), "{id} is named as moved");
         }
         assert_eq!(MOVED_INTO_THE_LIST.len(), homes.len(), "the list of what moved names the doors the plan names, and no other");
+        // The strip gave up the same two doors (`build311_horizontal_project_chip`): the clock is nowhere and the old chip is the scope chip, so neither is a row to turn on or off.
+        let strip = plan(Facts { column: Column::Strip, hidden: &none, update: false, waits: false });
+        assert_eq!((strip.sessions, strip.projects), (Home::Menu, Home::Chip));
+        assert_eq!(LEFT_OUT_OF_THE_STRIP, MOVED_INTO_THE_LIST, "the same two doors, for two different reasons");
         let rows = |vertical| offered(Place::Bar, vertical).map(|button| button.id).collect::<Vec<_>>();
-        assert_eq!(rows(false), ["sessions", "new-tab", "projects-chip", "palette", "bar-board", "files"], "the strip offers every button a person may hide");
+        assert_eq!(rows(false), ["new-tab", "palette", "bar-board", "files"], "the strip offers what it draws: no clock, and the scope's chip is no button to hide");
         assert_eq!(rows(true), ["new-tab", "palette", "bar-board", "files"], "the list offers those it has");
         assert!(MOVED_INTO_THE_LIST.iter().all(|id| button(id).is_some_and(|button| button.hideable && button.place == Place::Bar)), "each is a bar button a person could hide");
         assert_eq!(offered(Place::Pane, true).count(), offered(Place::Pane, false).count(), "the head of a pane has all its rows in both");

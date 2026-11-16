@@ -883,6 +883,10 @@ mod window_rim_tests;
 // The Computers in the palette stand in the order that Settings, Computers keeps (`machine_order`).
 #[cfg(all(test, feature = "offscreen"))]
 mod palette_computers_order_tests;
+// The chip at the left of the tabs and its menu: the strip shows the tabs of ONE project, or of all (`build311_horizontal_project_chip`, his A912a and A912b).
+mod strip_scope;
+#[cfg(all(test, feature = "offscreen"))]
+mod strip_scope_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -2030,6 +2034,9 @@ pub struct Workspace {
     /// The editor that a door to the editor started last (`editor_door.rs`): what Auto takes first. Kept in the layout file (`State::last_editor`),
     /// never in the config.
     last_editor: Option<crate::editor::Editor>,
+    /// The project whose tabs the strip shows alone, as the chip at its left says (`strip_scope.rs`, `build311_horizontal_project_chip`); none is every project, which is
+    /// what the strip always showed. It sits beside `folded` and changes nothing of it. Kept in the layout file (`State::strip_scope`).
+    strip_scope: Option<PathBuf>,
 }
 
 /// Where the commands that were run are: in the files of this Mac, or on the
@@ -2256,6 +2263,9 @@ impl Render for Workspace {
             self.note_one_row(false, false, &[], 0.0, window);
             return self.render_empty(window, cx);
         }
+        // The tab in front is always in the strip: a tab that came to the front from another project (a notification, the palette, the Board, a hook) takes the strip's scope
+        // to its project, and a scope that has no tab left is every project again (`strip_scope.rs`). Before the strip's room is asked, which reads what the scope leaves.
+        self.settle_scope(cx);
         // The strip of tabs is laid out by the room the last frame found for it, and
         // that room changes with what is laid out (the button that lists the tabs
         // is there or not, and its number is wider): when it did, once more.

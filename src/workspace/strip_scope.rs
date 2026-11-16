@@ -1,0 +1,610 @@
+//! The strip's scope (`build311_horizontal_project_chip`, his A912a and A912b): the chip at the left of the tabs names ONE project, and the strip shows only the tabs of that
+//! project; `All projects`, no scope, is what the strip always showed. The tabs the scope leaves out are not closed: they keep working, and what they ask for is a quiet dot on the
+//! chip (and the list's and the rail's own marks). The chip's menu lists the projects that have tabs, with a field that narrows them and opens a folder that was typed, and the
+//! doors that the clock of the bar used to be one of (`Earlier sessions…`).
+//!
+//! The chip stands where the project's chip stood (it is that chip, now naming the strip's project and not the front tab's): a window with the tabs along the top draws this one
+//! and not the old one at the right end; a bar with no strip (the list put away, in its drawer) keeps the old one. A scope is a look and never a place for a tab: the window never
+//! moves, closes or hides a tab of its own for it.
+//!
+//! What this file keeps true is one thing: the tab in front is always in the strip. Whatever puts a tab in front (a notification, the palette, the Board, a hook, ⌘1 to ⌘9 of a tab
+//! that is shown) moves the scope to that tab's project in the next frame (`settle_scope`), a tab that closes in front of a scope goes to a tab of the scope while it has one
+//! (`keep_to_scope`), and a scope that has no tab left is every project again.
+
+use super::*;
+use crate::design::{self, Surface, Tone};
+
+/// The layer the chip's menu is drawn in, which is also its probe name (the one place that keeps a menu of the bar: `show_tab_menu`).
+pub(super) const LAYER: &str = "strip-scope-menu";
+/// How wide the chip is at most, as the project's chip of the bar was.
+const CHIP_MOST: f32 = 240.0;
+/// A window narrower than this (the least one the app opens is wider) gives the chip no words: the folder and the quiet dot only, as the project's chip went under 480 points.
+/// The scope is in force all the same, and its name is in the menu (its row is checked) and in the describe.
+const COMPACT_UNDER: f32 = 480.0;
+/// How wide that chip is: the picture, the dot that an out-of-sight tab may add, and the room round them.
+const CHIP_LEAST: f32 = 56.0;
+/// What the chip is besides its words: the room round them, the picture, the chevron and the gaps between (`controls::chip`), and the mark or the dot that a project or an
+/// out-of-sight tab may add. An estimate, for the buttons at the right to give way before the strip does; the strip itself is laid out by the room it really has.
+const CHIP_BESIDES: f32 = 48.0 + 11.0;
+/// How tall the well of the filter is, as the well of the model menu's search is.
+const FIELD: f32 = 28.0;
+/// The menu is at least this wide, and never taller than this: more projects than fit scroll.
+const MENU_LEAST: f32 = 264.0;
+const MENU_MOST: f32 = 424.0;
+
+// ---- what the menu says, as data ----------------------------------------------------------------------------------------------
+
+/// One project the menu lists, as the window knows it when the menu opens.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Listed {
+    pub(super) root: PathBuf,
+    pub(super) name: String,
+    /// How many tabs are of it, the pinned ones too.
+    pub(super) tabs: usize,
+    /// The mark of the tab of it that most wants a look, if any does.
+    pub(super) status: Option<mark::Status>,
+    pub(super) locked: bool,
+    /// The colour the person gave the project, drawn as a small mark after its name.
+    pub(super) ink: Option<Hsla>,
+}
+
+/// What the menu knows of the window: taken once, when it opens (a tab that comes or goes while it is open is seen at the next opening).
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Facts {
+    /// The projects that have tabs, in the order of their first tab.
+    pub(super) listed: Vec<Listed>,
+    /// How many tabs are of no project: they are `All projects`' alone.
+    pub(super) loose: usize,
+    pub(super) scope: Option<PathBuf>,
+    /// This Mac's window: it has the dialog of a folder and a disk to look in for a folder that was typed. A Computer's window has neither.
+    pub(super) local: bool,
+    pub(super) home: Option<PathBuf>,
+}
+
+impl Facts {
+    /// How many tabs the window has.
+    pub(super) fn tabs(&self) -> usize {
+        self.loose + self.listed.iter().map(|listed| listed.tabs).sum::<usize>()
+    }
+
+    /// Whether `All projects` is a row: when there is more than one thing to be all of (several projects, or tabs of no project besides one), and always while a scope is on,
+    /// so that the way back out of it is never missing. With one project and nothing else it would only say the project again.
+    pub(super) fn shows_all(&self) -> bool {
+        self.listed.len() > 1 || self.loose > 0 || self.scope.is_some()
+    }
+}
+
+/// Where a row leads when it is picked.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Target {
+    /// `All projects`: no scope.
+    All,
+    /// The tabs of this project, alone.
+    Project(PathBuf),
+    /// The folder that was typed, opened as a project as ⌘O does.
+    Folder(PathBuf),
+    OpenFolder,
+    AddComputer,
+    /// The older sessions: the Sessions panel at the left of the panes.
+    Earlier,
+}
+
+/// One line of the menu under its field, in the order it is drawn.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Line {
+    Row(Target),
+    /// The hairline between the projects and the doors.
+    Rule,
+    /// What a field that nothing matches says.
+    Nothing,
+}
+
+/// The words of a query: lower case, apart at any space. A query of nothing but spaces has none, and every row stays.
+pub(super) fn words_of(query: &str) -> Vec<String> {
+    query.split_whitespace().map(crate::fold::lower).collect()
+}
+
+/// The folder a typed line names when it is written as a path: it begins with `~`, or is an absolute path of this system (`/…`, `C:\…`). A word is none. The disk is not asked
+/// here (`rows_into` asks whether the folder is there), so that what a line means is told without one.
+pub(super) fn path_typed(query: &str, home: Option<&Path>) -> Option<PathBuf> {
+    let line = query.trim();
+    if line.is_empty() {
+        return None;
+    }
+    let path = if line == "~" {
+        home?.to_path_buf()
+    } else if let Some(rest) = line.strip_prefix("~/").or_else(|| line.strip_prefix("~\\")) {
+        home?.join(rest)
+    } else {
+        PathBuf::from(line)
+    };
+    path.is_absolute().then_some(path)
+}
+
+/// What the menu lists for a query: the folder that was typed (when it is one that is there), `All projects`, the projects whose name has every word, a hairline, and the doors
+/// whose words have them. A query narrows every row alike; nothing left says so.
+pub(super) fn plan(facts: &Facts, query: &str, typed: Option<PathBuf>) -> Vec<Line> {
+    let words = words_of(query);
+    let said = |text: &str| {
+        let hay = crate::fold::lower(text);
+        words.iter().all(|word| hay.contains(word.as_str()))
+    };
+    let mut lines: Vec<Line> = Vec::new();
+    if let Some(path) = typed {
+        lines.push(Line::Row(Target::Folder(path)));
+    }
+    if facts.shows_all() && said(tr!("All projects")) {
+        lines.push(Line::Row(Target::All));
+    }
+    lines.extend(facts.listed.iter().filter(|listed| said(&listed.name)).map(|listed| Line::Row(Target::Project(listed.root.clone()))));
+    let mut doors: Vec<Target> = Vec::new();
+    if facts.local && said(tr!("Open Folder\u{2026}")) {
+        doors.push(Target::OpenFolder);
+    }
+    if said(tr!("Add Computer\u{2026}")) {
+        doors.push(Target::AddComputer);
+    }
+    if said(tr!("Earlier sessions\u{2026}")) {
+        doors.push(Target::Earlier);
+    }
+    if !lines.is_empty() && !doors.is_empty() {
+        lines.push(Line::Rule);
+    }
+    lines.extend(doors.into_iter().map(Line::Row));
+    if lines.is_empty() {
+        lines.push(Line::Nothing);
+    }
+    lines
+}
+
+/// The scope a window begins with: what the layout kept, for a window whose panes outlive it (its tabs come back with it, so there is a tab of the scope to show) and whose folder is
+/// still there. A Computer's folders cannot be looked at from here and are taken as there.
+pub(super) fn restored(saved: Option<PathBuf>, persist: bool, this_mac: bool, there: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    saved.filter(|root| persist && (!this_mac || there(root)))
+}
+
+/// A row as it is drawn: all its words and marks, taken from the facts when the menu is made, so that the element can be built again at every frame.
+#[derive(Clone)]
+struct Shown {
+    /// The row's probe name.
+    name: String,
+    icon: &'static str,
+    label: String,
+    /// What follows the name quietly: the folder, for a project that has the name of another.
+    faint: Option<String>,
+    count: Option<usize>,
+    status: Option<mark::Status>,
+    ink: Option<Hsla>,
+    locked: bool,
+    checked: bool,
+    /// The place of the row among the projects, which the dot of its state is told apart by.
+    place: u64,
+}
+
+impl Shown {
+    fn of(pick: &Target, facts: &Facts) -> Shown {
+        let plain = |name: &str, icon: &'static str, label: String| Shown {
+            name: name.to_string(),
+            icon,
+            label,
+            faint: None,
+            count: None,
+            status: None,
+            ink: None,
+            locked: false,
+            checked: false,
+            place: 0,
+        };
+        match pick {
+            Target::All => Shown { count: Some(facts.tabs()), checked: facts.scope.is_none(), ..plain("strip-scope-all", assets::LIST, tr!("All projects").to_string()) },
+            Target::Project(root) => {
+                let at = facts.listed.iter().position(|listed| listed.root == *root);
+                let listed = at.and_then(|at| facts.listed.get(at));
+                let name = listed.map_or_else(|| projects::name_of(root), |listed| listed.name.clone());
+                // Two projects of one name are told apart by their folders.
+                let twin = facts.listed.iter().filter(|other| other.name == name).count() > 1;
+                Shown {
+                    faint: twin.then(|| projects::shown(root, facts.home.as_deref())),
+                    count: listed.map(|listed| listed.tabs),
+                    status: listed.and_then(|listed| listed.status),
+                    ink: listed.and_then(|listed| listed.ink),
+                    locked: listed.is_some_and(|listed| listed.locked),
+                    checked: facts.scope.as_deref() == Some(root.as_path()),
+                    place: at.unwrap_or(0) as u64,
+                    ..plain(&format!("strip-scope-row-{}", at.unwrap_or(0)), assets::FOLDER, name)
+                }
+            }
+            Target::Folder(path) => {
+                let words = tr_f!("Open {folder}", folder = projects::shown(path, facts.home.as_deref()));
+                plain("strip-scope-folder", assets::FOLDER_OPEN, words)
+            }
+            Target::OpenFolder => plain("strip-scope-open-folder", assets::FOLDER_PLUS, tr!("Open Folder\u{2026}").to_string()),
+            Target::AddComputer => plain("strip-scope-add-computer", assets::SERVER, tr!("Add Computer\u{2026}").to_string()),
+            Target::Earlier => plain("strip-scope-earlier", assets::HISTORY, tr!("Earlier sessions\u{2026}").to_string()),
+        }
+    }
+
+    /// The row: the picture, the name, and at the right its marks in the order of how much each says (the colour, the lock, how many tabs, how the tabs stand, and the check).
+    fn element(&self, theme: Theme) -> gpui_kit::AnyElement {
+        let look = controls::MenuLook { icon: Some(self.icon), ..Default::default() };
+        let mut line = controls::menu_line(self.label.clone(), look, true, theme);
+        if let Some(faint) = &self.faint {
+            line = line.child(div().flex_none().max_w(px(120.0)).truncate().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(faint.clone())));
+        }
+        if let Some(ink) = self.ink {
+            line = line.child(widgets::dot(ink, 7.0));
+        }
+        if self.locked {
+            line = line.child(div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)));
+        }
+        if let Some(count) = self.count {
+            line = line.child(controls::menu_aside(count.to_string(), &theme));
+        }
+        if let Some(status) = self.status {
+            line = line.child(mark::alone(status, theme, ("strip-scope-row-busy", self.place)));
+        }
+        if self.checked {
+            let name = self.name.clone();
+            line = line.child(probe::named(div().flex_none().child(glyph(assets::CHECK, controls::ICON_SMALL, theme.text)), move || format!("{name}-check")));
+        }
+        let name = self.name.clone();
+        probe::named(line, move || name.clone()).into_any_element()
+    }
+}
+
+/// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is pointed at.
+fn field_item(field: &Entity<Field>, theme: Theme) -> PopupMenuItem {
+    let field = field.clone();
+    PopupMenuItem::element(move |_, _| {
+        let well = div()
+            .w_full()
+            .h(px(FIELD))
+            .mb(px(controls::XS))
+            .px(px(controls::SM))
+            .flex()
+            .items_center()
+            .gap(px(controls::SM - 2.0))
+            .rounded(px(design::R_SMALL))
+            .bg(theme.sunken)
+            .edged(design::edge_on(&theme, theme.sunken))
+            .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
+            .child(div().flex_1().min_w_0().child(field.clone()));
+        probe::named(well, || "strip-scope-filter".to_string())
+    })
+    .disabled(true)
+}
+
+/// What a query that nothing matches says: one quiet row that cannot be chosen.
+fn nothing_item(theme: Theme) -> PopupMenuItem {
+    PopupMenuItem::element(move |_, _| {
+        probe::named(
+            div().w_full().h(px(controls::MENU_ROW)).flex().items_center().px(px(controls::XS)).text_size(px(12.5)).text_color(theme.text_faint).child(tr!("No project matches")),
+            || "strip-scope-nothing".to_string(),
+        )
+    })
+    .disabled(true)
+}
+
+/// The menu's rows for `query`, put after what is in `menu` (its field).
+fn rows_into(mut menu: PopupMenu, facts: &Facts, query: &str, this: &gpui_kit::WeakEntity<Workspace>, theme: Theme) -> PopupMenu {
+    // A folder that was typed as a path is a row only where the disk to ask is this Mac's and the folder is there.
+    let typed = path_typed(query, facts.home.as_deref()).filter(|path| facts.local && path.is_dir());
+    for line in plan(facts, query, typed) {
+        menu = match line {
+            Line::Rule => menu.separator(),
+            Line::Nothing => menu.item(nothing_item(theme)),
+            Line::Row(pick) => {
+                let shown = Shown::of(&pick, facts);
+                let this = this.clone();
+                menu.item(
+                    PopupMenuItem::element(move |_, _| shown.element(theme)).on_click(move |_, window, cx| {
+                        let pick = pick.clone();
+                        this.update(cx, |this, cx| this.scope_do(pick, window, cx)).ok();
+                    }),
+                )
+            }
+        };
+    }
+    menu
+}
+
+/// The arrow down pressed `times` times: the menu cannot be told which row to light, and starts at its first when the arrow is pressed with none lit, which here is the row of
+/// the field, that cannot be chosen: the second press goes to the first row (as the model menu's search does).
+fn press_down(times: usize, window: &mut Window, cx: &mut gpui_kit::App) {
+    for _ in 0..times {
+        window.dispatch_action(Box::new(gpui_kit::base::actions::SelectDown), cx);
+    }
+}
+
+// ---- the window's part --------------------------------------------------------------------------------------------------------
+
+impl Workspace {
+    /// Whether the tab at `ix` is left out of the strip by its scope: it is of another project or of none, and is not pinned and not the one in front.
+    pub(super) fn out_of_scope(&self, ix: usize) -> bool {
+        let Some(tab) = self.tabs.get(ix) else {
+            return false;
+        };
+        tabs::out_of_scope(self.strip_scope.as_deref(), self.tab_group(tab), tab.pinned, ix == self.active)
+    }
+
+    /// Whether the tab at `ix` is of the scope's project: any tab is, when there is no scope. A pinned tab of another project is in the strip but is not of the scope.
+    fn of_scope(&self, ix: usize) -> bool {
+        match self.strip_scope.as_deref() {
+            None => true,
+            Some(scope) => self.tab_root_at(ix).as_deref() == Some(scope),
+        }
+    }
+
+    /// What the chip says: the scope's project, or `All projects`.
+    pub(super) fn scope_label(&self) -> String {
+        match &self.strip_scope {
+            Some(root) => projects::name_of(root),
+            None => tr!("All projects").to_string(),
+        }
+    }
+
+    /// Whether the folders of the panes have been looked at since the window began: a tab that was restored is in no project until then, and a scope is not judged by it.
+    fn projects_looked_at(&self) -> bool {
+        self.projects.at.is_some() && self.projects.reading.is_none()
+    }
+
+    /// Whether a tab that is in no project is known to be in none: a look at the folders that began after its panes came has ended. A new tab (⌘T opens one in the folder of the pane in
+    /// front) is in no project for the moment its folder has not been looked at, and the scope must not be let go of for that moment.
+    fn tab_is_loose_for_sure(&self, ix: usize) -> bool {
+        let Some(at) = self.projects.at.filter(|_| self.projects.reading.is_none()) else {
+            return false;
+        };
+        self.tabs.get(ix).is_some_and(|tab| self.float.panes(tab).iter().all(|id| self.panes.get(id).is_none_or(|pane| at >= pane.started)))
+    }
+
+    /// Keeps the tab in front in the strip, once a frame (called before the strip is laid out): a scope that has no tab left is every project again, and a scope whose project is
+    /// not the front tab's follows the front tab, to its project or, for a tab that is in none, to every project. Whatever puts a tab in front reaches here.
+    pub(super) fn settle_scope(&mut self, cx: &mut Context<Self>) {
+        let Some(scope) = self.strip_scope.clone() else {
+            return;
+        };
+        if !self.projects_looked_at() {
+            return;
+        }
+        let front = self.tab_root_at(self.active);
+        let next = if !(0..self.tabs.len()).any(|ix| self.tab_root_at(ix).as_deref() == Some(scope.as_path())) {
+            None
+        } else if front.as_deref() == Some(scope.as_path()) {
+            return;
+        } else if front.is_none() && !self.tab_is_loose_for_sure(self.active) {
+            return;
+        } else {
+            front
+        };
+        self.strip_scope = next;
+        self.scroll_to_tab(self.active);
+        self.touch(cx);
+    }
+
+    /// A tab was closed at `closed` (its place before it went): a front tab that is not of the scope is replaced by one that is, while there is one (the one that was in front
+    /// there last, else the nearest to the place of the tab that went), so that closing a tab of a scope never shows another project; none left is every project.
+    pub(super) fn keep_to_scope(&mut self, closed: usize) {
+        let Some(scope) = self.strip_scope.clone() else {
+            return;
+        };
+        if !(0..self.tabs.len()).any(|ix| self.of_scope(ix)) {
+            self.strip_scope = None;
+            return;
+        }
+        if self.of_scope(self.active) {
+            return;
+        }
+        let nearest = (0..self.tabs.len()).filter(|ix| self.of_scope(*ix)).min_by_key(|ix| ix.abs_diff(closed));
+        if let Some(ix) = self.tab_of_scope(&scope).or(nearest) {
+            self.active = ix;
+            self.scroll_to_tab(ix);
+        }
+    }
+
+    /// The tab of the project that the person was in last: the newest of the tabs that were in front (`goto.visited`) that is of it, else its first.
+    fn tab_of_scope(&self, scope: &Path) -> Option<usize> {
+        let of = |ix: &usize| self.tab_root_at(*ix).as_deref() == Some(scope);
+        self.goto
+            .visited()
+            .iter()
+            .filter_map(|id| self.tabs.iter().position(|tab| tab.id == *id))
+            .find(of)
+            .or_else(|| (0..self.tabs.len()).find(of))
+    }
+
+    /// Lets go of a scope whose folder is gone, on this Mac (a Computer's folders cannot be looked at from here): it is every project again.
+    pub(super) fn drop_gone_scope(&mut self) {
+        if self.machine.is_none() && self.strip_scope.as_deref().is_some_and(|root| !root.is_dir()) {
+            self.strip_scope = None;
+        }
+    }
+
+    /// Picks the scope: one project's tabs, or none for every project's. The tab in front goes to the scope's last tab when it is of another project (the keyboard is always in
+    /// a tab that is shown), and the strip is put where the front tab is.
+    pub(super) fn set_scope(&mut self, scope: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.strip_scope == scope {
+            return;
+        }
+        self.strip_scope = scope;
+        if let Some(scope) = self.strip_scope.clone()
+            && self.tab_root_at(self.active).as_deref() != Some(scope.as_path())
+            && let Some(ix) = self.tab_of_scope(&scope)
+        {
+            self.select_tab_at(ix, window, cx);
+        }
+        self.scroll_to_tab(self.active);
+        self.touch(cx);
+        cx.notify();
+    }
+
+    /// How the tabs the scope leaves out stand, as ONE mark: the one that most wants a look.
+    fn out_of_sight_status(&self, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<mark::Status> {
+        mark::Status::most_pressing(self.tabs.iter().enumerate().filter(|(ix, _)| self.out_of_scope(*ix)).map(|(_, tab)| self.tab_status(tab, agents, cx)))
+    }
+
+    /// The mark of the pane of a tab that most wants a look, as its tile in the strip says it.
+    fn tab_status(&self, tab: &Tab, agents: &[rail::Agent], cx: &gpui_kit::App) -> Option<mark::Status> {
+        let leaves = self.float.panes(tab);
+        mark::Status::most_pressing(self.badges_told_by_program(&leaves, agents, cx).iter().map(|badge| badge.status()))
+    }
+
+    /// How much of the bar's room the chip takes with the gap after it: its words as wide as they are, up to the most a chip is; in a window under 480 points the folder and the dot only.
+    pub(super) fn scope_room(&self, window_width: f32) -> f32 {
+        if window_width < COMPACT_UNDER {
+            return CHIP_LEAST + design::rhythm::BETWEEN_THINGS;
+        }
+        let words = unicode_width::UnicodeWidthStr::width(self.scope_label().as_str()) as f32;
+        (CHIP_BESIDES + words * 6.8).min(CHIP_MOST) + design::rhythm::BETWEEN_THINGS
+    }
+
+    /// The chip at the left of the tabs: a folder and the name of the scope (`All projects` for none), a chevron that says it opens a list, the project's colour and lock, and one
+    /// quiet dot for how the tabs that are out of the strip stand. A press opens the menu; a right press opens the project's own menu (its lock and its colour), for the scope or,
+    /// with none, for the project of the tab in front. In a window under 480 points (`COMPACT_UNDER`) it is the folder and the dot, with no words, no chevron, no lock and no colour.
+    pub(super) fn scope_chip(&self, window_width: f32, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let scope = self.strip_scope.clone();
+        let compact = window_width < COMPACT_UNDER;
+        let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER);
+        let locked = !compact && scope.as_deref().is_some_and(|root| self.is_project_locked(root));
+        let colour = if compact { None } else { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) };
+        let status = self.out_of_sight_status(agents, cx);
+        let about = scope.clone().or_else(|| self.tab_root_at(self.active));
+        probe::named(
+            controls::chip("strip-scope-chip", if compact { String::new() } else { self.scope_label() }, theme)
+                .boxed(design::rhythm::CONTROL)
+                .on(Tone::Ground)
+                .icon(assets::FOLDER)
+                .when(!compact, |chip| chip.chevron())
+                .selected(open)
+                .bright(scope.is_some())
+                .max_w(px(if compact { CHIP_LEAST } else { CHIP_MOST }))
+                .children(colour)
+                .when(locked, |chip| {
+                    chip.child(probe::named(div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)), || "strip-scope-lock".to_string()))
+                })
+                .children(status.map(|status| probe::named(div().flex_none().child(mark::alone(status, theme, ("strip-scope-busy", 0_u64))), || "strip-scope-dot".to_string())))
+                .tooltip(widgets::tip(tr!("Projects"), Some(tr!("Show the tabs of one project")), None, theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_scope_menu(window, cx)))
+                .when_some(about, |chip, root| {
+                    chip.on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, event: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.open_project_menu(root.clone(), event.position, window, cx);
+                        }),
+                    )
+                }),
+            || "strip-scope-chip".to_string(),
+        )
+        .into_any_element()
+    }
+
+    /// Opens the menu under the chip, or puts it away when it is open.
+    pub(super) fn toggle_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER) {
+            self.close_tab_menu(window, cx);
+        } else {
+            self.open_scope_menu(window, cx);
+        }
+    }
+
+    /// The menu, hung from the chip: its left edge is where the chip's is (the bar's first thing, after the room for the window's lights) and it begins under the bar's buttons' row.
+    pub(super) fn open_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let at = gpui_kit::point(gpui_kit::px(left_room(window.is_fullscreen(), crate::scale::factor())), gpui_kit::px(self.bar_menu_top()));
+        let popup = self.scope_popup(window, cx);
+        self.show_tab_menu(LAYER, None, at, popup, window, cx);
+    }
+
+    /// What the menu knows of the window now.
+    pub(super) fn scope_facts(&self, cx: &gpui_kit::App) -> Facts {
+        let agents = self.agents(cx);
+        let mut listed: Vec<Listed> = Vec::new();
+        let mut loose = 0;
+        for tab in &self.tabs {
+            let status = self.tab_status(tab, &agents, cx);
+            let Some(root) = self.tab_group(tab) else {
+                loose += 1;
+                continue;
+            };
+            match listed.iter_mut().find(|known| known.root == root) {
+                Some(known) => {
+                    known.tabs += 1;
+                    known.status = mark::Status::most_pressing([known.status, status]);
+                }
+                None => listed.push(Listed {
+                    root: root.to_path_buf(),
+                    name: projects::name_of(root),
+                    tabs: 1,
+                    status,
+                    locked: self.is_project_locked(root),
+                    ink: self.project_ink(Some(root)),
+                }),
+            }
+        }
+        Facts { listed, loose, scope: self.strip_scope.clone(), local: self.machine.is_none(), home: crate::procinfo::home() }
+    }
+
+    /// The menu: a field that narrows the rows, then the rows (`rows_into`). The field is a row of the menu itself (as the model menu's search is), the keyboard goes to it once the
+    /// menu has taken it for its first row, and the first row that is left is the one that is lit when words are typed, so that Return takes it.
+    fn scope_popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Entity<PopupMenu> {
+        let facts = Rc::new(self.scope_facts(cx));
+        let (theme, this) = (self.theme, cx.entity().downgrade());
+        PopupMenu::build(window, cx, move |menu, window, cx| {
+            let menu = menu.min_w(px(MENU_LEAST)).max_h(px(MENU_MOST)).scrollable(true);
+            let field = cx.new(|cx| Field::new(tr!("Filter or create\u{2026}"), theme, 12.5, window, cx));
+            let focus = field.read(cx).focus.clone();
+            // The field is given to what makes the rows each time, not kept by it: what the field's listener holds lives as long as the field, and a field that held itself would
+            // never be let go of when its menu is shut.
+            let build = Rc::new({
+                let facts = facts.clone();
+                move |menu: PopupMenu, query: &str, field: &Entity<Field>| rows_into(menu.item(field_item(field, theme)), &facts, query, &this, theme)
+            });
+            {
+                let build = build.clone();
+                cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
+                    let query = field.read(cx).text().to_string();
+                    menu.rebuild(window, cx, |menu, _, _| build(menu, &query, field));
+                    let presses = if words_of(&query).is_empty() { 1 } else { 2 };
+                    window.defer(cx, move |window, cx| press_down(presses, window, cx));
+                })
+                .detach();
+            }
+            // The window gives the keyboard to the first row of a menu when it has put it up, one turn after this: the field takes it after that, so that what is typed is what is
+            // searched for, and the first press of the arrow down begins at the first row.
+            window.defer(cx, move |window, cx| {
+                window.defer(cx, move |window, cx| {
+                    focus.focus(window, cx);
+                    press_down(1, window, cx);
+                });
+            });
+            build(menu, "", &field)
+        })
+    }
+
+    /// Does what a row of the menu said, and closes the menu.
+    pub(super) fn scope_do(&mut self, pick: Target, window: &mut Window, cx: &mut Context<Self>) {
+        self.sidebar.menu = None;
+        self.focus_current(window, cx);
+        match pick {
+            Target::All => self.set_scope(None, window, cx),
+            Target::Project(root) => self.set_scope(Some(root), window, cx),
+            Target::Folder(path) => self.open_folder_chosen(path, window, cx),
+            Target::OpenFolder => self.open_folder(window, cx),
+            Target::AddComputer => cx.emit(WorkspaceEvent::AddComputer),
+            // Opened, never shut: the line is a door, as ⇧⌘S is (`focus_sessions_panel` is that command).
+            Target::Earlier => self.focus_sessions_panel(window, cx),
+        }
+        cx.notify();
+    }
+
+    /// For a script: the scope and what it leaves out, in a line.
+    pub(super) fn scope_report(&self, cx: &gpui_kit::App) -> String {
+        let shown = (0..self.tabs.len()).filter(|ix| !self.out_of_scope(*ix)).count();
+        let out_of_sight = self.out_of_sight_status(&self.agents(cx), cx).map(|status| format!(", out of sight: {}", format!("{status:?}").to_lowercase())).unwrap_or_default();
+        let mut report = format!("strip scope: {} ({shown} of {} tabs in the strip{out_of_sight})\n", self.scope_label(), self.tabs.len());
+        if self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER) {
+            report.push_str("strip scope menu: open\n");
+        }
+        report
+    }
+}

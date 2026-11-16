@@ -131,8 +131,8 @@ pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: 
     bar_draws_with(false, room, hidden, waits, project_asked)
 }
 
-/// What the right side of the bar draws when `room` points are left for it (the bar's width less the traffic lights' room, the sessions'
-/// toggle, and the tabs' least: the list of them and the plus), the buttons that `hidden` has taken away, and the board back while
+/// What the right side of the bar draws when `room` points are left for it (the bar's width less the traffic lights' room, the button that brings
+/// the list back, the strip's chip, and the tabs' least: the list of them and the plus), the buttons that `hidden` has taken away, and the board back while
 /// something `waits` for the person. Under the room each goes in the order of `chrome_buttons::BAR_ORDER`, which is the old rule's:
 /// the project first, then the door, then the files. The search and the one menu are never taken away, and with
 /// nothing hidden every room gives what `bar_keeps` gave. `project_asked` is false where the sessions' panel tells the project already.
@@ -286,23 +286,30 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    /// The button that opens the sessions of the project, at the left of the panes. It wears the clock (`assets::HISTORY`). It is the first thing in the bar where the tabs
-    /// are along the top, and the bar of a list that is put away or hides in its drawer has it too (`chrome_buttons::plan`: `Home::Bar`); where the list stands in the layout
-    /// the sessions are its own group `Earlier` and there is no button at all (`build297_sessions_in_the_list`, his A857): ⌥⌘S and the palette open the group.
-    pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    // The clock that opened the Sessions panel is not drawn in the bar any more (`build311_horizontal_project_chip`, his A912a): the older sessions are the chip's menu line
+    // `Earlier sessions…` (`strip_scope.rs`), ⌥⌘S, ⇧⌘S, the palette, a line of the `...` menu and the list's group `Earlier`. The panel at the left stays.
+
+    /// The new tab's plus in the capsule beside the traffic lights, where the Sessions button stood (`build311_horizontal_project_chip`, his A914c): the strip's plus without the drag
+    /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A new tab opens a Thread or
+    /// a Terminal as `⌘T` says (`open_new_tab`); there is only ever one plus on the screen (`capsule_plus`).
+    pub(super) fn capsule_new_tab(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
         probe::named(
-            controls::bar_button("sessions", assets::HISTORY, self.theme)
-                .selected(self.files.sessions.open)
-                .tooltip(widgets::tip(
-                    "Sessions",
-                    None,
-                    None,
-                    self.theme,
-                ))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx)))
-                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx)),
-            || "sessions".to_string(),
+            controls::bar_button("new-tab", assets::PLUS, theme)
+                .when(self.sidebar.menu.is_none() && self.mark_menu.is_none(), |button| {
+                    button.tooltip(widgets::tip(tr!("New tab"), Some(tr!("Right click: closed tabs")), tip_keys("new-tab", "\u{2318}T"), theme))
+                })
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_new_tab(window, cx)))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(|this, event: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_closed_menu(event.position, window, cx);
+                    }),
+                ),
+            || "new-tab".to_string(),
         )
+        .into_any_element()
     }
 
     /// The bar over the panes, from `edges.left` (where a sidebar at the left ends: nothing without one) to `edges.right` short of the right edge of the
@@ -337,11 +344,16 @@ impl Workspace {
         let merged = self.heads_are_in_the_bar();
         let front = (front_in_bar && !merged).then(|| self.render_front_tab(!listed, cx));
 
-        let sessions_toggle = self.sessions_toggle(cx);
         let new_tab_drawn = draw_strip && !bar_hidden.has("new-tab");
+        // The plus of the capsule at the left, in the place of the Sessions button (his A914c): the bar whose list is put away has the button that brings the list back and then the
+        // new tab's plus. There is ONE plus on the screen at any time: the strip has its own, the list's foot has one, and the drawer of a list that hides itself has it in the drawer.
+        let capsule_plus = put_away && !draw_strip && !bar_hidden.has("new-tab");
         let list_toggle = hides.then(|| self.list_toggle(cx));
         let show_toggle = put_away.then(|| self.show_toggle(cx));
+        let capsule_plus_button = capsule_plus.then(|| self.capsule_new_tab(cx));
         let agents = self.agents(cx);
+        // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
+        let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
         let (host, pinned_row, strip_row, has_pins, no_room, hidden, more_before, more_after) = if draw_strip {
             // The machines are told apart only when there is more than one: with this Mac alone a chip would say its name to nobody.
             let host = (self.machines.read(cx).chips.len() > 1)
@@ -801,8 +813,8 @@ impl Workspace {
             waits: alerts.total() > 0,
         });
         let carried = doors.more == chrome_buttons::Home::Foot;
-        // The Sessions button is the bar's everywhere the list does not stand in the layout, unless the person hid it: where it does, the sessions are the list's own group.
-        let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
+        // The Sessions button is no button of the bar any more (`build311_horizontal_project_chip`, his A912a): the older sessions are a line of the chip's menu, ⌥⌘S, ⇧⌘S, the palette,
+        // a line of the `...` menu and the list's own group, so the plan has no place for it in the bar (`chrome_buttons::plan`).
         // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
@@ -822,13 +834,15 @@ impl Workspace {
         // The mark that a newer Cursio or agent is out (`update_notice`): a dot and a word, or the dot alone in a window under 480 points, and over a head that has no room for the word.
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
         let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
-        // What stands to the left of the right side and does not give way: the traffic lights' room, the sessions' toggle, the least of the tabs (the list of them and the plus), and the gap that the free space between
+        // What stands to the left of the right side and does not give way: the traffic lights' room, the button that brings the list back (and the new tab's plus that stands after
+        // it, `capsule_plus`), the scope's chip, the least of the tabs (the list of them and the plus), and the gap that the free space between
         // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
-            + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if capsule_plus { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if draw_strip { self.scope_room(window_width) } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + mark_room
@@ -846,8 +860,9 @@ impl Workspace {
         // and a line of the one menu (a button that is not drawn has its line there, as one that the person hid).
         let bar_hidden_now = if self.bar_project().is_none() { bar_hidden.with("projects-chip", true) } else { bar_hidden.clone() };
         let room = window_width - edges.list() - taken;
-        // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), and where no panel at the left tells the project.
-        let project_asked = doors.projects != chrome_buttons::Home::Rows && !self.dock_drawn(files_panel::Side::Left, window);
+        // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), where no panel at the left tells the project, and where
+        // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
+        let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip) && !self.dock_drawn(files_panel::Side::Left, window);
         let mut draws = bar_draws_with(carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
@@ -872,12 +887,16 @@ impl Workspace {
                 if *id == "side-eye" {
                     return super::sidebar::funnel_has_a_line(hides, put_away);
                 }
+                // The Sessions button is drawn nowhere in a window with no column, so its line is in the menu there, whether the person's file hid the old button or not.
+                if *id == "sessions" {
+                    return doors.sessions == chrome_buttons::Home::Menu;
+                }
                 // The list's head asks the same table (`side_column`): a layout button that the person hid, or that the calm set hides, is a line here
                 // while the list stands at the left (`left > 0`). A list that is put away has no layout button anywhere.
+                // The plus is a line where it is hidden in the strip and in the capsule beside the lights (`capsule_plus`).
                 let hid_here = bar_hidden.has(id)
                     && match *id {
-                        "sessions" => doors.sessions == chrome_buttons::Home::Menu,
-                        "new-tab" => draw_strip,
+                        "new-tab" => draw_strip || put_away,
                         _ => false,
                     };
                 hid_here || draws.away.contains(id)
@@ -918,8 +937,11 @@ impl Workspace {
             })
             // The way back for a list that was put away stands first, where the head of the list had the button that put it away.
             .children(show_toggle)
-            .when(sessions_drawn, |this| this.child(sessions_toggle))
+            .children(capsule_plus_button)
             .children(list_toggle)
+            // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
+            // the strip shows, and what the Sessions button was (the older sessions) is a line of it.
+            .children(scope_chip)
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {
                 this.children(host)
@@ -1268,26 +1290,34 @@ impl Workspace {
         self.tab_group(tab).map(Path::to_path_buf)
     }
 
-    /// Whether the tab at `ix` is folded away: its project is folded, and it is not the one in front.
+    /// Whether the tab at `ix` is out of the strip: its project is folded, or the strip's scope is another project (`strip_scope.rs`), and it is not the one in front and not pinned.
+    /// The keys that count the tabs of the strip (⌘1 to ⌘9, the next and the one before) and the notices that bring a tab ask this one question.
     pub(super) fn tab_folded(&self, ix: usize) -> bool {
         ix != self.active
             && !self.tabs.get(ix).is_some_and(|tab| tab.pinned)
-            && self.tab_root_at(ix).is_some_and(|root| self.folded.contains(&root))
+            && match &self.strip_scope {
+                Some(scope) => self.tab_root_at(ix).as_deref() != Some(scope.as_path()),
+                None => self.tab_root_at(ix).is_some_and(|root| self.folded.contains(&root)),
+            }
     }
 
-    /// What the strip shows: each tab, or one chip for the tabs of a folded project that stand together.
+    /// What the strip shows: each tab, or one chip for the tabs of a folded project that stand together; with a scope, the tabs of that project alone (a pinned tab stays and the tab
+    /// in front is always shown).
     pub(super) fn strip_items(&self) -> Vec<tabs::Item> {
         // A pinned tab is never folded into a chip: it is small already, and stands where it was pinned.
         let roots: Vec<Option<&Path>> =
             self.tabs.iter().map(|tab| if tab.pinned { None } else { self.tab_group(tab) }).collect();
-        tabs::strip_items(&roots, self.active, |root| self.folded.contains(root))
+        let pinned: Vec<bool> = self.tabs.iter().map(|tab| tab.pinned).collect();
+        tabs::strip_items_in(self.strip_scope.as_deref(), &roots, &pinned, self.active, |root| self.folded.contains(root))
     }
 
-    /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded).
+    /// Brings the chip of the tab at `ix` into view in the strip (the chip that stands for it, if it is folded). A tab the scope leaves out is nowhere in it.
     pub(super) fn scroll_to_tab(&self, ix: usize) {
         // The chips of the pinned tabs are in a row of their own, so the place in the strip is among the others.
         let pinned = self.tabs.iter().take_while(|tab| tab.pinned).count();
-        let slot = tabs::slot_of(&self.strip_items(), ix).unwrap_or(ix);
+        let Some(slot) = tabs::slot_of(&self.strip_items(), ix) else {
+            return;
+        };
         if let Some(slot) = slot.checked_sub(pinned) {
             self.tab_scroll.scroll_to_item(slot);
         }

@@ -349,6 +349,26 @@ pub fn strip_items(projects: &[Option<&Path>], front: usize, is_folded: impl Fn(
     items
 }
 
+/// Whether a tab is left out of a strip that shows the tabs of ONE project, the strip's scope (`workspace/strip_scope.rs`): it is of another project, or of none. A pinned
+/// tab stays where it was pinned whatever its project is, and the tab in front is never left out (where the keyboard is is to be seen), which the window keeps true by
+/// moving the scope to the project of the tab that comes to the front.
+pub fn out_of_scope(scope: Option<&Path>, project: Option<&Path>, pinned: bool, is_front: bool) -> bool {
+    scope.is_some_and(|scope| !pinned && !is_front && project != Some(scope))
+}
+
+/// `strip_items` for a strip that has a scope: with one, only the tabs of that project stand in it, each as its own tab (a scope is a look at one project, so a fold of that
+/// project is not drawn in it, and the tabs of the others that are out of the scope are no chip either). `projects` is as `strip_items` takes it (a pinned tab's is none, so
+/// that it is no part of any fold) and `pinned` says which tabs are pinned; without a scope this is `strip_items`.
+pub fn strip_items_in(scope: Option<&Path>, projects: &[Option<&Path>], pinned: &[bool], front: usize, is_folded: impl Fn(&Path) -> bool) -> Vec<Item> {
+    let Some(scope) = scope else {
+        return strip_items(projects, front, is_folded);
+    };
+    (0..projects.len())
+        .filter(|ix| !out_of_scope(Some(scope), projects[*ix], pinned.get(*ix).copied().unwrap_or(false), *ix == front))
+        .map(Item::Tab)
+        .collect()
+}
+
 /// Where in the strip the tab at `ix` is: the place of its own chip, or of the one that stands for it.
 pub fn slot_of(items: &[Item], ix: usize) -> Option<usize> {
     items.iter().position(|item| match item {
@@ -1605,3 +1625,6 @@ mod numbers_tests;
 // The hints of the fields that rename a tab or a session (`build134_rex_small_words`, t3).
 #[cfg(test)]
 mod name_words_tests;
+// The tabs a strip shows with one project picked (`build311_horizontal_project_chip`).
+#[cfg(test)]
+mod scope_tests;
