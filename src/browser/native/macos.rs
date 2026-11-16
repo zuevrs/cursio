@@ -344,9 +344,9 @@ impl Wire {
                  <style>body{{font:14px -apple-system,system-ui,sans-serif;color:CanvasText;background:Canvas;display:flex;min-height:70vh;align-items:center;justify-content:center;margin:0}}\
                  main{{max-width:440px;padding:24px;text-align:center}}h1{{font-size:17px;font-weight:600;margin:0 0 8px}}p{{margin:6px 0;opacity:.7;word-break:break-word}}</style>\
                  <main><h1>{title}</h1><p>{why}</p><p>{address}</p></main>",
-                title = escaped(&tr!("This page could not be opened")),
+                title = escaped(tr!("This page could not be opened")),
                 why = escaped(&why),
-                address = escaped(&crate::graphemes::head(&failing, 300)),
+                address = escaped(crate::graphemes::head(&failing, 300)),
             );
             let base = url_of(&failing);
             // SAFETY: `loadHTMLString:baseURL:` is given a string and a URL.
@@ -459,6 +459,8 @@ impl Page {
         if !caps().persistent_store {
             return Err("this Mac's WebKit cannot keep logins between runs".to_string());
         }
+        // The layer comes first: a window that cannot make one (a test, a build with no layers) leaves no store of the person's behind.
+        let (surface, pointer) = surface::Surface::new(window)?;
         let identifier = model::uuid_text(model::store_identifier(root));
         // SAFETY: plain messages to Foundation and WebKit classes that were found above; each answer is checked.
         let (store, world) = unsafe {
@@ -469,7 +471,6 @@ impl Page {
             let world: Option<Retained<AnyObject>> = msg_send![class(c"WKContentWorld")?, worldWithName: &*ns(WORLD)];
             (store.ok_or_else(|| "the store could not be opened".to_string())?, world.ok_or_else(|| "the world of the pick could not be made".to_string())?)
         };
-        let (surface, pointer) = surface::Surface::new(window)?;
         // SAFETY: the pointer is the container's `NSView`, which `surface` keeps alive; it is retained once more so that it outlives any order of drops.
         let container = unsafe { Retained::retain(pointer as *mut AnyObject) }.ok_or_else(|| "the native view is empty".to_string())?;
         let page = Page {

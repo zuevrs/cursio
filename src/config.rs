@@ -3175,16 +3175,6 @@ pub enum BrowserView {
     Mirror,
 }
 
-impl BrowserView {
-    /// The word the file has for it.
-    pub fn word(self) -> &'static str {
-        match self {
-            BrowserView::Native => "native",
-            BrowserView::Mirror => "mirror",
-        }
-    }
-}
-
 /// Which plugins are enabled (`[plugins] enabled = ["id", ...]`) and which catalog indices
 /// (`[plugins] catalogs = ["owner/repo", "/path/to/catalog"]`) are searched.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -8243,7 +8233,6 @@ mod tests {
         assert_eq!(Config::parse("browser_view = \"native\"").unwrap().browser_view, Some(BrowserView::Native));
         assert_eq!(Config::parse("browser_view = \"mirror\"").unwrap().browser_view, Some(BrowserView::Mirror));
         assert!(Config::parse("browser_view = \"both\"").is_err());
-        assert_eq!((BrowserView::Native.word(), BrowserView::Mirror.word()), ("native", "mirror"));
     }
 
     #[test]
