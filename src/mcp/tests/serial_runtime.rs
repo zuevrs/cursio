@@ -176,6 +176,9 @@ fn no_call_failed(answers: &[Value]) {
     }
 }
 
+// Not on Windows: the first message does not go with the start there (`prompt_goes_with_the_start` is off, and the stand-in's `start` asks it), so each start waits for its Thread to
+// come up, one after the other, which is the way that the test below this one counts and that this one says a start does not have. It means something where the message goes with the start.
+#[cfg(not(windows))]
 #[test]
 fn two_starts_with_a_prompt_from_a_client_that_waits_for_each_answer_end_within_one_coming_up_time_and_a_second() {
     let helpers = Helpers::new(false);
