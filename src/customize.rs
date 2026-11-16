@@ -414,10 +414,18 @@ fn field<'a>(fields: &'a [(String, String)], key: &str) -> Option<&'a str> {
     fields.iter().find(|(name, _)| name == key).map(|(_, value)| value.as_str()).filter(|value| !value.trim().is_empty())
 }
 
-/// One line of what a thing says: no control characters, one space between words, cut at a whole letter.
+/// One line of what a thing says: no control characters, one space between words, cut at a whole letter. A cut shows: the last of the `most` letters is an
+/// ellipsis, so that a line that stops in the middle of a sentence is not taken for all of it (b1888), and the line is never longer than `most`.
 fn clean(line: &str, most: usize) -> String {
     let words: Vec<&str> = line.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect();
-    crate::graphemes::head(&words.join(" "), most).to_string()
+    let line = words.join(" ");
+    if most == 0 {
+        return String::new();
+    }
+    if crate::graphemes::head(&line, most).len() == line.len() {
+        return line;
+    }
+    format!("{}\u{2026}", crate::graphemes::head(&line, most - 1).trim_end())
 }
 
 /// What a head says of itself: the name it gives (a skill's `name:`), and one line.
@@ -1022,3 +1030,5 @@ pub mod policy;
 mod tests;
 #[cfg(test)]
 mod omp_tests;
+#[cfg(test)]
+mod cut_tests;
