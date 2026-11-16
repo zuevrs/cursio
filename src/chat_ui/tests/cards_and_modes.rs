@@ -294,7 +294,8 @@ use super::*;
         assert_eq!(turn_end(&queued, 0, true, 0), Some(2));
         let sent = vec![said("one"), user("now", false), fine()];
         assert_eq!(turn_end(&sent, 0, true, 0), None);
-        // Only the end of the last turn that is over keeps the buttons in sight.
+        // Mended to the new fact (his A933g): the end of the last turn that is over no longer keeps its buttons in sight, they come with the pointer under every answer.
+        // What is pinned is which answer closes the last turn that is over, which the signature of the answer's rows still reads (`code_blocks`).
         let two = vec![user("a", false), said("x"), fine(), user("b", false), said("y"), fine()];
         let last = |items: &[Item]| items.iter().rposition(|item| matches!(item, Item::Footer { .. }));
         let closes = |items: &[Item], ix: usize| closes_last_turn(items, 0, last(items), true, ix);
@@ -319,9 +320,9 @@ use super::*;
         // The first turn is over for good; the last is over while the agent is quiet, and a turn that goes on is not closed by a replay.
         assert_eq!(turn_end(&told, 9, false, 3), Some(3), "a turn that has a message after it was left by the agent");
         assert_eq!(turn_end(&told, 9, false, 7), None, "the agent is at work: the last turn told again goes on");
-        // Only the end of the last turn that was told is the one that keeps the buttons in sight, and only while no turn lived after it has ended.
+        // Only the end of the last turn that was told is the one that closes the last turn that is over, and only while no turn lived after it has ended.
         assert!(closes_last_turn(&told, 9, None, true, 7));
-        assert!(!closes_last_turn(&told, 9, None, true, 3), "an older turn shows its buttons when it is pointed at");
+        assert!(!closes_last_turn(&told, 9, None, true, 3), "an older turn does not close the last turn that is over");
         assert!(!closes_last_turn(&told, 9, None, false, 7), "the agent is at work");
         let mut lived = told.clone();
         lived.extend([user("c"), said("third"), Item::Footer { how: How::Fine, words: String::new(), secs: 4 }]);
