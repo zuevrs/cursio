@@ -1096,9 +1096,15 @@ impl Engine {
         if !picked.is_empty() {
             blocks.push(json!({"type": "text", "text": annotate::block_of(&picked)}));
         }
+        // The comments that were put on lines of a change are a chip for the person (`Review`), and for the agent the very words that they always were
+        // (`diff::review_for_agent`), in ONE block of text after the others: what the agent reads is the same whatever the chip says. The file is read
+        // again, bounded, and is a review only if its words are (`diff::review_text_of_file`); any other file with such a name goes as a file does.
+        let reviews: Vec<(&String, String)> =
+            message.files.iter().filter(|path| crate::diff::is_review_file(path, &context)).filter_map(|path| crate::diff::review_text_of_file(path).map(|text| (path, text))).collect();
+        blocks.extend(reviews.iter().map(|(_, text)| json!({"type": "text", "text": text})));
         // The pictures of one message share what a message holds of them (`dialect::MOST_PICTURES`): the first that fit go inside, the rest as links.
         let mut pictures = dialect::PictureBudget::default();
-        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context)) {
+        for path in message.files.iter().filter(|path| !annotate::is_file(path, &context) && !reviews.iter().any(|(told, _)| told == path)) {
             blocks.extend(self.file_block(path, takes, &mut pictures));
         }
         if blocks.is_empty() {

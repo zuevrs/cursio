@@ -102,6 +102,8 @@ mod warm_fails;
 // The first start of an adapter that `npx` fetches is a wait that the Thread says (build226); one test runs a stand-in process.
 #[cfg(unix)]
 mod npx_first_start;
+// What an agent is told of the comments put on lines of a change: ONE text block of the very words, after the person's own (b2077).
+mod review_notes;
 
 pub(super) fn options(interactive: bool) -> Options {
     Options {

@@ -46,8 +46,8 @@ fn the_tip_says_the_element_its_size_and_the_first_lines_of_its_html() {
 
 #[test]
 fn the_kind_is_the_ninth_and_is_a_json_file_called_by_its_word() {
-    // `b1701` put the git kind after it, so the list has ten and the annotation is the ninth, no longer the last.
-    assert_eq!(Kind::ALL.len(), 10);
+    // `b1701` put the git kind after it, so the annotation is the ninth, no longer the last; `b2077` put the review after that, so the list has eleven.
+    assert_eq!(Kind::ALL.len(), 11);
     assert_eq!(Kind::ALL.get(8), Some(&Kind::Annotation));
     assert_eq!(Kind::Annotation.word(), "annotation");
     assert_eq!(Kind::Annotation.title(), "Annotation");

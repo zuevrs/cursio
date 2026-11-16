@@ -271,10 +271,15 @@ impl Workspace {
                     chat.attach(std::slice::from_ref(picture), cx);
                     chat.attached().iter().any(|file| Path::new(file) == picture.as_path())
                 }),
+                // The comments of a review go along with the next message as ONE chip, `Review`, over the very words that tell them to the agent; where they cannot be
+                // one (the agent is on another computer, or a message is being edited) they are put in the field as text, as they always were.
+                Send::Review(words) => chat.update(cx, |chat, cx| chat.add_review(words, cx)),
                 _ => false,
             };
             if attached {
-                said = "Picture attached to the message: say what about it";
+                if matches!(send, Send::Picture(..)) {
+                    said = "Picture attached to the message: say what about it";
+                }
             } else {
                 chat.update(cx, |chat, cx| chat.add_text(&text, window, cx));
             }

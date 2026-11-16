@@ -272,12 +272,15 @@ fn the_kind_is_in_every_list_of_kinds_and_a_file_of_it_is_known_again_by_its_nam
     // so the kinds are nine, it is the last, the earlier Thread is the one before it and the pasted text the one before that.
     // Mended again (`@git:`): a commit or a branch of the clone is a kind that came after the picked element, so the kinds are ten, it is the last,
     // the picked element is the one before it, the earlier Thread the one before that and the pasted text the one before that.
-    assert_eq!(Kind::ALL.len(), 10);
+    // Mended again (`b2077`): the comments of a review are a kind that came after the commit or the branch, so the kinds are eleven, it is the last,
+    // the commit is the one before it, the picked element two before it, the earlier Thread three and the pasted text four.
+    assert_eq!(Kind::ALL.len(), 11);
     assert!(Kind::ALL.contains(&Kind::Paste));
-    assert_eq!(Kind::ALL.last(), Some(&Kind::Git), "a new kind goes at the end of the list");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Annotation, "and the kind that was the last is now the one before it");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 3], Kind::Thread, "and the earlier Thread is two before the last");
-    assert_eq!(Kind::ALL[Kind::ALL.len() - 4], Kind::Paste, "and the pasted text is three before the last");
+    assert_eq!(Kind::ALL.last(), Some(&Kind::Review), "a new kind goes at the end of the list");
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 2], Kind::Git, "and the kind that was the last is now the one before it");
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 3], Kind::Annotation, "and the picked element is two before the last");
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 4], Kind::Thread, "and the earlier Thread is three before the last");
+    assert_eq!(Kind::ALL[Kind::ALL.len() - 5], Kind::Paste, "and the pasted text is four before the last");
     assert_eq!((Kind::Paste.word(), Kind::Paste.title(), Kind::Paste.extension()), ("paste", "Pasted text", "txt"));
     assert_eq!(Kind::Paste.lead(), "The pasted text");
     assert_eq!(Kind::Paste.icon(), assets::FILE_TEXT, "a glyph that reads as text");

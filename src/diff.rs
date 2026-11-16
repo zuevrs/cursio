@@ -386,6 +386,123 @@ pub fn review_for_agent(comments: &[Comment]) -> String {
     out
 }
 
+/// One comment of a review as the words of the review tell of it: the file and the line, which file the number counts in, and what was written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Told {
+    pub path: String,
+    /// The number of the line, in the old file when `old` and in the new one when not; none where the words give none.
+    pub number: Option<usize>,
+    pub old: bool,
+    pub said: String,
+    /// The line is not in the change any more (`NO_LONGER`).
+    pub gone: bool,
+}
+
+/// What the words of a review say of it, read back from them (b2077, N22): the comments that are told in them, and how many more were left out
+/// of the words at `MOST_COMMENTS`. The chip that stands for a review in the field and in the sent message is drawn from this.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Reading {
+    pub told: Vec<Told>,
+    pub more: usize,
+}
+
+impl Reading {
+    /// How many comments the review has, those that were left out of the words too.
+    pub fn total(&self) -> usize {
+        self.told.len() + self.more
+    }
+
+    /// How many files the comments that are told are in.
+    pub fn files(&self) -> usize {
+        let mut files: Vec<&str> = self.told.iter().map(|told| told.path.as_str()).collect();
+        files.sort_unstable();
+        files.dedup();
+        files.len()
+    }
+}
+
+/// The number and the side that a place in words says (`Comment::place`): `line 5 (added)` and `line 5 (unchanged)` count the new file, `line 5 of the
+/// old file (removed)` and `line 5 of the old file` the old one, and `a line` has none. None where the words are no place.
+fn read_place(place: &str) -> Option<(Option<usize>, bool)> {
+    if place == "a line" {
+        return Some((None, false));
+    }
+    let rest = place.strip_prefix("line ")?;
+    let (number, after) = rest.split_once(' ').unwrap_or((rest, ""));
+    let number: usize = number.parse().ok()?;
+    match after {
+        "(added)" | "(unchanged)" => Some((Some(number), false)),
+        "of the old file (removed)" | "of the old file" => Some((Some(number), true)),
+        _ => None,
+    }
+}
+
+/// The line over a comment's block, `` `path`, line 5 (added): ``, as the file, the number and the side. The file is closed by the last `` `, `` that a
+/// place follows, so that a name that has one in it is not torn.
+fn read_head(line: &str) -> Option<(String, Option<usize>, bool)> {
+    let body = line.strip_prefix('`')?.strip_suffix(':')?;
+    body.rmatch_indices("`, ").find_map(|(at, _)| {
+        let (number, old) = read_place(&body[at + 3..])?;
+        Some((body[..at].to_string(), number, old))
+    })
+}
+
+/// The comments that the words of a review tell of, read back from them: none where the words are not a review's (the first line is not its head) or tell
+/// of no comment. The words are read the way `review_for_agent` wrote them: the head, and for each comment a line with the file and the place, the
+/// note that the line is not in the change any more where it is not, a fenced block that no line of it can end, and the comment's words on the one line
+/// after the fence (what the person wrote cannot pass for the line of another comment: it is read as words).
+pub fn read_review(text: &str) -> Option<Reading> {
+    let mut lines = text.lines();
+    if lines.next()? != REVIEW_HEAD {
+        return None;
+    }
+    let mut reading = Reading::default();
+    while let Some(line) = lines.next() {
+        if let Some(more) = line.strip_prefix("... and ").and_then(|rest| rest.strip_suffix(" more comments")).and_then(|count| count.parse::<usize>().ok()) {
+            reading.more = more;
+            continue;
+        }
+        let Some((path, number, old)) = read_head(line) else { continue };
+        let mut next = lines.next();
+        let gone = next == Some(NO_LONGER);
+        if gone {
+            next = lines.next();
+        }
+        let Some(fence) = next.and_then(|open| open.strip_suffix("diff")).filter(|ticks| ticks.len() >= 3 && ticks.chars().all(|ch| ch == '`')) else { break };
+        for inside in lines.by_ref() {
+            if inside == fence {
+                break;
+            }
+        }
+        let said = lines.next().unwrap_or_default().to_string();
+        reading.told.push(Told { path, number, old, said, gone });
+    }
+    (!reading.told.is_empty()).then_some(reading)
+}
+
+/// The most bytes of the words of a review that are read back from a file: what `review_for_agent` writes is far under it.
+const MOST_REVIEW_FILE: u64 = 512 * 1024;
+
+/// Whether `path` is the file under the chip of a review that the window kept for a message in `dir`, by its name: `review-3fa2b1c4d5e6.md`.
+pub fn is_review_file(path: &str, dir: &std::path::Path) -> bool {
+    let path = std::path::Path::new(path);
+    path.parent() == Some(dir) && path.extension().is_some_and(|extension| extension == "md") && path.file_stem().and_then(|stem| stem.to_str()).is_some_and(|stem| stem.starts_with("review-"))
+}
+
+/// The words of a review under a chip, read again from its file (bounded, and not trusted because the window wrote the file): none where the file is
+/// gone, is too big, or does not hold a review's words.
+pub fn review_text_of_file(path: &str) -> Option<String> {
+    use std::io::Read as _;
+    let mut text = String::new();
+    std::fs::File::open(path).ok()?.take(MOST_REVIEW_FILE + 1).read_to_string(&mut text).ok()?;
+    (text.len() as u64 <= MOST_REVIEW_FILE && read_review(&text).is_some()).then_some(text)
+}
+
+/// What the file under a chip of a review tells of the review: none where it is not one (`review_text_of_file`).
+pub fn read_review_file(path: &str) -> Option<Reading> {
+    review_text_of_file(path).and_then(|text| read_review(&text))
+}
+
 impl Hunk {
     pub fn counts(&self) -> (usize, usize) {
         let of = |side| self.lines.iter().filter(|line| line.side == side).count();
@@ -561,6 +678,8 @@ mod at_least_tests;
 mod crlf_tests;
 #[cfg(test)]
 mod sent_tests;
+#[cfg(test)]
+mod review_read_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
