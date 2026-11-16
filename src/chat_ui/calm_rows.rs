@@ -65,7 +65,11 @@ impl ChatView {
         };
         // The folder says which settings files of the agent are read for the level that they force (`chat_options::footer_in`), where the agent is on this computer. What the agent says its
         // last turn ran at (`Terminal::ran`) is held against the pick, and says so where it is another level (`chat_options::footer_ran`).
-        let footer = chat_options::footer_ran(&who, &settings, folder.as_deref(), term.ran());
+        let mut footer = chat_options::footer_ran(&who, &settings, folder.as_deref(), term.ran());
+        // What the agent itself recommends for its model and its levels (AIR `recommendedValue`) stands in the control that the chip and the menu are made of.
+        if let Some(log) = log.filter(|_| ready) {
+            footer.recommend(&log.recommended);
+        }
         let usage = log.and_then(|log| log.usage.clone());
         let breakdown = log.map(breakdown_of).unwrap_or((50, 30, 20));
         // How much of the plan is left, where the agent has told (what the rail and the card read last: nothing is read for this) and is

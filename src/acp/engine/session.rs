@@ -982,6 +982,7 @@ impl Engine {
             self.older = older;
         }
         self.settings = settings;
+        self.air_recommended(said, out);
         self.told_settings(out);
     }
 

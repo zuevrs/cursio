@@ -208,6 +208,7 @@ mod tests {
             context: None,
             forced: None,
             ran: None,
+            recommended: Vec::new(),
         }
     }
 

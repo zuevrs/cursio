@@ -211,6 +211,7 @@ pub(super) struct Telling {
     /// What the agent says that the person writes next (`Event::Suggestion`), and the values it recommends for its settings (`Event::Recommended`): states of the
     /// Thread and no part of the conversation, told again to a window that comes later.
     suggestion: Option<chat::Event>,
+    recommended: Option<chat::Event>,
 }
 
 /// How often a window is told that the program is there, which is how a window that comes later knows that it
@@ -1358,6 +1359,7 @@ impl Engine {
             chat::Event::Steerable { .. } => self.chat.steerable = Some(event.clone()),
             chat::Event::Goal { .. } => self.chat.goal = Some(event.clone()),
             chat::Event::Suggestion { .. } => self.chat.suggestion = Some(event.clone()),
+            chat::Event::Recommended { .. } => self.chat.recommended = Some(event.clone()),
             chat::Event::Takes { .. } => self.chat.takes = Some(event.clone()),
             chat::Event::Wakeable { .. } => self.chat.wakeable = Some(event.clone()),
             chat::Event::TakesInTurn { .. } => self.chat.takes_in_turn = Some(event.clone()),
@@ -1555,6 +1557,9 @@ impl Engine {
         }
         if let Some(suggestion) = self.chat.suggestion.clone() {
             out.push(Out::Chat(suggestion));
+        }
+        if let Some(recommended) = self.chat.recommended.clone() {
+            out.push(Out::Chat(recommended));
         }
         if let Some(takes) = self.chat.takes.clone() {
             out.push(Out::Chat(takes));

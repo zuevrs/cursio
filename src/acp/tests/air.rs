@@ -386,3 +386,40 @@ fn the_record_that_comes_with_the_end_of_a_turn_is_read_and_a_warning_does_not_e
     let at_end = told.iter().position(|event| matches!(event, chat::Event::Done { .. })).expect("the turn is over");
     assert!(at_failure < at_end, "{told:?}");
 }
+
+// ---- item 5: the value that the agent recommends
+
+fn select(id: &str, current: &str, values: &[&str], recommended: Option<&str>) -> Value {
+    let options: Vec<Value> = values.iter().map(|value| json!({"value": value, "name": value.to_uppercase()})).collect();
+    let mut option = json!({"id": id, "name": id, "type": "select", "currentValue": current, "options": options});
+    if let Some(recommended) = recommended {
+        option["_meta"] = json!({"jetbrains": {"air": {"recommendedValue": recommended}}});
+    }
+    option
+}
+
+fn recommended_told(told: &[chat::Event]) -> Option<Vec<(String, String)>> {
+    told.iter().rev().find_map(|event| match event {
+        chat::Event::Recommended { values } => Some(values.clone()),
+        _ => None,
+    })
+}
+
+#[test]
+fn the_recommended_value_is_told_where_it_names_a_value_of_the_option() {
+    let session = json!({"sessionId": "s1", "configOptions": [
+        select("model", "sonnet", &["sonnet", "opus"], Some("opus")),
+        // A value that the option does not list is nobody's recommendation.
+        select("effort", "high", &["low", "high"], Some("turbo")),
+        select("mode", "default", &["default", "plan"], None),
+    ]});
+    let mut talk = bridge_with(CLAUDE, claude_air(), session, None);
+    let told = talk.heard();
+    assert_eq!(recommended_told(&told), Some(vec![("model".to_string(), "opus".to_string())]), "{told:?}");
+    // A snapshot of the options that says the same tells nothing again; one that takes the recommendation away does.
+    let options = |recommended: Option<&str>| json!({"sessionUpdate": "config_option_update", "configOptions": [select("model", "sonnet", &["sonnet", "opus"], recommended)]});
+    talk.update(options(Some("opus")));
+    assert_eq!(recommended_told(&talk.heard()), None);
+    talk.update(options(None));
+    assert_eq!(recommended_told(&talk.heard()), Some(Vec::new()));
+}

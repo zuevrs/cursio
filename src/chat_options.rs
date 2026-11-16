@@ -13,6 +13,34 @@ pub struct Footer {
     pub others: Vec<OtherControl>,
 }
 
+impl Footer {
+    /// Takes what the agent says that it recommends (`ChatLog::recommended`) into the model's control: the pairs that name its own setting and one of its own values are kept as
+    /// `ModelControl::recommended` (the track of the levels puts its `Recommended` stop there, `Stops::of`), and the recommended model row says so in its tip, after the agent's own
+    /// words where it has some. A pair that names no setting or no value of this control is let go of: nothing is made up for it. The footer is what it was where there are none.
+    pub fn recommend(&mut self, values: &[(String, String)]) {
+        let Some(model) = self.model.as_mut() else { return };
+        let mine: Vec<(String, String)> = values
+            .iter()
+            .filter(|(id, value)| {
+                (*id == model.id && model.rows.iter().any(|row| row.value == *value)) || (model.levels_id.as_deref() == Some(id.as_str()) && model.levels.iter().any(|level| level.value == *value))
+            })
+            .cloned()
+            .collect();
+        for (id, value) in &mine {
+            if *id != model.id {
+                continue;
+            }
+            if let Some(row) = model.rows.iter_mut().find(|row| row.value == *value) {
+                row.tip = Some(match row.tip.take() {
+                    Some(tip) => tr_f!("Recommended \u{b7} {tip}", tip = tip),
+                    None => tr!("Recommended").to_string(),
+                });
+            }
+        }
+        model.recommended = mine;
+    }
+}
+
 /// How an option besides the model, the mode and the thinking level is chosen.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OtherKind {
@@ -80,6 +108,9 @@ pub struct ModelControl {
     /// report has come (no hook of the agent's in the person's file, a first turn, a pick made since the report), and for an agent whose hook says nothing of it. Where nothing was set
     /// (the pick is `default`, no force can be read) it is any level that the agent reports.
     pub ran: Option<String>,
+    /// The values that the agent itself recommends for the model and for how much it thinks, `(setting id, value)` (`Footer::recommend`, AIR `recommendedValue`): each is a value of
+    /// the rows or the levels of this control. Empty where the agent says none, which is every agent but Claude Code and Codex, and then `Recommended` is where the agent's card puts it.
+    pub recommended: Vec<(String, String)>,
 }
 
 /// What the Thread says of a level that the agent's own settings force (`ModelControl::forced`), where it would have offered levels (`build176_switch_keeps_the_picks`, s3).
@@ -635,6 +666,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             context: context_of(settings, context_at, Some(setting), window),
             forced: None,
             ran: None,
+            recommended: Vec::new(),
         })
     } else if !who.is_empty() {
         Some(ModelControl {
@@ -652,6 +684,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             context: context_of(settings, context_at, None, None),
             forced: None,
             ran: None,
+            recommended: Vec::new(),
         })
     } else {
         None
@@ -1505,6 +1538,7 @@ mod tests {
                     context: None,
                     forced: None,
                     ran: None,
+                    recommended: Vec::new(),
                 }),
                 mode: Some(ModeControl {
                     id: "mode".into(),
@@ -1657,6 +1691,7 @@ mod tests {
                     context: None,
                     forced: None,
                     ran: None,
+                    recommended: Vec::new(),
                 }),
                 mode: None,
                 others: vec![],
