@@ -20,6 +20,7 @@
 
 use super::engine::{self, REST_CORNER, State};
 use crate::chat_ui::ChatView;
+use crate::layout::Rect;
 use crate::widgets;
 use gpui_kit::{App, Bounds, Context, MouseMoveEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
 use std::cell::Cell;
@@ -36,6 +37,18 @@ fn clock(cx: &App) -> Instant {
 /// How long the creature goes on after the last input, in seconds: the study's 20. Then it is drawn once at rest and the window is asked for
 /// nothing more until the next input.
 pub const REST_AFTER: f32 = 20.0;
+
+/// How long the creature takes to go out when the room stops wanting it (the first message, a sheet over the pane): the table's 150 ms
+/// (`design::motion::NORMAL`), where it used to be gone in the frame that the room ended in (F06 of the study of the Thread's feel). The glide of the field
+/// itself, which the first message also moves, is not part of it.
+pub const GOES_OUT: Duration = crate::design::motion::NORMAL;
+
+/// Where the creature stood and how it was posed in the last frame that drew it: what it goes out in (`Mascot::leaving`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Seen {
+    pub at: Rect,
+    pub state: State,
+}
 
 /// What the creature does in one frame, and what asks for the next one.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,6 +107,8 @@ pub struct Heard {
     wake_on_input: Cell<bool>,
     /// Whether the last frame drew the creature: a wake that finds it hidden asks for nothing.
     drawn: Cell<bool>,
+    /// The look of the creature in the last frame that drew it, until the frame that takes the room from it uses it to go out in (`Mascot::frame`).
+    seen: Cell<Option<Seen>>,
     /// How many inputs were heard, for the tests that say which of them were.
     #[cfg(test)]
     count: Cell<u32>,
@@ -105,6 +120,7 @@ impl Default for Heard {
             last: Cell::new(None),
             wake_on_input: Cell::new(false),
             drawn: Cell::new(false),
+            seen: Cell::new(None),
             #[cfg(test)]
             count: Cell::new(0),
         }
@@ -112,9 +128,10 @@ impl Default for Heard {
 }
 
 impl Heard {
-    /// Told by the layer's painter whether this frame drew the creature.
-    pub fn set_drawn(&self, yes: bool) {
-        self.drawn.set(yes);
+    /// Told by the layer's painter what this frame drew of the creature: where it stood and how, or none where it drew nothing.
+    pub fn set_seen(&self, seen: Option<Seen>) {
+        self.drawn.set(seen.is_some());
+        self.seen.set(seen);
     }
 
     /// One input came, `now` by the executor's clock: the creature has another `REST_AFTER` seconds. True when it was resting, and so the pane
@@ -159,6 +176,8 @@ pub struct Mascot {
     asleep: Option<(f32, Task<()>)>,
     /// The ear for the window's keys, kept while the creature is on the screen.
     keys: Option<Subscription>,
+    /// When the creature began to go out, on its clock, and the look it goes out in; none while it stands or is gone.
+    leaving: Option<(Instant, Seen)>,
 }
 
 impl Mascot {
@@ -171,6 +190,12 @@ impl Mascot {
     /// creature at all; `key_pane` whether the window is in front and this pane has the keyboard; `seed` the pane's.
     pub fn frame(&mut self, on: bool, key_pane: bool, seed: u64, cx: &mut Context<ChatView>) -> State {
         if !on {
+            // A creature that stood in the corner in the last frame that drew it goes out over `GOES_OUT`, in the look that it had then: the frame that takes the room from
+            // it begins that, where motion is wanted (with none it is gone at once, as it was). Its life ends in this frame all the same: no task, no ear, no wake.
+            if self.leaving.is_none() {
+                self.leaving = self.heard.seen.take().filter(|_| widgets::moves()).map(|seen| (clock(cx), seen));
+            }
+            self.heard.seen.set(None);
             self.born = None;
             self.asleep = None;
             self.keys = None;
@@ -178,6 +203,7 @@ impl Mascot {
             self.heard.drawn.set(false);
             return REST_CORNER;
         }
+        self.leaving = None;
         if self.keys.is_none() {
             let heard = self.heard.clone();
             self.keys = Some(cx.observe_keystrokes(move |this, _, window, cx| {
@@ -210,6 +236,18 @@ impl Mascot {
             Next::OnInput | Next::Nothing => self.asleep = None,
         }
         beat.state
+    }
+
+    /// The creature that is going out and how far it is gone (0.0 as it begins, up to but not including 1.0), in the frame at the creature's clock: none when none is.
+    /// When `GOES_OUT` has gone it is over and stays so.
+    pub fn leaving(&mut self, cx: &App) -> Option<(Seen, f32)> {
+        let (began, seen) = self.leaving?;
+        let gone = clock(cx).saturating_duration_since(began).as_secs_f32() / GOES_OUT.as_secs_f32();
+        if gone >= 1.0 {
+            self.leaving = None;
+            return None;
+        }
+        Some((seen, gone))
     }
 
     /// Sets the one task: it sleeps `at - seconds`, and then asks for a frame, if the creature is on the screen to be moved.

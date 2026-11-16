@@ -159,6 +159,15 @@ impl ChatView {
         let terminal = self.terminal.clone();
         let mono = self.mono.clone();
         let (covered, hides) = (self.states.read(cx).covers(cx), self.states.read(cx).hides_the_list(cx));
+        // A saved Thread whose session has just loaded comes in over 150 ms, the WHOLE list at once and never a row at a time (F05, `quiet_start::ListFade`): a list that was in
+        // sight, a turn that is alive and a row that is added fade nothing. A frame is asked for while it goes, unless the clock is stepped by hand.
+        let list_in = {
+            let done = self.list_fade.progress(hides, widgets::moves(), widgets::now());
+            if self.list_fade.is_going() && !widgets::step_mode() && !self.still {
+                window.request_animation_frame();
+            }
+            widgets::Tempo::ARRIVE.curve.at(done)
+        };
         // A list of offers over the room of a Thread that began anew cuts its mark in half where it is tall (a pi Thread's, which has the most
         // commands, at 760 points of window): while one is open that room is left out, and it is there again when the list goes.
         let room_under_offers = self.offering.is_some() && self.states.read(cx).fresh(cx);
@@ -958,7 +967,8 @@ impl ChatView {
                         // The pinned chip has a line above the list (see `pins_chip`), so that it covers none of it.
                         .when(!hides, |this| {
                             this.children(finding).child(
-                                named(div().flex_1().min_h_0().relative(), || "chat-transcript".to_string())
+                                // The whole of it, the rows with the rail and the sticky stand, is faded as ONE thing while a loaded Thread comes in (`list_in`; never a row at a time).
+                                named(div().flex_1().min_h_0().relative().when(list_in < 1.0, |this| this.opacity(list_in)), || "chat-transcript".to_string())
                                     // A selection, in what the agent said or in his words, is finished where the pointer is let go.
                                     .on_mouse_up(gpui_kit::MouseButton::Left, cx.listener(|this, event: &gpui_kit::MouseUpEvent, window, cx| this.look_at_selection(event.position, window, cx)))
                                     .child(cursor::top_of_list(&self.spans))

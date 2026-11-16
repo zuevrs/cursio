@@ -208,6 +208,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`FLASH` (700 ms) after the press; `wash` clears the flash and asks nothing when `done` reaches 1 or motion is not wanted. The glide is 100 ms (`design::motion::FOLLOW`): `Growth::at` says it is on its way only until then, and with no motion or in a stepped run it snaps and asks nothing",
     },
+    // A NEW row (b2019, F06): the corner creature that the room stops wanting goes out over 150 ms, as a picture of its own, and is no longer gone in the frame that the room ends in.
+    Row {
+        file: "src/chat_ui/mascot/paint.rs",
+        calls: 1,
+        what: "the corner creature goes out over 150 ms when its room ends, where it was gone in one frame",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`Mascot::leaving` is some only for the 150 ms after the room ended and none once that is over; with reduced motion, a scripted run or a stepped clock no leaving begins or none asks for a frame, so a Thread at rest asks nothing",
+    },
     Row {
         file: "src/chat_ui/motion.rs",
         calls: 1,
@@ -252,6 +261,15 @@ const ROWS: &[Row] = &[
         when: When::Moving,
         rate: Rate::Refresh,
         reason: "`laid.frames` is true for 300 ms of a coming or a change and while the room moves; the line itself stands without a frame",
+    },
+    // A NEW row (b2019, F05): a saved Thread whose session has just loaded comes in over 150 ms, the whole list at once.
+    Row {
+        file: "src/chat_ui/render.rs",
+        calls: 1,
+        what: "the list of a saved Thread that has just loaded fades in over 150 ms",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`ListFade::is_going` is true only for the 150 ms after the wait ends; at rest, in a still picture, with reduced motion or with a stepped clock it asks nothing, and a list that was in sight never begins one",
     },
     Row {
         file: "src/chat_ui/rest.rs",

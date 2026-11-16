@@ -12,13 +12,14 @@
 //! all where it would meet them, so a window that is wider than about 1,050 points has it and one of a phone's width has not.
 
 use super::engine::{self, OUTLINE_POINTS, State};
-use super::rhythm::{self, Heard};
+use super::rhythm::{self, Heard, Seen};
 use super::tables::Figure;
 use crate::chat_ui::{COLUMN, ChatView, S4, pane};
 use crate::layout::Rect;
 use crate::probe;
 use crate::scale;
 use crate::theme::{Appearance, Theme};
+use crate::widgets;
 use gpui_kit::{AnyElement, Bounds, Context, Div, Hsla, IntoElement, ParentElement, PathBuilder, Pixels, Point, Styled, WeakEntity, Window, canvas, div, fill, point, px, size};
 use std::cell::Cell;
 use std::rc::Rc;
@@ -142,7 +143,8 @@ pub struct Painted {
 
 #[cfg(test)]
 thread_local! {
-    /// The last frame of the layer on this thread (a window is one thread), or none where it painted nothing.
+    /// The last frame of the layer on this thread (a window is one thread), or none where it painted nothing. The creature that STANDS in the room is this one: in the frames
+    /// of its going out (F06) it is none, and the window's scene holds the picture of its leaving (`window_tests/mascot_leaves.rs` reads it there).
     pub static LAST: std::cell::RefCell<Option<Painted>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -189,7 +191,7 @@ fn layer(state: State, theme: Theme, room: Rc<Room>, heard: Rc<Heard>, view: Wea
             let k = scale::factor();
             let pane = Rect::new(0.0, 0.0, scale::design(f32::from(bounds.size.width)), scale::design(f32::from(bounds.size.height)));
             let stands = room.seen(bounds.origin, k).and_then(|(composer, starters)| place(pane, content(composer, starters)));
-            heard.set_drawn(stands.is_some());
+            heard.set_seen(stands.map(|at| Seen { at, state }));
             let Some(at) = stands else {
                 probe::forget_exact(MARK);
                 #[cfg(test)]
@@ -213,10 +215,31 @@ fn layer(state: State, theme: Theme, room: Rc<Room>, heard: Rc<Heard>, view: Wea
     .into_any_element()
 }
 
+/// The creature going out (F06): the look it had in the last frame that drew it (`seen`), in the same two colours at `1 - leave(gone)` of their strength, over `GOES_OUT`
+/// (`gone` is how much of that time has gone). It is a picture and no more: no listener, no name for a script (`MARK` is gone in the frame that the room ended in, as the
+/// creature of the room is), no input that it counts, no frame of its own beyond the ones that `room` asks for while it goes.
+fn leaving_layer(seen: Seen, gone: f32, theme: Theme) -> AnyElement {
+    let alpha = 1.0 - widgets::Motion::leave(gone);
+    let (ink, ground) = (crate::design::fade(theme.text_dim, alpha), crate::design::fade(pane(theme), alpha));
+    let look = figure_of(theme);
+    canvas(
+        |_, _, _| {},
+        move |bounds, (), window, _| {
+            paint(&drawing(look, seen.state, seen.at), bounds.origin, scale::factor(), ink, ground, window);
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+    .into_any_element()
+}
+
 /// What the Thread's frame gives the room's creature: the state to draw is worked out (and the one task that asks for the next frame is set,
 /// `rhythm::Mascot::frame`), the field and the starters are given a mark each, and the layer is made. `on` is whether this frame is a room
 /// that has the creature: a plain empty Thread with its field in the middle, no sheet over it and its agent up. Where it is not, the layer is
-/// not made at all, so it is gone in the very frame that the room ends in (no glide), and no mark is put in the tree.
+/// not made at all, so the creature of the room is gone in the very frame that the room ends in, with its name and its task, and no mark is put in the tree; a
+/// creature that stood a frame before goes out over `GOES_OUT` as a picture of its own (`leaving_layer`), which no later frame of the room waits for.
 pub fn room(view: &mut ChatView, on: bool, composer: Div, hang: Option<AnyElement>, window: &mut Window, cx: &mut Context<ChatView>) -> (Div, Option<AnyElement>, Option<AnyElement>) {
     if !on {
         // Every Thread asks this in every frame, so a Thread that has no creature spends nothing on it: no focus is looked at and no pane id read.
@@ -224,7 +247,17 @@ pub fn room(view: &mut ChatView, on: bool, composer: Div, hang: Option<AnyElemen
         probe::forget_exact(MARK);
         #[cfg(test)]
         LAST.with(|last| *last.borrow_mut() = None);
-        return (composer, hang, None);
+        // A creature that stood a frame ago goes out over `GOES_OUT` instead of being gone in the frame that the room ended in (F06); a frame is asked for while it goes,
+        // unless the clock is stepped by hand (a `tick` is a frame there). With no creature to see out, this is one look at a field that is `None`.
+        return match view.mascot.leaving(cx) {
+            Some((seen, gone)) => {
+                if !widgets::step_mode() {
+                    window.request_animation_frame();
+                }
+                (composer, hang, Some(leaving_layer(seen, gone, view.theme)))
+            }
+            None => (composer, hang, None),
+        };
     }
     // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front, and every other part of the window
     // asks `notify::window_active`, which is the window's word where nobody pretends.
