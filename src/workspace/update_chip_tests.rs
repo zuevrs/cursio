@@ -146,7 +146,8 @@ fn under_480_points_the_chip_is_the_green_dot_alone_and_has_no_marks_in_it(cx: &
         assert!(parts(&all).is_empty(), "no mark, no `+N`, no arrow in a button that is a dot: {:?}", all.keys().collect::<Vec<_>>());
         assert!(near(update_notice::mark_room_of(6, true), CONTROL + crate::controls::SM), "and it takes the room it always took");
     }
-    // A window of 480 points has the chip, in the room that the bar gives it.
+    // A window of 480 points has the chip, in the room that the bar gives it. (The room is there because the strip's chip, at the left of the tabs, is the folder and its dot alone under
+    // 540 points, `strip_scope::COMPACT_UNDER`: with its words it took 85 points more and `bar-more` stood 25 points over the edge of a window of 480.)
     let (_guard, handle, _, _) = open(cx, 480.0, "chip-480", record(NEWEST, five()), true);
     let all = boxes(cx, handle);
     assert!(near(all["update-mark"][2], update_notice::chip_width(6)) && drawn(&all, "update-mark-app"), "{:?}", all.keys().collect::<Vec<_>>());
