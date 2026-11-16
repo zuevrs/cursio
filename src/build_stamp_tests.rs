@@ -3,6 +3,9 @@
 //! `+` and seven digits, and a file that git ignores does not; and cargo is told to watch a file that a commit in the worktree changes. The worktree is
 //! the place that matters: its `.git` is a file, so `.git/HEAD`, `.git/refs` and `.git/packed-refs`, which were the files that were watched, are not
 //! there, and a build that was made with changes and then committed went on saying the id of the changes (17 digits) for a tree that had none.
+//!
+//! And what `build.rs` tells cargo to watch, read as text. The script is a program of its own that no test of this crate can run, so what matters about its
+//! lists is pinned where they are written, as the other tests that read a file of the package do (`include_str!`).
 
 use crate::testkit::scratch::Scratch;
 use std::path::{Path, PathBuf};
@@ -96,4 +99,64 @@ fn a_worktree_that_nothing_was_changed_in_is_its_commit_what_git_counts_as_a_cha
     let second = git_in(&tree, &["rev-parse", "--short=9", "HEAD"]);
     assert_ne!(second, head);
     assert_eq!(stamp::id(&tree), second, "committed, the tree is clean and says its new commit");
+}
+
+/// The text of `build.rs`, as the package has it.
+const BUILD_RS: &str = include_str!("../build.rs");
+
+/// `build.rs` with its comment lines taken out, so that a pin reads what the script does and not what it says of itself.
+fn code() -> String {
+    BUILD_RS.lines().filter(|line| !line.trim_start().starts_with("//")).collect::<Vec<_>>().join("\n")
+}
+
+/// One function of the script, from its name to the next function: the functions of `build.rs` start a line with `fn `.
+fn body_of<'a>(code: &'a str, name: &str) -> &'a str {
+    code.split("\nfn ").find(|part| part.starts_with(&format!("{name}("))).unwrap_or_else(|| panic!("build.rs has no `fn {name}` any more"))
+}
+
+/// The words in quotes of a list that the script declares as `const NAME: &[&str] = &[...];`, in the order they stand in.
+fn list_of<'a>(code: &'a str, name: &str) -> Vec<&'a str> {
+    let opening = format!("const {name}: &[&str] = &[");
+    let from = code.find(&opening).unwrap_or_else(|| panic!("build.rs has no `{opening}` any more")) + opening.len();
+    let to = code[from..].find("];").unwrap_or_else(|| panic!("the list {name} of build.rs does not end")) + from;
+    code[from..to].split(',').map(|word| word.trim().trim_matches('"')).filter(|word| !word.is_empty()).collect()
+}
+
+/// A cache of builds that keys the units of the package on what the script watches took a window-only edit, made in a second checkout, for a change of every
+/// unit of the build with no window, and an id that the environment says cannot change with the tree, so then the script watches none of the sources and none of git.
+#[test]
+fn a_build_that_is_told_its_id_watches_neither_the_sources_nor_git_and_one_that_asks_git_watches_what_it_did() {
+    let code = code();
+
+    // ONE function says whether the environment gives the id, and `main` asks it ONCE: the list that is watched, the files of git and the id that is stamped
+    // all follow the same answer, so they cannot disagree about what a said id is.
+    assert_eq!(code.matches("fn said_by_the_environment()").count(), 1, "build.rs has one function that says whether the environment gives the id");
+    assert_eq!(code.matches("env::var(").count(), 1, "build.rs reads the id of the environment in one place");
+    assert!(body_of(&code, "said_by_the_environment").contains(r#"env::var("CURSIO_BUILD")"#), "`said_by_the_environment` reads CURSIO_BUILD");
+    let main = body_of(&code, "main");
+    assert_eq!(main.matches("said_by_the_environment()").count(), 1, "`main` asks the environment once and chooses what to watch by that answer");
+    assert!(main.contains("said.is_some()"), "`main` chooses what to watch by whether the id is said");
+    assert!(main.contains("WATCHED_WHEN_SAID") && main.contains("WATCHED_WHEN_ASKED"), "`main` chooses between the two lists");
+    // Whichever list it is: cargo is told that the script is made again when the id of the environment changes, and the compiler is told the id. The id is
+    // made in `release/stamp.rs` now (the first test tries it on repositories), so what is pinned here is that the said one comes first and git is asked
+    // only where it is not said: this line was `CURSIO_BUILD={}", id()` while the script made the id itself.
+    assert!(main.contains(r#"println!("cargo:rerun-if-env-changed=CURSIO_BUILD");"#), "a said id that changes is no longer made again");
+    assert!(
+        main.contains(r#"println!("cargo:rustc-env=CURSIO_BUILD={}", said.unwrap_or_else(|| stamp::id(&root)));"#),
+        "the compiler is no longer told the id that is said, or else the id that git gives"
+    );
+
+    let said = list_of(&code, "WATCHED_WHEN_SAID");
+    assert!(said.iter().all(|path| !path.starts_with("src") && !path.starts_with(".git")), "a said id cannot change with the tree, so none of it is watched: {said:?}");
+    assert_eq!(said, ["build.rs", "Cargo.toml", "Cargo.lock", "assets", "extensions"]);
+
+    // The id that is asked of git follows the tree as it did, so that a build of a person's own is stamped again after an edit. The three paths of `.git` that
+    // stood in this list are gone from it (in a worktree none of them is there: the first test shows it), and the files of git are the ones that
+    // `stamp::watched` asks git for, only where the id is not said.
+    let asked = list_of(&code, "WATCHED_WHEN_ASKED");
+    assert_eq!(asked, ["build.rs", "Cargo.toml", "Cargo.lock", "src", "assets", "extensions"]);
+    assert!(asked.iter().all(|path| !path.starts_with(".git")), "the paths of git are asked of git, never named: `.git` is a file in a worktree: {asked:?}");
+    let not_said = main.find("if said.is_none()").expect("`main` watches the files of git only where the id is not said");
+    assert!(main[not_said..].contains("stamp::watched(&root)"), "the files of git that are watched are the ones that `stamp::watched` names");
+    assert!(!main[..not_said].contains("stamp::watched"), "a said id watches nothing of git: no file of it is named before the id is known not to be said");
 }
