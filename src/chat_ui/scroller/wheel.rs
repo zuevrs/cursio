@@ -37,8 +37,8 @@ pub(in crate::chat_ui) fn spring() -> Spring {
     SOFT.quicker(QUICKER)
 }
 
-/// How much quicker than the table's soft move a page runs: a page of about 700 points is over in 150 ms (the reference's page is 150 ms), and the first
-/// frame after the key already shows a tenth of it.
+/// How much quicker than the table's soft move a page runs: a page of about 700 points is over in 150 ms (the reference's page is 150 ms), and the frame
+/// 17 ms after the key already shows a third of it.
 const PAGE_QUICKER: f32 = 2.3;
 
 /// The spring of a page key.

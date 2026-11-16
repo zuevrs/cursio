@@ -5,7 +5,7 @@
 //! action is sent as the keymap sends it where the keyboard is on the Thread's own words; the field is the one place that a window test can give the keyboard to.
 //! The numbers are read the way the scan reads them: from where the rows were drawn in each frame. The clock is the test's own, moved by hand.
 
-use super::jump_glide::{Quiet, goes, measured, page_of, place, thread, top_of};
+use super::jump_glide::{Quiet, goes, measured, page_of, place, places, thread, top_of};
 use super::prompt_walk::messages;
 use super::scroll_scan::*;
 use super::*;
@@ -123,30 +123,30 @@ fn a_page_up_over_rows_that_were_never_drawn_goes_as_far_as_the_rows_that_are_dr
     assert!(again[again.len() - 1] < -0.4 * page, "and the key goes on: {again:?}");
 }
 
-/// `Home` takes the list to the first row, gliding, and `End` takes it to the end and the list follows its end again.
+/// `Home` takes the list to the first row, gliding, and `End` takes it to the end and the list follows its end again. The ways are more than a pane in a frame, so
+/// the rows of two frames have none in common and the reader's place is read from the list.
 #[gpui_kit::test]
 fn home_and_end_glide_to_the_start_and_to_the_end_of_the_thread(cx: &mut TestAppContext) {
     let opened = reader(cx, 2500.0);
-    let mut seen = opened.draw(cx);
+    let from = place(&opened, cx);
     press(&opened, cx, Box::new(ThreadStart));
-    let at_once = gone(&opened, cx, &mut seen, &[0]);
-    assert!(at_once[0].abs() < 0.5, "the key moves nothing by itself: {}", at_once[0]);
-    let mut track = gone(&opened, cx, &mut seen, &[17]);
-    assert!(track[0] < -20.0, "17 ms later the rows are on their way to the start: {}", track[0]);
-    let by_17 = track[0];
-    track = gone(&opened, cx, &mut seen, &[33, 50, 100, 200, 300]);
-    assert!(each(&track).iter().all(|by| *by < 0.5), "and never turn back: {track:?}");
-    assert!(by_17 + track[track.len() - 1] < -2000.0, "and go the whole way: {}", by_17 + track[track.len() - 1]);
+    assert!(goes(&opened, cx), "the key begins a move");
+    assert!((place(&opened, cx) - from).abs() < 0.5, "the key moves nothing by itself");
+    let track = places(&opened, cx, &[17, 16, 17, 17, 33, 50, 50, 100, 200]);
+    eprintln!("Home from {from:.0} points: at 17, 33, 50, 67, 100, 150, 200, 300, 500 ms: {track:.0?}");
+    assert!(track[0] < from - 20.0, "17 ms later the rows are on their way to the start: {} from {from}", track[0]);
+    assert!(track.windows(2).all(|pair| pair[1] <= pair[0] + 0.001), "and never turn back: {track:?}");
+    assert!(from > 2000.0, "the way is long: {from}");
     assert_eq!(top_of(&opened, cx), (0, 0.0), "the list stands on its first row, to the point");
     assert!(opened.read(cx).up, "the reader is at the start, away from the end");
     assert!(!goes(&opened, cx), "and the move is over");
 
     press(&opened, cx, Box::new(ThreadEnd));
-    let at_once = gone(&opened, cx, &mut seen, &[0]);
-    assert!(at_once[0].abs() < 0.5, "the key moves nothing by itself: {}", at_once[0]);
-    let first = gone(&opened, cx, &mut seen, &[17]);
-    assert!(first[0] > 20.0, "17 ms later the rows are on their way to the end: {}", first[0]);
-    gone(&opened, cx, &mut seen, &[33, 50, 100, 200, 400, 400]);
+    assert!(goes(&opened, cx), "the key begins a move");
+    let track = places(&opened, cx, &[17, 16, 17, 17, 33, 50, 50, 100, 200, 300]);
+    eprintln!("End from the start: at 17, 33, 50, 67, 100, 150, 200, 300, 500, 800 ms: {track:.0?}");
+    assert!(track[0] > 20.0, "17 ms later the rows are on their way to the end: {}", track[0]);
+    assert!(track.windows(2).all(|pair| pair[1] >= pair[0] - 0.001), "and never turn back: {track:?}");
     let end = opened.read(cx);
     assert!(end.follows && !end.up, "the reader is at the end, and the list follows it");
     assert!(!goes(&opened, cx), "and the move is over");
@@ -158,12 +158,14 @@ fn end_glides_to_the_end_from_a_thread_that_was_only_opened(cx: &mut TestAppCont
     let opened = thread(60).open(cx, BIG);
     opened.put(cx, Start::Above(2500.0));
     keyboard_in_the_field(&opened, cx);
-    let mut seen = opened.draw(cx);
+    let from = place(&opened, cx);
     press(&opened, cx, Box::new(ThreadEnd));
-    let first = gone(&opened, cx, &mut seen, &[17]);
-    assert!(first[0] > 20.0, "17 ms later the rows are on their way to the end: {}", first[0]);
-    gone(&opened, cx, &mut seen, &[33, 50, 100, 200, 400, 400]);
+    assert!(goes(&opened, cx), "the key begins a move");
+    let track = places(&opened, cx, &[17, 16, 17, 17, 33, 50, 50, 100, 200, 300]);
+    assert!(track[0] > from + 20.0, "17 ms later the rows are on their way to the end: {} from {from}", track[0]);
+    assert!(track.windows(2).all(|pair| pair[1] >= pair[0] - 0.001), "and never turn back: {track:?}");
     assert!(opened.read(cx).follows, "the list follows its end");
+    assert!(!goes(&opened, cx), "and the move is over");
 }
 
 /// A second press while the move runs the same way goes on from where it is and is not queued after it: both pages are given, to the point, and the move is over
@@ -238,6 +240,8 @@ fn a_page_key_that_has_nowhere_to_go_moves_nothing_and_asks_for_no_frame(cx: &mu
     assert!(track.iter().all(|by| by.abs() < 0.5), "nothing moves at the end: {track:?}");
     assert!(!goes(&opened, cx), "no move is begun");
     assert!(opened.read(cx).follows, "and the list follows its end still");
+    // A window holds the lock of the windows until it is dropped: the second one is opened after the first is gone.
+    drop(opened);
     let short = Scene { name: "short", history: finished(1), later: Vec::new(), front: true, find: false }.open(cx, BIG);
     keyboard_in_the_field(&short, cx);
     let mut seen = short.draw(cx);

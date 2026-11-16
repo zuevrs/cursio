@@ -20,9 +20,10 @@ pub(in crate::chat_ui) const FAR_PAGES: f32 = 40.0;
 /// A way of less than this many points is not worth a move: the list is put on its place at once.
 const NEAR: f32 = 1.0;
 
-/// The least that a row of the Thread is tall, in points: every row but the last is padded by 32 below it (`pb_8` in the row's wrapper, `scroller.rs`) and has some
-/// content over that. A way shorter than this for each row it crosses has rows in it that were not measured.
-const LEAST_ROW: f32 = 40.0;
+/// The least that a row of the Thread is tall, in points, taken well under what the rows are: the rows of a Thread measured at 33 points each over a run of turns
+/// (a tool line and a note are a line and a gap of it, an answer and a message are more), so that a way that is counted in measured rows is never cut for being
+/// short of this. A way shorter than this for each row it crosses has rows in it that were not measured and counted nothing.
+const LEAST_ROW: f32 = 16.0;
 
 /// The room that a page leaves of the last line that was read, in points.
 pub(in crate::chat_ui) const MARGIN: f32 = 36.0;
