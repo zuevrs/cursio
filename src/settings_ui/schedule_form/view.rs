@@ -89,7 +89,11 @@ impl SettingsView {
         set: impl Fn(&mut SettingsView, usize) + Clone + 'static,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let tabs = words.iter().map(|&(label, probe)| named(Tab::new().label(label), move || probe.to_string()));
+        let theme = self.theme;
+        let tabs = words
+            .iter()
+            .enumerate()
+            .map(|(at, &(label, probe))| named(Tab::new().label(label).children(controls::chosen_lift(&theme, at, Some(chosen))), move || probe.to_string()));
         let count = words.len();
         let (pressed, keyed) = (set.clone(), set);
         let (glass, rim) = (self.theme.glass, self.theme.glass_fills.rim);

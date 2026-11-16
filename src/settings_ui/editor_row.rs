@@ -207,9 +207,10 @@ impl SettingsView {
     /// (`controls::walk`).
     fn editor_pill(&self, choices: &[Option<Editor>], lit: usize, cx: &mut Context<Self>) -> AnyElement {
         let picks: Vec<Pick> = choices.iter().map(|choice| Pick::Editor(word_of_choice(*choice))).collect();
-        let tabs = choices.iter().map(|choice| {
+        let theme = self.theme;
+        let tabs = choices.iter().enumerate().map(|(at, choice)| {
             let slug = probe::slug(label_of(*choice), || "editor".to_string());
-            named(Tab::new().label(label_of(*choice)), move || format!("editor-{slug}"))
+            named(Tab::new().label(label_of(*choice)).children(controls::chosen_lift(&theme, at, Some(lit))), move || format!("editor-{slug}"))
         });
         let for_clicks = picks.clone();
         let bar = TabBar::new("editor")

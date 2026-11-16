@@ -915,10 +915,30 @@ pub fn top_edge(theme: &Theme, radius: f32) -> Option<Div> {
     theme.glass.then(|| div().absolute().top_0().left(px(radius * 0.6)).right(px(radius * 0.6)).h(px(1.0)).bg(theme.glass_fills.top))
 }
 
-/// What the choice that is chosen is filled with: the tone of a panel and what that casts, with the corner of a choice. It is made for its style: the track paints it
-/// under the choices (`segment_glide`), and a choice that is chosen and stands in no track paints it for itself.
+/// What the choice that is chosen is filled with: what `design::chosen` says (the tone of a panel, a step lighter on a dark look so that it is not the colour of its track)
+/// and what that tone casts, with the corner of a choice. It is made for its style: the track paints it under the choices (`segment_glide`), and a choice that is chosen and
+/// stands in no track paints it for itself.
 fn chosen_fill(theme: &Theme) -> Div {
-    div().rounded(px(RADIUS)).tone(theme, Tone::Panel)
+    div().rounded(px(RADIUS)).tone(theme, Tone::Panel).bg(design::chosen(theme))
+}
+
+/// The colour `chosen_lift` lays over the chosen tab of the library's row of choices: the text's own colour at `PRESSED_STEP` of an alpha, over the library's fill (`colors.background`,
+/// which `apply_component_theme` paints with the raised tone, solid), which is the colour `design::chosen` gives a choice of ours, to the last bit on a solid ground. None on a
+/// light look: the raised tone is the lightest there is, and it reads 1.22 : 1 against its well as it is.
+pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
+    let _ = theme;
+    None
+}
+
+/// What the library's row of choices (`TabBar::segmented`: every row of choices on the pages of the Settings) lays over its chosen tab, for the tab at `at` of a row whose chosen
+/// tab is `chosen`. The library fills that tab with its `background`, the raised tone alone, and on a dark look the well it stands in is a third of that tone, so the two were one
+/// colour (Cursio Dark 1.09 : 1; the Settings on the Glass 1.0 to 1.1): the tab takes the lift of `chosen_lift_colour` over its fill, as a choice of ours takes `design::chosen`.
+/// It is the tab's own box with the library's corner (the track's `RADIUS_CARD` less `HAIR`), no part of the layout and no target of a press, and the words come under it,
+/// which they cannot tell: the text over the text's own colour at 15 per cent is the text. The library slides its own fill from the tab it leaves, so for a moment the lift
+/// is on the tab and the fill is on its way. Nothing for a tab that is not chosen, and nothing on a light look. A new row of the library says it too (a test reads every file).
+pub fn chosen_lift(theme: &Theme, at: usize, chosen: Option<usize>) -> Option<Div> {
+    let colour = chosen_lift_colour(theme).filter(|_| chosen == Some(at))?;
+    Some(div().absolute().top_0().left_0().size_full().rounded(px(RADIUS_CARD - HAIR)).bg(colour))
 }
 
 /// One choice in the row: the one that is chosen is raised in the track. What a click does is for the caller to add. Its corner
@@ -984,7 +1004,7 @@ pub fn picture_choice(id: impl Into<ElementId>, label: &'static str, active: boo
         .p(px(SM))
         .rounded(px(RADIUS_CARD))
         .cursor_pointer()
-        .when(active, |choice| choice.tone(theme, Tone::Panel).children(top_edge(theme, RADIUS_CARD)))
+        .when(active, |choice| choice.tone(theme, Tone::Panel).bg(design::chosen(theme)).children(top_edge(theme, RADIUS_CARD)))
         .when(!active, |choice| choice.hover_tone(theme, Tone::Well).pressed_tone(theme, Tone::Well))
         .child(div().overflow_hidden().rounded(px(RADIUS)).child(picture))
         .child(
@@ -1879,6 +1899,10 @@ mod chrome_rest_tests;
 #[cfg(test)]
 #[path = "controls/pop_wrapper_tests.rs"]
 mod pop_wrapper_tests;
+// The chosen choice of a row, the row of a menu, the page of the Settings and the ring of a picked colour, each read against what it stands on in every look (fix433).
+#[cfg(test)]
+#[path = "controls/chosen_tests.rs"]
+mod chosen_tests;
 
 /// What the tests of the hit areas ask of a frame: the controls it drew under their names for the scripts (`probe::all`) that are under
 /// `HIT` in a side, as `name: width x height` lines, but the ones that `excused` names, each with the reason that it is not hit with

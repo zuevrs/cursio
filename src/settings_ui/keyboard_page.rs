@@ -734,9 +734,10 @@ impl SettingsView {
     /// until Apply.
     fn key_preset_bar(&self, lit: Option<&'static str>, cx: &mut Context<Self>) -> Stateful<Div> {
         let chosen = lit.and_then(|id| presets::ALL.iter().position(|preset| preset.id == id));
-        let tabs = presets::ALL.iter().map(|preset| {
+        let theme = self.theme;
+        let tabs = presets::ALL.iter().enumerate().map(|(at, preset)| {
             let id = preset.id;
-            named(Tab::new().label(preset.name), move || format!("key-preset-{id}"))
+            named(Tab::new().label(preset.name).children(controls::chosen_lift(&theme, at, chosen)), move || format!("key-preset-{id}"))
         });
         let bar = TabBar::new("key-preset")
             .segmented()

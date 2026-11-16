@@ -110,7 +110,7 @@ pub enum Tone {
     /// Light). It is no rung of the ladder, it stands on a Raised sheet; what stands in it takes its states from it as from any tone,
     /// and the edge (`edge`) tells it from its sheet as well.
     Card,
-    /// A panel of a window that is Glass (a panel beside the panes, a chosen choice in a track, a button at rest): `Raised`, to the bit, while the
+    /// A panel of a window that is Glass (a panel beside the panes, a button at rest; the chosen choice in a track is this tone a step lighter on a dark look, `chosen`): `Raised`, to the bit, while the
     /// window is solid, and on the Glass the panel's own fill, the raised tone with the alpha the glass gives it (`GlassFills::panel`), so the
     /// desktop shows through it. Added for the new Glass (build119): `Raised` itself stays solid there, as it was.
     Panel,
@@ -169,6 +169,19 @@ pub fn hover(theme: &Theme, tone: Tone) -> Hsla {
 /// What a thing on this tone is filled with when it is the one that is picked.
 pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
     lit(theme, tone, SELECTED_STEP)
+}
+
+/// What the choice that is chosen in a track is filled with (`controls::chosen_fill`, and the picture that is chosen in a row of pictures): the panel tone itself on a light look,
+/// and that tone taken `PRESSED_STEP` of the way towards the text on a dark one. A choice is raised in a well, and on a light look the paper is the raised tone and the well a step
+/// under it (1.22 : 1 in Classic), but on a dark look the raised tone is the pane's own colour and the well a third of it, which on Cursio Dark is 1.09 : 1 and on the Glass, where
+/// both are see-through, 1.00 to 1.05 over a white desktop: the chosen choice was the colour of its track («на черной - вообще не понятно что выбрано», 2026-11-16).
+/// `PRESSED_STEP` is the least step of the three the design has that tells them apart by the floor of `controls::chosen_tests` in every dark look, Classic and both Glasses,
+/// over a black, a grey and a white desktop (`SELECTED_STEP` leaves 1.07 on Cursio Dark over a white desktop), and it is the step of the open tab's pill (`pill_active` is the text
+/// at 15 per cent), so a thing that is "the one" on a dark look is lit by the same amount. A light look keeps the tone: it cannot be lighter than the paper, and a step towards the
+/// text would bring it nearer to its track.
+pub fn chosen(theme: &Theme) -> Hsla {
+    // Before the fix a dark look had the panel tone too, the colour of its track: this is the finding, and the next commit is the fix.
+    fill(theme, Tone::Panel)
 }
 
 /// What a thing on this tone is filled with while the button is down on it: the tone with `press` over it, as one solid colour.
