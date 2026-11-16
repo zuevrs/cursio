@@ -149,9 +149,16 @@ fn a_computer_that_is_not_ready_says_why_in_one_sentence_with_one_action(cx: &mu
     let shut = drawn(cx, handle);
     assert!(!shut.has("machine-how-0") && !shut.has("machine-raw-0"), "a second press puts the first line away");
     // A computer that has no Cursio is the one whose advice is the sentence itself: it has Install there, and under its line, Try again too.
-    click(cx, handle, "machine-row-3");
-    let bare = drawn(cx, handle);
-    assert!(bare.has("install-machine-3") && bare.has("try-machine-3") && !bare.has("machine-how-3"), "{:?}", bare.0.keys().collect::<Vec<_>>());
+    // The page is taken down to its line first, as a script would scroll: the first computer's advice and its raw text are open and push the lines under them down, and on a PC (whose
+    // fonts make them taller than a Mac's) the line of the fourth is under the fold of the body, where a press lands on nothing.
+    let (line, body) = (raw.at("machine-row-3"), raw.at("settings-body"));
+    let bare = super::tools_calm::press_on(cx, handle, &view, "machine-row-3");
+    assert!(
+        bare.has("install-machine-3") && bare.has("try-machine-3") && !bare.has("machine-how-3"),
+        "the line was at {line:?} in a body {body:?}, and the page is now at {:?}: {:?}",
+        bare.at("machine-row-3"),
+        bare.0.keys().collect::<Vec<_>>()
+    );
     assert!(bare.at("try-machine-3").y > bare.at("machine-told-3").bottom() - 1.0, "Try again is under the sentence, with Remove, as the second thing to do");
 }
 
