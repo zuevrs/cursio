@@ -437,6 +437,10 @@ pub(super) struct ScheduleForm {
     _watch: Vec<gpui_kit::Subscription>,
 }
 
+/// What the grey text in the field of the words says: that they are optional, and an example of the words (the first card's), as the field of the folder says
+/// `Optional, like ~/app` (b1895).
+const PROMPT_HINT: &str = "Optional, like Summarize open PRs";
+
 fn field(hint: &'static str, theme: Theme, window: &mut Window, cx: &mut Context<SettingsView>) -> Entity<Field> {
     cx.new(|cx| Field::new(hint, theme, 13.0, window, cx))
 }
@@ -452,7 +456,7 @@ impl ScheduleForm {
         let glob = field("src/**", theme, window, cx);
         let project = field("Optional, like ~/app", theme, window, cx);
         let agent = field("claude", theme, window, cx);
-        let prompt = field("Optional", theme, window, cx);
+        let prompt = field(PROMPT_HINT, theme, window, cx);
         let command = field("make test", theme, window, cx);
         let mut watch: Vec<gpui_kit::Subscription> = [&name, &project, &agent, &prompt, &command]
             .into_iter()
@@ -973,6 +977,8 @@ impl SettingsView {
 
 #[cfg(test)]
 mod once_tests;
+#[cfg(test)]
+mod hint_tests;
 
 #[cfg(test)]
 mod tests {
