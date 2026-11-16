@@ -273,10 +273,13 @@ impl ChatView {
         (rows, first_held)
     }
 
-    /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, a line for each with what it can be sent by.
+    /// Follow-up messages that wait for their turn while the agent works: the card of the chip `Queue`, the Thread's one card (`thread_card`) on the field's seat: its
+    /// head says how many wait (`2 Queued`) and a row for each message says it in one cut line, with a mark, the number of files it carries, and, while the pointer or the
+    /// keyboard is on the row, what can be done with it: `Steer` (or `Send now` where the agent starts it as a new turn), the menu of the row and the quiet `×` that takes it
+    /// back. The lines that left (`motion::Queue`) are kept for the time of their going.
     pub(super) fn queued_strip(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        use super::thread_card::{self, Head, Row, Seat, ThreadCard};
         let theme = self.theme;
-        let dim = dim(theme);
         let view = cx.entity().downgrade();
         let (rows, first_held) = self.queued_lines(cx);
         let summaries: Vec<String> = rows.iter().map(|(_, text, files)| queued_summary(text, files.len())).collect();
@@ -287,59 +290,42 @@ impl ChatView {
         }
         let total = rows.len();
         let all_gone = rows.is_empty();
-        let send_now_tip = self
-            .terminal
-            .read(cx)
-            .chat()
-            .and_then(|log| log.send_now_tip());
+        let send_now_tip = self.terminal.read(cx).chat().and_then(|log| log.send_now_tip());
         let mut entries: Vec<AnyElement> = rows
             .into_iter()
             .enumerate()
             .map(|(n, (place, text, files))| {
                 let summary = queued_summary(&text, files.len());
                 let carried = queued_files(&text, files.len());
-                let group: SharedString = format!("queued-{n}").into();
                 let menu = queue_menu(n, place, total, first_held, text.clone(), files, &view);
-                // The one next thing, and a menu for the rest, show when the pointer is on the row or the keyboard is among them: at rest a row
-                // is the words that wait.
-                let ways = div()
-                    .id(("queued-ways", n))
-                    .track_focus(&self.group_handle(&format!("queued-ways-{n}"), cx))
-                    .flex_none()
-                    .flex()
-                    .items_center()
-                    .gap(px(S1))
-                    .opacity(0.0)
-                    .group_hover(group.clone(), |style| style.opacity(1.0))
-                    .in_focus(|style| style.opacity(1.0))
-                    .when(place < first_held, |this| this.child(send_now_button(("queue-send-now", n), place, text, send_now_tip, theme, &view)))
-                    .child(named(
-                        div().flex_none().child(widgets::list_button(
-                            ("queue-more-list", n),
-                            more_button(("queue-more", n), theme, cx),
-                            Anchor::BottomRight,
-                            menu,
-                            widgets::tip("More", None, None, theme),
-                        )),
-                        move || format!("queue-more-{n}"),
-                    ));
-                div()
-                    .id(("queued-row", n))
-                    .group(group)
-                    .w_full()
-                    .h(px(QUEUED_ROW))
-                    .px(px(S3))
-                    .flex()
-                    .items_center()
-                    .gap(px(S2))
-                    .text_size(px(META))
-                    .text_color(dim)
-                    .hover(move |style| style.bg(theme.pill_hover))
-                    .child(glyph(assets::STEER, 12.0, theme.text_faint))
-                    .child(div().flex_1().min_w_0().truncate().child(SharedString::from(summary)))
-                    .children(carried.map(|words| div().flex_none().text_color(theme.text_faint).child(SharedString::from(words))))
-                    .child(ways)
-                    .into_any_element()
+                // The one next thing, a menu for the rest and the way back show when the pointer is on the row or the keyboard is among them: at rest a row is the words that wait.
+                let ways: Vec<AnyElement> = [
+                    (place < first_held).then(|| send_now_button(("queue-send-now", n), place, text.clone(), send_now_tip, theme, &view)),
+                    Some(
+                        named(
+                            div().flex_none().child(widgets::list_button(
+                                ("queue-more-list", n),
+                                icon_button(("queue-more", n), assets::MORE, theme, cx),
+                                Anchor::BottomRight,
+                                menu,
+                                widgets::tip("More", None, None, theme),
+                            )),
+                            move || format!("queue-more-{n}"),
+                        )
+                        .into_any_element(),
+                    ),
+                    Some(take_back_button(n, place, text, theme, &view, cx)),
+                ]
+                .into_iter()
+                .flatten()
+                .collect();
+                let row = Row::new(("queued-row", n)).sign(glyph(assets::STEER, crate::controls::ICON_SMALL, theme.text_faint)).quiet().name(summary);
+                // What it carries besides its words, where it carries something: the files, in the figures' place at the right.
+                let row = match carried {
+                    Some(words) => row.figures(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words))),
+                    None => row,
+                };
+                row.ways(ways, self.group_handle(&format!("queued-ways-{n}"), cx)).element(Seat::Field, theme, false)
             })
             .collect();
         // A line that left is put back where it stood, to shrink and clear away there while the lines under it come up.
@@ -348,12 +334,11 @@ impl ChatView {
             let row = motion::gone_row(line, theme);
             entries.insert(line.at.min(entries.len()), row);
         }
-        // As wide as its card, with no tone and no stroke of its own: the card that holds it (`foot_chips::chrome`) has the ground, the corner and the edge.
-        let strip = div().id("chat-queued-strip").w_full().flex().flex_col().overflow_hidden().children(entries);
-        let strip = named(strip, || "chat-queued-strip".to_string());
-        // When the last line has left there is nothing for the strip to hold: it clears with it.
-        Some(widgets::eased(all_gone, strip, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |strip, done| {
-            strip.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))
+        let head = Head::new(("queued", 0), tr_f!("{n} Queued", n = total.max(1)));
+        let card = ThreadCard::new(Seat::Field, theme).named("chat-queued-strip").head(head).parts(entries).frame();
+        // When the last line has left there is nothing for the card to hold: it clears with it.
+        Some(widgets::eased(all_gone, card, "chat-queued-strip-gone", widgets::Tempo::LEAVE.time, |card, done| {
+            card.opacity(1.0 - widgets::Tempo::LEAVE.curve.at(done))
         }))
     }
 

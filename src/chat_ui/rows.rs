@@ -345,9 +345,6 @@ pub(super) fn signatures_from_cut(
     out
 }
 
-/// How high a line of the queue of messages is.
-pub(super) const QUEUED_ROW: f32 = 28.0;
-
 /// What a queued message says in its line: the first line of its words, or how many files it carries when it has no words.
 pub(super) fn queued_summary(text: &str, files: usize) -> String {
     if !text.trim().is_empty() {

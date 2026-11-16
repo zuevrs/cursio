@@ -2358,8 +2358,9 @@ pub(super) fn revert_bar(ix: usize, preview: &Preview, then: Then, theme: Theme,
 /// How many of the files that a revert would change are named in its question before the rest are counted.
 pub(super) const REVERT_FILES_SHOWN: usize = 5;
 
-/// The small round button that opens a menu: three dots, no outline, a tone under it while the pointer is on it.
-pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> Button {
+/// The small round button of a row of a card that holds a glyph and nothing else (the three dots that open a menu, the cross that takes a message back): no outline, a
+/// tone under it while the pointer is on it.
+pub(super) fn icon_button(id: (&'static str, usize), icon: &'static str, theme: Theme, cx: &App) -> Button {
     let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_faint).hover(theme.pill_hover).active(crate::design::press(&theme));
     Button::new(id)
         .custom(look)
@@ -2371,11 +2372,13 @@ pub(super) fn more_button(id: (&'static str, usize), theme: Theme, cx: &App) -> 
         .rounded_full()
         .tab_stop(true)
         .key_context(crate::controls::stop_context(format!("{}-{}", id.0, id.1)))
-        .child(glyph(assets::MORE, crate::controls::ICON_SMALL, theme.text_faint))
+        .child(glyph(icon, crate::controls::ICON_SMALL, theme.text_faint))
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
-/// the other messages stay where they are. A quiet word that is drawn when the pointer is on the message, not a button with an outline.
+/// the other messages stay where they are. A quiet word of the card (`thread_card::action`) that is drawn when the pointer is on the message, not a button with an outline.
+/// Where the agent takes the message into the turn that is at work (`tip` is `None`) the word is `Steer`, which is what it does; where the turn is stopped and the message
+/// starts a new one it is `Send now`, and the tip says so.
 pub(super) fn send_now_button(
     id: (&'static str, usize),
     place: usize,
@@ -2385,25 +2388,26 @@ pub(super) fn send_now_button(
     view: &WeakEntity<ChatView>,
 ) -> AnyElement {
     let (view, n) = (view.clone(), id.1);
-    let mut btn = Button::new(id)
-        .label("Send now")
-        .ghost()
-        .compact()
-        .with_size(Size::XSmall)
-        .h(px(PILL))
-        .px(px(S2))
-        .rounded(px(design::R_SMALL))
-        .text_size(px(META))
-        .text_color(theme.text)
-        .tab_stop(true)
-        .key_context(crate::controls::stop_context(format!("{}-{n}", id.0)))
-        .on_click(move |_: &ClickEvent, _, cx| {
-            view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
-        });
+    let mut btn = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, theme.text).on_click(move |_: &ClickEvent, _, cx| {
+        view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
+    });
     if let Some(tip) = tip {
         btn.interactivity().tooltip(widgets::tip(tip, None, None, theme));
     }
     named(btn, move || format!("{}-{n}", id.0)).into_any_element()
+}
+
+/// The quiet cross of a message that waits: it is taken back out of the queue and not told to the agent (`ChatView::unqueue`, what `Take it back` in the menu of the row does).
+pub(super) fn take_back_button(n: usize, place: usize, text: String, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    let view = view.clone();
+    let mut btn = icon_button(("queue-take-back", n), assets::CLOSE, theme, cx).on_click(move |_: &ClickEvent, _, cx| {
+        view.update(cx, |this, cx| {
+            this.unqueue(place, text.clone(), cx);
+        })
+        .ok();
+    });
+    btn.interactivity().tooltip(widgets::tip(tr!("Take it back"), None, None, theme));
+    named(btn, move || format!("queue-take-back-{n}")).into_any_element()
 }
 
 /// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
