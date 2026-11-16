@@ -1,10 +1,11 @@
-//! What a wheel or a trackpad does over a Thread since gpui-kit 0.8 (build110, t2; mended in build197, k3). A kit 0.8 scroll area stretches past
-//! its ends for a precise swipe on a Mac (a person feels that as a bounce) and owns the vertical wheel over everything in it; build110 wrote this
-//! file when the list of a Thread was the kit's own. It is Cursio's copy of the kit's scroller now (`scroller.rs`, `fix162_thread_scroll_jumps`),
-//! which kit 0.8.1 does not make unnecessary (`scroll_proof.rs`) and which has no bounce, so what is pinned here is what a person feels now:
-//! nothing at the end of a Thread stretches (a swipe moves nothing, a line wheel stops plain), the first touch at the end moves the rows by the
-//! touch alone, and the box of an opened command (which scrolls its own lines) must still be read at the end of the Thread while the Thread keeps
-//! the wheel wherever it can move (`nested_scroll`, which gives back what kit 0.7.3's mask did).
+//! What a wheel or a trackpad does over a Thread since gpui-kit 0.8 (build110, t2; mended in build197, k3 and in build308, F02). A kit 0.8 scroll area
+//! stretches past its ends for a precise swipe on a Mac (a person feels that as a bounce) and owns the vertical wheel over everything in it; build110
+//! wrote this file when the list of a Thread was the kit's own. It is Cursio's copy of the kit's scroller now (`scroller.rs`, `fix162_thread_scroll_jumps`),
+//! which kit 0.8.1 does not make unnecessary (`scroll_proof.rs`) and which has the kit's bounce again since build308, a smaller one (`thread_rubber_band.rs`
+//! pins its numbers), so what is pinned here is what a person feels now: the end of a Thread is drawn out a little by a swipe of a pad and comes back
+//! (a line wheel stops plain), the first touch at the end moves the rows by the touch alone, and the box of an opened command (which scrolls its own
+//! lines) must still be read at the end of the Thread while the Thread keeps the wheel wherever it can move (`nested_scroll`, which gives back what
+//! kit 0.7.3's mask did).
 
 use super::follow_and_line::{Boxes, began};
 use super::follow_idle::{frames, moment};
@@ -188,14 +189,15 @@ fn settled(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatV
     drawn(cx, handle, view)
 }
 
-/// Mended to the new fact (build197, k3). build110 pinned here that a trackpad swipe past the end of a Thread stretches it, by 1 to 36 points while the
-/// finger holds it, and that the edge comes back when the finger lets go: that is what the kit's own list does on a Mac in 0.8.1 (`ScrollBounce`), and
-/// it was the Thread's list then. The Thread's list is Cursio's copy of the scroller since `fix162_thread_scroll_jumps` (`scroller.rs`), which has no
-/// bounce, so the same swipe moves nothing, as it did with kit 0.7.3, and so does a line wheel. The control is the test after this one: a swipe the other way
-/// from the end moves the rows by what it is, so the zeros are a Thread that does not stretch and not a swipe that never reached the list. A list that is
-/// still the kit's own (the terminal-sessions view, `tsp_view.rs`) is not pinned here.
+/// Mended to the new fact (build308, F02). build110 pinned here that a trackpad swipe past the end of a Thread stretches it, by 1 to 36 points while the
+/// finger holds it, and that the edge comes back when the finger lets go; build197 (k3) pinned that it does not, because the Thread's copy of the scroller
+/// had no bounce (`fix162_thread_scroll_jumps` took the kit's out for the 40 points that the first touch from the exact end made the rows jump). It has one
+/// again (`ScrollBounce` over `Padded`, `scroller.rs`; `thread_rubber_band.rs` pins its numbers and the first touch), so the same swipe draws the end out by a
+/// few points, 24 at most, and they come back when the finger lets go. A line wheel still stops plain at the end. The control is the test after this one: a
+/// swipe the other way from the end moves the rows by what it is, so the zeros that are left are an edge that came back and a wheel that does not stretch.
+/// A list that is still the kit's own (the terminal-sessions view, `tsp_view.rs`) is not pinned here.
 #[gpui_kit::test]
-fn a_trackpad_swipe_past_the_end_of_a_thread_does_not_stretch_it_and_neither_does_a_turn_of_a_mouse_wheel(cx: &mut TestAppContext) {
+fn a_trackpad_swipe_past_the_end_of_a_thread_stretches_it_a_little_and_it_comes_back_and_a_turn_of_a_mouse_wheel_stops_plain(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, view, boxes) = call_opened(cx, 3);
     let list = boxes["chat-transcript"];
@@ -207,15 +209,16 @@ fn a_trackpad_swipe_past_the_end_of_a_thread_does_not_stretch_it_and_neither_doe
     packet(cx, handle, spot, 0.0, TouchPhase::Started);
     packet(cx, handle, spot, -60.0, TouchPhase::Moved);
     let held = pulled(cx, handle, &view, rest);
-    eprintln!("build197 k3: the end of the Thread is pulled by {held} points while a finger holds it (build110 on the kit's own list: 1 to 36)");
-    assert!(held.abs() < 0.5, "the end of the Thread does not stretch while the finger holds it: {held}");
-    // It lets go, and nothing has to come back.
+    eprintln!("build308 F02: the end of the Thread is pulled by {held} points while a finger holds it (build110 on the kit's own list: 1 to 36; build197 k3: 0)");
+    assert!(held < -1.0 && held >= -24.5, "the end of the Thread is drawn out a few points while the finger holds it, 24 at most, the rows going up: {held}");
+    assert!(!is_scrolled_up(cx, &view), "and the list did not move: the Thread follows its end still");
+    // It lets go, and the edge comes back.
     packet(cx, handle, spot, 0.0, TouchPhase::Ended);
     settled(cx, handle, &view);
     let home = pulled(cx, handle, &view, rest);
-    eprintln!("build197 k3: and {home} points of it are left a second and a half after the finger let go");
+    eprintln!("build308 F02: and {home} points of it are left a second and a half after the finger let go");
     assert!(home.abs() < 0.5, "the Thread is where it was: {home}");
-    // A mouse wheel that counts in lines, turned past the end, does not stretch it either.
+    // A mouse wheel that counts in lines, turned past the end, does not stretch it.
     notches(cx, handle, spot, -5.0);
     let flat = pulled(cx, handle, &view, rest);
     assert!(flat.abs() < 0.5, "a line wheel stops at the end: {flat}");
@@ -228,7 +231,7 @@ fn a_trackpad_swipe_past_the_end_of_a_thread_does_not_stretch_it_and_neither_doe
 /// short of its end, whatever the touch was (a mouse wheel and a finger alike), takes it off its end, and no turn of the wheel takes it to its end
 /// again: the way back is the pill (build110, t2, measured that with the Thread on the kit's list, and kept this test ignored for the day that the
 /// kit counts the padding). The Thread is not on the kit's list since `fix162_thread_scroll_jumps`: its list is Cursio's copy of the scroller
-/// (`scroller.rs`), whose mask counts the padding, as kit 0.7.3's list wheel did. Run on this tree (build197, k3) the test PASSES, so it is no longer
+/// (`scroller.rs`), whose wheel handler counts the padding, as kit 0.7.3's list wheel did. Run on this tree (build197, k3) the test PASSES, so it is no longer
 /// ignored and stands as a guard of the copy: a Thread that goes back to the kit's list turns it red (`scroll_proof.rs` says in numbers what the
 /// kit's list does with its padding).
 #[gpui_kit::test]
