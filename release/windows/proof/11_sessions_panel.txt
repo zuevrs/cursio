@@ -42,7 +42,8 @@ quit
 #? has describe_sessions.txt sessions earlier: 1: [Claude Code] remember the word blueberry
 #? has chat_resumed.txt state: ended: Claude Code is not installed
 #? has chat_resumed.txt cursio: acp: cannot run npx: it is not there
-#? has dump_resumed.txt acp --name "Claude Code" --resume standin-1 --tools
-#? has dump_resumed.txt panes -- npx -y @agentclientprotocol/claude-agent-acp@0.102.0
+# The dump wraps its rows at 80 columns and the prompt is part of the first row, so where the command breaks follows the length of the folder of the world:
+# the command is matched with a line break allowed between any two of its characters.
+#? match dump_resumed.txt a[\r\n]*c[\r\n]*p[\r\n]*\ [\r\n]*\-[\r\n]*\-[\r\n]*n[\r\n]*a[\r\n]*m[\r\n]*e[\r\n]*\ [\r\n]*"[\r\n]*C[\r\n]*l[\r\n]*a[\r\n]*u[\r\n]*d[\r\n]*e[\r\n]*\ [\r\n]*C[\r\n]*o[\r\n]*d[\r\n]*e[\r\n]*"[\r\n]*\ [\r\n]*\-[\r\n]*\-[\r\n]*r[\r\n]*e[\r\n]*s[\r\n]*u[\r\n]*m[\r\n]*e[\r\n]*\ [\r\n]*s[\r\n]*t[\r\n]*a[\r\n]*n[\r\n]*d[\r\n]*i[\r\n]*n[\r\n]*\-[\r\n]*1[\r\n]*\ [\r\n]*\-[\r\n]*\-[\r\n]*t[\r\n]*o[\r\n]*o[\r\n]*l[\r\n]*s[\r\n]*\ [\r\n]*p[\r\n]*a[\r\n]*n[\r\n]*e[\r\n]*s[\r\n]*\ [\r\n]*\-[\r\n]*\-[\r\n]*\ [\r\n]*n[\r\n]*p[\r\n]*x[\r\n]*\ [\r\n]*\-[\r\n]*y[\r\n]*\ [\r\n]*@[\r\n]*a[\r\n]*g[\r\n]*e[\r\n]*n[\r\n]*t[\r\n]*c[\r\n]*l[\r\n]*i[\r\n]*e[\r\n]*n[\r\n]*t[\r\n]*p[\r\n]*r[\r\n]*o[\r\n]*t[\r\n]*o[\r\n]*c[\r\n]*o[\r\n]*l[\r\n]*/[\r\n]*c[\r\n]*l[\r\n]*a[\r\n]*u[\r\n]*d[\r\n]*e[\r\n]*\-[\r\n]*a[\r\n]*g[\r\n]*e[\r\n]*n[\r\n]*t[\r\n]*\-[\r\n]*a[\r\n]*c[\r\n]*p[\r\n]*@[\r\n]*0[\r\n]*\.[\r\n]*1[\r\n]*0[\r\n]*2[\r\n]*\.[\r\n]*0
 #? exists 1_sessions@*x.png
 #? exists 2_resumed@*x.png
