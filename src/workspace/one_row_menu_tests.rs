@@ -7,10 +7,12 @@
 use super::*;
 
 /// The lines of the bar's one menu, by the names they are known by: the window in these tests hides the board's button from the bar, and its list is away, so the funnel is a line too.
-const THE_BARS: [&str; 6] = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "settings"];
+/// Mended to the new facts of main (rule 8): `Browser` is no line of the menu (`build294_browser_is_a_tab`: the browser is a tab) and the clock's line `sessions` always is, and first
+/// in the table's order (`build311_horizontal_project_chip`, his A912a: the clock is drawn nowhere).
+const THE_BARS: [&str; 6] = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
 
 /// What the window's menu holds, in the order it shows it: the bar's lines and, before the settings, the list of notices.
-const THE_WINDOWS: [&str; 7] = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "notices", "settings"];
+const THE_WINDOWS: [&str; 7] = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "notices", "settings"];
 
 /// A window in one row whose first pane is a Thread or a Terminal, and the second one a Terminal.
 fn one_row_with(cx: &mut TestAppContext, first_is_a_thread: bool) -> Scene {
