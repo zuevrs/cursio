@@ -112,6 +112,8 @@ fn a_thread_started_again_from_the_line_of_one_that_had_a_first_message_is_start
     assert_eq!(crate::agents::fresh_chat_command(&quoted).as_deref(), Some(THREAD_LINE));
 }
 
+// Not on Windows, for the reason that `a_prompt_from_no_pane_is_saved_as_it_was_said` has below: a message does not go in a file there.
+#[cfg(not(windows))]
 #[test]
 fn the_message_is_saved_with_the_senders_mark_and_only_the_flag_is_typed_so_a_long_one_is_no_trouble() {
     let mut line = line_to_a_server_with_a_manager();
