@@ -3,7 +3,6 @@
 //! the danger's red: a program that was left running is not the turn's failure), and the line is no text of the Thread: the search does not find it and it is not selected.
 //! Pure: no window, no agent.
 
-use super::*;
 use crate::chat::Item;
 use crate::chat_ui::run_end::{Ink, words};
 use crate::running::End;
