@@ -970,14 +970,16 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
     user_box::with_corner_room(text, day, set_in(&user_box::EM_SPACE.to_string(), PROSE))
 }
 
-/// What the user said, across the column from its left edge to its right one, with NO box round it (his A909a: Cursor draws none, and he chose it): his words
-/// stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above them. The row
-/// keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited lights it with the one
-/// wash of the window and no edge, and a press opens the box that edits it (`edit_row`, which is a card). A message that waits for its turn is the line over the field
-/// until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom right, and the words leave them room at the end of their last
-/// line; what is asked about taking the message back is under it. Words of more than three and a half lines are cut (`user_box::Cut`): where the pane has a colour of
-/// its own the half line fades into it and a press opens the message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass)
-/// the cut is at the whole third line and `Show more` stands under it (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
+/// What the user said, across the column from its left edge to its right one, as a card with the box's fill (`user_box::ground`, one solid colour) and NO edge (his A930b:
+/// build306 took the whole box off and he said that the card stays, with its fill and without the line round it; the box that edits, the pinned prompt and the files changed
+/// keep theirs): his words stand `user_box::TEXT_IN` in from that edge, which is the text edge of every row, left-aligned, in the prose's ink, with what went along above
+/// them. The row keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited fills the card
+/// with `user_box::card_pointed` (the wash over the fill, solid), and a press opens the box that edits it (`edit_row`, which is a card). A message of pictures alone has no
+/// card. A message that waits for its turn is the line over the field until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom
+/// right, and the words leave them room at the end of their last line; what is asked about taking the message back is under it. Words of more than three and a half lines
+/// are cut (`user_box::Cut`), and the cut ends on the card's fill either way: where the pane has a colour of its own the half line fades into the fill and a press opens the
+/// message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass) the cut is at the whole third line and `Show more` stands
+/// under it in the card (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
@@ -1002,9 +1004,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let (in_card, under) = if has_words { (corner, None) } else { (None, corner) };
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
-    // No fill and no edge at rest: the words stand on the pane. The pointer on a message that can be edited lights the row with the one wash of the window
-    // (`user_box::pointed`, see-through, with no edge: the one sign that a press edits it). How a cut message ends depends on the pane (`user_box::cut_of`).
-    let wash = user_box::pointed(&theme);
+    // The card has the box's fill, one solid colour, and no edge: the words stand on it. The pointer on a message that can be edited fills it with the tone that the one wash
+    // of the window makes of that fill (`card_pointed`, which replaces the fill and does not lie on it): the one sign that a press edits it. How a cut message ends depends
+    // on the pane (`user_box::cut_of`), and both ways end on this fill.
+    let ground = user_box::ground(&theme);
+    let wash = user_box::card_pointed(&theme);
     let how_cut = user_box::cut_of(&theme);
     let foot = cut && how_cut == user_box::Cut::Foot;
     let (fade_from, fade_to) = user_box::fade(&theme);
@@ -1041,8 +1045,8 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .whitespace_normal()
             .when(shut, |this| this.max_h(px(how_cut.height())).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
-        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the pane's own colour (where the pane has one), and into the pane as
-        // the wash lights it while the row is pointed at, so that the fade is never a band in the wash.
+        // The words that run on past the cut are not cut off at its edge but let go of: they fade into the card's fill, and into the fill as the wash lights it while the
+        // card is pointed at, so that the fade is never a band in it.
         let fade = div()
             .id(("msg-fade", ix))
             .absolute()
@@ -1078,8 +1082,9 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
             .px(px(user_box::TEXT_IN))
             .pt(px(S2))
             .pb(px(if foot { user_box::FOOT_ROOM } else { S2 }))
-            // Round only so that the wash under the pointer is a card's shape; at rest nothing is drawn: no fill and no edge.
+            // The box's shape and fill with no line round it: the box that edits, the pinned prompt and the files changed keep theirs, a past message does not.
             .rounded(px(design::R_CONTROL))
+            .bg(ground)
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
             .when(shut && !foot, |this| this.child(fade))

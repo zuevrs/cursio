@@ -1,12 +1,13 @@
 //! What the user said, as plain data and plain functions, so that it is tested without a window (`chat_ui::user_row` draws it). A past
-//! message of his words has NO box (his A909a: Cursor draws none, and he chose it): the words stand at the text edge in the prose's ink, and
-//! the pointer on one that can be edited lights the row with the one wash of the window and no edge. The box's tone and edge below (`ground`,
-//! `edge`, `card_pointed`) are for what is still a card: the pinned prompt, the box that edits and the card of the files changed. Here also:
+//! message of his words is a card with the box's FILL and no edge (his A930b: build306 took the whole box off, and he said that the card stays,
+//! with its fill and without the line round it): the words stand at the text edge in the prose's ink on `ground`, and the pointer on one that can
+//! be edited lights the card to `card_pointed`. The box's edge (`edge`) is for the cards that still have a line round them: the pinned prompt, the
+//! box that edits and the card of the files changed. Here also:
 //! how his words are cut when they are too long to be shown whole (`Cut`), the room that the corner (the time, Copy and the arrow back)
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, dim, pane};
+use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, dim};
 use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
@@ -158,24 +159,17 @@ pub(super) fn ground(theme: &Theme) -> Hsla {
     mix(base_of(theme), theme.text, step(theme))
 }
 
-/// What a message of his is washed with while the pointer is on one that can be edited, and what a button in its corner is lit with: the one
-/// wash of the window (`design::wash`), see-through, because the message has no fill of its own at rest and stands on the pane, whatever the
-/// pane is made of. It has no edge: the wash is the one sign that a press edits it. (Mended to the new fact, his A909a: it was the wash laid
-/// over the box's fill, one solid colour, `card_pointed` now, for the cards that are still cards.)
+/// What a button in the corner of a message is lit with while the pointer is on it: the one wash of the window (`design::wash`), see-through, so that the button is
+/// lit over whatever the card under it is, at rest or lit. (Since his A930b the message's own card is filled with `ground` and lit with `card_pointed`, one solid
+/// colour each; a wash that lets the pane through would be laid on a fill that is whole.)
 pub(super) fn pointed(theme: &Theme) -> Hsla {
     design::wash(theme)
 }
 
-/// What a card that is still a card (the pinned prompt) is filled with while its arrow is pointed at: the one wash of the window over the
-/// box's own fill (`design::hover_over`), one solid colour.
+/// What a card is filled with while it is pointed at: the one wash of the window over the box's own fill (`design::hover_over`), one solid colour. A past
+/// message of his words that can be edited is lit with it, and so is the pinned prompt while its arrow is pointed at.
 pub(super) fn card_pointed(theme: &Theme) -> Hsla {
     design::hover_over(theme, ground(theme))
-}
-
-/// What the pane is, lit by the wash of a message that is pointed at, as one colour: what a cut message fades into while the pointer is on it
-/// (the wash is laid under the fade, and a fade that ended in the pane's own colour would be a darker band in it) and what its corner is read on.
-pub(super) fn lit_pane(theme: &Theme) -> Hsla {
-    design::hover_over(theme, pane(*theme))
 }
 
 /// How a message of more than three and a half lines ends, which is a question of what the pane is made of.
@@ -215,23 +209,23 @@ pub(super) fn edge(theme: &Theme) -> Hsla {
     theme.outline_of(ground(theme))
 }
 
-/// The colours that the fade of a cut message runs between (`Cut::Fade`): the pane's own colour, clear and whole, so that it ends where the
-/// message goes on. (Mended to the new fact, his A909a: it ended in the box's tone, and a message has no box.)
+/// The colours that the fade of a cut message runs between (`Cut::Fade`): the card's own fill, clear and whole, so that it ends where the
+/// message goes on. (Mended to the new fact, his A930b: it ended in the pane's own colour while the message had no box; the box's fill is back.)
 pub(super) fn fade(theme: &Theme) -> (Hsla, Hsla) {
-    let pane = pane(*theme);
-    (design::fade(pane, 0.0), pane)
+    let fill = ground(theme);
+    (design::fade(fill, 0.0), fill)
 }
 
-/// The same while the pointer is on the message: it ends in the pane as the wash lights it (`lit_pane`), so that the fade stays invisible.
+/// The same while the pointer is on the message: it ends in the fill as the wash lights it (`card_pointed`), so that the fade stays invisible.
 pub(super) fn fade_lit(theme: &Theme) -> (Hsla, Hsla) {
-    let lit = lit_pane(theme);
+    let lit = card_pointed(theme);
     (design::fade(lit, 0.0), lit)
 }
 
-/// The theme that the corner of a message is set in: its quiet words are moved towards the text as far as they must be to read on the pane,
+/// The theme that the corner of a message is set in: its quiet words are moved towards the text as far as they must be to read on the card's fill,
 /// at rest and as the wash of the pointer lights it (the corner is shown where the pointer is, and for good on the last turn's message).
 pub(super) fn corner_theme(theme: Theme) -> Theme {
-    let (rest, lit) = (pane(theme), lit_pane(&theme));
+    let (rest, lit) = (ground(&theme), card_pointed(&theme));
     let quiet = dim(theme);
     let reads = |ink: Hsla| [rest, lit].into_iter().all(|ground| contrast(over(ink, ground), ground) >= READABLE);
     let ink = (0..=10).map(|n| mix(quiet, theme.text, n as f32 / 10.0)).find(|ink| reads(*ink)).unwrap_or(theme.text);
@@ -445,8 +439,8 @@ mod tests {
 
     #[test]
     fn his_box_is_told_from_the_pane_by_its_tone_in_every_scheme() {
-        // Mended to the new fact (his A909a): a past message of his words has no box; this tone is what the places that are still cards are filled with (the
-        // pinned prompt, the box that edits, the card of the files changed), so the numbers stand as they were and say what those are.
+        // Mended to the new fact (his A930b): a past message of his words is filled with this tone again (build306 had left it none), as are the places that kept it (the
+        // pinned prompt, the box that edits, the card of the files changed), so the numbers stand as they were. A past message has no edge, so its tone is all that tells it.
         for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
             let seen = contrast(ground(theme), pane_over(theme, typical(theme), true));
             assert!(seen >= TOLD, "{name}: the box is {seen:.3} to 1 of the pane, under {TOLD}");
@@ -509,8 +503,8 @@ mod tests {
 
     #[test]
     fn the_card_that_is_pointed_at_is_lit_past_its_rest_in_every_look() {
-        // Mended to the new fact (his A909a): this was `pointed`, the box of every message; the box is now only what a card is (the pinned prompt's arrow
-        // is lit with `card_pointed`), and the same number holds for it.
+        // Mended to the new fact (his A930b): this was `pointed`, and build306 made `pointed` the see-through wash and left `card_pointed` to the pinned prompt's arrow; the box of
+        // every message is lit with `card_pointed` again, and the same number holds for it.
         for (name, theme) in looks() {
             let seen = contrast(card_pointed(&theme), ground(&theme));
             assert!(seen >= 1.04, "{name}: pointed at it is {seen:.3} to 1 of what it was");
@@ -518,39 +512,42 @@ mod tests {
     }
 
     #[test]
-    fn a_message_pointed_at_is_lit_by_the_one_wash_of_the_window_over_the_pane_in_every_look_and_has_no_fill_at_rest() {
+    fn a_message_is_filled_with_the_boxs_tone_at_rest_and_with_the_wash_laid_over_it_when_pointed_at_and_a_button_of_its_corner_is_lit_by_the_see_through_wash_in_every_look() {
+        // Mended to the new fact (his A930b): this said that a message has no fill at rest and is lit by the see-through wash over the pane. It is a card with the box's fill again, one solid
+        // colour, and the pointer lights it to the solid tone that the wash makes of that fill (`card_pointed`); the see-through wash (`pointed`) is what a button of its corner is lit with.
         for (name, theme) in looks() {
-            assert_eq!(pointed(&theme), design::wash(&theme), "{name}: the one wash, see-through: the message stands on the pane and has no fill of its own");
-            assert!(pointed(&theme).a > 0.0 && pointed(&theme).a < 0.5, "{name}: a wash lets the pane and the words through");
-            let (pane, lit) = (pane(theme), lit_pane(&theme));
-            assert_eq!(lit, design::hover_over(&theme, pane), "{name}: the pane as the wash lights it, solid");
-            let seen = contrast(lit, pane);
-            assert!(seen >= 1.04, "{name}: the row pointed at is {seen:.3} to 1 of the pane");
+            assert_eq!(ground(&theme).a, 1.0, "{name}: the fill is one solid colour, so that nothing of the pane shines through the card");
+            let lit = card_pointed(&theme);
+            assert_eq!(lit, design::hover_over(&theme, ground(&theme)), "{name}: pointed at, the one wash laid over the fill");
+            assert_eq!(lit.a, 1.0, "{name}: and solid, so that the fill is replaced and not lain on");
+            assert_eq!(pointed(&theme), design::wash(&theme), "{name}: a button of the corner is lit with the one wash, see-through");
+            assert!(pointed(&theme).a > 0.0 && pointed(&theme).a < 0.5, "{name}: a wash lets the card and the words through");
         }
     }
 
     #[test]
-    fn the_fade_of_a_cut_message_ends_in_the_panes_own_colour_and_starts_clear_and_as_the_wash_lights_it_while_pointed_at() {
-        // Mended to the new fact (his A909a): the fade ended in the tone of the box, and a message has no box; it ends in the pane's own colour,
-        // which is where the words go on, and while the row is pointed at in that colour as the wash lights it.
+    fn the_fade_of_a_cut_message_ends_in_the_fill_of_its_card_and_starts_clear_and_as_the_wash_lights_it_while_pointed_at() {
+        // Mended to the new fact (his A930b): the fade ended in the pane's own colour while the message had no box; it ends in the card's fill, which is where the words go on,
+        // and while the card is pointed at in that fill as the wash lights it.
         for (name, theme) in looks() {
             let (from, to) = fade(&theme);
-            assert_eq!(to, pane(theme), "{name}: it ends in the pane's own colour");
+            assert_eq!(to, ground(&theme), "{name}: it ends in the card's fill");
             assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: it starts as the same colour, clear");
             let (from, to) = fade_lit(&theme);
-            assert_eq!(to, lit_pane(&theme), "{name}: lit, it ends in the pane as the wash lights it");
+            assert_eq!(to, card_pointed(&theme), "{name}: lit, it ends in the fill as the wash lights it");
             assert_eq!((from.h, from.s, from.l, from.a), (to.h, to.s, to.l, 0.0), "{name}: and starts clear");
         }
     }
 
     #[test]
-    fn the_quiet_words_of_the_corner_read_on_the_pane_at_rest_and_as_the_wash_lights_it_in_every_look() {
-        // Mended to the new fact (his A909a): they were read on the box of the message; the corner stands on the pane now.
+    fn the_quiet_words_of_the_corner_read_on_the_fill_at_rest_and_as_the_wash_lights_it_in_every_look() {
+        // Mended to the new fact (his A930b): they were read on the pane while the message had no box; the corner stands on the card's fill again, as it did before build306, and
+        // on the fill as the pointer lights it, which is where the corner is shown.
         for (name, theme) in looks() {
             let ink = super::super::dim(corner_theme(theme));
-            for (on, ground) in [("at rest", pane(theme)), ("lit", lit_pane(&theme))] {
-                let seen = contrast(over(ink, ground), ground);
-                assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the pane {on}");
+            for (on, fill) in [("at rest", ground(&theme)), ("lit", card_pointed(&theme))] {
+                let seen = contrast(over(ink, fill), fill);
+                assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the fill {on}");
             }
         }
     }
@@ -561,13 +558,14 @@ mod tests {
     }
 
     #[test]
-    fn a_cut_message_fades_into_the_pane_where_it_has_a_colour_and_is_cut_at_its_whole_third_line_with_show_more_where_it_has_none() {
+    fn a_cut_message_fades_into_its_fill_where_the_pane_has_a_colour_of_its_own_and_is_cut_at_its_whole_third_line_with_show_more_where_it_has_none() {
+        // Both ways end on the card's own fill (his A930b); the pane says which of the two, as it did while the message had no box.
         for (name, theme) in looks() {
             let see_through = theme.pane_is_see_through();
             assert_eq!(cut_of(&theme), if see_through { Cut::Foot } else { Cut::Fade }, "{name}: the foot where the pane lets the desktop through");
             // What a plain look is (every scheme's card is a part of itself) is told by the table of the theme, and the app draws the foot in all of them.
             let solid = solid_card(Theme { glass: false, ..theme });
-            assert_eq!(cut_of(&solid), Cut::Fade, "{name}: a solid card is a colour to fade into");
+            assert_eq!(cut_of(&solid), Cut::Fade, "{name}: a pane with a colour of its own gets the fade");
             assert_eq!(cut_of(&solid.glassy()), Cut::Foot, "{name}: and the glass over it is none again");
         }
         // A look that a person has today is see-through in every scheme (`Theme::pane_is_see_through`), so it is the foot that the window draws; the fade is for a card that is whole.
