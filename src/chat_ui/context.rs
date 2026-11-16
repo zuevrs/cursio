@@ -34,11 +34,14 @@ pub enum Kind {
     Annotation,
     /// A commit or a branch of the clone (`@git:`): what git says of it goes along as a file, and its name stays in the field.
     Git,
+    /// The comments that were put on lines of a change (`review_chip`): the change over the panes puts them there, as ONE chip, and the agent is told the
+    /// very words that it always was, in one block after the person's own.
+    Review,
 }
 
 impl Kind {
     /// Every kind: where the kinds are listed, so that a new one is not missed in one of the lists.
-    pub const ALL: [Kind; 10] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git];
+    pub const ALL: [Kind; 11] = [Kind::Diff, Kind::Terminal, Kind::Folder, Kind::Url, Kind::Symbol, Kind::Element, Kind::Paste, Kind::Thread, Kind::Annotation, Kind::Git, Kind::Review];
 
     /// The word after the `@` that names it (and the first word of the name of the file that it is kept in: an element and a paste have
     /// no `@`, the browser and the paste put them there, so their word is only that).
@@ -54,6 +57,7 @@ impl Kind {
             Kind::Thread => "thread",
             Kind::Annotation => "annotation",
             Kind::Git => "git",
+            Kind::Review => "review",
         }
     }
 
@@ -65,6 +69,7 @@ impl Kind {
             Kind::Paste => "The pasted text".to_string(),
             Kind::Thread => "The earlier Thread".to_string(),
             Kind::Annotation => "The annotation".to_string(),
+            Kind::Review => tr!("The review").to_string(),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => format!("@{}", self.word()),
         }
     }
@@ -82,6 +87,7 @@ impl Kind {
             Kind::Thread => "Earlier Thread",
             Kind::Annotation => "Annotation",
             Kind::Git => "Git",
+            Kind::Review => tr!("Review"),
         }
     }
 
@@ -101,6 +107,8 @@ impl Kind {
             // The glyph that the Annotate button wears in the card of the browser: the chip is what that button picked.
             Kind::Annotation => assets::ANNOTATE,
             Kind::Git => assets::GIT_BRANCH,
+            // The picture of a conversation, as the earlier Thread's: the words of a review are said to the agent in the Thread.
+            Kind::Review => assets::CHAT,
         }
     }
 
@@ -108,7 +116,7 @@ impl Kind {
     pub fn extension(self) -> &'static str {
         match self {
             Kind::Diff | Kind::Git => "diff",
-            Kind::Url | Kind::Element | Kind::Thread => "md",
+            Kind::Url | Kind::Element | Kind::Thread | Kind::Review => "md",
             Kind::Terminal | Kind::Folder | Kind::Symbol | Kind::Paste => "txt",
             // The element as data: `browser::annotate::Annotation` written as JSON, which the agent is given as one block of words.
             Kind::Annotation => "json",
@@ -123,6 +131,7 @@ impl Kind {
             Kind::Paste => super::paste_chip::tip(words),
             Kind::Thread => super::thread_refs::tip_in(words),
             Kind::Annotation => super::annotation_chip::tip(words),
+            Kind::Review => super::review_chip::tip_of(words),
             Kind::Diff | Kind::Terminal | Kind::Folder | Kind::Url | Kind::Symbol | Kind::Git => None,
         }
     }

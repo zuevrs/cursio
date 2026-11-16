@@ -854,9 +854,16 @@ impl Workspace {
         let text = diff::review_for_agent(&comments);
         if target == Target::Agent {
             self.send_to_agent(Send::Review(text), window, cx);
-        } else if self.paste_into_focused_or_chat(&text, window, cx) {
+        } else if self.review_chip_in_front(&text, cx) || self.paste_into_focused_or_chat(&text, window, cx) {
             self.review_sent(tr!("the pane in front"), window, cx);
         }
+    }
+
+    /// Whether the pane in front shows a Thread that took the comments as ONE chip, `Review` (`ChatView::add_review`): a terminal, and a Thread that cannot
+    /// have a chip, are given the words as text.
+    fn review_chip_in_front(&mut self, words: &str, cx: &mut Context<Self>) -> bool {
+        let Some(chat) = self.focused_pane().filter(|pane| pane.shows_chat()).and_then(|pane| pane.chat.clone()) else { return false };
+        chat.update(cx, |chat, cx| chat.add_review(words, cx))
     }
 
     /// The comments were put on the line of the agent called `who`: each that was ready now says so (to whom and when), and stays on its line, and
@@ -1974,6 +1981,8 @@ mod more_tests;
 mod add_key_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod sent_notes_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod review_chip_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -2701,6 +2701,12 @@ pub(super) fn file_card(path: &str, called: Option<&str>, size: Option<u64>, lin
         {
             pill = context::Pill { kind, label, tip };
         }
+        // The comments of a review that was sent are still ONE chip, `Review`, and say each comment (its file, its line and its words) when it is rested on.
+        if kind == context::Kind::Review
+            && let Some((tip, _)) = super::review_chip::sent_words(path)
+        {
+            pill = context::Pill { kind, label: kind.title().to_string(), tip: Some(tip) };
+        }
         // A text that was pasted says its first lines when it is rested on (a path of the temporary folder says nothing to a person), and
         // under its name its lines and its size.
         if kind == context::Kind::Paste {
@@ -2722,10 +2728,16 @@ pub(super) fn context_card(pill: &context::Pill, path: &str, size: Option<u64>, 
     // The lines and the size of an earlier Thread's block mean nothing to a person (the block is made, not written): the card says its name and
     // what it is, and the badge that would take room from the name is not there.
     // The same for an element that was picked on a page: its words are a record that the program made, and the card says its name.
-    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation) { (None, None) } else { (size, lines) };
+    // The same for a review: its words are what the program told the agent, and the card says its name and how many comments it holds.
+    let (size, lines) = if matches!(pill.kind, context::Kind::Thread | context::Kind::Annotation | context::Kind::Review) { (None, None) } else { (size, lines) };
     let media = AttachmentMedia::new().child(glyph(pill.kind.icon(), crate::controls::ICON, theme.text_dim));
     // An annotation is called by what it is and its number (`Annotation 2`), which says its kind already: the element it stands for is in its tip.
-    let under = if pill.kind == context::Kind::Annotation { String::new() } else { kind_under(pill) };
+    // A review is called `Review`, and what stands under its name is how many comments it holds and in how many files (`review_chip::under`).
+    let under = match pill.kind {
+        context::Kind::Annotation => String::new(),
+        context::Kind::Review => super::review_chip::sent_words(path).map(|(_, under)| under).unwrap_or_default(),
+        _ => kind_under(pill),
+    };
     attachment_card(pill.label.clone(), context_tip(pill, path), media, under, size, lines, id, theme)
 }
 
