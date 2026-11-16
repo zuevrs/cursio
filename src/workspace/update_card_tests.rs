@@ -307,7 +307,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         assert!(more[0] + more[2] <= width && search[0] + search[2] <= more[0], "{width}: {search:?} {more:?}");
         assert!(mark[0] + mark[2] <= search[0], "{width}: the mark is before the search: {mark:?} {search:?}");
         assert!(mark[0] >= 0.0, "{width}: {mark:?}");
-        // What the bar kept without the mark it keeps with it. (The strip's chip is not one of these buttons: under 480 points it gives its words up, `strip_scope::COMPACT_UNDER`.)
+        // What the bar kept without the mark it keeps with it. (The strip's chip is not one of these buttons: under 540 points it gives its words up, `strip_scope::COMPACT_UNDER`.)
         let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board"].contains(&name.as_str())).cloned().collect();
         let before: Vec<String> = kept.clone();
         let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();

@@ -474,6 +474,26 @@ fn the_chip_is_the_strips_and_the_list_has_none(cx: &mut TestAppContext) {
     }
 }
 
+/// The chip has its words from 540 points and the folder and the dot alone under it, so that the right group of the bar (the update chip of five agents, the search, the menu) stands
+/// inside a window of 480 (`update_chip_tests`: it was 25 points over the edge when the chip had its words there).
+#[gpui_kit::test]
+fn the_chip_gives_its_words_up_in_a_window_under_540_points(cx: &mut TestAppContext) {
+    let places = Places::new("compact");
+    let mut at = Vec::new();
+    for width in [480.0_f32, 520.0, 539.0, 540.0, 700.0] {
+        let (_guard, handle, _view) = open(cx, width, TabsLayout::Horizontal, &places);
+        let seen = spots(cx, handle, "");
+        at.push((width, seen["strip-scope-chip"][2]));
+    }
+    for (width, chip) in &at {
+        if *width < 540.0 {
+            assert!(*chip <= 56.5, "{width}: under 540 points the chip is the folder and the dot alone, at most 56 points wide: {at:?}");
+        } else {
+            assert!(*chip > 80.0, "{width}: from 540 points the chip has its words: {at:?}");
+        }
+    }
+}
+
 /// His A914c: ONE plus on the screen at any time. The strip has its own, the list's foot has one, and the capsule beside the lights has one only where neither is drawn.
 #[cfg(unix)]
 #[gpui_kit::test]
