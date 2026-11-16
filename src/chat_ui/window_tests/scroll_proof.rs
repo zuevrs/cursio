@@ -9,7 +9,9 @@
 //!   of Cursio's scroller, with the first jump told row by row; `CURSIO_LIBRARY_RANGE=1` in the environment of a run asks for the library's);
 //! * the heights that could have carried the jump, measured and written down (the room under the last row, the footer, the line that says
 //!   New, the padding), none of which is the carrier: they are what the scan ruled out by variation;
-//! * the cause on the Thread itself: with the library's range asked for, the first event from the end takes the padding of the list with it;
+//! * the cause on the Thread itself: with the library's range asked for, the first event from the end moves the rows by the padding of the list, the
+//!   larger of it and the hand (the handler of the Thread's list is the kit's `ScrollBounce` since build308, F02; the copy of the mask that stood there
+//!   before took both), the band held still;
 //! * the cause on its own: the library's `MessageScroller` with no Cursio round it, padded `pt` over its rows and `pb` under them, takes the
 //!   first event from its end by `pt + pb` more than the hand (kit 0.7.3) or by the larger of the hand and `pt + pb` (kit 0.8.1, where the
 //!   `ScrollBounce` that wraps the list took the mask's place; build197, k3). The mask measures the range of the list from the rows alone, and so
@@ -283,15 +285,23 @@ fn the_threads_own_scroller_moves_the_rows_by_what_the_hand_moved_whatever_the_p
 
 #[gpui_kit::test]
 fn with_the_range_of_the_library_the_thread_jumps_by_its_padding(cx: &mut TestAppContext) {
-    // The cause on the Thread itself: the range that the library's mask measures is the only difference, and the first event from the end then
-    // takes the padding of the list with it (S4 and S5: 40 points; 80 where the drawer of to-dos is open).
+    // The cause on the Thread itself: the range that the library's handler measures is the only difference, and the first event from the end then
+    // moves the rows by the padding of the list (S4 and S5: 40 points; 80 where the drawer of to-dos is open).
+    //
+    // Mended to the new fact (build308, F02). The handler of the Thread's list is the kit's `ScrollBounce` again, as for the bare list of the first
+    // test of this file, and with it the first event moves the rows by the LARGER of the hand and the padding (40 for a hand of 8; 80 with the
+    // drawer), where the copy of the mask that stood here before moved them by both (48 and 88). The band is held still: with it the same event
+    // measured 41.5, the 1.5 points being the first throw of its edge, which the kit makes when the list moves by more than the hand (it takes the
+    // jump for the list running into its end), and that is the band's, not the range's (`thread_rubber_band` holds the band).
     let _library = scroller::library_range::ask();
+    let _still = scroller::band_still::ask();
     for (name, plus) in [("rec_short", S4 + S5), ("todos", S4 + S5 + TODOS_ROOM)] {
         let opened = scene_named(name).open(cx, BIG);
         opened.put(cx, Start::End);
         let scan = opened.scan(cx, Wheel::Pixels(8.0));
         let moved = scan.moved_in_the_frame();
         note(&format!("cause\t{name}\tthe hand 8\tthe rows went {moved:.1}\twith the library's range"));
-        assert!((moved - (8.0 + plus)).abs() < 1.0, "{name}: the rows went {moved:.1}, and the hand and the padding are {:.1}", 8.0 + plus);
+        let expected = 8.0f32.max(plus);
+        assert!((moved - expected).abs() < 1.0, "{name}: the rows went {moved:.1}, and the larger of the hand (8) and the padding is {expected:.1}");
     }
 }
