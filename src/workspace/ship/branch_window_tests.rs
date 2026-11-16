@@ -696,3 +696,6 @@ mod git_bar_window_tests;
 // The chips of the links to the project's own issues and pull requests (`g5`) use the same stand-ins and a few of that file's helpers.
 #[path = "issue_chips_window_tests.rs"]
 mod issue_chips_window_tests;
+// The card of what a turn did in git (`b2072`) is read in windows of the same stand-ins.
+#[path = "git_card_window_tests.rs"]
+mod git_card_window_tests;

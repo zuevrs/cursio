@@ -78,6 +78,8 @@ pub(in crate::workspace) struct Bars {
     handed: HashMap<PaneId, Handed>,
     hold: Option<Hold>,
     acting: Option<Acting>,
+    /// What the cards of what turns did in git keep between frames (`turn_card.rs`).
+    cards: turn_card::Cards,
 }
 
 /// What the agent said of the files it changed, ready to be held against what git lists: the paths that begin at the root of the project (cut
@@ -216,6 +218,9 @@ impl Workspace {
         let mut asks: Vec<PathBuf> = Vec::new();
         let mut waits: Vec<(PathBuf, Duration)> = Vec::new();
         let mut moved: Vec<PathBuf> = Vec::new();
+        // The turns that were seen to begin and to end: the card of what a turn did in git is made from them (`turn_card.rs`).
+        let mut began: Vec<(PaneId, PathBuf)> = Vec::new();
+        let mut over: Vec<PaneId> = Vec::new();
         let mut news = false;
         for (id, root, mark) in &front {
             let before = bars.marks.insert(*id, *mark);
@@ -235,6 +240,13 @@ impl Workspace {
             // and git is not asked after each.
             let ended = before.is_some_and(|before| before.1 && !mark.1);
             let moved = before.is_some_and(|before| before.0 != mark.0) && !mark.1;
+            // Only a start that was seen counts: what HEAD stood at is read when the turn begins, and a Thread that was at work when it first came to the front has no such start.
+            if before.is_some_and(|before| !before.1) && mark.1 {
+                began.push((*id, root.clone()));
+            }
+            if ended {
+                over.push(*id);
+            }
             if looked.at.is_none() && looked.reading.is_none() || ended || moved {
                 looked.due = true;
             }
@@ -255,6 +267,14 @@ impl Workspace {
         for root in moved {
             self.git_bar_commits_moved(&root, cx);
         }
+        for (id, root) in began {
+            self.git_card_began(id, root, &place, cx);
+        }
+        for id in over {
+            self.git_card_ended(id, cx);
+        }
+        let shown: Vec<(PaneId, PathBuf)> = front.iter().map(|(id, root, _)| (*id, root.clone())).collect();
+        self.git_card_follow(&shown, cx);
         if news {
             cx.notify();
         }
@@ -397,7 +417,10 @@ impl Workspace {
                     None => words,
                 };
                 ship.stale = true;
-                self.say_note(id, line, true, TROUBLED, true, cx);
+                // The card of what the turn made says it itself, in the warm word of a state, where HEAD is a commit of the card: the red note would say it twice.
+                if !self.git_card_rejected(id, &root, &line, cx) {
+                    self.say_note(id, line, true, TROUBLED, true, cx);
+                }
             }
             Ok(value) => {
                 let note = pushed_note(&value, &what);
@@ -494,6 +517,8 @@ impl Workspace {
 }
 
 mod slash;
+// The card of what a turn did in git (`b2072`, N17): made from what HEAD's log says when a turn that this follow saw ends.
+mod turn_card;
 
 #[cfg(test)]
 mod tests {

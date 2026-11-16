@@ -1565,6 +1565,9 @@ pub enum Item {
     RunEnded { name: String, how: crate::running::End, secs: u64, exit: Option<i32> },
     /// The agent's own record of a failure (`Event::Failure`): one row for each id of an incident, whose words are the agent's.
     Failure(Failure),
+    /// What the commits of a turn did in git, or how the checks of a pull request ended: a row that the window makes from git's own log and what GitHub says (`chat::git_card`,
+    /// `Workspace::git_card_*`), under the end of its turn. It is no part of the agent's own session, so a Thread that is loaded from the agent's file has none, and it is not kept.
+    Git(Box<GitRow>),
 }
 
 /// What a turn that did not end well is said again with.
@@ -2626,7 +2629,7 @@ impl ChatLog {
                     self.add(Item::Note { text, bad })
                 }
             },
-            Event::Checkpoint { turn, scope, root, files } => self.add(Item::Checkpoint { turn, scope, root, files }),
+            Event::Checkpoint { turn, scope, root, files } => self.add_under_footer(Item::Checkpoint { turn, scope, root, files }),
             Event::Report { pane, name, state, said } => self.add(Item::Report { pane, name, state, said }),
             Event::RunEnded { name, how, secs, exit } => {
                 let line = Item::RunEnded { name, how, secs, exit };
@@ -3689,6 +3692,7 @@ impl ChatLog {
                     if failure.details.is_empty() { "" } else { " [details]" },
                     if failure.actions.is_empty() { String::new() } else { format!(" => {}", failure.actions.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>().join(" | ")) },
                 ),
+                Item::Git(row) => row.dump(),
             });
         }
         for setting in &self.settings {
@@ -3880,6 +3884,13 @@ mod mounts_tests;
 
 /// What an agent says of the tool servers it was given at its start: the window keeps it as a notice and the Thread does not show it (`build240`, item 4).
 pub(crate) mod asides;
+
+/// What a turn did in git, as a row of the Thread that the window makes from git's own log, and what became of it (`b2072`, N17).
+mod git_card;
+#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+pub use git_card::{GitCard, GitRow, Pull, PullState};
+#[cfg(test)]
+mod git_card_tests;
 
 /// A Thread as one Markdown document, for the line `Copy Thread as markdown` of a pane's head menu.
 #[cfg(feature = "gui")]
@@ -4859,7 +4870,7 @@ pub enum Fold {
 
 /// Whether the question at `at` says again the one at `before`, which is the one before it that is not queued: the same words and the same
 /// files, and the turn that `before` began did not end well (it failed or was stopped), with nothing between its end and `at` but what the
-/// window adds (a note, a checkpoint). The same words after an answer that was good, or after an undo, are a new question.
+/// window adds (a note, a checkpoint, a card of what the turn did in git). The same words after an answer that was good, or after an undo, are a new question.
 fn said_again(items: &[Item], before: usize, at: usize) -> bool {
     let (Some(Item::User { text, files, queued: false }), Some(Item::User { text: again, files: again_files, queued: false })) = (items.get(before), items.get(at)) else {
         return false;
@@ -4872,7 +4883,7 @@ fn said_again(items: &[Item], before: usize, at: usize) -> bool {
         return false;
     };
     matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. })
-        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Failure(_)))
+        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Failure(_) | Item::Git(_)))
 }
 
 /// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first

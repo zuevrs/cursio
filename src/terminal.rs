@@ -1250,6 +1250,23 @@ impl Terminal {
         cx.notify();
     }
 
+    /// The card of what a turn did in git, under the end of its turn (`ChatLog::put_under_turn`). True where it was put.
+    pub fn chat_put_under_turn(&mut self, footer: usize, row: chat::GitRow, cx: &mut Context<Self>) -> bool {
+        let Some(log) = self.chat.as_mut() else { return false };
+        if !log.put_under_turn(footer, row) {
+            return false;
+        }
+        cx.notify();
+        true
+    }
+
+    /// The cards of what turns did in git are brought up to date (`ChatLog::git_cards_edit`); nothing is notified where none changed.
+    pub fn chat_git_edit(&mut self, change: impl FnMut(&mut chat::GitCard, bool) -> bool, cx: &mut Context<Self>) {
+        if self.chat.as_mut().is_some_and(|log| log.git_cards_edit(change)) {
+            cx.notify();
+        }
+    }
+
     /// `chat_put`, for a row that `author` said before the conversation went on with the agent it is with now (`ChatLog::put_by`).
     pub fn chat_put_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
         self.keep_above(&item, author);

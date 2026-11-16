@@ -94,7 +94,7 @@ fn staged(dir: &Path) -> Vec<String> {
 }
 
 #[cfg(unix)]
-fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
+pub(super) fn press_git(cx: &mut TestAppContext, scene: &Scene, name: &str) {
     // The line is the chip of the changes in the row over the field (build125). Where the row has no room for the line (a narrow window) the chip of the
     // changes is behind `+N`: its card is opened first, and the line is in it.
     if drawn(cx, scene.handle, "chat-git-").is_empty() {
@@ -114,7 +114,7 @@ pub(super) fn beat(cx: &mut TestAppContext, scene: &Scene) {
 
 /// Frames until the line says `want` for the Thread (git is asked, and what it says comes back between frames).
 #[cfg(unix)]
-fn until_step(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, want: Option<GitStep>) {
+pub(super) fn until_step(cx: &mut TestAppContext, scene: &Scene, pane: PaneId, want: Option<GitStep>) {
     for _ in 0..80 {
         beat(cx, scene);
         if step_of(cx, scene, pane) == want {
@@ -363,7 +363,7 @@ fn a_repository_with_no_commit_yet_offers_the_files_of_the_thread(cx: &mut TestA
 // ---- g2: Push ------------------------------------------------------------------------------------------------------------------------------
 
 /// A repository on `main` that follows a bare repository of the test's own, with its one commit pushed: `(repository, remote)`.
-fn published(name: &str) -> (PathBuf, PathBuf) {
+pub(super) fn published(name: &str) -> (PathBuf, PathBuf) {
     let base = temp().join(format!("cursio-git-bar-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&base);
     let (repo, remote) = (base.join("repo"), base.join("remote.git"));
@@ -381,14 +381,14 @@ fn published(name: &str) -> (PathBuf, PathBuf) {
 }
 
 /// A commit of `a.txt` in the folder, as the agent would have made it (committed: what the Thread changed is not waiting any more).
-fn commit_a(repo: &Path, text: &str, subject: &str) {
+pub(super) fn commit_a(repo: &Path, text: &str, subject: &str) {
     fs::write(repo.join("a.txt"), text).unwrap();
     git(repo, &["commit", "-q", "-am", subject]);
 }
 
 /// The subjects of the commits of `branch` on the remote, newest first, or none where it has no such branch.
 #[cfg(unix)]
-fn on_remote(remote: &Path, branch: &str) -> Vec<String> {
+pub(super) fn on_remote(remote: &Path, branch: &str) -> Vec<String> {
     let out = std::process::Command::new("git").arg("-C").arg(remote).args(["log", "--format=%s", branch]).output().expect("git runs");
     String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect()
 }
@@ -405,7 +405,7 @@ fn bar_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(GitSt
 
 /// What the pane says in its note now, with whether it is a trouble.
 #[cfg(unix)]
-fn note_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(String, bool)> {
+pub(super) fn note_of(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> Option<(String, bool)> {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].note.as_ref().map(|note| (note.text.clone(), note.bad)))
 }
 

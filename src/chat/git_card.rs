@@ -1,0 +1,189 @@
+//! What a turn did in git, as a row of the Thread (`b2072`, N17): the commits that the branch got while the turn went on, what they changed, and the
+//! pull request of the branch once it has one. The window makes it (`workspace/git_bar/turn_card.rs`: from what HEAD's log says, never from the words of the
+//! agent's own commands, so it is the same whoever committed and however the agent worded it) and keeps it up to date; it is no part of the agent's
+//! own session, so a Thread that is loaded from the agent's file has none and a Thread that is kept for later keeps none (`chat_kept`).
+//!
+//! The row is `Item::Git` and holds a `GitRow`, so that the next line of git that the Thread learns (when the checks of the pull request end) is one more
+//! kind of it and not one more kind of item.
+
+use super::*;
+use crate::gitops::turn::{Made, Turn};
+
+/// How a pull request stands, as the card says it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PullState {
+    Open,
+    Draft,
+    Merged,
+    Closed,
+}
+
+impl PullState {
+    /// The word of the dump that scripts read (not the window's: that one is translated, `chat_ui::git_turn_card::pull_word`).
+    pub fn key(self) -> &'static str {
+        match self {
+            PullState::Open => "open",
+            PullState::Draft => "draft",
+            PullState::Merged => "merged",
+            PullState::Closed => "closed",
+        }
+    }
+}
+
+/// The pull request of the branch, as GitHub last said (the window's poll of the folder, `ship`, is where it is read).
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Pull {
+    pub number: u64,
+    pub title: String,
+    pub state: PullState,
+    pub url: String,
+}
+
+/// What a turn did in git: the folder, the branch it ended on, the commits it made (newest first, with what each changed and what they changed together),
+/// and what the window knows since of what became of them.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct GitCard {
+    /// The folder of the project, as the window knows it: where the commits were made.
+    pub root: String,
+    /// The branch HEAD was on when the turn ended; none where it was on no branch.
+    pub branch: Option<String>,
+    pub turn: Turn,
+    /// The pull request of the branch, while its head is a commit of this card.
+    pub pull: Option<Pull>,
+    /// A push of the window's own (the line over the field) is going on for the branch.
+    pub pushing: bool,
+    /// The push of the window's own that was refused, in the first line of what it said.
+    pub rejected: Option<String>,
+}
+
+
+/// A line of git in the Thread.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum GitRow {
+    /// What a turn did.
+    Turn(GitCard),
+}
+
+impl GitRow {
+    /// One line for the dump that a script reads of the Thread (`ChatLog::describe`): what the row says, in plain words.
+    pub fn dump(&self) -> String {
+        match self {
+            GitRow::Turn(card) => {
+                let total = card.turn.commits.len() + card.turn.more;
+                let head = match (total, card.newest()) {
+                    (1, Some(made)) => format!("{} {}", made.short, made.subject),
+                    _ => format!("{total} commits"),
+                };
+                let files = card.turn.files;
+                let mut out = format!("git commit: {head} ({files} file{} +{} -{})", if files == 1 { "" } else { "s" }, card.turn.added, card.turn.removed);
+                if let Some(pull) = &card.pull {
+                    out.push_str(&format!(" [pull #{} {}]", pull.number, pull.state.key()));
+                }
+                if card.pushing {
+                    out.push_str(" [pushing]");
+                }
+                if let Some(why) = &card.rejected {
+                    out.push_str(&format!(" [push rejected: {why}]"));
+                }
+                out
+            }
+        }
+    }
+}
+
+impl GitCard {
+    /// The newest commit of the card, which the pull request's head and a push are held against.
+    pub fn newest(&self) -> Option<&Made> {
+        self.turn.commits.first()
+    }
+
+    /// The card has this commit among those it lists.
+    pub fn has(&self, oid: &str) -> bool {
+        self.turn.commits.iter().any(|made| made.oid == oid)
+    }
+}
+
+impl ChatLog {
+    /// Puts the row under the end of the turn whose footer is at `footer`, after what already stands under that footer (the checkpoint, an undo, an
+    /// earlier line of git), so that it is under its own turn even where the next turn has begun already (a message that waited). False where there is no
+    /// footer at that place (the Thread was told again from its beginning) or where the row is there already.
+    pub fn put_under_turn(&mut self, footer: usize, row: GitRow) -> bool {
+        if footer < self.history || !matches!(self.items.get(footer), Some(Item::Footer { .. })) {
+            return false;
+        }
+        let mut at = footer + 1;
+        while matches!(self.items.get(at), Some(Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_))) {
+            at += 1;
+        }
+        if self.items[footer + 1..at].iter().any(|item| matches!(item, Item::Git(found) if **found == row)) {
+            return false;
+        }
+        // Too late where a turn after this one has ended as well: the places that rows are kept by would all move. (A turn that has only begun, a
+        // message that waited and was taken up, is the usual case, and it is fine.)
+        if self.items[at..].iter().any(|item| matches!(item, Item::Footer { .. })) {
+            return false;
+        }
+        // A row put in among older ones moves the ones after it: where the end of an earlier agent's words is at or after it, that run is one longer,
+        // and a message that was steered into the turn that goes on stands one place further down.
+        for (end, _) in &mut self.voices {
+            if *end >= at {
+                *end += 1;
+            }
+        }
+        for (row, _) in &mut self.steered {
+            if *row >= at {
+                *row += 1;
+            }
+        }
+        self.told += 1;
+        self.touch(at);
+        self.items.insert(at, Item::Git(Box::new(row)));
+        true
+    }
+
+    /// Changes the cards of what turns did in git, in place, from the newest on: `change` is given each card and whether it is the newest of its folder, and
+    /// says whether it changed it. True where one was changed.
+    pub fn git_cards_edit(&mut self, mut change: impl FnMut(&mut GitCard, bool) -> bool) -> bool {
+        let mut changed = false;
+        let mut seen: Vec<String> = Vec::new();
+        for at in (0..self.items.len()).rev() {
+            let did = {
+                let Item::Git(row) = &mut self.items[at] else { continue };
+                let GitRow::Turn(card) = &mut **row;
+                let newest = !seen.contains(&card.root);
+                seen.push(card.root.clone());
+                change(card, newest)
+            };
+            if did {
+                self.touch(at);
+                changed = true;
+            }
+        }
+        if changed {
+            self.told += 1;
+        }
+        changed
+    }
+
+    /// The cards of what turns did in git, oldest first.
+    pub fn git_cards(&self) -> impl Iterator<Item = &GitCard> {
+        self.items.iter().filter_map(|item| match item {
+            Item::Git(row) => match &**row {
+                GitRow::Turn(card) => Some(card),
+            },
+            _ => None,
+        })
+    }
+
+
+    /// Where the checkpoint of a turn goes: under its footer, before a card of what the turn made in git that was put there first (the card is made from git's
+    /// own log and can be quicker than the snapshot of the files, and `Item::Checkpoint` is what stands right under a footer for every reader of the rows).
+    pub(super) fn add_under_footer(&mut self, item: Item) {
+        let mut at = self.tail();
+        while at > 0 && matches!(self.items[at - 1], Item::Git(_)) {
+            at -= 1;
+        }
+        self.touch(at);
+        self.items.insert(at, item);
+    }
+}

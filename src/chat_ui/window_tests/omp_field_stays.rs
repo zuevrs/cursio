@@ -142,6 +142,7 @@ fn tag(item: &Item) -> String {
         Item::Checkpoint { .. } | Item::Undone { .. } => "Checkpoint".to_string(),
         Item::RunEnded { name, .. } => format!("RunEnded({})", short(name)),
         Item::Failure(failure) => format!("Failure({})", short(&failure.title)),
+        Item::Git(_) => "Git".to_string(),
     }
 }
 

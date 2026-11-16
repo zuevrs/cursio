@@ -227,6 +227,7 @@ pub(super) fn signature(item: &Item) -> u64 {
         Item::Report { pane, name, state, said } => (10u8, pane, name, *state as u8, said).hash(&mut hasher),
         Item::RunEnded { name, how, secs, exit } => (11u8, name, *how as u8, secs, exit).hash(&mut hasher),
         Item::Failure(failure) => (11u8, &failure.id, failure.revision, &failure.title, &failure.details, failure.kind as u8, failure.error, &failure.actions.iter().map(|action| *action as u8).collect::<Vec<_>>()).hash(&mut hasher),
+        Item::Git(row) => (11u8, &**row).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -604,6 +605,7 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 }
             }
             Item::Undone { words, .. } => undo::undone_row(words, theme),
+            Item::Git(row) => git_turn_card::draw(ix, row, theme, mono, view, cx),
         }
     };
     // Where motion is wanted, a row that has just come fades in.
