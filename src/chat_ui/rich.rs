@@ -69,7 +69,7 @@ pub(super) fn row(tool: &Tool, (ix, root, depth): (usize, usize, usize), theme: 
     }
     let look = Look { tool, ix, root, state: state_of(tool, ix, view, cx), theme, mono, view, folder: folder_of(view, cx) };
     Some(match tool.kind.as_str() {
-        tools::SUBAGENT => subagent(&look, depth, cx),
+        tools::SUBAGENT => super::helper_group::card(ix, theme, mono, view, cx).unwrap_or_else(|| subagent(&look, depth, cx)),
         tools::SLASH => slash(&look, cx),
         "execute" => command(&look, cx),
         "read" => read(&look, cx),
@@ -1526,59 +1526,81 @@ fn subagent(look: &Look, depth: usize, cx: &App) -> AnyElement {
     frame(
         look,
         parts,
-        |_| {
-            // The calls of the child, as they came, each as its row, in a little under the call.
-            let mut drawn_calls = 0usize;
-            let mut rows: Vec<AnyElement> = steps
-                .iter()
-                .filter_map(|at| {
-                    let child = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| match log.items.get(*at) {
-                        Some(Item::Tool(child)) => Some(child.clone()),
-                        _ => None,
-                    })).ok().flatten()?;
-                    // What the helper itself said is a row of words, and no call of it.
-                    if tools::is_words(&child.kind) {
-                        return helper_words(&child, *at, theme);
-                    }
-                    drawn_calls += 1;
-                    Some(match depth < tools::DEPTH {
-                        true => row(&child, (*at, root, depth + 1), theme, &mono, &view, cx).unwrap_or_else(|| super::tool_row(&child, *at, root, theme, &mono, &view, cx)),
-                        false => super::tool_row(&child, *at, root, theme, &mono, &view, cx),
-                    })
-                })
-                .collect();
-            let more = family.calls.saturating_sub(drawn_calls);
-            let waiting = rows.is_empty() && look.state == ToolState::Running;
-            // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
-            // calls stay below it, in the order that they came.
-            let more_line = |more: usize| {
-                div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls"))).into_any_element()
-            };
-            let mut more_at_end = more > 0;
-            if more > 0
-                && let Some(place) = cut
-            {
-                rows.insert(place.min(rows.len()), more_line(more));
-                more_at_end = false;
-            }
-            Some(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .gap(px(S1))
-                    .ml(px(S3))
-                    .pl(px(S2))
-                    .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child("Working\u{2026}")))
-                    .children(rows)
-                    .when(more_at_end, |this| this.child(more_line(more)))
-                    .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(&lines), MOST_DETAIL, theme, &mono, None)).into_any_element()))
-                    .into_any_element(),
-            )
-        },
+        |_| steps_body(&steps, cut, &lines, &family, look.state, root, depth, theme, &mono, &view, cx),
         None,
         cx,
     )
+}
+
+/// The body of the card of a helper: the calls of the helper as they came, each as its row, in a little under the call, what it said where it came, the line that
+/// counts the calls that are left out, and what the call itself printed. `steps` and `cut` are `shown_steps` of it, `family` its count of calls, `state` how it
+/// stands, `root` the row of the list that is measured again when something in it opens, and `depth` how deep this card is among the others.
+#[allow(clippy::too_many_arguments)]
+fn steps_body(steps: &[usize], cut: Option<usize>, lines: &[Detail], family: &tools::Family, state: ToolState, root: usize, depth: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+    let dim = dim(theme);
+    // The calls of the child, as they came, each as its row, in a little under the call.
+    let mut drawn_calls = 0usize;
+    let mut rows: Vec<AnyElement> = steps
+        .iter()
+        .filter_map(|at| {
+            let child = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| match log.items.get(*at) {
+                Some(Item::Tool(child)) => Some(child.clone()),
+                _ => None,
+            })).ok().flatten()?;
+            // What the helper itself said is a row of words, and no call of it.
+            if tools::is_words(&child.kind) {
+                return helper_words(&child, *at, theme);
+            }
+            drawn_calls += 1;
+            Some(match depth < tools::DEPTH {
+                true => row(&child, (*at, root, depth + 1), theme, mono, view, cx).unwrap_or_else(|| super::tool_row(&child, *at, root, theme, mono, view, cx)),
+                false => super::tool_row(&child, *at, root, theme, mono, view, cx),
+            })
+        })
+        .collect();
+    let more = family.calls.saturating_sub(drawn_calls);
+    let waiting = rows.is_empty() && state == ToolState::Running;
+    // The line that counts the calls that are left out stands where the first of them would have: the last words of a helper that made many
+    // calls stay below it, in the order that they came.
+    let more_line = |more: usize| {
+        div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child(SharedString::from(format!("\u{2026} and {more} more calls"))).into_any_element()
+    };
+    let mut more_at_end = more > 0;
+    if more > 0
+        && let Some(place) = cut
+    {
+        rows.insert(place.min(rows.len()), more_line(more));
+        more_at_end = false;
+    }
+    Some(
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(S1))
+            .ml(px(S3))
+            .pl(px(S2))
+            .when(waiting, |this| this.child(div().px(px(S2)).text_size(px(THREAD_META)).text_color(dim).child("Working\u{2026}")))
+            .children(rows)
+            .when(more_at_end, |this| this.child(more_line(more)))
+            .children((!lines.is_empty()).then(|| div().w_full().child(details_lit(&plain(lines), MOST_DETAIL, theme, mono, None)).into_any_element()))
+            .into_any_element(),
+    )
+}
+
+/// What a helper did, for its row in the card of helpers (`helper_group`): the same body that the card of a helper opens to, read from the call at `at`. `root` is the row
+/// of the list that holds the card and is measured again when something in it opens.
+pub(super) fn helper_steps(at: usize, root: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> Option<AnyElement> {
+    let (steps, cut, lines, family, state) = view
+        .read_with(cx, |this, cx| {
+            let log = this.terminal.read(cx).chat()?;
+            let Some(Item::Tool(tool)) = log.items.get(at) else { return None };
+            let (steps, cut) = shown_steps(&log.items, this.tree.steps(at));
+            Some((steps, cut, lines_of(&tool.details).to_vec(), this.tree.family(&log.items, at), this.tree.state(&log.items, at)))
+        })
+        .ok()
+        .flatten()?;
+    steps_body(&steps, cut, &lines, &family, state, root, 0, theme, mono, view, cx)
 }
 
 /// The steps of the card of a helper that are drawn, and where the line that counts the calls left out stands among them: the first `MOST_STEPS` calls as

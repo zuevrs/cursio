@@ -313,6 +313,8 @@ pub(super) fn signature_at(
             log.assigned.get(&tool.id).map(String::len).hash(&mut hasher);
             // The line of facts under a helper's name is a line more in its row: a row that was measured before the facts came is measured again.
             (log.helper_facts(tool, false).is_some(), log.helper_facts(tool, true).is_some()).hash(&mut hasher);
+            // The card of helpers is as tall as every helper in it says (`helper_group::digest`): zero where this call is no card's first.
+            super::helper_group::digest(log, tree, at).hash(&mut hasher);
         }
         (tree.state(&log.items, at) as u8).hash(&mut hasher);
     }
