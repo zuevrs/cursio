@@ -381,26 +381,34 @@ fn a_window_answers_a_form_by_clicking_by_picking_and_by_writing() {
     assert_eq!(shape.free.as_deref(), Some("Other (type your own)"));
     assert!(!shape.multi);
     let first = *id;
-    // Words are the answer, where the field lets them be.
+    // Words are the answer, where the field lets them be. (Mended to the new fact, his A948f: the fields of a form that a window shows are one
+    // ask with one id, paged through, so the window is told nothing of an answer until the last field is given, and the second field has the id
+    // of the first.)
     talk.says(chat::Input::Reply { ask: first, text: "something else".into() });
     let told = talk.heard();
-    assert!(told.iter().any(|event| matches!(event, chat::Event::Answered { id: answered, label: Some(label), ok: true } if *answered == first && label == "something else")), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Answered { .. })), "the form is answered once, at its last field: {told:?}");
     let (second, _, title, offers) = ask_of(&told);
-    assert_ne!(second, first);
+    assert_eq!(second, first);
     assert_eq!((title.as_str(), offers.as_slice()), ("Which parts?", &["Docs".to_string(), "Tests".to_string()][..]));
     let Some(chat::Event::Ask { shape, .. }) = told.iter().rev().find(|event| matches!(event, chat::Event::Ask { .. })) else {
         panic!("a question");
     };
     assert!(shape.multi);
     assert_eq!(shape.step, Some((1, 2)));
-    // An answer to what is not asked any more is nothing.
-    talk.says(chat::Input::Pick { ask: first, chosen: vec![0], text: None });
+    // An answer to what is not asked is nothing (the id of another ask: the form's own id is the one that is asked now).
+    talk.says(chat::Input::Pick { ask: first + 1000, chosen: vec![0], text: None });
     assert!(!talk.sent_methods().contains(&"(answer)".to_string()));
     talk.says(chat::Input::Pick { ask: second, chosen: vec![1, 0, 1, 9], text: Some("  and docs  ".into()) });
     let answer = talk.sent.last().unwrap();
     assert_eq!(
         answer["result"],
         json!({"action": "accept", "content": {"q0__other": "something else", "q1": ["tests", "docs"], "q1__other": "and docs"}})
+    );
+    let told = talk.heard();
+    assert_eq!(
+        told.iter().filter(|event| matches!(event, chat::Event::Answered { .. })).collect::<Vec<_>>(),
+        [&chat::Event::Answered { id: first, label: Some("something else \u{b7} Docs, Tests, and docs".into()), ok: true }],
+        "the window is told once, with the answer of each field: {told:?}"
     );
     assert!(talk.asks_is_empty());
     // A question of one choice is answered by a click on it, and one that is let go of is let go of.
@@ -808,9 +816,11 @@ fn the_questions_of_one_form_are_asked_in_order_and_answered_in_order() {
     let told = talk.heard();
     let asks = asks_told(&told);
     assert_eq!((asks.len(), asks[0].1.as_str(), asks[0].2.step), (1, "Which parser?", Some((0, 3))), "{told:?}");
+    // Mended to the new fact (his A948f): the fields are one ask that is paged through, so an answer is held and not told as given until the
+    // last field is, and the fields have the one id.
     talk.says(chat::Input::Answer { ask: asks[0].0, choice: Some(1) });
     let told = talk.heard();
-    assert!(told.contains(&chat::Event::Answered { id: asks[0].0, label: Some("pest".into()), ok: true }), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Answered { .. })), "{told:?}");
     let asks_two = asks_told(&told);
     assert_eq!((asks_two.len(), asks_two[0].1.as_str(), asks_two[0].2.step, asks_two[0].2.multi), (1, "Which checks?", Some((1, 3)), true), "{told:?}");
     assert!(!talk.sent_methods().contains(&"(answer)".to_string()), "the agent is told when the last one is answered, not before");
@@ -818,13 +828,15 @@ fn the_questions_of_one_form_are_asked_in_order_and_answered_in_order() {
     let told = talk.heard();
     let asks_three = asks_told(&told);
     assert_eq!((asks_three.len(), asks_three[0].1.as_str(), asks_three[0].2.step), (1, "Which branch?", Some((2, 3))), "{told:?}");
-    // The first of them does not come back, and the three ids are three.
-    assert!(asks[0].0 < asks_two[0].0 && asks_two[0].0 < asks_three[0].0);
+    // The three questions are one ask, with one id.
+    assert!(asks[0].0 == asks_two[0].0 && asks_two[0].0 == asks_three[0].0);
     talk.says(chat::Input::Answer { ask: asks_three[0].0, choice: Some(1) });
     assert_eq!(
         talk.sent.last().unwrap()["result"],
         json!({"action": "accept", "content": {"q0": "pest", "q1": ["lint", "fmt"], "q2": "dev"}})
     );
+    let told = talk.heard();
+    assert!(told.contains(&chat::Event::Answered { id: asks[0].0, label: Some("pest \u{b7} Format, Lint \u{b7} dev".into()), ok: true }), "{told:?}");
     assert!(talk.asks_is_empty());
 }
 
@@ -1085,8 +1097,10 @@ fn a_window_that_comes_late_is_told_the_question_that_the_set_is_at() {
     assert_eq!((asks.len(), asks[0].2.step, asks[0].2.picked.as_slice(), asks[0].2.typed.as_deref()), (1, Some((1, 3)), &[1][..], Some("more")), "{told:?}");
 }
 
+// Mended to the new fact (his A948f), and renamed: it said that the questions of a form do not page and have an id each. A form that a window
+// shows is paged through like a kept set (`form_pages`), with one id for all of it, and is not `kept`: its answers are a row or words, never both.
 #[test]
-fn the_questions_of_a_form_do_not_page_and_keep_one_id_for_each() {
+fn the_questions_of_a_form_page_with_one_id_and_are_not_kept() {
     let mut talk = Talk::new(Options { chat: true, prompt: Some("go".into()), ..options(true) });
     talk.up();
     talk.heard();
@@ -1100,12 +1114,12 @@ fn the_questions_of_a_form_do_not_page_and_keep_one_id_for_each() {
     ));
     let told = talk.heard();
     let first = asks_told(&told).pop().unwrap();
-    assert_eq!((first.2.step, first.2.kept), (Some((0, 2)), false), "{told:?}");
+    assert_eq!((first.2.step, first.2.kept, first.2.paged), (Some((0, 2)), false, true), "{told:?}");
     talk.says(chat::Input::Answer { ask: first.0, choice: Some(0) });
     let told = talk.heard();
     let second = asks_told(&told).pop().unwrap();
-    assert_ne!(second.0, first.0);
-    assert_eq!((second.2.step, second.2.kept), (Some((1, 2)), false), "{told:?}");
+    assert_eq!(second.0, first.0);
+    assert_eq!((second.2.step, second.2.kept, second.2.paged), (Some((1, 2)), false, true), "{told:?}");
 }
 
 #[test]

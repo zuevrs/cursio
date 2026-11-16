@@ -3,6 +3,7 @@ pub(super) use crate::menu;
 
 mod asks;
 mod form_many_default;
+mod form_pages;
 mod ask_paths;
 mod auth;
 mod cursor_pairs;

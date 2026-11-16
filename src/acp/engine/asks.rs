@@ -14,6 +14,49 @@ fn link_title(link: &elicit::Link) -> String {
     format!("Open {} in your browser?", link.domain)
 }
 
+/// What a field of a form that is paged through (`Shape::paged`) was given, read back from what the form holds: the rows of its list that
+/// were picked, and the words that went with them (words of its own where it has the row for them; the line itself for a text or a number).
+/// `None` where it has not been answered, and `Some` with nothing in it where it was answered with nothing ticked.
+fn held_of(field: &elicit::Field, content: &serde_json::Map<String, Value>) -> Option<(Vec<usize>, Option<String>)> {
+    let own = field.other.as_ref().and_then(|(key, _)| content.get(key)).and_then(Value::as_str).map(str::to_string).filter(|words| !words.is_empty());
+    match (&field.kind, content.get(&field.key)) {
+        // Words of its own stand in the place of the row (Codex has the agent's own spare row beside them, which is no pick).
+        (Kind::One { .. }, _) if own.is_some() => Some((Vec::new(), own)),
+        (Kind::One { options, .. }, Some(Value::String(value))) => options.iter().position(|(v, _)| v == value).map(|row| (vec![row], None)),
+        (Kind::Yes { .. }, Some(Value::Bool(yes))) => Some((vec![usize::from(!*yes)], None)),
+        (Kind::Many { options, .. }, Some(Value::Array(values))) => {
+            let mut rows: Vec<usize> = values.iter().filter_map(Value::as_str).filter_map(|value| options.iter().position(|(v, _)| v == value)).collect();
+            rows.sort_unstable();
+            rows.dedup();
+            Some((rows, own))
+        }
+        (Kind::Text { .. }, Some(Value::String(words))) => Some((Vec::new(), Some(words.clone()))),
+        (Kind::Number { .. }, Some(Value::Number(number))) => Some((Vec::new(), number.as_f64().map(elicit::number_words))),
+        _ => None,
+    }
+}
+
+/// Takes what a field was given out of what the form holds, so that what comes next is all it has (a field that is answered again).
+fn forget(field: &elicit::Field, content: &mut serde_json::Map<String, Value>) {
+    content.remove(&field.key);
+    if let Some((key, _)) = &field.other {
+        content.remove(key);
+    }
+}
+
+/// What a field of a form that is paged through was answered with, in words: its rows and what was written with them, `nothing` where nothing
+/// was ticked. `None` where it has not been answered.
+fn said_of(field: &elicit::Field, content: &serde_json::Map<String, Value>) -> Option<String> {
+    let (rows, words) = held_of(field, content)?;
+    let mut said: Vec<String> = match &field.kind {
+        Kind::One { options, .. } | Kind::Many { options, .. } => rows.iter().filter_map(|row| options.get(*row)).map(|(_, words)| words.clone()).collect(),
+        Kind::Yes { .. } => rows.iter().map(|row| if *row == 0 { elicit::YES } else { elicit::NO }.to_string()).collect(),
+        Kind::Text { .. } | Kind::Number { .. } => Vec::new(),
+    };
+    said.extend(words);
+    Some(if said.is_empty() { "nothing".to_string() } else { said.join(", ") })
+}
+
 impl Engine {
     // ---- permissions
 
@@ -434,7 +477,16 @@ impl Engine {
         Pending { id, ask, choice, what: What::Link { url: link.url }, chat_id, window: Some((offers, shape)) }
     }
 
-    /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told.
+    /// Whether the fields of a form are paged through (`Shape::paged`): a window is there to hold the card, the form is one that the agent waits
+    /// for and has more than one field, and none of its fields is a secret (what is typed for a secret is kept nowhere, so it could not be held to
+    /// be gone back to). Any other form is asked a field after the other, each with an id of its own.
+    fn pages(&self, form: &elicit::Form) -> bool {
+        let secret = |field: &elicit::Field| field.secret && matches!(field.kind, Kind::Text { .. });
+        self.chat.on && !form.later && form.fields.len() > 1 && !form.fields.iter().any(secret)
+    }
+
+    /// A field of a form as it is asked: the list or the line that the user answers, and what a window is told. Where the fields are paged
+    /// through (`pages`) what the form holds of this field is what the card comes with, and the id is the one of the whole form.
     fn field_pending(
         &self,
         id: Value,
@@ -480,12 +532,21 @@ impl Engine {
         }
         // A line of text that asks for a secret says so to the window, which hides what is typed and keeps the answer out of every row.
         let secret = field.secret && matches!(field.kind, Kind::Text { .. });
+        let paged = self.pages(&form);
+        // What the person gave to this field before, when they come back to it: its rows are picked and its words written again.
+        let held = if paged { held_of(&field, &content) } else { None };
+        let (held_rows, held_words) = match held {
+            Some((rows, words)) => (Some(rows), words),
+            None => (None, None),
+        };
         let base = chat::Shape {
             head: field.note.clone(),
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
             pictures,
             secret,
             later: form.later,
+            paged,
+            typed: held_words,
             ..chat::Shape::default()
         };
         let line_of = |words: Option<String>| chat::Shape {
@@ -501,7 +562,13 @@ impl Engine {
                 let mut choice = Choice::new(question.clone(), shown);
                 choice.cursor = default.unwrap_or(0);
                 let offers = options.iter().map(|(_, words)| words.clone()).collect();
-                let shape = chat::Shape { notes: field.notes.clone(), pick: *default, free: own.clone(), ..base.clone() };
+                let shape = chat::Shape {
+                    notes: field.notes.clone(),
+                    pick: *default,
+                    picked: held_rows.clone().unwrap_or_default(),
+                    free: own.clone(),
+                    ..base.clone()
+                };
                 (choice, (offers, shape))
             }
             Kind::Many { options, default } => {
@@ -512,14 +579,16 @@ impl Engine {
                 // The boxes that the agent ticked beforehand are ticked in both cards, and sending the card as it stands sends them.
                 let choice = Choice::some(question.clone(), shown, "Send".to_string()).marked_at(default);
                 let offers = options.iter().map(|(_, words)| words.clone()).collect();
-                let shape = chat::Shape { notes: field.notes.clone(), multi: true, picked: default.clone(), free: own.clone(), ..base.clone() };
+                // What was given to the field before is what stands ticked when it is come back to, and not the agent's ticks.
+                let picked = held_rows.clone().unwrap_or_else(|| default.clone());
+                let shape = chat::Shape { notes: field.notes.clone(), multi: true, picked, free: own.clone(), ..base.clone() };
                 (choice, (offers, shape))
             }
             Kind::Yes { default } => {
                 let mut choice = Choice::new(question.clone(), vec![elicit::YES.to_string(), elicit::NO.to_string()]);
                 // The list begins on the answer that the agent recommends: a Return on it is what the agent would have.
                 choice.cursor = usize::from(*default == Some(false));
-                let shape = chat::Shape { pick: Some(choice.cursor), ..base.clone() };
+                let shape = chat::Shape { pick: Some(choice.cursor), picked: held_rows.clone().unwrap_or_default(), ..base.clone() };
                 (choice, (vec![elicit::YES.to_string(), elicit::NO.to_string()], shape))
             }
             Kind::Text { default, .. } => {
@@ -878,6 +947,10 @@ impl Engine {
         let Some(front) = self.asks.front() else {
             return;
         };
+        // The fields of a form that is paged through are stepped to as the questions of a set are, with no files (`step_form`).
+        if matches!(front.what, What::Form { .. }) {
+            return self.step_form(ask, to, chosen, text, out);
+        }
         let What::Questions { queries, at, .. } = &front.what else {
             return;
         };
@@ -922,6 +995,45 @@ impl Engine {
         let pending = self.question_pending(id, &standing.call, queries, to, kept, chat_id);
         self.asks.push_front(pending);
         self.draw_ask(out);
+    }
+
+    /// The person goes to another field of a form that is paged through (`Input::Step`, `Shape::paged`): what the card holds of the field
+    /// they leave is given to it as an answer is (a row, rows, words, or nothing when the card has nothing), and the field `to` is asked
+    /// again, with what the form holds of it. Nothing goes to the agent. A step for what is not asked now, or to where the form is, keeps
+    /// nothing (the field is told again); one past the last field is refused in a note, as the questions of a set are.
+    fn step_form(&mut self, ask: u64, to: usize, chosen: &[usize], text: Option<&str>, out: &mut Vec<Out>) {
+        let Some(front) = self.asks.front() else {
+            return;
+        };
+        let What::Form { form, at, stage, .. } = &front.what else {
+            return;
+        };
+        if front.chat_id != ask || !front.window.as_ref().is_some_and(|(_, shape)| shape.paged) {
+            return;
+        }
+        if to >= form.fields.len() {
+            let words = format!("the step goes past the last question: this set has {}", form.fields.len());
+            self.window(out, chat::Event::Note { text: words, bad: true });
+            return;
+        }
+        if to == *at || *stage != Stage::Field {
+            let told = self.ask_event(front);
+            self.window(out, told);
+            return;
+        }
+        let first = chosen.first().copied();
+        let words = text.map(str::trim).filter(|words| !words.is_empty()).map(str::to_string);
+        let given = match (&form.fields[*at].kind, first, words) {
+            (Kind::Text { .. } | Kind::Number { .. }, _, Some(words)) => Given::Words(words),
+            (Kind::Many { .. }, _, words) if first.is_some() || words.is_some() => Given::Several { rows: chosen.to_vec(), words },
+            (Kind::One { .. } | Kind::Yes { .. }, Some(row), _) => Given::Row(row),
+            (Kind::One { .. }, None, Some(words)) => Given::Words(words),
+            _ => Given::Nothing,
+        };
+        let Some(pending) = self.asks.pop_front() else {
+            return;
+        };
+        self.settle_form_to(pending, given, Some(to), out);
     }
 
     /// The user said whether a link is opened. Yes is the only way that it is: the window is told to open it (where there is one), the
@@ -981,6 +1093,14 @@ impl Engine {
     /// The user gave something to the field of a form that was asked: the next field is asked, or all of it is
     /// sent, or it is asked again when what was given does not do.
     pub(super) fn settle_form(&mut self, pending: Pending, given: Given, out: &mut Vec<Out>) {
+        self.settle_form_to(pending, given, None, out);
+    }
+
+    /// `settle_form`, and where the card goes after it. `to` is the field that the person stepped to with the pager of a form that is paged
+    /// through (`step_form`); `None` is an answer, which goes on to the next field, or at the last to the first that was left with no answer.
+    /// In a form that is paged through nothing goes to the agent, and the window is not told that the form was answered, before the last field
+    /// is: what was given to each field is held in what the form holds (`held_of`), and a field that is come back to is given again.
+    fn settle_form_to(&mut self, pending: Pending, given: Given, to: Option<usize>, out: &mut Vec<Out>) {
         let erase = pending.choice.erase();
         self.put(out, &erase);
         self.page.fresh = true;
@@ -990,8 +1110,16 @@ impl Engine {
         };
         let field = form.fields[at].clone();
         let other = field.other.as_ref().map(|(key, _)| key.clone());
+        let paged = window.as_ref().is_some_and(|(_, shape)| shape.paged);
+        if paged && stage == Stage::Field {
+            // What the field was given before goes: what comes now is all that it has (the marks of a list that words of its own are asked
+            // for next, which are in already, are what `Stage::Own` is for).
+            forget(&field, &mut content);
+        }
         /// What came of what was given.
         enum Step {
+            /// The pager was pressed on a card with nothing picked or written: the field stays with no answer, and the card goes where it was told to.
+            Empty,
             /// The field is filled in, and this is how it is told.
             Filled(String),
             /// It is asked as it was: nothing that was given fits it.
@@ -1017,6 +1145,8 @@ impl Engine {
             (values, words)
         };
         let step = match (&field.kind, given, stage) {
+            // A step of the pager (`to`) from a card with nothing on it is not letting go of the form.
+            (_, Given::Nothing, Stage::Field) if to.is_some() => Step::Empty,
             (Kind::Text { .. } | Kind::Number { .. }, Given::Nothing, _) => Step::GiveUp,
             (_, Given::Nothing, Stage::Own) => Step::Again(Stage::Field),
             (_, Given::Nothing, _) => Step::GiveUp,
@@ -1139,17 +1269,47 @@ impl Engine {
                 self.line(out, Block::Tool, &shown);
                 self.on_to_the_next_ask(out);
             }
+            Step::Empty => {
+                let next = self.field_pending(id, form, to.unwrap_or(at), content, Stage::Field, chat_id);
+                self.asks.push_front(next);
+                self.draw_ask(out);
+            }
             Step::Filled(words) => {
                 // A secret goes to the agent, in the reply below, and nowhere else: the window's line, the screen and all that is kept of the Thread
                 // say that it was given and never what it was (`chat::KEPT_PRIVATE`).
                 let words = if field.secret && matches!(field.kind, Kind::Text { .. }) { chat::KEPT_PRIVATE.to_string() } else { words };
-                self.window(out, chat::Event::Answered { id: chat_id, label: Some(words.clone()), ok: true });
+                if !paged {
+                    self.window(out, chat::Event::Answered { id: chat_id, label: Some(words.clone()), ok: true });
+                }
                 let what = first_line(&ask.title).unwrap_or_default();
                 let shown = format!(
                     "  {} {}",
                     self.look.green("\u{2713}"),
                     self.look.dim(&format!("{}: {}", cut(&what, self.room() / 2), cut(&words, self.room() / 2)))
                 );
+                if paged {
+                    // The card goes where the pager said, or to the next field, or at the last to the first that was left with no answer.
+                    let next = to.or_else(|| {
+                        if at + 1 < form.fields.len() { Some(at + 1) } else { form.fields.iter().position(|each| held_of(each, &content).is_none()) }
+                    });
+                    if let Some(next) = next {
+                        // Going on with an answer is answering, and the screen says so as it does for an answer; going back says nothing.
+                        if to.is_none_or(|to| to > at) {
+                            self.line(out, Block::Tool, &shown);
+                        }
+                        let next = self.field_pending(id, form, next, content, Stage::Field, chat_id);
+                        self.asks.push_front(next);
+                        self.draw_ask(out);
+                        return;
+                    }
+                    // The window is told once for the whole form: what each field was answered with, one after the other.
+                    let said: Vec<String> = form.fields.iter().filter_map(|each| said_of(each, &content)).collect();
+                    self.window(out, chat::Event::Answered { id: chat_id, label: Some(said.join(" \u{b7} ")), ok: true });
+                    out.push(Out::Agent(reply(&id, elicit::accepted(content))));
+                    self.line(out, Block::Tool, &shown);
+                    self.on_to_the_next_ask(out);
+                    return;
+                }
                 if at + 1 < form.fields.len() {
                     // The next field is asked, and the agent waits for all of them.
                     self.line(out, Block::Tool, &shown);

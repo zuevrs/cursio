@@ -212,6 +212,10 @@ pub(crate) struct Spec {
     /// The program keeps the answer of this question (`Shape::kept`): a pick goes with words of the user's own, and the questions of a set of
     /// more than one are paged through (`pager`).
     pub kept: bool,
+    /// The card is a field of a form that the program pages through (`Shape::paged`): the same pager as a kept set has, with the answers held
+    /// by the program until the last field is answered. A pick and words stand in each other's place, as they do in any field of a form, and no
+    /// files go with the answers.
+    pub paged: bool,
     /// What was chosen of this question when it was answered before (a question that was gone back to), and the words that went with it.
     pub picked: Vec<usize>,
     pub typed: Option<String>,
@@ -288,15 +292,16 @@ impl Spec {
     }
 
     /// Where the pager is when the card has one: which question of how many, from 0. A question that is asked alone has none (`step` is
-    /// only given to a set of more than one), and nor has a form, whose fields are asked one after the other and are not kept.
+    /// only given to a set of more than one), and nor has a field of a form that is asked one after the other with an id of its own each (a
+    /// form that is paged through, `Shape::paged`, has the pager of a kept set).
     pub fn pager(&self) -> Option<(usize, usize)> {
-        self.step.filter(|_| self.kept)
+        self.step.filter(|_| self.kept || self.paged)
     }
 
     /// Whether the card takes files with its answer: a question that keeps its answer (the card of `cursor/ask_question`), asked alone or one
     /// of a set that is paged through (each question has the files of its own, kept for it: fix120, d3), with its row for words for them to go
-    /// with. A permission, a plan and the field of a form (which is not kept) have no place for them, and a question of rows alone has no
-    /// words for them to go with.
+    /// with. A permission, a plan and the field of a form (which is not kept: its answers are a row or words, and the agent has no place for
+    /// files in them) have no place for them, and a question of rows alone has no words for them to go with.
     pub fn takes_files(&self) -> bool {
         self.kept && self.other.is_some() && !self.permits() && !self.permission_list
     }
@@ -812,7 +817,7 @@ pub(crate) fn line_words(said: &str, from: Option<String>) -> String {
 /// The question as the line says it (the same words the card asked in). A set of questions is one ask that stands at the last of them when
 /// it is answered, so it is said as how many were asked: the answers, one for each, are what the line says after it.
 pub(crate) fn line_question(ask: &Ask, kind: &str) -> String {
-    if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept, ask.shape.step)
+    if let (AskKind::Question, true, Some((_, of))) = (&ask.what, ask.shape.kept || ask.shape.paged, ask.shape.step)
         && of > 1
     {
         return format!("{of} questions");
@@ -844,6 +849,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         other: shape.free.clone(),
         step: shape.step.filter(|(_, of)| *of > 1),
         kept: shape.kept,
+        paged: shape.paged,
         picked: shape.picked.clone(),
         typed: shape.typed.clone(),
         files: shape.files.clone(),
@@ -2152,6 +2158,7 @@ mod tests {
             other: other.then(|| "Other (type your own)".to_string()),
             step: None,
             kept: false,
+            paged: false,
             picked: Vec::new(),
             typed: None,
             files: Vec::new(),
@@ -2850,6 +2857,9 @@ mod tests {
         assert!(!comes_up(&paged_spec(2), &Draft { moved: 1, ..Draft::default() }), "the third");
         assert!(!comes_up(&paged_spec(0), &Draft { moved: 2, ..Draft::default() }), "back to the first question of a set that was moved");
         assert!(!comes_up(&Spec { kept: false, ..paged_spec(1) }, &Draft::default()), "the next field of a form");
+        // A form that is paged through is one ask: its first field comes up with the card, and the others are moves of the pager.
+        let form = |at| Spec { kept: false, paged: true, ..paged_spec(at) };
+        assert!(comes_up(&form(0), &Draft::default()) && !comes_up(&form(1), &Draft { moved: 1, ..Draft::default() }));
         // What the rows do and what the card does are one rule: the card rises exactly when the rows do not clear in.
         for draft in [Draft::default(), Draft { moved: 1, ..Draft::default() }] {
             for at in 0..3 {
@@ -2861,10 +2871,14 @@ mod tests {
     #[test]
     fn a_set_that_the_program_keeps_has_a_pager_and_nothing_else_has() {
         assert_eq!(paged_spec(1).pager(), Some((1, 3)));
-        // The questions of a form are asked one after the other and are not kept: they say where they are in words, and have no arrows.
+        // The questions of a form that is not paged through are asked one after the other and are not kept: they say where they are in words,
+        // and have no arrows.
         assert_eq!(Spec { kept: false, ..paged_spec(1) }.pager(), None);
+        // The fields of a form that the program pages through (`Shape::paged`) have the pager of a kept set, though they are not kept (his A948f).
+        assert_eq!(Spec { kept: false, paged: true, ..paged_spec(1) }.pager(), Some((1, 3)));
         // A set of one is no set.
         assert_eq!(Spec { step: None, ..paged_spec(0) }.pager(), None);
+        assert_eq!(Spec { kept: false, paged: true, step: None, ..paged_spec(0) }.pager(), None);
         assert_eq!(spec(&["a"], false, false).pager(), None);
     }
 
@@ -2899,7 +2913,10 @@ mod tests {
         assert_eq!(send_label(&paged_spec(1)), "Next");
         assert_eq!(send_label(&paged_spec(2)), "Submit");
         assert_eq!(send_label(&spec(&["a"], false, false)), "Continue", "a question that is asked alone");
-        assert_eq!(send_label(&Spec { kept: false, ..paged_spec(2) }), "Continue", "a form is asked as it was");
+        assert_eq!(send_label(&Spec { kept: false, ..paged_spec(2) }), "Continue", "a form that is not paged through is asked as it was");
+        // The fields of a form that is paged through are sent together at the last one, so the others say `Next` (his A948f).
+        let form = |at| Spec { kept: false, paged: true, ..paged_spec(at) };
+        assert_eq!((send_label(&form(0)), send_label(&form(1)), send_label(&form(2))), ("Next", "Next", "Submit"));
     }
 
     #[test]
@@ -3025,8 +3042,11 @@ mod tests {
         // A question that is asked alone, and the field of a form, are the question itself.
         let alone = Ask { shape: chat::Shape { kept: true, ..chat::Shape::default() }, ..set.clone() };
         assert_eq!(line_question(&alone, ""), "Which parser?");
-        let form = Ask { shape: chat::Shape { step: Some((2, 3)), ..chat::Shape::default() }, ..set };
+        let form = Ask { shape: chat::Shape { step: Some((2, 3)), ..chat::Shape::default() }, ..set.clone() };
         assert_eq!(line_question(&form, ""), "Which parser?");
+        // The fields of a form that was paged through are one ask that stands at its last field, as a set does (his A948f).
+        let paged = Ask { shape: chat::Shape { step: Some((2, 3)), paged: true, ..chat::Shape::default() }, ..set };
+        assert_eq!(line_question(&paged, ""), "3 questions");
     }
 
     #[test]
@@ -3038,6 +3058,11 @@ mod tests {
         let form = chat::Shape { step: Some((1, 3)), free: Some("Other".into()), ..chat::Shape::default() };
         let spec = spec_of(&question(form), "", None, None);
         assert_eq!((spec.step, spec.pager(), spec.picked.is_empty()), (Some((1, 3)), None, true));
+        // A form that the program pages through has the pager and what it holds of the field, and is not kept: a row and words stand in each
+        // other's place there (his A948f).
+        let paged = chat::Shape { step: Some((1, 3)), paged: true, picked: vec![0], free: Some("Other".into()), ..chat::Shape::default() };
+        let spec = spec_of(&question(paged), "", None, None);
+        assert_eq!((spec.kept, spec.paged, spec.pager(), spec.picked.as_slice()), (false, true, Some((1, 3)), &[0][..]));
         // A set of one is no set (it has no pager), and what is asked alone is still kept: its pick goes with words.
         let one = chat::Shape { step: Some((0, 1)), kept: true, ..chat::Shape::default() };
         let spec = spec_of(&question(one), "", None, None);
@@ -3051,6 +3076,7 @@ mod tests {
         assert!(paged_spec(0).takes_files() && paged_spec(1).takes_files() && paged_spec(2).takes_files());
         assert!(Spec { step: None, ..paged_spec(0) }.takes_files(), "asked alone, as before");
         assert!(!Spec { kept: false, ..paged_spec(1) }.takes_files());
+        assert!(!Spec { kept: false, paged: true, ..paged_spec(1) }.takes_files(), "nor has a form that is paged through: the agent has no place for files in it");
         assert!(!Spec { other: None, ..paged_spec(1) }.takes_files());
         assert!(!Spec { permission_list: true, ..paged_spec(1) }.takes_files());
         let permit = Foot::Permit { allow: Verb { label: "Allow".to_string(), offer: 0 }, reject: None, always: None };
