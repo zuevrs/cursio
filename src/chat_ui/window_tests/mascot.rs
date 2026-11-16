@@ -33,13 +33,13 @@ const STEP: Duration = Duration::from_millis(20);
 /// letters behind it (`glyph_field`, which asks for frames of its own at the same moments of rest and of wake) would be a second reason for them: it is
 /// turned off here, as a person can, and the field's own window tests are in `glyph_field.rs`. (A test is a thread of its own, so the setting needs no
 /// guard.)
-fn creature_alone() -> widgets::TestStepClockGuard {
+pub(super) fn creature_alone() -> widgets::TestStepClockGuard {
     crate::chat_ui::set_thread_background(crate::config::ThreadBackground::Off);
     widgets::step_clock_in_test()
 }
 
 /// What the creature painted in the last frame: none where it painted nothing.
-fn painted() -> Option<Painted> {
+pub(super) fn painted() -> Option<Painted> {
     LAST.with(|last| last.borrow().clone())
 }
 
@@ -49,12 +49,12 @@ fn hello() -> Event {
 }
 
 /// The first message of a Thread, as the window hears it.
-fn first_message() -> Vec<Event> {
+pub(super) fn first_message() -> Vec<Event> {
     vec![Event::User { text: "fix the build".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
 /// The window at `width` by `height`, drawn until it settles, and what the creature painted in the last of the frames.
-fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32, height: f32) -> Option<Painted> {
+pub(super) fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32, height: f32) -> Option<Painted> {
     window.resize(gpui_kit::size(px(width), px(height)));
     window.bounds_changed(cx);
     for _ in 0..4 {
@@ -66,7 +66,7 @@ fn sized(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, width: f32,
 
 /// Time goes by on the executor's clock, which the creature lives by (it goes from one due timer to the next inside one advance, and a frame
 /// that a task asks for is drawn at the time that the task was set for). The window's own animations are pinned and move with it.
-fn pass(cx: &mut TestAppContext, by: Duration) {
+pub(super) fn pass(cx: &mut TestAppContext, by: Duration) {
     cx.executor().advance_clock(by);
     widgets::advance_clock(by);
     cx.run_until_parked();
@@ -100,7 +100,7 @@ fn live(cx: &mut TestAppContext, handle: AnyWindowHandle, asked: &Cell<u32>, at:
 
 /// The window is in front and the keyboard is in the field, as it is for a person who has clicked it: the pane is the one that has it. (A
 /// window of the test platform is not in front until something brings it, and it is told so when the executor has run.)
-fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
+pub(super) fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>) {
     cx.update_window(handle, |_, window, cx| {
         window.activate_window();
         let focus = view.read(cx).focus.clone();
@@ -126,7 +126,7 @@ fn box_of(name: &str) -> Option<(f32, f32, f32, f32)> {
 }
 
 /// Whether a quad of the painted scene lies in a box of points (to the third of a point that the device pixels snap an edge by).
-fn inside(bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>, scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> bool {
+pub(super) fn inside(bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>, scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> bool {
     let points = |value: gpui_kit::ScaledPixels| f64::from(value) as f32 / scale;
     let (left, top) = (points(bounds.origin.x), points(bounds.origin.y));
     let (right, bottom) = (points(bounds.origin.x + bounds.size.width), points(bounds.origin.y + bounds.size.height));
@@ -135,7 +135,7 @@ fn inside(bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>, scale: f32, (x, y, w
 
 /// Motion is off for `body` (the system asked for less) and on again after it, also when it fails. The flag is the process's, so a test takes
 /// its window first (the lock that the window tests share) and only then turns motion off: another test that is running would lose its motion.
-fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
+pub(super) fn without_motion(cx: &mut TestAppContext, body: impl FnOnce(&mut TestAppContext)) {
     cx.update(|cx| {
         cx.set_reduce_motion(true);
         widgets::follow_the_system(cx);
@@ -225,12 +225,13 @@ fn the_first_message_takes_the_creature_away_in_the_frame_that_it_comes_and_its_
     key_to_the_field(cx, handle, &view);
     cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1440.0, 900.0).is_some(), "it is there before the message")).unwrap();
     assert!(asleep(cx, &view), "and a task is asleep for its next change");
-    // One frame, and no time goes by: there is no glide of the creature.
+    // One frame, and no time goes by. Mended to the new fact (F06, b2019): the creature of the room is gone in this frame, with its task and its name, and that is all this
+    // pins; it used to be gone from the screen with them, and goes out over 150 ms now as a picture of its own (`mascot_leaves.rs`).
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
         view.update(cx, |view, cx| view.sync(cx));
         window.render_frame(cx);
-        assert!(painted().is_none(), "it is gone in the frame that the message comes in");
+        assert!(painted().is_none(), "the creature of the room is gone in the frame that the message comes in");
     })
     .unwrap();
     assert!(!asleep(cx, &view), "and the task is called off with it");
@@ -605,7 +606,8 @@ fn a_script_knows_the_creature_by_its_box_while_it_stands_and_by_nothing_in_the_
         assert!(box_of(MARK).is_none(), "410 by 380: no creature is drawn and the name is gone with it");
         assert!(sized(&view, window, cx, 1440.0, 900.0).is_some());
         assert!(box_of(MARK).is_some(), "and it is known again when the pane is as it was");
-        // The first message takes the name away in the frame that it comes in, as it takes the creature.
+        // The first message takes the name away in the frame that it comes in, as it takes the creature of the room (what goes out over 150 ms after that is a picture with no
+        // name: F06, `mascot_leaves.rs`).
         terminal.update(cx, |terminal, cx| terminal.hears(&first_message(), cx));
         view.update(cx, |view, cx| view.sync(cx));
         window.render_frame(cx);

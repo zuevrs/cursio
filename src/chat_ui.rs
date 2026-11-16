@@ -1331,6 +1331,8 @@ pub struct ChatView {
     retracted: usize,
     /// Where the boxes that scroll their own lines are scrolled to, and where the wheel goes over them (see `nested_scroll`).
     nested: nested_scroll::Boxes,
+    /// Whether the list has just come back from what hid it (the wait for a saved session) and how far its arrival is (`quiet_start::ListFade`).
+    list_fade: crate::quiet_start::ListFade,
 }
 
 /// Cached conversation-wide summaries keyed by `ChatLog::told` so per-frame `render` does not scan all items.
@@ -1856,6 +1858,7 @@ impl ChatView {
             folder_forms_for: Default::default(),
             retracted: 0,
             nested: Default::default(),
+            list_fade: Default::default(),
         };
         view.folder_forms_sync(cx);
         if let Some(log) = view.terminal.read(cx).chat() {

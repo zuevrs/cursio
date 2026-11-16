@@ -15,7 +15,7 @@
 //! (`live_line::start_steady`): such a run draws only where a step looks, and a quarter of a second of the real clock is nothing it can wait on. In the unit
 //! tests of the window it is OFF unless a test turns it on (`on_for_test`): the many tests that are about what the card says draw a pane at once.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How long the wait for a session is quiet: for this long after the pane was asked for its start the room says nothing of it. Orca's spinner waits 250 ms,
 /// Zeron's 300 and Synara's 150, and a quarter of a second is below what a person takes for a delay.
@@ -84,6 +84,55 @@ pub fn until_loading(age: Duration) -> Duration {
     if kept() { LOADING_AFTER.saturating_sub(age) } else { Duration::ZERO }
 }
 
+/// How long a saved Thread that has just loaded takes to come in: the table's 150 ms (`design::motion::NORMAL`, with its `ARRIVE` curve that the window applies).
+pub const LIST_COMES_IN: Duration = crate::design::motion::NORMAL;
+
+/// The arrival of a saved Thread's list (`b2019`, F05 of the study of the Thread's feel): once the wait for the session is over, the WHOLE list goes from clear to
+/// whole over `LIST_COMES_IN`, and not a row at a time, instead of every row standing in one frame. The quiet above is the half of it that says nothing for the first
+/// quarter second; this is the other half, the moment the rows come. It happens only for a list that was hidden before (the card of the wait, the card of a failure)
+/// and is hidden no more: a Thread that is opened with its rows in sight, a turn that is alive in it and a row that is added never begin one. It keeps no clock of its
+/// own, it is told the time of each frame.
+#[derive(Debug, Default)]
+pub struct ListFade {
+    /// The last frame that was drawn hid the list: the next that does not is the arrival.
+    hidden: bool,
+    /// When the arrival began, while it goes on.
+    began: Option<Instant>,
+}
+
+impl ListFade {
+    /// How far the arrival is in the frame at `now`: 0.0 in the frame that begins it, 1.0 when it is over or there is none (the window turns this into an opacity with
+    /// the table's curve). `hides` is whether this frame hides the list, and `moves` whether motion is wanted in it (`widgets::moves`: not for reduced motion, a
+    /// still picture or a scripted run, which have the list whole at once).
+    pub fn progress(&mut self, hides: bool, moves: bool, now: Instant) -> f32 {
+        if hides {
+            self.hidden = true;
+            self.began = None;
+            return 1.0;
+        }
+        if !moves {
+            self.hidden = false;
+            self.began = None;
+            return 1.0;
+        }
+        if std::mem::take(&mut self.hidden) {
+            self.began = Some(now);
+        }
+        let Some(began) = self.began else { return 1.0 };
+        let done = now.saturating_duration_since(began).as_secs_f32() / LIST_COMES_IN.as_secs_f32();
+        if done >= 1.0 {
+            self.began = None;
+            return 1.0;
+        }
+        done
+    }
+
+    /// Whether an arrival is going on: the window asks for a frame while it is.
+    pub fn is_going(&self) -> bool {
+        self.began.is_some()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -128,5 +177,56 @@ mod tests {
         }
         assert!(!kept(), "and the next test on this thread finds none");
         assert_eq!(until_loading(Duration::ZERO), Duration::ZERO, "no quiet, nothing to wait for");
+    }
+
+    /// A list that was hidden in one frame and is in sight in the `frames` after it, one every `step`: how far the arrival is in each, the first being the
+    /// frame that the card went in.
+    fn arrival(moves: bool, step: Duration, frames: usize) -> Vec<f32> {
+        let (mut fade, base) = (ListFade::default(), Instant::now());
+        assert_eq!(fade.progress(true, moves, base), 1.0, "a frame that hides the list has nothing to fade");
+        (0..frames).map(|n| fade.progress(false, moves, base + step * n as u32)).collect()
+    }
+
+    #[test]
+    fn a_list_that_comes_back_from_the_wait_comes_in_over_150_ms_whole() {
+        assert_eq!(LIST_COMES_IN, Duration::from_millis(150), "the table's normal time");
+        let seen = arrival(true, 50 * MS, 5);
+        assert_eq!(seen[0], 0.0, "the frame that the card went in is clear");
+        assert!((seen[1] - 1.0 / 3.0).abs() < 1e-3 && (seen[2] - 2.0 / 3.0).abs() < 1e-3, "and it goes up by the clock, not by the count of frames: {seen:?}");
+        assert_eq!((seen[3], seen[4]), (1.0, 1.0), "at 150 ms it is whole and stays");
+    }
+
+    #[test]
+    fn a_list_that_was_never_hidden_never_fades() {
+        let (mut fade, base) = (ListFade::default(), Instant::now());
+        for n in 0..8u32 {
+            assert_eq!(fade.progress(false, true, base + 20 * MS * n), 1.0, "a Thread opened with its rows in sight, or a turn that is alive in one, draws them whole");
+            assert!(!fade.is_going());
+        }
+    }
+
+    #[test]
+    fn with_no_motion_the_list_is_whole_at_once_and_the_arrival_is_not_kept_for_later() {
+        assert_eq!(arrival(false, 50 * MS, 4), vec![1.0; 4], "a scripted run, a still picture and reduced motion have no fade");
+        let (mut fade, base) = (ListFade::default(), Instant::now());
+        fade.progress(true, true, base);
+        assert_eq!(fade.progress(false, false, base + 10 * MS), 1.0);
+        assert_eq!(fade.progress(false, true, base + 20 * MS), 1.0, "motion that comes back later does not find an arrival that was never drawn");
+        assert!(!fade.is_going());
+    }
+
+    #[test]
+    fn the_arrival_happens_once_for_a_load_and_a_new_wait_begins_another() {
+        let (mut fade, base) = (ListFade::default(), Instant::now());
+        fade.progress(true, true, base);
+        assert_eq!(fade.progress(false, true, base + 10 * MS), 0.0);
+        assert!(fade.is_going());
+        assert_eq!(fade.progress(false, true, base + 400 * MS), 1.0, "past 150 ms it is done");
+        assert!(!fade.is_going(), "and no frame is asked for after it");
+        assert_eq!(fade.progress(false, true, base + 420 * MS), 1.0, "a later frame of the same list does not begin it again");
+        fade.progress(true, true, base + 500 * MS);
+        assert_eq!(fade.progress(false, true, base + 520 * MS), 0.0, "a wait that comes again brings its own");
+        fade.progress(true, true, base + 530 * MS);
+        assert!(!fade.is_going(), "a wait that begins in the middle of an arrival ends it");
     }
 }
