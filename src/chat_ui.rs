@@ -201,6 +201,8 @@ mod history_rail;
 mod prompt_index;
 // The keys between them (`⌘↑` and `⌘↓`), where they go and how the list gets there.
 mod prompt_walk;
+// The keys that page it (`PageUp`, `PageDown`, `Home`, `End`), as gliding moves of the list.
+mod page_keys;
 pub(crate) use prompt_walk::Toward;
 pub(crate) mod reading_place;
 // These tests run in GPUI's test context, which the kit has only with its test support: the offscreen shape.

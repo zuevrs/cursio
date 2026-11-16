@@ -17,10 +17,11 @@
 //! says where the rows are at any millisecond. Where motion is not wanted (`widgets::moves`: Reduce motion, a scripted run) there is no move at
 //! all, the notch is left to the handler of the wheel under the glide and the rows jump, as they did.
 //!
-//! The same move carries the jumps (`go`: the way to a message, a Find hit, a tick of the rail, the way back to the latest). A jump is a move that
+//! The same move carries two more things. A page key is a notch of a page (`tick_with`, a spring a little quicker than the wheel's: a page is far and a
+//! key that was pressed is waited for). A jump (`go`: the way to a message, a Find hit, a tick of the rail, the way back to the latest) is a move that
 //! has a place to end on: it begins from where the rows are, and when it is over the list is put on that place exactly (`Landing`), so that the heights
 //! that the way was counted from, which may not all have been measured, never decide where the reader is left. A hand that takes the list some other
-//! way while a jump runs (the wheel, a finger of a pad) takes the jump's end away with it.
+//! way while a jump runs (the wheel, a page key, a finger of a pad) takes the jump's end away with it.
 
 use super::RETAKE;
 use crate::design::springs::{Glide, SOFT, Spring};
@@ -34,6 +35,15 @@ const QUICKER: f32 = 1.6;
 /// The spring of the glide (the table's `SOFT`, made `QUICKER`).
 pub(in crate::chat_ui) fn spring() -> Spring {
     SOFT.quicker(QUICKER)
+}
+
+/// How much quicker than the table's soft move a page runs: a page of about 700 points is over in 150 ms (the reference's page is 150 ms), and the first
+/// frame after the key already shows a tenth of it.
+const PAGE_QUICKER: f32 = 2.3;
+
+/// The spring of a page key.
+pub(in crate::chat_ui) fn page_spring() -> Spring {
+    SOFT.quicker(PAGE_QUICKER)
 }
 
 /// How much quicker than the table's soft move a jump runs: a way of a few hundred to a few thousand points is over in about 200 ms, from 160 for a short one
@@ -93,6 +103,11 @@ impl Wheel {
     /// the move has the notch: the event is the move's and nothing else is to move the rows for it. False when the notch is left to whatever is
     /// next in line, which is only a list that has no more room that way (and a move that was on its way the other way is let go of).
     pub(in crate::chat_ui) fn tick(&mut self, by: f32, room: Room, now: Instant) -> bool {
+        self.tick_with(spring(), by, room, now)
+    }
+
+    /// `tick`, for a move that begins at rest on `spring` (a move that is on its way keeps the spring it began on). A page key is one: a page is `by`.
+    pub(in crate::chat_ui) fn tick_with(&mut self, spring: Spring, by: f32, room: Room, now: Instant) -> bool {
         if !by.is_finite() || by == 0.0 {
             return false;
         }
@@ -124,7 +139,7 @@ impl Wheel {
         if onward && let Some(glide) = self.glide.as_mut() {
             glide.retarget([to], now);
         } else {
-            self.glide = Some(Glide::between(spring(), [base], [to], now));
+            self.glide = Some(Glide::between(spring, [base], [to], now));
         }
         // A hand has the list now: the end that a jump had is not where it is going any more.
         self.land = None;

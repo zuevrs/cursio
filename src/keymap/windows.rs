@@ -80,6 +80,11 @@ pub static ENTRIES: &[Entry] = &[
     // Control and Home and End), so these two work there from the field as well.
     keys("thread-prev-prompt", &[at("Chat", &["ctrl-up"])]),
     keys("thread-next-prompt", &[at("Chat", &["ctrl-down"])]),
+    // The page keys of a Thread have no Command in them, so they are the same on both (rule 6).
+    keys("thread-page-up", &[at("Chat", &["pageup"])]),
+    keys("thread-page-down", &[at("Chat", &["pagedown"])]),
+    keys("thread-start", &[at("Chat", &["home"])]),
+    keys("thread-end", &[at("Chat", &["end"])]),
     keys("select-last-output", &[at(TERMINAL, &["ctrl-alt-up"])]),
     keys("copy-last-output", &[at(TERMINAL, &["ctrl-shift-u"])]),
     keys("select-block-output", &[at(TERMINAL, &["ctrl-alt-down"])]),

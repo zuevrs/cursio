@@ -117,6 +117,12 @@ pub static ROWS: &[Row] = &[
     // `⌘↑` and `⌘↓` of its own in (the start and the end of the draft): the field keeps them, and these work where the keyboard is on the Thread and not in it.
     row("thread-prev-prompt", "Go to your previous message", Group::GoTo, || Box::new(ThreadPreviousPrompt), &[at("Chat", &["cmd-up"])]),
     row("thread-next-prompt", "Go to your next message", Group::GoTo, || Box::new(ThreadNextPrompt), &[at("Chat", &["cmd-down"])]),
+    // The page keys of a Thread, in the same context: the field's own (the caret a page up or down, to the start or the end of a line) are in a deeper one and win while it has
+    // the keyboard, and a key that the list cannot take (it is at that end, or all of the Thread is in view) goes on to whoever is next.
+    row("thread-page-up", "Scroll the Thread up a page", Group::GoTo, || Box::new(ThreadPageUp), &[at("Chat", &["pageup"])]),
+    row("thread-page-down", "Scroll the Thread down a page", Group::GoTo, || Box::new(ThreadPageDown), &[at("Chat", &["pagedown"])]),
+    row("thread-start", "Go to the start of the Thread", Group::GoTo, || Box::new(ThreadStart), &[at("Chat", &["home"])]),
+    row("thread-end", "Go to the end of the Thread", Group::GoTo, || Box::new(ThreadEnd), &[at("Chat", &["end"])]),
     row("select-last-output", "Select the output of the last command", Group::Terminal, || Box::new(SelectLastOutput), &[at(TERMINAL, &["cmd-shift-up"])]),
     row("copy-last-output", "Copy the output of the last command", Group::Terminal, || Box::new(CopyLastOutput), &[at(TERMINAL, &["cmd-shift-c"])]),
     row("select-block-output", "Select the output of the command under the pointer", Group::Terminal, || Box::new(SelectBlockOutput), &[at(TERMINAL, &["cmd-shift-down"])]),
