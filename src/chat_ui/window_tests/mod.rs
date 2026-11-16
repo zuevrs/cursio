@@ -197,6 +197,7 @@ mod reading_place;
 mod omp_settings;
 mod thoughts_off;
 mod ask_one;
+mod ask_form_pages;
 mod page_fold;
 mod tool_rows;
 mod tool_pictures;

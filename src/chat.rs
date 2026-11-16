@@ -169,9 +169,15 @@ pub struct Shape {
     /// The program keeps the answer of this question (a question of `cursor/ask_question`, alone or in a set) until the whole is given:
     /// a pick may carry words of the user's own, and the questions of a set of more than one are paged through, the person going back to
     /// one to change it (`Input::Step`). One id stands for the whole set. The fields of a form are not kept: each has a value of its own
-    /// that is a row or words, and a new id each.
+    /// that is a row or words, and the ones that are paged through say so in `paged`.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub kept: bool,
+    /// The fields of a form that the agent asked as one set (`elicitation/create` with more than one field, where a window is): one id
+    /// stands for all of them, and the card pages through them (`Input::Step`) while the program holds what was given until the last field
+    /// is answered, so that the person can go back to a field and change it. A field has one value, so, unlike `kept`, a row and words stand
+    /// in each other's place, and no files go with the answers.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub paged: bool,
     /// The offers that stand picked when the card is shown: the ones that the person chose of this question when it was answered before and is shown again (a step that was
     /// gone back to), and, for a choice of many (`multi`) that the agent asks as a form, the ones that the agent ticked beforehand (the protocol's `default`, a list of values:
     /// a value that is no offer, and one said twice, pick nothing more). A card that is sent as it stands sends the agent's own ticks.
@@ -1083,9 +1089,9 @@ pub enum Input {
     /// "Send now": the message that waits at this place (or, if the queue has moved, the first that waits with these words) goes
     /// before the others, and the turn that goes on is asked to stop for it. The others stay queued, in their order.
     SendNow { at: usize, text: String },
-    /// The person goes to another question of the set that is asked (`Shape::kept`): what is picked and written in the one they leave is
-    /// kept (what is kept of it before is replaced), and the program tells the question `to` again, with what was kept of it. Nothing
-    /// goes to the agent before the last question is answered.
+    /// The person goes to another question of the set that is asked (`Shape::kept`, or the fields of a form that is `Shape::paged`): what
+    /// is picked and written in the one they leave is kept (what is kept of it before is replaced), and the program tells the question `to`
+    /// again, with what was kept of it. Nothing goes to the agent before the last question is answered.
     Step { ask: u64, to: usize, chosen: Vec<usize>, text: Option<String> },
     /// Open the session in this file, in this Thread (omp's `/resume` window, `build66_omp_overlays` o3): the agent is asked for it at once, and when it
     /// is open the window is told the Thread of it from the beginning. When the agent cannot open it, the Thread is as it was and says why. Only omp's
@@ -4476,6 +4482,7 @@ mod tests {
                     behind: 2,
                     pictures: vec![],
                     kept: true,
+                    paged: true,
                     picked: vec![1],
                     typed: Some("and more".into()),
                     files: vec!["/w/a.png".into(), "/w/b.log".into()],
