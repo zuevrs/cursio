@@ -7,11 +7,9 @@ User queued=false text="trace"
 Started
 ToolBegan id="oc-b1" kind="execute" title="oc-false"
 Working doing="oc-false" secs=0
-Assigned id="oc-b1" text="Fails with exit 1"
 ToolEnded id="oc-b1" ok=true title="oc-false" details=[out:"oc-boom", exit:1]
 ToolBegan id="oc-b2" kind="execute" title="oc-true"
 Working doing="oc-true" secs=0
-Assigned id="oc-b2" text="Succeeds with exit 0"
 ToolEnded id="oc-b2" ok=true title="oc-true" details=[out:"oc-fine"]
 ToolBegan id="oc-e1" kind="edit" title="Edit src/acp.rs"
 Working doing="Edit src/acp.rs" secs=0

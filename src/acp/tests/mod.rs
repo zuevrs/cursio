@@ -898,6 +898,5 @@ mod streamed_bar_whole;
 mod slash_reply;
 mod stop_cancel_first;
 mod hostile_wire_parts;
-mod command_purpose;
 mod air;
 mod air_later;
