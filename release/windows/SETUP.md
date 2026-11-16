@@ -6,7 +6,7 @@ The setup asks for no administrator (`PrivilegesRequired=lowest`): everything be
 
 | # | Where | What is written | Part of the script | The uninstaller |
 | --- | --- | --- | --- | --- |
-| 1 | `{app}\VERSION\` | The build: `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt`, and whatever else the folder of the version in the stage folder holds | `[Files]` | goes with `{app}` (row 12) |
+| 1 | `{app}\VERSION\` | The build: `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt`, the folder `remote\` with the two programs for Linux computers (`cursio-linux-x86_64`, `cursio-linux-aarch64`: files that are only kept, for `Install there` to put on a Linux server; nothing on the PC runs them), and whatever else the folder of the version in the stage folder holds | `[Files]` | goes with `{app}` (row 12) |
 | 2 | `{app}` | `cursio-launch.exe`, `cursio.cmd`, `Read me first.txt`, and last of all the pointer `current`, which names the build to run: until it is written the build that was current still is | `[Files]` | goes with `{app}` |
 | 3 | `{app}\previous` | The build that `current` named before this setup (its first line and a line end of Windows), written before the files are copied; not written when there was none, or when it is this version | `[Code]`, `KeepPrevious` | goes with `{app}` |
 | 4 | `{app}\unins000.exe` and `unins000.dat` | The uninstaller and its data, which Inno Setup makes by itself | none (automatic) | is the uninstaller |

@@ -9,10 +9,17 @@ redistributable and that cursio-launch.exe (the small program a double-click sta
 subsystem, merges the long-path setting of release\windows\cursio.manifest into the manifest that GPUI gives the app (with mt.exe of the Windows SDK,
 into the copy that goes in the tree, and reads it back), and writes under <OutDir>\<version>\:
 
-  cursio-<version>-windows-x64.zip          the install tree: cursio.cmd, cursio-launch.exe, current, <version>\cursio.exe and its licences
+  cursio-<version>-windows-x64.zip          the install tree: cursio.cmd, cursio-launch.exe, current, <version>\cursio.exe, its licences and
+                                            <version>\remote\ with the two programs for Linux computers
   cursio-<version>-windows-x64.zip.sha256   "<sha-256>  <name of the zip>", the line that sha256sum -c reads
   stage\                                    the tree that was zipped (release\windows\cursio.iss makes the installer from it)
   cursio.exe.manifest                       the manifest that is in the cursio.exe of the tree, as mt.exe reads it back
+
+The two programs for Linux computers (cursio-linux-x86_64 and cursio-linux-aarch64: what "Install there", in the settings of Other computers, puts on a
+Linux server) are not built here. The Mac release builds them from the same commit (bundle.sh, release.yml), and -LinuxPrograms names the folder that holds
+them. Before cargo starts each one is read: an ELF file of 64 bits for the CPU of its name, that asks for no loader of the system and says that it is this
+version. They are put in <version>\remote\ of the tree, where the app looks for them (src/remote.rs, helper_dirs). A zip is not made without them unless
+-NoLinuxPrograms says on purpose that it is to be.
 
 The version is the one in Cargo.toml. Nothing is signed and nothing is uploaded: a person uploads the zip to the DRAFT release.
 It is for Windows PowerShell 5.1 (no module is needed): powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1
@@ -30,6 +37,14 @@ python.exe, for release\gen_notices.py, which writes THIRD-PARTY-LICENSES.txt. D
 .PARAMETER NoThirdParty
 Leave THIRD-PARTY-LICENSES.txt out (a zip for a look, never a release).
 
+.PARAMETER LinuxPrograms
+The folder that holds cursio-linux-x86_64 and cursio-linux-aarch64, the programs that the Mac release builds for Linux computers (bundle.sh puts them in
+Cursio.app\Contents\Resources\remote). Take the two of the same commit as this tree: the version they say must be this one, and a build that is another is shown.
+
+.PARAMETER NoLinuxPrograms
+Leave the programs for Linux computers out of the zip, on purpose (as CURSIO_LINUX=0 does for bundle.sh). Install there then finds none to put on a Linux
+computer, and the app says so.
+
 .PARAMETER AllowDirty
 Package a tree that has changes that were not committed. The build is then stamped <commit>+<7 digits of the diff>.
 
@@ -42,6 +57,8 @@ param(
     [string]$ReleaseRepo = $env:CURSIO_RELEASE_REPO,
     [string]$Python = '',
     [switch]$NoThirdParty,
+    [string]$LinuxPrograms = '',
+    [switch]$NoLinuxPrograms,
     [switch]$AllowDirty,
     [switch]$SkipBuild
 )
@@ -84,6 +101,56 @@ if ($changes.Count -gt 0) {
 }
 $when = [DateTimeOffset]::Parse("$(Run { & git -C $Root show -s --format=%cI HEAD })".Trim(), [Globalization.CultureInfo]::InvariantCulture)
 Say "version $Version, build $Build"
+
+# The two programs for Linux computers, which "Install there" (the settings of Other computers) puts on a Linux server. The Mac release builds them (bundle.sh, for musl, so
+# that they need nothing of the system) and the app looks for them in the folder remote next to its program (helper_dirs in src/remote.rs). They are not built here: they are
+# the ones of the folder that -LinuxPrograms names, and a zip is made without them only when -NoLinuxPrograms says on purpose that it is to be (release.yml makes no draft
+# without them unless CURSIO_LINUX is 0). They are read before the build, so that a long build is not spent on a zip that would be refused at its end.
+$LinuxCpus = [ordered]@{ 'x86_64' = 62; 'aarch64' = 183 }   # the numbers that an ELF file gives the CPU it is for (EM_X86_64, EM_AARCH64)
+# What a program for a Linux computer is: an ELF file of 64 bits (little-endian, a program and not a library), for the CPU that its name says, that asks the system for no
+# loader (one that has an interpreter was linked against the libc of the system, which is not what runs on every Linux) and that says it is this version (the far end has to
+# answer `cursio <version>` before the program is kept there, src/remote.rs). That it is of this very build is shown and not refused: the Mac release and this one are two
+# builds of one commit, and a stamp that is another may be so for a reason that does not matter.
+function Read-LinuxProgram([string]$Path, [string]$Arch) {
+    $name = Split-Path -Leaf $Path
+    $bytes = [IO.File]::ReadAllBytes($Path)
+    if ($bytes.Length -lt 64 -or $bytes[0] -ne 0x7F -or $bytes[1] -ne 0x45 -or $bytes[2] -ne 0x4C -or $bytes[3] -ne 0x46) { Fail "$name is not an ELF file, which a program for Linux is ($Path)" }
+    if ($bytes[4] -ne 2 -or $bytes[5] -ne 1) { Fail "$name is an ELF file, but not one of 64 bits and little-endian ($Path)" }
+    $type = [BitConverter]::ToUInt16($bytes, 16)
+    if ($type -ne 2 -and $type -ne 3) { Fail "$name is an ELF file that is no program (its type is $type, and a program is 2 or 3): $Path" }
+    $cpu = [BitConverter]::ToUInt16($bytes, 18)
+    if ($cpu -ne $LinuxCpus[$Arch]) { Fail "$name is for the CPU number $cpu and its name says $Arch, which is $($LinuxCpus[$Arch]): $Path" }
+    $at = [BitConverter]::ToUInt64($bytes, 32)
+    $size = [int][BitConverter]::ToUInt16($bytes, 54)
+    $count = [int][BitConverter]::ToUInt16($bytes, 56)
+    if ($at -lt 64 -or $at -gt [uint64]$bytes.Length -or $size -lt 56 -or ([int64]$at + [int64]$size * $count) -gt $bytes.Length) { Fail "$name has program headers that are not in the file: $Path" }
+    for ($i = 0; $i -lt $count; $i++) {
+        if ([BitConverter]::ToUInt32($bytes, [int]([int64]$at + [int64]$i * $size)) -eq 3) { Fail "$name asks the system for a loader (it has an interpreter): it is not linked for musl, and would not run on every Linux ($Path)" }
+    }
+    $text = [Text.Encoding]::GetEncoding(28591).GetString($bytes)
+    if (-not $text.Contains($Version)) { Fail "$name does not say that it is version ${Version}: it is a program of another version, which Install there would refuse ($Path)" }
+    return @{ Size = $bytes.Length; OfBuild = $text.Contains($Build) }
+}
+$LinuxFiles = [ordered]@{}
+if ($LinuxPrograms -and $NoLinuxPrograms) { Fail '-LinuxPrograms and -NoLinuxPrograms ask for opposite things: give one of them' }
+if ($NoLinuxPrograms) {
+    Say 'no programs for Linux computers (-NoLinuxPrograms): Install there will find none in this zip'
+} elseif (-not $LinuxPrograms) {
+    Fail ('no programs for Linux computers. The zip carries cursio-linux-x86_64 and cursio-linux-aarch64 in <version>\remote, which the Mac release builds (bundle.sh) from the same commit: ' +
+          'give -LinuxPrograms FOLDER, the folder that holds the two, or -NoLinuxPrograms for a zip that is made without them on purpose')
+} else {
+    if (-not (Test-Path -LiteralPath $LinuxPrograms -PathType Container)) { Fail "-LinuxPrograms $LinuxPrograms is not a folder" }
+    $LinuxPrograms = (Resolve-Path -LiteralPath $LinuxPrograms).ProviderPath
+    foreach ($arch in $LinuxCpus.Keys) {
+        $linuxPath = Join-Path $LinuxPrograms "cursio-linux-$arch"
+        if (-not (Test-Path -LiteralPath $linuxPath -PathType Leaf)) { Fail "$linuxPath is not there: the folder of -LinuxPrograms holds cursio-linux-x86_64 and cursio-linux-aarch64" }
+        $linuxRead = Read-LinuxProgram $linuxPath $arch
+        $linuxSha = (Get-FileHash -LiteralPath $linuxPath -Algorithm SHA256).Hash.ToLowerInvariant()
+        $linuxBuild = if ($linuxRead.OfBuild) { "of build $Build" } else { "of version $Version, but NOT of build $Build" }
+        $LinuxFiles["cursio-linux-$arch"] = $linuxPath
+        Say ('cursio-linux-{0}: {1} bytes, sha256 {2}, {3}' -f $arch, $linuxRead.Size, $linuxSha, $linuxBuild)
+    }
+}
 
 # The environment of the build. One set of flags, whatever the person's own RUSTFLAGS are: the C runtime is linked into the program (so that
 # no Visual C++ redistributable has to be there) and the folder of cargo's sources is written as /cargo (as release.yml does for the Mac).
@@ -177,6 +244,12 @@ Copy-Item -LiteralPath $Stub -Destination (Join-Path $Stage 'cursio-launch.exe')
 Copy-Item -LiteralPath $Exe -Destination (Join-Path $Folder 'cursio.exe')
 foreach ($name in 'LICENSE-APACHE', 'LICENSE-MIT', 'NOTICES.md') {
     Copy-Item -LiteralPath (Join-Path $Root $name) -Destination (Join-Path $Folder $name)
+}
+# The programs for Linux computers, in the folder remote next to the program: the app looks there (helper_dirs in src/remote.rs). They were read above.
+if ($LinuxFiles.Count -gt 0) {
+    $Remote = Join-Path $Folder 'remote'
+    New-Item -ItemType Directory -Force -Path $Remote | Out-Null
+    foreach ($name in $LinuxFiles.Keys) { Copy-Item -LiteralPath $LinuxFiles[$name] -Destination (Join-Path $Remote $name) }
 }
 
 # The manifest of the app. GPUI links its own into it (the resource numbered 1: per-monitor DPI awareness, the common controls, Windows 10), Windows reads one, and

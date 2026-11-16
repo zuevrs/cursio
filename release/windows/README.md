@@ -106,25 +106,27 @@ The CI job installs the target with rustup. A machine that refuses `rustup targe
 ### What `package.ps1` makes
 
 ```
-powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1 [-OutDir C:\cp\out] [-ReleaseRepo OWNER/NAME] [-Python PATH]
+powershell -NoProfile -ExecutionPolicy Bypass -File release\windows\package.ps1 [-OutDir C:\cp\out] [-ReleaseRepo OWNER/NAME] [-Python PATH] (-LinuxPrograms FOLDER | -NoLinuxPrograms)
 ```
 
 It wants a tree with no change that was not committed (`-AllowDirty` stamps the build `COMMIT+7 digits` instead), Rust, git and, for `THIRD-PARTY-LICENSES.txt`, a python (`-Python`; `-NoThirdParty` makes a zip that is no release). It builds with `cargo build --locked --release` under the one set of flags of a release (the C runtime linked in, cargo's folder written as `/cargo`), stamps the build with the commit in `CURSIO_BUILD` (the program says it back with `cursio --build`, and the script refuses one that says another), reads the imports of the program and of the stub `cursio-launch.exe` (the same command builds both) with `dumpbin` when it is there and stops at a library of the C runtime, or at a stub that is not of the window subsystem, and writes under `OutDir\VERSION\`:
 
 | File | What it is |
 | --- | --- |
-| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `cursio-launch.exe`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md` and `THIRD-PARTY-LICENSES.txt`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
+| `cursio-VERSION-windows-x64.zip` | `cursio.cmd`, `cursio-launch.exe`, `current`, `Read me first.txt` and the folder `VERSION\` with `cursio.exe`, `LICENSE-APACHE`, `LICENSE-MIT`, `NOTICES.md`, `THIRD-PARTY-LICENSES.txt` and the folder `remote\` with `cursio-linux-x86_64` and `cursio-linux-aarch64`: the layout that `src/win_install.rs` keeps in `%LOCALAPPDATA%\Programs\Cursio` |
 | `cursio-VERSION-windows-x64.zip.sha256` | `HEX  NAME`, the line that `sha256sum -c` reads and that `read_sum` of the updater takes |
 | `stage\` | The tree that was zipped, which `cursio.iss` makes the installer from |
 
 Without `-ReleaseRepo` (or `CURSIO_RELEASE_REPO` in the environment) the program never asks GitHub for a newer build, as with `bundle.sh`.
+
+The two programs for Linux computers, `cursio-linux-x86_64` and `cursio-linux-aarch64` (what `Install there` in the settings of Other computers puts on a Linux server), are not built by the script: the Mac release builds them from the same commit (`bundle.sh`, for musl, so that they need nothing of the system), and `-LinuxPrograms FOLDER` names the folder that holds the two (in the app that `bundle.sh` makes they are in `Cursio.app/Contents/Resources/remote`). Before cargo starts, the script reads each one: an ELF file of 64 bits for the CPU of its name, with no interpreter (so that it asks the system for no loader), that says it is this version; that it is of another build of the version is shown and not refused. It then shows the size and the sha-256 of each, and puts them in `VERSION\remote\`, a folder where `helper_dirs` of `src/remote.rs` looks, which the installer and the update from the window take with the rest of the folder of the build. A zip is not made without them: with neither `-LinuxPrograms` nor `-NoLinuxPrograms` (the way to say on purpose that they are left out, as `CURSIO_LINUX=0` does for `bundle.sh`) the script stops before it builds anything. The scripts that call it must give one of the two.
 
 ### Making the zip on the Windows test PC
 
 A release maintainer makes the zip of a commit REV on the Windows test PC like this (the steps are done by hand or by a script of the maintainer's own, which is not in this repository):
 
 1. Make a worktree of REV under `C:\cp\w\` on the PC, so that the tree is clean and the build is stamped with REV.
-2. Run `package.ps1` in that worktree as one job (the PC runs one heavy job at a time), with the release repository given.
+2. Run `package.ps1` in that worktree as one job (the PC runs one heavy job at a time), with the release repository given and with `-LinuxPrograms` naming the folder that holds the two programs for Linux computers that the Mac release made of the same REV (or `-NoLinuxPrograms`, to leave them out on purpose).
 3. Pull the zip and its `.sha256` from `C:\cp\out\VERSION\` to a folder outside the repository.
 4. Upload the two files to the DRAFT release by hand (for example `gh release upload TAG FILE... --repo OWNER/NAME`), after looking at the checksum, and publish the release once the Mac files are on it too.
 
