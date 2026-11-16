@@ -17,6 +17,8 @@ const MARKER: &str = "https://downloads.cursor.com/lab/";
 /// The line of the real script that names the newest build (looked at on 2026-11-14), the build it names, and the build that runs on a Mac eight days behind.
 const LINE: &str = "DOWNLOAD_URL=\"https://downloads.cursor.com/lab/2026.11.13-eacade1/${OS}/${ARCH}/agent-cli-package.tar.gz\"";
 const NEWEST: &str = "2026.11.13-eacade1";
+/// The build of a Cursor Agent that is eight days behind: only the test that stages `curl` and the agent as shell scripts says it, and that test is for a Unix.
+#[cfg(unix)]
 const BEHIND: &str = "2026.11.05-86047df";
 
 /// A script of the shape the real one has: words and functions around the one line.

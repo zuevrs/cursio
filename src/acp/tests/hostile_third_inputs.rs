@@ -12,7 +12,9 @@ use super::own_log::{facts, line_at, now, scratch, write};
 use super::tools_door::{dsh, takes_an_address};
 use super::*;
 use crate::acp::cli::event_of;
-use crate::acp::engine::{failure_in_line, failure_since, tail_of};
+use crate::acp::engine::{failure_in_line, failure_since};
+#[cfg(unix)]
+use crate::acp::engine::tail_of;
 use crate::testkit::confuse::{confusions, judged};
 use crate::testkit::matrix::Matrix;
 use crate::testkit::mutate::thread_cpu_time;
@@ -21,6 +23,8 @@ use crate::testkit::slack_for;
 const WORDS: &str = "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go";
 
 /// Work that may be held for good by what it was given: it is told to have stopped when it has not come back in `wall`.
+/// Only the cells that make a pipe or a link wait with it, and those are for a Unix.
+#[cfg(unix)]
 fn done_within<T: Send + 'static>(wall: Duration, work: impl FnOnce() -> T + Send + 'static) -> Option<T> {
     let (done, heard) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -313,6 +317,8 @@ fn the_failure_of_a_turn_is_taken_whatever_part_of_it_is_of_another_kind_and_a_c
 // ---- going to another session in a Thread that is up
 
 /// The session that the window asks for is answered; the Thread that stays is as it was, or is the other one, and a message goes.
+/// Only the cell below takes it, and that cell is for a Unix.
+#[cfg(unix)]
 fn after_swap_answer(reply: &Value) -> Result<(), String> {
     let Ev::Agent(parsed) = event_of(reply.to_string(), false) else { return Ok(()) };
     let mut talk = Talk::new(Options { omp_rpc: true, cwd: own_folder(), ..chatty() });

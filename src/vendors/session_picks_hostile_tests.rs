@@ -11,18 +11,30 @@
 //! Every file is made by the test in a folder of its own and every agent's home is a made-up one (`sessions::homes_for_test`, `procinfo::pin_home_in_test`): no real file is read and
 //! no agent runs.
 
-use super::session_picks::{self, Found, Look, Pick};
+use super::session_picks::{Found, Look};
+#[cfg(unix)]
+use super::session_picks::{self, Pick};
 use super::session_picks_dsh::read_in;
 use super::session_picks_fixture::place;
-use crate::sessions::{self, Homes, Product};
-use crate::vendors::dsh::{dsh_past_sessions, dsh_session_has_no_turn, iso_of};
+use crate::sessions::{self, Product};
+#[cfg(unix)]
+use crate::sessions::Homes;
+use crate::vendors::dsh::{dsh_past_sessions, dsh_session_has_no_turn};
+#[cfg(unix)]
+use crate::vendors::dsh::iso_of;
+#[cfg(unix)]
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 /// The session that every reader is asked for.
 const SESSION: &str = "5b0e4c2a-9d11-4f3e-a7c8-2e6f1d9b3a40";
+// What the table test and the database test below use (the rigs of the agents, the ways a file can lie, the watch on a reading, the broken databases and the ids that they ask for)
+// is built only where those two are, which is for a Unix: three shapes of the table are a link to a device, a pipe and a file that nobody may read, which only a Unix can make.
+// The other tests of this file need none of it, so a build for Windows leaves it out and has no dead code.
+#[cfg(unix)]
 const OPENCODE_SESSION: &str = "ses_hostile1";
+#[cfg(unix)]
 const CURSOR_CHAT: &str = "7a1d9b3c-0e5f-4c2a-8d41-5b6c7d8e9f03";
 
 /// How long a reading may take: a whole file of two hundred megabytes read in a second is a fault, and so is a wait on a pipe.
@@ -33,16 +45,19 @@ fn now() -> u64 {
 }
 
 /// A time after the screen began, as a line of a transcript writes it.
+#[cfg(unix)]
 fn later() -> String {
     iso_of(now() + 120)
 }
 
 /// When the screen began: a minute ago, so that a file written now is after it (and after the seconds that a screen that starts writes its own state in).
+#[cfg(unix)]
 fn begun() -> SystemTime {
     SystemTime::now() - Duration::from_secs(60)
 }
 
 /// How a reader's file is laid out.
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Kind {
     /// Whole lines, the end of which says what is in force (a transcript, a log).
@@ -52,6 +67,7 @@ enum Kind {
 }
 
 /// One reader with its file, in a made-up home.
+#[cfg(unix)]
 struct Rig {
     name: &'static str,
     kind: Kind,
@@ -73,18 +89,22 @@ struct Rig {
     _pins: Vec<Box<dyn Any>>,
 }
 
+#[cfg(unix)]
 fn pick(word: &str) -> Option<Pick> {
     Some(Pick::Is(word.to_string()))
 }
 
+#[cfg(unix)]
 fn lines(texts: &[&str]) -> Vec<String> {
     texts.iter().map(|text| text.to_string()).collect()
 }
 
+#[cfg(unix)]
 fn homes_in(dir: &Path) -> Homes {
     Homes { claude: dir.join("claude"), codex: dir.join("codex"), omp: dir.join("omp"), pi: dir.join("pi") }
 }
 
+#[cfg(unix)]
 fn project(dir: &Path) -> PathBuf {
     let root = dir.join("project");
     std::fs::create_dir_all(&root).unwrap();
@@ -92,6 +112,7 @@ fn project(dir: &Path) -> PathBuf {
 }
 
 /// Claude Code's transcript: a reply after the screen began says the model that it ran.
+#[cfg(unix)]
 fn claude(dir: &Path) -> Rig {
     let root = project(dir);
     let homes = homes_in(dir);
@@ -108,6 +129,7 @@ fn claude(dir: &Path) -> Rig {
 }
 
 /// Codex's rollout: the `turn_context` of a turn after the screen began.
+#[cfg(unix)]
 fn codex(dir: &Path) -> Rig {
     let root = project(dir);
     let homes = homes_in(dir);
@@ -125,6 +147,7 @@ fn codex(dir: &Path) -> Rig {
 }
 
 /// omp's session file: a `model_change` and a `thinking_level_change` line after the screen began.
+#[cfg(unix)]
 fn omp(dir: &Path) -> Rig {
     let root = project(dir);
     let homes = homes_in(dir);
@@ -146,6 +169,7 @@ fn omp(dir: &Path) -> Rig {
 }
 
 /// pi's session file, which omp's line walker reads too: its `model_change` names the model by `provider` and `modelId`, and its `thinking_level_change` says the level.
+#[cfg(unix)]
 fn pi(dir: &Path) -> Rig {
     let root = project(dir);
     let homes = homes_in(dir);
@@ -167,6 +191,7 @@ fn pi(dir: &Path) -> Rig {
 }
 
 /// OpenCode's `model.json` (its database is not there, which is a shape of its own: nothing is found in it).
+#[cfg(unix)]
 fn opencode(dir: &Path) -> Rig {
     let home = dir.join("home");
     let state = home.join(".local/state/opencode");
@@ -186,6 +211,7 @@ fn opencode(dir: &Path) -> Rig {
 }
 
 /// Cursor Agent's `cli-config.json`, with no chat store beside it.
+#[cfg(unix)]
 fn cursor(dir: &Path) -> Rig {
     let base = dir.join(".cursor");
     std::fs::create_dir_all(&base).unwrap();
@@ -204,6 +230,7 @@ fn cursor(dir: &Path) -> Rig {
 }
 
 /// dsh's log, as plain lines (the frames of a real one are what `session_picks_dsh_tests` makes).
+#[cfg(unix)]
 fn dsh(dir: &Path) -> Rig {
     let sessions_dir = dir.join("sessions");
     let cwd = "/work/project";
@@ -227,6 +254,7 @@ fn dsh(dir: &Path) -> Rig {
 }
 
 /// The ways a file can lie.
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Shape {
     Clean,
@@ -253,6 +281,7 @@ enum Shape {
     Unreadable,
 }
 
+#[cfg(unix)]
 const SHAPES: [Shape; 12] = [
     Shape::Clean,
     Shape::Crlf,
@@ -269,6 +298,7 @@ const SHAPES: [Shape; 12] = [
 ];
 
 /// The text of `rows`: a line each for a log (with `end` after it), the document's own lines joined by `end`.
+#[cfg(unix)]
 fn text_of(kind: Kind, rows: &[String], end: &str) -> String {
     match kind {
         Kind::Lines => rows.iter().map(|row| format!("{row}{end}")).collect(),
@@ -277,6 +307,7 @@ fn text_of(kind: Kind, rows: &[String], end: &str) -> String {
 }
 
 /// Makes the rig's file as `shape` says.
+#[cfg(unix)]
 fn lay(rig: &Rig, shape: Shape) {
     use std::io::{Seek, SeekFrom, Write};
     let file = &rig.file;
@@ -309,15 +340,12 @@ fn lay(rig: &Rig, shape: Shape) {
             made.seek(SeekFrom::End(0)).unwrap();
             made.write_all(format!("\n{tail}").as_bytes()).unwrap();
         }
-        #[cfg(unix)]
         Shape::Device => std::os::unix::fs::symlink("/dev/zero", file).unwrap(),
-        #[cfg(unix)]
         Shape::Pipe => {
             let name = std::ffi::CString::new(std::os::unix::ffi::OsStrExt::as_bytes(file.as_os_str())).unwrap();
             // SAFETY: a valid, nul-terminated path; mkfifo makes a file and touches nothing else.
             assert_eq!(unsafe { libc::mkfifo(name.as_ptr(), 0o600) }, 0, "a pipe for the test");
         }
-        #[cfg(unix)]
         Shape::Unreadable => {
             std::fs::write(file, &bytes).unwrap();
             std::fs::set_permissions(file, <std::fs::Permissions as std::os::unix::fs::PermissionsExt>::from_mode(0o000)).unwrap();
@@ -328,8 +356,10 @@ fn lay(rig: &Rig, shape: Shape) {
 
 /// A reader that opens a pipe and waits on it waits for ever, and so would the gate that runs the test: a reading that is not over in half a minute ends the process, naming
 /// the reader and the file it was on.
+#[cfg(unix)]
 struct Watch(std::sync::Arc<std::sync::atomic::AtomicBool>);
 
+#[cfg(unix)]
 impl Watch {
     fn on(what: String) -> Watch {
         let done = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
@@ -345,6 +375,7 @@ impl Watch {
     }
 }
 
+#[cfg(unix)]
 impl Drop for Watch {
     fn drop(&mut self) {
         self.0.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -608,6 +639,7 @@ fn a_log_over_the_size_that_a_reader_takes_is_let_go_of_unread_by_the_list_and_t
 
 /// How a database is broken: cut in the middle, as a copy that did not end leaves it; its first sixteen bytes other words; or a header that says the file has two billion pages and that
 /// the count is to be trusted (the change counter and the number it is valid for agree), which a file of a few pages never does.
+#[cfg(unix)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Broken {
     Truncated,
@@ -615,6 +647,7 @@ enum Broken {
     HugePageCount,
 }
 
+#[cfg(unix)]
 impl Broken {
     const ALL: [Broken; 3] = [Broken::Truncated, Broken::WrongHeader, Broken::HugePageCount];
 
@@ -636,6 +669,7 @@ impl Broken {
 }
 
 /// What a reader says of a broken database, and how long it took: nothing, and soon.
+#[cfg(unix)]
 fn says_nothing(name: &str, broken: Broken, read: &dyn Fn() -> Found, faults: &mut Vec<String>) {
     let _watch = Watch::on(format!("{name} / {broken:?}"));
     let started = Instant::now();
@@ -650,6 +684,7 @@ fn says_nothing(name: &str, broken: Broken, read: &dyn Fn() -> Found, faults: &m
 }
 
 /// The row that Cursor Agent's store keeps of a chat: its mode and the model of its last message.
+#[cfg(unix)]
 const CURSOR_FACTS: &str = r#"{"agentId":"7a1d9b3c-0e5f-4c2a-8d41-5b6c7d8e9f03","mode":"plan","lastUsedModel":"gpt-5.2","createdAt":1}"#;
 
 /// The readers that ask `sqlite3` are given a file that is no database: the unbroken one says what it holds (so the reader does look at it), and the same file, broken three ways, says nothing,
