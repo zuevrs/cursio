@@ -218,3 +218,78 @@ fn an_older_record_keeps_its_words_and_has_no_button_and_a_revision_changes_the_
     let boxes = drawn(cx, handle, &view);
     assert!(buttons(&boxes).is_empty(), "{:?}", names_with(&boxes, "chat-failure"));
 }
+
+// ---- a question that the agent does not wait for
+
+/// A Thread of Codex in the middle of a turn that has asked a question and goes on, and what it was told after.
+fn at_work_with_a_capsule(more: Vec<Event>) -> Vec<Event> {
+    let mut told = vec![
+        Event::Hello { who: "Codex".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s1".into()) },
+        Event::User { text: "go".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("Editing".into()), secs: 2 },
+        Event::Later { id: 7, count: 2, title: "Which environment?".into() },
+    ];
+    told.extend(more);
+    told
+}
+
+fn the_question(shape: crate::chat::Shape) -> Event {
+    Event::Ask {
+        id: 7,
+        what: crate::chat::AskKind::Question,
+        title: "Which environment?".into(),
+        details: Vec::new(),
+        offers: vec!["Staging".into(), "Production".into()],
+        shape,
+    }
+}
+
+#[gpui_kit::test]
+fn a_question_that_is_not_waited_for_is_a_capsule_in_the_working_line_with_no_card_and_a_press_opens_it(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_work_with_a_capsule(Vec::new()));
+    let boxes = drawn(cx, handle, &view);
+    let (edge, capsule) = (boxes.get("chat-edge").copied(), boxes.get("chat-later").copied());
+    let (Some(edge), Some(capsule)) = (edge, capsule) else {
+        panic!("the working line has the capsule in it: {:?}", names_with(&boxes, "chat-"));
+    };
+    assert!(
+        capsule.0 >= edge.0 - 1.0 && capsule.1 >= edge.1 - 1.0 && capsule.0 + capsule.2 <= edge.0 + edge.2 + 1.0 && capsule.1 + capsule.3 <= edge.1 + edge.3 + 1.0,
+        "the capsule is inside the working line: {capsule:?} in {edge:?}"
+    );
+    assert!(!boxes.keys().any(|name| name.starts_with("chat-ask-")), "no card stands over the field: {:?}", names_with(&boxes, "chat-ask"));
+    let waits = cx.update_window(handle, |_, _, cx| terminal.read(cx).chat().is_some_and(|log| log.asked().is_some())).expect("the window is open");
+    assert!(!waits, "nothing that waits for the person is in the conversation");
+    let said = cx
+        .update_window(handle, |_, window, cx| {
+            forget_told();
+            click_named(window, cx, "chat-later");
+            said_so()
+        })
+        .expect("the window is open");
+    assert_eq!(said, vec![crate::chat::Input::OpenLater { ask: 7 }], "one press says one thing");
+}
+
+#[gpui_kit::test]
+fn the_capsule_goes_when_the_question_is_opened_taken_back_or_the_turn_ends(cx: &mut TestAppContext) {
+    for (what, more) in [
+        ("opened", vec![Event::LaterGone { id: 7 }, the_question(crate::chat::Shape { later: true, step: Some((0, 2)), ..crate::chat::Shape::default() })]),
+        ("taken back", vec![Event::LaterGone { id: 7 }]),
+        ("the turn ended", vec![Event::Said { text: "Done.".into(), fresh: true }, Event::Done { how: How::Fine, words: String::new(), secs: 4 }]),
+    ] {
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_a_capsule(more));
+        let boxes = drawn(cx, handle, &view);
+        assert!(!boxes.contains_key("chat-later"), "{what}: the capsule is gone: {:?}", names_with(&boxes, "chat-"));
+    }
+}
+
+#[gpui_kit::test]
+fn the_card_of_a_question_that_was_not_waited_for_says_that_the_agent_can_keep_working_and_any_other_card_does_not(cx: &mut TestAppContext) {
+    for (later, says) in [(true, true), (false, false)] {
+        let shape = crate::chat::Shape { later, step: Some((0, 2)), ..crate::chat::Shape::default() };
+        let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_a_capsule(vec![Event::LaterGone { id: 7 }, the_question(shape)]));
+        let boxes = drawn(cx, handle, &view);
+        assert!(boxes.contains_key("chat-ask-7"), "the card stands: {:?}", names_with(&boxes, "chat-"));
+        assert_eq!(boxes.contains_key("chat-ask-7-later"), says, "later {later}: {:?}", names_with(&boxes, "chat-ask-7"));
+    }
+}

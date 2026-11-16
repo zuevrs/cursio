@@ -311,6 +311,8 @@ mod run_end;
 mod thread_card;
 // What the agent says that the person writes next (AIR `promptSuggestions`): grey in the empty field, with a `Tab` that takes it.
 mod suggest;
+// The capsule of a question that the agent asks and does not wait for (`Event::Later`): `? 2 questions` at the end of the working line, which opens the card.
+mod later_ask;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

@@ -16,6 +16,10 @@ impl Engine {
         let Some(wanted) = params.get("requestId").filter(|id| !id.is_null()) else {
             return;
         };
+        // A question that the agent did not wait for is a capsule that goes, or a card that says that it is too late (`air_later`).
+        if self.later_withdrawn(wanted, out) {
+            return;
+        }
         let Some(at) = self.asks.iter().position(|pending| &pending.id == wanted && !matches!(pending.what, What::SignIn { .. })) else {
             return;
         };
@@ -28,10 +32,14 @@ impl Engine {
         let Some(pending) = self.asks.remove(at) else {
             return;
         };
+        let was_later = Self::is_later(&pending);
         self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         out.push(Out::Agent(refuse(&pending.id, REQUEST_CANCELLED, "request cancelled")));
         let shown = self.look.dim("  \u{b7} not answered: the agent stopped waiting");
         self.line(out, Block::Tool, &shown);
+        if was_later {
+            self.say_too_late(out);
+        }
         if at == 0 {
             self.on_to_the_next_ask(out);
         } else if let Some(front) = self.asks.front() {

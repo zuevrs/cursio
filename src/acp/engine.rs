@@ -30,6 +30,7 @@ mod paragraph;
 mod login;
 mod navigate;
 mod air_updates;
+mod air_later;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -883,6 +884,8 @@ pub struct Engine {
     /// What the agent said of its AIR extensions in its `initialize` answer (`acp::air`), and the `_session/goal` requests that wait for an answer, by id and action.
     pub(super) air: air::Said,
     pub(super) air_goal_calls: Vec<(u64, String)>,
+    /// Questions that the agent asked and does not wait for (`air_later`): held until the person opens the capsule that stands for them, or the agent takes them back.
+    pub(super) later: Vec<Pending>,
     /// Whether `self.queue` was restored from disk on `session/load` and is waiting for the person to press send before starting a turn.
     queue_paused: bool,
     /// Child `[cursio]` reports held while an Ask is open (`!self.asks.is_empty()`), flushed when the last Ask is answered.
@@ -1074,6 +1077,7 @@ impl Engine {
             pending_steers: Vec::new(),
             air: air::Said::default(),
             air_goal_calls: Vec::new(),
+            later: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,
@@ -1614,6 +1618,7 @@ impl Engine {
         };
         match input {
             chat::Input::Say { text, files } => self.said(text, files, out),
+            chat::Input::OpenLater { ask } => self.later_open(ask, out),
             chat::Input::Answer { ask, choice } => {
                 let Some(pending) = self.asks.front() else {
                     return;

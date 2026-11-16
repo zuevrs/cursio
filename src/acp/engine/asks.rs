@@ -21,7 +21,7 @@ impl Engine {
     /// with nothing to choose from is, and the screen says why. It is asked after what answers a request without a person (nobody to ask,
     /// `--approve`), which takes no place in the queue, and before what puts a request in it.
     fn too_many_waiting(&mut self, id: &Value, title: &str, cancelled: Value, out: &mut Vec<Out>) -> bool {
-        if self.asks.len() < MOST_WAITING_ASKS {
+        if self.asks.len() + self.later.len() < MOST_WAITING_ASKS {
             return false;
         }
         out.push(Out::Agent(reply(id, cancelled)));
@@ -348,8 +348,15 @@ impl Engine {
         if self.too_many_waiting(&id, &what, elicit::cancelled(), out) {
             return;
         }
+        // A form that the agent does not wait for (Codex's `request_user_input_async`) is a capsule in the Thread where there is a window to show one, and is asked as any form
+        // where there is none (`air_later`).
+        form.later = self.chat.on && air_later::is_async(params);
+        let later = form.later;
         let chat_id = self.next_ask();
         let pending = self.field_pending(id, form, 0, serde_json::Map::new(), Stage::Field, chat_id);
+        if later {
+            return self.later_ask(pending, out);
+        }
         self.asks.push_back(pending);
         self.queued(out);
     }
@@ -470,6 +477,7 @@ impl Engine {
             step: (form.fields.len() > 1).then_some((at, form.fields.len())),
             pictures,
             secret,
+            later: form.later,
             ..chat::Shape::default()
         };
         let line_of = |words: Option<String>| chat::Shape {
@@ -590,6 +598,7 @@ impl Engine {
         let Some(pending) = self.asks.front() else {
             return;
         };
+        let later = Self::is_later(pending);
         let title = pending.ask.title.clone();
         let call = pending.ask.call.clone();
         let details: Vec<String> = glance(&pending.ask.details).iter().map(|detail| self.detail(detail)).collect();
@@ -624,6 +633,10 @@ impl Engine {
             Some(What::Plan) => format!("Plan: {what}"),
             _ => format!("Permission: {what}"),
         };
+        // The agent does not wait for a question that it did not wait for, so the rail does not say that it does.
+        if later {
+            return;
+        }
         self.tell(Told { state: Some(AgentState::Waiting), message: Some(message), ..Told::default() }, out);
     }
 
