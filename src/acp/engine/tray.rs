@@ -15,7 +15,7 @@
 //! program that the person was shown is in it.
 
 use super::*;
-use crate::running::{Left, Look, Seen, Watch};
+use crate::running::{Foreground, Left, Look, Seen, Watch};
 
 /// How long the same list is left before it is told again, so that how long each has been there and its lines are not stale in an open card.
 const TELL_AGAIN: Duration = Duration::from_secs(15);
@@ -29,6 +29,8 @@ pub(super) struct Tray {
     /// What the window was last told, and when, by the engine's clock: a look that finds the same tells nothing.
     told: Vec<Left>,
     told_at: Duration,
+    /// The command whose row has a Stop, as the window was last told (`Event::Foreground`): told when it changes, and not otherwise.
+    told_fore: Vec<Foreground>,
 }
 
 impl Tray {
@@ -76,6 +78,12 @@ impl Engine {
         for gone in self.tray.watch.take_gone() {
             self.window(out, chat::Event::RunEnded { name: gone.name, how: gone.how, secs: gone.secs, exit: None });
         }
+        // The command at work whose row has a Stop, and how far a Stop has got with it: told when either changes.
+        let fore = self.tray.watch.foreground(self.now);
+        if fore != self.tray.told_fore {
+            self.tray.told_fore = fore.clone();
+            self.window(out, chat::Event::Foreground { items: fore });
+        }
         let rows = self.tray.watch.rows(self.now);
         let waited = self.now.saturating_sub(self.tray.told_at);
         let news = plain(&rows) != plain(&self.tray.told);
@@ -88,8 +96,15 @@ impl Engine {
         }
     }
 
-    /// The person pressed Stop on a program of the list. A number that is not in it is nothing.
+    /// The person pressed Stop on a program of the list, or on the row of the command at work (`b2047`). The number of the command's first program ends it and every
+    /// program under it, the first first; the agent is asked for nothing, and it reads the command's end as it reads any other. A number that is in neither is nothing.
     pub(super) fn stop_run(&mut self, pid: i32, out: &mut Vec<Out>) {
+        let command = self.tray.watch.stop_command(pid, self.now);
+        if !command.is_empty() {
+            out.extend(command.into_iter().map(Out::Stop));
+            self.tell_tray(out);
+            return;
+        }
         let Some(stop) = self.tray.watch.stop(pid, self.now) else {
             return;
         };

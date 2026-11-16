@@ -17,6 +17,8 @@ use crate::words_running::PROCESSES;
 const SHOWN_LINES: usize = 3;
 /// How tall the list is at most before it scrolls inside itself.
 const MOST_HEIGHT: f32 = 260.0;
+/// How long a command must have been at work before its row says how long and offers a Stop (`b2047`): a command that is shorter is over before a press can be read.
+const STOP_AFTER: Duration = Duration::from_secs(5);
 /// How many letters of a folder's path are shown: the end of it, which is what tells one folder from another.
 const FOLDER_MOST: usize = 36;
 
@@ -60,6 +62,16 @@ impl ChatView {
         self.tell(&chat::Input::StopRun { pid }, cx);
     }
 
+    /// A press on `Stop command` of the row of the command `call`, drawn for the program `pid`: it goes only while the program still names exactly that command and that
+    /// program, so a press that was drawn for a command that is over, or for a program that is another now, ends nothing. The press is the key of the card's own Stop
+    /// (`Input::StopRun`): the program ends the command and what runs under it, and the turn goes on (`running::Watch::stop_command`).
+    pub(super) fn stop_command(&mut self, call: &str, pid: i32, cx: &mut Context<Self>) {
+        let named = self.terminal.read(cx).chat().is_some_and(|log| log.foreground.iter().any(|each| each.call == call && each.pid == pid));
+        if named {
+            self.tell(&chat::Input::StopRun { pid }, cx);
+        }
+    }
+
     /// The card of the chip: one row for each program that was left running, in the order the program told them (the oldest first).
     pub(super) fn running_card(&self, cx: &mut Context<Self>) -> AnyElement {
         // What was named in the last frame and is not in this one is not there to be pressed.
@@ -84,6 +96,58 @@ impl ChatView {
             .children(rows);
         self.chrome(named(list, || "chat-running-card".to_string()).into_any_element())
     }
+}
+
+/// The end of the row of a command that is at work and has run for `STOP_AFTER` (`b2047`), where the program named it (`Event::Foreground`): how long it has run, and ONE
+/// quiet press, `Stop command`, in the ink of the row's other quiet words. Nothing else is added to the row and nothing is made up: a command with no program that is seen,
+/// one that is not the one that was named, and one that is younger have none, and so has one that is over, whatever the program's last word was. A press that was asked
+/// stands as the words that say it, in the place of the press, and one that did not end it is the press again (`Stop anyway`, `Try again`), as the card's rows have them.
+pub(super) fn command_stop_chips(view: &WeakEntity<ChatView>, call: &str, ix: usize, theme: Theme, cx: &App) -> Vec<AnyElement> {
+    let told = view
+        .read_with(cx, |this, cx| {
+            let each = this.terminal.read(cx).chat()?.foreground.iter().find(|each| each.call == call)?.clone();
+            let at_work = this.took.get(&ix)?.at_work(std::time::Instant::now());
+            (at_work >= STOP_AFTER).then_some((each, at_work))
+        })
+        .ok()
+        .flatten();
+    let Some((each, at_work)) = told else {
+        return Vec::new();
+    };
+    let quiet = dim(theme);
+    let time = div().flex_none().text_size(px(THREAD_ROW)).text_color(quiet).child(SharedString::from(crate::elapsed::span(at_work.as_secs())));
+    let mut chips = vec![named(time, move || format!("chat-command-time-{ix}")).into_any_element()];
+    let label = match &each.stop {
+        StopState::Running => Some(PROCESSES.stop_command),
+        StopState::Stuck => Some(PROCESSES.stop_anyway),
+        StopState::Failed { .. } => Some(PROCESSES.try_again),
+        StopState::Asked => None,
+    };
+    match label {
+        Some(label) => {
+            let (press, call, pid) = (view.clone(), call.to_string(), each.pid);
+            let button = div()
+                .id(("chat-stop-command-btn", ix))
+                .px(px(S1))
+                .py(px(1.0))
+                .rounded(px(crate::design::R_SMALL))
+                .cursor_pointer()
+                .text_size(px(THREAD_ROW))
+                .text_color(quiet)
+                .hover(move |style| style.bg(theme.pill_hover).text_color(theme.text))
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    cx.stop_propagation();
+                    press.update(cx, |this, cx| this.stop_command(&call, pid, cx)).ok();
+                })
+                .child(SharedString::from(tr!(label).to_string()));
+            chips.push(named(button, move || format!("chat-stop-command-{ix}")).into_any_element());
+        }
+        None => {
+            let note = div().flex_none().text_size(px(THREAD_ROW)).text_color(quiet).child(SharedString::from(tr!(PROCESSES.asked).to_string()));
+            chips.push(named(note, move || format!("chat-command-stop-note-{ix}")).into_any_element());
+        }
+    }
+    chips
 }
 
 /// What a row says of a Stop that was pressed: the words, the colour of them, and the button that is left, if one is (its label and ink). The words
