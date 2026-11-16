@@ -685,4 +685,26 @@ impl ChatView {
         }
         cx.notify();
     }
+
+    /// One press on `last command failed` of a CLOSED line (b2036, the study's R05): the run opens straight on the command that failed, with its output open, and
+    /// the list is put on its row, in one cut and with no glide (`reveal`). Where two commands failed it is the first. A run in which no command went badly (the note
+    /// was drawn for a command that the line counts and that this does not) is opened as the line opens. A press on the note of an open run shuts it, as the line
+    /// does (`fold_row`).
+    pub(super) fn open_failed_command(&mut self, first: usize, count: usize, cx: &mut Context<Self>) {
+        let failed = self
+            .terminal
+            .read(cx)
+            .chat()
+            .and_then(|log| rows::first_failed_command(&log.items, first, first + count, |ix| self.tree.parent(ix).is_some()));
+        let Some(at) = failed else {
+            self.toggle_fold(first, count, cx);
+            return;
+        };
+        // A command's card is shut at rest, so it is open when its key is turned over; the move of its opening is settled so that it comes in one cut.
+        let key = format!("tool-{at}");
+        self.flipped.insert(key.clone());
+        self.moves.get_mut().settle_now(&key);
+        // `reveal` opens the shut run (its rows are measured again, with this card open) and puts the list on the command's row.
+        self.reveal(at, cx);
+    }
 }
