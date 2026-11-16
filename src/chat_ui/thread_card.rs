@@ -374,6 +374,7 @@ pub(super) struct Head {
     marks: Vec<String>,
     title_marks: Vec<String>,
     lead_marks: Vec<String>,
+    title_ink: Option<gpui_kit::Hsla>,
 }
 
 impl Head {
@@ -392,7 +393,14 @@ impl Head {
             marks: Vec::new(),
             title_marks: Vec::new(),
             lead_marks: Vec::new(),
+            title_ink: None,
         }
+    }
+
+    /// The title in this ink and not the quiet one: a head whose title is the sentence that the card is about (what a turn failed with), which is what is read first.
+    pub(super) fn title_ink(mut self, ink: gpui_kit::Hsla) -> Self {
+        self.title_ink = Some(ink);
+        self
     }
 
     /// A mark before the title (the plan's ring).
@@ -451,7 +459,7 @@ impl Head {
     }
 
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
-        let Head { id, title, sign, count, chips, note, actions, press, tip, marks, title_marks, lead_marks } = self;
+        let Head { id, title, sign, count, chips, note, actions, press, tip, marks, title_marks, lead_marks, title_ink } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let mut head = div()
             .id(id)
@@ -482,7 +490,7 @@ impl Head {
             .relative()
             .min_w_0()
             .overflow_hidden()
-            .text_color(dim(theme))
+            .text_color(title_ink.unwrap_or_else(|| dim(theme)))
             .child(div().whitespace_nowrap().invisible().child(title.clone()))
             .child(div().absolute().top_0().left_0().w_full().child(title));
         for mark in title_marks {
@@ -514,15 +522,22 @@ impl Head {
     }
 }
 
-/// The foot of a card: the row that opens the rest, and the card's own quiet words at the right.
+/// The foot of a card: the card's own quiet words at the left (`lead`), the row that opens the rest, and the card's own words at the right.
 pub(super) struct Foot {
+    lead: Vec<AnyElement>,
     more: Option<Row>,
     actions: Vec<AnyElement>,
 }
 
 impl Foot {
     pub(super) fn new() -> Self {
-        Foot { more: None, actions: Vec::new() }
+        Foot { lead: Vec::new(), more: None, actions: Vec::new() }
+    }
+
+    /// The card's own quiet words at the left of the foot, before everything else of it (`Copy request ID` of a failure): the card's edge and `SIDE` in, where the head's title begins.
+    pub(super) fn lead(mut self, words: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.lead.extend(words);
+        self
     }
 
     /// The row that opens the rest of the card in place (`Show 8 more`): a row of its own measures, with `···` for its mark and its words quiet.
@@ -538,7 +553,7 @@ impl Foot {
     }
 
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
-        let Foot { more, actions } = self;
+        let Foot { lead, more, actions } = self;
         // The row that shows more takes the room that the quiet words leave it, and the words stand at the right edge on their own (`ml_auto`), as the row's figures do: with
         // no row they are the whole foot. Where the two do not fit on one line the words go under the row, still at the right, and the foot is a row and a half tall.
         div()
@@ -549,6 +564,7 @@ impl Foot {
             .flex_wrap()
             .items_center()
             .gap_x(px(GAP))
+            .when(!lead.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).children(lead)))
             .children(more.map(|row| row.element(seat, theme, true)))
             .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).ml_auto().children(actions)))
             .into_any_element()
