@@ -433,6 +433,7 @@ mod thread_gaps;
 mod wake_note_row;
 mod thread_foot;
 mod scroll_feel;
+mod wheel_glide;
 mod details_fold;
 mod read_pictures;
 mod command_ink;

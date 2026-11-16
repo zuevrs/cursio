@@ -200,6 +200,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "asks while `height.see` says the move is not over; at rest it says it is, and a stepped clock asks for nothing",
     },
+    // Added with the glide of a mouse wheel (build308, F01): one call, in the frame of the list, and it asks only while a move of a notch is on its way.
+    Row {
+        file: "src/chat_ui/scroller.rs",
+        calls: 1,
+        what: "the rows glide to where a turn of a mouse wheel takes them (`scroller/wheel.rs`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`MessageScrollerState::wheel_frame` says the move goes on only until its spring has settled, about 150 ms after the last notch; none begins where motion is not wanted, and a stepped clock asks for nothing",
+    },
     Row {
         file: "src/chat_ui/history_rail.rs",
         calls: 2,
