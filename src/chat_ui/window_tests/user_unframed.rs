@@ -1,10 +1,10 @@
-//! A past message of his words has no box (his A909a: Cursor draws none, and he chose it). Read here from what the window painted (`Window::painted_quads`: what a
-//! person sees, since the test platform draws no picture) and from the boxes that are drawn: at rest nothing is painted under the words of a message, the pointer
-//! on one that can be edited lights its row with the one wash of the window and no more, the room of the row is the room that the box's padding gave (so no height
-//! moved), a message that is cut is as high as it was at 410 and 900 points, and the cut ends the way the pane allows (`user_box::Cut`): at the whole third line with
-//! `Show more` under it where the pane lets the desktop through, which is every plain look, and with a fade into the pane's own colour where its card is whole.
-//! The edge of a box is a shadow, which the platform keeps to itself, so that its absence is pinned by the lint of the source at the end. No agent runs: the Thread
-//! is told by hand.
+//! A past message of his words is a card with the box's fill and no edge (his A930b: build306 took the whole box off a past message, and he said that the card stays, with its
+//! fill and without the line round it). Read here from what the window painted (`Window::painted_quads`: what a person sees, since the test platform draws no picture) and from
+//! the boxes that are drawn: at rest the card's own fill is painted under the words of a message (`user_box::ground`, one solid colour), the pointer on one that can be edited
+//! fills it with `user_box::card_pointed` and no more, the room of the row is the room that the box's padding gave (so no height moved), a message that is cut is as high as it
+//! was at 410 and 900 points, and the cut ends the way the pane allows (`user_box::Cut`) on the card's fill: at the whole third line with `Show more` under it where the pane
+//! lets the desktop through, which is every plain look, and with a fade where its card is whole. The edge of a box is a shadow, which the platform keeps to itself, so that its
+//! absence is pinned by the lint of the source at the end. The file keeps the name it had while the message was unframed. No agent runs: the Thread is told by hand.
 
 use super::composer_and_bar::a_message_of_lines;
 use super::edit_and_revert::{click_named, the_edit_of};
@@ -19,9 +19,9 @@ fn solid_card(theme: Theme) -> Theme {
     Theme { card: gpui_kit::Hsla { a: 1.0, ..theme.card }, ..theme }
 }
 
-/// What the window painted at a point, as the screen has it: the solid quads that cover it, as `(left, top, width, height, alpha)` in points, the window's own ground
+/// What the window painted at a point, as the screen has it: the solid quads that cover it, as `(left, top, width, height, colour)` in points, the window's own ground
 /// (the quad as big as the window, which the kit's root paints under everything) left out.
-fn painted_at(window: &Window, x: f32, y: f32) -> Vec<(f32, f32, f32, f32, f32)> {
+fn painted_at(window: &Window, x: f32, y: f32) -> Vec<(f32, f32, f32, f32, gpui_kit::Hsla)> {
     let scale = window.scale_factor();
     let points = |pixels: gpui_kit::ScaledPixels| f64::from(pixels) as f32 / scale;
     let size = window.viewport_size();
@@ -35,10 +35,22 @@ fn painted_at(window: &Window, x: f32, y: f32) -> Vec<(f32, f32, f32, f32, f32)>
             continue;
         }
         if let Some(fill) = quad.background.as_solid() {
-            found.push((left, top, width, height, fill.a));
+            found.push((left, top, width, height, fill));
         }
     }
     found
+}
+
+/// Whether two colours are one colour, as the screen has them: each channel within half a level of eight bits.
+fn same(a: gpui_kit::Hsla, b: gpui_kit::Hsla) -> bool {
+    let (a, b) = (a.to_rgb(), b.to_rgb());
+    [(a.r, b.r), (a.g, b.g), (a.b, b.b), (a.a, b.a)].iter().all(|(one, other)| (one - other).abs() <= 0.5 / 255.0)
+}
+
+/// Whether a painted quad is the box `card` filled with `fill`, give or take a point.
+fn is_the_fill(quad: (f32, f32, f32, f32, gpui_kit::Hsla), card: (f32, f32, f32, f32), fill: gpui_kit::Hsla) -> bool {
+    let (left, top, width, height, colour) = quad;
+    same(colour, fill) && (left - card.0).abs() <= 1.0 && (top - card.1).abs() <= 1.0 && (width - card.2).abs() <= 1.0 && (height - card.3).abs() <= 1.0
 }
 
 /// The gradients that the window painted inside `card` and as wide as it is: a fade has one, as high as `user_box::FADE`.
@@ -56,7 +68,7 @@ fn fades_in(window: &Window, card: (f32, f32, f32, f32)) -> Vec<(f32, f32, f32, 
         .collect()
 }
 
-fn painted(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) -> Vec<(f32, f32, f32, f32, f32)> {
+fn painted(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32) -> Vec<(f32, f32, f32, f32, gpui_kit::Hsla)> {
     cx.update_window(handle, |_, window, _| painted_at(window, x, y)).unwrap()
 }
 
@@ -80,9 +92,26 @@ fn bare_places(card: (f32, f32, f32, f32)) -> [(&'static str, f32, f32); 3] {
     [("the strip over the words", card.0 + card.2 / 2.0, card.1 + 3.0), ("the strip under them", card.0 + card.2 / 2.0, card.1 + card.3 - 3.0), ("the margin at the left", card.0 + 3.0, card.1 + card.3 / 2.0)]
 }
 
+/// Whether the card has `fill` under it at each of its bare places (the box of the row, painted with that colour, among what covers the place).
+fn is_filled_with(cx: &mut TestAppContext, handle: AnyWindowHandle, card: (f32, f32, f32, f32), fill: gpui_kit::Hsla) -> Result<(), String> {
+    for (what, x, y) in bare_places(card) {
+        let over = painted(cx, handle, x, y);
+        if !over.iter().any(|quad| is_the_fill(*quad, card, fill)) {
+            return Err(format!("no fill {fill:?} of the box {card:?} at {what} ({x:.0}, {y:.0}): {over:?}"));
+        }
+    }
+    Ok(())
+}
+
 #[gpui_kit::test]
-fn a_past_message_of_one_line_has_no_fill_at_rest_and_the_wash_of_the_window_and_no_more_under_the_pointer_and_the_height_it_had(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, _view) = chat_window(cx, true, two_turns("fix the build"));
+fn a_past_message_of_one_line_has_the_fill_of_the_box_at_rest_and_no_more_and_the_card_tone_under_the_pointer_and_the_height_it_had(cx: &mut TestAppContext) {
+    // Mended to the new fact (his A930b): build306 left a past message no fill at rest and washed its row see-through under the pointer; he said that the card stays, with its
+    // fill and without the edge. At rest the box's own tone is painted under the words, one solid colour in the box of the row and nothing else; under the pointer the same box
+    // is filled with the tone that the wash makes of it (`card_pointed`), which replaces the fill and does not lie on it.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, two_turns("fix the build"));
+    let theme = cx.read(|cx| view.read(cx).theme);
+    let (ground, lit) = (user_box::ground(&theme), user_box::card_pointed(&theme));
+    assert!(!same(ground, lit), "the lit tone is a step from the tone at rest");
     size_to(cx, handle, 860.0, 760.0);
     move_to(cx, handle, 2.0, 2.0);
     let found = boxes(cx, handle);
@@ -91,25 +120,24 @@ fn a_past_message_of_one_line_has_no_fill_at_rest_and_the_wash_of_the_window_and
     assert!((card.3 - (2.0 * S2 + PROSE * PROSE_LINE)).abs() <= 1.0, "a message of one line keeps the height that its box had: {card:?}");
     for (what, x, y) in bare_places(card) {
         let over = painted(cx, handle, x, y);
-        assert!(over.is_empty(), "at rest nothing is painted at {what} of his message ({x:.0}, {y:.0}): {over:?}");
+        assert_eq!(over.len(), 1, "at rest one thing is painted at {what} of his message ({x:.0}, {y:.0}), the fill of its box: {over:?}");
+        assert_eq!(over[0].4.a, 1.0, "the fill is one solid colour, so that nothing of the pane shines through the card: {over:?}");
+        assert!(is_the_fill(over[0], card, ground), "at rest it is the box's own tone, in the box of the row and no other: {over:?} for {card:?} and {ground:?}");
     }
-    // The pointer on it: the one wash of the window over the row's own box, see-through, and nothing else (the edge is no part of it).
+    // The pointer on it: the card is filled with the tone that the wash makes of its fill, solid, in the same box, and nothing else is painted (the edge is no part of it).
     let (x, y) = middle(card);
     move_to(cx, handle, x, y);
     for (what, at_x, at_y) in bare_places(card) {
         let over = painted(cx, handle, at_x, at_y);
         assert_eq!(over.len(), 1, "the pointer on his message paints one thing at {what}: {over:?}");
-        let (left, top, width, height, alpha) = over[0];
-        assert!((alpha - crate::theme::HOVER_STEP).abs() < 0.005, "the wash is the one of the window, {} of an alpha: {over:?}", crate::theme::HOVER_STEP);
-        assert!(
-            (left - card.0).abs() <= 1.0 && (top - card.1).abs() <= 1.0 && (width - card.2).abs() <= 1.0 && (height - card.3).abs() <= 1.0,
-            "the wash is the box of the row and no other: {over:?} for {card:?}"
-        );
+        assert_eq!(over[0].4.a, 1.0, "lit it is still one solid colour: {over:?}");
+        assert!(is_the_fill(over[0], card, lit), "the card is lit with `card_pointed`, in the box of the row and no other: {over:?} for {card:?} and {lit:?}");
     }
+    assert_eq!(boxes(cx, handle)["msg-box-0"], card, "the pointer moves nothing: the card is as high and as wide as it was");
     move_to(cx, handle, 2.0, 2.0);
     for (what, x, y) in bare_places(card) {
         let over = painted(cx, handle, x, y);
-        assert!(over.is_empty(), "the pointer is gone, and so is the wash at {what}: {over:?}");
+        assert!(over.len() == 1 && is_the_fill(over[0], card, ground), "the pointer is gone, and the card is its fill again at {what}: {over:?}");
     }
 }
 
@@ -148,7 +176,8 @@ fn cut_at(cx: &mut TestAppContext, handle: AnyWindowHandle, width: f32) -> Boxes
 #[gpui_kit::test]
 fn where_the_pane_is_see_through_a_cut_message_ends_at_its_whole_third_line_with_show_more_under_it_as_high_as_it_was_at_410_and_900_points(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_cut_thread());
-    cx.read(|cx| assert!(view.read(cx).theme.pane_is_see_through(), "the window of the test is of a plain look, whose card is a part of itself"));
+    let theme = cx.read(|cx| view.read(cx).theme);
+    assert!(theme.pane_is_see_through(), "the window of the test is of a plain look, whose card is a part of itself");
     assert_eq!(user_box::cut_of(&Theme::new(Appearance::Dark)), user_box::Cut::Foot);
     for width in [410.0f32, 900.0] {
         let found = cut_at(cx, handle, width);
@@ -165,7 +194,11 @@ fn where_the_pane_is_see_through_a_cut_message_ends_at_its_whole_third_line_with
             let one = at(&found, name);
             assert!(one.1 >= fold.1 - 1.0 && one.1 + one.3 <= fold.1 + fold.3 + 1.0 && one.0 >= fold.0 + fold.2, "at {width}: {name} is in the foot, right of Show more: {one:?} and {fold:?}");
         }
-        assert!(faded(cx, handle, card).is_empty(), "at {width}: there is no fade where there is no colour to fade into");
+        assert!(faded(cx, handle, card).is_empty(), "at {width}: the cut is at a whole line and nothing fades");
+        // The foot is in the card, on its fill: the cut ends on the box's own tone.
+        if let Err(said) = is_filled_with(cx, handle, card, user_box::ground(&theme)) {
+            panic!("at {width}: the cut message stands on its fill: {said}");
+        }
     }
 }
 
@@ -201,7 +234,7 @@ fn show_more_opens_the_message_in_its_place_and_says_show_less_and_a_press_on_th
 }
 
 #[gpui_kit::test]
-fn where_the_pane_has_a_colour_of_its_own_a_cut_message_fades_into_it_as_high_as_it_was_and_is_itself_the_press_target(cx: &mut TestAppContext) {
+fn where_the_pane_has_a_colour_of_its_own_a_cut_message_fades_into_its_fill_as_high_as_it_was_and_is_itself_the_press_target(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_cut_thread());
     let theme = solid_card(Theme::new(Appearance::Dark));
     assert_eq!(user_box::cut_of(&theme), user_box::Cut::Fade);
@@ -215,6 +248,10 @@ fn where_the_pane_has_a_colour_of_its_own_a_cut_message_fades_into_it_as_high_as
         assert_eq!(fades.len(), 1, "at {width}: one fade, over the half line: {fades:?}");
         let (_, top, _, height) = fades[0];
         assert!((top + height - (card.1 + card.3 - S2)).abs() <= 1.0, "at {width}: it ends where the padding under the words begins: {fades:?} in {card:?}");
+        // The fade runs into the card's own fill, which stands under it whole.
+        if let Err(said) = is_filled_with(cx, handle, card, user_box::ground(&theme)) {
+            panic!("at {width}: the faded message stands on its fill: {said}");
+        }
     }
     // A press on it edits the message (the agent is quiet), as it did.
     cx.update_window(handle, |_, window, cx| {
@@ -225,15 +262,24 @@ fn where_the_pane_has_a_colour_of_its_own_a_cut_message_fades_into_it_as_high_as
 }
 
 #[test]
-fn the_row_of_a_message_says_no_fill_and_no_edge_for_its_words_and_for_the_pictures_that_stand_alone() {
-    // The edge of a box is a shadow, which the platform does not paint into what a test reads, so the source of the row is read for it: the card that is drawn for the
-    // words and the row of a picture alone name neither the box's tone nor its edge (`edit_row`, the box that edits, and the pinned prompt are the cards that still do).
+fn the_row_of_a_message_says_a_fill_and_no_edge_for_its_words_and_neither_for_the_pictures_that_stand_alone() {
+    // Mended to the new fact (his A930b): it said that a past message names neither the box's tone nor its edge. The words have the box's fill again and still no edge. The edge of a
+    // box is a shadow, which the platform does not paint into what a test reads, so the source of the row is read for it (`edit_row`, the box that edits, and the pinned prompt are
+    // the cards that have the edge). A row of pictures that stands alone is no card: it names no fill at all.
     let source = include_str!("../rows.rs");
     let from = source.find("pub(super) fn user_row(").expect("the row of a message of his");
     let to = from + source[from..].find("\n/// Where a press of the pointer began").expect("what comes after it");
     let row = &source[from..to];
-    for painted in [".edged(", "user_box::edge", "user_box::ground", ".bg(ground)"] {
-        assert!(!row.contains(painted), "the row of a message of his names `{painted}`: a past message has no box (his A909a)");
+    let split = row.find("let alone = alone_row.map(").expect("the row of the pictures that stand alone");
+    let end = split + row[split..].find("\n}\n").expect("the end of the row");
+    let (words, alone) = (&row[..split], &row[split..end]);
+    for painted in [".edged(", "user_box::edge", "user_box::pointed"] {
+        assert!(!words.contains(painted) && !alone.contains(painted), "the row of a message of his names `{painted}`: a past message has the box's fill and no edge (his A930b)");
     }
-    assert!(row.contains("user_box::pointed(&theme)"), "what lights it is the one wash");
+    for wanted in ["user_box::ground(&theme)", ".bg(ground)", "user_box::card_pointed(&theme)"] {
+        assert!(words.contains(wanted), "the card of his words does not name `{wanted}`: it is filled with the box's tone, and lit with the one that the wash makes of it");
+    }
+    for painted in [".bg(", "user_box::ground", "user_box::card_pointed"] {
+        assert!(!alone.contains(painted), "the row of pictures that stand alone names `{painted}`: it is no card (his A909a)");
+    }
 }
