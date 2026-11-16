@@ -948,6 +948,9 @@ pub struct SettingsView {
     /// frame before the rows are laid out, as `rows_wrap` is.
     lead_shown: std::cell::Cell<bool>,
     _flash_task: Option<Task<()>>,
+    /// The timer that looks at the readout of the row `Sidebar swipe` while it is on the screen, and the line it last drew (fix434, `terminal_page.rs`).
+    swipe_tick: Option<Task<()>>,
+    swipe_seen: String,
     /// The groups of advanced settings that are open, by their ids: the line of each opens and closes it, a page that holds
     /// something that was set opens its group, and going to what a search found in a group opens it.
     expanded_advanced: HashSet<&'static str>,
@@ -1113,6 +1116,8 @@ impl SettingsView {
             scope_hidden: std::cell::Cell::new(false),
             lead_shown: std::cell::Cell::new(false),
             _flash_task: None,
+            swipe_tick: None,
+            swipe_seen: String::new(),
             expanded_advanced: HashSet::new(),
             library,
             customize,
@@ -3987,7 +3992,7 @@ impl SettingsView {
                 ),
                 (
                     "Sidebar swipe",
-                    terminal_page::sidebar_swipe_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
+                    terminal_page::sidebar_swipe_words_for(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side, self.config.sidebar_swipe),
                     terminal_page::SIDEBAR_SWIPE_WORDS,
                     None,
                 ),
@@ -3998,15 +4003,15 @@ impl SettingsView {
                     terminal_page::TABS_SIDE_WORDS,
                     None,
                 ),
-                // The row `Hide the tab list` stands right after `Tab list side`, then `Model under Threads` and the tall `Window style` row after it
+                // The row `Auto-hide the tab list` stands right after `Tab list side`, then `Model under Threads` and the tall `Window style` row after it
                 // (the page's order, `terminal_page.rs`).
                 (
-                    "Hide the tab list",
+                    tr!("Auto-hide the tab list"),
                     terminal_page::tabs_hide_words_on(self.config.tabs == crate::config::TabsLayout::Vertical, self.config.tabs_side).to_string(),
                     terminal_page::TABS_HIDE_WORDS,
                     None,
                 ),
-                // The row `Bar when the list is away` stands right after `Hide the tab list` (design40; the page's order, `terminal_page.rs`).
+                // The row `Bar when the list is away` stands right after `Auto-hide the tab list` (design40; the page's order, `terminal_page.rs`).
                 (
                     "Bar when the list is away",
                     terminal_page::chrome_away_words(self.config.tabs == crate::config::TabsLayout::Vertical).to_string(),
@@ -5069,6 +5074,8 @@ impl Render for SettingsView {
         self.customize_prepare(window, cx);
         let query = self.search.read(cx).text().trim().to_string();
         let searching = !query.is_empty();
+        // The readout of the row `Sidebar swipe` is looked at only while it is on the screen (fix434).
+        self.swipe_readout_watch(cx);
         // The page's lead stands under its title while the page is shown: not over the results of a search, not on the sheet of Customize (its
         // body opens with a line of its own), and not in a window too low to leave the page its three rows (`Shape::lead`).
         let lead = (!searching && !self.sheet && shape.lead).then(|| page_leads::lead_of(self.page)).filter(|lead| !lead.is_empty());

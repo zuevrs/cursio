@@ -382,6 +382,9 @@ mod os_words;
 // What the computer that the window is on is called where its owner gave it no name: `This Mac`, and `This PC` on Windows (`os_words` has both).
 #[cfg(feature = "gui")]
 mod this_computer;
+// Which way the system turns a two-finger scroll (natural scrolling on or off): the swipe of the tab list is about the fingers and asks it once for each gesture.
+#[cfg(feature = "gui")]
+mod scroll_direction;
 #[cfg(feature = "gui")]
 mod sidebar;
 #[cfg(feature = "gui")]

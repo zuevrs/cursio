@@ -42,7 +42,8 @@ mod schedules;
 mod settings;
 mod ship;
 mod sidebar;
-mod sidebar_swipe;
+// `pub(crate)`: the page of Settings that holds the row `Sidebar swipe` reads what the last gesture came to (`sidebar_swipe::last_heard`).
+pub(crate) mod sidebar_swipe;
 mod tab_ops;
 mod tasks;
 mod move_pane;
