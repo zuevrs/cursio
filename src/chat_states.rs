@@ -29,7 +29,7 @@ use gpui_kit::{
 
 mod ended;
 pub use ended::{
-    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_line, ended_reason, end_thread, install_line_of, install_probe_of, install_words_of,
+    DeadEnd, DeadEndButton, Ended, NotBroughtBack, Why, action_here, ended_from_log, ended_reason, end_thread, install_line_of, install_probe_of, install_words_of,
     is_ended_item, is_ended_note, not_brought_back_events, not_installed_reason, program_missing, state_buttons_of, who_of_command,
     NOT_RESUMED_BUSY, NOT_RESUMED_RECONNECTING, NOT_RESUMED_UNKNOWN,
 };
