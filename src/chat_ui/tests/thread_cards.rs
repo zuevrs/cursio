@@ -15,7 +15,7 @@ fn a_line_of_a_card_is_the_box_of_a_row_of_a_tool() {
     assert_eq!((card::ROW, card::LINE), (rich::TOOL_BOX, rich::TOOL_LINE));
     assert_eq!((card::ROW, card::LINE), (26.0, 22.0), "the numbers of the Thread's own rows");
     assert_eq!(card::ROW - card::LINE, 4.0, "two points of room above the line and two below");
-    assert!(card::LINE <= PROSE_LINE_DRAWN, "the line of a card's words is no taller than a line of the prose");
+    const { assert!(card::LINE <= PROSE_LINE_DRAWN, "the line of a card's words is no taller than a line of the prose") };
 }
 
 /// The words of a card are the words of a row of a tool: the name at `THREAD_ROW` and what is counted beside it at `THREAD_META`; the mark is an icon of the window.
@@ -23,7 +23,7 @@ fn a_line_of_a_card_is_the_box_of_a_row_of_a_tool() {
 fn the_words_of_a_card_are_the_words_of_a_row_of_a_tool() {
     assert_eq!((card::NAME, card::FIGURE), (THREAD_ROW, THREAD_META));
     assert_eq!(card::SIGN, controls::ICON, "the mark of a row is an icon");
-    assert!(card::FIGURE < card::NAME, "what is counted is smaller than the name that it is counted for");
+    const { assert!(card::FIGURE < card::NAME, "what is counted is smaller than the name that it is counted for") };
 }
 
 /// A row stands `SIDE` in from the wash that shows where the pointer is, and the wash stands `ROOM` in from the frame: the first mark and the last word are `S3` from the edge of

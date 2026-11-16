@@ -64,7 +64,9 @@ pub(super) enum Seat {
 }
 
 impl Seat {
-    /// The corner, a rung of the ladder: a card of the Thread is a control's box (`R_CONTROL`), a card on the field is a panel's (`R_PANEL`, the field's own).
+    /// The corner, a rung of the ladder: a card of the Thread is a control's box (`R_CONTROL`), a card on the field is a panel's (`R_PANEL`, the field's own). `frame` says the
+    /// same rung in each arm of its own `match`, which `look_rules` can read, so this is for the pins, which hold the frame to it.
+    #[cfg(test)]
     pub(super) fn corner(self) -> f32 {
         match self {
             Seat::Thread => design::R_CONTROL,
@@ -242,7 +244,8 @@ impl Row {
     }
 
     /// What the row says at its right edge when it is at rest, after its figures and its ways: the one next thing it offers (`Steer`), in the card's quiet words. It stands last,
-    /// where the quiet words of the head and of the foot end, and the ways (which keep their room at rest) come in before it when the pointer or a key is on the row.
+    /// where the quiet words of the head and of the foot end (the row has no right padding of its own then, the words bring theirs), and the ways (which keep their room at rest) come
+    /// in before it when the pointer or a key is on the row.
     pub(super) fn shown(mut self, shown: impl IntoIterator<Item = AnyElement>) -> Self {
         self.shown = shown.into_iter().collect();
         self
@@ -295,7 +298,10 @@ impl Row {
             .flex()
             .items_center()
             .gap(px(GAP))
-            .px(px(SIDE))
+            .pl(px(SIDE))
+            // A row that ends in the card's quiet words has no room of its own at its right: each word brings its own `SIDE`, so the words end `ROOM + SIDE` from the card's edge
+            // where those of the head and of the foot end, and not `SIDE` further in (`shown`).
+            .when(shown.is_empty(), |this| this.pr(px(SIDE)))
             .rounded(px(design::R_SMALL))
             .text_size(px(NAME))
             .line_height(px(LINE))
