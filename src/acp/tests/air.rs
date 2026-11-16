@@ -155,3 +155,117 @@ fn what_the_agent_says_of_its_goal_is_kept_for_the_session_and_only_what_cursio_
         assert!(["set", "pause", "resume", "clear"].iter().all(|action| !talk.engine.air.takes_goal(action)), "{how}: {:?}", talk.engine.air);
     }
 }
+
+// ---- item 2: the goal of the session
+
+#[test]
+fn a_goal_snapshot_is_the_goal_of_the_session_and_null_takes_it_away() {
+    let mut talk = bridge(CODEX, codex_air());
+    talk.update(goal_update(json!({"objective": "ship the release", "status": "active", "tokenBudget": 50_000, "tokensUsed": 12_400, "timeUsedSeconds": 80})));
+    let goal = goal_told(&talk.heard()).flatten().expect("the goal is told");
+    assert_eq!((goal.objective.as_str(), goal.status.as_str()), ("ship the release", "active"));
+    assert_eq!((goal.token_budget, goal.tokens_used, goal.time_used_seconds), (Some(50_000), Some(12_400), Some(80)));
+    assert_eq!(goal.actions, Some(["set", "pause", "resume", "clear"].map(String::from).to_vec()), "the actions that the agent listed stand with it");
+    assert_eq!(goal.rail_words(), "Goal (active \u{b7} 12.4k / 50k \u{b7} 1m 20s): ship the release");
+    // The five statuses are all read, and null takes it away.
+    for status in ["active", "paused", "blocked", "limited", "complete"] {
+        talk.update(goal_update(json!({"objective": "ship", "status": status})));
+        assert_eq!(goal_told(&talk.heard()).flatten().map(|goal| goal.status), Some(status.to_string()));
+    }
+    talk.update(goal_update(Value::Null));
+    assert_eq!(goal_told(&talk.heard()), Some(None), "null clears");
+}
+
+#[test]
+fn a_goal_that_is_not_well_made_is_not_read() {
+    let mut talk = bridge(CODEX, codex_air());
+    let bad = [
+        ("a string", json!("ship")),
+        ("a list", json!([1, 2])),
+        ("no objective", json!({"status": "active"})),
+        ("a blank objective", json!({"objective": "  ", "status": "active"})),
+        ("an objective that is no text", json!({"objective": 3, "status": "active"})),
+        ("no status", json!({"objective": "ship"})),
+        ("a status that is none of the five", json!({"objective": "ship", "status": "running"})),
+        ("a status that is no text", json!({"objective": "ship", "status": true})),
+    ];
+    for (how, goal) in bad {
+        talk.update(goal_update(goal));
+        assert_eq!(goal_told(&talk.heard()), None, "{how}: the window keeps what it had");
+    }
+    // A number that is not a whole count is no number: the goal is read without it.
+    talk.update(goal_update(json!({"objective": "ship", "status": "active", "tokenBudget": -5, "tokensUsed": "many", "timeUsedSeconds": 1.5})));
+    let goal = goal_told(&talk.heard()).flatten().expect("a goal with no numbers");
+    assert_eq!((goal.token_budget, goal.tokens_used, goal.time_used_seconds), (None, None, None));
+}
+
+#[test]
+fn a_goal_is_state_of_the_session_and_no_work_of_the_turn() {
+    let mut talk = bridge_with(CODEX, codex_air(), json!({"sessionId": "s1"}), Some("go"));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn"}}));
+    talk.update(goal_update(json!({"objective": "ship the release", "status": "active"})));
+    let log = log_of(talk.heard());
+    let goal = log.goal.as_ref().expect("the goal is held");
+    assert!(goal.is_session_state() && !goal.goes_on(), "an active goal of the session is not work that goes on: {goal:?}");
+    assert!(log.working.is_none(), "the live line and Stop do not follow the goal");
+    assert_eq!(talk.told.last().map(|told| told.state), Some(Some(crate::wire::AgentState::Done)), "the rail says the agent is done, not at work");
+}
+
+#[test]
+fn pause_resume_and_clear_go_to_the_agent_by_its_own_method_and_only_those_it_listed() {
+    let mut talk = bridge(CODEX, codex_air());
+    talk.update(goal_update(json!({"objective": "ship", "status": "active"})));
+    for (op, action) in [("pause", "pause"), ("resume", "resume"), ("drop", "clear")] {
+        let before = talk.sent.len();
+        talk.says(chat::Input::Goal { op: op.into(), objective: None });
+        assert_eq!(talk.sent.len(), before + 1, "{op}: one request");
+        assert_eq!(talk.sent[before]["method"], "_session/goal", "{op}");
+        assert_eq!(talk.sent[before]["params"], json!({"sessionId": "s1", "action": action}), "{op}");
+    }
+    // Claude Code lists `set` and `clear`: a press of a button that is not drawn sends nothing, and `clear` goes.
+    let mut talk = bridge(CLAUDE, claude_air());
+    talk.update(goal_update(json!({"objective": "ship", "status": "active"})));
+    for op in ["pause", "resume"] {
+        let before = talk.sent.len();
+        talk.says(chat::Input::Goal { op: op.into(), objective: None });
+        assert_eq!(talk.sent.len(), before, "{op}: the agent did not list it");
+    }
+    let before = talk.sent.len();
+    talk.says(chat::Input::Goal { op: "drop".into(), objective: None });
+    assert_eq!(talk.sent[before]["params"], json!({"sessionId": "s1", "action": "clear"}));
+    // Nothing is changed before the agent says it: the goal is the one it told.
+    assert!(goal_told(&talk.heard()).flatten().is_some_and(|goal| goal.status == "active"));
+}
+
+#[test]
+fn a_goal_that_is_not_the_agents_own_goes_the_way_it_always_went() {
+    // omp's goal is no goal of the session: it is work that goes on, it has the three buttons it always had, and `_session/goal` is not asked of it.
+    let mut talk = Talk::new(chatty());
+    talk.up();
+    talk.heard();
+    talk.update(json!({"sessionUpdate": "goal_updated", "goal": {"id": "g1", "objective": "ship it", "status": "active"}}));
+    let goal = goal_told(&talk.heard()).flatten().expect("omp's goal is told");
+    assert!(goal.actions.is_none() && !goal.is_session_state() && goal.goes_on(), "{goal:?}");
+    assert!(["pause", "resume", "drop"].iter().all(|action| goal.takes(action)), "three buttons, as it always had");
+    let before = talk.sent.len();
+    talk.says(chat::Input::Goal { op: "pause".into(), objective: None });
+    assert!(talk.sent[before..].iter().all(|line| line["method"] != "_session/goal"), "{:?}", &talk.sent[before..]);
+}
+
+#[test]
+fn a_refused_action_on_the_goal_says_so_once_in_the_agents_words() {
+    let mut talk = bridge(CODEX, codex_air());
+    talk.update(goal_update(json!({"objective": "ship", "status": "active"})));
+    talk.heard();
+    talk.says(chat::Input::Goal { op: "pause".into(), objective: None });
+    let id = talk.sent.last().unwrap()["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "error": {"code": -32000, "message": "No goal to pause"}}));
+    let said = notes(&talk.heard());
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].1 && said[0].0.contains("did not pause the goal: No goal to pause"), "{said:?}");
+    // An answer that took it says nothing: the new state comes as an update of its own.
+    talk.says(chat::Input::Goal { op: "resume".into(), objective: None });
+    let id = talk.sent.last().unwrap()["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
+    assert!(notes(&talk.heard()).is_empty());
+}

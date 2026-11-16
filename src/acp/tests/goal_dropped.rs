@@ -109,6 +109,7 @@ fn a_goal_in_cursios_own_shape_or_in_omps_words_is_still_read() {
         token_budget: Some(50_000),
         time_used_seconds: Some(75),
         time_budget_seconds: Some(600),
+        actions: None,
     };
     for status in ["active", "paused", "completed", "failed", "stopped", "blocked"] {
         let goal = chat::Goal { status: status.into(), ..own.clone() };

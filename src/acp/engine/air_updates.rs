@@ -1,0 +1,77 @@
+//! What the AIR extensions add to what an agent says while a session runs (`acp::air`): the goal of the session, what the person writes next, the agent's own record of a
+//! failure, the value it recommends for a setting. Each is read by its exact key and is heard only where the agent said it; an agent with none of them goes the way it always went.
+
+use super::*;
+
+impl Engine {
+    /// What a `session_info_update` says besides its title and its usage.
+    pub(super) fn air_updated(&mut self, update: &Value, out: &mut Vec<Out>) {
+        if let Some(news) = air::goal_of(update) {
+            self.air_goal_news(news, out);
+        }
+        if let Some(said) = air::suggestion_of(update) {
+            self.air_suggestion(said, out);
+        }
+        if let Some(failure) = air::failure_of(update.get("_meta")) {
+            self.window(out, chat::Event::Failure { failure });
+        }
+    }
+
+    // ---- the goal of the session
+
+    /// The goal as the agent says it now. It is the state of the session and no work that goes on between turns: the actions that the agent listed in its
+    /// `initialize` answer stand with it, and the window draws a button only for one of them (`chat::Goal::actions`).
+    fn air_goal_news(&mut self, news: air::GoalNews, out: &mut Vec<Out>) {
+        let event = match news {
+            air::GoalNews::Cleared => chat::Event::Goal { goal: None },
+            air::GoalNews::Is(mut goal) => {
+                goal.actions = Some(self.air.goal_actions.clone().unwrap_or_default());
+                chat::Event::Goal { goal: Some(goal) }
+            }
+        };
+        self.window(out, event);
+    }
+
+    /// Whether the goal that the window holds is a goal of the session that the agent keeps (AIR), which Pause, Resume and Clear act on by the agent's own request.
+    pub(super) fn air_goal_is_session_state(&self) -> bool {
+        matches!(&self.chat.goal, Some(chat::Event::Goal { goal: Some(goal) }) if goal.is_session_state())
+    }
+
+    /// Pause, resume or clear of the goal of the session: the request that the agent advertised (`_session/goal`, `sessionId` and `action`), and only for an action that
+    /// it listed: a press of a button that is not drawn (a script, a key) sends nothing. Nothing is changed here before the agent says it: the new state comes as its
+    /// own `session_info_update`.
+    pub(super) fn air_goal_op(&mut self, op: &str, out: &mut Vec<Out>) {
+        let action = match op {
+            "pause" => "pause",
+            "resume" => "resume",
+            "drop" | "clear" | "stop" => "clear",
+            _ => return,
+        };
+        let Some(session) = self.session.clone() else {
+            return;
+        };
+        if !self.air.takes_goal(action) {
+            return;
+        }
+        let id = self.next_id();
+        self.air_goal_calls.push((id, action.to_string()));
+        out.push(Out::Agent(request(id, air::GOAL_METHOD, json!({"sessionId": session, "action": action}))));
+    }
+
+    /// The agent answered a request for an action on the goal. Its refusal is said once, in a red note, with its own words; the new state of a goal that it did take comes as an update.
+    pub(super) fn air_goal_answered(&mut self, action: &str, result: Result<Value, Failure>, out: &mut Vec<Out>) {
+        let Err(failure) = result else {
+            return;
+        };
+        let who = if self.who.trim().is_empty() { "The agent".to_string() } else { self.who.trim().to_string() };
+        let verb = match action {
+            "pause" => "pause",
+            "resume" => "resume",
+            _ => "clear",
+        };
+        let why = failure.said();
+        let why = why.trim();
+        let words = if why.is_empty() { format!("{who} did not {verb} the goal.") } else { format!("{who} did not {verb} the goal: {why}") };
+        self.agent_note(words, true, out);
+    }
+}

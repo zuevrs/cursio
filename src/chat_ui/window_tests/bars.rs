@@ -48,6 +48,7 @@ fn the_goal(status: &str) -> Event {
             token_budget: Some(50_000),
             time_used_seconds: Some(80),
             time_budget_seconds: None,
+            actions: None,
         }),
     }
 }
