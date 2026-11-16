@@ -49,10 +49,39 @@ fn plain() -> Config {
     Config { worktree_cow: false, ..Config::default() }
 }
 
+/// `look` again until `counted` says that the look has what it was made for, or `for_how_long` is out: the last look, and how many were made.
+fn looked_until<T>(for_how_long: Duration, mut look: impl FnMut() -> T, counted: impl Fn(&T) -> bool) -> (T, usize) {
+    let until = std::time::Instant::now() + for_how_long;
+    let mut looks = 0;
+    loop {
+        looks += 1;
+        let looked = look();
+        if counted(&looked) || std::time::Instant::now() >= until {
+            return (looked, looks);
+        }
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// A look at the Folder as the app takes it, made again while git was too late with the count of the files with changes. The app waits
+/// `COUNT_PATIENCE` for that count and says none where git did not answer in the time (`Ready::changed` is none): on a laptop that is busy with
+/// other tests a start of git takes a second or more, and a look that is made then has no count, and so not the note that these tests ask for.
+/// What they check is what the app says of the count that git gives, not how soon git gives it; so a look without a count is made again (a look
+/// changes nothing) until it has one or the time is out.
 fn ready(top: &Path) -> (Project, Ready) {
-    let looked = look_repo(top);
-    let Repo::Ready(ready) = looked.repo else { panic!("{:?}", looked.repo) };
-    (looked.project.unwrap(), ready)
+    let ((project, ready), looks) = looked_until(
+        crate::testkit::slack_for(Duration::from_secs(60)),
+        || {
+            let looked = look_repo(top);
+            let Repo::Ready(ready) = looked.repo else { panic!("{:?}", looked.repo) };
+            (looked.project.unwrap(), ready)
+        },
+        |(_, ready)| ready.changed.is_some(),
+    );
+    if looks > 1 {
+        println!("NOTE: git was late with the count of the files with changes, and the look was made {looks} times");
+    }
+    (project, ready)
 }
 
 fn branches(top: &Path) -> Vec<String> {
@@ -333,4 +362,34 @@ fn a_detached_folder_is_made_from_the_commit_and_says_so_and_the_words_are_the_w
         assert!(!lower.contains("workspace") && !lower.contains("machine") && !lower.contains("chat"), "{said}");
     }
     let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_look_without_its_count_is_made_again_and_the_look_that_has_one_is_the_one_that_is_given() {
+    let mut counts = vec![None, None, Some(2)].into_iter();
+    let (count, looks) = looked_until(Duration::from_secs(30), || counts.next().expect("no look is made after the one that had its count"), Option::is_some);
+    assert_eq!((count, looks), (Some(2), 3));
+}
+
+#[test]
+fn a_look_that_has_its_count_is_made_once() {
+    let mut made = 0;
+    let (count, looks) = looked_until(
+        Duration::from_secs(30),
+        || {
+            made += 1;
+            Some(0_usize)
+        },
+        Option::is_some,
+    );
+    assert_eq!((count, looks, made), (Some(0), 1, 1));
+}
+
+#[test]
+fn a_git_that_never_counts_is_waited_for_until_the_time_is_out_and_then_the_look_without_a_count_is_what_is_given() {
+    let began = std::time::Instant::now();
+    let (count, looks) = looked_until(Duration::from_millis(150), || None::<usize>, Option::is_some);
+    assert_eq!(count, None);
+    assert!(looks >= 2, "looked {looks} times");
+    assert!(began.elapsed() >= Duration::from_millis(150), "ended after {:?}", began.elapsed());
 }
