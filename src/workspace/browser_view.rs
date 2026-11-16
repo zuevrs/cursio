@@ -20,6 +20,7 @@ use std::time::SystemTime;
 
 mod annotating;
 mod area;
+mod native_pane;
 mod pane;
 #[cfg(test)]
 mod pc_keys_tests;
@@ -39,6 +40,8 @@ mod chooser_tests;
 mod no_browser_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod annotating_tests;
+#[cfg(all(test, feature = "offscreen"))]
+mod native_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod pane_tests;
 #[cfg(all(test, feature = "offscreen"))]
@@ -254,7 +257,7 @@ fn drain_queued_images<I>(queue: &mut VecDeque<Event<I>>) -> Vec<I> {
 }
 
 /// Where the page is and what it is called.
-#[derive(Default)]
+#[derive(Clone, Default)]
 struct At {
     tab: usize,
     url: String,
@@ -331,6 +334,12 @@ pub(super) struct Browser {
     passkey_dismissed: Vec<String>,
     /// Whether the system's picker is open for a file chooser of the page: one at a time.
     picking: bool,
+    /// The person's own pages as the system's web view draws them (`browser_view = "native"`), made when a pane of the Browser is first drawn; none where the pages are pictures.
+    native: Option<native_pane::Native>,
+    /// What the file said about `browser_view` when it was last looked at, and whether that comes to native pages on this system (`native_pane::native_follow`).
+    native_seen: Option<(Option<crate::config::BrowserView>, bool)>,
+    /// A native page was tried and could not be made: the pane keeps the pictures for the rest of the window's life.
+    native_failed: bool,
 }
 
 impl Browser {
@@ -370,6 +379,9 @@ impl Browser {
             passkey: None,
             passkey_dismissed: Vec::new(),
             picking: false,
+            native: None,
+            native_seen: None,
+            native_failed: false,
         }
     }
 }
@@ -775,7 +787,9 @@ impl Workspace {
         {
             return false;
         }
-        self.browser_holder().is_some()
+        // The person's own pages are drawn by the system: nothing is asked of the agent's browser for them, which is looked for again when an agent opens a page.
+        // (While control of the agent's browser is the person's, the view stays, so that handing it back reaches the browser.)
+        self.browser_holder().is_some() && !(self.native_person() && !self.browser.agent.taken_over)
     }
 
     /// Toggles DOM element inspect mode (`"browser-inspect"`).
@@ -825,6 +839,9 @@ impl Workspace {
 
     /// Whether there is a page to pick from: the view is open (or reconnecting), and it is not the blank page.
     fn browser_page_ready(&self) -> bool {
+        if self.native_person() {
+            return self.native_page_ready();
+        }
         page_ready_for_inspect(&self.browser.conn, &self.browser.at, self.browser.pending.as_deref())
     }
 
@@ -1262,16 +1279,12 @@ impl Workspace {
                 if let Some(old) = self.browser.picture.replace(picture) {
                     cx.drop_image(old.image, None);
                 }
-                self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
-                self.annotate_followed(cx);
+                self.browser_agent_at(At { tab, url, title, loading }, cx);
                 self.browser_send(Cmd::ViewFrameAck { seq });
             }
             Event::Header(header) => match header {
                 Header::Tabs { tabs } => self.browser.tabs = tabs,
-                Header::State { tab, url, title, loading } => {
-                    self.browser.at = merge_frame_at(&self.browser.at, At { tab, url, title, loading });
-                    self.annotate_followed(cx);
-                }
+                Header::State { tab, url, title, loading } => self.browser_agent_at(At { tab, url, title, loading }, cx),
                 Header::Agent { busy, lines, ring, taken_over } => self.browser_agent_said(busy, lines, ring, taken_over, cx),
                 Header::Said { ok, text } => {
                     if !ok {
@@ -1454,6 +1467,7 @@ impl Workspace {
 
     /// Says something in the foot of the panel, for a few seconds.
     fn browser_say(&mut self, text: String, cx: &mut Context<Self>) {
+        self.native_said(false);
         self.browser.said = Some((text, Instant::now()));
         self.browser.said_clock = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(SAID_FOR + Duration::from_millis(100)).await;
@@ -1464,6 +1478,10 @@ impl Workspace {
 
     /// Sends what the person did to the browser, when there is one.
     pub(super) fn browser_send(&self, cmd: Cmd) {
+        // The person's own pages take what is meant for the page in front; the pictures are never asked for what the person does to those.
+        if self.native_send(&cmd) {
+            return;
+        }
         if let Conn::Live(live) = &self.browser.conn {
             live.send(cmd);
         }
@@ -1565,6 +1583,8 @@ impl Workspace {
             return;
         }
         self.browser.used = true;
+        // With the person's own pages native, a page that an agent opens brings the pane to the agent's browser.
+        self.native_agent_opened(cx);
         if self.browser_wanted() {
             // The pane is there, and waited for a page.
             if matches!(self.browser.conn, Conn::Idle | Conn::Disconnected | Conn::Failed(_)) {
@@ -1677,6 +1697,11 @@ impl Workspace {
 
     /// Navigates the Browser to `url`, starting the browser when it is idle or failed.
     fn browser_navigate_url(&mut self, url: String, window: &mut Window, cx: &mut Context<Self>) {
+        // The address bar is the person's: with native pages an address is opened in their own browser, whichever of the two is in front.
+        if self.native_active() {
+            self.native_navigate(url, window, cx);
+            return;
+        }
         if let Some(field) = &self.browser.field {
             field.update(cx, |field, cx| field.preset(&url, window, cx));
         }
@@ -2086,6 +2111,9 @@ impl Workspace {
     /// What stands under the head of a pane of the Browser: the page with its strip of pages and the line of what the agent does, or the block that says why there is
     /// none, and the line at the foot.
     pub(super) fn browser_body(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        if let Some(native) = self.native_body(cx) {
+            return native;
+        }
         let theme = self.theme;
         // The pane is a page of its own, not a row of a list: the block takes the room that is left under the head and
         // above the line of how things stand, and has its words in the middle of it.
@@ -2151,6 +2179,7 @@ impl Workspace {
                 .flex()
                 .flex_col()
                 .children(self.browser_remote_ports_bar(cx))
+                .children(self.native_source_bar(cx))
                 .child(self.browser_tabs(cx))
                 .child(self.browser_page(cx))
                 .children(self.browser_agent(driving, cx))
@@ -2383,32 +2412,38 @@ impl Workspace {
                 || "browser-url".to_string(),
             ))
             .when(tools, |bar| {
+                // The person's own pages have the pick of an element and the menu; the two that read the agent's pictures (the inspector, the area) are for the pictures.
+                let pictures = !self.native_person();
                 bar.child(div().w(px(4.0)))
                     .child(self.browser_annotate_button(cx))
-                    .child(self.browser_mode_button(
-                        "browser-inspect",
-                        assets::SCAN,
-                        inspect_state(
-                            &self.browser.conn,
-                            &self.browser.at,
-                            self.browser.pending.as_deref(),
-                            self.browser.inspect_mode,
-                        ),
-                        INSPECT_HELP,
-                        |this, window, cx| this.toggle_browser_inspect(window, cx),
-                        cx,
-                    ))
-                    .child(self.browser_mode_button(
-                        "browser-area-shot",
-                        assets::MAXIMIZE,
-                        if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
-                        AREA_HELP,
-                        |this, window, cx| this.toggle_browser_area(window, cx),
-                        cx,
-                    ))
+                    .children(pictures.then(|| {
+                        self.browser_mode_button(
+                            "browser-inspect",
+                            assets::SCAN,
+                            inspect_state(
+                                &self.browser.conn,
+                                &self.browser.at,
+                                self.browser.pending.as_deref(),
+                                self.browser.inspect_mode,
+                            ),
+                            INSPECT_HELP,
+                            |this, window, cx| this.toggle_browser_inspect(window, cx),
+                            cx,
+                        )
+                    }))
+                    .children(pictures.then(|| {
+                        self.browser_mode_button(
+                            "browser-area-shot",
+                            assets::MAXIMIZE,
+                            if self.browser.pick.is_on() { InspectState::On } else { InspectState::Ready },
+                            AREA_HELP,
+                            |this, window, cx| this.toggle_browser_area(window, cx),
+                            cx,
+                        )
+                    }))
                     // The way out when a page asks for what this browser has not (a passkey, a security key, a saved password): the block cannot see that a page
                     // asked and was refused (`t3` of `build97_p3_threads_browser_computers`), so the way to the person's own browser is on every page that has an address.
-                    .children(external_page(&self.browser.at.url).map(|_| {
+                    .children(external_page(&self.browser.at.url).filter(|_| !self.native_person()).map(|_| {
                         probe::named(
                             controls::icon_button("browser-open-outside", assets::OPEN, theme)
                                 .tooltip(widgets::tip("Open this page in your browser", Some("Where your passkeys, security keys and saved passwords work"), None, theme))
@@ -2416,6 +2451,7 @@ impl Workspace {
                             || "browser-open-outside".to_string(),
                         )
                     }))
+                    .children(self.native_menu_button(cx))
             })
     }
 
@@ -2855,8 +2891,9 @@ impl Workspace {
                         None,
                         theme,
                     ))
-                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         this.browser_take_over(cx);
+                        this.native_took_over(window, cx);
                     }))
                     .child("Take over"),
                 || "browser-take-over".to_string(),
@@ -2999,7 +3036,7 @@ impl Workspace {
         } else {
             format!("{error_count} errors")
         };
-        let is_info_notice = said.as_deref().is_some_and(is_info_notice);
+        let is_info_notice = said.as_deref().is_some_and(is_info_notice) || (said.is_some() && self.native_said_info());
         div()
             .flex_none()
             .h(px(STATUS_HEIGHT))
@@ -3159,6 +3196,7 @@ impl Workspace {
         }
         let (left, top, width, height) = browser.area.get();
         out.push_str(&format!("browser area: {left:.1},{top:.1} {width:.1}x{height:.1}\n"));
+        self.native_describe(out);
         if let Some(picture) = &browser.picture {
             out.push_str(&format!(
                 "browser frame: {}x{} of a page {}x{} (frame {}), asked {}x{}\n",

@@ -47,7 +47,7 @@ pub(super) struct Annotating {
     /// somewhere else is not the one the outlines are about, whoever took it there (a link, the address field, the agent).
     page: Option<(usize, String)>,
     /// How many picks have been asked of the browser and not yet answered: an answer that nobody asked for is let go of.
-    asked: usize,
+    pub(super) asked: usize,
     /// When the boxes of the outlines were last asked for (and whether the answer is still waited for).
     measured_at: Option<Instant>,
     measuring: Option<Instant>,
@@ -373,6 +373,10 @@ impl Workspace {
     /// A picture came while there are outlines to keep: the page may have moved under them, so the browser is asked for their boxes again, at
     /// most as often as `MEASURE_EVERY`, and once more when it has been quiet that long.
     pub(super) fn annotate_measure_soon(&mut self, cx: &mut Context<Self>) {
+        // The outlines of the person's own pages are kept where their elements are by the page itself.
+        if self.native_person() {
+            return;
+        }
         // A chip that was taken off or sent no longer has an outline to keep, and its element is not asked for again.
         self.annotate_prune(cx);
         let annotate = &mut self.browser.annotate;

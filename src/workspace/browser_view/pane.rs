@@ -255,7 +255,7 @@ impl Workspace {
         let under_group = self.head_under_the_group(id, rect);
         let corner = self.corner_of_pane(id);
         let holds = self.browser_holder() == Some(id);
-        let live = holds && matches!(self.browser.conn, Conn::Live(_));
+        let live = holds && (self.native_person() || matches!(self.browser.conn, Conn::Live(_)));
         if holds {
             self.browser.keys.set(self.browser.focus.is_focused(window));
         }
