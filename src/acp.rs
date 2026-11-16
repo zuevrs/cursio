@@ -84,6 +84,8 @@ pub(crate) use self::transcript::is_subagent_wake_prompt;
 #[cfg(all(test, feature = "gui"))]
 pub(crate) use self::cli::spawn_failure_events;
 pub use self::dialect::subagent_args_of;
+// The one table of the internal addresses that omp's dialect knows: what a Thread reads as the speech of a device (`chat::quiet`).
+pub(crate) use self::dialect::is_omp_uri;
 pub(crate) use self::engine::{FETCHING_START_WITHIN, folders_here, launcher_silent_words, lines_seen};
 #[cfg(test)]
 pub(crate) use self::engine::{Engine, Ev, learned_settings};

@@ -330,7 +330,8 @@ fn refuse(words: &str) -> i32 {
 /// `cursio doctor --session AGENT ID [--cwd DIR]` reads the session `ID` the way the window does when a Thread goes back to it (the place of
 /// the agent's files, then the last exchanges of the file), and `--file FILE` reads one file. Either prints how many rows there are and who
 /// said them, never the words, so that a replay that the agent itself tells can be counted against what Cursio reads from the same file. An
-/// agent whose card reads a log of its own gets a second line and a key `own_log` (`own_log_state`): how many lines of its newest log the card knows.
+/// agent whose card reads a log of its own gets a second line and a key `own_log` (`own_log_state`): how many lines of its newest log the card knows. A
+/// session that has lines which the agent said to its own program and the Thread kept out of its rows (`chat::quiet`) has them printed too, and in the key `quiet`.
 pub fn session(args: &[String]) -> i32 {
     let (mut json, mut cwd, mut file) = (false, None::<PathBuf>, None::<PathBuf>);
     let mut words: Vec<&String> = Vec::new();
@@ -367,6 +368,12 @@ pub fn session(args: &[String]) -> i32 {
     if let Some((state, _)) = &store {
         counts["thread_store"] = state.clone();
     }
+    // What the agent said to its own program and the Thread did not show is kept in a file of the session (`chat::quiet`): the lines are the agent's own
+    // words with the secrets taken out, and the person who asks for the session reads them here.
+    let quiet = words.get(1).and_then(|id| crate::chat::quiet::kept(id, QUIET_SHOWN));
+    if let Some((lines, newest)) = &quiet {
+        counts["quiet"] = json!({"lines": lines, "newest": newest});
+    }
     if json {
         println!("{counts}");
     } else if counts["reader"] == false {
@@ -389,8 +396,17 @@ pub fn session(args: &[String]) -> i32 {
     if let (false, Some((_, Some(said)))) = (json, &store) {
         println!("{said}");
     }
+    if let (false, Some((lines, newest))) = (json, &quiet) {
+        println!("{lines} lines that the agent said to its own program were kept out of the Thread, the newest {} of them, oldest first:", newest.len());
+        for line in newest {
+            println!("  {line}");
+        }
+    }
     0
 }
+
+/// How many of the lines kept out of a Thread (`chat::quiet`) `cursio doctor --session` prints: the newest.
+const QUIET_SHOWN: usize = 20;
 
 /// What the store of an agent whose card names one says of the session `id` that the agent says exists (`ThreadStore::behind`): counts as data, and
 /// the one line where the files that are read are behind the store. None for every agent whose card names no store, and for a computer that has no home

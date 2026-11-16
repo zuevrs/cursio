@@ -804,7 +804,8 @@ pub const USAGE: &str = "usage: cursio doctor [--machines] [--machine NAME]
        that a Thread would show at once from a session of an agent whose files
        Cursio reads, and, for an agent that has a store beside its files
        (Codex's thread store), says in one line when that store was written
-       after the files that are read
+       after the files that are read, and prints the lines that the agent said
+       to its own program and the Thread did not show (the newest twenty)
 ";
 
 /// `cursio doctor`.

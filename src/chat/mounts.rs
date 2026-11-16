@@ -2,8 +2,8 @@
 //! `xd://: mounted mcp__hindsight_capture_initiative, mcp__hindsight_diagnose, ...`, one fact for each server, at every start of a session and
 //! so at every load of one. Nothing in a Thread asks for the words: what a person wants to know is that the servers are there, and that is
 //! ONE quiet note, `Connected to MCP servers: hindsight, node_repl, context7`, with what each server brought behind `Details` (`ChatLog::mounted`).
-//! The same device says `unmounted` when it takes the tools back, and that is neither a row nor a note: it is read as a fact of the device (`read`)
-//! so that nothing shows it, and `ChatLog::mounted_by` lets it go.
+//! The same device says `unmounted` when it takes the tools back, and that is neither a row nor a note: it is the device's housekeeping, which is read here
+//! by no rule of its own but is one row of the table of machine speech (`quiet`: `<scheme>://: <verb> <names>`), kept in the file of the session.
 //!
 //! Which line of omp's protocol carries the words is not told by any wire that was recorded, so every way that a line of omp's can come to the
 //! Thread as words is read here: a note, and a thought in brackets (the bridge words a status of an extension so). The tests that say what each
@@ -17,27 +17,16 @@ const DEVICE: &str = "xd://";
 /// The names of the tools of an MCP server begin so, in omp: `mcp__<server>_<tool>`.
 const MCP: &str = "mcp__";
 
-/// Which way a fact of the device goes.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Way {
-    /// `mounted`: the tools came.
-    Mounted,
-    /// `unmounted`: the tools went away again (omp says so when it takes the tools of its servers back, at the end of a session or when the set changes).
-    Unmounted,
-}
-
-/// The tools that a fact of the device names and which way it goes, when `text` is a fact of that kind: `xd://: mounted mcp__a_x, mcp__a_y` as a note says
-/// it, the same in brackets and on lines of its own as a status that was worded as a thought, and `mounted mcp__a_x, mcp__a_y` where the notice kept its
-/// source apart, and each of them with `unmounted`. A list that omp itself cut with an ellipsis is read as far as it goes. Anything else is no fact: words
-/// that only begin like one, a device that mounted what is no tool of an MCP server, or a list with a word in it that is no name.
-fn fact(text: &str) -> Option<(Way, Vec<String>)> {
+/// The tools that a fact says were mounted, when `text` is a fact of that kind: `xd://: mounted mcp__a_x, mcp__a_y` as a note says it, the same in brackets
+/// and on lines of its own as a status that was worded as a thought, and `mounted mcp__a_x, mcp__a_y` where the notice kept its source apart. A list that omp
+/// itself cut with an ellipsis is read as far as it goes. Anything else is no fact: words that only begin like one, a device that mounted what is no tool of an
+/// MCP server, or a list with a word in it that is no name. What the device says besides (`unmounted`, and every other fact of every other device) is machine
+/// speech, and `quiet` decides it by its form.
+pub(super) fn read(text: &str) -> Option<Vec<String>> {
     let text = text.trim();
     let text = text.strip_prefix('[').and_then(|inner| inner.strip_suffix(']')).map_or(text, str::trim);
     let text = text.strip_prefix(DEVICE).map_or(text, |after| after.trim_start_matches(':').trim_start());
-    let (way, list) = match text.strip_prefix("mounted") {
-        Some(list) => (Way::Mounted, list),
-        None => (Way::Unmounted, text.strip_prefix("unmounted")?),
-    };
+    let list = text.strip_prefix("mounted")?;
     // `mounted` is a word of its own: `mountedness` and `mounted:` are not it.
     if !list.starts_with(char::is_whitespace) {
         return None;
@@ -45,18 +34,7 @@ fn fact(text: &str) -> Option<(Way, Vec<String>)> {
     let list = list.trim().trim_end_matches('\u{2026}').trim_end_matches("...").trim_end();
     let tools: Vec<String> = list.split(',').map(str::trim).filter(|tool| !tool.is_empty()).map(str::to_string).collect();
     let names = |tool: &String| tool.strip_prefix(MCP).is_some_and(|rest| !rest.is_empty()) && !tool.contains(char::is_whitespace);
-    (!tools.is_empty() && tools.iter().all(names)).then_some((way, tools))
-}
-
-/// The tools that a fact of the device names, whichever way it goes: every such fact is the device's and none is a row of a Thread
-/// (`ChatLog::mounted_by` takes in the one that brings tools and lets the one that takes them away go).
-pub(super) fn read(text: &str) -> Option<Vec<String>> {
-    fact(text).map(|(_, tools)| tools)
-}
-
-/// The tools that a fact says were mounted, when `text` is a fact of that kind and not one that takes tools away.
-pub(super) fn mounted(text: &str) -> Option<Vec<String>> {
-    fact(text).filter(|(way, _)| *way == Way::Mounted).map(|(_, tools)| tools)
+    (!tools.is_empty() && tools.iter().all(names)).then_some(tools)
 }
 
 /// The leading words of a tool's name after `mcp__`: `mcp__node_repl_js_reset` is `node`, `repl`, `js`, `reset`.
@@ -154,11 +132,9 @@ impl Mounts {
 
 impl super::ChatLog {
     /// What a line of omp's says of the tools that its servers mounted is taken in: one quiet note for the Thread (`Mounts::note`), and never the words of
-    /// the device as a row. `text` is that line, as a note or as a thought in brackets, and has been read as a fact (`read`) already. A fact that takes
-    /// tools away again (`unmounted`) is the device's housekeeping and leaves nothing: the note says which servers were there, the next fact that mounts
-    /// says it again, and a person has no use for the words (his A937: two rows of `xd://: unmounted mcp__hindsight_...` stood in a Thread).
+    /// the device as a row. `text` is that line, as a note or as a thought in brackets, and has been read as a fact (`read`) already.
     pub(super) fn mounted_by(&mut self, text: &str) {
-        let Some(tools) = mounted(text) else { return };
+        let Some(tools) = read(text) else { return };
         let news = self.mounts.take(&tools);
         self.show_mounts(news);
     }
