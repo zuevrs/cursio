@@ -1088,7 +1088,7 @@ impl Workspace {
         }
         self.set_pinned(id, closed.pinned, cx);
         let said = if resume.is_some() && blank {
-            format!("Reopened {} (as a new Thread: nothing was said in it)", closed.title)
+            tr_f!("Reopened {title} (as a new Thread: nothing was said in it)", title = closed.title)
         } else if resume.is_some() {
             format!("Reopened {} (back in its session)", closed.title)
         } else {

@@ -751,7 +751,7 @@ pub fn fold_tip(names: &[String], asking: usize, working: usize, failed: usize) 
 /// What a closed tab is listed as: what it said of itself, and where and how bringing it back does it.
 pub fn closed_line(closed: &ClosedTab, home: Option<&Path>) -> (String, String) {
     let back = if closed.silent && closed.chat && closed.session.is_some() {
-        "a new Thread"
+        tr!("a new Thread")
     } else if closed.session.is_some() {
         "goes back to its session"
     } else {
