@@ -24,9 +24,9 @@ fn counted<T>(work: impl FnOnce() -> T) -> (Vec<String>, T) {
     (ASKED.with(|asked| std::mem::take(&mut *asked.borrow_mut())), done)
 }
 
-/// The most that the end of a warm turn asks git. It is what it asks today: whether the folder is a repository, the checkpoints of the scope, three lists of the
-/// files, the add, the tree, the commit, the number of the ref and the ref. A change that asks fewer lowers this number.
-const MOST_ASKS: usize = 10;
+/// The most that the end of a warm turn asks git. It is what it asks today: whether the folder is a repository, the checkpoints of the scope, two lists of the files (the
+/// ones that the store keeps and now ignores, and the files of the folder), the add, the tree, the commit and the ref. A change that asks fewer lowers this number.
+const MOST_ASKS: usize = 8;
 
 /// A folder of `files` small files, in a folder of its own that goes when the test is done. It is no repository. None where there is no git.
 struct Folder {
