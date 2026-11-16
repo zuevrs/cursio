@@ -1525,6 +1525,15 @@ fn clean_shell_for_pair(text: &str) -> &str {
     if rest.is_empty() { text } else { rest }
 }
 
+/// What the row of a message that was said before the agent was up (`ChatLog::put_early`) tells of itself besides its words.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Early {
+    /// The agent is on its way and will be told the message when it is up.
+    Waits,
+    /// The program ended before it was up: the message was not told to anyone.
+    NotSent,
+}
+
 /// One thing in the conversation, as it is shown. An `Ask` carries the whole shape of its card, as in `Event` (the file of a call on a file, b628,
 /// took it over the 200 bytes that the next variant is smaller by), so the size of the largest is not worth a box at every place that reads one.
 #[derive(Clone, Debug, PartialEq)]
@@ -1629,6 +1638,10 @@ pub struct ChatLog {
     /// The agent can be talked to.
     pub ready: bool,
     pub items: Vec<Item>,
+    /// The words of the first message that the person said before the agent was up, which stand in the conversation as a row already
+    /// (`put_early`) with the quiet mark of a message that waits. The agent's telling of that message (`Event::User`) is that row and makes no
+    /// second one; the first message that it tells ends the wait whatever it says, and so does the start of its turn.
+    pub early_words: Option<String>,
     pub working: Option<Working>,
     /// The program ended: nothing more is said, and nothing can be asked.
     pub over: bool,
@@ -2149,6 +2162,13 @@ impl ChatLog {
                 // another agent is not told by the session at all: it stays, to be put above the pointer when that is told again. The lines that the
                 // window wrote itself are not in the session either, and are put back where the replay comes to their place (`put_carried_back`).
                 let carried = self.notes_to_carry();
+                // What the person said before the agent was up is no part of the session either: its row stands again after the reset, as the
+                // window put it, for as long as the agent has not told it. A program that ended has no more to wait for it, and the words are
+                // held by the window, which makes the row again where a Thread begins (`ChatView::show_first_words`).
+                let early = self.early_row().filter(|_| !self.over).and_then(|at| match &self.items[at] {
+                    Item::User { text, files, .. } => Some((text.clone(), files.clone())),
+                    _ => None,
+                });
                 *self = ChatLog {
                     carried,
                     told: self.told,
@@ -2164,6 +2184,9 @@ impl ChatLog {
                     seam: self.seam.take(),
                     ..ChatLog::default()
                 };
+                if let Some((text, files)) = early {
+                    self.put_early(text, files);
+                }
             }
             Event::Forkable { can } => self.set_can_fork(can),
             Event::Rewindable { can } => self.set_can_rewind(can),
@@ -2338,6 +2361,10 @@ impl ChatLog {
                 // A replay that comes to a message of the person has the notes that stood before it first.
                 self.put_carried_back();
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
+                // The row that the window put for what was said before the agent was up is the message that the agent tells, when it says the same
+                // words; the first message that it tells ends that wait either way.
+                let early = self.early_row();
+                self.early_words = None;
                 match crate::handoff::split_pointer(&text) {
                     // A message that went with the pointer of a quiet switch is two rows, the card of the pointer and the person's own words. The
                     // Thread has the card already where the switch made it, and a card that is there is not made twice (a session told again from
@@ -2348,11 +2375,15 @@ impl ChatLog {
                         if !self.card_stands(&pointer) {
                             self.add(Item::User { text: pointer, queued: false, files: Vec::new() });
                         }
-                        self.add(Item::User { text: words, queued: false, files });
+                        if !self.takes_early(early, &words, &files) {
+                            self.add(Item::User { text: words, queued: false, files });
+                        }
                     }
                     None => {
                         self.put_seam_above(&text);
-                        self.add(Item::User { text, queued: false, files });
+                        if !self.takes_early(early, &text, &files) {
+                            self.add(Item::User { text, queued: false, files });
+                        }
                     }
                 }
             }
@@ -2534,6 +2565,8 @@ impl ChatLog {
                     let over = self.steered.len().saturating_sub(MOST_STEERED);
                     self.steered.drain(..over);
                 }
+                // A turn that begins has taken what was said before the agent was up, whether or not it told it as a message (a command of its own).
+                self.early_words = None;
                 self.working = Some(Working { doing: None, began: Instant::now(), between_turns: false });
             }
             Event::Working { doing, secs } => {
@@ -2555,6 +2588,7 @@ impl ChatLog {
                 self.foreground.clear();
                 // The bridge takes the questions that it did not wait for back when the turn ends: the capsule goes with it.
                 self.later.clear();
+                self.early_words = None;
                 let (from, apart) = (self.after_footer(), self.jobs_apart());
                 if how != How::Fine {
                     self.give_up_asks();
@@ -2988,6 +3022,41 @@ impl ChatLog {
             }
         }
         self.add(item);
+    }
+
+    /// `put`, for the first message that a person said before the agent was up: it stands in the conversation at once, with the quiet mark that
+    /// says it waits (`early_mark`), and what the agent tells of it when it has it (`Event::User`) is this row and makes no second.
+    pub fn put_early(&mut self, text: String, files: Vec<String>) {
+        self.early_words = Some(text.clone());
+        self.put(Item::User { text, queued: false, files });
+    }
+
+    /// Where the row of the message that was said before the agent was up stands: the last message of the person's side, when it says those words.
+    /// None where no message waits that way, or its row is gone.
+    pub fn early_row(&self) -> Option<usize> {
+        let words = self.early_words.as_deref()?;
+        let at = self.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. }))?;
+        matches!(&self.items[at], Item::User { text, .. } if text == words).then_some(at)
+    }
+
+    /// What the row at `at` tells of itself besides its words: that it waits for the agent, or that the agent never came up to be told it.
+    pub fn early_mark(&self, at: usize) -> Option<Early> {
+        (self.early_row()? == at).then_some(if self.over { Early::NotSent } else { Early::Waits })
+    }
+
+    /// Whether the message that the agent tells is the one whose row the window put before it was up (`early`, from `early_row`): the row stays,
+    /// with the files that the agent took of those that went along, and no second row is made.
+    fn takes_early(&mut self, early: Option<usize>, words: &str, files: &[String]) -> bool {
+        let Some(at) = early else { return false };
+        let Some(Item::User { text, files: held, .. }) = self.items.get_mut(at) else { return false };
+        if text.trim() != words.trim() {
+            return false;
+        }
+        if held.as_slice() != files {
+            *held = files.to_vec();
+        }
+        self.touch(at);
+        true
     }
 
     /// Whether the card of `pointer` stands already: it is the last message of the person's side in the Thread, whatever stands after it. A quiet

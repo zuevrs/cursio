@@ -12,22 +12,22 @@ use crate::scrollsave;
 const WHO: &str = "Claude Code";
 
 /// What the program tells first in a new Thread: it has begun, and the agent is not up.
-fn on_its_way() -> Vec<Event> {
+pub(super) fn on_its_way() -> Vec<Event> {
     vec![Event::Reset, Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: false, session: None }]
 }
 
 /// The agent says that it is up.
-fn up() -> Event {
+pub(super) fn up() -> Event {
     Event::Hello { who: WHO.into(), cwd: "/w".into(), ready: true, session: Some("s-1".into()) }
 }
 
 /// The start did not come to anything: the program says why and ends.
-fn failed() -> Vec<Event> {
+pub(super) fn failed() -> Vec<Event> {
     vec![Event::Note { text: "no session: the adapter ended before it answered".into(), bad: true }, Event::Over]
 }
 
 /// A person says `text`: it is typed into the field and Return is pressed.
-fn say(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) {
+pub(super) fn say(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) {
     view.update(cx, |view, cx| {
         view.composer.update(cx, |input, cx| input.set_value(text, window, cx));
         view.empty = false;
@@ -36,7 +36,7 @@ fn say(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) {
 }
 
 /// What the window told the agent, as the words of each message.
-fn told_words() -> Vec<String> {
+pub(super) fn told_words() -> Vec<String> {
     said_so()
         .into_iter()
         .filter_map(|input| match input {
@@ -65,7 +65,7 @@ fn quiet_notes(terminal: &Entity<Terminal>, cx: &App) -> Vec<String> {
 
 /// The agent says something, and the window looks once at what it was told. The pane tells its observers after what the program printed
 /// (`Terminal::hears` does not: the Thread's view reads the log in `sync` when it is told that the pane changed).
-fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, events: Vec<Event>) {
+pub(super) fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, events: Vec<Event>) {
     cx.update_window(handle, |_, window, cx| {
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&events, cx);
@@ -77,7 +77,7 @@ fn hear(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Term
 }
 
 #[gpui_kit::test]
-fn a_message_said_while_the_agent_starts_waits_in_the_strip_and_goes_once_and_in_order_when_it_is_up(cx: &mut TestAppContext) {
+fn a_message_said_while_the_agent_starts_waits_and_goes_once_and_in_order_when_it_is_up(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, on_its_way());
     forget_told();
     cx.update_window(handle, |_, window, cx| {
@@ -85,12 +85,13 @@ fn a_message_said_while_the_agent_starts_waits_in_the_strip_and_goes_once_and_in
         say(&view, "first words", window, cx);
         say(&view, "second words", window, cx);
         assert_eq!(view.read(cx).held_words(), ["first words", "second words"], "both are held, in the order they were said");
-        assert!(view.read(cx).draft(cx).is_empty(), "the field is empty again: the words are in the strip");
+        assert!(view.read(cx).draft(cx).is_empty(), "the field is empty again: the words are in the Thread and in the strip");
         assert!(told_words().is_empty(), "nothing was told to an agent that is not up: the program does not read it yet");
-        // They are the card of the chip `Queue` over the field (build125): it is opened to see them.
+        // The first of a Thread that begins is a row of the conversation (`first_words_window`); what is said after it is the card of the chip `Queue`
+        // over the field (build125), which is opened to see it.
         let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
-        assert!(drawn.contains_key("chat-queued-strip"), "they stand in the card over the field: {:?}", drawn.keys().collect::<Vec<_>>());
-        assert!(drawn.contains_key("queue-more-0") && drawn.contains_key("queue-more-1"), "one row for each, with the menu of any queued row");
+        assert!(drawn.contains_key("chat-queued-strip"), "the second stands in the card over the field: {:?}", drawn.keys().collect::<Vec<_>>());
+        assert!(drawn.contains_key("queue-more-0") && !drawn.contains_key("queue-more-1"), "one row, for the second, with the menu of any queued row");
     })
     .unwrap();
     hear(cx, handle, &terminal, vec![up()]);
@@ -125,23 +126,25 @@ fn a_waiting_message_can_be_taken_back_or_changed_or_moved_and_is_never_told_in_
     forget_told();
     cx.update_window(handle, |_, window, cx| {
         window.render_frame(cx);
-        for words in ["one", "two", "three"] {
+        // The first message of a Thread that begins is a row of the conversation and has no line in the strip (`first_words_window`): the places
+        // below are those of the lines of the strip, and the row never moves, is not taken back and is not changed.
+        for words in ["row", "one", "two", "three"] {
             say(&view, words, window, cx);
         }
         // Moved: "three" goes before "one".
         view.update(cx, |view, cx| view.queue_move(2, 0, cx));
-        assert_eq!(view.read(cx).held_words(), ["three", "one", "two"]);
+        assert_eq!(view.read(cx).held_words(), ["row", "three", "one", "two"]);
         // Taken back: "one" is gone and is not told.
         assert!(view.update(cx, |view, cx| view.unqueue(1, "one".into(), cx)));
-        assert_eq!(view.read(cx).held_words(), ["three", "two"]);
+        assert_eq!(view.read(cx).held_words(), ["row", "three", "two"]);
         // Changed: "two" comes back into the field to be written again, and leaves the strip.
         view.update(cx, |view, cx| view.queue_edit(1, "two".into(), Vec::new(), window, cx));
-        assert_eq!(view.read(cx).held_words(), ["three"]);
+        assert_eq!(view.read(cx).held_words(), ["row", "three"]);
         assert_eq!(view.read(cx).draft(cx), "two");
     })
     .unwrap();
     hear(cx, handle, &terminal, vec![up()]);
-    assert_eq!(told_words(), ["three"], "only what is still waiting goes");
+    assert_eq!(told_words(), ["row", "three"], "only what is still waiting goes");
 }
 
 #[gpui_kit::test]
@@ -163,7 +166,7 @@ fn a_command_of_the_windows_own_cannot_be_run_before_there_is_an_agent_and_is_sa
 }
 
 #[gpui_kit::test]
-fn a_start_that_failed_keeps_what_waited_in_the_strip_and_says_nothing_of_not_being_sent(cx: &mut TestAppContext) {
+fn a_start_that_failed_keeps_what_waited_and_says_nothing_more_of_not_being_sent(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, on_its_way());
     forget_told();
     cx.update_window(handle, |_, window, cx| {
@@ -175,8 +178,8 @@ fn a_start_that_failed_keeps_what_waited_in_the_strip_and_says_nothing_of_not_be
     cx.update_window(handle, |_, window, cx| {
         assert_eq!(view.read(cx).held_words(), ["keep this one"], "the message is not lost with the start");
         assert!(told_words().is_empty(), "and it was not told to anyone");
-        let drawn = frames_with_card(window, cx, &view, "chat-foot-chip-queue");
-        assert!(drawn.contains_key("chat-queued-strip"), "it still stands in the card of the queue");
+        // It stands in the conversation, where the person said it, and its mark says that it was not sent (`first_words_window`).
+        assert_eq!(terminal.read(cx).chat().and_then(|log| log.early_mark(0)), Some(chat::Early::NotSent));
         // Return with an empty field says nothing: there is a message that waits, and no word was written.
         view.update(cx, |view, cx| view.send(window, cx));
         // Return with more words says why they were not sent only when nothing waits already.

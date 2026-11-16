@@ -19,7 +19,9 @@
 //! while its adapter is put on the computer). It is the ONE place of those words while a Thread opens ready: the field's grey words are the ordinary
 //! ones, and the pill on the field's edge no longer says them over a conversation. It comes after its own `START_AFTER`, two seconds from the beginning
 //! of the start (an agent that is up in less than that shows nothing at all; build240), it is told the time and reads no clock, it is no row, a run of pictures has it from its first frame
-//! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). It does not
+//! (`Facts::steady`), and it goes in the very frame in which the agent is up (`Standing::starts` is false from `Hello { ready: true }` on). Where the
+//! person has said something before the agent is up, which stands in the Thread as a row that waits (`Facts::words_wait`), the line is what that row waits
+//! for, and it comes `COME_AFTER` after those words and not `START_AFTER` after the start. It does not
 //! stand over the rows of a PREVIEW (a session read from its file while the agent comes up, build225): they are the Thread already, and the line would
 //! move them twice, up when it came and down when it went.
 
@@ -42,7 +44,7 @@ pub(super) const WAITS_FROM: u64 = 20;
 const WORKING: &str = "Working";
 /// How long a turn must be at work before the line comes, and how long what the agent does must stand before the line takes its words: a
 /// call that is over in less than that does not make the line blink.
-const COME_AFTER: Duration = Duration::from_millis(300);
+pub(super) const COME_AFTER: Duration = Duration::from_millis(300);
 const HOLD: Duration = Duration::from_millis(300);
 /// How far the new words of a changed verb rise to their place, in points: a word in one dim line moves a little, not the 8 that a card does.
 const ENTRY_RISE: f32 = 3.0;
@@ -301,6 +303,10 @@ pub(super) struct Facts {
     /// with its own shimmer): the line then says nothing of the verb and what it is done to, and keeps its room. It still speaks where no row can, which
     /// is a wait for an answer, a Stop that was not heard, a quiet agent and a turn that is sent again. Never of a start.
     pub carried: bool,
+    /// The person has said something before the agent is up, and it stands in the Thread as a row that waits (`ChatLog::early_row`): the line of the start
+    /// comes `COME_AFTER` after the first frame that saw those words wait, and not `START_AFTER` after the start, for the person is waiting on it now. Only
+    /// of a start.
+    pub words_wait: bool,
 }
 
 impl Facts {
@@ -363,6 +369,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
+        words_wait: false,
     })
 }
 
@@ -405,6 +412,7 @@ pub(super) fn start_facts(log: &crate::chat::ChatLog, link_down: bool, covered: 
         not_stopped: false,
         began_ago: Duration::ZERO,
         carried: false,
+        words_wait: log.early_row().is_some(),
     })
 }
 
@@ -506,6 +514,8 @@ impl Reserve {
 #[derive(Default)]
 pub(super) struct Live {
     since: Option<Instant>,
+    /// The frame's time when it first saw words of the person wait for the agent (`Facts::words_wait`): the line of the start comes `COME_AFTER` after it.
+    words: Option<Instant>,
     said: Option<(Said, Instant)>,
     up: Option<(Said, Instant)>,
     /// The count of the agent's news (`Facts::news`) that the last frame saw, and the frame's time when it first saw that count: the agent has
@@ -544,7 +554,7 @@ impl Live {
         let mut by_row = false;
         let line = match facts {
             None => {
-                (self.since, self.said, self.up, self.heard) = (None, None, None, None);
+                (self.since, self.words, self.said, self.up, self.heard) = (None, None, None, None, None);
                 (self.changed, self.entered, self.gap, self.kept) = (None, None, None, false);
                 self.waiting = false;
                 None
@@ -556,6 +566,11 @@ impl Live {
                 let line = words_with(true, facts.doing.as_deref(), secs, tries).expect("the agent is at work");
                 let said = Said { verb: line.verb.clone(), rest: line.rest.clone() };
                 let at_once = facts.steady || tries.is_some();
+                // The words of the person that wait for the agent are remembered only while every frame goes on seeing them wait (`Facts::words_wait`, of a
+                // start): any other frame, a row's work included, lets them go, so that a later start counts its wait from its own words.
+                if !(facts.start && facts.words_wait) {
+                    self.words = None;
+                }
                 let heard_at = match self.heard {
                     Some((news, at)) if news == facts.news => at,
                     _ => {
@@ -595,8 +610,15 @@ impl Live {
                     let gap = *self.gap.get_or_insert(now);
                     // A turn's line comes `COME_AFTER` after the first frame of the turn. The line of a start comes `START_AFTER` after the START, which is older
                     // than the first frame where the Thread was not in front when it opened (`began_ago`).
+                    // Where the person has said something and waits for the agent, the wait is the words' own: `COME_AFTER` after the frame that first saw
+                    // them, never later than the start's own `START_AFTER`.
                     let (waited, come) = if facts.start {
-                        (now.saturating_duration_since(since).max(facts.began_ago), START_AFTER)
+                        let by_start = now.saturating_duration_since(since).max(facts.began_ago);
+                        if facts.words_wait && by_start < START_AFTER {
+                            (now.saturating_duration_since(*self.words.get_or_insert(now)), COME_AFTER)
+                        } else {
+                            (by_start, START_AFTER)
+                        }
                     } else {
                         (now.saturating_duration_since(gap), COME_AFTER)
                     };

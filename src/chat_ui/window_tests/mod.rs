@@ -267,6 +267,7 @@ mod ways_up;
 mod family_offers;
 mod letter_on_words;
 mod live_line;
+mod first_words_window;
 mod follow_and_line;
 mod line_clear_of_row;
 mod find_strip;

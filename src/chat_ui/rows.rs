@@ -282,6 +282,10 @@ pub(super) fn signature_at(
         signature(item).hash(&mut hasher);
     }
     slots.get(at).map(|slot| (slot.head, slot.gap.to_bits(), slot.shown, slot.shut, slot.worked, slot.fresh, slot.fold, slot.over)).hash(&mut hasher);
+    // A message that was said before the agent was up has the mark that says it waits, a line more in its row, until the agent has it.
+    if matches!(item, Item::User { queued: false, .. }) {
+        log.early_mark(at).hash(&mut hasher);
+    }
     // The card of what a turn changed is part of the row that ends the turn.
     if matches!(item, Item::Footer { .. }) {
         turn_counts(&log.items, at, &super::govern::folder_of(&log.cwd)).hash(&mut hasher);
@@ -554,7 +558,15 @@ pub(super) fn row(item: &Item, ix: usize, theme: Theme, mono: &SharedString, vie
                 let carried = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| carried::facts_of(&log.items, ix))).ok().flatten();
                 match carried {
                     Some(facts) => carried::card(&facts, text, ix, theme, view, cx),
-                    None => user_row(text, files, ix, item, theme, view, group.clone(), window, cx),
+                    None => {
+                        let row = user_row(text, files, ix, item, theme, view, group.clone(), window, cx);
+                        // A message that was said before the agent was up has the quiet mark under its words, until the agent has it.
+                        let mark = view.read_with(cx, |this, cx| this.terminal.read(cx).chat().and_then(|log| log.early_mark(ix))).ok().flatten();
+                        match mark {
+                            Some(mark) => super::held::with_mark(row, mark, ix, theme),
+                            None => row,
+                        }
+                    }
                 }
             }
             Item::Said(text) => {

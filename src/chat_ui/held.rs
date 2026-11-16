@@ -1,9 +1,12 @@
 //! What is said while the agent is on its way up (build81_thread_ready_start, `b2`: a new Thread opens ready).
 //!
 //! The field of a Thread takes words from its first frame; its agent starts behind it, and that takes from under a second to a minute (the
-//! first time an agent is put on the computer). A message said before `Hello { ready: true }` waits HERE, in the window. The strip over the field
-//! shows it as it shows any message that waits, after the ones that the engine's own queue holds, and it is told to the engine in the frame in
-//! which the agent is up, once, in the order it was said.
+//! first time an agent is put on the computer). A message said before `Hello { ready: true }` waits HERE, in the window, and it is told to the
+//! engine in the frame in which the agent is up, once, in the order it was said. The FIRST message of a Thread that begins stands in the
+//! conversation at once, as a row with a quiet mark that says it waits for the agent (`show_first_words`, `with_mark`, `ChatLog::put_early`),
+//! and the field is free; the agent's telling of it, when it has it, is that row (`Event::User`) and the mark goes. What is said after the
+//! first, and everything said in a Thread that is not a plain beginning (a session that is told again, a switch of agent, a start that begins
+//! anew), is shown by the strip over the field as it shows any message that waits, after the ones that the engine's own queue holds.
 //!
 //! The engine is not asked to hold it, for three reasons that each decided it. Until the agent is spawned the program does not read what the
 //! window writes at all, and bytes written before `cursio acp` begins would reach the shell that is typing its line. What a message needs the
@@ -59,6 +62,43 @@ impl ChatView {
         self.held.push(Held { words, files });
     }
 
+    /// The first message that was said before the agent was up stands in the conversation at once, as a row with the quiet mark of a message that waits
+    /// (`ChatLog::put_early`), and the strip does not list it any more: the field is free and the words are in the Thread, where the agent's own telling of
+    /// them will stand. Only in a Thread that begins: a session that is told again, a Thread with a message already, a switch of agent and a start that
+    /// begins anew keep the strip, for what the agent tells of them stands above or below such a row. Whether the row was made.
+    pub(super) fn show_first_words(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(first) = self.held.first().cloned() else { return false };
+        let begins = !self.restarting
+            && self.terminal.read(cx).resumed_from().is_none()
+            && !self.terminal.read(cx).pointer_waits
+            && !self.terminal.read(cx).picks_wait
+            && self.terminal.read(cx).chat().is_some_and(|log| {
+                log.early_words.is_none()
+                    && !log.ready
+                    && !log.over
+                    && !log.login
+                    && !log.agentless
+                    && !log.waking
+                    && log.session.is_none()
+                    && !log.previewing()
+                    && log.seam.is_none()
+                    && log.history == 0
+                    && !log.items.iter().any(|item| matches!(item, Item::User { .. }))
+            });
+        if !begins {
+            return false;
+        }
+        self.terminal.update(cx, |terminal, cx| terminal.chat_put_early(first.words, first.files, cx));
+        true
+    }
+
+    /// How many of the messages that wait here stand in the conversation as a row and not in the strip: the first, once its row was made (and while it
+    /// is still there: a conversation that was told again from its beginning has none, and the strip lists the message again).
+    fn rows_among_held(&self, cx: &App) -> usize {
+        let Some(first) = self.held.first() else { return 0 };
+        usize::from(self.terminal.read(cx).chat().is_some_and(|log| log.early_words.as_deref() == Some(first.words.as_str()) && log.early_row().is_some()))
+    }
+
     /// What waits here, for a test to read.
     pub fn held_words(&self) -> Vec<String> {
         self.held.iter().map(|held| held.words.clone()).collect()
@@ -88,12 +128,16 @@ impl ChatView {
         }
         let given = self.terminal.update(cx, |terminal, _| std::mem::take(&mut terminal.pending_words));
         self.held.extend(given.into_iter().map(|(words, files)| Held { words, files }));
+        // The first of what was given has its row as the first of what is said here has it.
+        self.show_first_words(cx);
         self.draft_save_now(cx);
     }
 
-    /// The rows that the strip draws for them: each with its place among all that wait, after the `first` that the engine holds.
-    pub(super) fn held_rows(&self, first: usize) -> Vec<(usize, String, Vec<String>)> {
-        self.held.iter().enumerate().map(|(at, held)| (first + at, held.words.clone(), held.files.clone())).collect()
+    /// The rows that the strip draws for them: each with its place among all that wait, after the `first` that the engine holds. The message that
+    /// stands in the conversation as a row (`show_first_words`) is not one of them.
+    pub(super) fn held_rows(&self, first: usize, cx: &App) -> Vec<(usize, String, Vec<String>)> {
+        let rows = self.rows_among_held(cx);
+        self.held.iter().skip(rows).enumerate().map(|(at, held)| (first + at, held.words.clone(), held.files.clone())).collect()
     }
 
     /// The words that the draft of this pane is saved with: what waits for the agent comes first, in its order, and then what is in the field,
@@ -156,8 +200,9 @@ impl ChatView {
     }
 
     /// A message that waits here is taken back: it is not told to the agent. Whether it was there (`words` is the one that was meant, for
-    /// the case that the list has moved since).
+    /// the case that the list has moved since). `at` is its place among the lines of the strip, which the message that stands as a row is not in.
     pub(super) fn unhold(&mut self, at: usize, words: &str, cx: &mut Context<Self>) -> bool {
+        let at = at + self.rows_among_held(cx);
         if self.held.get(at).is_none_or(|held| held.words != words) {
             return false;
         }
@@ -171,6 +216,9 @@ impl ChatView {
     /// these together, which `first` of them are the engine's). One that would cross into the engine's own queue stays where it is.
     pub(super) fn hold_move(&mut self, from: usize, to: usize, first: usize, cx: &mut Context<Self>) {
         let (Some(from), Some(to)) = (from.checked_sub(first), to.checked_sub(first)) else { return };
+        // The places are those of the lines of the strip: the message that stands as a row is before all of them and never moves.
+        let rows = self.rows_among_held(cx);
+        let (from, to) = (from + rows, to + rows);
         if from >= self.held.len() || to >= self.held.len() || from == to {
             return;
         }
@@ -204,4 +252,28 @@ impl ChatView {
         cx.notify();
         true
     }
+}
+
+/// The row of a message that was said before the agent was up (`ChatLog::early_mark`), with its quiet mark under the words, at the text edge: `Waiting
+/// for the agent` while the agent is on its way, `Not sent` where the program ended before it was up (what the card over the field says of why is
+/// the start's own, and `Try again` tells the message to the next agent). The mark is the Thread's small dim words and takes the height of a button
+/// of the strip, so that the line of the start that hangs under the row comes under it and nothing moves for it. Probes `chat-early-mark-N` and
+/// `chat-early-says-WORDS`.
+pub(super) fn with_mark(row: AnyElement, mark: chat::Early, ix: usize, theme: Theme) -> AnyElement {
+    let words = match mark {
+        chat::Early::Waits => tr!("Waiting for the agent"),
+        chat::Early::NotSent => tr!("Not sent"),
+    };
+    let says = crate::probe::slug(words, || "words".to_string());
+    let line = div()
+        .w_full()
+        .h(px(STRIP))
+        .pl(px(super::user_box::TEXT_IN))
+        .flex()
+        .items_center()
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .child(words);
+    let line = named(named(line, move || format!("chat-early-mark-{ix}")), move || format!("chat-early-says-{says}"));
+    div().w_full().flex().flex_col().child(row).child(line).into_any_element()
 }
