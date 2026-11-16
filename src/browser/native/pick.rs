@@ -14,7 +14,7 @@ const MOST_BYTES: usize = 192 * 1024;
 pub const HANDLER: &str = "cursioPick";
 
 /// The script. `__READ__` is the function of `annotate.rs` that says what the protocol does not (the elements it is inside, a selector, how round it is, its styles), and
-/// `__CONFIG__` is `{nonce, accent}` as an object. It keeps nothing in the page's own world and puts what it draws in a closed shadow root over the page; while it is on, the page is
+/// `__CONFIG__` is `{nonce, edge, fill, ink}` as an object (the colour of the outline and flag, of the fill and of the text on the flag). It keeps nothing in the page's own world and puts what it draws in a closed shadow root over the page; while it is on, the page is
 /// given no click and no key of the person's (a key with Command or Control held is the window's, and goes on).
 const PICK_JS: &str = r#"(function () {
   'use strict';
@@ -33,8 +33,8 @@ const PICK_JS: &str = r#"(function () {
     P.host = document.createElement('div');
     P.host.style.cssText = 'all:initial;position:fixed;left:0;top:0;width:0;height:0;z-index:2147483647;pointer-events:none;';
     P.root = P.host.attachShadow({ mode: 'closed' });
-    P.box = make('div', 'position:fixed;box-sizing:border-box;display:none;pointer-events:none;border:2px solid ' + P.cfg.accent + ';background:' + P.cfg.fill + ';');
-    P.flag = make('div', 'position:fixed;display:none;pointer-events:none;font:11px/1.35 -apple-system,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw;padding:1px 6px;border-radius:4px;color:' + P.cfg.ink + ';background:' + P.cfg.accent + ';');
+    P.box = make('div', 'position:fixed;box-sizing:border-box;display:none;pointer-events:none;border:2px solid ' + P.cfg.edge + ';background:' + P.cfg.fill + ';');
+    P.flag = make('div', 'position:fixed;display:none;pointer-events:none;font:11px/1.35 -apple-system,system-ui,sans-serif;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:70vw;padding:1px 6px;border-radius:4px;color:' + P.cfg.ink + ';background:' + P.cfg.edge + ';');
     P.root.appendChild(P.box);
     P.root.appendChild(P.flag);
     (document.documentElement || document.body).appendChild(P.host);
@@ -195,8 +195,8 @@ const PICK_JS: &str = r#"(function () {
     if (!P.last) { return; }
     ensure();
     P.marks = P.marks.filter(function (m) { if (m.n === n) { m.box.remove(); m.badge.remove(); return false; } return true; });
-    var box = make('div', 'position:fixed;box-sizing:border-box;pointer-events:none;border:1.5px solid ' + P.cfg.accent + ';border-radius:3px;');
-    var badge = make('div', 'position:fixed;pointer-events:none;font:600 10px/1 -apple-system,system-ui,sans-serif;padding:2px 5px;border-radius:8px;color:' + P.cfg.ink + ';background:' + P.cfg.accent + ';');
+    var box = make('div', 'position:fixed;box-sizing:border-box;pointer-events:none;border:1.5px solid ' + P.cfg.edge + ';border-radius:3px;');
+    var badge = make('div', 'position:fixed;pointer-events:none;font:600 10px/1 -apple-system,system-ui,sans-serif;padding:2px 5px;border-radius:8px;color:' + P.cfg.ink + ';background:' + P.cfg.edge + ';');
     badge.textContent = String(n);
     P.root.appendChild(box);
     P.root.appendChild(badge);
@@ -213,8 +213,8 @@ const PICK_JS: &str = r#"(function () {
 })();"#;
 
 /// The script that begins a pick, with the function of `annotate.rs` in it and the session's own word (`nonce`) and the colours of the look.
-pub fn start_script(nonce: &str, accent: &str, fill: &str, ink: &str) -> String {
-    let config = json!({"nonce": nonce, "accent": accent, "fill": fill, "ink": ink});
+pub fn start_script(nonce: &str, edge: &str, fill: &str, ink: &str) -> String {
+    let config = json!({"nonce": nonce, "edge": edge, "fill": fill, "ink": ink});
     PICK_JS.replace("__CONFIG__", &config.to_string()).replace("__READ__", annotate::READ_JS)
 }
 
@@ -405,15 +405,22 @@ mod tests {
     }
 
     #[test]
-    fn a_page_of_thousands_of_children_and_very_long_words_costs_what_a_small_one_does() {
-        let children: Vec<Value> = (0..5_000).map(|n| element("span", &[("class", &format!("c{n}"))], vec![text(&"word ".repeat(400))])).collect();
-        let big = element("div", &[("class", &"x".repeat(50_000))], children);
-        let said = picked(&pick_message(NONCE, big, &"n".repeat(100_000), Value::Null));
+    fn a_page_of_hundreds_of_children_and_very_long_words_costs_what_a_small_one_does() {
+        let children: Vec<Value> = (0..300).map(|n| element("span", &[("class", &format!("c{n}"))], vec![text(&"word ".repeat(20))])).collect();
+        let big = element("div", &[("class", &"x".repeat(20_000))], children);
+        let said = picked(&pick_message(NONCE, big, &"n".repeat(20_000), Value::Null));
         let annotation = standing_read(&said);
         assert!(annotation.html.chars().count() <= annotate::MOST_HTML + 4, "{}", annotation.html.chars().count());
         assert!(annotation.text.chars().count() <= annotate::MOST_TEXT + 1);
         assert!(annotation.name.chars().count() <= annotate::MOST_NAME + 1);
         assert!(annotation.element.chars().count() <= annotate::MOST_LABEL + 1);
+    }
+
+    #[test]
+    fn a_page_of_thousands_of_children_is_refused_whole_by_its_weight_and_is_never_read() {
+        let children: Vec<Value> = (0..5_000).map(|n| element("span", &[("class", &format!("c{n}"))], vec![text(&"word ".repeat(400))])).collect();
+        let big = element("div", &[("class", &"x".repeat(50_000))], children);
+        assert!(decode(&pick_message(NONCE, big, &"n".repeat(100_000), Value::Null), NONCE).is_none());
     }
 
     #[test]
@@ -467,7 +474,7 @@ mod tests {
         let script = start_script(word, "rgb(1 2 3)", "rgba(1,2,3,0.15)", "white");
         assert!(!script.contains("__CONFIG__") && !script.contains("__READ__"));
         assert!(script.contains(annotate::READ_JS));
-        let config = json!({"nonce": word, "accent": "rgb(1 2 3)", "fill": "rgba(1,2,3,0.15)", "ink": "white"}).to_string();
+        let config = json!({"nonce": word, "edge": "rgb(1 2 3)", "fill": "rgba(1,2,3,0.15)", "ink": "white"}).to_string();
         assert!(script.contains(&config), "the word is written as JSON writes it, so no character of it ends the string");
         assert!(!script.contains("w\"o"), "an unescaped quote");
     }
