@@ -1816,7 +1816,7 @@ pub(super) struct PlanParts<'a> {
 /// thin line of how far; when it is open, the steps (done, at work, still to take: a row of the card each) or, where the list says more than the steps, its phases, and in the
 /// foot the way to the plan in the Thread.
 fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>) -> thread_card::ThreadCard {
-    use thread_card::{Foot, Head, Row, Seat};
+    use thread_card::{Foot, Head};
 
     let PlanParts { strip, steps, phases, open } = plan;
     let percent = (strip.done * 100 / strip.of.max(1)) as u32;
@@ -1861,22 +1861,12 @@ fn plan_lines(card: thread_card::ThreadCard, plan: PlanParts<'_>, theme: Theme, 
         .when(phases.is_some(), |this| this.gap(px(S2)).px(px(thread_card::SIDE)).py(px(S2)));
     // Known by name, so that a script reads what the open strip lists.
     let list = named(list, || "plan-steps".to_string());
-    let list = match phases {
-        Some(phases) => list.children(phase_rows(phases, theme, mono)),
-        None => list.children(steps.iter().enumerate().map(|(at, step)| {
-            let state = match step.status {
-                StepStatus::Done => State::Done,
-                StepStatus::Doing => State::Doing,
-                StepStatus::Pending => State::Pending,
-            };
-            let mark = state_mark(state, theme, format!("plan-step-mark-{at}-{}", state.word()));
-            let row = Row::new(("plan-step", at)).sign(mark).name(step.what.clone()).wraps();
-            match step.status {
-                StepStatus::Doing => row.medium(),
-                StepStatus::Done | StepStatus::Pending => row.quiet(),
-            }
-            .element(Seat::Field, theme, false)
-        })),
+    // A plan of many steps is shown through a window of three round the one at work (`plan_window`), in a box that is as high at every step; a short one lists them all.
+    let long = phases.is_none() && steps.len() > plan_window::ALL_UP_TO;
+    let list: AnyElement = match phases {
+        Some(phases) => list.children(phase_rows(phases, theme, mono)).into_any_element(),
+        None if long => plan_window::element(steps, theme),
+        None => list.children(steps.iter().enumerate().map(|(at, step)| step_row(at, step, theme))).into_any_element(),
     };
     // accent: press — the word button that goes to the plan in the Thread
     let to_plan = thread_card::action(("plan-reveal", 0), "plan-reveal", tr!("Go to the plan in the Thread"), legible(theme.accent, theme)).on_click(move |_: &ClickEvent, _, cx| {
@@ -1898,6 +1888,24 @@ pub(super) fn plan_strip(goal: Option<AnyElement>, plan: Option<PlanParts<'_>>, 
         None => card,
     }
     .element()
+}
+
+/// A step of the plan as a row of the card: its mark, its words (quiet but for the one at work), known as `plan-step-N` to a script.
+fn step_row(at: usize, step: &Step, theme: Theme) -> AnyElement {
+    use thread_card::{Row, Seat};
+
+    let state = match step.status {
+        StepStatus::Done => State::Done,
+        StepStatus::Doing => State::Doing,
+        StepStatus::Pending => State::Pending,
+    };
+    let mark = state_mark(state, theme, format!("plan-step-mark-{at}-{}", state.word()));
+    let row = Row::new(("plan-step", at)).sign(mark).name(step.what.clone()).wraps().mark(format!("plan-step-{at}"));
+    match step.status {
+        StepStatus::Doing => row.medium(),
+        StepStatus::Done | StepStatus::Pending => row.quiet(),
+    }
+    .element(Seat::Field, theme, false)
 }
 
 /// What a step of the plan or a to-do of a list is at, as its mark says it: ONE set of marks for the rows of the plan's card and the rows of the to-dos' drawer
@@ -2451,6 +2459,7 @@ pub(super) fn subagents_roster(
         .into_any_element()
 }
 
+mod plan_window;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
