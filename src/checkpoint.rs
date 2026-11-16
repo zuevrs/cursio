@@ -1347,10 +1347,13 @@ fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Str
     Err(always_taken())
 }
 
+/// For each store (its git folder) and scope, the highest number of a ref and the highest turn.
+type KnownNumbers = HashMap<(PathBuf, String), (u32, u32)>;
+
 /// What this process knows of the numbers in the scopes that it has made checkpoints in, by the store and the scope: the highest number of a ref, and the highest turn. A
 /// scope is the Thread's own, and the next turn of it goes on from where this process left it (`Number::Only`), so that its list is not read again.
-fn numbers() -> &'static std::sync::Mutex<HashMap<(PathBuf, String), (u32, u32)>> {
-    static NUMBERS: std::sync::OnceLock<std::sync::Mutex<HashMap<(PathBuf, String), (u32, u32)>>> = std::sync::OnceLock::new();
+fn numbers() -> &'static std::sync::Mutex<KnownNumbers> {
+    static NUMBERS: std::sync::OnceLock<std::sync::Mutex<KnownNumbers>> = std::sync::OnceLock::new();
     NUMBERS.get_or_init(|| std::sync::Mutex::new(HashMap::new()))
 }
 
