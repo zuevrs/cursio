@@ -85,7 +85,8 @@ pub struct Stops {
     pub stops: Vec<Stop>,
     /// The stop that the agent is at.
     pub current: usize,
-    /// The agent's own default, where its list has one: the stop that is `Recommended`. An agent that names none shows none.
+    /// The stop that is `Recommended`: the level that the agent recommends where it says one (AIR `recommendedValue`), else the agent's own default, where its list has one. An agent
+    /// that names none shows none.
     pub default: Option<usize>,
 }
 
@@ -103,7 +104,9 @@ impl Stops {
             .iter()
             .map(|level| Stop { value: level.value.clone(), label: level.label.clone(), tip: level.tip.clone(), own: is_own_choice(level) })
             .collect();
-        let default = stops.iter().position(|stop| stop.own);
+        // The stop that is `Recommended`: the level that the agent itself recommends (`ModelControl::recommended`) where it says one, else its own choice, where its list has one.
+        let said = control.recommended.iter().find(|(setting, _)| *setting == id).and_then(|(_, value)| stops.iter().position(|stop| stop.value == *value));
+        let default = said.or_else(|| stops.iter().position(|stop| stop.own));
         Some(Stops { id, stops, current, default })
     }
 

@@ -99,4 +99,21 @@ impl Engine {
     pub(super) fn air_prompt_sent(&mut self, out: &mut Vec<Out>) {
         self.air_suggestion(None, out);
     }
+
+    // ---- the values that the agent recommends
+
+    /// The value that each of the agent's options recommends (`_meta.jetbrains.air.recommendedValue`), told to the window when it is not what it was told last.
+    pub(super) fn air_recommended(&mut self, said: &Value, out: &mut Vec<Out>) {
+        let Some(options) = said.get("configOptions").and_then(Value::as_array) else {
+            return;
+        };
+        let values: Vec<(String, String)> = options.iter().filter_map(|option| Some((text(option, "id")?.to_string(), air::recommended_of(option)?))).collect();
+        let held = match &self.chat.recommended {
+            Some(chat::Event::Recommended { values: held }) => held.as_slice(),
+            _ => &[],
+        };
+        if held != values.as_slice() {
+            self.window(out, chat::Event::Recommended { values });
+        }
+    }
 }

@@ -89,8 +89,10 @@ fn live_control(view: &WeakEntity<ChatView>, cx: &App) -> Option<(String, chat_o
     let chat = view.upgrade()?;
     let terminal = chat.read(cx).terminal.clone();
     let log = terminal.read(cx).chat()?;
-    let control = chat_options::footer(&log.who, &log.settings).model?;
-    Some((log.who.clone(), control))
+    let mut footer = chat_options::footer(&log.who, &log.settings);
+    // What the agent recommends is the card's `Recommended` stop (`Footer::recommend`).
+    footer.recommend(&log.recommended);
+    Some((log.who.clone(), footer.model?))
 }
 
 /// Where the zone of a stop ends and the next one begins, as a fraction of the way between the first stop and the last: halfway between the

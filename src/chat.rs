@@ -628,6 +628,12 @@ pub enum Event {
     /// The agent's own record of something that went wrong with the session (AIR `sessionFailure`): ONE row of the conversation for each `Failure::id`, which a record of the same
     /// id and a higher revision takes the place of without moving it (`ChatLog::apply`); the same revision or a lower one is let go of.
     Failure { failure: Failure },
+    /// The value that the agent recommends for each of its settings that has one (AIR `recommendedValue`, `acp::air::recommended_of`), as `(setting id, value)`: the whole of them,
+    /// each time. The `Recommended` stop of the effort slider and the model's recommended row stand where the agent says. It is no part of the conversation, and what is told last is what is.
+    Recommended {
+        #[serde(default)]
+        values: Vec<(String, String)>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -1650,6 +1656,8 @@ pub struct ChatLog {
     pub editor_prefill: Option<(u64, String)>,
     /// What the agent says that the person writes next, `(seq, text)` (`Event::Suggestion`): the seq says which one a window has put away (Escape, a typed letter).
     pub suggestion: Option<(u64, String)>,
+    /// The values that the agent recommends for its settings, `(setting id, value)` (`Event::Recommended`).
+    pub recommended: Vec<(String, String)>,
     /// The last link that was to be opened `(seq, url)` (`Event::OpenUrl`); the window opens a link whose `seq` it has not seen.
     pub open_url: Option<(u64, String)>,
     /// Counts what was told, to know that something changed.
@@ -2712,6 +2720,7 @@ impl ChatLog {
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
             Event::Suggestion { text } => self.suggestion = text.map(|text| (self.told, text)),
             Event::Failure { failure } => self.record_failure(failure),
+            Event::Recommended { values } => self.recommended = values,
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
@@ -4384,6 +4393,7 @@ mod tests {
                     actions: vec![FailureAction::Retry, FailureAction::NewSession],
                 },
             },
+            Event::Recommended { values: vec![("model".into(), "sonnet".into())] },
         ];
         let key = test_key();
         for event in events {
