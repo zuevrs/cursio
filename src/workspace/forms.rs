@@ -145,6 +145,8 @@ impl Workspace {
                 ChatEvent::GitBar(step) => this.git_bar_press(id, *step, window, cx),
                 // A typed `/stage` or `/commit`: the folder of this Thread, by the same doors, and a note in the Thread that says what was done.
                 ChatEvent::GitAsk(ask) => this.git_slash(id, ask.clone(), cx),
+                // The card of what a turn did in git: the hash to the clipboard, the Branch view, the pull request's page.
+                ChatEvent::GitCard(act) => this.git_card_pressed(id, act.clone(), window, cx),
                 // Links to issues and pull requests in the Thread's answers: those of the project's own remote are read, away from the window.
                 ChatEvent::IssueRefs(refs) => this.issue_chips_read(id, refs.clone(), cx),
                 ChatEvent::ForkFrom(ix) => {

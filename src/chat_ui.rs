@@ -321,6 +321,9 @@ mod helper_group;
 mod helper_intro;
 // The comments that were put on lines of a change as ONE chip in the field and in the message that was sent: `Review` over `3 comments · 2 files` (`b2077`).
 mod review_chip;
+// The card of what a turn did in git, under the card of the files it changed: the hash, the subject, the pull request, and what its checks said (`b2072`, `b2073`).
+mod git_turn_card;
+pub use git_turn_card::GitAct;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
@@ -953,6 +956,8 @@ pub enum ChatEvent {
     GitBar(GitStep),
     /// A typed `/stage` or `/commit`: the window does it for the folder of the Thread and says what it did in a note of the Thread.
     GitAsk(GitAsk),
+    /// A press on the card of what a turn did in git: the hash, the commit, the pull request (`git_turn_card`); the window does it with the doors that exist (`Workspace::git_card_pressed`).
+    GitCard(GitAct),
     /// The Thread holds links to issues and pull requests, of any repository, that were not looked at: the window reads the ones of its own
     /// remote and keeps what GitHub says (`issue_chip`, `Workspace::issue_chips_read`).
     IssueRefs(Vec<issue_chip::Ref>),

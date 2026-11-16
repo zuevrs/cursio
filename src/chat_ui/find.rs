@@ -212,7 +212,7 @@ impl Find {
             return contains_folded(&words_at(items, at, item, pairs), needle);
         }
         match item {
-            Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } => false,
+            Item::User { queued: true, .. } | Item::Footer { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Git(_) => false,
             Item::User { text, files, .. } => {
                 contains_folded(text, needle)
                     || files
@@ -397,6 +397,7 @@ fn quick_item_sig(item: &Item) -> u64 {
         Item::Report { pane, name, state, said } => (10u8, *pane, name.len(), *state as u8, said.len(), quick_str_hash(said)).hash(&mut hasher),
         Item::RunEnded { name, how, secs, exit } => (11u8, name.len(), *how as u8, *secs, *exit).hash(&mut hasher),
         Item::Failure(failure) => (11u8, failure.id.len(), failure.revision, failure.title.len(), quick_str_hash(&failure.title), failure.details.len(), failure.actions.len()).hash(&mut hasher),
+        Item::Git(row) => (11u8, &**row).hash(&mut hasher),
     }
     hasher.finish()
 }
@@ -469,7 +470,7 @@ fn words(item: &Item) -> String {
                 }
             }
         }
-        Item::Footer { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } => {}
+        Item::Footer { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Git(_) => {}
     }
     out
 }

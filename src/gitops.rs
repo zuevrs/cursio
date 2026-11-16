@@ -161,6 +161,10 @@ pub mod history;
 mod history_tests;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use history::{FileCommit, file_log};
+/// What the commits that a turn made are, read from HEAD's own log after the turn: the card of what a turn did in git (`b2072`, N17).
+pub mod turn;
+#[cfg(test)]
+mod turn_tests;
 
 /// A commit's name: its hash, in full.
 pub type Oid = String;
