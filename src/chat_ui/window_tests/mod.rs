@@ -515,3 +515,4 @@ mod foot_axis;
 mod note_rule;
 mod ring_size;
 mod pill_goes;
+mod effort_menu_steady;
