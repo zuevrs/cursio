@@ -1970,8 +1970,10 @@ pub(super) fn all_words(kept: usize, left: usize) -> String {
 }
 
 /// The way to the whole of what a tool printed or changed, under the lines that its card shows of it, and the way back. A script
-/// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there.
-pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
+/// finds it by a name that says which way it goes, so that the name of the way that is not offered is not there. `quiet` is the way of a command's
+/// well, which says how many lines are left (`12 more lines`) in the quiet colour of the lines; the other rows have the accent word.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words: String, quiet: bool, theme: Theme, view: &WeakEntity<ChatView>) -> Option<AnyElement> {
     let (way, other) = if all { ("less", "all") } else { ("all", "less") };
     forget_named(&format!("chat-tool-{other}-{ix}"));
     if !shown {
@@ -1989,7 +1991,7 @@ pub(super) fn all_control(ix: usize, root: usize, shown: bool, all: bool, words:
         .cursor_pointer()
         .text_size(px(THREAD_META))
         // accent: press — the word button that shows all the lines of a tool
-        .text_color(legible(theme.accent, theme))
+        .text_color(if quiet { dim(theme) } else { legible(theme.accent, theme) })
         .hover_tone(&theme, Tone::Raised)
         .child(SharedString::from(words))
         .on_click(move |_: &ClickEvent, _, cx| {

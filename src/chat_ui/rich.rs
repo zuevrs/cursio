@@ -9,7 +9,8 @@ use crate::chat_tools as tools;
 use crate::design::card as anatomy;
 use crate::design::{self, Tone};
 
-/// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does).
+/// How tall a command card is at most (what is more is scrolled, as Cursor's shell card does). A well that holds more than `well::LINES` lines is
+/// not as tall as this but a whole number of lines (`well::cap`, a little under it): a box of 200 cut a line in half.
 const SHELL_MOST: f32 = 200.0;
 /// How many lines of a file a read shows, from its first, before the way to all of them.
 const HEAD: usize = 12;
@@ -462,6 +463,12 @@ pub(super) fn chevron(open: bool, moving: Option<motion::Moving>, key: (&'static
 
 /// The header, the card, and the way to all of it: what every row of a tool is, as `tool_row` sets them.
 fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, cx: &App) -> AnyElement {
+    frame_with(look, parts, body, all, false, cx)
+}
+
+/// `frame`, where the way to all of the lines may be the quiet count of a well (`quiet`: `12 more lines`, `well::more_words`) and not the accent word that
+/// the other rows have.
+fn frame_with(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement>, all: Option<(bool, String, usize)>, quiet: bool, cx: &App) -> AnyElement {
     let mut parts = parts;
     if let Some(words) = attempted_words(&look.tool.kind, look.state) {
         parts.verb = words.to_string();
@@ -563,7 +570,7 @@ fn frame(look: &Look, parts: Parts, body: impl FnOnce(bool) -> Option<AnyElement
         forget_named(&format!("chat-tool-body-{ix}"));
     }
     let words = if all_open { "Show less".to_string() } else { words };
-    card.children(all_control(ix, root, open && can, all_open, words, theme, look.view)).into_any_element()
+    card.children(all_control(ix, root, open && can, all_open, words, quiet, theme, look.view)).into_any_element()
 }
 
 /// The lines of a card, as the code view sets them, bounded. A line that is a picture the tool sent (`pictures::picture_line`) is not
@@ -651,7 +658,12 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     // marks that nobody reads, and they stay in the call (`binary_el`). It is read from the lines as they came, which `plain` takes the control marks out of.
     let binary = tools::binary_words(if tool.whole.is_empty() { lines } else { &tool.whole });
     let (kept, left) = counted(tool, lines);
-    let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL), all_words(kept, left), MOST_DETAIL));
+    // A well that holds more lines than stand in it at rest says how many are left, quietly, under its edge, and a press on that opens it to all of
+    // them (`well`, b2031): the way to all of the lines is that count, where the other rows have the accent word that says `Show all`.
+    let rows = lines.len().min(MOST_DETAIL);
+    let capped = binary.is_none() && well::capped(rows);
+    let words = if capped { well::more_words(well::lines_below(lines, kept)) } else { all_words(kept, left) };
+    let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL) || capped, words, MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
     let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
@@ -659,7 +671,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let raw = said.raw;
     let parts = Parts { verb: said.verb, object, chips, usual: (turn::opens(&tool.details) || raw.is_some()).then_some(false), line: tail_under(look) };
     let ix = look.ix;
-    frame(
+    frame_with(
         look,
         parts,
         |all_open| {
@@ -668,7 +680,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             let ink = inks_of(look, cx);
             let well = || match &binary {
                 Some(words) => binary_el(words.clone(), look),
-                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, all_open, look.view, cx),
+                None => scrolled(lit_ink(source, if all_open { usize::MAX } else { MOST_DETAIL }, look, None, &ink), ix, rows, all_open, look.theme, look.view, cx),
             };
             Some(match &raw {
                 Some(raw) if source.is_empty() => raw_el(raw, look),
@@ -677,6 +689,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
             })
         },
         all,
+        capped,
         cx,
     )
 }
@@ -725,17 +738,39 @@ fn tail_under(look: &Look) -> Option<AnyElement> {
     Some(named(div().w_full().pt(px(S1)).child(details_lit(&lines, lines.len(), look.theme, look.mono, None)), move || format!("chat-tail-{ix}")).into_any_element())
 }
 
-/// What a well holds, in a box that is as tall as its lines and no taller than `SHELL_MOST` at rest: what is more is scrolled until
-/// the card is opened to all of its lines. The box keeps its place in the Thread's own state, and the wheel reaches it where the Thread's list
-/// cannot move (`nested_scroll`).
-fn scrolled(well: AnyElement, ix: usize, all_open: bool, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+/// What a well holds, in a box that is as tall as its lines and no taller than a whole number of them (`well::cap`) at rest: what is more is scrolled
+/// until the card is opened to all of its lines. The box keeps its place in the Thread's own state, and the wheel reaches it where the Thread's list
+/// cannot move (`nested_scroll`). `rows` is how many rows the well holds at rest. Where lines lie under its edge the last of them fades into the ground
+/// of the well (b2031; not on a see-through window, which ends on the whole line and draws no gradient), and the fade goes when the box is at its end.
+fn scrolled(well: AnyElement, ix: usize, rows: usize, all_open: bool, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let card = div().id(("tool-out", ix)).w_full().rounded(px(CARD)).child(well);
     if all_open {
         return card.into_any_element();
     }
-    let card = card.max_h(px(SHELL_MOST)).overflow_y_scroll();
+    // A well of more than nine lines is nine whole lines tall and the line after them is not in the box at all; a shorter one is as tall as its lines.
+    let most = if well::capped(rows) { well::cap() } else { SHELL_MOST };
+    let card = card.max_h(px(most)).overflow_y_scroll();
     match view.read_with(cx, |this, _| this.nested.handle(ix)) {
-        Ok(handle) => nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}")),
+        Ok(handle) => {
+            let more = well::capped(rows) && well::more_below(f32::from(handle.max_offset().y), f32::from(handle.offset().y));
+            let scroller = nested_scroll::listen(card.track_scroll(&handle).into_any_element(), handle, view.clone(), format!("chat-tool-out-{ix}"));
+            let fade = (more && !theme.glass).then(|| {
+                let ground = well_ground(theme);
+                // Named `chat-well-fade-…` and not `chat-tool-…`: what counts the boxes of that prefix counts the rows.
+                named(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(well::fade_height()))
+                        .rounded_b(px(CARD))
+                        .bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(crate::design::fade(ground, 0.0), 0.0), gpui_kit::linear_color_stop(ground, 1.0))),
+                    move || format!("chat-well-fade-{ix}"),
+                )
+            });
+            div().relative().w_full().child(scroller).children(fade).into_any_element()
+        }
         Err(_) => card.into_any_element(),
     }
 }
@@ -750,7 +785,8 @@ fn slash(look: &Look, cx: &App) -> AnyElement {
     let lines = lines_of(&look.tool.details);
     let parts = Parts { verb: String::new(), object: shell_el(look.tool.title.trim(), look.theme, look.mono), chips: Vec::new(), usual: Some(true), line: None };
     let ix = look.ix;
-    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, all_open, look.view, cx)), None, cx)
+    // A reply is no output of a command with a count of lines under its edge: no rows to cap, so its box is `SHELL_MOST` tall as it was (b1813).
+    frame(look, parts, |all_open| Some(scrolled(lit(lines, MOST_CARD, look, None), ix, 0, all_open, look.theme, look.view, cx)), None, cx)
 }
 
 // ---- a file read --------------------------------------------------------------------------------------------------------------
