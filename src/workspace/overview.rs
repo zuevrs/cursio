@@ -584,6 +584,14 @@ impl Workspace {
         self.close_overview(window, cx);
     }
 
+    /// What the top of the window stands on (fix441): the window's ground, and while the Board is open on the Glass the Board's own ground (`board_ground`). The strip, the bar and the heads at the top
+    /// paint nothing of their own, so what the window is laid on IS their ground, and on the Glass it lets what is under the window through. The Board covers everything under the bar and shows none of
+    /// that, so the one row it leaves uncovered read as a hole in it: with the Board open the header stands on the same solid ground and the two are one surface. Classic's ground is solid already and
+    /// is left as it is. It is asked at each frame from the Board's open flag, as the Board's own layer is (`open_overview`, `close_overview`), so it goes with the Board and nothing stays set.
+    pub(super) fn header_ground(&self) -> Hsla {
+        if self.overview.is_some() && self.theme.glass { board_ground(&self.theme) } else { self.theme.window_ground() }
+    }
+
     /// The keyboard goes back into the overview, when one is open: what a form that came up over it does when it goes, so that the keys of the
     /// overview work at once and the frame that follows does not take the keyboard being in a pane for the person having moved on (the
     /// settling asks before each frame, so this is done in the same step that puts the form away). Whether there was one to go back to.
