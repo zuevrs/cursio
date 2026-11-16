@@ -19,7 +19,6 @@
 //! asks the rule.
 
 use super::*;
-use crate::design::Surface as _;
 use crate::glass_style::{Platform, Strength};
 use crate::theme::{Appearance, PRESSED_STEP, Theme, contrast, over, schemes};
 use gpui_kit::{Fill, Hsla, hsla};
