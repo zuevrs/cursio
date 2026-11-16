@@ -6,6 +6,10 @@
 //!
 //! The first pass of the hook (`hostile_tests`, `hostile_more_tests`) fed it the bytes and the values of a report; this one gives it names that lead
 //! somewhere that is worse than a name. The cells are `Matrix` cells (a run with `--nocapture` prints the table).
+//!
+//! For a Unix only, as its one test is: it makes a pipe with `mkfifo` and a link to itself with `std::os::unix::fs::symlink`, and the helpers, the report and the imports of
+//! this file are for that test alone, so a build for Windows leaves the whole file out.
+#![cfg(unix)]
 
 use super::*;
 use crate::testkit::matrix::Matrix;
@@ -53,7 +57,6 @@ fn naming(event: &str, name: &str) -> Value {
     })
 }
 
-#[cfg(unix)]
 #[test]
 fn a_report_that_names_a_pipe_a_huge_file_a_folder_or_a_link_to_itself_is_read_without_the_name_being_opened() {
     let scratch = Scratch::new("hooks-names");

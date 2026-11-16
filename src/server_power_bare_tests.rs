@@ -3,6 +3,10 @@
 //! asks, with the way out in its words, lets it through under one that may change files, and never looks at a person's own start. What is tried is the
 //! door's own look (`check_power`, which reads the whole request as `handle` does): no request is given to `handle`, which could open a terminal for a
 //! start that the cap let through. `vendors/power_bare_tests.rs` has the reading as arithmetic, `server_power_tests.rs` the rest of the door.
+//!
+//! For a Unix only, as each of its four tests is: the lines that they type into a pane are lines of a POSIX shell (`sh -c '...'`, `"$CURSIO_BIN"`, `cd src && claude`), and
+//! everything else here (the numbers of the panes, the lines, the server they are given) is for those tests alone, so a build for Windows leaves the whole file out.
+#![cfg(unix)]
 
 use super::power_cap::set_test_words;
 use super::*;
@@ -46,7 +50,6 @@ fn refusal(asked: &str) -> String {
     format!("refused: a helper does not get more power than its Manager: it asked {asked} and pane-{MANAGER} has less; {way}, or ask the user to start it")
 }
 
-#[cfg(unix)]
 #[test]
 fn a_manager_that_asks_is_refused_a_plain_claude_whole_and_told_how_to_start_it() {
     let (server, _kept) = seat(ASKS);
@@ -73,7 +76,6 @@ fn a_manager_that_asks_is_refused_a_plain_claude_whole_and_told_how_to_start_it(
     );
 }
 
-#[cfg(unix)]
 #[test]
 fn a_manager_that_asks_lets_a_claude_start_that_names_a_mode_that_asks_and_a_thread_that_is_started_in_one() {
     let (server, _kept) = seat(ASKS);
@@ -94,7 +96,6 @@ fn a_manager_that_asks_lets_a_claude_start_that_names_a_mode_that_asks_and_a_thr
     }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_manager_that_may_change_files_lets_a_plain_claude_start_and_a_person_is_never_capped() {
     for manager in [EDITS, &["claude"], &["claude", "--permission-mode", "acceptEdits"]] {
@@ -128,7 +129,6 @@ fn mode_is(current: &str) -> Event {
     Event::Settings { items: vec![mode] }
 }
 
-#[cfg(unix)]
 #[test]
 fn a_thread_that_is_a_manager_is_read_by_the_mode_it_is_in_and_not_by_the_words_that_began_it() {
     let server = Server::new_test_server();

@@ -512,7 +512,9 @@ pub fn kill(master: &WinPtyHandle, shell_pid: u32) {
 /// How the wait for a shell to take the terminal over ended (`wait_for_prompt`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ShellWait {
-    /// The shell turned the echo off, which it does when it is ready to edit a line itself.
+    /// The shell turned the echo off, which it does when it is ready to edit a line itself. Only a pty has an echo flag to read, so on Windows (a
+    /// pseudo-console has none: `wait_for_prompt` says `Unknown` there) nothing says it.
+    #[cfg(unix)]
     Ready,
     /// The echo was still on when the limit came: the shell is slow to start (its startup files take long), and what is typed now is echoed raw and
     /// read by the shell only when it has got through them.

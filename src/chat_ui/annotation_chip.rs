@@ -119,9 +119,10 @@ impl ChatView {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 impl ChatView {
-    /// The chip `Annotation N` taken off, as its x does it: the tests of the browser's window have no hand to press the x with.
+    /// The chip `Annotation N` taken off, as its x does it: the tests of the browser's window have no hand to press the x with. Only those tests call it, and they are for a Unix (they
+    /// hold a socket of a Unix for the page's side), so it is built where they are.
     pub fn take_off_annotation(&mut self, n: u32, cx: &mut Context<Self>) {
         let dir = context_dir();
         if let Some(at) = self.files.iter().position(|file| annotate::is_file(&file.path, &dir) && number_of(file) == Some(n)) {

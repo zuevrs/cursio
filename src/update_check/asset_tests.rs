@@ -155,6 +155,8 @@ fn code_of(text: &str) -> String {
 }
 
 /// The lines of `release.yml` from the first that has `from` in it to the first line from there on that ends with `last`, each trimmed.
+/// Only the tests that run a step with `bash` take its lines (`run_step_lines`), and those are for a Unix.
+#[cfg(unix)]
 fn lines_between(text: &str, from: &str, last: &str) -> Vec<String> {
     let lines: Vec<&str> = text.lines().collect();
     let start = lines.iter().position(|line| line.contains(from)).unwrap_or_else(|| panic!("release.yml has no line with {from:?}"));

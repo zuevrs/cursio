@@ -11,6 +11,7 @@ use super::hostile_third::need;
 use super::*;
 use crate::acp::cli::event_of;
 use crate::testkit::matrix::Matrix;
+#[cfg(unix)]
 use crate::testkit::slack_for;
 #[cfg(unix)]
 use std::sync::Arc;
