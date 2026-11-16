@@ -43,9 +43,11 @@ where claude claude-agent-acp
 cursio doctor
 ```
 
-Expect the first six lines to be folders under `C:\cp\sitting\`, and `cursio doctor` to put its data folder under `C:\cp\sitting\cursio`.
-If any of them names a folder outside `C:\cp\sitting\`, stop: a variable did not take. The carried agents need Node.js: `where node` must
-name a `node.exe`; if it finds none, type `set "PATH=C:\Users\RZuev\scoop\apps\nodejs-lts\current;%PATH%"` and read it back again.
+Expect the first six lines to be folders under `C:\cp\sitting\`; `cursio doctor` to say `ok  cursio command` with
+`C:\cp\sitting\zip\cursio.cmd` and `ok  data folder` with `%CURSIO_HOME%` (that is how it names a folder that the variable CURSIO_HOME
+points to); and, with step 1, `ok  coding agents` naming Claude Code, Codex, omp, pi and OpenCode. If a folder is outside `C:\cp\sitting\`,
+or the data folder is named by anything but `%CURSIO_HOME%`, stop: a variable did not take. The carried agents need Node.js: `where node`
+must name a `node.exe`; if it finds none, type `set "PATH=C:\Users\RZuev\scoop\apps\nodejs-lts\current;%PATH%"` and read it back again.
 
 Then the start (step 5), here and again after every Alt+Shift+Q (Quit and End All Panes), in the same window:
 
@@ -90,7 +92,7 @@ echo # Notes> notes.md
 - **Claude Code** runs through the Mac's router with a placeholder key: step 1 puts its program and the adapter that Cursio starts on the
   PATH, points it at the router and names the router's small model. Nothing in it is a key.
 - **omp, OpenCode and pi** are carried here too and set up for the router the same way; they are not part of this sitting's lines. Step 1
-  puts them on the PATH, so Cursio names five agents as installed.
+  puts them on the PATH, so Cursio finds them.
 - **Codex** speaks only the Responses API, and the router does not. What then: a stand-in that answers by fixed rules and is no model
   (point 7 has its lines), or another PC.
 - **Gemini CLI, Cursor Agent, Grok and dsh** are not carried: not on this laptop.
