@@ -44,6 +44,11 @@ const WORKING: &str = "Working";
 /// call that is over in less than that does not make the line blink.
 const COME_AFTER: Duration = Duration::from_millis(300);
 const HOLD: Duration = Duration::from_millis(300);
+/// How far the new words of a changed verb rise to their place, in points: a word in one dim line moves a little, not the 8 that a card does.
+const ENTRY_RISE: f32 = 3.0;
+/// How long a verb that has just come in is left alone: the next change of verb inside it takes the place of the old in one frame, as it did before
+/// the entry, so that calls that each last a third of a second make the words change and not dance.
+const CALM: Duration = widgets::Dur::HOLD;
 /// How long a START is quiet (build240, his A709: «может тогда не показывать что они грузятся при открытии?», and his answer after the study of ten
 /// apps, which show nothing at the open of a Thread): the line of the start comes this long after the start began, and the room and the pill that need
 /// that line to have come come with it. Two seconds is where a Thread that was opened and typed in has had its agent come up, for most agents, so the
@@ -416,6 +421,22 @@ pub(super) struct Shown {
     pub line: LiveLine,
     /// 0 to 1: how far the line has faded in (always 1 where motion is not wanted).
     pub alpha: f32,
+    /// The line changed its VERB a moment ago and the new words are coming in while the old ones go out. None for a line at rest, for new words under the
+    /// same verb (another file, another command: those take the place of the old in one frame), and where motion is not wanted.
+    pub entry: Option<Entry>,
+}
+
+/// A change of verb in the line (`Reading` to `Running`): the new words come in over `Dur::NORMAL`, rising `ENTRY_RISE` points to their place, and
+/// the old ones go up and out over `Dur::FAST`, a little above where they stood. Both are told as how far they have come, 0 to 1, and the drawing eases them.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Entry {
+    /// The verb and what it was done to, as the line said them before.
+    pub old_verb: String,
+    pub old_rest: String,
+    /// How far the new words have come in.
+    pub came: f32,
+    /// How far the old words have gone out.
+    pub went: f32,
 }
 
 /// What a frame is given: the line (none where there is none), the room that it keeps under the last row, and whether the frame has to
@@ -470,6 +491,11 @@ pub(super) struct Live {
     /// That the line has said that the agent may be waiting for an answer, and the agent's last word has said it since: it is kept while that stands,
     /// across the agent's later thoughts and counts, which come about every minute and are no answer.
     waiting: bool,
+    /// The words that the line said before its verb changed, and when the new ones began to come in (`Entry`): none once both moves are over.
+    changed: Option<(Said, Instant)>,
+    /// When the last entry began. A verb that changes again within `CALM` of it takes the place of the old in one frame, so that a run of calls that
+    /// each last a third of a second does not make the words move at each one.
+    entered: Option<Instant>,
     reserve: Reserve,
 }
 
@@ -490,6 +516,7 @@ impl Live {
         let line = match facts {
             None => {
                 (self.since, self.said, self.up, self.heard) = (None, None, None, None);
+                (self.changed, self.entered) = (None, None);
                 self.waiting = false;
                 None
             }
@@ -538,6 +565,15 @@ impl Live {
                     None => frames = true,
                     Some((up, _)) if *up != said => {
                         if at_once || now.saturating_duration_since(said_at) >= HOLD {
+                            // A new VERB comes in (the new words rise into place and the old ones go up and out); a new file or command under the same verb
+                            // takes the place of the old in one frame, and so does a verb that changes again while the last entry is still young.
+                            let enters = moves && !at_once && up.verb != said.verb && self.entered.is_none_or(|at| now.saturating_duration_since(at) >= CALM);
+                            if enters {
+                                self.changed = Some((up.clone(), now));
+                                self.entered = Some(now);
+                            } else {
+                                self.changed = None;
+                            }
                             *up = said;
                         } else {
                             frames = true;
@@ -545,12 +581,25 @@ impl Live {
                     }
                     Some(_) => {}
                 }
+                let entry = self.changed.as_ref().and_then(|(old, began)| {
+                    let gone = now.saturating_duration_since(*began);
+                    (moves && gone < widgets::Dur::NORMAL).then(|| Entry {
+                        old_verb: old.verb.clone(),
+                        old_rest: old.rest.clone(),
+                        came: (gone.as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0),
+                        went: (gone.as_secs_f32() / widgets::Dur::FAST.as_secs_f32()).min(1.0),
+                    })
+                });
+                if entry.is_none() {
+                    self.changed = None;
+                }
+                frames |= entry.is_some();
                 self.up.as_ref().map(|(up, came)| {
                     let alpha = if moves { (now.saturating_duration_since(*came).as_secs_f32() / widgets::Dur::NORMAL.as_secs_f32()).min(1.0) } else { 1.0 };
                     // The notice of a quiet agent has the Stop too, for every agent (`fix182`, b721): a person who reads `no word from OpenCode for 1m`
                     // should not have to look for the button that ends it.
                     let (time, count, tried, stop) = (line.time.clone(), line.count.clone(), line.tries.clone(), line.stop || quiet.is_some());
-                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha }
+                    Shown { line: LiveLine { verb: up.verb.clone(), rest: up.rest.clone(), time, count, tries: tried, stop, quiet, waits, not_stopped }, alpha, entry }
                 })
             }
         };
@@ -597,8 +646,34 @@ fn stop_button(theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElemen
     .into_any_element()
 }
 
+/// The words of the line that went when its verb changed, going up and out over the new ones (`Entry`): a ghost that hangs over the line at the text edge
+/// and takes no room, so nothing beside it moves.
+fn ghost(entry: &Entry) -> AnyElement {
+    let way = widgets::Tempo::LEAVE.curve.at(entry.went);
+    let old = div()
+        .absolute()
+        .left(px(super::user_box::TEXT_IN))
+        .right_0()
+        .top(px(-ENTRY_RISE * way))
+        .h_full()
+        .flex()
+        .items_center()
+        .gap(px(S1))
+        .overflow_hidden()
+        .opacity(1.0 - way)
+        .child(div().flex_none().child(SharedString::from(entry.old_verb.clone())))
+        .when(!entry.old_rest.is_empty(), |this| this.child(div().min_w_0().truncate().child(SharedString::from(entry.old_rest.clone()))));
+    named(old, || "chat-live-ghost".to_string()).into_any_element()
+}
+
 fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let line = &shown.line;
+    // The new words of a verb that changed rise into place as they clear (`Entry`); a line at rest is drawn as it always was.
+    let entering = shown.entry.is_some();
+    let (rise, ink) = shown.entry.as_ref().map_or((0.0, 1.0), |entry| {
+        let way = widgets::Tempo::ARRIVE.curve.at(entry.came);
+        (ENTRY_RISE * (1.0 - way), way)
+    });
     // The line is the one place in the window that moves for the work of its Thread (`work_motion`, A829): where it is drawn the work is told by it.
     let verb: AnyElement = if widgets::moves() && crate::work_motion::moves_for(crate::work_motion::Place::Line, true) {
         widgets::Shimmer::new(line.verb.clone()).id("chat-live-shimmer").into_any_element()
@@ -608,9 +683,15 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
     // What the line says is in the name of a second probe, so that a script reads the words from the boxes (`chat-live-says-reading-src-main-rs`).
     let says = crate::graphemes::head(&crate::probe::slug(&format!("{} {}", line.verb, line.rest), || "words".to_string()), 64).to_string();
     let verb = named(named(div().flex_none().child(verb), || "chat-live-verb".to_string()), move || format!("chat-live-says-{says}"));
+    let verb = if entering {
+        crate::probe::with_opacity(ink, (0.0, rise), div().flex_none().relative().top(px(rise)).opacity(ink).child(verb))
+    } else {
+        verb.into_any_element()
+    };
     // What counts in the line is set in digits of one width (`motion::tabular`), so that a second that goes by moves nothing beside it.
     let counts = |element: Div| element.font_features(motion::tabular());
     let inner = div()
+        .relative()
         .h(px(ROOM - AIR))
         .flex()
         .items_center()
@@ -620,7 +701,9 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
         .text_size(px(THREAD_META))
         .text_color(dim(theme))
         .child(verb)
-        .when(!line.rest.is_empty(), |this| this.child(rest_el(&line.verb, &line.rest)))
+        .when(!line.rest.is_empty(), |this| {
+            this.child(rest_el(&line.verb, &line.rest).when(entering, |rest| rest.relative().top(px(rise)).opacity(ink)))
+        })
         .when_some(line.count.clone(), |this, count| this.child(named(counts(div().flex_none()).child(SharedString::from(count)), || "chat-live-count".to_string())))
         .when_some(line.tries.clone(), |this, tries| {
             this.child(named(counts(div().flex_none()).child(SharedString::from(format!("\u{b7} {tries}"))), || "chat-live-tries".to_string()))
@@ -648,7 +731,8 @@ fn line_el(shown: &Shown, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -
             let words = div().min_w_0().truncate().text_color(legible(theme.warn, theme)).child(SharedString::from(format!("\u{b7} {not_stopped}")));
             this.child(named(named(words, || "chat-live-not-stopped".to_string()), move || format!("chat-live-not-stopped-says-{says}")))
         })
-        .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))));
+        .when(line.stop, |this| this.child(div().flex_none().ml(px(S1)).child(stop_button(theme, view, cx))))
+        .when_some(shown.entry.as_ref().filter(|entry| entry.went < 1.0), |this, entry| this.child(ghost(entry)));
     let line = named(in_column(inner), || "chat-live-line".to_string()).when(shown.alpha < 1.0, |this| this.opacity(shown.alpha));
     // The opacity is also told to the probe, as the other fades of the Thread tell theirs, so that a script's `track` reads the fade from the boxes.
     crate::probe::with_opacity(shown.alpha, (0.0, 0.0), line)
