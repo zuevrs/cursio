@@ -19,7 +19,7 @@ type Boxes = std::collections::BTreeMap<String, (f32, f32, f32, f32)>;
 type Named<'a> = (&'a str, (f32, f32, f32, f32));
 
 /// What his shot shows: Claude Code at its usual mode (`Supervised`), in the folder `~`, with `deepseek-official` at `Max`.
-fn his_thread() -> Vec<Event> {
+pub(super) fn his_thread() -> Vec<Event> {
     let mut said = fixtures::claude_code();
     for option in said["configOptions"].as_array_mut().expect("Claude has options").iter_mut() {
         match option["id"].as_str() {
@@ -41,7 +41,7 @@ fn his_thread() -> Vec<Event> {
 }
 
 /// The window `width` wide and 700 high, drawn until it settles (the bar is measured one frame after the card), and the boxes of what is named in it.
-fn drawn_in(window: &mut Window, cx: &mut App, width: f32) -> Boxes {
+pub(super) fn drawn_in(window: &mut Window, cx: &mut App, width: f32) -> Boxes {
     window.resize(gpui_kit::size(px(width), px(700.0)));
     window.bounds_changed(cx);
     for _ in 0..4 {
@@ -63,7 +63,7 @@ fn raw_middle(boxes: &Boxes, name: &str) -> f32 {
 }
 
 /// The window told where the folder stands (a branch of it), as every window does for its Threads (`workspace/forms.rs`): the Thread has the chain that says where it works, in the foot line.
-fn with_chain(cx: &mut TestAppContext, view: &Entity<ChatView>) {
+pub(super) fn with_chain(cx: &mut TestAppContext, view: &Entity<ChatView>) {
     view.update(cx, |view, _| view.set_where_source(std::rc::Rc::new(|_: &gpui_kit::App| Some(crate::chat_ui::branch_chip::WhereNow { branch: Some("main".into()), worktree: false }))));
 }
 

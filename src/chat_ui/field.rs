@@ -27,6 +27,11 @@ pub(super) const FOOT_CHIP: f32 = 24.0;
 /// How much room the foot line keeps under the card, whether anything stands in it or not. The room is held from the first frame, so that the card does not rise by it
 /// when the agent says its settings, and the band of an ended program leaves it as it was.
 pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
+/// How far in from the card's edge the foot line begins at the left. Every chip of the line has `S2` of its own before its first thing, so the line gives `SIDE` less that:
+/// what the first chip shows (its mark, or the first letter of its words) then stands `SIDE` in, on the axis of the `+` and of the words of the Thread (`user_box::TEXT_IN`), and the
+/// chip's box, the press, still begins `S2` before it (the owner's A933e: the line stood 4 to 8 points right of that axis, as if it were no part of the form). The right end of
+/// the line is `SIDE_CONTROLS` in, where the Send ends.
+pub(super) const FOOT_LEFT: f32 = SIDE - S2;
 /// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the field says the whole
 /// number itself (24 for the prose's 15 at 1.6; it was 22 for 14 at 1.6, whose 22.4 is drawn as 22) so that the card is as tall as its rows
 /// are (the field's text is the Thread's size, `PROSE`, and its line the prose's: what is written is set as it will be read). It was 19
