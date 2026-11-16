@@ -43,14 +43,16 @@ fn the_commits_that_touched_a_file_are_listed_newest_first_and_the_ones_before_a
 fn a_path_is_read_as_a_name_and_never_as_a_pattern_a_flag_or_a_way_out_of_the_project() {
     let Some(place) = Place::new("history_names") else { return };
     let repo = place.repo("p");
+    // A name that is a pattern for `x.rs` too: a star where a file can have one in its name, and where it cannot (Windows) a pair of brackets.
+    let patterned = if cfg!(windows) { "[x].rs" } else { "*.rs" };
     place.write(&repo, "x.rs", "x\n");
     place.save(&repo, "Add x");
-    place.write(&repo, "*.rs", "star\n");
+    place.write(&repo, patterned, "star\n");
     place.save(&repo, "Add the file that is called star dot rs");
     place.write(&repo, "src/deep/y.txt", "y\n");
     place.save(&repo, "Add y");
-    // A file that is called `*.rs` is not every Rust file.
-    assert_eq!(subjects(&file_log(&repo, "*.rs", 50).unwrap()), ["Add the file that is called star dot rs"]);
+    // A file that is called like a pattern is not every file that the pattern takes.
+    assert_eq!(subjects(&file_log(&repo, patterned, 50).unwrap()), ["Add the file that is called star dot rs"]);
     for path in ["", "-x", "--all", "../outside.txt", "/etc/passwd", "a/../../b"] {
         assert!(matches!(file_log(&repo, path, 50), Err(Error::BadPath { .. })), "{path:?} is no path of the project");
     }
