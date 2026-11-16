@@ -20,6 +20,18 @@ mod stamp;
 #[path = "release/windows/resource.rs"]
 mod resource;
 
+/// What cargo is told to watch when the environment says the id (`CURSIO_BUILD`, as the scripts that check the package do): what the script and the
+/// package are made of, and neither the sources nor git. An id that is said is the same whatever the tree is, so an edit of a source file or a commit
+/// cannot change it, and a cache of builds that keys the units of the package on what this script watches took the edit of one file under `src` for a
+/// reason to build the units again, also those of the build with no window, which never read a window file: the same edit made in a second checkout
+/// missed the cache for every one of them.
+const WATCHED_WHEN_SAID: &[&str] = &["build.rs", "Cargo.toml", "Cargo.lock", "assets", "extensions"];
+
+/// What cargo is told to watch when git is asked for the id: what the program is made of (the id is made again when any of it changes). The files of
+/// git that change when a commit is made or another one is checked out are not in this list, because `stamp::watched` asks git where it keeps them: in
+/// a worktree `.git` is a file and has no `HEAD` or `refs` in it. A build of a person's own says no id, so for it the sources are watched as they were.
+const WATCHED_WHEN_ASKED: &[&str] = &["build.rs", "Cargo.toml", "Cargo.lock", "src", "assets", "extensions"];
+
 /// What the environment says the build is: the id that a script of the package names, or one that is given to a build outside git.
 fn said_by_the_environment() -> Option<String> {
     std::env::var("CURSIO_BUILD").ok().map(|said| said.trim().to_string()).filter(|said| !said.is_empty())
@@ -27,12 +39,14 @@ fn said_by_the_environment() -> Option<String> {
 
 fn main() {
     println!("cargo:rerun-if-env-changed=CURSIO_BUILD");
-    // What the program is made of: the id is made again when any of it changes.
-    for path in ["build.rs", "Cargo.toml", "Cargo.lock", "src", "assets", "extensions"] {
+    let root = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
+    // Asked once, so that what is watched and the id that is stamped cannot disagree about whether the environment gave the id.
+    let said = said_by_the_environment();
+    // What the program is made of: the id is made again when any of it changes (an id that is said is not made of the tree, so then no source is watched).
+    let watched = if said.is_some() { WATCHED_WHEN_SAID } else { WATCHED_WHEN_ASKED };
+    for &path in watched {
         println!("cargo:rerun-if-changed={path}");
     }
-    let root = std::env::var_os("CARGO_MANIFEST_DIR").map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let said = said_by_the_environment();
     // And when a commit is made or another one is checked out: git is asked where it keeps that, because in a worktree `.git` is a file and has no
     // `HEAD` or `refs` in it. An id that the environment gives is not git's, so nothing of git is watched then.
     if said.is_none() {
