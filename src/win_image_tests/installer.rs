@@ -307,14 +307,23 @@ fn the_folder_menu_has_open_in_cursio_on_a_folder_and_on_its_background_and_the_
         #[cfg(windows)]
         assert!(crate::control::is_path_word(&given), "`cursio {given}` is not taken as a path to open");
     }
-    // What the README of the folder says the verb does when no window is open is what the code does: only a Mac starts the window for a folder, so on Windows the verb
-    // goes to a window that is open. The day that changes, this fails and names the sentence to mend.
+    // What the README of the folder says the verb does when no window is open is what the code does. It said "it does nothing yet", for only a Mac started the window for a
+    // folder; this is mended to the new fact: a PC starts it through the launcher of the install, the program that a double-click runs (`way_to_start` gives a PC the launcher that
+    // stands above the folder of the build, beside `current`, and `start_app` runs it apart from this program), and `open_app` is the Mac's alone. The day that changes again,
+    // this fails and names the sentence to mend.
     let open = unix(&read("src/control/open.rs"));
-    assert!(
-        open.contains("#[cfg(not(target_os = \"macos\"))]\nfn open_app(app: &Path) -> Result<(), String> {\n    Err("),
-        "Windows starts the window for a folder now: the README of release/windows says that the verb does nothing then"
-    );
-    assert!(unix(&read("release/windows/README.md")).contains("with no window open it does nothing yet"));
+    for held in [
+        "Start::Launcher(launcher) => run_launcher(&launcher),",
+        "return launcher_beside(program, is_file).map(Start::Launcher)",
+        "(is_file(&launcher) && is_file(&root.join(POINTER))).then_some(launcher)",
+        "crate::os_process::spawn_detached(&mut command)",
+        "const COMES_UP: Duration = Duration::from_secs(25);",
+    ] {
+        assert!(open.contains(held), "src/control/open.rs does not start the window of a PC as the README of release/windows says it does: `{held}` is gone");
+    }
+    let page = unix(&read("release/windows/README.md"));
+    assert!(page.contains("with no window open it starts one through `cursio-launch.exe`") && page.contains("waits up to 25 seconds"), "the README of release/windows does not say how the verb starts a window");
+    assert!(!page.contains("it does nothing yet"), "the README of release/windows says again that the verb does nothing when no window is open");
 }
 
 /// The zip has no shortcut, and says so, and says that it has no setup program yet: a person who unpacks it looks for an entry in the Start menu and for the verb in
