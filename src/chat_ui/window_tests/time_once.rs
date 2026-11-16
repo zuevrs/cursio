@@ -1,5 +1,6 @@
 //! The time of a message is said ONCE (`build126_menus_and_cards_plain`, t5; the owner asked why the time shows in several places at once while
-//! the pointer is on a message). Under an answer it is the buttons' (`msg-time-N`, at the far end of the strip, which is under the last answer of
+//! the pointer is on a message). Under an answer it is the buttons' (`msg-time-N`, right after the last button of the strip since R07, b2038, where it was at the far
+//! end of it; the strip is under the last answer of
 //! a turn that is over and, for an older answer, shows while the pointer is on it); in his own box it is the corner's (`msg-time-N`, beside the copy
 //! and take-back buttons). A label over the top edge of either (`chat-time-N`, which a pointer that had rested 300 ms on the message brought) is
 //! gone. No agent runs: the Thread is told by hand, and the clock is the window's own motion clock, moved by the test.
@@ -53,7 +54,7 @@ fn an_answer_says_its_time_once_by_its_buttons_and_none_stands_over_its_text(cx:
     assert_eq!(times_of(&found, 1), ["msg-time-1"], "one time for the answer, and it is the strip's: {:?}", found.keys().collect::<Vec<_>>());
     let (time, answer, strip) = (at(&found, "msg-time-1"), at(&found, "chat-said-1"), at(&found, "msg-strip-1"));
     assert!(time.1 >= answer.1 + answer.3 - 0.5, "it is under the text, not over it: {time:?} under {answer:?}");
-    assert!(time.0 + time.2 <= strip.0 + strip.2 + 0.5 && time.0 >= strip.0, "at the far end of the strip, inside it: {time:?} in {strip:?}");
+    assert!(time.0 + time.2 <= strip.0 + strip.2 + 0.5 && time.0 >= strip.0, "in the strip, inside it (right after its last button since R07; it was the far end): {time:?} in {strip:?}");
 }
 
 #[gpui_kit::test]
