@@ -2483,6 +2483,7 @@ pub(super) fn take_back_button(n: usize, place: usize, text: String, theme: Them
 /// What the menu on a row of the queue offers besides "Send now": to change the words (they go back to the field), to go before the
 /// message above or after the one below, or to be taken back out of the queue. `n` is the row, `place` its place among those that wait. The
 /// messages from `first_held` on wait for the agent to come up (`held`) and are moved among themselves, never into the engine's own queue.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn queue_menu(
     n: usize,
     place: usize,
@@ -2490,6 +2491,7 @@ pub(super) fn queue_menu(
     first_held: usize,
     text: String,
     files: Vec<String>,
+    side: bool,
     view: &WeakEntity<ChatView>,
 ) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
     let view = view.clone();
@@ -2503,6 +2505,10 @@ pub(super) fn queue_menu(
         if place + 1 < to {
             rows.push(("Move down", "queue-down"));
         }
+        // The line becomes a question on the side where the Thread may have one and the line carries no files (the side's field takes words).
+        if side && files.is_empty() {
+            rows.push((tr!("Move to side"), "queue-side"));
+        }
         rows.push(("Take it back", "queue-remove"));
         for (label, name) in rows {
             let (view, text, files) = (view.clone(), text.clone(), files.clone());
@@ -2515,6 +2521,7 @@ pub(super) fn queue_menu(
                             "queue-edit" => this.queue_edit(place, text.clone(), files.clone(), window, cx),
                             "queue-up" => this.queue_move(place, place - 1, cx),
                             "queue-down" => this.queue_move(place, place + 1, cx),
+                            "queue-side" => this.queue_to_side(place, text.clone(), window, cx),
                             _ => {
                                 this.unqueue(place, text.clone(), cx);
                             }

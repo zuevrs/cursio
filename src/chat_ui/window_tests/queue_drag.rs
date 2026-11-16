@@ -1,0 +1,227 @@
+//! The lines that wait, taken by hand and moved to the side (b2065, N09): a line of the queue is taken anywhere on it and let go on another, a blue line over the edge of the
+//! line that the pointer is over says where it would land, and the lines between shift by one; the menu of a line has `Move to side`, which asks the line's words on the side
+//! and takes the line out of the queue. The pointer is moved with the button down, as a hand does it, so what is tried is the kit's own drag. The rule of where a line may
+//! land and the steps of a move are `view_strips::queue_drag`'s own tests.
+
+use super::*;
+use crate::chat::{Event, Input};
+use gpui_kit::InputEvent as _;
+
+fn queued(text: &str) -> Event {
+    Event::User { text: text.into(), queued: true, files: Vec::new() }
+}
+
+/// A turn at work and three lines that wait for it, as the engine holds them.
+fn three_wait() -> Vec<Event> {
+    vec![
+        Event::Hello { who: "Claude Code".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-queue".into()) },
+        Event::User { text: "Running turn".into(), queued: false, files: Vec::new() },
+        Event::Started,
+        Event::Working { doing: Some("Inspecting".into()), secs: 3 },
+        queued("one"),
+        queued("two"),
+        queued("three"),
+    ]
+}
+
+/// What the Thread has as waiting, in order.
+fn waiting(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
+    cx.update(|cx| {
+        terminal
+            .read(cx)
+            .chat()
+            .map(|log| {
+                log.items
+                    .iter()
+                    .filter_map(|item| match item {
+                        Item::User { text, queued: true, .. } => Some(text.clone()),
+                        _ => None,
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    })
+}
+
+fn at(x: f32, y: f32) -> gpui_kit::Point<gpui_kit::Pixels> {
+    gpui_kit::point(px(x), px(y))
+}
+
+fn middle(boxes: &Boxes, name: &str) -> (f32, f32) {
+    let found = boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(boxes, "chat-queue")));
+    (found.0 + found.2 / 2.0, found.1 + found.3 / 2.0)
+}
+
+fn down(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    cx.update_window(handle, |_, window, cx| {
+        let event = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position: at(x, y), modifiers: Default::default(), click_count: 1, first_mouse: false };
+        window.dispatch_event(event.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+}
+
+/// The pointer goes to the place, with the button down.
+fn glide(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) -> Boxes {
+    cx.update_window(handle, |_, window, cx| {
+        let event = gpui_kit::MouseMoveEvent { position: at(x, y), pressed_button: Some(gpui_kit::MouseButton::Left), modifiers: Default::default() };
+        window.dispatch_event(event.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+        boxes_drawn()
+    })
+    .expect("the window is open")
+}
+
+/// The button is let go where the pointer is.
+fn release(cx: &mut TestAppContext, handle: AnyWindowHandle, (x, y): (f32, f32)) {
+    cx.update_window(handle, |_, window, cx| {
+        let event = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position: at(x, y), modifiers: Default::default(), click_count: 1 };
+        window.dispatch_event(event.to_platform_input(), cx);
+        window.render_frame(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// The line named `from` is taken in the middle, carried a little way and then to the middle of the line named `to`: what is drawn with the pointer there.
+fn carry_to(cx: &mut TestAppContext, handle: AnyWindowHandle, boxes: &Boxes, from: &str, to: &str) -> ((f32, f32), Boxes) {
+    let (start, end) = (middle(boxes, from), middle(boxes, to));
+    down(cx, handle, start);
+    glide(cx, handle, (start.0 + 6.0, start.1 + 6.0));
+    glide(cx, handle, (start.0 + 8.0, start.1 + 8.0));
+    let over = glide(cx, handle, end);
+    (end, over)
+}
+
+fn moves_told() -> Vec<(usize, usize)> {
+    said_so()
+        .into_iter()
+        .filter_map(|input| match input {
+            Input::QueueMove { from, to } => Some((from, to)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[gpui_kit::test]
+fn a_line_that_waits_is_taken_by_hand_and_let_go_on_another_which_it_goes_before_with_a_blue_line_where_it_lands(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    for n in 0..3 {
+        assert!(boxes.contains_key(format!("chat-queue-grip-{n}").as_str()), "the sign of line {n} is the arrow and the grip: {:?}", names_with(&boxes, "chat-queue"));
+    }
+    assert!(!boxes.contains_key("chat-queue-landing"), "no blue line while nothing is carried");
+    forget_told();
+    // The third goes to the place of the first: from below, so it lands over the first's top edge.
+    let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
+    let (line, first) = (over.get("chat-queue-landing").copied().unwrap_or_else(|| panic!("the blue line shows where it lands: {:?}", names_with(&over, "chat-queue"))), over["chat-queued-row-0"]);
+    assert!((line.1 + line.3 / 2.0 - first.1).abs() <= 2.0, "it is over the top edge of the line it would go before: line {line:?}, line {first:?}");
+    assert!(over.contains_key("chat-queue-ghost"), "the words of the line follow the pointer: {:?}", names_with(&over, "chat-queue"));
+    assert_eq!(waiting(cx, &terminal), ["one", "two", "three"], "nothing moved while the line is carried");
+    release(cx, handle, end);
+    assert_eq!(waiting(cx, &terminal), ["three", "one", "two"], "the line took the place of the first and the lines between shifted by one");
+    assert_eq!(moves_told(), [(2, 1), (1, 0)], "the program is told one place at a time, so that no line is put out of its order");
+    let after = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 900.0)).unwrap();
+    assert!(!after.contains_key("chat-queue-landing"), "no blue line once it was let go");
+}
+
+#[gpui_kit::test]
+fn a_line_carried_down_lands_after_the_one_it_is_over_and_the_blue_line_is_at_its_lower_edge(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    forget_told();
+    let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-0", "chat-queued-row-2");
+    let (line, last) = (over.get("chat-queue-landing").copied().unwrap_or_else(|| panic!("the blue line shows where it lands: {:?}", names_with(&over, "chat-queue"))), over["chat-queued-row-2"]);
+    assert!((line.1 + line.3 / 2.0 - (last.1 + last.3)).abs() <= 2.0, "it is at the lower edge of the line it would go after: line {line:?}, line {last:?}");
+    release(cx, handle, end);
+    assert_eq!(waiting(cx, &terminal), ["two", "three", "one"]);
+    assert_eq!(moves_told(), [(0, 1), (1, 2)]);
+}
+
+#[gpui_kit::test]
+fn a_line_let_go_on_itself_or_outside_every_line_stays_where_it_was_and_leaves_no_blue_line(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, three_wait());
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    forget_told();
+    // On itself: carried a little way and back.
+    let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-1", "chat-queued-row-1");
+    assert!(!over.contains_key("chat-queue-landing"), "no line over the line that is carried: {:?}", names_with(&over, "chat-queue"));
+    release(cx, handle, end);
+    assert_eq!(waiting(cx, &terminal), ["one", "two", "three"]);
+    // Outside: carried away from the card and let go there.
+    let start = middle(&boxes, "chat-queued-row-2");
+    down(cx, handle, start);
+    glide(cx, handle, (start.0 + 6.0, start.1 + 6.0));
+    glide(cx, handle, (start.0 + 8.0, start.1 + 8.0));
+    glide(cx, handle, (5.0, 5.0));
+    release(cx, handle, (5.0, 5.0));
+    assert_eq!(waiting(cx, &terminal), ["one", "two", "three"], "nothing moved");
+    assert!(moves_told().is_empty(), "nothing was told to the program: {:?}", moves_told());
+    let after = cx.update_window(handle, |_, window, cx| drawn_at(window, cx, 900.0)).unwrap();
+    assert!(!after.contains_key("chat-queue-landing"), "and no blue line is left behind");
+}
+
+#[gpui_kit::test]
+fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_whole(cx: &mut TestAppContext) {
+    let said = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    forget_told();
+    let boxes = cx
+        .update_window(handle, |_, window, cx| {
+            window.render_frame(cx);
+            for words in ["one", "two", "three"] {
+                view.update(cx, |view, cx| {
+                    view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+                    view.empty = false;
+                    view.send(window, cx);
+                });
+            }
+            frames_with_card(window, cx, &view, "chat-foot-chip-queue")
+        })
+        .unwrap();
+    let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
+    assert!(over.contains_key("chat-queue-landing"), "the blue line shows here too: {:?}", names_with(&over, "chat-queue"));
+    release(cx, handle, end);
+    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["three", "one", "two"], "the line that waits for the agent went to the first place, whole");
+    assert!(moves_told().is_empty(), "the program has none of them: it is not up");
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_line_has_move_to_side_where_the_thread_may_have_one_and_the_line_goes_to_the_side_and_leaves_the_queue(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _standing) = super::side::thread(cx, true);
+    cx.update(|cx| {
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::User { text: "run the tests".into(), queued: false, files: Vec::new() }, Event::Started, queued("and then check the docs")], cx)
+        })
+    });
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    assert!(boxes.contains_key("queue-more-0"), "the line has its menu: {:?}", names_with(&boxes, "queue-"));
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "queue-more-0")).unwrap();
+    cx.run_until_parked();
+    let menu = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert!(menu.contains_key("queue-side-0"), "Move to side is a row of the menu: {:?}", names_with(&menu, "queue-"));
+    forget_told();
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "queue-side-0")).unwrap();
+    cx.run_until_parked();
+    assert!(cx.update(|cx| view.read(cx).side_is_open()), "a side opened");
+    let field = cx.update(|cx| view.read(cx).side_field(cx).map(|field| field.read(cx).value().to_string()));
+    assert_eq!(field.as_deref(), Some("and then check the docs"), "the line's words are the question of the side");
+    assert!(waiting(cx, &terminal).is_empty(), "and the line is not in the queue any more: {:?}", waiting(cx, &terminal));
+    assert!(said_so().iter().any(|input| matches!(input, Input::Unqueue { at: 0, text } if text == "and then check the docs")), "the program was told to let the line go: {:?}", said_so());
+}
+
+#[gpui_kit::test]
+fn there_is_no_move_to_side_where_the_agent_cannot_fork_or_the_line_carries_files_or_a_side_is_open_already(cx: &mut TestAppContext) {
+    // An agent that did not say it can fork has no side to offer: the menu would promise what a press could not do.
+    let (_guard, handle, terminal, view, _standing) = super::side::thread(cx, false);
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::User { text: "run".into(), queued: false, files: Vec::new() }, Event::Started, queued("later")], cx)));
+    let boxes = cx.update_window(handle, |_, window, cx| drawn_with_card(window, cx, &view, "chat-foot-chip-queue", 900.0)).unwrap();
+    assert!(boxes.contains_key("queue-more-0"), "{:?}", names_with(&boxes, "queue-"));
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "queue-more-0")).unwrap();
+    cx.run_until_parked();
+    let menu = cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    assert!(menu.contains_key("queue-edit-0") || menu.keys().any(|name| name.starts_with("queue-remove")), "the menu is open: {:?}", names_with(&menu, "queue-"));
+    assert!(!menu.contains_key("queue-side-0"), "an agent that cannot fork has no Move to side: {:?}", names_with(&menu, "queue-"));
+}

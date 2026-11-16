@@ -132,6 +132,7 @@ mod plan_window;
 mod ask_lost_answer;
 mod ask_record;
 mod plan_leaves;
+mod queue_drag;
 mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
