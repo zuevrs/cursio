@@ -5,12 +5,14 @@
 //! system window's own corner of 18, so the four outer corners of a card are concentric with it; since design34 this is so in the Classic as in the Glass), and the head of the pane
 //! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
-//! the bar's one menu (the automations, the computers, Customize View, the settings, and the buttons that the calm set or the person hid) are lines of
-//! the `...` of that first head. Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
+//! the bar's one menu (Sessions, the automations, the usage and limits, the computers, the settings, and the buttons that the calm set or the person hid) and the list of
+//! notices are the menu of the `...` of that first head, and no line of the pane's is in it: the pane's menu is the right button's on the head (design59, his A886, «иначе дикий
+//! перегруз»), and the other heads, which carry nothing of the window, keep their `...` opening the pane's menu. Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
 //! that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
 
 use super::bar_menu::{MoreLine, more_lines};
-use super::menus::{LineDo, MenuLine};
+use super::menus::{LineDo, MenuLine, pictured};
+use super::pane_view::HeaderMenuDo;
 use super::*;
 use crate::sidebar::reveal::LightsSize;
 use crate::{chrome_buttons, design};
@@ -19,7 +21,7 @@ use crate::{chrome_buttons, design};
 /// the first one. None while the bar is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct OneRow {
-    /// The pane whose head is first in the row, the one at the top left: its `...` carries the lines of the bar's one menu.
+    /// The pane whose head is first in the row, the one at the top left: its `...` is the menu of the bar's lines and of the list of notices.
     pub first: Option<PaneId>,
     /// The panel of the sessions is open at the left, so that it is the first card of the row and wears the corner, and the first head does not.
     pub sessions: bool,
@@ -151,6 +153,31 @@ fn window_line(line: MoreLine) -> MenuLine {
         checked: line.checked,
         ..MenuLine::new(line.label, line.key, line.keys.unwrap_or(""), LineDo::Bar(line.what)).with_icon(line.icon)
     }
+}
+
+/// The list of notices as a line of the window's menu: the words and the picture that the pane's menu gives it where its head carries nothing of the window
+/// (`pane_view::header_menu_rows`), with the count of the problems that nobody has looked at.
+fn notices_line(unseen: usize) -> MenuLine {
+    pictured(MenuLine::new(notices_list::menu_words(unseen), "notices", "", LineDo::Head(HeaderMenuDo::Notices)))
+}
+
+/// The window's menu as the groups of a menu of a pane: the lines of the bar's one menu with a hairline where that menu has one, and the list of notices at the end of the group
+/// that stands before the settings (what the window has no button for, and what happened in it).
+fn window_groups(lines: Vec<MoreLine>, notices: MenuLine) -> Vec<Vec<MenuLine>> {
+    let mut groups: Vec<Vec<MenuLine>> = Vec::new();
+    for line in lines {
+        if line.rule || groups.is_empty() {
+            groups.push(Vec::new());
+        }
+        if let Some(group) = groups.last_mut() {
+            group.push(window_line(line));
+        }
+    }
+    match groups.len() {
+        0 => groups.push(vec![notices]),
+        len => groups[len.saturating_sub(2)].push(notices),
+    }
+    groups
 }
 
 impl Workspace {
@@ -310,12 +337,19 @@ impl Workspace {
         let _ = window;
     }
 
-    /// The lines of the bar's one menu that the head of this pane carries in its `...`: only the first head of a window in one row, since it has no bar to have them.
-    pub(super) fn window_lines_of(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<MenuLine> {
-        if self.sidebar.one_row.frame.borrow().as_ref().is_none_or(|row| row.first != Some(id)) {
+    /// Whether the head of this pane carries the window's lines in its `...`: only the first head of a window in one row, since it has no bar to have them.
+    pub(super) fn carries_window_lines(&self, id: PaneId) -> bool {
+        self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id))
+    }
+
+    /// The menu that the `...` of the head of this pane opens where the head carries the window's lines (`carries_window_lines`): the lines of the bar's one menu and the list of
+    /// notices, in groups, and not one line of the pane's (the right button on the head brings that menu up, `open_head_menu`, and not one of these is in it). No groups where the head
+    /// carries nothing of the window: its `...` opens the pane's menu (`open_head_more_menu`).
+    pub(super) fn window_groups_of(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Vec<MenuLine>> {
+        if !self.carries_window_lines(id) {
             return Vec::new();
         }
-        more_lines(&self.more_facts(cx)).into_iter().map(window_line).collect()
+        window_groups(more_lines(&self.more_facts(cx)), notices_line(self.notices_unseen()))
     }
 }
 
@@ -355,6 +389,29 @@ mod tests {
         assert_eq!(keys[..2], ["bar-board", "files"], "the buttons that are not drawn come first, as they do in the bar's own menu");
         assert!(lines.iter().all(|line| line.enabled && line.why_not.is_none()), "no line of the bar's menu is greyed");
         assert_eq!(keys.last().copied(), Some("settings"), "Settings stays the last of the bar's lines");
+    }
+
+    #[test]
+    fn the_windows_menu_is_the_bars_groups_with_the_list_of_notices_at_the_end_of_the_one_before_the_settings() {
+        use crate::workspace::bar_menu::MoreFacts;
+        let keys = |facts: &MoreFacts, unseen: usize| -> Vec<Vec<String>> {
+            window_groups(more_lines(facts), notices_line(unseen)).iter().map(|group| group.iter().map(|line| line.key.clone()).collect()).collect()
+        };
+        let group = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<Vec<_>>();
+        // A bar that has a button for all it draws: what it has none for, and the settings alone at the foot.
+        assert_eq!(keys(&MoreFacts::default(), 0), [group(&["bar-browser", "bar-schedules", "bar-subscriptions", "notices"]), group(&["settings"])]);
+        // The buttons that are not drawn are a group of their own at the top, and the computers' line is not the last of its group: what happened in the window is.
+        let away = MoreFacts { away: vec!["side-eye", "bar-board"], computers: true, ..Default::default() };
+        assert_eq!(
+            keys(&away, 0),
+            [group(&["side-eye", "bar-board"]), group(&["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "notices"]), group(&["settings"])]
+        );
+        // No line of the pane's menu is among them, and the words of the notices' line say how many problems nobody has looked at.
+        let all: Vec<String> = keys(&away, 2).into_iter().flatten().collect();
+        assert!(["paste", "split-right", "zoom", "move", "close", "copy-session-id", "manager-make"].iter().all(|key| !all.iter().any(|line| line == key)), "{all:?}");
+        assert_eq!(notices_line(0).label, "Notices");
+        assert_eq!(notices_line(2).label, "Notices (2)");
+        assert!(notices_line(0).icon.is_some() && notices_line(0).enabled, "the list of notices has its picture and can always be opened");
     }
 
     #[test]

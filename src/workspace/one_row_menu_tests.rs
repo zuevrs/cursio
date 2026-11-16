@@ -1,6 +1,6 @@
 //! The two menus of a head in a window in one row (design59, his A886 of 2026-11-15, «из списка ... надо все что касается таба вынести в меню которое при клике правой кнопки мыши вызывается.
 //! иначе дикий перегруз»): the `...` of the first head is the window's menu (the lines of the bar's one menu and the list of notices) and nothing of the pane's, and the right button on the head is the
-//! pane's menu and nothing of the window's. No line is in both.
+//! pane's menu and nothing of the window's. No line is in both. The head that carries nothing of the window keeps its `...` opening the pane's menu, so that no pane is left with no door to it.
 //!
 //! A child of the file of the one row's tests: its window, its helpers and its words.
 
@@ -8,6 +8,9 @@ use super::*;
 
 /// The lines of the bar's one menu, by the names they are known by: the window in these tests hides the board's button from the bar, and its list is away, so the funnel is a line too.
 const THE_BARS: [&str; 6] = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "settings"];
+
+/// What the window's menu holds, in the order it shows it: the bar's lines and, before the settings, the list of notices.
+const THE_WINDOWS: [&str; 7] = ["side-eye", "bar-board", "bar-browser", "bar-schedules", "bar-subscriptions", "notices", "settings"];
 
 /// A window in one row whose first pane is a Thread or a Terminal, and the second one a Terminal.
 fn one_row_with(cx: &mut TestAppContext, first_is_a_thread: bool) -> Scene {
@@ -35,10 +38,46 @@ fn pane_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId)
     })
 }
 
+/// The keys of the lines of the menu that the `...` of a head opens where the head carries the window's lines: none where it carries none.
+fn window_keys(cx: &mut TestAppContext, workspace: &Entity<Workspace>, id: PaneId) -> Vec<String> {
+    cx.update(|cx| workspace.read(cx).window_groups_of(id, cx).into_iter().flatten().map(|line| line.key).collect())
+}
+
+/// Which of `of` are among `keys`, in the order of `of`.
+fn held(keys: &[String], of: &[&'static str]) -> Vec<&'static str> {
+    of.iter().copied().filter(|key| keys.iter().any(|line| line == key)).collect()
+}
+
+/// The keys of the lines that the open menu of a pane draws, as the scripts know them (`pane-menu-KEY`) and without the prefix.
+fn open_menu_keys(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Vec<String> {
+    spots(cx, handle, "pane-menu-").into_keys().map(|name| name.trim_start_matches("pane-menu-").to_string()).collect()
+}
+
+fn close_the_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.close_pane_menu(window, cx))).expect("the window is open");
+    settle(cx);
+}
+
+/// A press of the right button on the middle of the control of this name, as the mouse makes it.
+fn right_press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+    spots(cx, handle, "");
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(gpui_kit::px(x), gpui_kit::px(y));
+    cx.update_window(handle, |_, window, cx| {
+        window.dispatch_event(
+            gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false }.to_platform_input(),
+            cx,
+        );
+        window.dispatch_event(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Right, position, modifiers: Default::default(), click_count: 1 }.to_platform_input(), cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
+    settle(cx);
+}
+
 fn the_menu_of_the_pane_has_none_of_the_windows_lines(cx: &mut TestAppContext, first_is_a_thread: bool) {
     let (_guard, _handle, workspace) = one_row_with(cx, first_is_a_thread);
     let what = if first_is_a_thread { "Thread" } else { "Terminal" };
-    let held = |keys: &[String], of: &[&'static str]| -> Vec<&'static str> { of.iter().copied().filter(|key| keys.iter().any(|line| line == key)).collect() };
     let first = pane_keys(cx, &workspace, 100);
     assert!(["paste", "split-right", "zoom", "close"].iter().all(|key| first.iter().any(|line| line == key)), "{what}: it is the pane's menu: {first:?}");
     assert_eq!(held(&first, &THE_BARS), Vec::<&str>::new(), "{what}: the menu of the first pane holds lines of the bar's menu: {first:?}");
@@ -58,4 +97,56 @@ fn the_menu_of_a_terminal_pane_has_none_of_the_windows_lines(cx: &mut TestAppCon
 #[gpui_kit::test]
 fn the_menu_of_a_thread_pane_has_none_of_the_windows_lines(cx: &mut TestAppContext) {
     the_menu_of_the_pane_has_none_of_the_windows_lines(cx, true);
+}
+
+fn the_windows_menu_has_the_windows_lines_and_none_of_the_panes(cx: &mut TestAppContext, first_is_a_thread: bool) {
+    let (_guard, _handle, workspace) = one_row_with(cx, first_is_a_thread);
+    let what = if first_is_a_thread { "Thread" } else { "Terminal" };
+    let window = window_keys(cx, &workspace, 100);
+    assert_eq!(window, THE_WINDOWS, "{what}: the first head's `...` is the bar's lines and the list of notices, in the bar's order");
+    let pane = pane_keys(cx, &workspace, 100);
+    let shared: Vec<&String> = window.iter().filter(|key| pane.contains(key)).collect();
+    assert!(shared.is_empty(), "{what}: no line is in both menus: {shared:?} of {window:?} and {pane:?}");
+    assert_eq!(held(&window, &["paste", "split-right", "split-down", "zoom", "move", "break-out", "copy-pane-number", "copy-session-id", "manager-make", "close"]), Vec::<&str>::new(), "{what}: none of the pane's lines is in the window's menu: {window:?}");
+    // The head that carries nothing of the window has no such menu: its `...` opens the pane's.
+    assert!(window_keys(cx, &workspace, 101).is_empty(), "{what}: the second head carries no line of the window");
+}
+
+#[gpui_kit::test]
+fn the_windows_menu_of_a_terminal_pane_has_none_of_the_panes_lines_and_they_share_none(cx: &mut TestAppContext) {
+    the_windows_menu_has_the_windows_lines_and_none_of_the_panes(cx, false);
+}
+
+#[gpui_kit::test]
+fn the_windows_menu_of_a_thread_pane_has_none_of_the_panes_lines_and_they_share_none(cx: &mut TestAppContext) {
+    the_windows_menu_has_the_windows_lines_and_none_of_the_panes(cx, true);
+}
+
+#[gpui_kit::test]
+fn the_dots_door_and_the_right_button_open_the_menus_that_are_theirs(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = one_row_with(cx, true);
+    let the_pane = ["paste", "split-right", "zoom", "close", "copy-session-id", "manager-make"];
+    // The `...` of the first head: the window's menu, and nothing of the pane's.
+    press(cx, handle, "pane-move-100");
+    let opened = open_menu_keys(cx, handle);
+    assert_eq!(held(&opened, &THE_WINDOWS), THE_WINDOWS, "the `...` of the first head opens the window's menu: {opened:?}");
+    assert_eq!(held(&opened, &the_pane), Vec::<&str>::new(), "and none of the pane's: {opened:?}");
+    close_the_menu(cx, handle, &workspace);
+    // The right button on that head: the pane's menu, and nothing of the window's.
+    right_press(cx, handle, "pane-head-100");
+    let opened = open_menu_keys(cx, handle);
+    assert_eq!(held(&opened, &the_pane), the_pane, "the right button on the head opens the pane's menu: {opened:?}");
+    assert_eq!(held(&opened, &THE_WINDOWS), Vec::<&str>::new(), "and none of the window's: {opened:?}");
+    close_the_menu(cx, handle, &workspace);
+    // The `...` of the head that carries nothing of the window: the pane's menu, with the list of notices that its dot is a mark of.
+    press(cx, handle, "pane-move-101");
+    let opened = open_menu_keys(cx, handle);
+    assert!(held(&opened, &["paste", "split-right", "zoom", "close"]).len() == 4 && held(&opened, &["notices"]) == ["notices"], "the other head's `...` opens the pane's menu: {opened:?}");
+    assert_eq!(held(&opened, &THE_BARS), Vec::<&str>::new(), "and none of the bar's lines: {opened:?}");
+    close_the_menu(cx, handle, &workspace);
+    // A line of the window's menu does what it did: the list of notices opens, and the menu is gone.
+    press(cx, handle, "pane-move-100");
+    press(cx, handle, "pane-menu-notices");
+    assert!(cx.update(|cx| workspace.read(cx).notices_list.open), "the list of notices is open");
+    assert!(cx.update(|cx| workspace.read(cx).pane_menu.is_none()), "and the menu is closed");
 }
