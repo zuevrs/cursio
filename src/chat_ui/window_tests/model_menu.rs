@@ -197,7 +197,9 @@ fn every_agent_has_the_rows_that_the_plan_says_and_the_ones_below_its_second_hai
                     assert_eq!(drawn, wanted, "{case}: a row for each part the agent has, from the top, and the rows of its settings under them");
                     assert_eq!(boxes.contains_key("chat-effort-card"), block, "{case}: the block of the levels is under the rows where the levels have an order, and only there");
                     assert!(!boxes.contains_key("chat-model-row-context"), "{case}: none of these says it has a choice of the window");
-                    assert!(below.iter().any(|row| row == "chat-model-row-mode") || case == "Pi", "{case}: the mode is a row of it, where the agent has one");
+                    // Mended for the owner's A933d: the mode is the chip of the foot line (drawn here, where the line has room), and the menu does not say it again.
+                    assert!(!below.iter().any(|row| row == "chat-model-row-mode"), "{case}: the mode is no row of it where its chip is in the foot line");
+                    assert_eq!(boxes.contains_key("chat-setting-mode"), case != "Pi", "{case}: the chip of the mode is in the foot line, where the agent has one");
                 }
                 Opens::List(part) => {
                     assert!(drawn.is_empty() && !boxes.contains_key("chat-model-menu"), "{case}: a menu of one row is not made: {drawn:?}");
@@ -270,11 +272,13 @@ fn a_model_that_is_listed_with_a_long_window_as_well_has_the_window_as_a_row_tha
 }
 
 // MENDED for `build43_effort_in_menu`: the row that rested first was Effort, which is the block under the rows now and opens no list; the first
-// of the two rows is the mode (the row below the second hairline that every one of these agents has) and the second is Model, as it was.
+// of the two rows is the mode (the row below the second hairline that every one of these agents has) and the second is Model, as it was. MENDED again for the owner's A933d: the mode is
+// the chip of the foot line and no row, so the first of the two rows is an option of the agent that is none of the model, the mode or the levels (`effort_menu_keys::approval`).
 #[gpui_kit::test]
 fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_row_opens_nothing(cx: &mut TestAppContext) {
-    let items = fixtures::learned(&fixtures::claude_code());
-    let modes = items.iter().find(|setting| setting.id == "mode").expect("a mode").choices.len();
+    let mut items = fixtures::learned(&fixtures::claude_code());
+    items.push(super::effort_menu_keys::approval());
+    let modes = items.iter().find(|setting| setting.id == "approval").expect("an option").choices.len();
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     cx.update_window(handle, |_, window, cx| {
         pane(window, cx, 860.0);
@@ -284,11 +288,11 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     .unwrap();
     let moves = crate::widgets::moves();
     // A pointer that comes to a row and stays opens its list once it has rested; where nothing moves (reduced motion) it opens at once.
-    cx.update_window(handle, |_, window, cx| point_at(window, cx, "chat-model-row-mode")).unwrap();
+    cx.update_window(handle, |_, window, cx| point_at(window, cx, "chat-model-row-approval")).unwrap();
     if moves {
         cx.update_window(handle, |_, window, cx| {
             let early = drawn_again(window, cx);
-            assert!(!early.contains_key("chat-model-side") && early.contains_key("chat-model-row-mode-lit"), "the row is lit at once and its list waits: {:?}", names_with(&early, "chat-"));
+            assert!(!early.contains_key("chat-model-side") && early.contains_key("chat-model-row-approval-lit"), "the row is lit at once and its list waits: {:?}", names_with(&early, "chat-"));
         })
         .unwrap();
         cx.executor().advance_clock(REST - Duration::from_millis(40));
@@ -299,7 +303,7 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     }
     cx.update_window(handle, |_, window, cx| {
         let open = drawn_again(window, cx);
-        assert!(open.contains_key("chat-model-side") && names_with(&open, "chat-setting-mode-").len() == modes, "the list of the mode is open: {:?}", names_with(&open, "chat-"));
+        assert!(open.contains_key("chat-model-side") && names_with(&open, "chat-setting-approval-").len() == modes, "the list of the option is open: {:?}", names_with(&open, "chat-"));
         // The pointer goes to the other row and passes: nothing of Model opens before it has rested, and the list of the mode stays until it does.
         point_at(window, cx, "chat-model-row-model");
     })
@@ -309,16 +313,16 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             let passing = drawn_again(window, cx);
-            assert!(names_with(&passing, "chat-setting-model-").is_empty() && !names_with(&passing, "chat-setting-mode-").is_empty(), "{:?}", names_with(&passing, "chat-"));
+            assert!(names_with(&passing, "chat-setting-model-").is_empty() && !names_with(&passing, "chat-setting-approval-").is_empty(), "{:?}", names_with(&passing, "chat-"));
             // And it leaves for the mode again before the rest: Model's list never opens.
-            point_at(window, cx, "chat-model-row-mode");
+            point_at(window, cx, "chat-model-row-approval");
         })
         .unwrap();
         cx.executor().advance_clock(REST + Duration::from_millis(60));
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| {
             let after = drawn_again(window, cx);
-            assert!(names_with(&after, "chat-setting-model-").is_empty() && names_with(&after, "chat-setting-mode-").len() == modes, "{:?}", names_with(&after, "chat-"));
+            assert!(names_with(&after, "chat-setting-model-").is_empty() && names_with(&after, "chat-setting-approval-").len() == modes, "{:?}", names_with(&after, "chat-"));
             point_at(window, cx, "chat-model-row-model");
         })
         .unwrap();
@@ -327,8 +331,8 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
     }
     cx.update_window(handle, |_, window, cx| {
         let rested = drawn_again(window, cx);
-        assert!(names_with(&rested, "chat-setting-mode-").is_empty() && names_with(&rested, "chat-setting-model-").len() == 3, "the list of Model has taken its place: {:?}", names_with(&rested, "chat-"));
-        assert!(rested.contains_key("chat-model-row-model-lit") && !rested.contains_key("chat-model-row-mode-lit"));
+        assert!(names_with(&rested, "chat-setting-approval-").is_empty() && names_with(&rested, "chat-setting-model-").len() == 3, "the list of Model has taken its place: {:?}", names_with(&rested, "chat-"));
+        assert!(rested.contains_key("chat-model-row-model-lit") && !rested.contains_key("chat-model-row-approval-lit"));
     })
     .unwrap();
 }
@@ -338,7 +342,8 @@ fn the_pointer_at_rest_on_a_row_opens_its_list_and_one_that_only_passes_over_a_r
 // row that Return opens a list from, third before, is the first (Context) here.
 #[gpui_kit::test]
 fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_return_does_the_same(cx: &mut TestAppContext) {
-    let items = with_all_three();
+    let mut items = with_all_three();
+    items.push(super::effort_menu_keys::approval());
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let lit = |boxes: &Boxes| -> Vec<String> { names_with(boxes, "chat-model-row-").into_iter().filter(|name| name.ends_with("-lit")).collect() };
     step(cx, handle, |window, cx| {
@@ -352,9 +357,9 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     press(cx, handle, "down");
     assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-model-lit"], "and down again to the last of the two above the second hairline");
     // Mended for `build16_form_calm`: the mode is a row under the second hairline (the one row below it for this agent: no usage and no plan was
-    // said), and the keys walk through it as through the rows above.
+    // said), and the keys walk through it as through the rows above. Mended for the owner's A933d: the mode is the chip of the foot line, so the row below the hairline is another option.
     press(cx, handle, "down");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and on to the row of the mode below the second hairline");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and on to the row of the option below the second hairline");
     press(cx, handle, "down");
     assert!(lit(&seen(cx, handle)).is_empty(), "and on to the block of the levels, which is no row and has none lit");
     press(cx, handle, "down");
@@ -362,7 +367,7 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
     press(cx, handle, "up");
     assert!(lit(&seen(cx, handle)).is_empty(), "up goes round the other way, to the block");
     press(cx, handle, "up");
-    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-mode-lit"], "and up again to the last row");
+    assert_eq!(lit(&seen(cx, handle)), ["chat-model-row-approval-lit"], "and up again to the last row");
     press(cx, handle, "up");
     let at_model = seen(cx, handle);
     assert_eq!(lit(&at_model), ["chat-model-row-model-lit"], "and up again to the model");
@@ -393,7 +398,8 @@ fn the_arrows_walk_the_rows_and_right_opens_the_list_of_the_row_that_is_lit_and_
 
 #[gpui_kit::test]
 fn left_and_escape_shut_the_list_first_and_the_menu_next(cx: &mut TestAppContext) {
-    let items = with_all_three();
+    let mut items = with_all_three();
+    items.push(super::effort_menu_keys::approval());
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let has_menu = |boxes: &Boxes| boxes.contains_key("chat-model-menu");
     let has_list = |boxes: &Boxes| boxes.contains_key("chat-model-side");
@@ -435,7 +441,7 @@ fn left_and_escape_shut_the_list_first_and_the_menu_next(cx: &mut TestAppContext
     assert!(!has_menu(&seen(cx, handle)));
     // And a list that is opened and left again, row after row, leaves nothing open.
     step(cx, handle, |window, cx| press_chip(window, cx, &items));
-    for row in ["context", "mode", "model"] {
+    for row in ["context", "approval", "model"] {
         click(cx, handle, &format!("chat-model-row-{row}"));
         press(cx, handle, "left");
     }

@@ -136,9 +136,8 @@ pub(super) fn menu_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, termi
     .unwrap()
 }
 
-/// What the list of the MODE of an agent draws, a mode that is its usual being no chip of the bar (`build16_form_calm`): the list is reached as every
-/// setting that is not in the bar is, through the chip of the model, and then the row of the mode below the second hairline of its first menu. The
-/// list is the one that the mode's own chip opens, with its rows named as they were (`chat-setting-{id}-{value}`, `chat-menu-{id}-{value}-title` ...).
+/// What the list of the MODE of an agent draws: the list that the mode's own chip in the foot line opens (the first menu of the model has no second door to it, the owner's A933d),
+/// with its rows named as they were (`chat-setting-{id}-{value}`, `chat-menu-{id}-{value}-title` ...).
 pub(super) fn mode_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, who: &str, items: &[chat::Setting]) -> Boxes {
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     cx.update_window(handle, |_, window, cx| {
@@ -150,9 +149,7 @@ pub(super) fn mode_boxes(cx: &mut TestAppContext, handle: AnyWindowHandle, termi
         });
         view.update(cx, |_, cx| cx.notify());
         window.render_frame(cx);
-        window.click(("setting", chip_of(items, "model")), cx);
-        window.render_frame(cx);
-        open_part(window, cx, "mode")
+        open_mode_menu(window, cx)
     })
     .unwrap()
 }
@@ -170,6 +167,14 @@ pub(super) fn close_menu(window: &mut Window, cx: &mut App) {
         window.press("escape", cx);
         window.render_frame(cx);
     }
+}
+
+/// The menu of the mode, opened as a hand opens it since the first menu of the model has no second door to it (the owner's A933d): by the chip of the mode in the foot line, which is where
+/// the mode is. What is drawn after the press is the list of its values, `chat-setting-mode-{value}`. Where the foot line has no room for the chip it is the row `chat-model-row-mode`
+/// of the first menu that opens it, and a test of that width presses that row.
+pub(super) fn open_mode_menu(window: &mut Window, cx: &mut App) -> Boxes {
+    click_on(window, cx, "chat-setting-mode");
+    drawn_again(window, cx)
 }
 
 /// What the window draws now, once what was drawn before is forgotten.
@@ -654,11 +659,17 @@ fn each_mode_is_a_dot_and_its_name_on_one_line_with_its_note_under_it_on_two_lin
     let mut longest: Option<(usize, f32, String)> = None;
     let mut widest = 0.0f32;
     for (agent, who, items) in the_seven() {
-        let Some(mode) = crate::chat_options::footer(who, &items).mode else {
+        let footer = crate::chat_options::footer(who, &items);
+        let Some(mode) = footer.mode.as_ref() else {
             assert_eq!(who, "Pi", "{agent}: only Pi has no mode");
             continue;
         };
-        // Mended for `build16_form_calm`: the mode is no chip of the bar while it is the usual, so its list is the one beside its row in the model's menu.
+        // Mended for the owner's A933d: the list of every value of the mode is what the chip of the mode in the foot line opens where the agent's values have no level of the three (omp,
+        // Cursor Agent, OpenCode and dsh); Claude and Codex open the menu of the levels, a row for each level and the plan, which the tests of `access` look at, and the model's menu has no
+        // row of the mode for them to open this list from.
+        if crate::chat_ui::access::plan_of(who, &footer, None).is_some_and(|plan| plan.own.is_none()) {
+            continue;
+        }
         let boxes = mode_boxes(cx, handle, &terminal, &view, who, &items);
         for row in &mode.rows {
             let slug = crate::probe::slug(&row.value, || "value".to_string());
@@ -886,14 +897,14 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         }
         assert_eq!(shut["chat-setting-model"].3, slots::HEIGHT, "the chip is as high as the bar");
 
-        // The menu of the model has the rest under its second hairline, in the order of the agent: the mode, and the collaboration mode, a
-        // choice with its words once at its head. Fast mode is not a row of it: it is one row of the list of models (`fast_mode_home`).
+        // The menu of the model has the rest under its second hairline, in the order of the agent: the collaboration mode, a choice with its words once at its head (the
+        // access is the chip that the bar has, and no row of this menu: the owner's A933d). Fast mode is not a row of it: it is one row of the list of models (`fast_mode_home`).
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
         let rows = names_with(&first, "chat-model-row-");
         // MENDED for `build43_effort_in_menu`: Effort is no row, its levels are the block under the rows (it stands in the first menu); and the search
         // for Fast mode looks for its own name (`fast-mode`): the block has a label `Faster`, named `chat-effort-faster`, which a bare `fast` found.
-        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
+        assert_eq!(rows, ["chat-model-row-model", "chat-model-row-collaboration-mode"], "from the top, and the levels are the block under them");
         assert!(first.contains_key("chat-effort-card") && !first.contains_key("chat-model-row-effort"), "Codex's levels are the block of the menu: {:?}", names_with(&first, "chat-"));
         assert!(names_with(&first, "chat-").iter().all(|name| !name.contains("fast-mode")), "Fast mode is no row of the first menu: {:?}", names_with(&first, "chat-"));
         click_on(window, cx, "chat-model-row-collaboration-mode");

@@ -70,34 +70,35 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
 }
 
 #[gpui_kit::test]
-fn the_first_menu_of_the_model_has_the_mode_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar(cx: &mut TestAppContext) {
+fn the_first_menu_of_the_model_has_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar_and_not_the_mode_that_the_foot_line_has(cx: &mut TestAppContext) {
     let _told = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     cx.update(|cx| view.update(cx, |view, cx| view.set_plugin_actions(vec![plugin_button("demo", "review", "Review this")], cx)));
     step(cx, handle, |window, cx| {
         let rest = drawn_at(window, cx, 860.0);
-        assert_eq!(assert_the_bar(&rest, "with everything told"), WITH_CONTEXT, "a Thread with its context told, its plan told and a plugin has the access chip and the ring, and the plan and the plugin are rows of the menu");
+        assert_eq!(assert_the_bar(&rest, "with everything told"), WITH_CONTEXT, "a Thread with its context told, its plan told and a plugin has the access chip and the ring, and the plan and the plugin are rows of the menu (the access is not: the chip says it)");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
         // MENDED for `build43_effort_in_menu`: how much it thinks is no row any more, it is the block of the levels under the last row (checked below);
-        // the rows are the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar.
+        // the rows are the model, and under the second hairline the plan and the plugin, in the order of the old bar. MENDED for the owner's A933d: the access is the chip of the foot
+        // line, which has room for it at 860 points, and the menu does not say it again (where the line has no room it is a row again: `tests/mode_in_foot.rs`).
         assert_eq!(
             rows_of_the_menu(&open),
-            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
-            "the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870); how much it thinks is the block below them"
+            ["chat-model-row-model", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
+            "the model, and under the second hairline the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870; the mode is the chip's: A933d); how much it thinks is the block below them"
         );
         let (last, block) = (open["chat-model-row-plugin-demo-review"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
         assert!(block.1 >= last.1 + last.3, "the block of the levels is under the last row: {last:?} {block:?}");
-        // The hairline: there is room between the model's row and the mode's that the rows below do not have between themselves.
+        // The hairline: there is room between the model's row and the first below it that the rows below do not have between themselves.
         let gap = |upper: &str, lower: &str| open[lower].1 - (open[upper].1 + open[upper].3);
-        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-mode", "chat-model-row-left"));
-        assert!(rule > between + 1.0, "a hairline stands between the model and the mode, and none between the rows under it: {rule} {between}");
-        assert!((gap("chat-model-row-left", "chat-model-row-plugin-demo-review") - between).abs() <= 0.5, "the rows under it are as close as rows are");
-        // Each row is known by the name of the control that it took the place of, at the same place.
-        for (row, old) in [("mode", "chat-opt-mode"), ("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
+        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-left"), gap("chat-model-row-left", "chat-model-row-plugin-demo-review"));
+        assert!(rule > between + 1.0, "a hairline stands between the model and the plan, and none between the rows under it: {rule} {between}");
+        // Each row is known by the name of the control that it took the place of, at the same place. (The mode's chip is in the foot line and no row of this menu took its place.)
+        for (row, old) in [("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
             assert_eq!(open[old], open[&format!("chat-model-row-{row}")], "{old} is the row {row}: {:?}", names_with(&open, "chat-"));
         }
+        assert!(rest.contains_key("chat-opt-mode") && !open.contains_key("chat-model-row-mode"), "the mode has the chip and no row: {:?}", names_with(&open, "chat-"));
     });
 }
 
@@ -119,7 +120,7 @@ fn the_menu_has_no_row_of_the_context_at_any_figure_and_the_ring_is_in_the_bar_a
 }
 
 #[gpui_kit::test]
-fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_row_stays_in_the_menu(cx: &mut TestAppContext) {
+fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_menu_has_no_row_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude"), claude_settings("plan")]);
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
@@ -127,17 +128,18 @@ fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_ro
         assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "and it keeps both its names");
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
-        assert!(open.contains_key("chat-model-row-mode"), "the first menu has the row of the mode as well: {:?}", rows_of_the_menu(&open));
+        // Mended for the owner's A933d: the chip is the one door to the mode while the foot line has room for it.
+        assert!(!open.contains_key("chat-model-row-mode"), "the first menu has no row of the mode as well: {:?}", rows_of_the_menu(&open));
     });
     step(cx, handle, close_menu);
-    // Chosen back to the usual: the chip stays (it says the level now), and the row stays.
+    // Chosen back to the usual: the chip stays (it says the level now), and the menu still has no row.
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[claude_settings("default")], cx));
         let boxes = drawn_at(window, cx, 860.0);
         assert_eq!(assert_the_bar(&boxes, "in Default"), WITH_MODE, "the usual mode is told like the others");
         assert!(boxes.contains_key("chat-opt-mode") && boxes.contains_key("chat-setting-mode"), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
-        assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the row is there for the usual too");
+        assert!(!drawn_again(window, cx).contains_key("chat-model-row-mode"), "no row of the mode for the usual either");
     });
 }
 

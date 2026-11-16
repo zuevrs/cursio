@@ -74,9 +74,9 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     }
 
     // The first menu of the model keeps the rest below its second hairline: the Collaboration mode, its two values and what it is for, once.
-    // Nothing of Fast mode is a row of it (it is a row of the list of models).
+    // Nothing of Fast mode is a row of it (it is a row of the list of models). Mended for the owner's A933d: the access is the chip in the bar and has no row here.
     let first = the_first_menu(cx, handle);
-    assert!(first.contains_key("chat-model-row-mode") && first.contains_key("chat-model-row-collaboration-mode"), "the rows of the settings: {:?}", names_with(&first, "chat-"));
+    assert!(first.contains_key("chat-model-row-collaboration-mode") && !first.contains_key("chat-model-row-mode"), "the rows of the settings: {:?}", names_with(&first, "chat-"));
     assert!(names_with(&first, "chat-model-row-").iter().all(|name| !name.contains("fast")), "no row of Fast mode in it: {:?}", names_with(&first, "chat-"));
     let dots = cx
         .update_window(handle, |_, window, cx| {

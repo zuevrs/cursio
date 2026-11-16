@@ -1023,9 +1023,8 @@ fn footer_chips_today_for_each_of_the_seven_agents_real_payloads(cx: &mut TestAp
                 cx.notify();
                 view.settings_row(cx).expect("settings_row returns Some for non-empty settings")
             });
-            // Every agent here is in the mode that it begins in, and the access chip is in the bar for each that has a mode (the mode is also the row `chat-model-row-mode`
-            // under the second hairline of the model's menu, `window_tests/form_calm_rest.rs`); each of the other settings has a chip only while it is not at its usual
-            // value (`OtherControl::chip`).
+            // Every agent here is in the mode that it begins in, and the access chip is in the bar for each that has a mode (and the model's menu has no second door to it,
+            // the owner's A933d, `window_tests/form_calm_rest.rs`); each of the other settings has a chip only while it is not at its usual value (`OtherControl::chip`).
             let picks = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Model | Slot::Mode)).count();
             let chips = entries.iter().filter(|entry| matches!(entry.slot(), Slot::Other(_))).count();
             let differing: Vec<&crate::chat_options::OtherControl> = footer.others.iter().filter(|other| other.chip.is_some()).collect();
@@ -1115,9 +1114,11 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
         assert!(!boxes.contains_key("chat-plan-left"), "plenty left is no chip of the bar: {boxes:?}");
         click_on(window, cx, "chat-setting-model");
         let first = drawn_again(window, cx);
-        let (row, mode) = (first["chat-model-row-left"], first["chat-model-row-mode"]);
+        // Mended for the owner's A933d: the mode is the chip of the foot line and no row of this menu, so the plan's row is the first below the second hairline, after the model's.
+        let (row, model) = (first["chat-model-row-left"], first["chat-model-row-model"]);
+        assert!(!first.contains_key("chat-model-row-mode"), "the mode stands in the foot line and the menu does not say it again: {:?}", names_with(&first, "chat-model-row-"));
         assert_eq!(first["chat-plan-left"], row, "the row is known by the name of the chip that it replaces: {:?}", names_with(&first, "chat-"));
-        assert!(row.1 > mode.1, "after the mode, below the second hairline: {mode:?} {row:?}");
+        assert!(row.1 > model.1, "after the model, below the second hairline: {model:?} {row:?}");
     })
     .unwrap();
     shut(cx);
