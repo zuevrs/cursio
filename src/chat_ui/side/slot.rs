@@ -177,6 +177,19 @@ impl ChatView {
         cx.notify();
     }
 
+    /// `Move to side` in the menu of a line that waits for its turn (`cards::queue_menu`, b2065): the line's words are asked on the side instead, in a card that
+    /// opens with them in its field and sends them by itself when the side is up (`SideCard::hold`), and the line leaves the queue. The line leaves only where the side
+    /// opened, so that a Thread that may not have one (`side_offer`), or a side that is open already (there is one for each Thread), loses nothing.
+    pub(crate) fn queue_to_side(&mut self, place: usize, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        if self.side.open.is_some() || !self.ask_on_the_side(window, cx) {
+            return;
+        }
+        if let Some(open) = &self.side.open {
+            open.card.update(cx, |card, cx| card.hold(&text, window, cx));
+        }
+        self.unqueue(place, text, cx);
+    }
+
     /// The side ends: its program is told to stop, its card goes, and nothing of it is left in this Thread (it never put a row in it).
     pub(crate) fn end_side(&mut self, cx: &mut Context<Self>) {
         if let Some(open) = self.side.open.take() {

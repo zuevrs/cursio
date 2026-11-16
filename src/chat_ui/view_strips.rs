@@ -1,5 +1,8 @@
 use super::*;
 
+/// The lines that wait, taken by hand (b2065): the grip, the blue line of the landing, the move.
+pub(in crate::chat_ui) mod queue_drag;
+
 impl ChatView {
     // ---- the line under the messages
 
@@ -290,6 +293,8 @@ impl ChatView {
         }
         let total = rows.len();
         let all_gone = rows.is_empty();
+        // `Move to side` is in the menu of a line where this Thread may be asked something on the side and none is open (`queue_to_side`).
+        let side_ok = !self.side_is_open() && self.side_offer(cx).is_ok();
         let send_now_tip = self.terminal.read(cx).chat().and_then(|log| log.send_now_tip());
         // A steer that came back says so over the line it is about, in the words of the note that the Thread has of it (`ChatLog::steer_back_for`).
         let back = rows.first().and_then(|(_, text, _)| self.terminal.read(cx).chat().and_then(|log| log.steer_back_for(text).map(str::to_string)));
@@ -299,7 +304,9 @@ impl ChatView {
             .map(|(n, (place, text, files))| {
                 let summary = queued_summary(&text, files.len());
                 let carried = queued_files(&text, files.len());
-                let menu = queue_menu(n, place, total, first_held, text.clone(), files, &view);
+                let menu = queue_menu(n, place, total, first_held, text.clone(), files, side_ok, &view);
+                // What the hand takes: the line as the Thread has it, and the words that the card at the pointer says.
+                let (drag_text, drag_words) = (text.clone(), summary.clone());
                 // The one next thing is said at rest, in the quiet words; a menu for the rest and the way back show when the pointer is on the row or the keyboard is among them.
                 let shown: Vec<AnyElement> = (place < first_held).then(|| send_now_button(("queue-send-now", n), place, text.clone(), send_now_tip, theme, &view)).into_iter().collect();
                 let ways: Vec<AnyElement> = [
@@ -321,13 +328,14 @@ impl ChatView {
                 .into_iter()
                 .flatten()
                 .collect();
-                let row = Row::new(("queued-row", n)).sign(glyph(assets::STEER, crate::controls::ICON_SMALL, theme.text_faint)).quiet().name(summary).mark(format!("chat-queued-row-{n}"));
+                let row = Row::new(("queued-row", n)).sign(queue_drag::sign(n, theme)).quiet().name(summary).mark(format!("chat-queued-row-{n}"));
                 // What it carries besides its words, where it carries something: the files, in the figures' place at the right.
                 let row = match carried {
                     Some(words) => row.figures(div().flex_none().text_size(px(thread_card::FIGURE)).text_color(dim(theme)).child(SharedString::from(words))),
                     None => row,
                 };
-                row.shown(shown).ways(ways, self.group_handle(&format!("queued-ways-{n}"), cx)).element(Seat::Field, theme, false)
+                let row = row.shown(shown).ways(ways, self.group_handle(&format!("queued-ways-{n}"), cx)).element(Seat::Field, theme, false);
+                self.queue_line(n, place, queue_drag::group(place, first_held, total), &drag_text, &drag_words, row, cx)
             })
             .collect();
         // A line that left is put back where it stood, to shrink and clear away there while the lines under it come up.

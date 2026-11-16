@@ -1101,6 +1101,8 @@ pub struct ChatView {
     moves: RefCell<motion::Disclosures>,
     /// The lines of the queue as they were at the last draw of the strip, and those that left since (see `motion::Queue`).
     queue_moves: RefCell<motion::Queue>,
+    /// Where the line of the queue that is carried by hand would land: the line the pointer is over (`view_strips::queue_drag`).
+    queue_over: Option<view_strips::queue_drag::Landing>,
     /// The focus handles of the stops of the Tab key that are plain elements (see `stops`), by the name that a script knows each by.
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// The lines of work that the user opened or shut, by the place of their first row: what they chose, which is what stays when the
@@ -1798,6 +1800,7 @@ impl ChatView {
             flipped: HashSet::new(),
             moves: RefCell::default(),
             queue_moves: RefCell::default(),
+            queue_over: None,
             stops: RefCell::default(),
             folds: HashMap::new(),
             stamps: HashMap::new(),
