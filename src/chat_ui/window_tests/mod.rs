@@ -128,6 +128,7 @@ mod permit_card;
 mod always_says_what_it_covers;
 mod ask_key_hints;
 mod todo_marks;
+mod plan_window;
 mod pinned_bar;
 mod timeline_and_rows;
 mod mentions_and_drafts;
