@@ -327,6 +327,14 @@ impl Engine {
     /// `elicitation/create`: a form for the user to fill in, a field after the other (a choice, some choices, a
     /// yes or no, a line of text). What was filled in is sent back when all of it is. Where nobody is, the agent
     /// is told that it was declined.
+    ///
+    /// How a SET of questions reaches Cursio decides whether the person can go back to one that was answered. Claude Code's
+    /// `AskUserQuestion`, Codex's `request_user_input` in its Plan mode and omp's `ask` each come as ONE form with a field for each question,
+    /// and the agent takes the answers together: until the last field is answered nothing has gone to it, and every earlier answer is still
+    /// Cursio's to change. Cursor Agent's `cursor/ask_question` is a set of its own that is kept the same way (`What::Questions`), and so is
+    /// the set that Cursio's own `ask_user_question` takes for dsh and for Codex's Default mode. An agent that asks one question at a time
+    /// has the earlier answer already when the next comes, and there is nothing left to go back to: pi asks each dialog of an extension as a
+    /// `session/request_permission` of its own (`pi-ui-select-N`), and OpenCode's question tool does not reach a client of `opencode acp`.
     pub(super) fn elicit(&mut self, id: Value, params: &Value, out: &mut Vec<Out>) {
         if text(params, "mode") == Some("url") {
             return self.elicit_link(id, params, out);
