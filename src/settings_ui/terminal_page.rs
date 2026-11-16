@@ -2,6 +2,7 @@
 //! monospace font discovery, fallback font list, live terminal font preview, and shell history file location.
 
 use super::*;
+use crate::workspace::sidebar_swipe::{Heard, Verdict, last_heard};
 
 /// What each of the cursor's rows says under its title, and the words a search for it goes by: the page and its search read the same ones.
 pub(super) const CURSOR_SHAPE: (&str, &str) = (
@@ -152,26 +153,91 @@ pub(super) const LENS_LONG: (&str, &str) = (
 pub(super) const INTERFACE_STYLE_WORDS: &str = "interface style glass classic translucent window blur transparent frosted vibrancy desktop see through contrast text solid look panels sidebar controls";
 /// What the search is matched against for the row `Pane style`, beside its title: the page's row and the search's table share it.
 /// What the search is matched against for the row `Sidebar swipe` (`sidebar_swipe`, build118 t4), beside its title.
-pub(super) const SIDEBAR_SWIPE_WORDS: &str =
-    "sidebar swipe gesture two fingers trackpad horizontal scroll left right edge tab list vertical tabs show hide put away bring back open close toggle option alt always off";
-/// What the row says under its title: what the gesture does where there is a list to swipe, and why it does nothing where there is none.
-/// This is the sentence for a list at the left, which the tests of the row pin; the page asks `sidebar_swipe_words_on`.
-#[cfg(test)]
-pub(super) fn sidebar_swipe_words(vertical: bool) -> &'static str {
-    sidebar_swipe_words_on(vertical, config::TabsSide::Left)
-}
-/// The same for the edge the list stands at (`tabs_side`, build187): the gesture comes from that edge.
-pub(super) fn sidebar_swipe_words_on(vertical: bool, side: config::TabsSide) -> &'static str {
-    match (vertical, side) {
-        (true, config::TabsSide::Left) => "Swipe from the left edge to show the list, across it to hide it",
-        (true, config::TabsSide::Right) => "Swipe from the right edge to show the list, across it to hide it",
-        (false, _) => "Does nothing while Tabs is Horizontal: there is no list",
+pub(super) const SIDEBAR_SWIPE_WORDS: &str = "sidebar swipe gesture two fingers trackpad horizontal scroll left right edge tab list vertical tabs show hide put away bring back open close toggle option alt always off natural scrolling direction heard last swipe works";
+/// What the row says under its title (fix434): what the swipe does, in the fingers' own way (right with the pointer at the left edge shows the list, left over the list hides it, mirrored
+/// for a list at the right), that a mouse wheel does nothing, and why it does nothing where there is no list. With the choice Option the sentence says the key is held; Off says what
+/// the swipe does when it is on, as the other two do. The page and the index of its search both read this one function.
+pub(super) fn sidebar_swipe_words_for(vertical: bool, side: config::TabsSide, mode: config::SidebarSwipe) -> String {
+    use crate::config::TabsSide::{Left, Right};
+    match (vertical, side, mode == config::SidebarSwipe::WithOption) {
+        (true, Left, false) => {
+            tr!("Two fingers on the trackpad: swipe right with the pointer at the left edge to show the list, left over the list to hide it. A mouse wheel does nothing").to_string()
+        }
+        (true, Right, false) => {
+            tr!("Two fingers on the trackpad: swipe left with the pointer at the right edge to show the list, right over the list to hide it. A mouse wheel does nothing").to_string()
+        }
+        (true, Left, true) => tr_f!(
+            "Two fingers on the trackpad while {key} is held: swipe right with the pointer at the left edge to show the list, left over the list to hide it. A mouse wheel does nothing",
+            key = crate::os_words::alt_key()
+        ),
+        (true, Right, true) => tr_f!(
+            "Two fingers on the trackpad while {key} is held: swipe left with the pointer at the right edge to show the list, right over the list to hide it. A mouse wheel does nothing",
+            key = crate::os_words::alt_key()
+        ),
+        (false, ..) => tr!("Does nothing while Tabs is Horizontal: there is no list").to_string(),
     }
 }
-/// What the search is matched against for the row `Hide the tab list` (`tabs_hide`, build124 t2), beside its title.
+/// The sentence for a list at the left with the swipe on, which the tests of the row pin.
+#[cfg(test)]
+pub(super) fn sidebar_swipe_words(vertical: bool) -> String {
+    sidebar_swipe_words_for(vertical, config::TabsSide::Left, config::SidebarSwipe::Always)
+}
+/// How often the window looks at the readout of the row `Sidebar swipe` while it is on the screen.
+const SWIPE_LOOK: std::time::Duration = std::time::Duration::from_millis(500);
+/// The words of the readout under the sentence: how long since the last gesture that went sideways (the seconds while they are few, then the window's one way of saying how long since, `elapsed`).
+fn heard_since(secs: u64) -> String {
+    match secs {
+        0 => crate::elapsed::ago(0),
+        1..=59 => format!("{} {}", crate::elapsed::span(secs), tr!("ago")),
+        _ => crate::elapsed::ago(secs),
+    }
+}
+/// What the readout says of the last gesture that went sideways: when it was, how far and which way the fingers went, where they came down, and what became of it. Which edge and which key
+/// are the ones this list and this choice have; with nothing heard yet it says where to put the pointer. `now` is the motion clock, so a test says what time it is.
+pub(super) fn swipe_heard_words(heard: Option<Heard>, now: std::time::Instant, side: config::TabsSide, mode: config::SidebarSwipe) -> String {
+    let edge = match side {
+        config::TabsSide::Left => tr!("left"),
+        config::TabsSide::Right => tr!("right"),
+    };
+    let Some(heard) = heard else {
+        return if mode == config::SidebarSwipe::WithOption {
+            tr_f!("No swipe heard yet: hold {key}, put the pointer at the {edge} edge and swipe with two fingers", key = crate::os_words::alt_key(), edge = edge)
+        } else {
+            tr_f!("No swipe heard yet: put the pointer at the {edge} edge and swipe with two fingers", edge = edge)
+        };
+    };
+    let age = heard_since(now.saturating_duration_since(heard.at).as_secs());
+    // Points, whole; the fingers' way as they went (right is positive), never the mirror's.
+    let (points, from, within) = (heard.along.abs().round() as u32, heard.from.round() as u32, heard.within.round() as u32);
+    let way = if heard.along >= 0.0 { tr!("right") } else { tr!("left") };
+    let needed = crate::sidebar::swipe::TRAVEL.round() as u32;
+    // Which way the fingers had to go for what the list was: into the window from the edge for a list that was away, out of it for one that was shown.
+    let must = if (side == config::TabsSide::Left) != heard.shown { tr!("right") } else { tr!("left") };
+    let what = match heard.verdict {
+        Verdict::Shown => tr_f!("{points} pt to the {way} at {from} pt from the edge: the list was shown", points = points, way = way, from = from),
+        Verdict::PutAway => tr_f!("{points} pt to the {way} at {from} pt from the edge: the list was put away", points = points, way = way, from = from),
+        Verdict::TooShort => tr_f!("{points} pt, too short ({needed} needed)", points = points, needed = needed),
+        Verdict::NotLevel => tr_f!("{points} pt, but too much up or down: keep the fingers level", points = points),
+        Verdict::WrongWay if heard.shown => {
+            tr_f!("{points} pt to the {way}, the wrong way: swipe to the {must} to put the list away", points = points, way = way, must = must)
+        }
+        Verdict::WrongWay => tr_f!("{points} pt to the {way}, the wrong way: swipe to the {must} to show the list", points = points, way = way, must = must),
+        Verdict::FarFromEdge => {
+            tr_f!("the pointer was {from} pt from the edge, and a swipe must begin within {within} pt of it", from = from, within = within)
+        }
+        Verdict::NoOption => tr_f!("{points} pt, but {key} was not held", points = points, key = crate::os_words::alt_key()),
+        Verdict::InTheWay => tr_f!("{points} pt, but a sheet, a menu or a program that has the mouse was in the way", points = points),
+        Verdict::TooNarrow => tr_f!("{points} pt, but the window is too narrow for the list", points = points),
+        Verdict::Wheel => tr!("a mouse wheel, which never swipes").to_string(),
+    };
+    tr_f!("Heard {age}: {what}", age = age, what = what)
+}
+/// What the search is matched against for the row `Auto-hide the tab list` (`tabs_hide`, build124 t2), beside its title: the words of the name it had, `Hide the tab list`, stay, so a search
+/// for `hide` still finds it (fix434).
 pub(super) const TABS_HIDE_WORDS: &str =
-    "hide the tab list autohide auto hide sidebar side column vertical tabs left edge hot edge drawer hover pointer mouse reveal show comes back slide away room space panes wide never";
-/// What the row says under its title: where the list comes back, and why the switch does nothing where there is no list.
+    "hide the tab list auto-hide autohide auto hide sidebar side column vertical tabs left edge hot edge drawer hover pointer mouse reveal show comes back slide away room space panes wide never bar names front tab";
+/// What the row says under its title (fix434): what the switch does (the list is hidden until the pointer touches its edge, as the Dock is), what the bar says meanwhile, and why the switch does
+/// nothing where there is no list. A PC's line says a taskbar that hides itself (`os_words`).
 /// This is the sentence for a list at the left, which the tests of the row pin; the page asks `tabs_hide_words_on`.
 #[cfg(test)]
 pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
@@ -180,12 +246,16 @@ pub(super) fn tabs_hide_words(vertical: bool) -> &'static str {
 /// The same for the edge the list stands at (`tabs_side`, build187): it comes back at that edge.
 pub(super) fn tabs_hide_words_on(vertical: bool, side: config::TabsSide) -> &'static str {
     match (vertical, side) {
-        (true, config::TabsSide::Left) => "It comes back when the pointer is at the left edge",
-        (true, config::TabsSide::Right) => "It comes back when the pointer is at the right edge",
-        (false, _) => "Does nothing while Tabs is Horizontal: there is no list",
+        (true, config::TabsSide::Left) => {
+            tr!(crate::os_words::system_words(tr_const!("Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front")))
+        }
+        (true, config::TabsSide::Right) => {
+            tr!(crate::os_words::system_words(tr_const!("Hidden until the pointer touches the right edge, like the Dock. The bar then names only the tab in front")))
+        }
+        (false, _) => tr!("Does nothing while Tabs is Horizontal: there is no list"),
     }
 }
-/// The word of the file that a press on the switch of the row `Hide the tab list` writes: on is `auto`, off is `never`.
+/// The word of the file that a press on the switch of the row `Auto-hide the tab list` writes: on is `auto`, off is `never`.
 fn tabs_hide_pick(on: bool) -> Pick {
     Pick::TabsHide(if on { config::TabsHide::Auto } else { config::TabsHide::Never })
 }
@@ -443,20 +513,17 @@ impl SettingsView {
                 "tab details facts branch git dirty files changed ports localhost server last message agent said sidebar overview card",
                 details,
             ),
-            // The gesture of the list of the tabs, after what a tab says of itself: it does nothing with the tabs along the top, and the row says so.
-            self.row(
-                "Sidebar swipe",
-                sidebar_swipe_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side),
-                SIDEBAR_SWIPE_WORDS,
-                swipe,
-            ),
+            // The gesture of the list of the tabs, after what a tab says of itself: it does nothing with the tabs along the top, and the row says so. While it is on, a second line under
+            // its sentence says what the last gesture the window heard came to (fix434).
+            self.swipe_row(swipe),
             // The edge the list stands at, with the rows about the list and not straight under the `Tabs` pictures (a row there pushes Interface size and
             // Density down past what the scripts click without scrolling): it is a choice of two beside the layout's two, a row after the gesture.
             self.row("Tab list side", tabs_side_words(config.tabs == config::TabsLayout::Vertical), TABS_SIDE_WORDS, tabs_side),
             // The other way the list is shown, after the gesture and not straight under the `Tabs` pictures: a row there would push Interface size and
             // Density down past what the scripts of the suite click without scrolling (`what_the_scripts_click_on_the_appearance_page_...`). With the
             // list at the side it may hide until the pointer is at the left edge (`tabs_hide`); with the tabs along the top the row says it has nothing to hide.
-            self.row("Hide the tab list", tabs_hide_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side), TABS_HIDE_WORDS, hide_list),
+            // Named for what the switch does (fix434: it was `Hide the tab list`, which read as another way to flip the layout); its words keep the old name, so a search for `hide` finds it.
+            self.row(tr!("Auto-hide the tab list"), tabs_hide_words_on(config.tabs == config::TabsLayout::Vertical, config.tabs_side), TABS_HIDE_WORDS, hide_list),
             // What the window's top buttons do while the list is put away: after the rows about the list, as they all are (design40).
             self.row("Bar when the list is away", chrome_away_words(config.tabs == config::TabsLayout::Vertical), CHROME_AWAY_WORDS, chrome_away),
             // The line under a Thread's name, in the tab list and in Sessions: after the rows about the list (`list_rows`).
@@ -493,10 +560,72 @@ impl SettingsView {
         items
     }
 
-    /// What the row `Sidebar swipe` says, for a script: the word the file has and, with the tabs along the top, that there is no list for it to move.
+    /// What the row `Sidebar swipe` says, for a script: the word the file has and, with the tabs along the top, that there is no list for it to move; and, while the swipe is heard,
+    /// the line that says what the last gesture came to.
     pub(super) fn describe_sidebar_swipe(&self) -> String {
         let idle = if self.config.tabs == config::TabsLayout::Vertical { "" } else { " (the tabs are along the top: no list to swipe)" };
-        format!("  sidebar swipe: {}{idle}\n", self.config.sidebar_swipe.word())
+        let heard = self.swipe_readout().map(|heard| format!("  sidebar swipe heard: {heard}\n")).unwrap_or_default();
+        format!("  sidebar swipe: {}{idle}\n{heard}", self.config.sidebar_swipe.word())
+    }
+
+    /// The row `Sidebar swipe` (fix434): the sentence that says what the swipe does with the fingers' own way and, under it, while the swipe is heard, the line that says what
+    /// the last gesture the window heard came to, so that a person who swipes can see whether it worked. The sentence is the one the search reads too (`sidebar_swipe_words_for`).
+    fn swipe_row(&self, control: impl IntoElement + 'static) -> Item {
+        let config = &self.config;
+        let says = sidebar_swipe_words_for(config.tabs == config::TabsLayout::Vertical, config.tabs_side, config.sidebar_swipe);
+        let says = match self.swipe_readout() {
+            Some(heard) => format!("{says}\n{heard}"),
+            None => says,
+        };
+        self.row_told("Sidebar swipe", Some((says.into(), self.theme.text_dim)), SIDEBAR_SWIPE_WORDS, control)
+    }
+
+    /// What the last gesture the window heard came to, in words (`swipe_heard_words`): only where a gesture is heard at all, which is with the swipe on and the tabs in the list
+    /// (`swipe_ears`). With the swipe off or the tabs along the top there is nothing listening, and the row says only what it does.
+    pub(super) fn swipe_readout(&self) -> Option<String> {
+        let config = &self.config;
+        (config.sidebar_swipe != config::SidebarSwipe::Off && config.tabs == config::TabsLayout::Vertical)
+            .then(|| swipe_heard_words(last_heard(), crate::widgets::now(), config.tabs_side, config.sidebar_swipe))
+    }
+
+    /// Whether the readout is on the screen: the Appearance page, with no search over it and not the sheet of Customize, and a swipe that is heard.
+    fn swipe_readout_shown(&self, cx: &gpui_kit::App) -> bool {
+        self.page == Page::Appearance && !self.sheet && self.search.read(cx).text().trim().is_empty() && self.swipe_readout().is_some()
+    }
+
+    /// Asked once for every frame that is drawn: while the readout is on the screen this window looks at it twice a second and draws a frame only when the line has changed (its age
+    /// moves a second at a time, and a gesture of the window beside this one changes it). The record holds no handle of a window to tell this one, so this one looks. Nothing is
+    /// asked for while the page is not shown, and the timer ends by itself the first time it finds that it is not.
+    pub(super) fn swipe_readout_watch(&mut self, cx: &mut Context<Self>) {
+        if !self.swipe_readout_shown(cx) {
+            self.swipe_tick = None;
+            return;
+        }
+        if self.swipe_tick.is_some() {
+            return;
+        }
+        self.swipe_tick = Some(cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(SWIPE_LOOK).await;
+                let Ok(go_on) = this.update(cx, |this, cx| {
+                    if !this.swipe_readout_shown(cx) {
+                        this.swipe_tick = None;
+                        return false;
+                    }
+                    let now = this.swipe_readout().unwrap_or_default();
+                    if now != this.swipe_seen {
+                        this.swipe_seen = now;
+                        cx.notify();
+                    }
+                    true
+                }) else {
+                    return;
+                };
+                if !go_on {
+                    return;
+                }
+            }
+        }));
     }
 
     /// What the row `Model under Threads` says, for a script: the word the file has.

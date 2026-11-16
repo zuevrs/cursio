@@ -545,3 +545,113 @@ fn the_gesture_is_never_written_to_the_file_by_the_window(cx: &mut TestAppContex
     swipe(cx, handle, AT_THE_EDGE, 150.0, false);
     assert_eq!(*all.borrow(), 0);
 }
+
+// New with fix434: the fingers' way for a person who turned natural scrolling off, and the record of what became of the last gesture. The system's setting is the test's
+// (`scroll_direction::pretend`), never the Mac's that runs it; the guard is taken AFTER the window lock and is let go before it, so no other window test meets it.
+
+use super::sidebar_swipe::{Verdict, forget_heard, last_heard};
+
+/// What the record says of the last gesture: the verdict, the points along (to the right is positive) and the points from the edge, whole.
+fn told() -> Option<(Verdict, i32, i32)> {
+    last_heard().map(|heard| (heard.verdict, heard.along.round() as i32, heard.from.round() as i32))
+}
+
+/// The side of the window the list stands at.
+fn set_side(cx: &mut TestAppContext, workspace: &Entity<Workspace>, side: crate::config::TabsSide) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { tabs_side: side, ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        });
+    });
+    settle(cx);
+}
+
+#[gpui_kit::test]
+fn with_natural_scrolling_off_the_same_fingers_put_the_list_away_and_bring_it_back_as_with_it_on(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
+    let _off = crate::scroll_direction::pretend::says(false);
+    // The content went right, so the fingers went left: over the list that puts it away.
+    swipe(cx, handle, OVER_THE_LIST, 150.0, false);
+    assert!(away(cx, &workspace), "the fingers going left over the list put it away, whatever sign the system gave");
+    // The content went left, so the fingers went right: from the edge that brings it back.
+    swipe(cx, handle, AT_THE_EDGE, -150.0, false);
+    assert!(!away(cx, &workspace), "the fingers going right from the edge bring it back");
+    // The numbers that put the list away for a person with natural scrolling ON are the other fingers for this one: right over a list that is shown puts nothing away.
+    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+    assert!(!away(cx, &workspace), "the content going left is the fingers going right: nothing is put away");
+    assert_eq!(last_heard().map(|heard| heard.verdict), Some(Verdict::WrongWay), "and the record says it was the wrong way");
+}
+
+#[gpui_kit::test]
+fn at_the_right_edge_natural_scrolling_off_is_turned_before_the_mirror(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
+    set_side(cx, &workspace, crate::config::TabsSide::Right);
+    let _off = crate::scroll_direction::pretend::says(false);
+    let (over_the_list, at_the_edge) = (860.0 - OVER_THE_LIST, 860.0 - AT_THE_EDGE);
+    // A list at the right is put away by the fingers going RIGHT over it: with natural scrolling off the content went left.
+    swipe(cx, handle, over_the_list, -150.0, false);
+    assert!(away(cx, &workspace), "the fingers going right over a list at the right put it away");
+    let heard = last_heard().expect("the gesture was heard");
+    assert_eq!((heard.verdict, heard.along), (Verdict::PutAway, 150.0), "the record keeps the fingers' own way: right, as they went, and not the mirror's");
+    assert_eq!(heard.from, OVER_THE_LIST, "and the place counted from the edge the list stands at");
+    // And the fingers going LEFT from the right edge bring it back: the content went right.
+    swipe(cx, handle, at_the_edge, 150.0, false);
+    assert!(!away(cx, &workspace), "the fingers going left from the right edge bring it back");
+    assert_eq!(last_heard().map(|heard| (heard.verdict, heard.along)), Some((Verdict::Shown, -150.0)));
+    // With natural scrolling ON the same fingers give the other numbers, and do the same.
+    drop(_off);
+    swipe(cx, handle, over_the_list, 150.0, false);
+    assert!(away(cx, &workspace), "natural scrolling on: the content follows the fingers, right over the list at the right");
+}
+
+#[gpui_kit::test]
+fn the_window_keeps_what_became_of_the_last_gesture_that_went_sideways_and_says_nothing_of_the_rest(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
+    forget_heard();
+    assert_eq!(last_heard(), None, "nothing has been heard in a program that has just begun");
+    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+    assert_eq!(told(), Some((Verdict::PutAway, -150, 120)), "the list was put away by 150 points to the left over it, 120 from the edge");
+    swipe(cx, handle, AT_THE_EDGE, 150.0, false);
+    assert_eq!(told(), Some((Verdict::Shown, 150, 6)));
+    // The list is shown now. Too short, the wrong way, beside the list, and a diagonal:
+    swipe(cx, handle, OVER_THE_LIST, -40.0, false);
+    assert_eq!(told(), Some((Verdict::TooShort, -40, 120)), "40 points are short of 60");
+    swipe(cx, handle, OVER_THE_LIST, 150.0, false);
+    assert_eq!(told(), Some((Verdict::WrongWay, 150, 120)), "right over a list that is shown");
+    swipe(cx, handle, 600.0, -150.0, false);
+    assert_eq!(told(), Some((Verdict::FarFromEdge, -150, 600)), "600 points from the edge, beside the list");
+    gesture(cx, handle, OVER_THE_LIST, -90.0, 80.0, false);
+    assert_eq!(told(), Some((Verdict::NotLevel, -90, 120)), "90 across and 80 up is a diagonal");
+    // A scroll down a page is no try at a swipe, and a few points of drift are not one: the last word stands.
+    gesture(cx, handle, OVER_THE_LIST, -10.0, 300.0, false);
+    gesture(cx, handle, OVER_THE_LIST, 12.0, 0.0, false);
+    assert_eq!(told(), Some((Verdict::NotLevel, -90, 120)), "a vertical scroll and 12 points of wobble are not told");
+    // Option, when the gesture needs it.
+    set_swipe(cx, &workspace, SidebarSwipe::WithOption);
+    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+    assert_eq!(told(), Some((Verdict::NoOption, -150, 120)), "Option was not held");
+    swipe(cx, handle, OVER_THE_LIST, -150.0, true);
+    assert_eq!(told(), Some((Verdict::PutAway, -150, 120)), "and with it held the list goes");
+    // A wheel with notches that goes sideways is told so; one that goes up and down is not.
+    event(cx, handle, TouchPhase::Moved, (0.0, 3.0), AT_THE_EDGE, true, false);
+    assert_eq!(told().map(|(verdict, ..)| verdict), Some(Verdict::PutAway), "a wheel that goes up and down is nobody's business");
+    event(cx, handle, TouchPhase::Moved, (3.0, 0.0), AT_THE_EDGE, true, false);
+    assert_eq!(told().map(|(verdict, ..)| verdict), Some(Verdict::Wheel), "a wheel that goes sideways never swipes, and is told so");
+    // A window with no room for a list at all.
+    resize_to(cx, handle, 400.0);
+    swipe(cx, handle, AT_THE_EDGE, 150.0, true);
+    assert_eq!(told().map(|(verdict, ..)| verdict), Some(Verdict::TooNarrow), "400 points have no list to swipe");
+}
+
+#[gpui_kit::test]
+fn a_gesture_that_the_system_takes_away_is_not_told(cx: &mut TestAppContext) {
+    let (_guard, handle, _workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Always);
+    forget_heard();
+    draw(cx, handle);
+    event(cx, handle, TouchPhase::Started, (0.0, 0.0), OVER_THE_LIST, false, true);
+    event(cx, handle, TouchPhase::Moved, (-150.0, 0.0), OVER_THE_LIST, false, true);
+    event(cx, handle, TouchPhase::Cancelled, (0.0, 0.0), OVER_THE_LIST, false, true);
+    event(cx, handle, TouchPhase::Ended, (0.0, 0.0), OVER_THE_LIST, false, true);
+    assert_eq!(last_heard(), None, "a gesture that was cancelled came to nothing, and the lift that follows it has no gesture to end");
+}

@@ -102,6 +102,13 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
         // PC's is Alt, as `modifiers.alt` is on every system.
         (true, "Multiplies wheel and trackpad; Option on a wheel is five times faster") => "Multiplies wheel and trackpad; Alt on a wheel is five times faster",
         (true, "Option") => "Alt",
+        // The row `Auto-hide the tab list` says that the list hides as the Dock does; a PC has a taskbar that hides itself the same way (fix434), one sentence for each edge.
+        (true, "Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front") => {
+            tr_const!("Hidden until the pointer touches the left edge, like a taskbar that hides itself. The bar then names only the tab in front")
+        }
+        (true, "Hidden until the pointer touches the right edge, like the Dock. The bar then names only the tab in front") => {
+            tr_const!("Hidden until the pointer touches the right edge, like a taskbar that hides itself. The bar then names only the tab in front")
+        }
         _ => words,
     }
 }
@@ -189,7 +196,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 19] = [
+    const SETTINGS_LINES: [(&str, &str); 21] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -222,6 +229,15 @@ mod tests {
         ("your Mac", "your PC"),
         ("In iTerm or an editor’s terminal, once set up", "In another terminal or an editor’s terminal, once set up"),
         ("Other programs on this Mac cannot read what you type in Cursio", "Other programs on this PC cannot read what you type in Cursio"),
+        // The row `Auto-hide the tab list` (fix434): the Dock is a Mac's, and a PC's list hides like a taskbar that hides itself.
+        (
+            "Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front",
+            "Hidden until the pointer touches the left edge, like a taskbar that hides itself. The bar then names only the tab in front",
+        ),
+        (
+            "Hidden until the pointer touches the right edge, like the Dock. The bar then names only the tab in front",
+            "Hidden until the pointer touches the right edge, like a taskbar that hides itself. The bar then names only the tab in front",
+        ),
     ];
 
     /// The two sentences of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as constants and asks for here when it draws them: the page is

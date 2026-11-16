@@ -5,12 +5,20 @@
 //! that comes once, when the fingers are up, with no travel and no place: no use for a swipe that has to begin at an edge and go a way. So the
 //! swipe is read here from the scroll events themselves, which carry a phase (the fingers came down, move, lifted) and the pointer's place.
 //!
-//! Which way is which follows the CONTENT, as the Mac scrolls it: with natural scrolling (the Mac's default) the fingers going right is a
-//! positive `dx`, and that opens the list from the left edge; fingers going left closes it. GPUI does not tell us that a person turned natural
-//! scrolling off, and for such a person the two are the other way about.
+//! Which way is which follows the FINGERS: the fingers going right is a positive `dx`, and that opens the list from the left edge; fingers going left
+//! closes it. GPUI hands over the way the CONTENT went, which is the fingers' way only with natural scrolling (the Mac's default) and the other way
+//! about for a person who turned it off in the System Settings. So the window asks the system which it is, once for each gesture
+//! (`scroll_direction::natural`), and turns the sign with `fingers_dx` before it makes a `Hand`: the reader below never sees the content's way.
 //!
-//! Nothing here reads a clock or a window: a gesture is a run of `Hand`s and what the window knows about the moment is the `Rules`, so
+//! Nothing here reads a clock, a window or the system: a gesture is a run of `Hand`s and what the window knows about the moment is the `Rules`, so
 //! each of the ways it can go wrong is a test of numbers. The numbers are a draft (`TRAVEL`, `MOSTLY`, `EDGE`) for the owner to say.
+
+/// How far the fingers went sideways, from how far the system says the content went. With natural scrolling the content follows the fingers and the
+/// two are one number; with it off the content goes the other way and the sign is turned, so that a swipe that shows the list is the fingers going
+/// right for every person, whatever the system's setting is. It takes the setting as an argument so that a test says both without a system.
+pub fn fingers_dx(content_dx: f32, natural: bool) -> f32 {
+    if natural { content_dx } else { -content_dx }
+}
 
 /// Where an event is in the gesture of the fingers (GPUI's `TouchPhase`; it has no word for a cancelled gesture, the Mac's `Cancelled` comes as
 /// `Moved`). The system's momentum, which goes on after the fingers lift, comes as `Moved` with no gesture under way, and is ignored for that.
@@ -21,8 +29,9 @@ pub enum Phase {
     Ended,
 }
 
-/// One scroll event: its phase, whether it is a trackpad's (a wheel with notches is not, and never swipes), how far the content moved in
-/// points, where the pointer is (across the window, from its left edge) and whether ⌥ is down.
+/// One scroll event: its phase, whether it is a trackpad's (a wheel with notches is not, and never swipes), how far the FINGERS moved in
+/// points (`fingers_dx`: right is positive whatever the system's scroll direction is), where the pointer is (across the window, from its left
+/// edge) and whether ⌥ is down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Hand {
     pub phase: Phase,
@@ -320,5 +329,47 @@ mod tests {
         reader.hear(hand(Phase::Moved, 90.0, 0.0, 6.0), HIDDEN);
         reader.forget();
         assert_eq!(reader.hear(hand(Phase::Ended, 0.0, 0.0, 6.0), HIDDEN), None);
+    }
+
+    /// New with fix434: the sign of the system's scroll direction, said for both values of the setting and with no system asked.
+    #[test]
+    fn the_fingers_way_is_the_contents_with_natural_scrolling_and_the_other_way_without_it() {
+        assert_eq!(fingers_dx(84.0, true), 84.0);
+        assert_eq!(fingers_dx(-31.0, true), -31.0);
+        assert_eq!(fingers_dx(84.0, false), -84.0);
+        assert_eq!(fingers_dx(-31.0, false), 31.0);
+        assert_eq!(fingers_dx(0.0, true), 0.0);
+        assert_eq!(fingers_dx(0.0, false), 0.0, "no travel is no travel either way");
+        assert_eq!(fingers_dx(fingers_dx(12.5, false), false), 12.5, "turning twice is not turning");
+    }
+
+    /// The same fingers, going right from the edge: with natural scrolling the system says the content went right (positive), with it off it
+    /// says the content went left (negative). Once the window turns the sign, the reader shows the list for both, and for neither when the
+    /// sign is not turned for the person with it off: that is the fault this pins.
+    #[test]
+    fn a_person_with_natural_scrolling_off_swipes_right_to_show_the_list_as_one_with_it_on_does() {
+        let gesture = |natural: bool, content_dx: f32, turned: bool| {
+            let mut reader = Swipe::default();
+            let seen = |dx: f32| if turned { fingers_dx(dx, natural) } else { dx };
+            reader.hear(hand(Phase::Started, 0.0, 0.0, 6.0), HIDDEN);
+            for _ in 0..6 {
+                reader.hear(hand(Phase::Moved, seen(content_dx / 6.0), 1.0, 6.0), HIDDEN);
+            }
+            reader.hear(hand(Phase::Ended, 0.0, 0.0, 6.0), HIDDEN)
+        };
+        assert_eq!(gesture(true, 90.0, true), Some(Ask::Show), "natural scrolling on: the content went right with the fingers");
+        assert_eq!(gesture(false, -90.0, true), Some(Ask::Show), "natural scrolling off: the content went left, the fingers right");
+        assert_eq!(gesture(false, -90.0, false), None, "and the content's way read as the fingers' shows nothing: the fault");
+        // And the way back: the fingers going left over the list put it away for both.
+        let hide = |natural: bool, content_dx: f32| {
+            let mut reader = Swipe::default();
+            reader.hear(hand(Phase::Started, 0.0, 0.0, 120.0), SHOWN);
+            for _ in 0..6 {
+                reader.hear(hand(Phase::Moved, fingers_dx(content_dx / 6.0, natural), 1.0, 120.0), SHOWN);
+            }
+            reader.hear(hand(Phase::Ended, 0.0, 0.0, 120.0), SHOWN)
+        };
+        assert_eq!(hide(true, -90.0), Some(Ask::Hide));
+        assert_eq!(hide(false, 90.0), Some(Ask::Hide));
     }
 }
