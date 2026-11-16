@@ -39,7 +39,8 @@ fn a_call_with_a_row_of_its_own_is_said_by_the_row_and_the_line_comes_where_no_r
     cx.update_window(handle, |_, window, cx| {
         at_rest(window, cx);
         let first = at(window, cx, 0);
-        assert_eq!(says(&first), Some("working"), "no row has the work yet, so the line says it: {:?}", named(&first, "chat-"));
+        // MENDED to the new fact (fix450, his A937c): no row has the work yet and nothing has come since the message, so the line says `Planning next moves` (it said `Working`).
+        assert_eq!(says(&first), Some("planning-next-moves"), "no row has the work yet, so the line says it: {:?}", named(&first, "chat-"));
         // A call begins and its row shimmers: the line goes in that frame, and the pill is not there either (A933a).
         tell(window, cx, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
         for ms in [0, 300, 5000] {
@@ -52,7 +53,8 @@ fn a_call_with_a_row_of_its_own_is_said_by_the_row_and_the_line_comes_where_no_r
         tell(window, cx, &terminal, &view, vec![ended("t1", "Read src/main.rs")]);
         assert!(!at(window, cx, 299).contains_key("chat-live-line"), "a gap that is a moment old has no line");
         let gap = at(window, cx, 1);
-        assert_eq!(says(&gap), Some("working"), "in the gap between two calls the line says that the agent works: {:?}", named(&gap, "chat-live"));
+        // MENDED to the new fact (fix450): the last row is the result of the call that ended, so the gap says `Planning next moves` (it said `Working`).
+        assert_eq!(says(&gap), Some("planning-next-moves"), "in the gap between two calls the line says that the agent plans its next moves: {:?}", named(&gap, "chat-live"));
         assert!(!gap.contains_key("chat-edge"), "the line says it and the pill does not (A933a)");
         // The next call begins: the line goes at once and the new row is the one that moves.
         tell(window, cx, &terminal, &view, vec![began("t2", "cargo test", "execute")]);
@@ -160,7 +162,8 @@ fn the_end_of_a_thread_in_a_short_pane_does_not_move_as_the_work_passes_between_
         // The call ends and the line comes in the gap: the end does not move for it.
         tell(window, cx, &terminal, &view, vec![ended("t1", "Read src/main.rs")]);
         let gap = at(window, cx, 300);
-        assert_eq!(says(&gap), Some("working"), "{:?}", named(&gap, "chat-live"));
+        // MENDED to the new fact (fix450): the gap says `Planning next moves` (it said `Working`); the room is the same.
+        assert_eq!(says(&gap), Some("planning-next-moves"), "{:?}", named(&gap, "chat-live"));
         assert!((last_answer(&gap).1 - held).abs() < 0.5, "the line came in the room that was kept: {held} then {}", last_answer(&gap).1);
         // And the next call takes the line away: its row is a new row, which is the one thing that moves the end, and the room of the line is not added to it.
         tell(window, cx, &terminal, &view, vec![began("t2", "cargo test", "execute")]);

@@ -88,7 +88,8 @@ fn the_card_answers_the_moment_a_question_goes_and_says_what_the_side_does_until
     crate::widgets::advance_clock(Duration::from_millis(400));
     let boxes = drawn(cx, handle, &view, 860.0, 700.0);
     let line = boxes.get("chat-side-live").copied().unwrap_or_else(|| panic!("the line that says what the side does: {:?}", names(&boxes)));
-    assert!(boxes.keys().any(|name| name.starts_with("chat-side-live-says-working")), "it says `Working`: {:?}", names(&boxes));
+    // MENDED to the new fact (fix450, his A937c): the side's program has said nothing since the question, so the Thread's own words for that are `Planning next moves` (they were `Working`).
+    assert!(boxes.keys().any(|name| name.starts_with("chat-side-live-says-planning-next-moves")), "it says `Planning next moves`: {:?}", names(&boxes));
     let (answer, card, field) = (boxes["chat-side-answer"], boxes["chat-side-card"], boxes["chat-side-field"]);
     assert!(line.1 >= answer.1 + answer.3 - 1.0, "it is under the question's row: {line:?} under {answer:?}");
     assert!(line.1 + line.3 <= field.1 + 0.5, "and over the field: {line:?} over {field:?}");

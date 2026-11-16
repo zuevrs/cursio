@@ -188,5 +188,8 @@ fn the_line_of_an_agent_at_work_is_still_the_work_and_never_the_start() {
     log.apply(Event::Started);
     log.apply(Event::Working { doing: None, secs: 3 });
     let facts = facts_for_frame(&log, false, false, None).expect("an agent at work has a line");
-    assert_eq!(facts.doing, None, "`Working`, which is what `words` says of no call");
+    // MENDED to the new fact (fix450, his A937c): a turn whose message has just been sent says what it knows, `Planning next moves`; it said `Working`, which is
+    // what `words` still says of a turn that has no words. The point of the test stands: it is the work's line (no start, no seconds of an install) and not the start's.
+    assert_eq!(facts.doing.as_deref(), Some("Planning next moves"));
+    assert!(!facts.start, "the line of a turn is never the line of a start");
 }

@@ -117,7 +117,9 @@ fn the_try_that_went_has_no_count_and_no_stop_and_says_which_try_it_is(cx: &mut 
     drawn(cx, handle, &view, 860.0, 900.0);
     hear(cx, handle, &terminal, &view, vec![waits(1, Some(8))]);
     let boxes = hear(cx, handle, &terminal, &view, vec![waits(1, None)]);
-    assert_eq!(says(&boxes), Some("working"), "the agent has said nothing: {:?}", names(&boxes));
+    // MENDED to the new fact (fix450, his A937c): the agent has said nothing since the message, so the try that follows the wait says what the turn knows, `Planning
+    // next moves` (it said `Working`), and which try it is.
+    assert_eq!(says(&boxes), Some("planning-next-moves"), "the agent has said nothing: {:?}", names(&boxes));
     assert!(boxes.contains_key("chat-live-tries"), "it says which try it is: {:?}", names(&boxes));
     assert!(!boxes.contains_key("chat-live-count") && !boxes.contains_key("chat-live-stop"), "no count, no Stop: {:?}", names(&boxes));
 }
