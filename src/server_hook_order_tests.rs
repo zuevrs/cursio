@@ -15,6 +15,7 @@
 
 use super::*;
 use crate::os_socket::Listener as UnixListener;
+use crate::testkit::ports::through_the_pool;
 
 /// A pane's number is the key of stores that every test of the binary shares, so it is an unusual one.
 const PANE: u32 = 4320;
@@ -76,9 +77,9 @@ fn a_hook_the_agent_waits_for_is_applied_before_its_next_one_starts() {
     let Some((socket, server, dir)) = serve("waited") else { return };
     for round in 0..ROUNDS {
         // The tool report, then the Stop of the turn: the agent starts the second hook when the first has ended.
-        tell(&socket, report(AgentState::Working, Some("Read src/a.rs"))).expect("the tool report is answered");
+        through_the_pool(|| tell(&socket, report(AgentState::Working, Some("Read src/a.rs")))).expect("the tool report is answered");
         assert_eq!(state(&server), Some(AgentState::Working), "round {round}: when `tell` has returned the report is applied");
-        tell(&socket, report(AgentState::Done, None)).expect("the Stop is answered");
+        through_the_pool(|| tell(&socket, report(AgentState::Done, None))).expect("the Stop is answered");
         assert_eq!(state(&server), Some(AgentState::Done), "round {round}: when `tell` has returned the Stop is applied");
     }
     let _ = std::fs::remove_dir_all(&dir);
@@ -93,14 +94,14 @@ fn hooks_told_from_many_threads_are_all_applied_and_the_last_stop_is_the_end() {
         let hooks: Vec<_> = (0..8)
             .map(|n| {
                 let socket = socket.clone();
-                std::thread::spawn(move || tell(&socket, report(AgentState::Working, Some(&format!("Read src/{n}.rs")))))
+                std::thread::spawn(move || through_the_pool(|| tell(&socket, report(AgentState::Working, Some(&format!("Read src/{n}.rs"))))))
             })
             .collect();
         for hook in hooks {
             hook.join().expect("the hook did not panic").expect("the report is answered");
         }
         assert_eq!(state(&server), Some(AgentState::Working), "round {round}");
-        tell(&socket, report(AgentState::Done, None)).expect("the Stop is answered");
+        through_the_pool(|| tell(&socket, report(AgentState::Done, None))).expect("the Stop is answered");
         assert_eq!(state(&server), Some(AgentState::Done), "round {round}: the Stop after the tools is the end");
     }
     let _ = std::fs::remove_dir_all(&dir);

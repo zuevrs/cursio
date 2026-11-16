@@ -27,7 +27,7 @@ fn folder(name: &str) -> PathBuf {
 
 /// Is the connection that was made at `path` the one that `listener` is given? A path that leads to another server's socket is not.
 fn reaches(listener: &UnixListener, path: &Path) -> bool {
-    let Ok(_stream) = UnixStream::connect(path) else {
+    let Ok(_stream) = crate::testkit::ports::through_the_pool(|| UnixStream::connect(path)) else {
         return false;
     };
     listener.set_nonblocking(true).unwrap();
