@@ -160,6 +160,7 @@ mod undo_all_remote;
 mod undo_scopes;
 mod undo_turns;
 mod edits_card_undo;
+mod made_file_left;
 mod edits_head_narrow;
 mod suggested_files;
 mod perf_thread;
