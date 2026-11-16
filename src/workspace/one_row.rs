@@ -398,13 +398,14 @@ mod tests {
             window_groups(more_lines(facts), notices_line(unseen)).iter().map(|group| group.iter().map(|line| line.key.clone()).collect()).collect()
         };
         let group = |keys: &[&str]| keys.iter().map(|key| key.to_string()).collect::<Vec<_>>();
-        // A bar that has a button for all it draws: what it has none for, and the settings alone at the foot.
-        assert_eq!(keys(&MoreFacts::default(), 0), [group(&["bar-browser", "bar-schedules", "bar-subscriptions", "notices"]), group(&["settings"])]);
+        // A bar that has a button for all it draws: what it has none for, and the settings alone at the foot. Mended to the new fact of main (rule 8): `Browser` is no line of the
+        // bar's menu any more (`build294_browser_is_a_tab`: the browser is a tab).
+        assert_eq!(keys(&MoreFacts::default(), 0), [group(&["bar-schedules", "bar-subscriptions", "notices"]), group(&["settings"])]);
         // The buttons that are not drawn are a group of their own at the top, and the computers' line is not the last of its group: what happened in the window is.
         let away = MoreFacts { away: vec!["side-eye", "bar-board"], computers: true, ..Default::default() };
         assert_eq!(
             keys(&away, 0),
-            [group(&["side-eye", "bar-board"]), group(&["bar-browser", "bar-schedules", "bar-subscriptions", "bar-computers", "notices"]), group(&["settings"])]
+            [group(&["side-eye", "bar-board"]), group(&["bar-schedules", "bar-subscriptions", "bar-computers", "notices"]), group(&["settings"])]
         );
         // No line of the pane's menu is among them, and the words of the notices' line say how many problems nobody has looked at.
         let all: Vec<String> = keys(&away, 2).into_iter().flatten().collect();
