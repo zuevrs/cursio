@@ -29,8 +29,9 @@
 //! the list in its state, and a step of it given to the list in each frame (`ListState::scroll_by`, a distance and never a place). A trackpad is the band's,
 //! as it was, and so is every wheel where motion is not wanted.
 //!
-//! The same move carries the jumps (`glide_to_item_at`, `glide_to_end`: the way to a message, a Find hit, a tick of the rail, the way back to the latest), which
-//! are counted in the heights that the list has and put the list on the place exactly when the move is over (`jump`, `wheel::Landing`). A way that cannot be counted, and every way where
+//! The same move carries the page keys (`page_key`: a page of the list less a margin, more at the pace of a key that is held) and the jumps (`glide_to_item_at`,
+//! `glide_to_end`, `glide_to_start`: the way to a message, a Find hit, a tick of the rail, the way back to the latest), which are counted in the heights that
+//! the list has and put the list on the place exactly when the move is over (`jump`, `wheel::Landing`). A way that cannot be counted, and every way where
 //! motion is not wanted, is a cut as it always was.
 //!
 //! And the rows settle when the pane's width changes (`reflow`, build310, F08): a split, a dock that opens or the drag of an edge wraps the paragraphs again, and each row that gains or
@@ -61,7 +62,7 @@ use super::scroll_log;
 pub(in crate::chat_ui) mod jump;
 pub(in crate::chat_ui) mod reflow;
 pub(in crate::chat_ui) mod wheel;
-use jump::Way;
+use jump::{Pager, Way};
 use reflow::Reflow;
 use wheel::{Landing, Room, Wheel};
 
@@ -122,6 +123,8 @@ pub struct MessageScrollerState {
     reflow: Rc<RefCell<Reflow>>,
     /// The padding over the first row and under the last that the last frame gave the list: the range of a move is the list's with it in.
     padding: f32,
+    /// What the page keys remember of each other (`jump::Pager`).
+    pager: Pager,
 }
 
 impl MessageScrollerState {
@@ -140,7 +143,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0 }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, pager: Pager::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -288,6 +291,28 @@ impl MessageScrollerState {
         if !self.glide_to(Landing::End, cx) {
             self.scroll_to_end(cx);
         }
+    }
+
+    /// The list goes to its first row, as a move where the way is known and motion is wanted. False when the list has no row.
+    pub(in crate::chat_ui) fn glide_to_start(&mut self, cx: &mut Context<Self>) -> bool {
+        self.glide_to_item_at(0, 0.0, cx)
+    }
+
+    /// A press of a page key at `now`: the list is taken a page towards the end of the Thread when `down`, towards its start when not, as a move that a press
+    /// on its way goes on from (the pages add up; a press the other way turns it). More of a page at the pace of a key that is held (`jump::Pager`). True when
+    /// the list took it: false where it has no room to go that way, and the key is left to whoever is next in line.
+    pub(in crate::chat_ui) fn page_key(&mut self, down: bool, now: Instant, cx: &mut Context<Self>) -> bool {
+        let page = self.page();
+        let by = self.pager.pages(down, now) * page * if down { 1.0 } else { -1.0 };
+        if page <= 0.0 || !self.wheel.tick_with(wheel::page_spring(), by, self.room(), now) {
+            return false;
+        }
+        // Where motion is not wanted the move is all given at once: the key is the page, and a script reads it in the frame after.
+        if !crate::widgets::moves() {
+            self.wheel_frame(now);
+        }
+        cx.notify();
+        true
     }
 
     /// The list as it stands: how far it can go each way, with the padding of the last frame in it.
