@@ -62,7 +62,7 @@ as # family = "Menlo" => # family = "Consolas"
 as ~/.config/cursio/plugins/<id>/plugin.toml => %APPDATA%\\cursio\\plugins\\<id>\\plugin.toml
 as this\n# Mac in it => this\n# computer in it
 as # browser_path = "/Applications/Brave Browser.app" => # browser_path = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe'
-as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not => at the right edge; the Files and Changes panel stands beside the list, not
+as at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel goes to the left of the panes => at the right edge; the Files and Changes panel goes to the left of the panes
 
 # The words, last: a Mac is a computer, macOS is Windows, and Option and Cmd are the keys that Windows has in their place. `This Mac`, with its capital, is the name that the list
 # of tabs gives this computer where its owner gave it none, and a PC says it `This PC` (`this_computer::in_a_list`): the two lines of `this_mac_name` say what the list says.

@@ -2012,7 +2012,8 @@ impl TabsHide {
 /// Which side of the window the list of the vertical tabs stands on, as `tabs_side` says it (build187, b673): `left` is what the window has always
 /// done, `right` mirrors the list, its drawer, its swipe and its resize edge to the right edge of the window, and the traffic lights stay at the
 /// left with the bar. It is read with `tabs = "vertical"` and ignored with the tabs along the top, and it never changes `tabs`: a person who
-/// turns it back finds the list where it was. (The name is not `Side`: that is the panels' own, Files and Changes at the right.)
+/// turns it back finds the list where it was. With `right` the Files and Changes panel stands at the LEFT of the panes, so that each edge of the window has one sidebar (build314,
+/// `tabs_side::FilesAt`). (The name is not `Side`: that is the panels' own, Sessions at the left and Files and Changes at the right.)
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq, Hash)]
 #[serde(rename_all = "lowercase")]
 pub enum TabsSide {
@@ -4566,9 +4567,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # tabs_hide = "never"
 
 # "left" or "right": which side of the window the list of the vertical tabs stands on. "right" puts the list, its drawer, its swipe and its
-# resize edge at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel stands beside the list, not
-# under it. Each side keeps the width you gave it. It does nothing with the tabs along the top. The palette's "Put the tab list on the right"
-# and "Put the tab list on the left" and Settings, Appearance, "Tab list side" write this.
+# resize edge at the right edge; the traffic lights stay at the left with the bar, and the Files and Changes panel goes to the left of the panes
+# (and its button in the bar with it), so that each edge has one sidebar. Each side keeps the width you gave it. It does nothing with the tabs along
+# the top. The palette's "Put the tab list on the right" and "Put the tab list on the left" and Settings, Appearance, "Tab list side" write this.
 # tabs_side = "left"
 
 # "session" or "needs_you": how the list of what goes on (the funnel at the foot of the vertical tabs) is put in order. "session" is the

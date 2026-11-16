@@ -262,9 +262,10 @@ fn tabs_hide_pick(on: bool) -> Pick {
 /// What the search is matched against for the row `Tab list side` (`tabs_side`, build187), beside its title.
 pub(super) const TABS_SIDE_WORDS: &str =
     "tab list side left right sidebar side column vertical tabs mirror flip move put place position where edge window other side of the window traffic lights drawer swipe";
-/// What the row says under its title: which edge, and why the choice does nothing where there is no list.
+/// What the row says under its title: which edge, that the panel of Files and Changes goes to the other one (build314, his A914e: each edge has ONE sidebar), and why the choice does
+/// nothing where there is no list.
 pub(super) fn tabs_side_words(vertical: bool) -> &'static str {
-    if vertical { "The edge of the window the list stands at" } else { "Does nothing while Tabs is Horizontal: there is no list" }
+    if vertical { tr!("The edge the list stands at; Files and Changes go to the other") } else { "Does nothing while Tabs is Horizontal: there is no list" }
 }
 /// What the search is matched against for the row `Bar when the list is away` (`chrome_when_list_away`, design40), beside its title.
 pub(super) const CHROME_AWAY_WORDS: &str =

@@ -556,16 +556,38 @@ impl Workspace {
             ))
             // The checks of the pull request and the sheet that makes one lie over the panel.
             .children(self.ship_overlays(rect, cx));
+        // It grows from the edge of the window it stands at: the right one, or the left one where the list is at the right (`tabs_side::FilesAt`), as the Sessions panel does.
+        let grows_from = if self.files.at.get().left() { files_panel::Side::Left } else { files_panel::Side::Right };
         widgets::eased(
             widgets::moves() && !self.files.resizing,
             card,
             "dock-width-files",
             design::motion::SIDEBAR.time,
             move |card, done| {
-                let (x, w) = eased_dock_box(files_panel::Side::Right, rect, done);
+                let (x, w) = eased_dock_box(grows_from, rect, done);
                 card.left(px(x)).w(px(w))
             },
         )
+    }
+
+    /// What the panel of the files and the changes is in the window's layers, and whether it is to be laid over the panes. At the right of the panes it is painted before them, and Tab goes
+    /// by what was painted first: its stops would come between the tab strip and the head of the pane (from the far right back to the middle). A group of its own, one step later than the
+    /// rest, puts them where the panel is on the screen, after the panes, and paints nothing differently. At the left of the panes it is the first card on the screen and the order of the
+    /// paint is the screen's, so it needs none. While it crosses to the other edge (`files_panel::Crossing`) it is drawn over the panes, which are laid out where they end, and glides from
+    /// where it stood to where it stands for the time the panes' own slide takes, its edge to drag not drawn until it is there.
+    pub(super) fn render_files_layers(&self, rect: Rect, window: &Window, cx: &mut Context<Self>) -> (Vec<gpui_kit::AnyElement>, bool) {
+        let at = self.files.at.get();
+        let layer = div().absolute().top_0().left_0().size_full();
+        let layer = if at.left() { layer } else { layer.tab_group().tab_index(1) };
+        let layer = layer.child(self.render_files(rect, window, cx));
+        if let Some(crossing) = self.crossing_now() {
+            let (from, to) = (crossing.from, rect.x);
+            let glide = widgets::eased(true, layer, ("files-crossing", crossing.serial), widgets::MOTION, move |layer: gpui_kit::Div, done| {
+                layer.left(px(tabs_side::crossing_x(from, to, done) - to))
+            });
+            return (vec![glide], true);
+        }
+        (vec![layer.into_any_element(), self.render_dock_edge(files_panel::Side::Right, rect, cx).into_any_element()], false)
     }
 
     /// The edge of a panel that faces the panes, which is taken to make the panel wider or narrower, and clicked twice to give
@@ -576,11 +598,15 @@ impl Workspace {
             files_panel::Side::Left => ("sessions-edge", self.files.sessions.resizing),
             files_panel::Side::Right => ("files-edge", self.files.resizing),
         };
-        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes (8 points in the Glass as on a ground).
-        let at = match side {
-            files_panel::Side::Left => rect.x + rect.w - 5.0,
-            files_panel::Side::Right => rect.x - 5.0,
-        };
+        // The right of the panel at the left, the left of the one at the right: across the gap that is between the panel and the panes (8 points in the Glass as on a ground). The files and
+        // the changes stand at the left of the panes where the list is at the right (`tabs_side::FilesAt`), and their handle is on their right then, as the Sessions panel's is.
+        let at = tabs_side::dock_edge_x(
+            rect,
+            match side {
+                files_panel::Side::Left => true,
+                files_panel::Side::Right => self.files.at.get().left(),
+            },
+        );
         let group = SharedString::from(name);
         probe::named(
             div()

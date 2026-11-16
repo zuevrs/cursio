@@ -1455,9 +1455,11 @@ mod translations {
     /// fix434 put the sentences of the rows `Sidebar swipe` and `Auto-hide the tab list`, and the title of the second, through `tr!`: Settings goes from 1923 to 1916 (the scanner of this file said so).
     /// `design61_sessions_one_column` (his A904, way C) lowered Workspace by one: the funnel's `Show archived` and the group's `Show N more` are written through `tr!`
     /// from the start, and the row `All folders` of the group's foot went with the funnel's two places. It stood at 2583 on its own tree; at the merge it takes that one off the 2640 that r289 and r290 left, so the row reads 2639.
+    /// `build314_files_panel_opposite_edge` (his A914e) wrote the sentence of the row `Tab list side` through `tr!` (it now says where Files and Changes go) and lowered Settings by one.
+    /// It stood at 1918 on its own tree; at the merge it takes that one off the 1916 that r289 and fix434 left, so the row reads 1915.
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2639),
-        ("Settings", 1916),
+        ("Settings", 1915),
         ("Thread", 1300),
         ("Other window files", 941),
         ("Palette", 24),

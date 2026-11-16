@@ -77,7 +77,9 @@ pub(super) const SCENES: &[Scene] = &[
     // panel still stands where there is no list in the layout: the list put away has its scene below.
     scene("list put away, Files dock at right", List::Away, Panes::One, false, Some(card::View::Files), false),
     scene("list put away, Sessions panel at left", List::Away, Panes::One, true, None, false),
-    scene("list at right, Files dock at right", List::Right, Panes::One, false, Some(card::View::Files), false),
+    // Mended to the new fact (build314, his A914e, rule 8): with the list at the right the Files dock stands at the LEFT of the panes, so each edge has one sidebar (the scene was called
+    // `list at right, Files dock at right`, two sidebars at one edge).
+    scene("list at right, Files dock at left", List::Right, Panes::One, false, Some(card::View::Files), false),
     scene("a float over one tiled pane, list at left", List::Left, Panes::One, false, None, true),
 ];
 
@@ -562,16 +564,23 @@ fn a_panel_and_the_panes_beside_it_and_two_panes_have_the_gap_of_8_in_both_looks
         let between = GAP;
         for scene in SCENES.iter().filter(|scene| scene.files.is_some() || scene.sessions) {
             let (_guard, handle, view) = open_scene(cx, *scene, style, false, size);
-            let (room, panes, edges) = cx.update(|cx| {
+            let (room, panes, edges, at_left) = cx.update(|cx| {
                 let ws = view.read(cx);
-                (ws.card_room(size), ws.layout.panes.clone(), ws.list_edges(size.0))
+                (ws.card_room(size), ws.layout.panes.clone(), ws.list_edges(size.0), ws.files_edge(size.0).left())
             });
             let what = format!("{look}, {}", scene.name);
             let rect = panes[0].1;
             if let Some(files) = room.files {
-                assert!((files.x - rect.right() - between).abs() <= SAME, "{what}: the panes end at {} and the panel begins at {}: the gap should be {between}", rect.right(), files.x);
-                let edge = size.0 - edges.right - if edges.right > 0.0 { 0.0 } else { GUTTER };
-                assert!((files.right() - edge).abs() <= SAME, "{what}: the panel ends at {} and should at {edge}", files.right());
+                if at_left {
+                    // Mended to the new fact (build314, his A914e, rule 8): with the list at the right the panel is the first card at the window's LEFT edge, 8 from it, and the panes
+                    // follow it across the gutter; it was the card at the right beside the list.
+                    assert!((rect.x - files.right() - between).abs() <= SAME, "{what}: the panel ends at {} and the panes begin at {}: the gap should be {between}", files.right(), rect.x);
+                    assert!((files.x - (edges.left + GUTTER)).abs() <= SAME, "{what}: the panel begins at {} and should at {}", files.x, edges.left + GUTTER);
+                } else {
+                    assert!((files.x - rect.right() - between).abs() <= SAME, "{what}: the panes end at {} and the panel begins at {}: the gap should be {between}", rect.right(), files.x);
+                    let edge = size.0 - edges.right - if edges.right > 0.0 { 0.0 } else { GUTTER };
+                    assert!((files.right() - edge).abs() <= SAME, "{what}: the panel ends at {} and should at {edge}", files.right());
+                }
                 assert!((files.bottom() - (size.1 - GUTTER)).abs() <= SAME, "{what}: the panel's foot is at {}", files.bottom());
             }
             if let Some(sessions) = room.sessions {

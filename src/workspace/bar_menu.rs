@@ -33,6 +33,8 @@ pub(super) struct MoreFacts {
     pub away: Vec<&'static str>,
     /// The list at the side shows only what the agents do (the eye is lit): the filter's line has a check at its right, and its words stay (`build201_tabs_calm` t5, A671).
     pub activity: bool,
+    /// The panel of files and changes stands at the left of the panes (the list is at the right, `tabs_side::FilesAt`): the line of its button wears the sign of a panel at that edge, as the button does.
+    pub files_left: bool,
 }
 
 /// A line of the menu: its words, the name a script knows it by, what it does, its picture, whether that can be done now, the
@@ -93,7 +95,9 @@ pub(super) fn more_lines(facts: &MoreFacts) -> Vec<MoreLine> {
             _ => button.words,
         };
         let keys = if button.key.is_empty() { None } else { crate::keymap::live::hint(button.key) };
-        let mut made = line(label, id, MoreDo::Button(id), away_icon(id), true, None, keys);
+        // The files' button wears the sign of the edge its panel stands at (build314): a panel at the left of the panes is the left panel's sign.
+        let icon = if id == "files" { super::bar::files_sign(facts.files_left) } else { away_icon(id) };
+        let mut made = line(label, id, MoreDo::Button(id), icon, true, None, keys);
         made.checked = id == "side-eye" && facts.activity;
         lines.push(made);
     }
@@ -126,6 +130,7 @@ impl Workspace {
             computers: self.machines.read(cx).unopened().next().is_some(),
             away: self.bar_away.borrow().clone(),
             activity: self.sidebar.activity,
+            files_left: self.files.at.get().left(),
         }
     }
 
@@ -249,7 +254,7 @@ mod tests {
     use super::*;
 
     fn facts() -> MoreFacts {
-        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), activity: false }
+        MoreFacts { schedules: "2 automations".to_string(), computers: false, away: Vec::new(), activity: false, files_left: false }
     }
 
     fn keys(lines: &[MoreLine]) -> Vec<&'static str> {
@@ -365,5 +370,16 @@ mod tests {
         assert_eq!(eye(false).label, "Only what the agents do");
         assert_eq!(eye(true).label, "Only what the agents do", "the words stay, and a check at the right of the line says that the list is filtered");
         assert!(!eye(false).checked && eye(true).checked, "the check is there exactly while the list is filtered");
+    }
+
+    /// build314 (his A914e): the line of the files' button wears the sign of the edge its panel stands at, as the button does (`bar::files_sign`): the panel is at the left of the panes
+    /// while the list is at the right. Its name and what it does are the same at either edge.
+    #[test]
+    fn the_files_line_wears_the_sign_of_the_edge_its_panel_stands_at() {
+        let line = |files_left| more_lines(&MoreFacts { away: vec!["files"], files_left, ..facts() })[0].clone();
+        assert_eq!(line(false).icon, assets::PANEL_RIGHT);
+        assert_eq!(line(true).icon, assets::PANEL_LEFT);
+        assert_eq!((line(true).key, line(true).what), (line(false).key, line(false).what));
+        assert_eq!(line(true).key, "files");
     }
 }

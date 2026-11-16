@@ -62,11 +62,21 @@ fn tick_due(ago: Option<Duration>, listening: bool, waiting: bool) -> bool {
     ago.is_none_or(|ago| ago >= tick_every(listening, waiting))
 }
 
-/// Which of the two panels beside the panes: the sessions at the left, or the files and the changes at the right.
+/// Which of the two panels beside the panes: the sessions at the left, or the files and the changes at the right. This is the panel's identity, which its width, its memory, its name and
+/// its handle are keyed by; the edge of the panes that the files and the changes stand at is `tabs_side::FilesAt` (they stand at the left with the list at the right).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Side {
     Left,
     Right,
+}
+
+/// The panel of files and changes crossing to the other edge of the panes (the list's side was flipped, or the list was put away in a window of a Mac and the panel went back to the
+/// right edge), for the moment the panes' own slide takes (`widgets::MOTION`): where its left side stood, its number (a new one starts the glide again) and when it began.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Crossing {
+    pub(super) from: f32,
+    pub(super) serial: u64,
+    pub(super) since: Instant,
 }
 
 /// Which panel a stop of the Tab key made by `card_stop_handle` stands in, by its name: the rows and the head of the sessions and the usage
@@ -296,7 +306,34 @@ impl Workspace {
             (true, true) => format!("{drawn:.0} wide"),
         };
         let sessions = if self.files.sessions.open && self.files.card.in_list.get() { "in the list".to_string() } else { say(self.files.sessions.open, sessions) };
-        format!("panels: sessions {sessions} | files {}\n{}", say(self.files.open, files), self.describe_place())
+        // With the list at the right the files and the changes stand at the LEFT of the panes (`tabs_side::FilesAt`): the line says so after the width, so that a script reads the edge from it.
+        let at = if files > 0.0 && self.files.at.get().left() { " at the left" } else { "" };
+        format!("panels: sessions {sessions} | files {}{at}\n{}", say(self.files.open, files), self.describe_place())
+    }
+
+    /// Looked at in each frame, with where the panel of files and changes stands (its left side and the edge of the panes, none where it is not drawn): when it has crossed to the other
+    /// edge since the frame before, because the list's side was flipped, or the list was put away in a window of a Mac and brought back, it glides over from where it stood for as long as the
+    /// panes' own slide takes, where motion is wanted (`widgets::moves`, which is false for reduced motion and in scripted runs: the panel is then at its place at once). The panes and
+    /// the room round it are laid out where they end from the first frame, as `follow_sidebar` does, so that no terminal is made another size more than once.
+    pub(super) fn follow_files_edge(&mut self, stands: Option<(f32, tabs_side::FilesAt)>, cx: &mut Context<Self>) {
+        let before = std::mem::replace(&mut self.files.stood, stands);
+        let (Some((from, was)), Some((_, now))) = (before, stands) else {
+            return;
+        };
+        if was == now || !widgets::moves() {
+            return;
+        }
+        self.files.crossings += 1;
+        self.files.crossing = Some(Crossing { from, serial: self.files.crossings, since: widgets::now() });
+        self.files.crossing_end = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(widgets::MOTION + Duration::from_millis(40)).await;
+            let _ = this.update(cx, |_, cx| cx.notify());
+        }));
+    }
+
+    /// The panel that is crossing to the other edge of the panes now: none once the time of the glide is over, or where motion is not wanted.
+    pub(super) fn crossing_now(&self) -> Option<Crossing> {
+        self.files.crossing.filter(|crossing| widgets::moves() && widgets::now().saturating_duration_since(crossing.since) < widgets::MOTION)
     }
 
     /// Whether either panel is open: the project of the pane in front is followed while one is.
@@ -977,7 +1014,8 @@ impl Workspace {
     }
 
     /// The edge of a panel is being taken along: the one at the left is as wide as it is from the sidebar (or the window's
-    /// edge) to the pointer, the one at the right as it is from the pointer to the window's right edge. Letting go ends it.
+    /// edge) to the pointer, the one at the right as it is from the pointer to the window's right edge, and the files and the changes where they stand at the left of the
+    /// panes (the list is at the right) as they are from where they begin to the pointer. Letting go ends it.
     pub(super) fn drag_docks(&mut self, event: &MouseMoveEvent, window_width: f32, cx: &mut Context<Self>) {
         let side = if self.files.sessions.resizing {
             Side::Left
@@ -1003,8 +1041,10 @@ impl Workspace {
         let pointer = crate::scale::design(f32::from(event.position.x));
         match side {
             Side::Left => self.files.sessions.width = Some(dragged_width_with(pointer - edges.left - margins.left, avail, margins, files, Side::Left, least)),
+            // The pointer is the panel's left side where it stands at the right, and its right side where it stands at the left of the panes (the list is at the right, `tabs_side::files_width_at`).
             Side::Right => {
-                self.files.width = Some(dragged_width_with(window_width - edges.right - margins.right - pointer, avail, margins, sessions, Side::Right, least))
+                let wanted = tabs_side::files_width_at(self.files_edge(window_width), pointer, window_width, edges, margins, sessions);
+                self.files.width = Some(dragged_width_with(wanted, avail, margins, sessions, Side::Right, least))
             }
         }
         cx.notify();

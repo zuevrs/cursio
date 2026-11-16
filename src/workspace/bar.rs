@@ -139,6 +139,19 @@ pub(super) fn bar_draws(room: f32, hidden: &Hidden, waits: bool, project_asked: 
 /// `carried` is true while the column of the list holds the search and the one menu (`chrome_buttons::plan`): the bar draws neither and does not count their room, and the rest
 /// is judged in the room that this leaves (a search that was hidden is still said as a line of the menu).
 pub(super) fn bar_draws_with(carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
+    bar_draws_at(false, carried, room, hidden, waits, project_asked)
+}
+
+/// The sign of the button of the files and changes (and of its line in the one menu): the panel at the edge of the window the panel stands at, as `panel_sign` is the list's own for the
+/// edge the list stands at. A panel at the left of the panes (the list is at the right, `tabs_side::FilesAt`) is the left panel's sign.
+pub(super) fn files_sign(at_left: bool) -> &'static str {
+    if at_left { assets::PANEL_LEFT } else { assets::PANEL_RIGHT }
+}
+
+/// `bar_draws_with` for a bar whose button of the files and changes stands at the LEFT end, after the traffic lights (`files_left`: the panel is at the left of the panes while the list is at the
+/// right, `tabs_side::FilesAt`, build314): that button is no part of the right side. It takes none of its room, never gives way there (the left side counts what it takes before the right side
+/// is judged, `render_bar`), and a person who hid it is not told here: its line of the menu is asked for where the button would stand, as the plus's is.
+pub(super) fn bar_draws_at(files_left: bool, carried: bool, room: f32, hidden: &Hidden, waits: bool, project_asked: bool) -> BarDraws {
     let hidden = hidden.board_back_when(waits);
     // The search keeps its slot so that a hidden one is told apart (`Split::hidden`), at no width where the column draws it.
     let slots = [
@@ -148,6 +161,8 @@ pub(super) fn bar_draws_with(carried: bool, room: f32, hidden: &Hidden, waits: b
         Slot { id: "projects-chip", width: KEEPS_PROJECT },
     ];
     let slots = &slots[..if project_asked { slots.len() } else { slots.len() - 1 }];
+    let slots: Vec<Slot> = slots.iter().copied().filter(|slot| !(files_left && slot.id == "files")).collect();
+    let slots = slots.as_slice();
     // What the one menu, the gap between the groups and the right margin take is counted before the buttons are judged.
     let tail = if carried { KEEPS_RIM } else { KEEPS_TAIL - design::rhythm::CONTROL };
     let split = chrome_buttons::visible(room - tail, slots, &hidden, chrome_buttons::BAR_ORDER);
@@ -351,6 +366,10 @@ impl Workspace {
         let list_toggle = hides.then(|| self.list_toggle(cx));
         let show_toggle = put_away.then(|| self.show_toggle(cx));
         let capsule_plus_button = capsule_plus.then(|| self.capsule_new_tab(cx));
+        // The button of the files and changes follows its panel (build314, his A914e): where the panel stands at the left of the panes, because the list is at the right, the button stands at
+        // the left end of the bar, after the lights and the capsule, and wears the sign of a panel at the left. A person who hid it has its line in the one menu (`away` below).
+        let files_left = self.files.at.get().left();
+        let files_at_left = (files_left && !bar_hidden.has("files")).then(|| self.files_button(true, cx));
         let agents = self.agents(cx);
         // The chip at the left of the strip: the project whose tabs the strip shows, or `All projects` (`strip_scope.rs`). A bar with no strip has none, and keeps the project's chip at the right.
         let scope_chip = draw_strip.then(|| self.scope_chip(window_width, &agents, cx));
@@ -842,6 +861,7 @@ impl Workspace {
             + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if capsule_plus { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if files_at_left.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
@@ -863,7 +883,7 @@ impl Workspace {
         // The project's chip is the bar's only where the list does not stand in the layout (its headings are the projects there), where no panel at the left tells the project, and where
         // the strip's chip is not drawn: that one names the project of the strip and is the chip of the row (`strip_scope.rs`, `build311_horizontal_project_chip`: one chip, not two).
         let project_asked = !matches!(doors.projects, chrome_buttons::Home::Rows | chrome_buttons::Home::Chip) && !self.dock_drawn(files_panel::Side::Left, window);
-        let mut draws = bar_draws_with(carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
+        let mut draws = bar_draws_at(files_left, carried, room, &bar_hidden_now, waits_in_the_bar, project_asked);
         // Over a head that cannot spare the room for the search (a narrow card of Files, a narrow window with the list beside it) the search is a line of the one menu, as it is where a person
         // hid it, and the menu's own button stays: the buttons never lie over what a head needs, and the way to put a card away is never covered. (Where the column holds the search
         // there is nothing of it to take away, and the bar keeps only what is left of its tail, so this is the bar that has no column.)
@@ -897,6 +917,8 @@ impl Workspace {
                 let hid_here = bar_hidden.has(id)
                     && match *id {
                         "new-tab" => draw_strip || put_away,
+                        // The files' button that the person hid, where it would stand at the left end (its panel is at the left of the panes).
+                        "files" => files_left,
                         _ => false,
                     };
                 hid_here || draws.away.contains(id)
@@ -939,6 +961,8 @@ impl Workspace {
             .children(show_toggle)
             .children(capsule_plus_button)
             .children(list_toggle)
+            // Where the panel of the files and changes is at the left of the panes the button that opens it is the next after the lights (and the capsule): it stands at its panel's edge.
+            .children(files_at_left)
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
             // the strip shows, and what the Sessions button was (the older sessions) is a line of it.
             .children(scope_chip)
@@ -1159,16 +1183,7 @@ impl Workspace {
                                 .flex()
                                 .items_center()
                                 .gap(px(design::rhythm::BETWEEN_BUTTONS))
-                                .when(draws.files, |this| {
-                                    this.child(probe::named(
-                                        controls::bar_button("files", assets::PANEL_RIGHT, theme)
-                                            .selected(self.files.open)
-                                            .tooltip(widgets::tip("Files and changes", None, tip_keys("toggle-files", "\u{2318}B"), theme))
-                                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
-                                            .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
-                                        || "files".to_string(),
-                                    ))
-                                })
+                                .when(draws.files, |this| this.child(self.files_button(false, cx)))
                                 .when(!carried, |this| this.child(self.more_button("bar-more", cx))),
                         )
                     }),
@@ -1187,6 +1202,29 @@ impl Workspace {
                 }))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("palette", cx)),
             move || name.to_string(),
+        )
+    }
+
+    /// The button of the panel of files and changes: at the right end of the bar while the panel stands at the right of the panes, and at the LEFT end, after the lights and the capsule, while it
+    /// stands at the left of them (the list is at the right, `tabs_side::FilesAt`, build314, his A914e). It follows its panel and wears the sign of a panel at that edge, as the list's own buttons
+    /// do (`panel_sign`); its probe name, its key, its right press and its line of the one menu are the same at either end. At the left its tip says what a press does, as the list's do.
+    pub(super) fn files_button(&self, at_left: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let theme = self.theme;
+        let open = self.files.open;
+        let tip = if !at_left {
+            "Files and changes"
+        } else if open {
+            tr!("Hide Files and Changes")
+        } else {
+            tr!("Show Files and Changes")
+        };
+        probe::named(
+            controls::bar_button("files", files_sign(at_left), theme)
+                .selected(open)
+                .tooltip(widgets::tip(tip, None, tip_keys("toggle-files", "\u{2318}B"), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
+            || "files".to_string(),
         )
     }
 
