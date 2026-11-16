@@ -2376,7 +2376,7 @@ pub(super) fn icon_button(id: (&'static str, usize), icon: &'static str, theme: 
 }
 
 /// The one thing that a message that waits offers: to be said now. The agent is asked to stop what it is doing, and this goes first;
-/// the other messages stay where they are. A quiet word of the card (`thread_card::action`) that is drawn when the pointer is on the message, not a button with an outline.
+/// the other messages stay where they are. A quiet word of the card (`thread_card::action`) that stands at the right of the line, not a button with an outline.
 /// Where the agent takes the message into the turn that is at work (`tip` is `None`) the word is `Steer`, which is what it does; where the turn is stopped and the message
 /// starts a new one it is `Send now`, and the tip says so.
 pub(super) fn send_now_button(
@@ -2388,7 +2388,7 @@ pub(super) fn send_now_button(
     view: &WeakEntity<ChatView>,
 ) -> AnyElement {
     let (view, n) = (view.clone(), id.1);
-    let mut btn = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, theme.text).on_click(move |_: &ClickEvent, _, cx| {
+    let mut btn = thread_card::action(id, format!("{}-{n}", id.0), if tip.is_none() { tr!("Steer") } else { tr!("Send now") }, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {
         view.update(cx, |this, cx| this.queue_send_now(place, text.clone(), cx)).ok();
     });
     if let Some(tip) = tip {

@@ -763,7 +763,7 @@ impl Engine {
         // the second line, which the Thread keeps behind `Details` (build240's sweep: it was a raw reason in brackets in the middle of the first line).
         let why = why.trim();
         let reason = if why.is_empty() { ".".to_string() } else { format!(": {why}") };
-        let words = format!("Your message is back in the queue.\n{who} did not take it while it works{reason}");
+        let words = format!("{}\n{who} did not take it while it works{reason}", chat::STEER_BACK);
         let shown = self.look.red(&format!("  {}", words.replace('\n', " ")));
         self.note(out, &shown);
         self.window(out, chat::Event::Note { text: words, bad: true });

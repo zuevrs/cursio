@@ -888,9 +888,10 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                         }
                     }
                     if chip == "chat-foot-chip-queue" {
-                        // A queued line ends as far in from the card's edge as the card's own words are.
-                        let more = boxes["queue-more-0"];
-                        assert!((card.0 + card.2 - S3 - (more.0 + more.2)).abs() < 0.5, "a queued line ends {} in from the card's edge {when}", card.0 + card.2 - (more.0 + more.2));
+                        // A queued line ends as far in from the card's edge as the card's own words are. MENDED to the new fact (build315): the last word of a line is Steer (or Send now), the
+                        // quiet word at the edge, and the menu and the cross stand before it; it was the menu that ended the line.
+                        let last = boxes["queue-send-now-0"];
+                        assert!((card.0 + card.2 - S3 - (last.0 + last.2)).abs() < 0.5, "a queued line ends {} in from the card's edge {when}", card.0 + card.2 - (last.0 + last.2));
                     }
                 }
                 view.update(cx, |view, cx| view.foot_close(cx));

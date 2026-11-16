@@ -1510,6 +1510,12 @@ impl Working {
     }
 }
 
+/// What the Thread says when a steer came back (`Event::Note`, in the words of `fail_pending_steer`): the first line of the note, which the card of the queue says too, in the same words.
+pub const STEER_BACK: &str = "Your message is back in the queue.";
+
+/// How many messages that were taken into a turn a Thread remembers (`ChatLog::was_steered`): the newest of them; an older one has no mark.
+const MOST_STEERED: usize = 64;
+
 /// The conversation as a window has been told of it.
 #[derive(Default)]
 pub struct ChatLog {
@@ -1630,6 +1636,12 @@ pub struct ChatLog {
     /// The agent says that it takes a message into the turn that is at work (`Event::TakesInTurn`), so Send now does not stop the turn for
     /// it. It stays false for an agent that does not say so (Codex and omp are known by their names: `vendors::steers_in_turn`).
     pub takes_in_turn: bool,
+    /// The messages that were taken INTO the turn that was at work (a steer: `Event::Started` came while the turn went on and the message that waited was begun), each as
+    /// the place of its row and the words it said: the row says `Steered` (`was_steered`). A row that has moved or says other words has no mark.
+    pub steered: Vec<(usize, String)>,
+    /// The message that a steer gave back to the queue (the agent did not take it), and the note that the Thread says of it (`STEER_BACK` and the line after it): the card of
+    /// the queue says it too while that message is still the first that waits (`steer_back_for`).
+    pub steer_back: Option<(String, String)>,
     /// What the Thread has off, one word each in its footer, in the order of `QuietKey` (see `Event::Quiet`).
     pub quiet: Vec<(QuietKey, Quiet)>,
     /// What the agent says of each of its models (`Event::ModelFacts`), in the order it gave them; none for an agent that says nothing.
@@ -1899,6 +1911,17 @@ impl ChatLog {
         } else {
             crate::vendors::send_now_tip(&self.who)
         }
+    }
+
+    /// Whether the row `ix` is a message that was taken into the turn that was at work: its box says `Steered`, quietly.
+    pub fn was_steered(&self, ix: usize) -> bool {
+        self.steered.iter().any(|(at, said)| *at == ix && matches!(self.items.get(ix), Some(Item::User { text, queued: false, .. }) if text == said))
+    }
+
+    /// The note of a steer that came back, for the message that waits first with these `text` words (the two lines of the note, as the Thread says them): none for any
+    /// other message, so the card of the queue says it only over the line it is about.
+    pub fn steer_back_for(&self, text: &str) -> Option<&str> {
+        self.steer_back.as_ref().filter(|(back, _)| back == text).map(|(_, note)| note.as_str())
     }
 
     /// The one place that says whether the agent can fork a session: what the program told (`Event::Forkable`) lands here.
@@ -2193,6 +2216,13 @@ impl ChatLog {
                 });
                 if let Some(at) = steered_pos {
                     self.items.remove(at);
+                    // The row is no longer in the turn: it has no mark, and the marks of the rows after it stand one place nearer the top.
+                    self.steered.retain(|(row, _)| *row != at);
+                    for (row, _) in &mut self.steered {
+                        if *row > at {
+                            *row -= 1;
+                        }
+                    }
                     let first_queued = self
                         .items
                         .iter()
@@ -2388,11 +2418,22 @@ impl ChatLog {
                 // What waited its turn is no longer waiting. What waits is the last of the items (`tail` is where it begins), so the first of it
                 // is looked for there and not from the top of a Thread of thousands of turns, at every turn.
                 let at = self.tail();
-                if let Some(Item::User { queued, .. }) = self.items.get_mut(at)
+                // A message that is begun while a turn goes on was taken INTO that turn (a steer: the agent is given it and the turn is not stopped), and its row says so
+                // (`was_steered`); one that is begun when no turn is at work is the next turn, which is the queue's ordinary way.
+                let into_turn = self.working.as_ref().is_some_and(|working| !working.between_turns);
+                let mut steered = None;
+                if let Some(Item::User { queued, text, .. }) = self.items.get_mut(at)
                     && *queued
                 {
                     *queued = false;
+                    steered = into_turn.then(|| text.clone());
                     self.touch(at);
+                }
+                if let Some(text) = steered {
+                    self.steered.retain(|(row, _)| *row != at);
+                    self.steered.push((at, text));
+                    let over = self.steered.len().saturating_sub(MOST_STEERED);
+                    self.steered.drain(..over);
                 }
                 self.working = Some(Working { doing: None, began: Instant::now(), between_turns: false });
             }
@@ -2440,6 +2481,12 @@ impl ChatLog {
                     // The agent refused a change that the quiet note at the end says was set: the red note stands in its place.
                     if bad {
                         self.take_back_refused(&text);
+                        // A steer that came back: the card of the queue says it over the first line that waits, in these words (`steer_back_for`).
+                        if text.starts_with(STEER_BACK)
+                            && let Some(Item::User { text: back, queued: true, .. }) = self.items.get(self.tail())
+                        {
+                            self.steer_back = Some((back.clone(), text.clone()));
+                        }
                     }
                     self.add(Item::Note { text, bad })
                 }

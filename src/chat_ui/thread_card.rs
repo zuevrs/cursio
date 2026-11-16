@@ -50,6 +50,9 @@ pub(super) const FIGURE: f32 = THREAD_META;
 pub(super) const EASE: widgets::Tempo = widgets::Tempo::DRAWER;
 /// How many letters of a folder stand before the name of a file, at most (`folder_cut`).
 pub(super) const FOLDER_MOST: usize = 24;
+/// The least room that the row that shows more is given in the foot, which is what its mark and `Show 99 more` take: where the card's own quiet words would leave it less,
+/// they go under it (still at the right) and the row keeps its words whole.
+pub(super) const MORE_MIN: f32 = 120.0;
 
 /// Where a card stands, which is what its frame is made of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -88,7 +91,13 @@ impl Seat {
     /// The frame: a column as wide as its place, its corner, its fill and its edge, with `ROOM` all round and what overflows cut at the corner. No
     /// shadow and no border are said after this (`look_rules`): a shadow said later replaces the edge.
     pub(super) fn frame(self, theme: Theme) -> Div {
-        div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(ROOM)).rounded(px(self.corner())).bg(self.ground(theme)).edged(self.edge(theme))
+        let frame = div().w_full().min_w_0().flex().flex_col().overflow_hidden().p(px(ROOM));
+        // Each arm names its rung, so that `look_rules` reads the corner (a radius that is handed on through `corner()` is one its grep cannot work out).
+        let frame = match self {
+            Seat::Thread => frame.rounded(px(design::R_CONTROL)),
+            Seat::Field => frame.rounded(px(design::R_PANEL)),
+        };
+        frame.bg(self.ground(theme)).edged(self.edge(theme))
     }
 }
 
@@ -152,6 +161,7 @@ pub(super) struct Row {
     medium: bool,
     lit: bool,
     figures: Option<AnyElement>,
+    shown: Vec<AnyElement>,
     ways: Vec<AnyElement>,
     kept_by: Option<FocusHandle>,
     press: Option<Press>,
@@ -173,6 +183,7 @@ impl Row {
             medium: false,
             lit: false,
             figures: None,
+            shown: Vec::new(),
             ways: Vec::new(),
             kept_by: None,
             press: None,
@@ -230,8 +241,15 @@ impl Row {
         self
     }
 
-    /// The ways that the row has: they show when the pointer is on it or the keyboard is among them (`kept_by` is a handle that says so), and at
-    /// rest the row is its words.
+    /// What the row says at its right edge when it is at rest, after its figures and its ways: the one next thing it offers (`Steer`), in the card's quiet words. It stands last,
+    /// where the quiet words of the head and of the foot end, and the ways (which keep their room at rest) come in before it when the pointer or a key is on the row.
+    pub(super) fn shown(mut self, shown: impl IntoIterator<Item = AnyElement>) -> Self {
+        self.shown = shown.into_iter().collect();
+        self
+    }
+
+    /// The ways that the row has besides: they show when the pointer is on it or the keyboard is among them (`kept_by` is a handle that says so), and at
+    /// rest the row is its words (and what `shown` says).
     pub(super) fn ways(mut self, ways: impl IntoIterator<Item = AnyElement>, kept_by: FocusHandle) -> Self {
         self.ways = ways.into_iter().collect();
         self.kept_by = Some(kept_by);
@@ -262,14 +280,14 @@ impl Row {
         self
     }
 
-    /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width.
+    /// The row, drawn on a card of this seat. `grow` makes it take the room that is left in a row of its parent and not the whole width, and never less than `MORE_MIN`.
     pub(super) fn element(self, seat: Seat, theme: Theme, grow: bool) -> AnyElement {
-        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, ways, kept_by, press, stop, marks, under } = self;
+        let Row { id, sign, folder, name, quiet, wraps, medium, lit, figures, shown, ways, kept_by, press, stop, marks, under } = self;
         let wash = design::hover_over(&theme, seat.ground(theme));
         let group: SharedString = format!("{}-{}-row", id.0, id.1).into();
         let ink = if quiet { dim(theme) } else { theme.text };
         // A row that does something when it is pressed, and a row that has ways to show, is lit under the pointer: the ways are what the pointer is there for.
-        let pressable = press.is_some() || stop.is_some() || !ways.is_empty();
+        let pressable = press.is_some() || stop.is_some() || !ways.is_empty() || !shown.is_empty();
         let mut row = div()
             .id(id)
             .group(group.clone())
@@ -282,7 +300,7 @@ impl Row {
             .text_size(px(NAME))
             .line_height(px(LINE))
             .text_color(ink)
-            .when(grow, |this| this.flex_1())
+            .when(grow, |this| this.flex_1().min_w(px(MORE_MIN)))
             .when(!grow, |this| this.w_full())
             .when(wraps, |this| this.min_h(px(ROW)).py(px((ROW - LINE) / 2.0)).items_start())
             .when(!wraps, |this| this.h(px(ROW)))
@@ -302,6 +320,7 @@ impl Row {
             .when(!wraps, |this| this.overflow_hidden())
             .children(folder.map(|folder| div().flex_none().text_color(dim(theme)).child(SharedString::from(folder))))
             .child(div().min_w_0().when(!wraps, |this| this.truncate()).when(medium, |this| this.font_weight(FontWeight::MEDIUM)).child(name));
+        let shown_part = (!shown.is_empty()).then(|| div().flex_none().flex().items_center().gap(px(CLOSE)).children(shown));
         let ways_part = (!ways.is_empty()).then(|| {
             let ways_id: SharedString = format!("{}-{}-ways", id.0, id.1).into();
             div()
@@ -320,7 +339,8 @@ impl Row {
             .children(sign.map(|sign| div().flex_none().w(px(SIGN)).h(px(LINE)).flex().items_center().justify_center().child(sign)))
             .child(name_part)
             .children(figures)
-            .children(ways_part);
+            .children(ways_part)
+            .children(shown_part);
         for mark in marks {
             row = named(row, move || mark);
         }
@@ -435,7 +455,8 @@ impl Head {
             .flex()
             .items_center()
             .gap(px(GAP))
-            .px(px(SIDE))
+            .pl(px(SIDE))
+            .when(actions.is_empty(), |this| this.pr(px(SIDE)))
             .rounded(px(design::R_SMALL))
             .text_size(px(NAME))
             .line_height(px(LINE))
@@ -512,16 +533,18 @@ impl Foot {
 
     fn element(self, seat: Seat, theme: Theme) -> AnyElement {
         let Foot { more, actions } = self;
+        // The row that shows more takes the room that the quiet words leave it, and the words stand at the right edge on their own (`ml_auto`), as the row's figures do: with
+        // no row they are the whole foot. Where the two do not fit on one line the words go under the row, still at the right, and the foot is a row and a half tall.
         div()
             .w_full()
             .min_w_0()
-            .h(px(ROW))
+            .min_h(px(ROW))
             .flex()
+            .flex_wrap()
             .items_center()
-            .gap(px(GAP))
+            .gap_x(px(GAP))
             .children(more.map(|row| row.element(seat, theme, true)))
-            .when(!actions.is_empty(), |this| this.child(div().flex_1()))
-            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).children(actions)))
+            .when(!actions.is_empty(), |this| this.child(div().flex_none().flex().items_center().gap(px(CLOSE)).ml_auto().children(actions)))
             .into_any_element()
     }
 }
