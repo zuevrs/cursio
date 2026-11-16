@@ -501,6 +501,7 @@ mod turn_end_lines;
 mod failed_command_press;
 mod closed_line_words;
 mod continue_beside_retry;
+mod quiet_stopped_line;
 mod tabular_figures;
 mod count_rolls;
 mod verb_entry;
