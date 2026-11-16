@@ -8,6 +8,7 @@
 
 use super::{open_regular, title_of};
 use serde_json::Value;
+use std::hash::Hash;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -33,6 +34,13 @@ pub const MOST_CHARS: usize = 4000;
 
 /// The newest `most` prompts of omp's sessions under `home`, newest first.
 pub fn omp_prompts(home: &Path, most: usize) -> Vec<Prompt> {
+    prompts_by(home, most, str::to_owned)
+}
+
+/// `omp_prompts`, with the key that a text is kept under in the set that tells the prompts typed twice. The key is the text itself for everyone; the tests keep it in one
+/// that counts its hashes and its comparisons (`prompts_hostile_tests`), for a set looks at each text once and a list looks through all those before it, and what is counted
+/// says which of the two the list is made by, where a clock says it only on a machine that has nothing else to do.
+pub(super) fn prompts_by<K: Hash + Eq>(home: &Path, most: usize, key: impl Fn(&str) -> K) -> Vec<Prompt> {
     let mut found: Vec<Prompt> = Vec::new();
     for (modified, file) in newest_files(home) {
         let mut in_file = prompts_of(&file, modified);
@@ -44,8 +52,8 @@ pub fn omp_prompts(home: &Path, most: usize) -> Vec<Prompt> {
     found.sort_by_key(|prompt| std::cmp::Reverse(prompt.at));
     // Each text once, at its newest: a look in a set for each, and not a look through all the texts before it (a file of 50,000 different prompts
     // was 1,250,000,000 comparisons of text).
-    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
-    found.retain(|prompt| seen.insert(prompt.text.clone()));
+    let mut seen: std::collections::HashSet<K> = std::collections::HashSet::new();
+    found.retain(|prompt| seen.insert(key(&prompt.text)));
     found.truncate(most);
     found
 }
