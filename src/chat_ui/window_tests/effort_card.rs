@@ -373,6 +373,33 @@ fn home_and_end_take_the_two_ends_of_eight_levels_in_one_press_each(cx: &mut Tes
     });
 }
 
+/// The two keys again with the keys bound as the app binds them (`app::bind_keys`), which the test above has not: Home and End are the Thread's own keys in the context
+/// `Chat` (`ThreadStart` and `ThreadEnd`, `page_keys.rs`), and a key that a binding takes never reaches the keys of an element, so the handle did not move and the list behind
+/// the menu went to its start while the card had the keyboard (`effort_card_gui.sh` found it on the tip: Home and End left the handle where Left had put it). The Thread has
+/// content and is at its end, so Home has somewhere to take it (a Thread that is at its start passes Home on, and End is always taken).
+#[gpui_kit::test]
+fn home_and_end_are_the_cards_through_the_real_keymap_and_the_thread_behind_it_is_left_where_it_is(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, super::prompt_walk::long_turns(8));
+    cx.update(crate::app::bind_keys);
+    without_motion(cx, |cx| {
+        card_by_keys(cx, handle, &terminal, &view, &EIGHT, "medium");
+        let following = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).list.read(cx).is_following_tail());
+        assert!(following(cx), "the Thread behind the menu is at its end before a key is pressed");
+        cx.update_window(handle, |_, _, _| forget_told()).unwrap();
+        key(cx, handle, "home");
+        let now = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "none")], "Home is the first stop of the eight, with the app's keys bound");
+        assert!((handle_at(&now) - stop_at(&now, 0, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
+        assert!(following(cx), "and the Thread behind the menu is still at its end: Home was the card's, not the list's");
+        key(cx, handle, "end");
+        let now = drawn(cx, handle);
+        assert_eq!(said_so(), [set("effort", "none"), set("effort", "ultra")], "End is the last, with the app's keys bound");
+        assert!((handle_at(&now) - stop_at(&now, 7, 8)).abs() <= 1.5, "and the handle is there: {now:?}");
+        assert!(following(cx), "and the Thread behind the menu is still at its end");
+        close_all(cx, handle);
+    });
+}
+
 #[gpui_kit::test]
 fn a_press_on_a_stop_keeps_the_card_and_the_menu_open_and_the_handle_waits_on_that_stop_for_the_agent(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
