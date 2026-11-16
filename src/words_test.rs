@@ -1461,7 +1461,8 @@ mod translations {
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         ("Rail, Manager, Board", 356),
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 282),
+        // MENDED to the new fact (the orchestrator, 2026-11-16, A937): the words of a provider that has no balance left (`chat_states.rs`, b8c89c853) are one bare line more, 282 to 283.
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 283),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;
