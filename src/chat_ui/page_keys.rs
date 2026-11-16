@@ -5,7 +5,8 @@
 //! What a key does to the list is the list's own (`MessageScrollerState::page_key`, `glide_to_start`, `glide_to_end`): a move that a press on its way goes on from, and
 //! a cut where motion is not wanted. A page key that has nowhere to go (the list is at the end that way, or all of the Thread is in view) is not taken, and is left to
 //! whoever is next in line, as the keys between messages are where there is no message to go to; `Home` and `End` are always the Thread's (except while the strip at
-//! its side has the keyboard, where they are its own), and where the list is there already they put it there again and move nothing.
+//! its side or the block of the levels in the model's menu has the keyboard, where they are its own), and where the list is there already they put it there again and
+//! move nothing.
 
 use super::*;
 
@@ -20,14 +21,20 @@ pub(super) enum PageKey {
 
 impl ChatView {
     /// A page key as the window hears it. A sheet over the Thread has the keys for itself, and a key that moved nothing is passed on. The strip at the side
-    /// has Home and End for itself while it has the keyboard (the first and the last of his messages): a bound key is asked before the keys of an element,
-    /// so a key that is taken here would never reach it, and it is passed on.
+    /// has Home and End for itself while it has the keyboard (the first and the last of his messages), and so has the block of the levels in the model's menu (the
+    /// first stop and the last): a bound key is asked before the keys of an element, so a key that is taken here would never reach it, and it is passed on.
     pub(super) fn page_by_key(&mut self, key: PageKey, window: &Window, cx: &mut Context<Self>) {
         if self.omp_sheet.is_some() || self.agent_sheet.is_some() || self.picker_sheet.is_some() {
             cx.propagate();
             return;
         }
         if matches!(key, PageKey::Start | PageKey::End) && crate::controls::stop_here(window).as_deref() == Some("history-rail") {
+            cx.propagate();
+            return;
+        }
+        // The block of the levels in the first menu of the model has Home and End for itself too (the first stop and the last): the menu is a popover of this view, so its keys come
+        // through the Thread's context, and a bound key that is taken here would never reach the block's own.
+        if matches!(key, PageKey::Start | PageKey::End) && window.context_stack().iter().any(|context| context.contains("EffortCard")) {
             cx.propagate();
             return;
         }
