@@ -73,6 +73,7 @@ pub(crate) mod words {
     pub const CHECK_PLAN: &str = "Check your plan";
     pub const TRY_AGAIN_LATER: &str = "Try again later";
     pub const MODEL_NOT_AVAILABLE: &str = "This model is not available";
+    pub const NO_BALANCE: &str = tr_const!("The model's provider has no balance left");
     pub const NOT_SIGNED_IN: &str = "You are not signed in";
     pub const SIGN_IN_FAILED: &str = "Signing in failed";
     pub const CONNECTION_LOST: &str = "The connection was lost";
@@ -1571,6 +1572,10 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
             (None, None) => Action::TryAgain,
         };
         (words::limit(limit_kind_of(&lower), wait.as_deref()), Some(action))
+    } else if is_out_of_balance(&lower) {
+        // The provider's account behind the model has nothing left (DeepSeek's `402 Insufficient Balance`): no account of ours to switch and the same
+        // message would be refused again, so the one way out that is offered is another model. A plan that ran out of credits is a limit, above.
+        (words::NO_BALANCE.to_string(), Some(Action::SwitchModel))
     } else if is_signed_out(&lower) {
         let failed = ["signing in failed", "sign-in failed", "sign in failed"].iter().any(|phrase| lower.contains(phrase));
         ((if failed { words::SIGN_IN_FAILED } else { words::NOT_SIGNED_IN }).to_string(), Some(Action::SignIn))
@@ -1670,8 +1675,21 @@ fn first_sentence(said: &str) -> String {
     // words-allow: The prefixes of a program's own error line that are cut off, so that the sentence is what is shown: they are matched, not said
     let line = ["Error:", "error:", "ERROR:"].into_iter().find_map(|prefix| line.strip_prefix(prefix)).map_or(line, str::trim);
     let end = line.find(". ").map_or(line.len(), |at| at + 1);
-    let sentence = line[..end].trim().trim_end_matches('.').trim_end();
+    let sentence = without_request_id(line[..end].trim().trim_end_matches('.').trim_end());
     if sentence.is_empty() || is_placeholder(sentence) { words::NO_REASON.to_string() } else { cut_at_word(&capitalised(sentence), MOST_LINE) }
+}
+
+/// `sentence` without the brackets at its end that only carry the request's id (`API Error: 402 Insufficient Balance (request_id: req_019abc)`): the id is the button
+/// `Copy request ID` and the whole of it stays behind `more`, and a line that ends in half of an id is noise.
+fn without_request_id(sentence: &str) -> &str {
+    for (open, close) in [(" (", ')'), (" [", ']')] {
+        let Some(at) = sentence.rfind(open).filter(|_| sentence.ends_with(close)) else { continue };
+        let inner = sentence[at..].to_ascii_lowercase();
+        if ["request_id", "request id", "request-id", "requestid"].iter().any(|key| inner.contains(key)) {
+            return sentence[..at].trim_end();
+        }
+    }
+    sentence
 }
 
 /// The message of the JSON in an error (`API Error: 400 {"type":"error","error":{"message":"..."}}`), where there is one.
@@ -1739,6 +1757,16 @@ fn is_model_not_available(lower: &str) -> bool {
             && (lower.contains("does not exist")
                 || lower.contains("do not have access")
                 || lower.contains("not available on your plan")))
+}
+
+/// Whether the program says that the account its model is paid from has nothing left: a provider's `402` (DeepSeek's words for it are `Insufficient Balance`) or the
+/// reason phrase of that status. A plan that ran out of credits on an agent that knows its plan (`credit balance is too low`, `out of credits`) is a limit and is told
+/// as one (`accounts::is_rate_limit_error`, which is asked first).
+fn is_out_of_balance(lower: &str) -> bool {
+    lower.contains("insufficient balance")
+        || lower.contains("insufficient_balance")
+        || lower.contains("payment required")
+        || has_status(lower, "402", &["balance", "credit", "billing", "payment"])
 }
 
 fn limit_kind_of(lower: &str) -> LimitKind {
@@ -1943,6 +1971,8 @@ impl Render for States {
     }
 }
 
+#[cfg(test)]
+mod balance_tests;
 #[cfg(test)]
 mod hostile_tests;
 #[cfg(test)]
