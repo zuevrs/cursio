@@ -1068,7 +1068,18 @@ impl Host {
         Some((tabs, at))
     }
 
+    /// The page is aimed at: it is the size of the window, and it sends frames of that size. A tab can be closed while it is being aimed at, and the browser then says that its
+    /// session is gone. That is no end of the view when the tab in use is another by now (`close_tab` moves the use to another tab before it closes one, and the next turn of the
+    /// view aims at that one), and it is the end of the view when the tab in use is still that session.
     fn aim(&self, session: &str, size: (u32, u32), quality: u8) -> Result<(), String> {
+        match self.begin_screencast(session, size, quality) {
+            Err(_) if self.session_in_use().is_ok_and(|in_use| in_use != session) => Ok(()),
+            aimed => aimed,
+        }
+    }
+
+    /// What the browser is asked to aim at a page: the size that the window has, and the frames.
+    fn begin_screencast(&self, session: &str, size: (u32, u32), quality: u8) -> Result<(), String> {
         const RETINA_SCALE: u32 = 2;
         self.cdp.call(
             Some(session),
@@ -2736,3 +2747,6 @@ mod cluster_cut_tests;
 
 #[cfg(test)]
 mod log_tests;
+
+#[cfg(test)]
+mod close_tab_tests;
