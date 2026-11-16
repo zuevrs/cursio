@@ -492,3 +492,4 @@ mod closed_line_words;
 mod continue_beside_retry;
 mod tabular_figures;
 mod count_rolls;
+mod verb_entry;
