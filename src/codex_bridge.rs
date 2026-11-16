@@ -1236,6 +1236,10 @@ mod adapter_program_tests;
 #[cfg(test)]
 mod windows_words_tests;
 
+/// That the relay looks at no place on Windows, which the line says (b2104).
+#[cfg(all(test, windows))]
+mod windows_no_place_tests;
+
 #[cfg(test)]
 mod tests {
     use super::*;
