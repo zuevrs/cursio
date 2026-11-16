@@ -1742,6 +1742,8 @@ pub struct ChatLog {
     /// What omp said of the tools that its servers mounted (`xd://: mounted mcp__...`): the servers and their tools, which the Thread says once as one
     /// quiet note, and where that note stands (`mounts`, build225 item 2).
     pub(crate) mounts: mounts::Mounts,
+    /// What an agent said to its own program (machine speech) and no row shows: kept in a file of the session (`quiet`).
+    pub(crate) machine: quiet::Kept,
     /// The note that begins a Thread which went on with another agent in its own pane (`Continued with Codex · Summary`, `handoff::CONTINUED`): the
     /// window's own, which the agent's session has not (it begins with the pointer to the brief). It is kept across `Reset` and put above the pointer
     /// each time the session is told from its beginning, so that the pointer is a card and not a long box of words after the window was closed
@@ -2319,6 +2321,7 @@ impl ChatLog {
                 }
                 self.carried_for(session.as_deref());
                 self.session = session;
+                self.file_quiet();
                 // The notes that stood before every message of the person come back before the first one that the replay tells.
                 if ready {
                     self.put_carried_back();
@@ -2405,6 +2408,8 @@ impl ChatLog {
             }
             // What omp says of the tools that its servers mounted, worded as a thought (a status of an extension), is the Thread's one quiet note and no thought (`mounts`).
             Event::Thought { text } if mounts::read(&text).is_some() => self.mounted_by(&text),
+            // What an agent's program says to itself, worded as a thought in brackets, is kept and no row (`quiet`).
+            Event::Thought { text } if self.is_quiet_thought(&text) => self.keep_quiet(&text),
             // omp's notice that it waits to ask the provider again is not a thought of the agent: the working line says it (`retry`).
             Event::Thought { text } => match crate::acp::omp_rpc::retry_notice(&text) {
                 Some(notice) => self.retry = Some(notice),
@@ -2618,6 +2623,8 @@ impl ChatLog {
             }
             // The words of omp's device, told as a note, are no row (`mounts`).
             Event::Note { text, bad: false } if mounts::read(&text).is_some() => self.mounted_by(&text),
+            // A note that is machine speech (the form of the line decides, `quiet`) is kept and no row; what the agent flagged as an error is never read.
+            Event::Note { text, bad: false } if self.is_quiet_note(&text) => self.keep_quiet(&text),
             // The same notice, as `translate_event_to_chat` words it (a note with no brackets), reads the same.
             Event::Note { text, bad } => match crate::acp::omp_rpc::retry_words(&text).filter(|_| !bad) {
                 Some(notice) => self.retry = Some(notice),
@@ -2997,6 +3004,7 @@ impl ChatLog {
         let mut mounts = behind.mounts;
         mounts.merge(std::mem::take(&mut self.mounts));
         self.mounts = mounts;
+        self.take_in_quiet(behind.machine);
         // The times that the file gave the rows go to the rows of the replay that say the same; a row that no row of the replay says again has
         // none to give.
         let given = std::mem::take(&mut self.told_at);
@@ -3887,6 +3895,11 @@ mod report_item_tests;
 mod mounts;
 #[cfg(test)]
 mod mounts_tests;
+
+/// What an agent's program says to its own runtime (the facts of a device, the echo of a hook, a body of JSON, an id) is no row of a Thread: kept, by the form of the line.
+pub mod quiet;
+#[cfg(test)]
+mod quiet_tests;
 
 /// What an agent says of the tool servers it was given at its start: the window keeps it as a notice and the Thread does not show it (`build240`, item 4).
 pub(crate) mod asides;
