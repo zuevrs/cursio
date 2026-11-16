@@ -363,11 +363,11 @@ fn red(rows: &[Row]) -> Vec<String> {
 fn the_chosen_choice_reads_against_its_track_and_its_words_read_in_every_scheme_in_classic_and_on_both_glasses_over_every_desktop() {
     let rows = rows(false);
     if let Some(path) = std::env::var_os("CURSIO_CHOSEN_TABLE") {
-        std::fs::write(&path, table(&rows)).expect("the table is written where it was asked");
+        std::fs::write(path, table(&rows)).expect("the table is written where it was asked");
     }
     // The finding: the same cells with the chosen choice as it was filled before the fix.
     if let Some(path) = std::env::var_os("CURSIO_CHOSEN_TABLE_BEFORE") {
-        std::fs::write(&path, table(&self::rows(true))).expect("the table is written where it was asked");
+        std::fs::write(path, table(&self::rows(true))).expect("the table is written where it was asked");
     }
     // A row for each scheme and kind in Classic, three desktops on each Glass for the two tracks, the one row of the rest.
     let count = schemes::all().len();
@@ -385,7 +385,7 @@ fn the_rows_of_the_settings_read_their_chosen_tab_against_the_track_with_the_lif
         library_rows(cx)
     });
     if let Some(path) = std::env::var_os("CURSIO_CHOSEN_LIBRARY_TABLE") {
-        std::fs::write(&path, table(&rows)).expect("the table is written where it was asked");
+        std::fs::write(path, table(&rows)).expect("the table is written where it was asked");
     }
     // Two rows (what the library drew and what is drawn now) for each scheme in each of the three looks.
     assert_eq!(rows.len(), schemes::all().len() * 2 * 3, "rows read: {}", rows.len());
