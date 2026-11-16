@@ -159,7 +159,9 @@ fn a_tool_that_is_named_in_the_input_and_is_not_a_helpers_is_not_a_helper() {
         let (_, shown, agent) = began(&told, "task-1").unwrap_or_else(|| panic!("{name:?}: no row in {told:?}"));
         assert_ne!(shown, "subagent", "{name:?}: not a helper");
         assert_eq!(agent, None, "{name:?}");
-        assert!(assigned(&told, "task-1").is_none(), "{name:?}: {told:?}");
+        // Mended to the new fact (b2041), as the loop above: `shell` is a command, so its `description` is what it is for; no other name has an `Assigned` at all.
+        let purpose = (name == "shell").then_some("Count current folder files");
+        assert_eq!(assigned(&told, "task-1").as_deref(), purpose, "{name:?}: {told:?}");
     }
 }
 
