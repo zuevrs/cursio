@@ -30,7 +30,10 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
    Win+Arrow, snap left, a third, a quarter. Expect: never narrower than 560 points; close and start again: the window
    is where it was and as large. Note whether the glass (see-through look) shows the desktop at all. (W08 is HAS:
    pictures at 150, 175 and 200 % came from a window that was told the scale; what only you see is a running window
-   changing from one scale to another.)
+   changing from one scale to another.) At each scale also open a page in a Browser pane (`cursio browser open
+   https://example.com`, then the Browser tab): sharp and filling the pane; Take over, then a click and typing reach it.
+   (V14 is HAS: a real run at 125 % showed a page in a Browser pane, and after Take over a click and typed keys posted
+   to the window reached it; what only you see is the other scales and a real click and real keys.)
 5. **A second monitor at another scale** [W09: it needs a second monitor with a scale of its own and a real window to
    drag between them]. Drag the window from one monitor to the other and back. Expect: text sharp again at once, no
    jump, no shrink.
@@ -91,6 +94,6 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
 Afterwards: quit with Alt+Shift+Q (Exit and end all panes: closing the window leaves the session server and your panes
 running). The rows that no step above reaches [S11: a real update needs a release on the network and a person; R05: the
 daily ask of GitHub, npm and the download pages needs the network; R04: the Recycle Bin is where a person's own files
-go; R01 R02: another computer; T12 G25 V13: these verbs speak to a session server, which a scene has none of; V14: a
-Chrome of its own opens a window on the desktop; V15 V16: no real agent ran; G14: none of the other agents is installed;
-L15: no window was started again] need another computer, a real update or an account: the matrix says why for each.
+go; R01 R02: another computer; T12 G25 V13: these verbs speak to a session server, which a scene has none of; V15 V16:
+no real agent ran; G14: none of the other agents is installed; L15: no window was started again] need another computer,
+a real update or an account: the matrix says why for each.
