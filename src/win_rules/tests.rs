@@ -76,7 +76,7 @@ const SLASH_LAST: Table = Table {
         ("src/acp/strict/walk.rs", 1, "`variant_name` reads a JSON schema reference (`#/definitions/Name`), which is not a place"),
         ("src/chat_offer.rs", 2, "`title` shows a path below the project, which the file list gives as git does, with `/`"),
         ("src/chat_ui/pictures.rs", 1, "`address_tail` takes the last name of an address on the web (`https://example.com/docs/arch.png`), which has `/` on every system"),
-        ("src/checkpoint.rs", 1, "`next_number` reads the last part of a git ref name"),
+        ("src/checkpoint.rs", 2, "`next_number` and `next_after` read the last part of a git ref name, which git prints with `/` on every system"),
         ("src/complete.rs", 1, "`complete_in_process_with` asks the completions of zsh and fish, and those are not on Windows"),
         ("src/farwatch.rs", 1, "`place` names a folder of another computer, which is a Linux or a Mac"),
         ("src/pricing.rs", 1, "`base_id` takes the model out of `provider/model`, which is not a place"),
