@@ -840,6 +840,7 @@ mod change_held;
 mod stop_may_run;
 mod stop_dsh_jobs;
 mod silent_start_note;
+mod start_matrix_cells;
 mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
