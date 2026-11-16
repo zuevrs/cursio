@@ -39,7 +39,9 @@ pub const SIDE_LIGHT: f32 = 0.62;
 /// `GLASS_DARK` keeps 82. With `SIDE_DARK_TINTED` it is the one pair of the table that a Mac chooses by whether that tint is there (build298, his words of 2026-11-14 that Rex's glass shows more of the desktop: 35 per cent in
 /// the chrome and 25 in a pane, which is Rex's 35 and 24.5). The hold used to read the words on a bare white desktop under every dark look, a desktop that this glass never shows (the tint lies over it), and
 /// so held the pane at 82 and the sidebar at 68; where the tint is laid it reads the desktop under it (`Theme::held_desktop`) and these two numbers are what that leaves room for. A Mac before macOS 26 has no tint over its
-/// blur, the same pane would read under 7 to 1 there, and it keeps the first pair. The panels, the wells and a light look are the same on both.
+/// blur, the same pane would read under 7 to 1 there, and it keeps the first pair. The panels, the wells and a light look are the same on both. Since build323 (his A937a: Rex's list is 48 50 52 and its pane 49 51 54, ours was
+/// 40 and 35) this is no longer what a pane is PAINTED at: `Theme::card_on_ground` paints nothing for a dark look here, so the pane is one tone with the list. It is still the number `Theme::card` holds, and the pill of
+/// the picked tab (the bar's card over the desktop) is read at it with the same hold as before.
 pub const GLASS_DARK_TINTED: f32 = 0.62;
 /// The sidebar of a DARK look on the glass that the system tints itself: 47 per cent where `SIDE_DARK` keeps 68. The window's ground is this number too, the cards lie on it (see `GLASS_DARK_TINTED`). It was asked for at 45
 /// (build298: 36 per cent of the desktop in the chrome) and the words stop it at 47, as they stopped fix414's at 68: on the calm glass over a white desktop, under the tint, white words read 4.46 to 1 on a sidebar of 45 in Nord and in
