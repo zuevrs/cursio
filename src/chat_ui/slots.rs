@@ -32,8 +32,9 @@ mod row_tests;
 /// How high every control of the bar is (the Send button's 28), and the room between one and the next.
 pub(super) const HEIGHT: f32 = 28.0;
 pub(super) const GAP: f32 = S1;
-/// How big the ring of the context is: its stroke is part of this, and the button that holds it is as high as the bar.
-pub(super) const RING: f32 = 18.0;
+/// How big the ring of the context is: its stroke is part of this. The button that holds it keeps the press size of the line it stands in (`field::FOOT_CHIP`), so a ring that is
+/// smaller than the chips beside it (the owner's A933f: «иконка контекстного окна кажется большой») moves nothing around it.
+pub(super) const RING: f32 = 14.0;
 /// How wide the overflow is: round, as high as the bar.
 pub(super) const MORE: f32 = HEIGHT;
 /// The least that the chip of the model is cut to where the room is short: its disc, the first letters of its name with an ellipsis,

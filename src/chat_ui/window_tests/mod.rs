@@ -513,3 +513,4 @@ mod thread_cards_one_style;
 mod air_rows;
 mod foot_axis;
 mod note_rule;
+mod ring_size;
