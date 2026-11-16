@@ -114,6 +114,10 @@ const THE_BAR: [&str; 5] = ["palette", "files", "bar-more", "tab-strip", "strip-
 #[path = "one_row_least_tests.rs"]
 mod least;
 
+/// The `...` of the first head is the window's menu and the right button on a head is the pane's (design59).
+#[path = "one_row_menu_tests.rs"]
+mod menu;
+
 #[gpui_kit::test]
 fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_the_top_as_it_was_with_the_list(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, None, &[100], |_| {});
