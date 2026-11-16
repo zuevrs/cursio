@@ -226,6 +226,10 @@ pub(super) fn row(ix: usize, text: &str, bad: bool, theme: Theme, view: &WeakEnt
     if let Some(kind) = compaction::kind_of(text, bad) {
         return compaction::row(ix, kind, theme, view, window, cx);
     }
+    // The line that says the model or the effort changed, which the Thread wrote itself, has a row of its own (`model_line.rs`).
+    if !bad && let Some(line) = model_line::row(ix, text, theme, view, window, cx) {
+        return line;
+    }
     // What the note said besides its line is shut, until `Details` is pressed.
     let (expanded, room, seen) = view
         .read_with(cx, |this, _| (this.is_open(&format!("note-{ix}"), false), this.note_room.get(), this.note_room.clone()))
@@ -381,6 +385,7 @@ mod instruction;
 mod new_tab;
 mod report;
 pub(super) mod compaction;
+mod model_line;
 
 pub(super) use compaction::wears_a_time;
 pub(super) use new_tab::{ON_ITS_WAY, Refusal};

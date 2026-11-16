@@ -670,6 +670,8 @@ impl ChatView {
         self.flush_held(cx);
         // The offer of `Continue where it stopped` is for the Thread as it came back, and is put down once a turn runs or a message is said in it.
         self.settle_continue_offer(cx);
+        // A change of the model or of the effort that the agent makes by itself is said in the Thread at once (`model_change.rs`).
+        self.watch_the_model(cx);
         // The box that edits his message holds only while its message is still one that can be edited (a turn that began, or a list that was
         // cut under it, closes it).
         if let Some(ix) = self.editing.as_ref().map(|edit| edit.ix) {
@@ -1290,6 +1292,8 @@ impl ChatView {
             self.terminal.update(cx, |terminal, cx| terminal.note(NOT_SENT_TOO_LONG, cx));
             return false;
         }
+        // A setting that the person sets is theirs (`model_change.rs`): the agent's telling it back is that pick and no fallback.
+        self.mark_what_the_person_sets(input);
         if self.terminal.read(cx).send_chat(input) {
             // Every road of a person's pick (a chip, the slider, `/plan`, omp's sheet) comes through here, and the window's own asks for what a Thread carries do not: what the
             // person set is theirs, and the Thread is not asked for the old value over it (`Workspace::carry_options_into`).

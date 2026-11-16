@@ -531,3 +531,5 @@ mod helper_intro;
 mod git_ci_row;
 // The row of a compaction (b2066): a hairline with its numbers when it was done, one warm line with `Try again` when it failed.
 mod compaction_row;
+// The line that says the agent changed the model or the effort by itself (b2076): warm for a model, quiet for an effort, none for what the person set.
+mod model_line;
