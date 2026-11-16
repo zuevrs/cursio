@@ -570,12 +570,24 @@ pub(super) fn picked_now(talk: &mut Talk, id: &str) -> String {
 /// A git project in a folder of its own that is taken away when the test is done, for a chat to work in. None where there is no git.
 struct Repo {
     dir: PathBuf,
+    /// The turn of this test among the ones that keep real snapshots, for as long as it has its project (see `Repo::new`).
+    #[cfg(windows)]
+    _alone: std::sync::MutexGuard<'static, ()>,
 }
 
 impl Repo {
     fn new(name: &str) -> Option<Repo> {
         static NEXT_ID: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let git = crate::disk::git()?;
+        // The tests that keep real snapshots wait for them by the wall clock (the end of a turn is given `END_WITHIN`, the harness waits 30 seconds), and a
+        // snapshot is about ten starts of git. On Windows a start of git is a quarter of a second when it is alone, and a dozen that start together take most of
+        // a second each, so the tests of a batch that run at once make one another late, and the one that waits ten seconds for ten starts gives up while it
+        // is green alone. They take turns here, so that each is as slow as it is alone; where git starts in a few milliseconds there is no queue to make.
+        #[cfg(windows)]
+        let alone = {
+            static TURN: std::sync::Mutex<()> = std::sync::Mutex::new(());
+            TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+        };
         let n = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let dir = std::env::temp_dir().join(format!("cursio-acp-keep-{name}-{}-{n}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -587,7 +599,11 @@ impl Repo {
             let done = std::process::Command::new(&git).args(args).current_dir(&dir).output().unwrap();
             assert!(done.status.success(), "{args:?}: {}", String::from_utf8_lossy(&done.stderr));
         }
-        Some(Repo { dir })
+        Some(Repo {
+            dir,
+            #[cfg(windows)]
+            _alone: alone,
+        })
     }
 
     fn write(&self, rel: &str, text: &str) {
