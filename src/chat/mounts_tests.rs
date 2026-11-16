@@ -200,6 +200,27 @@ fn words_that_only_begin_like_a_mount_stay_the_notes_they_were() {
 }
 
 #[test]
+fn what_omp_says_when_it_takes_tools_back_is_no_row_and_changes_no_note() {
+    // His A937: two rows of `xd://: unmounted mcp__hindsight_...` stood in a Thread in the words of the device.
+    const UNMOUNTED: &str = "xd://: unmounted mcp__hindsight_capture_initiative, mcp__hindsight_diagnose, mcp__hindsight_ingest_document";
+    // A Thread that has its note of the servers keeps it as it was, whether the fact came as a note or as a thought in brackets.
+    let mut log = ChatLog::default();
+    log.apply(note(HINDSIGHT));
+    let before = log.items.clone();
+    log.apply(note(UNMOUNTED));
+    log.apply(thought(UNMOUNTED));
+    assert_eq!(log.items, before, "no row of the words and no change of the note: {:?}", log.items);
+    // A Thread that heard nothing else has no row of them, and no note of servers either.
+    let mut log = ChatLog::default();
+    log.apply(note(UNMOUNTED));
+    log.apply(thought(UNMOUNTED));
+    assert!(log.items.is_empty(), "{:?}", log.items);
+    // A failure is told as it is, whatever its words are.
+    log.apply(Event::Note { text: UNMOUNTED.into(), bad: true });
+    assert_eq!(raw_rows(&log), [UNMOUNTED], "{:?}", log.items);
+}
+
+#[test]
 fn the_servers_are_named_by_the_words_that_their_tools_share() {
     // A server whose name has an underscore in it (`node_repl`) and whose first tool is called `js`: the tools share `node_repl_js`, and the one
     // that is all of it gave its name to the words, so the server is what stands before its last word.

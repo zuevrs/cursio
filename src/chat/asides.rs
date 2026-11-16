@@ -13,7 +13,7 @@ use super::Event;
 /// One thing that an agent said at its start that the window keeps and the Thread does not show.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Aside {
-    /// The tools that omp's servers mounted, as `mounts::read` found them.
+    /// The tools that omp's servers mounted, as `mounts::mounted` found them (a fact that takes tools away is no aside).
     Mounted(Vec<String>),
     /// A tool server that was left out: its name, and the reason where the words gave one (`npx was not found`).
     LeftOut { server: String, why: Option<String> },
@@ -23,8 +23,8 @@ pub enum Aside {
 /// either. Anything else, and words that only begin like these, are the Thread's.
 pub fn of(event: &Event) -> Option<Aside> {
     match event {
-        Event::Note { text, bad: false } => mounts::read(text).map(Aside::Mounted).or_else(|| left_out(text)),
-        Event::Thought { text } => mounts::read(text).map(Aside::Mounted),
+        Event::Note { text, bad: false } => mounts::mounted(text).map(Aside::Mounted).or_else(|| left_out(text)),
+        Event::Thought { text } => mounts::mounted(text).map(Aside::Mounted),
         _ => None,
     }
 }
@@ -118,6 +118,10 @@ mod tests {
         assert_eq!(of(&note("Connected to MCP servers: node_repl, context7, hindsight.")), None, "words that only begin like the note are the Thread's");
         assert_eq!(of(&Event::Note { text: HINDSIGHT.to_string(), bad: true }), None, "a complaint is never put aside");
         assert_eq!(of(&Event::Thought { text: "thinking about it".to_string() }), None);
+        // The device taking the tools back is a fact of it too, and never a notice of servers that are there.
+        let taken = "xd://: unmounted mcp__hindsight_capture_initiative, mcp__hindsight_diagnose";
+        assert_eq!(of(&note(taken)), None);
+        assert_eq!(of(&Event::Thought { text: format!("\n[{taken}]\n") }), None);
     }
 
     #[test]
