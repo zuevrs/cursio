@@ -288,7 +288,9 @@ impl ChatView {
             .items_center()
             .gap(px(S1))
             .rounded(px(design::R_CONTROL))
-            .text_size(px(META))
+            // The words of every other chip of the bar are drawn by the kit's Button, which sets `text_xs` over any size given to it; a plain box says the same, so that the
+            // line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
+            .text_xs()
             .text_color(ink)
             .when(opens, |this| this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
             .tooltip(widgets::tip_with(chain.path.clone(), chain.more.clone(), theme))
