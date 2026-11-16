@@ -1042,7 +1042,7 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                             window.dispatch_event(
                                 PlatformInput::Scroll(ScrollEvent {
                                     position,
-                                    delta: ScrollDelta::Pixels(Point { x: px(at[2]), y: px(0.0) }),
+                                    delta: ScrollDelta::Pixels(Point { x: px(swipe_across(at[2], crate::scroll_direction::natural())), y: px(0.0) }),
                                     modifiers: held,
                                     touch_phase: phase,
                                     source: ScrollSource::Pointer,
@@ -3402,6 +3402,14 @@ fn held_keys(text: &str) -> Modifiers {
     modifiers
 }
 
+/// The points across that a `swipepx` step hands the window. The step says where the FINGERS go (positive: right), as its header says, but a window is handed the way of the CONTENT, which is the
+/// fingers' way only where the system has natural scrolling on; the window turns it back (`scroll_direction`, `sidebar::swipe::fingers_dx`, fix434, 2026-11-16 16:05). So the step turns the sign as
+/// the system would, and the window reads again what the script said on a Mac that has natural scrolling off (the Mac mini of the suite has it off: every swipe of every script was read backwards
+/// there from fix434 on, `tabs_hide_gui`, `schemes_swipe_walk_gui` and `tabs_side_gui`).
+fn swipe_across(fingers: f32, natural: bool) -> f32 {
+    crate::sidebar::swipe::fingers_dx(fingers, natural)
+}
+
 /// The phase of a hand that a step names (`begin`, `end`): a move when it names neither.
 fn touch_phase_of(text: &str) -> TouchPhase {
     text.split_whitespace()
@@ -3836,3 +3844,5 @@ mod win_stand_in_tests;
 mod win_pager_tests;
 #[cfg(test)]
 mod pc_keys_tests;
+#[cfg(test)]
+mod swipe_step_tests;
