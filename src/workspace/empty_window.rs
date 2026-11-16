@@ -22,11 +22,12 @@ const RING: f32 = 56.0;
 pub(super) const RIPPLE_REACH: f32 = 28.0;
 /// A ripple takes this long to leave the ring.
 pub(super) const RIPPLE: Duration = Duration::from_millis(3000);
-/// The animation of the ripples: one `RIPPLE` long, repeated, and drawn at the pace of the pulse (`widgets::Motion::PULSE_FPS`, 24 a second). GPUI's
-/// `repeat` alone asks for a frame at every refresh of the display, 60 or 120 a second, and each frame is a redraw of the whole window, for as long
-/// as it has no tab; a ripple goes 28 points in 3 seconds, so a frame of 24 a second moves it by less than half a point (fix104 g2).
+/// The animation of the ripples: one `RIPPLE` long, repeated, and drawn at the pace of the pulse (`widgets::Motion::PULSE_FPS`, 24 a second, and fewer on a
+/// Mac that saves power: `widgets::Motion::paced`). GPUI's `repeat` alone asks for a frame at every refresh of the display, 60 or 120 a second, and each frame
+/// is a redraw of the whole window, for as long as it has no tab; a ripple goes 28 points in 3 seconds, so a frame of 24 a second moves it by less than half a
+/// point (fix104 g2).
 pub(super) fn ripple_pace() -> Animation {
-    Animation::new(RIPPLE).repeat().with_max_fps(widgets::Motion::PULSE_FPS)
+    Animation::new(RIPPLE).repeat().with_max_fps(widgets::Motion::paced(widgets::Motion::PULSE_FPS))
 }
 /// What the card does when the window comes to be empty: it rises this far in this long.
 const RISE: Duration = Duration::from_millis(400);

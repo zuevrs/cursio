@@ -40,7 +40,7 @@ const MIN_HIGHLIGHT_LIGHTNESS_GAP: f32 = 0.1;
 /// not at each refresh of the display. What it hangs on is drawn from the clock (`shimmer_phase(clock_elapsed())`), not from the delta of
 /// the animation, so that every shimmer on the screen is in step and a run that steps the clock by hand is on the clock it steps.
 pub fn pace() -> Animation {
-    Animation::new(Dur::SHIMMER).repeat().with_max_fps(SHIMMER_FPS)
+    Animation::new(Dur::SHIMMER).repeat().with_max_fps(super::Motion::paced(SHIMMER_FPS))
 }
 
 /// Where the band is along its sweep now, by the motion clock (`0.0..=1.0`; at both ends of it none of the band is over the word).

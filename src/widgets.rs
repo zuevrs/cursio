@@ -320,6 +320,8 @@ pub fn parse_motion_mode(var: Option<&str>) -> MotionMode {
 /// is turned on so GPUI's own `with_animation` renders its steady end state rather than sampling wall-clock `Instant::now()`,
 /// while `ASKED_FOR_LESS` stays false so `moves()`, `Eased` and `Shimmer` step with `widgets::now()`.
 pub fn follow_the_system(cx: &mut App) {
+    // How hot the system says it is decides the pace of the loops that never end (`pace`); the platform tells when that changes.
+    pace::watch_thermal(cx);
     if step_mode() {
         cx.set_reduce_motion(true);
         crate::theme::sync_scrollbar_motion(cx);
@@ -501,7 +503,7 @@ pub fn deterministic_clock() -> bool {
 /// view that the dot is in, for as long as an agent is at work; with `with_max_fps` a timer asks for the next one, so the pulse is drawn in
 /// steps that the eye does not take for steps.
 fn pulse() -> Animation {
-    Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::PULSE_FPS)
+    Animation::new(Motion::PULSE).repeat().with_max_fps(Motion::paced(Motion::PULSE_FPS))
 }
 
 /// A dot that breathes while something is going on, and sits still where motion is not wanted.
@@ -1815,6 +1817,8 @@ pub const SHIMMER_SPREAD: f32 = 0.4;
 // `ShimmerText` asked for one at every refresh of the display, this asks for `SHIMMER_FPS` of the second.
 mod shimmer;
 pub use shimmer::{Shimmer, pace as shimmer_pace};
+// How often what never ends asks for a frame, by the machine's power and heat (F09).
+mod pace;
 // Where the words of a Shimmer were painted since the last call (a window test counts how many words shimmer in one frame, `workspace::one_working_window_tests`).
 #[cfg(test)]
 pub(crate) use shimmer::painted as shimmer_painted;
@@ -1896,7 +1900,7 @@ impl RenderOnce for DotGrid {
         // The grid changes 5.7 times a second and a display refreshes 60 or 120: a timer asks for the next frame (`Motion::DOT_FPS`), and not
         // the refresh, for as long as the grid is on the screen.
         let cycle = Dur::DOT_STEP * DOT_GRID_FRAMES.len() as u32;
-        grid.with_animation(self.id, Animation::new(cycle).repeat().with_max_fps(Motion::DOT_FPS), |grid, _| grid).into_any_element()
+        grid.with_animation(self.id, Animation::new(cycle).repeat().with_max_fps(Motion::paced(Motion::DOT_FPS)), |grid, _| grid).into_any_element()
     }
 }
 
@@ -2289,6 +2293,12 @@ impl Motion {
     /// How many times a second a frame is asked for the grid of dots (`dot_grid`), which changes once in each `Dur::DOT_STEP`: twice in each
     /// step, so that a step is never more than a twelfth of a second late.
     pub const DOT_FPS: f32 = 12.0;
+
+    /// The frames a second that a loop whose full pace is `full` (`PULSE_FPS`, `DOT_FPS`, the shimmer's) is asked for on this machine: all of them on power, half on
+    /// the battery, a quarter in Low Power Mode and where the system says it is hot (`pace`). Every loop that never ends asks through this, so no two are at two paces.
+    pub fn paced(full: f32) -> f32 {
+        pace::paced(full)
+    }
 
     /// `FAST` where motion is wanted, and nothing where it is not. The chrome's own animations ask through `eased`, `arrive` and
     /// `lit`; this is for the next one that is written by hand.
@@ -3439,3 +3449,6 @@ mod initials_tests;
 // What the button asks for its words against the size the library draws them at (`b905`).
 #[cfg(all(test, feature = "offscreen"))]
 mod button_text_tests;
+// How often what never ends asks for a frame by the machine's power and heat (F09).
+#[cfg(test)]
+mod pace_tests;
