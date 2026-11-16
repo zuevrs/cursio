@@ -210,6 +210,22 @@ impl ChatView {
             cx.emit(ChatEvent::ImplementPlan(draft(&plan)));
         }
     }
+
+    /// `Implement in a new Thread` from the card that asks (b2058, the list beside `Implement`): the same new Thread as the door's, opened while the plan still waits to be
+    /// approved here. Nothing is said to the agent and the question stays as it is: it is answered, or let go, when the person comes back to it.
+    pub(super) fn implement_asked_plan(&mut self, ix: usize, cx: &mut Context<Self>) {
+        let plan = self.terminal.read(cx).chat().and_then(|log| log.items.get(ix)).filter(|item| matches!(item, Item::Ask(ask) if ask.answer.is_none())).and_then(text_of);
+        if let Some(plan) = plan {
+            cx.emit(ChatEvent::ImplementPlan(draft(&plan)));
+        }
+    }
+
+    /// Whether a plan waits to be approved in the field: the card that asks is up (not put away to its pill) and what it asks is the approval of a plan (`ask_card::plan_ready`).
+    /// Return on an empty field implements it, and the field says so; words in the field are never this, they tell the agent what to change.
+    pub(super) fn plan_waits_in_field(&self, cx: &App) -> bool {
+        let Some((ask, ix)) = self.ask_now(cx) else { return false };
+        !self.ask.draft.shut && !self.ask.draft.sent && self.ask_spec(&ask, ix, cx).plan_at.is_some()
+    }
 }
 
 /// The buttons under the plan row `ix`, in a row of their own, or none where the door is shut: `Copy plan`, `Save to file…` (where the Thread works in a folder of this

@@ -148,17 +148,22 @@ fn rows_of(boxes: &Boxes, count: usize) -> Vec<(f32, f32, f32, f32)> {
 
 #[gpui_kit::test]
 fn a_plan_of_steps_is_numbered_rows_with_their_count_in_the_head_and_the_agents_buttons_under_them(cx: &mut TestAppContext) {
-    let (_guard, handle, _view) = asked(cx, STEPS);
+    let (_guard, handle, view) = asked(cx, STEPS);
     for width in [700.0, 410.0, 300.0] {
         let boxes = cx.update_window(handle, |_, window, cx| drawn(window, cx, width, 700.0)).unwrap();
         let (card, block) = (boxes["chat-ask-9"], boxes["chat-ask-9-plan"]);
         let rows = rows_of(&boxes, 3);
         assert!(!boxes.contains_key("chat-ask-9-code"), "the plan is rows and not a block of lines at {width}");
         assert!(!boxes.contains_key("chat-ask-plan-step-9-4"), "three steps are three rows at {width}");
-        // The count is in the head of the card, over the rows, and the rows are one under the other at one left edge.
-        let count = *boxes.get("chat-ask-plan-count-9").unwrap_or_else(|| panic!("the count is drawn at {width}: {:?}", names_with(&boxes, "chat-ask")));
-        assert!(count.1 + count.3 <= rows[0].1 + 0.5, "the count is over the first row at {width}: {count:?} and {:?}", rows[0]);
-        assert!(count.0 + count.2 <= card.0 + card.2 + 0.5, "the count is in the card at {width}: {count:?} in {card:?}");
+        // MENDED to the new fact (b2058, N02): the count is no chip of its own any more, the head of the card says it in its words (`Plan ready · 3 steps`, `plan_ready::head`)
+        // over the rows; the rows stand one under the other at one left edge.
+        assert!(!boxes.contains_key("chat-ask-plan-count-9"), "the count is in the words of the head, not in a chip at {width}: {:?}", names_with(&boxes, "chat-ask"));
+        let said = cx.update_window(handle, |_, _, cx| {
+            let (ask, ix) = view.read(cx).ask_now(cx).expect("a question waits");
+            view.read(cx).ask_spec(&ask, ix, cx).question
+        });
+        assert_eq!(said.unwrap(), "Plan ready \u{b7} 3 steps", "the head says the count at {width}");
+        assert!(card.1 <= rows[0].1, "the head is over the first row at {width}: {card:?} and {:?}", rows[0]);
         for pair in rows.windows(2) {
             assert!(pair[1].1 >= pair[0].1 + pair[0].3 - 0.5, "a row is under the one before it at {width}: {pair:?}");
             assert!((pair[1].0 - pair[0].0).abs() < 0.5, "the rows stand at one left edge at {width}: {pair:?}");

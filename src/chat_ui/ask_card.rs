@@ -249,6 +249,9 @@ pub(crate) enum WayOn {
     /// Agents are ready: the quiet button `label` (`Continue with NAME`, the first of `list`) beside `Sign in`, and where `list` has more than one agent a chevron at its
     /// right edge that opens them all as the agent chip's list does (`agent_list::fill_menu`), the one used last first.
     Agents { label: String, list: super::agent_list::AgentList },
+    /// The card is the approval of a plan that is answered in the field (`plan_ready`): the row of the Thread that holds the plan, which the list beside `Implement` reads for
+    /// `Implement in a new Thread` and `Copy plan`. `spec_of` leaves it empty; the Thread's dock fills it (`ChatView::ask_spec`).
+    pub plan_at: Option<usize>,
 }
 
 impl Spec {
@@ -852,6 +855,7 @@ pub(crate) fn spec_of(ask: &Ask, kind: &str, badge: Option<String>, always: Opti
         sign_tip: None,
         way_on: WayOn::Unsaid,
         later: shape.later,
+        plan_at: None,
     };
     let rows_of = |spec: &mut Spec, leave: Option<usize>| {
         spec.rows = ask
@@ -1703,7 +1707,8 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
                 .child(SharedString::from(badge))
         }))
         .child(question)
-        .children(plan_rows.as_ref().map(|rows| plan_body::count(id, theme, rows.steps.len())))
+        // The card of a plan that is answered in the field says its count in the words of its head (`plan_ready::head`), not in a chip of its own.
+        .children(plan_rows.as_ref().filter(|_| spec.plan_at.is_none()).map(|rows| plan_body::count(id, theme, rows.steps.len())))
         .child(shut_button(id, theme, on.clone()));
     // A command or a change, as lines in a sunken block, cut until it is asked for whole.
     let total = code_lines(&spec.code);
@@ -1857,6 +1862,11 @@ pub(crate) fn card(spec: &Spec, draft: &Draft, mut look: Look<'_>, words: &str, 
             let mut ringed: Vec<AnyElement> =
                 buttons.into_iter().enumerate().map(|(at, button)| permit_ring(button, (ring && draft.cursor == Some(at)).then_some(id), theme)).collect();
             let allow = ringed.pop();
+            // The approval of a plan has an arrow beside `Implement` (`plan_ready::split`): here, in a new Thread, copy.
+            let allow = match (allow, spec.plan_at) {
+                (Some(allow), Some(at)) => Some(plan_ready::split(allow, id, at, theme, look.door.clone(), off)),
+                (allow, _) => allow,
+            };
             let always = always.as_ref().map(|_| ringed.remove(0));
             // The way on of a sign-in stands where `Always allow` stands, at the left of the way in (a card has the one or the other, never both).
             permit_buttons(always.or(continue_with), ringed, allow)
@@ -2099,6 +2109,7 @@ mod plan_steps;
 mod always_words;
 pub(super) mod record;
 mod key_hints;
+pub(super) mod plan_ready;
 pub(super) use plan_body::said_above as plan_said_above;
 #[cfg(test)]
 pub(super) use plan_body::fold_height as plan_fold;
@@ -2120,6 +2131,8 @@ mod secret_card_tests;
 mod sign_in_words_tests;
 #[cfg(test)]
 mod key_hint_tests;
+#[cfg(test)]
+mod plan_ready_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2150,6 +2163,7 @@ mod tests {
             sign_tip: None,
             way_on: WayOn::Unsaid,
             later: false,
+            plan_at: None,
         }
     }
 

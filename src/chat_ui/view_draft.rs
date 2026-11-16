@@ -68,10 +68,16 @@ impl ChatView {
         // (`held`), so nothing in the field says that it is not. Only where the field takes nothing is that said.
         let open = self.takes_words(cx);
         let placeholder = if open {
-            // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
-            match self.suggestion_now(cx) {
-                Some((_, text)) => suggest::shown_words(&text),
-                None => hint_words(has_commands, self.local, self.hint_class(window, has_commands)),
+            // A plan that waits to be approved is answered in the field: the empty field says what Return does (`plan_waits_in_field`). It comes first:
+            // a plan that waits is an ask, and no prediction stands in the field while one is asked (`suggestion_now`), so the two never meet.
+            if self.plan_waits_in_field(cx) {
+                tr!("Tell it what to change, or press Enter to implement").to_string()
+            } else {
+                // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
+                match self.suggestion_now(cx) {
+                    Some((_, text)) => suggest::shown_words(&text),
+                    None => hint_words(has_commands, self.local, self.hint_class(window, has_commands)),
+                }
             }
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
             // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
@@ -1052,6 +1058,12 @@ impl ChatView {
         }
         // What a mention names is still being read: the message waits for it, as it is not to go without what it names.
         if !self.mentions.reading.is_empty() {
+            return;
+        }
+        // A plan that waits to be approved is answered in the field (b2058): Return on an empty field implements it, as the field says. Words are not this: they let the
+        // question go and go on as a steer, below.
+        if text.is_empty() && self.files.is_empty() && self.plan_waits_in_field(cx) {
+            self.ask_act(ask_card::Act::Allow, window, cx);
             return;
         }
         // Files alone can be sent. When the field is empty and queued messages wait while the agent is idle (for instance, a queue that

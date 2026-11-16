@@ -444,6 +444,10 @@ impl ChatView {
         {
             spec.plan = None;
         }
+        // The approval of a plan is answered in the field (b2058): the card says the plan, and has `Keep planning` and `Implement` with its arrow (`ask_card::plan_ready`).
+        if ask_card::plan_ready::applies(ask, &spec.foot) {
+            ask_card::plan_ready::dress(&mut spec, ask, ix);
+        }
         spec
     }
 
