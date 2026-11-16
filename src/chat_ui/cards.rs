@@ -1665,6 +1665,16 @@ pub(super) fn failure_ways(this: &ChatView, ix: usize, words: &str, who: &str, m
             chat_states::Action::TryAgain => action_els.push(retry_button(theme, view, cx)),
         }
     }
+    // The limit line's second, quiet action (b2064): `Resume at 18:40` asks the window to go on by itself when the limit resets, and once it is asked for the line reads
+    // `Resuming at 18:40 · Cancel` in the place of its buttons (`resume_at.rs`). Read off `this`, as the rest of this function is: the view cannot be read while it draws.
+    match this.resume_line(ix, cx) {
+        Some(resume_at::Line::Offer { at, resets_at }) => action_els.push(resume_at::offer_button(ix, &at, resets_at, theme, view, cx)),
+        Some(resume_at::Line::Armed { at }) => {
+            action_els.clear();
+            action_els.push(resume_at::armed_line(ix, &at, theme, view, cx));
+        }
+        None => {}
+    }
     let copy_id = request_id.map(|req_id| {
         named(
             thread_card::action(("chat-error-copy-id", ix), "chat-error-copy-request-id", chat_states::words::COPY_REQUEST_ID, dim(theme)).on_click(move |_: &ClickEvent, _, cx| {

@@ -890,6 +890,9 @@ mod strip_scope_tests;
 // A switch of agent that would end what the old agent left running asks first (b2080): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod leaving_switch_window_tests;
+// `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
+#[cfg(all(test, feature = "offscreen"))]
+mod limit_resume_hand_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

@@ -60,6 +60,9 @@ pub(crate) struct Goings {
     plans: HashMap<String, Plan>,
     /// For each Thread, the moments it went on in the last day.
     sent: HashMap<String, Vec<i64>>,
+    /// The Threads that the person asked by hand (`Resume at 18:40`, `hand.rs`) to go on at their reset with the page's switch off: the row of the stop that was asked for and the
+    /// reset that was offered. In memory only, like the plans.
+    armed: HashMap<String, (usize, i64)>,
 }
 
 impl Goings {
@@ -85,6 +88,7 @@ impl Goings {
     /// Keeps only the plans of Threads that are still waited for.
     fn keep_only(&mut self, waited_for: &HashSet<String>) {
         self.plans.retain(|thread, _| waited_for.contains(thread));
+        self.armed.retain(|thread, _| waited_for.contains(thread));
     }
 
     /// How many times the Thread went on in the day before `now`; the older goings are forgotten.
@@ -204,7 +208,7 @@ fn account_of(who: &str) -> Option<PathBuf> {
 
 /// The time of day on this computer's clock at a moment, `22:05`. A picture and a script that run with a clock of their own say the same time
 /// on every machine (`widgets::deterministic_clock`: no zone), as the limits do.
-fn clock_at(at: i64) -> String {
+pub(super) fn clock_at(at: i64) -> String {
     #[cfg(feature = "offscreen")]
     let offset = if crate::widgets::deterministic_clock() { 0 } else { zone_offset(at) };
     #[cfg(not(feature = "offscreen"))]
@@ -238,6 +242,10 @@ impl Workspace {
             if self.limit_waits.go_on.planned(&thread, row) {
                 continue;
             }
+            // With the page's switch off only a Thread that the person asked for by hand is planned (`hand.rs`).
+            if !self.config.limit_go_on && !self.limit_waits.go_on.is_armed(&thread) {
+                continue;
+            }
             if let Some(plan) = self.go_on_baseline(&thread, row, cx) {
                 self.limit_waits.go_on.plan(&thread, plan);
             }
@@ -262,6 +270,8 @@ impl Workspace {
     /// leaves the Thread to the banner.
     pub(super) fn go_on_by_itself(&mut self, wait: &LimitWait, now: i64, cx: &mut Context<Self>) -> bool {
         let plan = self.limit_waits.go_on.take(&wait.thread);
+        // A Thread that the person asked for by hand goes on as the page's switch would have it go, and the ask is used up whether it went or was held.
+        let by_hand = self.limit_waits.go_on.disarm(&wait.thread);
         let Some(id) = self.pane_of_thread(&wait.thread, cx) else { return false };
         let goings_today = self.limit_waits.go_on.goings_in_a_day(&wait.thread, now);
         let Some(pane) = self.panes.get(&id) else { return false };
@@ -270,7 +280,7 @@ impl Workspace {
             let terminal = terminal.read(cx);
             let log = terminal.chat();
             Facts {
-                on: self.config.limit_go_on,
+                on: self.config.limit_go_on || by_hand,
                 plan,
                 standing: log.is_some_and(|log| limit_resume::stands_at(log, wait.row)),
                 stops_now: chat.read(cx).stops_pressed(),
@@ -292,6 +302,9 @@ impl Workspace {
         true
     }
 }
+
+// What the person's own press on the limit line asks for (`Resume at 18:40`, b2064): the same going on, for one Thread and one stop.
+mod hand;
 
 #[cfg(test)]
 mod tests {
