@@ -922,7 +922,7 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
 }
 
 #[gpui_kit::test]
-fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went_well_ends_in_no_row(cx: &mut TestAppContext) {
+fn an_answer_has_its_copy_first_and_its_time_right_after_its_buttons_and_a_turn_that_went_well_ends_in_no_row(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
     cx.update_window(handle, |_, window, cx| {
         window.resize(gpui_kit::size(px(860.0), px(760.0)));
@@ -943,7 +943,9 @@ fn an_answer_has_its_copy_first_and_its_time_at_the_far_end_and_a_turn_that_went
         }
         let (copy, alias, time) = (boxes["msg-copy-1"], boxes["chat-copy-1"], boxes["msg-time-1"]);
         assert_eq!(copy, alias, "the one copy under an answer has both names");
-        assert!(time.0 > copy.0 + 300.0, "the time is at the far end of the strip, away from the copy: {time:?} {copy:?}");
+        // Mended to the new fact (R07, b2038): the time is quiet words right after the last button, the strip is ONE cluster at the left. It stood a column away at the other
+        // edge, and this line said so (`time.0 > copy.0 + 300.0`); `strip_cluster.rs` pins the new place at every width.
+        assert!(time.0 >= copy.0 + copy.2 && time.0 < copy.0 + copy.2 + 120.0, "the time is right after the copy, in one cluster with it: {time:?} {copy:?}");
         assert!(time.3 <= STRIP + 1.0, "the time is a line, and no pill: {time:?}");
         // The end of a turn that went well says nothing of its own: no second copy, no second time, and no height.
         assert!(boxes["chat-footer-2"].3 <= 1.0, "the end of a turn that went well is no row: {:?}", boxes["chat-footer-2"]);

@@ -1926,9 +1926,10 @@ pub(super) fn message_strip(ix: usize, item: &Item, theme: Theme, view: &WeakEnt
             div().flex_none().rounded_full().when(lit, |this| this.bg(theme.pill_active)).child(button).into_any_element()
         })
         .collect();
-    // The time is quiet words, and no button: at the far end of the strip.
+    // The time is quiet words, and no button: it stands right after the last button, so that the strip is ONE cluster at the left (copy, the other buttons, the
+    // time) and not the buttons at the left with the time a column away at the other edge (R07; Synara and MonoCode keep their icons and their time together).
     let time = stamp.map(|stamp| {
-        let at = div().flex_none().ml_auto().text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
+        let at = div().flex_none().ml(px(S1)).text_size(px(THREAD_META)).text_color(theme.text_faint).child(SharedString::from(stamp));
         named(at, move || format!("msg-time-{ix}")).into_any_element()
     });
     // While a question is under the message, its buttons stay in sight.
