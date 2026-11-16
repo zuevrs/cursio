@@ -352,8 +352,8 @@ impl ChatView {
         }))
     }
 
-    /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long), it waits to be
-    /// answered, it is over. Nothing when nothing is. `covered` and `wants_middle` are what the room asked for in this frame (see
+    /// What is going on, as a pill on the top edge of the field: it is starting, it is at work (and for how long) where the live line under the last row does not say it, it waits
+    /// to be answered, it is over. Nothing when nothing is. `covered` and `wants_middle` are what the room asked for in this frame (see
     /// `chat_states::pill_says_start`), and `line_up` is whether the quiet line of the start has come (`live_line::start_facts`): the pill is
     /// where that line stands in a Thread that has no row to hang it under and whose field is at the foot, and where an agent is brought back from
     /// sleep (`waking`), as it always was, and in no other.
@@ -435,12 +435,24 @@ impl ChatView {
         let secs = if widgets::deterministic_clock() { 0 } else { working.for_how_long().as_secs() };
         #[cfg(not(feature = "offscreen"))]
         let secs = working.for_how_long().as_secs();
-        // The window tells one Thread's work by ONE moving thing (A829, `work_motion`): while the live line stands under the last row of the Thread, the line
-        // moves and the pill keeps its place and its words and its time but stands still, a still dot and plain words. Where the line is not up (omp waits to
-        // ask the provider again, which the pill says in a line of its own, `retry_line`) nothing else tells the work, so the dots turn and the pill is as it was.
+        // The window tells one Thread's work by ONE moving thing (A829, `work_motion`): while the live line stands under the last row of the Thread, the line moves and says what
+        // the agent does and for how long. The pill over the field then said the same word and the same seconds a second time, as a still dot (the owner's A933a, «нужен ли этот чип
+        // над чатом»), so it is not drawn: a Thread scrolled off its end has the `Latest` pill, and a turn that is done before the line comes (`live_line::COME_AFTER`) shows nothing,
+        // as the line already does. The pill stays for what the line does not say: the helpers at work (`chat-subagents`, where the agent has told no roster) and the provider that is
+        // asked again (omp waits, `retry_line`), where nothing else tells the work, so the dots turn and the pill is as it was.
         let told = live_line::Standing::of(log, false).stands();
         let turns = widgets::moves() && crate::work_motion::moves_for(crate::work_motion::Place::Pill, told);
         let retry = log.retry.as_ref();
+        let subagents = chat_tools::running_words(if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
+            self.render_summary.running_subagents
+        } else {
+            self.tree.running(&log.items)
+        })
+        .filter(|_| log.subagents.is_empty());
+        if told && retry.is_none() && subagents.is_none() && super::list_slots::last_drawn(&self.slots).is_some() {
+            forget_named("chat-subagents");
+            return None;
+        }
         let said = live_line::pill_words(log);
         let verb = said.as_deref().map(doing_parts).filter(|(verb, _)| !verb.is_empty() && retry.is_none());
         let label = if let Some(notice) = retry {
@@ -472,13 +484,7 @@ impl ChatView {
                 })
                 // How many subagents are at work is said once (`build16_form_calm`): by the head of the roster over the field, which says
                 // `Agents 1 of 2 working` and what the first is doing, where the agent has told its roster; here only where it has not.
-                .children(chat_tools::running_words(if self.render_summary.told == log.told && self.render_summary.len == log.items.len() {
-                    self.render_summary.running_subagents
-                } else {
-                    self.tree.running(&log.items)
-                }).filter(|_| log.subagents.is_empty()).map(|words| {
-                    named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())
-                }))
+                .children(subagents.map(|words| named(div().flex_none().child(SharedString::from(format!("\u{b7} {words}"))), || "chat-subagents".to_string())))
                 // What is going on and for how long, and nothing else: how to stop it is said by the Stop at the right end of the bar (`stop_button`). The
                 // seconds change in place, so their digits are set in one width (`motion::tabular`) and the edge of the pill does not step as they count.
                 .child(named(

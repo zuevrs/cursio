@@ -837,8 +837,9 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
     // Pinned to the new fact (build125, `foot_stack_calm`): what stood over the card as strips and pills one above the other, flush with it and with each other
     // (the roster, the working line, the plan, the queued lines ending in a line on the card), is ONE row of chips; what each strip held is the card of its chip.
     // And to the newer fact (fix206, the owner's way A of 2026-11-05): the row is no row over the card but ONE line on its top edge, half over it, with the working
-    // line first, and it has no height and no air of its own.
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
+    // line first, and it has no height and no air of its own. (The working line is the pill, which is drawn where the line under the last row does not say the work, A933a: while
+    // the agent waits for its provider, which this Thread is told last.)
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(at_work_with_everything_over_the_card()));
     let cards = [("chat-foot-chip-plan", "plan-strip"), ("chat-foot-chip-agents", "chat-subagents-card"), ("chat-foot-chip-queue", "chat-queued-strip")];
     for appearance in [Appearance::Dark, Appearance::Light] {
         // From 520 points the three chips and the working line stand in the row; under that the last of them are folded behind `+N` (`the_chips_that_do_not_fit...`).
@@ -1012,7 +1013,7 @@ pub(super) fn with_the_offers_open(cx: &mut TestAppContext, handle: AnyWindowHan
 
 #[gpui_kit::test]
 fn the_offers_are_as_wide_as_the_card_and_8_points_over_the_working_line_that_is_over_the_plan_and_the_queue(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_everything_over_the_card());
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(at_work_with_everything_over_the_card()));
     for appearance in [Appearance::Dark, Appearance::Light] {
         for width in [360.0f32, 520.0, 860.0] {
             let when = format!("at {width}px, {appearance:?}");
@@ -1031,13 +1032,14 @@ fn the_offers_are_as_wide_as_the_card_and_8_points_over_the_working_line_that_is
     }
 }
 
-/// An agent that is at work and has nothing to dock to the card but the line that says so.
+/// An agent that is at work and has nothing to dock to the card but the pill that says so: omp is told to wait for its provider, the state in which the line under the last
+/// row does not stand and the pill is drawn (A933a).
 pub(super) fn at_work_alone() -> Vec<Event> {
-    vec![
+    super::pill_goes::with_the_pill(vec![
         Event::Hello { who: "omp".into(), cwd: "/tmp/proj".into(), ready: true, session: Some("s-omp".into()) },
         Event::User { text: "go".into(), queued: false, files: Vec::new() },
         Event::Working { doing: Some("Editing".into()), secs: 2 },
-    ]
+    ])
 }
 
 #[gpui_kit::test]

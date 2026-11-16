@@ -99,7 +99,8 @@ fn the_line_goes_with_the_next_thing_the_agent_does_and_a_real_thought_is_a_row_
     cx.update_window(handle, |_, window, cx| {
         let boxes = frames_of(window, cx);
         assert!(!boxes.contains_key("chat-retry-line"), "{:?}", boxes.keys().collect::<Vec<_>>());
-        assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-edge-time"), "the turn is at work still");
+        // The pill said the work at this point; since A933a the line under the last row does, where the agent is not waiting, and the pill is not drawn.
+        assert!(!boxes.contains_key("chat-edge") && boxes.contains_key("chat-stop"), "the turn is at work still, and the pill does not say it: {:?}", boxes.keys().collect::<Vec<_>>());
         assert!(boxes.keys().any(|name| name.starts_with("chat-thought")), "a thought of its own is a row, as ever: {:?}", boxes.keys().collect::<Vec<_>>());
     })
     .unwrap();
@@ -120,11 +121,16 @@ fn a_turn_that_waits_for_nothing_has_no_line_and_the_end_of_a_turn_that_waited_t
     let (_guard, handle, terminal, view) = chat_window(cx, true, told);
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn_boxes(window, cx);
-        assert!(boxes.contains_key("chat-edge") && !boxes.contains_key("chat-retry-line"), "{:?}", boxes.keys().collect::<Vec<_>>());
+        // A turn that waits for nothing has no pill (A933a): the line under the last row says the work, and the pill comes only with the wait.
+        assert!(!boxes.contains_key("chat-edge") && !boxes.contains_key("chat-retry-line"), "{:?}", boxes.keys().collect::<Vec<_>>());
     })
     .unwrap();
     hear(cx, handle, &terminal, &view, vec![Event::Thought { text: REAL.into() }]);
-    cx.update_window(handle, |_, window, cx| assert!(frames_of(window, cx).contains_key("chat-retry-line"), "a wait in the middle of a turn that did a tool")).unwrap();
+    cx.update_window(handle, |_, window, cx| {
+        let boxes = frames_of(window, cx);
+        assert!(boxes.contains_key("chat-retry-line") && boxes.contains_key("chat-edge"), "a wait in the middle of a turn that did a tool is the pill's sentence");
+    })
+    .unwrap();
     hear(cx, handle, &terminal, &view, vec![Event::Done { how: chat::How::Failed, words: "gave up".into(), secs: 120 }]);
     cx.update_window(handle, |_, window, cx| {
         let boxes = frames_of(window, cx);

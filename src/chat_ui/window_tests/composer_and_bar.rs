@@ -1197,7 +1197,8 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
         Event::Working { doing: Some("verifying".into()), secs: 3 },
         Event::User { text: "and then run the unit tests".into(), queued: true, files: Vec::new() },
     ];
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
+    // The line keeps its share for the pill, which is drawn where the line under the last row does not say the work (A933a): while the agent waits for its provider.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(said));
     // By appearance and width: how high the card is.
     let mut field_heights = std::collections::BTreeMap::new();
     for appearance in [Appearance::Dark, Appearance::Light] {

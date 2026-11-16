@@ -1,7 +1,8 @@
 //! Say it once (b2032, R01 of the study of how an agent's work is said; `sketch_01_say_it_once`): while the newest row of a Thread at work is a thought or a call that has its
 //! row in sight, that row says the work by its own shimmer and the live line under it keeps quiet; where no row can say it (the first moments, the gap between two calls, a call inside
-//! a run that is shut, a thought that the Thread leaves out, the agent's silence) the line speaks as it always did. The pill at the field stays in every case, and the room under
-//! the last row is kept while the line is quiet, so the Thread does not move when the work passes between a row and the line. The data is in `tests/say_it_once.rs`.
+//! a run that is shut, a thought that the Thread leaves out, the agent's silence) the line speaks as it always did. The pill at the field is gone in every case (the owner's A933a: it said the work a
+//! second time, as a still dot), and the room under the last row is kept while the line is quiet, so the Thread does not move when the work passes between a row and the line.
+//! The data is in `tests/say_it_once.rs`.
 
 use super::follow_and_line::began;
 use super::thought_line::{Drawn, a_second, at_rest, ended, message, tell};
@@ -39,20 +40,20 @@ fn a_call_with_a_row_of_its_own_is_said_by_the_row_and_the_line_comes_where_no_r
         at_rest(window, cx);
         let first = at(window, cx, 0);
         assert_eq!(says(&first), Some("working"), "no row has the work yet, so the line says it: {:?}", named(&first, "chat-"));
-        // A call begins and its row shimmers: the line goes in that frame and the pill stays.
+        // A call begins and its row shimmers: the line goes in that frame, and the pill is not there either (A933a).
         tell(window, cx, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
         for ms in [0, 300, 5000] {
             let boxes = at(window, cx, ms);
             assert!(!boxes.keys().any(|name| name.starts_with("chat-live")), "{ms} ms into a call that has a row: the row says it, not the line: {:?}", named(&boxes, "chat-live"));
             assert!(!named(&boxes, "chat-tool-").is_empty(), "the row of the call stands: {:?}", named(&boxes, "chat-"));
-            assert!(boxes.contains_key("chat-edge"), "and the pill at the field stays");
+            assert!(!boxes.contains_key("chat-edge"), "and the pill at the field is not drawn: the row says the work (A933a)");
         }
         // The call ends: no row is at work, and the line comes 300 ms after, as it does after Send.
         tell(window, cx, &terminal, &view, vec![ended("t1", "Read src/main.rs")]);
         assert!(!at(window, cx, 299).contains_key("chat-live-line"), "a gap that is a moment old has no line");
         let gap = at(window, cx, 1);
         assert_eq!(says(&gap), Some("working"), "in the gap between two calls the line says that the agent works: {:?}", named(&gap, "chat-live"));
-        assert!(gap.contains_key("chat-edge"));
+        assert!(!gap.contains_key("chat-edge"), "the line says it and the pill does not (A933a)");
         // The next call begins: the line goes at once and the new row is the one that moves.
         tell(window, cx, &terminal, &view, vec![began("t2", "cargo test", "execute")]);
         let next = at(window, cx, 0);
@@ -84,7 +85,7 @@ fn a_call_inside_a_run_that_is_shut_is_said_by_the_line_and_a_run_that_is_opened
         let again = frames_of(window, cx);
         assert!(named(&again, "chat-tool-").is_empty(), "{:?}", named(&again, "chat-"));
         assert_eq!(says(&again), Some("running-cargo-build"), "{:?}", named(&again, "chat-live"));
-        assert!(again.contains_key("chat-edge"));
+        assert!(!again.contains_key("chat-edge"), "the line says it and the pill does not (A933a)");
     })
     .unwrap();
 }
@@ -99,7 +100,7 @@ fn a_thought_with_a_row_is_said_by_the_row_and_one_that_the_thread_leaves_out_is
         let shown = at(window, cx, 300);
         assert!(!named(&shown, "chat-thought-").is_empty(), "the thought has its row: {:?}", named(&shown, "chat-"));
         assert!(!shown.keys().any(|name| name.starts_with("chat-live")), "and its shimmer says it: {:?}", named(&shown, "chat-live"));
-        assert!(shown.contains_key("chat-edge"), "the pill stays");
+        assert!(!shown.contains_key("chat-edge"), "the pill is not drawn: the shimmer of the thought says the work (A933a)");
         // The Thread is set not to show thoughts: no row can say it, so the line does, 300 ms after the row went.
         view.update(cx, |view, cx| view.set_thoughts_shown(false, cx));
         assert!(!at(window, cx, 0).contains_key("chat-live-line"), "the line waits its 300 ms");

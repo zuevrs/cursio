@@ -23,8 +23,10 @@ fn the_working_line_does_not_count_the_subagents_again_where_the_roster_over_the
     let (_guard, handle, _terminal, view) = chat_window(cx, true, at_work_with_two_children(true));
     for width in [860.0f32, 360.0] {
         cx.update_window(handle, |_, window, cx| {
-            // Where the chip of the agents is behind `+N` (a narrow pane), the card of `+N` is opened first and the chip is pressed in it.
-            let boxes = if width < 400.0 {
+            // Where the chip of the agents is behind `+N` (a narrow pane), the card of `+N` is opened first and the chip is pressed in it. No pill takes a share of the foot line since
+            // A933a, so a pane of 360 points may hold the chips whole: the chip is pressed where it stands, and `+N` is the way only where the line is short of room.
+            let row = drawn_at(window, cx, width);
+            let boxes = if row.contains_key("chat-foot-chip-more") && !row.contains_key("chat-foot-chip-agents") {
                 let _ = drawn_with_card(window, cx, &view, "chat-foot-chip-more", width);
                 super::edit_and_revert::click_named(window, cx, "chat-foot-chip-agents");
                 frames_of(window, cx)
@@ -33,7 +35,8 @@ fn the_working_line_does_not_count_the_subagents_again_where_the_roster_over_the
             };
             assert!(boxes.contains_key("chat-subagents-pill"), "the roster says how many are at work at {width}: {:?}", names_with(&boxes, "chat-"));
             assert!(!boxes.contains_key("chat-subagents"), "and the working line does not at {width}: {:?}", names_with(&boxes, "chat-"));
-            assert!(boxes.contains_key("chat-edge") && boxes.contains_key("chat-edge-time"), "the line still says that it works and for how long at {width}");
+            // The line under the last row says that it works and for how long, so no pill says it beside it (A933a); the roster over the field says how many.
+            assert!(!boxes.contains_key("chat-edge") && !boxes.contains_key("chat-edge-time"), "no pill says the work a second time at {width}: {:?}", names_with(&boxes, "chat-"));
         })
         .unwrap();
     }

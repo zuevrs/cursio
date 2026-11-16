@@ -54,7 +54,9 @@ fn a_plan_and_a_long_answer() -> Vec<Event> {
 /// a moment later reads it.
 fn the_chips_come(cx: &mut TestAppContext, width: f32, height: f32) -> [Boxes; 3] {
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(10));
+    // The pill is drawn where the line under the last row does not say the work (A933a): while the agent waits for its provider, which is told again after the long answer
+    // (a word ends the wait).
+    let (_guard, handle, terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(thread_at_work(10)));
     effort_card_frames::bring_to_front(cx, handle);
     let settle = |cx: &mut TestAppContext| {
         moment(cx, 300);
@@ -65,7 +67,7 @@ fn the_chips_come(cx: &mut TestAppContext, width: f32, height: f32) -> [Boxes; 3
     let alone = settle(cx);
     hear(cx, handle, &terminal, &view, vec![Event::Quiet { key: QuietKey::Undo, quiet: Some(undo_off()) }]);
     let with_undo = settle(cx);
-    hear(cx, handle, &terminal, &view, a_plan_and_a_long_answer());
+    hear(cx, handle, &terminal, &view, super::pill_goes::with_the_pill(a_plan_and_a_long_answer()));
     let with_plan = settle(cx);
     [alone, with_undo, with_plan]
 }

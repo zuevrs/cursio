@@ -233,7 +233,8 @@ fn the_card_of_the_agents_shuts_when_the_last_helper_of_the_threads_own_agent_is
 /// its chip is back and the card is as it was.
 #[gpui_kit::test]
 fn a_card_that_is_open_when_its_chip_is_folded_behind_the_chip_that_says_how_many_keeps_what_it_holds_and_stays_open(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    // The pill keeps its share of the foot line while it is drawn, which is while the agent waits for its provider (A933a): that is the state in which 360 points have no room for the chip.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(super::edit_and_revert::at_work_with_everything_over_the_card()));
     cx.update_window(handle, |_, window, cx| {
         for chip in [QUEUE, AGENTS] {
             let wide = foot_height::drawn_with_card(window, cx, &view, chip, 860.0);

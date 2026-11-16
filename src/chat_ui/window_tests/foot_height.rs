@@ -416,7 +416,8 @@ fn a_family_whose_helpers_are_all_over_keeps_the_chip_of_the_agents_and_its_card
 #[gpui_kit::test]
 fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card_lists_them_and_opens_each(cx: &mut TestAppContext) {
     use gpui_kit::test::TestWindowExt as _;
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    // The pill keeps its share of the line while the agent waits for its provider (A933a); without it the three chips fit at 360.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(super::edit_and_revert::at_work_with_everything_over_the_card()));
     cx.update_window(handle, |_, window, cx| {
         let narrow = drawn_at(window, cx, 360.0);
         assert!(
@@ -461,7 +462,8 @@ fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card
 /// an empty place where the card was.
 #[gpui_kit::test]
 fn a_card_that_is_shut_and_the_chips_that_stood_in_it_are_no_longer_named(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    // The pill keeps its share of the line while the agent waits for its provider (A933a); without it the three chips fit at 360.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(super::edit_and_revert::at_work_with_everything_over_the_card()));
     cx.update_window(handle, |_, window, cx| {
         let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 360.0);
         for name in ["chat-foot-card", "chat-foot-chip-agents", "chat-foot-chip-queue"] {

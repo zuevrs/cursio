@@ -313,7 +313,8 @@ fn an_ask_takes_the_place_of_the_card_that_was_open_and_that_card_is_not_brought
 
 #[gpui_kit::test]
 fn an_ask_opens_its_card_where_the_chip_of_the_agents_is_folded_behind_the_chip_that_says_how_many(cx: &mut TestAppContext) {
-    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::edit_and_revert::at_work_with_everything_over_the_card());
+    // The pill keeps its share of the foot line while it is drawn, which is while the agent waits for its provider (A933a): that is the state in which 360 points have no room for the chip.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(super::edit_and_revert::at_work_with_everything_over_the_card()));
     cx.update_window(handle, |_, window, cx| {
         let told = listen(&view, cx);
         size_to(window, cx, 360.0);
