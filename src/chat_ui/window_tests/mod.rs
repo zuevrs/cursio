@@ -500,3 +500,4 @@ mod say_it_once;
 mod command_purpose;
 mod run_ended;
 mod stop_command;
+mod send_pill;
