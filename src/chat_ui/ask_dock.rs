@@ -56,6 +56,9 @@ pub(super) struct AskState {
     pub files: super::ask_files::AskFiles,
     /// The words of an answer that a question took with it when it went (`lost_answer`): one quiet line over the field gives them back.
     pub lost: Option<lost_answer::Lost>,
+    /// The questions of the sets that the program keeps, as they were asked (`ask_card::record::note_name`): the program keeps the answers of a set as one label, so the record
+    /// names each row from these.
+    pub names: std::collections::BTreeMap<u64, Vec<String>>,
     /// A test says whether motion is wanted in its window alone: the answer of `widgets::moves` is every test's.
     #[cfg(test)]
     pub motion: Option<bool>,
@@ -87,6 +90,7 @@ impl AskState {
                 lit: None,
                 files: super::ask_files::AskFiles::default(),
                 lost: None,
+                names: std::collections::BTreeMap::new(),
                 #[cfg(test)]
                 motion: None,
             },
@@ -303,7 +307,8 @@ pub(super) fn row(ask: &Ask, ix: usize, theme: Theme, view: &WeakEntity<ChatView
         .flatten()
         .unwrap_or_default();
     let from = view.read_with(cx, |this, cx| this.answered_from(ask.id, cx)).ok().flatten();
-    let line = ask_card::line(ask, answer, &kind, from, theme);
+    let names = view.read_with(cx, |this, _| this.ask.names.get(&ask.id).cloned()).ok().flatten();
+    let line = ask_card::line(ask, answer, &kind, from, names.as_deref(), theme);
     // The approval of a plan has the door to the work under its line (`plan_door`): `Copy plan` and `Implement in a new Thread`.
     match plan_door::under(format!("ask-{}", ask.id), ix, 0.0, theme, view, cx) {
         Some(door) => div().w_full().flex().flex_col().gap(px(S1)).child(line).child(door).into_any_element(),
@@ -466,7 +471,11 @@ impl ChatView {
         if place == self.ask.of {
             return;
         }
-        let asked = self.ask_now(cx).map(|(ask, ix)| self.ask_spec(&ask, ix, cx));
+        let now = self.ask_now(cx);
+        if let Some((ask, _)) = &now {
+            ask_card::record::note_name(&mut self.ask.names, ask);
+        }
+        let asked = now.map(|(ask, ix)| self.ask_spec(&ask, ix, cx));
         let had_the_keyboard = self.ask.focus.contains_focused(window, cx);
         // The pager moved the card from a question of the ask to another: it is a card of its own, and counts the moves (what its fade is
         // keyed by).

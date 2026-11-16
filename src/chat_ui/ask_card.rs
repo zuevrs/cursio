@@ -2050,7 +2050,7 @@ pub(crate) fn line_texts(ask: &Ask, answer: &chat::Answer, kind: &str, from: Opt
 
 /// The line that is left of an ask that was answered: the question in the quiet words, the answer in the plain ones. A script finds it by
 /// the number of the ask.
-pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, theme: Theme) -> AnyElement {
+pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<String>, names: Option<&[String]>, theme: Theme) -> AnyElement {
     let id = ask.id;
     if ask.what == AskKind::Permission && ask.shape.head.is_none() && !answer.ok && !is_plan(ask, kind) {
         let skipped = line_words(SKIPPED_LINE, from);
@@ -2071,6 +2071,10 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
             move || format!("chat-answered-{id}"),
         )
         .into_any_element();
+    }
+    // A question leaves ONE card of the Thread's own style (a row for each question of a set), not a bare line (`record`).
+    if let Some(rows) = record::entries(ask, answer, names, from.as_deref()) {
+        return record::card(ask, rows, theme);
     }
     let (question, said) = line_texts(ask, answer, kind, from);
     named(
@@ -2093,6 +2097,7 @@ pub(crate) fn line(ask: &Ask, answer: &chat::Answer, kind: &str, from: Option<St
 mod plan_body;
 mod plan_steps;
 mod always_words;
+pub(super) mod record;
 mod key_hints;
 pub(super) use plan_body::said_above as plan_said_above;
 #[cfg(test)]
