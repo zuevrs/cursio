@@ -540,7 +540,7 @@ mod tests {
             for at in [0.0_f32, 20.0, width / 2.0, width - 10.0, width + 40.0] {
                 let (x, wide) = stand_inside(at, WIDTH, 0.0, width, edge);
                 assert!(x >= edge - 0.001 && x + wide <= width - edge + 0.001, "pane {width}, asked at {at}: stands {x}..{}", x + wide);
-                assert!(wide <= WIDTH && wide >= 0.0);
+                assert!((0.0..=WIDTH).contains(&wide));
             }
         }
         assert_eq!(stand_inside(50.0, WIDTH, 0.0, 700.0, edge), (50.0, WIDTH), "where there is room it stands where it was asked for, as wide as it likes");
