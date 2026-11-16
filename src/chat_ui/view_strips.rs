@@ -24,6 +24,28 @@ impl ChatView {
         log.run_of(first).is_some_and(|run| run.start == log.todos_from)
     }
 
+    /// Whether a row that is in sight is the agent at work and says so itself, by its own shimmer (say it once): the last word of the conversation is a thought that has a
+    /// row, or a call goes on and its row is drawn, as a row of its own or inside a run that is open. The line under the rows then keeps quiet (`Facts::carried`), because
+    /// the eye is already on the row that moves. A call inside a run that a person shut has no row in sight (the fold line says how many, not which), and a thought that
+    /// the Thread is set not to show has none either, so for those the line says what the agent does, as it always did.
+    pub(super) fn row_tells_the_work(&self, log: &crate::chat::ChatLog) -> bool {
+        let items = &log.items;
+        let at = match items.last() {
+            Some(Item::Thought(_)) => items.len() - 1,
+            _ => match live_line::running_call_at(items) {
+                Some(at) => at,
+                None => return false,
+            },
+        };
+        let Some(slot) = self.slots.get(at) else { return false };
+        match slot.shown {
+            Shown::Plain => true,
+            Shown::Run(_) => self.run_open(at, slot.shut),
+            Shown::Inside(first) => self.run_open(first, slot.shut),
+            Shown::Hidden => false,
+        }
+    }
+
     /// Whether the agent takes the steering and the cancelling of its subagents that this window sends (`Event::Steerable`).
     pub(super) fn can_steer_subagents(&self, cx: &App) -> bool {
         self.terminal.read(cx).chat().is_some_and(|log| log.can_steer_subagents)

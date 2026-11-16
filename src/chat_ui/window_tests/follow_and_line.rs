@@ -113,9 +113,10 @@ impl Track {
     }
 }
 
-/// Tells the Thread of a call and reads the rows above it for 300 ms of the clock. `above` is the question, which stays the row above the tool.
-fn track(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, above: &str) -> Track {
-    let first = hear(cx, handle, terminal, view, vec![began("t1", "cargo test", "execute")]);
+/// Tells the Thread of what `call` says (a call that begins, or one that comes already over) and reads the rows above its row for 300 ms of the clock. `above` is the
+/// question, which stays the row above the tool.
+fn track(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, above: &str, call: Vec<Event>) -> Track {
+    let first = hear(cx, handle, terminal, view, call);
     let mut tops = vec![(0, first[above].1)];
     let mut gone = 0;
     let mut last = first;
@@ -141,6 +142,8 @@ fn along(tempo: Tempo, ms: u64) -> f32 {
 
 #[gpui_kit::test]
 fn a_tool_row_that_comes_when_the_line_has_settled_is_followed_on_its_own_long_ease_out_and_the_rows_above_go_by_its_way_alone(cx: &mut TestAppContext) {
+    // MENDED to the new fact of b2032 (say it once): a call that is at work has the row that says the work by its shimmer and the line goes in the frame the row comes
+    // (`say_it_once.rs`), so the row that comes over a line that stays is a call that comes already over; the pins are as they were.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, thread_at_work(12));
     effort_card_frames::bring_to_front(cx, handle);
@@ -151,7 +154,7 @@ fn a_tool_row_that_comes_when_the_line_has_settled_is_followed_on_its_own_long_e
     pass(500);
     let before = drawn(cx, handle, &view);
     let (line, above) = (before["chat-live-line"], question(&before));
-    let seen = track(cx, handle, &terminal, &view, &above);
+    let seen = track(cx, handle, &terminal, &view, &above, vec![began("t1", "cargo test", "execute"), super::thought_line::ended("t1", "cargo test")]);
     let total = seen.total();
     assert!(total > 28.0, "the first tool row has a way of more than the 28 points of `LONG_ABOVE`, so it takes FOLLOW_LONG: {total}; {:?}", seen.tops);
     assert!((total - seen.way).abs() <= ROUNDED, "the rows above went by the row and its gap, {}, and by no room of the line: {total}; {:?}", seen.way, seen.tops);
@@ -177,7 +180,7 @@ fn a_tool_row_that_comes_in_the_frame_in_which_the_line_comes_goes_with_the_rise
     let came = drawn(cx, handle, &view);
     assert!(came.contains_key("chat-live-line"), "the line came in this frame");
     let above = question(&came);
-    let seen = track(cx, handle, &terminal, &view, &above);
+    let seen = track(cx, handle, &terminal, &view, &above, vec![began("t1", "cargo test", "execute")]);
     let total = seen.total();
     assert!((total - (seen.way + ROOM)).abs() <= ROUNDED, "the rows above went by the row, {}, and by the room of the line, {ROOM}: {total}; {:?}", seen.way, seen.tops);
     let (long, leave) = (Tempo::FOLLOW_LONG, Tempo::LEAVE);

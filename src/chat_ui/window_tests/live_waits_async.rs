@@ -74,7 +74,8 @@ fn a_thought_that_waits_for_a_program_is_not_said_to_wait_for_the_person_whateve
         let (_, at_20, boxes) = the_line_for(cx, title);
         assert_eq!(at_20, None, "{title}: the agent waits for a program and not for the person: {:?}", names(&boxes));
         assert!(boxes.contains_key("chat-edge"), "{title}: the pill at the field stays as it was");
-        assert!(boxes.contains_key("chat-live-line"), "{title}: the line says what it said before: {:?}", names(&boxes));
+        // MENDED to the new fact of b2032 (say it once): the thought has its row, which says the work, and a wait for a program is no wait that the line has to say.
+        assert!(!boxes.contains_key("chat-live-line"), "{title}: the row of the thought says the work and the line keeps quiet: {:?}", names(&boxes));
     }
 }
 

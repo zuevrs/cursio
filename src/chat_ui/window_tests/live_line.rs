@@ -109,8 +109,12 @@ fn the_line_fades_in_over_a_hundred_and_fifty_milliseconds_and_the_probe_is_told
 
 #[gpui_kit::test]
 fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_three_hundred_milliseconds(cx: &mut TestAppContext) {
+    // MENDED to the new fact of b2032 (say it once): where a call has a row of its own, that row says the work by its shimmer and the line keeps quiet
+    // (`say_it_once.rs`), so the words of a call are pinned where only the line can say them: a call inside a run that is shut (`grouped_window`: the run is
+    // one line of its own words that says how many, not which). The pin itself is as it was: 300 ms before words are taken, and a call's words wait a while after it ends.
     let _clock = crate::widgets::step_clock_in_test();
-    let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    let told = vec![message("fix the build"), Event::Started, Event::Working { doing: None, secs: 0 }, began("t0", "Read src/lib.rs", "read"), ended("t0", "Read src/lib.rs")];
+    let (_guard, handle, terminal, view) = grouped_window(cx, true, told);
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(300);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)), Some("working"));
@@ -134,8 +138,11 @@ fn the_line_says_what_the_agent_does_and_takes_the_words_of_a_call_only_after_th
 
 #[gpui_kit::test]
 fn a_thought_that_is_the_last_word_is_thinking(cx: &mut TestAppContext) {
+    // MENDED to the new fact of b2032 (say it once): a thought that has a row says itself by that row's shimmer and the line keeps quiet (`say_it_once.rs`), so the
+    // line's `thinking` is pinned where the Thread is set to leave thoughts out and no row can say it.
     let _clock = crate::widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = chat_window(cx, true, at_send());
+    cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_thoughts_shown(false, cx))).unwrap();
     hear(cx, handle, &terminal, &view, vec![Event::Thought { text: "Mapping the loader".into() }]);
     pass(300);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
@@ -403,7 +410,7 @@ fn a_call_that_goes_on_and_a_wait_that_has_a_stop_say_no_quiet_words(cx: &mut Te
     }
     assert!(quiet(&hear(cx, handle, &terminal, &view, vec![Event::Beat])).is_some(), "the agent has been quiet for a minute");
     let reading = hear(cx, handle, &terminal, &view, vec![began("t1", "Read src/main.rs", "read")]);
-    assert_eq!(quiet(&reading), None, "a tool that begins is news, and while it runs the line says what it does: {:?}", names(&reading));
+    assert_eq!(quiet(&reading), None, "a tool that begins is news, and while it runs its row says what it does and the line keeps quiet (b2032): {:?}", names(&reading));
     for secs in 62..=130u64 {
         let boxes = beat_for_a_second(cx, handle, &terminal, &view, secs);
         assert_eq!(quiet(&boxes), None, "{secs} s: a call that goes on is no silence, however long it takes");
