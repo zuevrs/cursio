@@ -4,7 +4,7 @@
 //! damages that a file can have, in cells that run on Windows as well as on a Unix. A cell is a `Matrix::cell`: no panic, no more than three times
 //! the input held at once, and what is good in the files still listed.
 
-use super::prompts::{MOST_PROMPTS, Prompt, omp_prompts};
+use super::prompts::{MOST_PROMPTS, Prompt, omp_prompts, prompts_by};
 use crate::testkit::matrix::Matrix;
 use crate::testkit::scratch::Scratch;
 use serde_json::{Value, json};
@@ -55,19 +55,73 @@ fn a_prompt_with_a_time_that_no_clock_holds_is_listed_at_the_time_its_file_was_w
     assert_eq!(omp_prompts(home, MOST_PROMPTS).len(), 6);
 }
 
+thread_local! {
+    /// How many times the set that rids the list of the prompts typed twice has hashed a text, and how many times it has compared two, on this thread.
+    static LOOKS: std::cell::Cell<(u64, u64)> = const { std::cell::Cell::new((0, 0)) };
+}
+
+/// The key of a text in that set (`prompts_by`), which counts what the set does with it: a text is hashed once for each look at it and is compared with another only
+/// where the two come to the same place, where a list that each prompt is searched in compares it with every one that is before it.
+struct Counted(String);
+
+impl std::hash::Hash for Counted {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        LOOKS.with(|looks| looks.set((looks.get().0 + 1, looks.get().1)));
+        self.0.hash(state);
+    }
+}
+
+impl PartialEq for Counted {
+    fn eq(&self, other: &Self) -> bool {
+        LOOKS.with(|looks| looks.set((looks.get().0, looks.get().1 + 1)));
+        self.0 == other.0
+    }
+}
+
+impl Eq for Counted {}
+
 #[test]
 fn two_hundred_thousand_different_prompts_in_one_file_are_listed_in_the_time_of_a_file_and_not_in_the_square_of_it() {
-    let scratch = Scratch::new("prompts-life");
-    let home = scratch.create();
-    // 200,000 and not fewer: the square of 50,000 took 2.7 s of CPU where a list of them takes a tenth of a second, which the bound of a cell lets pass.
-    let lines: Vec<String> = (0..200_000).map(|n| user(&format!("prompt number {n}"), None)).collect();
-    let bytes = format!("{}\n", lines.join("\n")).into_bytes();
-    session(home, "--a--", "a_1.jsonl", &bytes, 100);
+    // What is held to is a COUNT, and not a clock: how many times the set that rids the list of the prompts typed twice hashes a text and compares two of them, for 2,000,
+    // 20,000 and 200,000 different prompts in one file. A set looks at each text once, so ten times the prompts are ten times the looks; a list that each prompt is searched in
+    // is a hundred times (50,000 of them were 1,250,000,000 comparisons of text, 2.7 s of CPU where the set takes a tenth of a second). The CPU of a cell is printed with it and
+    // is no bound: the whole of a file of 200,000 lines is seven to eleven seconds in this program, where this crate is not optimised, and two or three times that on a busy machine.
+    let counts = std::cell::RefCell::new(Vec::new());
     let mut matrix = Matrix::new("prompts life");
-    matrix.cell("200,000 different prompts in one file", bytes.len() as u64, || {
-        let found = omp_prompts(home, MOST_PROMPTS);
-        let wanted = (0..MOST_PROMPTS).map(|n| format!("prompt number {}", 199_999 - n)).collect::<Vec<_>>();
-        if texts(&found) == wanted { Ok(()) } else { Err(format!("{} listed, the first {:?}", found.len(), texts(&found).first())) }
+    for count in [2_000_usize, 20_000, 200_000] {
+        let scratch = Scratch::new(&format!("prompts-life-{count}"));
+        let home = scratch.create();
+        let lines: Vec<String> = (0..count).map(|n| user(&format!("prompt number {n}"), None)).collect();
+        let bytes = format!("{}\n", lines.join("\n")).into_bytes();
+        session(home, "--a--", "a_1.jsonl", &bytes, 100);
+        matrix.cell_counted(&format!("{count} different prompts in one file"), bytes.len() as u64, 3, || {
+            LOOKS.with(|looks| looks.set((0, 0)));
+            let found = prompts_by(home, MOST_PROMPTS, |text| Counted(text.to_owned()));
+            let (hashed, compared) = LOOKS.with(std::cell::Cell::get);
+            eprintln!("MEASURE prompts life | {count} different prompts in one file | {hashed} hashes and {compared} comparisons of text");
+            counts.borrow_mut().push(hashed + compared);
+            let wanted = (0..MOST_PROMPTS).map(|n| format!("prompt number {}", count - 1 - n)).collect::<Vec<_>>();
+            if texts(&found) != wanted {
+                return Err(format!("{} listed, the first {:?}", found.len(), texts(&found).first()));
+            }
+            // Each text is hashed when it is looked at, and again when the set grows and puts what it holds in a larger table: less than four looks for each.
+            if hashed > 4 * count as u64 {
+                return Err(format!("{hashed} hashes for {count} different prompts: the set looks at a text more than four times"));
+            }
+            if compared > 2 * count as u64 {
+                return Err(format!("{compared} comparisons of text for {count} different prompts: each is compared with more than two others"));
+            }
+            Ok(())
+        });
+    }
+    matrix.cell_counted("ten times the prompts are about ten times the looks and not a hundred", 0, 1, || {
+        let counts = counts.borrow();
+        for pair in counts.windows(2) {
+            if pair[1] > 12 * pair[0] {
+                return Err(format!("{} looks at the texts for ten times the prompts of {} looks: that is a square", pair[1], pair[0]));
+            }
+        }
+        Ok(())
     });
     matrix.end();
 }
