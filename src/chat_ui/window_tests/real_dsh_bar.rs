@@ -61,13 +61,15 @@ fn a_dsh_thread_whose_adapter_offers_no_modes_has_no_mode_chip_and_no_mode_row(c
 }
 
 #[gpui_kit::test]
-fn the_frame_of_the_older_dsh_package_has_its_mode_row_so_the_test_above_can_see_one(cx: &mut TestAppContext) {
-    // `@deepseek-ai/dsh-acp`, the frame of `chat_options.rs` that the two rows of the card were read from: `agent` is the mode it begins in, so the bar has
-    // no chip for it, and the first menu has its row. It is the same window, the same agent name and the same probes as above.
+fn the_frame_of_the_older_dsh_package_has_its_mode_chip_so_the_test_above_can_see_one(cx: &mut TestAppContext) {
+    // `@deepseek-ai/dsh-acp`, the frame of `chat_options.rs` that the two rows of the card were read from: it offers modes, so the bar has the chip for the mode it begins in, and the
+    // first menu has no row that says it again (mended for the owner's A933d: the chip is the one door while the foot line has room for it). It is the same window, the same agent
+    // name and the same probes as above, so `mode_names` sees the chip here where it saw nothing there.
     let items = fixtures::learned(&fixtures::dsh());
     assert!(chat_options::footer("dsh", &items).mode.is_some(), "the older frame offers modes");
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let open = menu_boxes(cx, handle, &terminal, &view, "dsh", &items, chip_of(&items, "model"));
-    assert!(open.contains_key("chat-model-row-mode"), "the first menu has the row of the mode: {:?}", names_with(&open, "chat-"));
+    assert!(!open.contains_key("chat-model-row-mode"), "the first menu has no row of the mode: {:?}", names_with(&open, "chat-"));
+    assert!(mode_names(&open).iter().any(|name| name == "chat-setting-mode"), "and the chip of the mode is in the foot line: {:?}", names_with(&open, "chat-"));
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }

@@ -99,10 +99,11 @@ fn claudes_ultracode_is_a_row_with_a_switch_and_is_a_chip_of_the_bar_only_while_
         assert!(!bar.contains_key(name), "{name} is not in the bar at rest: {:?}", names_with(&bar, "chat-"));
     }
 
-    // The first menu has it as a row of its own below the second hairline, beside the mode's, and Fast mode's place (the list of models) has nothing of it.
+    // The first menu has it as a row of its own below the second hairline, and Fast mode's place (the list of models) has nothing of it. (Mended for the owner's A933d: the mode's
+    // row that stood beside it is the chip of the foot line now.)
     let first = the_first_menu(cx, handle);
     assert!(
-        first.contains_key("chat-model-row-ultracode") && first.contains_key("chat-model-row-mode"),
+        first.contains_key("chat-model-row-ultracode") && !first.contains_key("chat-model-row-mode"),
         "the rows of the settings: {:?}",
         names_with(&first, "chat-")
     );

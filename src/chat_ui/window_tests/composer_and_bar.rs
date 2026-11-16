@@ -708,11 +708,13 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
         assert!(names_with(&boxes, "composer-plugin-").is_empty(), "the bar has no button of a plugin: {:?}", names_with(&boxes, "chat-"));
         assert_eq!(assert_the_bar(&boxes, "at 860px with a plugin"), at_rest);
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow: {:?}", bar_names(&boxes));
-        // The row is in the menu of the model, under the mode's row and the second hairline, with the plugin's words and its name.
+        // The row is in the menu of the model, under the model's row and the second hairline, with the plugin's words and its name. (Mended for the owner's A933d: the mode is the chip of
+        // the foot line and has no row here.)
         click_on(window, cx, "chat-setting-model");
         let open = drawn_again(window, cx);
-        let (mode, row) = (open["chat-model-row-mode"], open["chat-model-row-plugin-demo-review"]);
-        assert!(row.1 > mode.1, "the row of the plugin is under the mode's: {mode:?} {row:?}");
+        let (model, row) = (open["chat-model-row-model"], open["chat-model-row-plugin-demo-review"]);
+        assert!(!open.contains_key("chat-model-row-mode"), "the mode is no row of this menu: {:?}", names_with(&open, "chat-model-row-"));
+        assert!(row.1 > model.1, "the row of the plugin is under the model's: {model:?} {row:?}");
         assert_eq!(open["composer-plugin-demo-review"], row, "and the name that a script knew the button by is the row's: {:?}", names_with(&open, "chat-"));
         click_on(window, cx, "composer-plugin-demo-review");
     })

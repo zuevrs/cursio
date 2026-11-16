@@ -8,10 +8,11 @@ use super::effort_card_frames::key;
 use super::effort_menu_block::menu_over;
 use super::*;
 
-/// The mode of the agent, as a stand-in says it: a row of the menu below its second hairline.
-fn mode() -> chat::Setting {
-    let choices = [("default", "Default"), ("plan", "Plan")].iter().map(|(value, name)| chat::Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() }).collect();
-    chat::Setting { id: "mode".into(), name: "Mode".into(), category: "mode".into(), current: "default".into(), choices, note: String::new() }
+/// An option of the agent that is neither its model, its mode nor its levels, as a stand-in says it: a row of the menu below its second hairline. (It was the mode that stood
+/// there until the owner's A933d: the access is the chip of the foot line where there is room for it, and the menu has no row that says it again.)
+pub(super) fn approval() -> chat::Setting {
+    let choices = [("default", "Default"), ("never", "Never")].iter().map(|(value, name)| chat::Choose { value: (*value).into(), name: (*name).into(), note: String::new(), group: String::new() }).collect();
+    chat::Setting { id: "approval".into(), name: "Approval".into(), category: String::new(), current: "default".into(), choices, note: String::new() }
 }
 
 fn set(id: &str, value: &str) -> chat::Input {
@@ -31,18 +32,18 @@ fn lit_rows(boxes: &Boxes) -> Vec<String> {
 #[gpui_kit::test]
 fn the_arrows_walk_the_rows_and_then_the_block_as_one_place_and_come_round_at_the_ends(cx: &mut TestAppContext) {
     let mut items = settings_with(&FIVE, "medium");
-    items.push(mode());
+    items.push(approval());
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
         let boxes = menu_over(cx, handle, &terminal, &view, &items);
-        assert!(boxes.contains_key("chat-model-row-model") && boxes.contains_key("chat-model-row-mode") && boxes.contains_key("chat-effort-card"), "the places: {:?}", names_with(&boxes, "chat-"));
+        assert!(boxes.contains_key("chat-model-row-model") && boxes.contains_key("chat-model-row-approval") && boxes.contains_key("chat-effort-card"), "the places: {:?}", names_with(&boxes, "chat-"));
         assert!(lit_rows(&boxes).is_empty(), "nothing is lit when the menu opens: {:?}", lit_rows(&boxes));
         cx.update_window(handle, |_, _, _| forget_told()).unwrap();
 
         key(cx, handle, "down");
         assert_eq!(lit_rows(&drawn(cx, handle)), ["chat-model-row-model-lit"], "Down: the first row");
         key(cx, handle, "down");
-        assert_eq!(lit_rows(&drawn(cx, handle)), ["chat-model-row-mode-lit"], "Down: the next row, the one below the second hairline");
+        assert_eq!(lit_rows(&drawn(cx, handle)), ["chat-model-row-approval-lit"], "Down: the next row, the one below the second hairline");
         key(cx, handle, "down");
         assert!(lit_rows(&drawn(cx, handle)).is_empty(), "Down: the block, which is no row, so none is lit");
         // The keys are the block's now: Right moves the handle one stop up and asks the agent once; it opens no list.
@@ -64,7 +65,7 @@ fn the_arrows_walk_the_rows_and_then_the_block_as_one_place_and_come_round_at_th
         assert_eq!(said_so(), [set("effort", "high"), set("effort", "low")], "Left on the block is a stop down, asked of the agent once for the level it is not at");
         // Up from the block is the last row.
         key(cx, handle, "up");
-        assert_eq!(lit_rows(&drawn(cx, handle)), ["chat-model-row-mode-lit"], "Up from the block: the last row");
+        assert_eq!(lit_rows(&drawn(cx, handle)), ["chat-model-row-approval-lit"], "Up from the block: the last row");
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     });
 }

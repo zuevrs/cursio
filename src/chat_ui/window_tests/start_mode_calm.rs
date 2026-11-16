@@ -1,7 +1,7 @@
 //! The mode that the agent begins in is told by the bar like any other: the access chip is always there for an agent with a mode. Since the adapter 0.101.0 a session of
 //! Claude Code begins in `auto` (it began in `default` before, and still does where the model has no Auto or the person's settings turn it off), a value that the table of
 //! levels has no level for, so the chip says the agent's own word `Auto`; `default` is the level Supervised. A mode picked is the chip's word, the one picked back is too,
-//! and the row of the mode stays in the menu of the model for all of them. What is read is the frame of the adapter itself, `vendors/fixtures/claude.json` (read from
+//! and the chip is the one door to the mode for all of them (the menu of the model has no row for it, the owner's A933d). What is read is the frame of the adapter itself, `vendors/fixtures/claude.json` (read from
 //! claude-agent-acp 0.102.0 on 2026-11-10), with the mode that is on said in turn. No agent runs: the Thread is told by hand.
 
 use super::*;
@@ -41,16 +41,21 @@ fn has_chip(boxes: &Boxes) -> bool {
 }
 
 #[gpui_kit::test]
-fn a_session_that_begins_in_auto_or_in_default_has_the_chip_of_its_mode_all_the_same_and_the_menu_keeps_the_row(cx: &mut TestAppContext) {
+fn a_session_that_begins_in_auto_or_in_default_has_the_chip_of_its_mode_all_the_same_and_the_chip_is_the_way_to_it_and_the_menu_of_the_model_has_no_row(cx: &mut TestAppContext) {
     for (case, said) in [("auto, where the model has it", session_in("auto")), ("default, where it has not", session_without_auto())] {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), said]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
             assert_eq!(assert_the_bar(&boxes, case), WITH_MODE, "{case}: the plus, the model, the access chip, the voice and the send");
             assert!(has_chip(&boxes), "{case}: the agent's own start is told like any other mode: {:?}", names_with(&boxes, "chat-"));
+            // Mended for the owner's A933d: the chip is the one door to the mode, for the usual too, and the first menu has no row that says it again.
             click_on(window, cx, "chat-setting-model");
             let open = drawn_again(window, cx);
-            assert!(open.contains_key("chat-model-row-mode"), "{case}: the first menu has the row of the mode for the usual too: {:?}", names_with(&open, "chat-model-row-"));
+            assert!(!open.contains_key("chat-model-row-mode"), "{case}: the first menu has no second door to the mode: {:?}", names_with(&open, "chat-model-row-"));
+            close_menu(window, cx);
+            let modes = open_mode_menu(window, cx);
+            assert!(!names_with(&modes, "chat-setting-mode-").is_empty(), "{case}: the chip opens the values of the mode: {:?}", names_with(&modes, "chat-"));
+            close_menu(window, cx);
         });
     }
 }
@@ -71,14 +76,14 @@ fn a_mode_that_a_person_picks_changes_the_chip_and_the_mode_that_the_session_beg
             assert_eq!(boxes["chat-opt-mode"], boxes["chat-setting-mode"], "{chosen}: and it keeps both its names");
         });
     }
-    // Picked back to the one it began in: the chip stays, and the row stays.
+    // Picked back to the one it began in: the chip stays (and the first menu has no row of the mode, the owner's A933d).
     step(cx, handle, |window, cx| {
         terminal.update(cx, |terminal, cx| terminal.hears(&[session_in("auto")], cx));
         let boxes = drawn_at(window, cx, 860.0);
         assert_eq!(assert_the_bar(&boxes, "auto again"), WITH_MODE, "{:?}", names_with(&boxes, "chat-"));
         assert!(has_chip(&boxes), "{:?}", names_with(&boxes, "chat-"));
         click_on(window, cx, "chat-setting-model");
-        assert!(drawn_again(window, cx).contains_key("chat-model-row-mode"), "the row is there for the usual too");
+        assert!(!drawn_again(window, cx).contains_key("chat-model-row-mode"), "the mode is the chip's and no row's, for the usual too");
     });
     step(cx, handle, close_menu);
     // `default` is the agent's own word for nothing chosen, as it was before: the level Supervised, and the chip is there.

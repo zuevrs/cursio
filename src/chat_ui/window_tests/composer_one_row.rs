@@ -148,14 +148,18 @@ fn a_tab_of_another_agent_has_none_of_the_rows_of_the_threads_own_agent_and_the_
         .unwrap();
     assert_eq!(lit_tab(&own), ["claude-code"], "the Thread's own agent's tab is lit when the menu opens: {:?}", names_with(&own, "chat-model"));
     assert!(own.keys().any(|name| name.starts_with("chat-effort-")), "its own tab has the strip of how much it thinks: {:?}", names_with(&own, "chat-"));
-    let own_rows = names_with(&own, "chat-model-row-");
-    assert!(!own_rows.is_empty(), "and the rows of its settings: {:?}", names_with(&own, "chat-"));
+    // (Mended for the owner's A933d: the mode is the chip of the foot line and has no row in this menu, so what stands under the own tab and not under another's is the models that the
+    // agent lists, with its strip.)
+    let own_rows = names_with(&own, "chat-setting-model-");
+    assert!(!own_rows.is_empty(), "and the models that it lists: {:?}", names_with(&own, "chat-"));
+    assert!(!own.contains_key("chat-model-row-mode"), "and no row of the mode: its chip is in the foot line: {:?}", names_with(&own, "chat-model-row-"));
     // Codex's tab: the models it listed, dated, and nothing of Claude's.
     // (the press and the draw are one update here, and the menu hears of the lit tab at the end of an update: what is drawn after it is what a hand sees at its next frame)
     press(cx, handle, "right");
     let other = seen(cx, handle);
     assert_eq!(lit_tab(&other), ["codex"], "{:?}", names_with(&other, "chat-model"));
     assert_eq!(names_with(&other, "chat-model-row-"), Vec::<String>::new(), "no row of the Thread's own agent stands under another agent's tab: {:?}", names_with(&other, "chat-"));
+    assert!(own_rows.iter().all(|name| !other.contains_key(name.as_str())), "nor a model of it: {:?}", names_with(&other, "chat-setting-model-"));
     assert!(!other.keys().any(|name| name.starts_with("chat-effort-")), "nor its strip of how much it thinks: {:?}", names_with(&other, "chat-"));
     assert_eq!(names_with(&other, "chat-setting-model-codex-").len(), 2, "what Codex listed: {:?}", names_with(&other, "chat-"));
     assert!(other.contains_key("chat-model-dated"), "with when it was seen: {:?}", names_with(&other, "chat-model"));
@@ -168,7 +172,7 @@ fn a_tab_of_another_agent_has_none_of_the_rows_of_the_threads_own_agent_and_the_
     // Back on the own tab the rows are back where they were.
     click(cx, handle, "chat-model-tab-claude-code");
     let back = seen(cx, handle);
-    assert_eq!(names_with(&back, "chat-model-row-"), own_rows, "the same rows in the same order: {:?}", names_with(&back, "chat-"));
+    assert_eq!(names_with(&back, "chat-setting-model-"), own_rows, "the same rows in the same order: {:?}", names_with(&back, "chat-"));
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
 

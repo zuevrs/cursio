@@ -21,12 +21,14 @@ pub(super) struct Setup {
     pub(super) left: Option<LeftChip>,
     pub(super) door: Option<&'static str>,
     pub(super) plugins: Vec<ComposerAction>,
+    /// What the foot line left behind its overflow in the frame before (`calm::Facts::foot_behind`).
+    pub(super) foot_behind: Vec<slots::Slot>,
 }
 
 impl Setup {
     /// What the rule is given.
     pub(super) fn facts(&self) -> calm::Facts<'_> {
-        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins }
+        calm::Facts { footer: &self.footer, usage: self.usage.as_ref(), left: self.left.as_ref(), door: self.door, plugins: &self.plugins, foot_behind: &self.foot_behind }
     }
 }
 
@@ -84,7 +86,7 @@ impl ChatView {
             None
         };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
-        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone() }
+        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone() }
     }
 }
 

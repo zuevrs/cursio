@@ -254,15 +254,15 @@ fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_el
         let footer = footer_of(who, &said);
         for percent in [0, 12, 74, 75, 95] {
             let usage = used(percent);
-            let calm = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[] });
+            let calm = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[], foot_behind: &[] });
             assert!(calm.has(Slot::Ring), "{label} at {percent}%: the ring stands");
         }
-        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[] });
         assert!(!calm.has(Slot::Ring), "{label}: the agent says nothing of its context, so no ring");
         // What it cost, with no window size, is no context but it is the words of the ring's own button (`cursor::usage_ring`): the menu of the model has no row for the cost since the
         // owner's A870, so the ring stands for every agent that says one, and no agent loses the cost with the row.
         let cost_only = Usage { used: 5, size: 0, cost: Some(Cost { amount: 0.3, currency: "USD".into() }) };
-        let calm = calm::plan(&Facts { footer: &footer, usage: Some(&cost_only), left: None, door: None, plugins: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: Some(&cost_only), left: None, door: None, plugins: &[], foot_behind: &[] });
         assert!(calm.has(Slot::Ring), "{label}: a cost with no window is the words of the ring, so the ring stands for it");
     }
 }
@@ -271,10 +271,13 @@ fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_el
 fn the_access_chip_is_always_in_the_bar_for_an_agent_with_a_mode() {
     for (label, who, said) in agents() {
         let footer = footer_of(who, &said);
-        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[] });
+        let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[] });
         assert_eq!(calm.has(Slot::Mode), footer.mode.is_some(), "{label}");
-        // The row of the model's menu under the second hairline stays, so that nothing has lost its way.
-        assert_eq!(calm.lower.contains(&calm::Lower::Mode), footer.mode.is_some() && footer.model.is_some(), "{label}: the row of the mode in the model's menu stays");
+        // MENDED for the owner's A933d: the row of the model's menu under the second hairline said the mode a second time while the chip stood in the foot line, so it is only where
+        // that line has no room for the chip (`behind`), and nothing has lost its way (`tests/mode_in_foot.rs` has the whole rule).
+        assert!(!calm.lower.contains(&calm::Lower::Mode), "{label}: the chip is in the foot line, so the row of the mode in the model's menu is gone");
+        let cramped = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[], foot_behind: &[Slot::Mode] });
+        assert_eq!(cramped.lower.contains(&calm::Lower::Mode), footer.mode.is_some() && footer.model.is_some(), "{label}: where the chip has no room, the row of the mode in the model's menu is the way to it");
     }
 }
 
@@ -376,7 +379,7 @@ fn width_of(words: &str, picture: bool, caret: bool) -> f32 {
 
 /// The plan of the bar for one agent in a pane `pane` wide with the chain of `chain_width` points where the pane has one.
 fn foot(who: &str, footer: &Footer, usage: Option<&Usage>, pane: f32, chain_width: f32) -> slots::Plan {
-    let calm = calm::plan(&Facts { footer, usage, left: None, door: None, plugins: &[] });
+    let calm = calm::plan(&Facts { footer, usage, left: None, door: None, plugins: &[], foot_behind: &[] });
     let mut items = vec![Item { slot: Slot::Attach, width: slots::HEIGHT }, Item { slot: Slot::Voice, width: slots::HEIGHT }, Item { slot: Slot::Send, width: slots::HEIGHT }];
     for slot in &calm.bar {
         let width = match slot {

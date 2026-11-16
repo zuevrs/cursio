@@ -255,8 +255,9 @@ fn what_the_person_picks_in_a_fork_is_not_asked_back_to_the_parents_value_and_th
         let terminal = scene.ws.read(cx).panes[&fork].terminal.clone();
         terminal.update(cx, |terminal, cx| terminal.hears(&up, cx));
     });
-    // The pick is made as a hand makes it, in the chip of the model: its menu, the row of the mode, the value.
-    for name in ["chat-setting-model", "chat-model-row-mode", "chat-setting-mode-plan"] {
+    // The pick is made as a hand makes it, in the chip of the mode: its list, the value. (Mended for the owner's A933d: the first menu of the model has no row of the mode where the
+    // foot line has room for the chip, so the chip is the way.)
+    for name in ["chat-setting-mode", "chat-setting-mode-plan"] {
         super::popover_kit::click(cx, scene.handle, "chat-", name);
     }
     // The agent takes it, and says its options as they are now.
