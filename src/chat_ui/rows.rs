@@ -1662,7 +1662,22 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
         .text_color(dim)
         .child(div().min_w_0().truncate().child(words))
         .when(note, |this| {
-            this.child(named(div().flex_none().child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED))), move || format!("chat-last-failed-{ix}")))
+            // The note is a press of its own (b2036): on a closed line it opens the run straight on the command that failed, with its output open; on an open
+            // one it shuts the run, as a press on the rest of the line does.
+            let go = view.clone();
+            this.child(named(
+                div()
+                    .id(("fold-note", ix))
+                    .flex_none()
+                    .cursor_pointer()
+                    .hover(move |style| style.text_color(theme.text))
+                    .child(SharedString::from(format!("\u{b7} {}", activity::LAST_COMMAND_FAILED)))
+                    .on_click(move |_: &ClickEvent, _, cx| {
+                        cx.stop_propagation();
+                        go.update(cx, |this, cx| if open { this.toggle_fold(ix, count, cx) } else { this.open_failed_command(ix, count, cx) }).ok();
+                    }),
+                move || format!("chat-last-failed-{ix}"),
+            ))
         })
         .child(rich::chevron(open, moving, ("fold-chevron", ix), theme))
         .on_click(move |_: &ClickEvent, _, cx| {
@@ -1671,6 +1686,23 @@ pub(super) fn fold_row(ix: usize, count: usize, open: bool, moving: Option<motio
     // A line that a press opens is a stop of the Tab key, Enter and Space open it, and the ring is drawn for the keyboard only.
     let line = crate::controls::key_stop(line, &stop, format!("chat-fold-{ix}"), &theme);
     div().w_full().min_w_0().flex().child(named(line, move || format!("chat-fold-{ix}"))).into_any_element()
+}
+
+/// The first command of the run `first..end` that went badly (b2036): the one that a press on `last command failed` opens the run on. A command is a call
+/// that the line counts as one and it failed as that count says (`turn::last_command_failed` reads them the same way); the one that ended the turn badly
+/// is the footer's to say and not this note's. Where two failed it is the first, since what went wrong first is what the rest is read against.
+pub(super) fn first_failed_command(items: &[Item], first: usize, end: usize, child: impl Fn(usize) -> bool) -> Option<usize> {
+    (first..end.min(items.len())).find(|&at| {
+        let Some(Item::Tool(tool)) = items.get(at) else {
+            return false;
+        };
+        if child(at) {
+            return false;
+        }
+        let mut one = activity::Tally::default();
+        activity::count_tool(&mut one, tool);
+        one.ran == 1 && one.failed == 1 && !turn::ended_the_turn(items, at)
+    })
 }
 
 /// What opens or shuts, as `motion::reveal` draws it, but whole in the frame in which a move begins: the kit's `MotionReveal` has no height
