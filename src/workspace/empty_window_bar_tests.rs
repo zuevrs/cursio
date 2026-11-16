@@ -194,10 +194,11 @@ fn a_right_press_on_the_free_part_of_the_bar_opens_customize_view_as_it_does_wit
 
 #[gpui_kit::test]
 fn a_list_that_was_put_away_has_no_bar_with_a_tab_and_the_bar_is_back_when_the_window_has_none(cx: &mut TestAppContext) {
-    // build149: a list that is put away leaves one row, and the first head of the panes carries the way back and Sessions. A window with no tab has no head: it has the bar.
+    // build149: a list that is put away leaves one row, and the first head of the panes carries the way back and the plus (Sessions until `build311_horizontal_project_chip`, his
+    // A914c, rule 8: the clock is drawn nowhere and the plus takes its place in the capsule; it is the one plus on the screen). A window with no tab has no head: it has the bar.
     let (_guard, handle, view) = open(cx, TabsLayout::Vertical, |ws| ws.sidebar.away = true);
     let with_a_tab = names(cx, handle);
-    assert!(with_a_tab.iter().any(|name| name == "side-show") && !with_a_tab.iter().any(|name| name == "new-tab" || name == "palette"), "one row: {with_a_tab:?}");
+    assert!(with_a_tab.iter().any(|name| name == "side-show") && with_a_tab.iter().filter(|name| *name == "new-tab").count() == 1 && !with_a_tab.iter().any(|name| name == "palette"), "one row: {with_a_tab:?}");
     close_the_last_tab(cx, handle, &view);
     let empty = names(cx, handle);
     for name in ["sessions", "new-tab", "palette"] {
@@ -209,5 +210,8 @@ fn a_list_that_was_put_away_has_no_bar_with_a_tab_and_the_bar_is_back_when_the_w
     click(cx, handle, "", "new-tab");
     settle(cx, handle);
     let again = names(cx, handle);
-    assert!(again.iter().any(|name| name == "side-show") && !again.iter().any(|name| name == "new-tab" || name == "palette" || name.starts_with("empty-")), "{again:?}");
+    assert!(
+        again.iter().any(|name| name == "side-show") && again.iter().filter(|name| *name == "new-tab").count() == 1 && !again.iter().any(|name| name == "palette" || name.starts_with("empty-")),
+        "{again:?}"
+    );
 }

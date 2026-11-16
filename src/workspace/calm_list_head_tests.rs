@@ -149,7 +149,9 @@ fn the_calm_bar_over_the_strip_has_no_layout_button_and_the_one_menu_has_no_line
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Horizontal, calm());
     let seen = boxes(cx, handle);
     assert!(!seen.contains_key("tabs-layout") && !seen.contains_key("side-eye"), "the strip's bar draws neither: {:?}", seen.keys().collect::<Vec<_>>());
-    assert!(seen.contains_key("sessions") && seen.contains_key("new-tab"), "and keeps Sessions and the plus");
+    // Mended to the new fact by build311_horizontal_project_chip (his A912a, rule 8): the clock is drawn nowhere, so the bar keeps the plus only; the Sessions panel's doors are the
+    // chip's menu, the keys, the palette and a line of the one menu.
+    assert!(!seen.contains_key("sessions") && seen.contains_key("new-tab"), "and keeps the plus, with no Sessions button: {:?}", seen.keys().collect::<Vec<_>>());
     let lines = away(cx, &workspace);
     assert!(!lines.contains(&"tabs-layout"), "the layout button is no button, so it has no line of the one menu: {lines:?}");
     assert!(!lines.contains(&"side-eye"), "the strip has no list, so the eye has no line: {lines:?}");
