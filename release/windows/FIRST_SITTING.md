@@ -48,23 +48,26 @@ and, after the colon, why a run on a shared PC could not show them; the app's lo
    and Undo All of a turn that edited a file (the first snapshot of a folder is waited for 10 seconds and a later one
    2.5: on a PC where git is slow the card may say "Undo off", on the first turn too, and a restored file may gain CR
    LF under `core.autocrlf=true`: write down which of them you see).
-8. **Tray icon, keys from any app, the Quick Entry key, open at login** [W18 W19 W20 W21: a scripted run puts nothing
-   on a shared PC (no icon, no key given to the system, nothing written to the registry), so the code and its tests
-   are in the base and no run saw it]. Expect: an icon beside the clock; a click brings the window back; its menu has
-   `Show Cursio` and `Exit Cursio`; the close button of the window only sends it away while the icon is there, and the
-   panes keep running. The keys work from another app and are in Settings, Shortcuts: Show Cursio `Ctrl+Alt+C`, Answer
-   agents `Ctrl+Alt+I`, Quick Entry `Ctrl+Alt+Q` (the small bar), Next agent that waits has none until you set one. A
-   key that another program holds is said in words in Settings ("Show Cursio: Ctrl+Alt+C is not available: another
-   program already uses that shortcut"): hold one first to see it. "Open Cursio at login" (General page, beside "Tray
-   icon"; only a Cursio that has `cursio-launch.exe` beside it, as the zip has, shows the switch) writes one value,
-   `Cursio`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` only when you turn it on and takes it away when
-   you turn it off (turn it off after); Settings, Apps, Startup can turn it off too, and the row then reads off.
-9. **A PDF, an image, a Markdown file** [F11: Explorer and the editor of the person are the system's, and no run
-   opened one; F12: no run opened a PDF, an image or a Markdown file in a pane (the PDF is drawn by Windows.Data.Pdf
-   since build299, with tests and no run); F13: the panel's buttons were pictured with fixtures and not clicked on a
-   real repository; F08: the real `gh` needs a GitHub account]. Files panel on a folder with one of each. Expect: each
-   opens in a pane, readable; Open in Explorer opens that folder, a file opens in your own editor. In a real
-   repository: Stage all, Commit, Push from the Changes panel; with `gh auth login` done, the pull-request chip.
+8. **Tray icon, keys from any app, the Quick Entry key, open at login** [W18 W19 W20 W21: a scripted run puts nothing on
+   a shared PC (no icon, no key given to the system, nothing written to the registry). The unit tests of the code passed
+   on a Windows PC, and two of them had the system take a test icon and a test key for a moment, but no run saw Cursio's
+   own icon or key, and nothing ever wrote the login value]. Expect: an icon beside the clock; a click brings the window
+   back; its menu has `Show Cursio` and `Exit Cursio`; the close button of the window only sends it away while the icon
+   is there, and the panes keep running. The keys work from another app and are in Settings, Shortcuts: Show Cursio
+   `Ctrl+Alt+C`, Answer agents `Ctrl+Alt+I`, Quick Entry `Ctrl+Alt+Q` (the small bar), Next agent that waits has none
+   until you set one. A key that another program holds is said in words in Settings ("Show Cursio: Ctrl+Alt+C is not
+   available: another program already uses that shortcut"): hold one first to see it. "Open Cursio at login" (General
+   page, beside "Tray icon"; only a Cursio that has `cursio-launch.exe` beside it, as the zip has, shows the switch)
+   writes one value, `Cursio`, in `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` only when you turn it on and
+   takes it away when you turn it off (turn it off after); Settings, Apps, Startup can turn it off too, and the row then
+   reads off.
+9. **A PDF, an image, a Markdown file** [F11: Explorer and the editor of the person are the system's, and no run opened
+   one; F12: no run opened a PDF, an image or a Markdown file in a pane (the PDF is drawn by Windows.Data.Pdf since
+   build299 and its tests passed, 8 through Windows itself, but no page was shown in a pane); F13: the panel's buttons
+   were pictured with fixtures and not clicked on a real repository; F08: the real `gh` needs a GitHub account]. Files
+   panel on a folder with one of each. Expect: each opens in a pane, readable; Open in Explorer opens that folder, a
+   file opens in your own editor. In a real repository: Stage all, Commit, Push from the Changes panel; with
+   `gh auth login` done, the pull-request chip.
 10. **Banner, flash, sound, number, one icon** [W14: only a person sees a banner; W13: a taskbar button flashes only
     on a real desktop; W15: only a person hears a sound; W12: the number needs a taskbar button; W16: one button or two
     is seen on a taskbar]. Put another window in front while an agent waits for you. Expect: a banner, the taskbar
