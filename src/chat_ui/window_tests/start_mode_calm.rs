@@ -7,7 +7,8 @@
 use super::*;
 use crate::chat_options::fixtures;
 
-const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"];
+// (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, and the access chip is the foot line's.)
+const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }

@@ -57,7 +57,9 @@ fn the_access_chip_is_there_for_the_usual_too_and_its_menu_is_three_levels_and_a
     let chip = *boxes.get("chat-opt-mode").unwrap_or_else(|| panic!("the chip is there at the usual: {:?}", names_with(&boxes, "chat-")));
     assert_eq!(boxes["chat-setting-mode"], chip, "and it keeps both its names");
     assert!(boxes.contains_key("chat-access-words") && boxes.contains_key("chat-opt-mode-mark"), "the lock and the word: {:?}", names_with(&boxes, "chat-"));
-    assert!(boxes["chat-setting-model"].0 < chip.0 && chip.0 < boxes["chat-voice"].0, "after the model and before the voice: {boxes:?}");
+    // (Mended for the foot row, A868 to A874: the access chip leads the foot row under the card, before the model; the voice is in the card.)
+    let field = boxes["chat-field"];
+    assert!(chip.0 < boxes["chat-setting-model"].0 && chip.1 >= field.1 + field.3, "first in the foot row, before the model and under the card: {boxes:?}");
     click(cx, handle, "chat-setting-mode");
     let open = seen(cx, handle);
     let rows: Vec<_> =
@@ -150,7 +152,8 @@ fn the_ring_is_in_the_bar_at_every_fill_with_no_number_and_not_where_the_agent_s
             let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), claude_in("default"), usage(percent)]);
             let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
             let ring = *boxes.get("chat-context-ring").unwrap_or_else(|| panic!("{percent}%: the ring is in the bar: {:?}", names_with(&boxes, "chat-")));
-            assert!(boxes["chat-setting-model"].0 < ring.0 && ring.0 < boxes["chat-voice"].0, "{percent}%: after the model, before the voice");
+            let (model, field) = (boxes["chat-setting-model"], boxes["chat-field"]);
+            assert!(model.0 + model.2 <= ring.0 + 0.5 && ring.1 >= field.1 + field.3, "{percent}%: after the model, at the end of the foot row under the card");
             ring.2
         })
         .collect();
@@ -202,10 +205,14 @@ fn the_chain_stands_after_the_plus_says_folder_and_branch_and_is_the_old_chip_on
     let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, 860.0));
     let chain = *boxes.get("chat-where").unwrap_or_else(|| panic!("the chain is drawn: {:?}", names_with(&boxes, "chat-")));
     assert_eq!(boxes["chat-above-branch"], chain, "the old name is the same box: one chip, not two");
-    let (plus, model) = (boxes["chat-attach"], boxes["chat-setting-model"]);
-    assert!(plus.0 + plus.2 <= chain.0 + 0.5 && chain.0 + chain.2 <= model.0 + 0.5, "after the `+` and before the model: {plus:?} {chain:?} {model:?}");
+    // (Mended for build305, the owner's A910, way C: the chain is a chip of the FOOT line under the card, after the access chip, 24 high like every chip of that line; the `+` and the
+    // model's chip are the card's own controls in the row above it.)
+    let (field, access, model) = (boxes["chat-field"], boxes["chat-opt-mode"], boxes["chat-setting-model"]);
+    assert!(chain.1 >= field.1 + field.3 - 0.5 && access.0 + access.2 <= chain.0 + 0.5, "after the access chip, in the foot line under the card: {access:?} {chain:?} {field:?}");
+    assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "inside the card's inner edge: {chain:?} {field:?}");
+    assert!(model.1 + model.3 <= field.1 + field.3 + 0.5, "and the model's chip is in the card, over the line: {model:?} {field:?}");
     assert!(boxes.contains_key("chat-where-folder") && boxes.contains_key("chat-where-branch"), "{:?}", names_with(&boxes, "chat-where"));
-    assert!((chain.3 - 28.0).abs() < 0.5, "as high as the other chips of the bar: {chain:?}");
+    assert!((chain.3 - field::FOOT_CHIP).abs() < 0.5, "as high as the other chips of the foot line: {chain:?}");
     assert!(!boxes.contains_key("chat-foot-chip-branch"), "and the chip over the field is gone: {:?}", names_with(&boxes, "chat-foot-chip"));
 }
 
@@ -233,19 +240,21 @@ fn a_press_on_the_chain_asks_for_the_branch_view_where_a_folder_that_is_no_repos
 }
 
 #[gpui_kit::test]
-fn the_chain_is_gone_under_420_points_shrinks_from_the_right_and_never_takes_the_model_its_place(cx: &mut TestAppContext) {
+fn the_chain_stays_at_every_width_shrinks_from_the_right_and_the_model_is_in_the_card_whatever_it_does(cx: &mut TestAppContext) {
+    // (Mended for build305, the owner's A910, way C: the chain was gone under 420 points to give the model its room in the bar; the model is in the card's row now and the foot line is a
+    // line of its own with the whole card's width, so the chain stays at 400, cut from the right, and the model and the send are never what it takes room from.)
     let long = "feature/".to_string() + &"x".repeat(60);
     let (_guard, handle, _terminal, _view, _now) = thread_on(cx, &long, None);
     let narrow = step(cx, handle, |window, cx| drawn_at(window, cx, 400.0));
-    assert!(!narrow.contains_key("chat-where"), "under 420 the model keeps its room: {:?}", names_with(&narrow, "chat-"));
+    assert!(narrow.contains_key("chat-where"), "under 420 the chain is still in the foot line: {:?}", names_with(&narrow, "chat-"));
     assert!(narrow.contains_key("chat-setting-model") && narrow.contains_key("chat-send"));
     let mut last = f32::MAX;
-    for width in [1_100.0, 900.0, 700.0, 560.0, 480.0, 420.0] {
+    for width in [1_100.0, 900.0, 700.0, 560.0, 480.0, 420.0, 400.0, 340.0, 300.0] {
         let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, width));
         assert!(boxes.contains_key("chat-setting-model") && boxes.contains_key("chat-send"), "{width}: the model and the send are never given up");
         let Some(chain) = boxes.get("chat-where").copied() else { continue };
-        let model = boxes["chat-setting-model"];
-        assert!(chain.0 + chain.2 <= model.0 + 0.5, "{width}: the chain ends before the model begins: {chain:?} {model:?}");
+        let field = boxes["chat-field"];
+        assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{width}: the chain ends inside the card's inner edge: {chain:?} {field:?}");
         assert!(chain.2 <= last + 0.5, "{width}: it only gets narrower as the pane does: {} after {last}", chain.2);
         last = chain.2;
         let (folder, branch) = (boxes["chat-where-folder"], boxes.get("chat-where-branch").copied());

@@ -31,11 +31,12 @@ use gpui_kit::{
 /// How wide the card is, and the room it keeps round what is in it.
 pub const CARD_W: f32 = 288.0;
 pub const CARD_PAD: f32 = 12.0;
-/// How high the track is, which is as high as the four rows of cells and the air round them make it.
-pub const TRACK_H: f32 = 32.0;
-/// The handle's size, and the air between it and the end of the track when it is at an end.
-pub const HANDLE: f32 = 24.0;
-pub const GAP: f32 = 4.0;
+/// How high the track is, which is as high as the four rows of cells and the air round them make it (the owner's A868 to A874: a thin strip, not the 32 that it was).
+pub const TRACK_H: f32 = 24.0;
+/// The handle's size, and the air between it and the end of the track when it is at an end, which is the air above and under it too (the track is as high as the handle and
+/// twice the air) and the air that the rows of cells keep from the track's edges.
+pub const HANDLE: f32 = 20.0;
+pub const GAP: f32 = 2.0;
 /// How far the first stop and the last are from the ends of the track: the handle's radius and the air, so that the handle at an end is as
 /// far from the end as from the top of the track.
 pub const PAD: f32 = HANDLE / 2.0 + GAP;
@@ -72,7 +73,7 @@ const TRAIL: f32 = 22.0;
 pub const ROOM: f32 = 72.0;
 /// How big the agent's mark is on the handle, in points: the video's creature is about as wide as the handle, and the marks are drawn in a box
 /// of their own that has some air round the figure.
-pub const MARK: f32 = 22.0;
+pub const MARK: f32 = 18.0;
 /// The side of the small box that a picture of cells (the creature) casts its light from: smaller than the figure at any scale (24 by 15 points at 2x), so
 /// that what a drop shadow leaves out of its own box is under the figure.
 const HIDDEN: f32 = 6.0;

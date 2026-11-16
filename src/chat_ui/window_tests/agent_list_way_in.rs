@@ -21,19 +21,21 @@ fn agent(name: &str, word: &str, lacks: &str, in_use: bool, open: usize) -> Agen
     AgentRow { id: name.to_lowercase().replace(' ', "-"), name: name.into(), word: word.into(), command: name.to_lowercase(), note: String::new(), lacks: lacks.into(), in_use, open }
 }
 
-/// The seven agents of the owner's picture and the longest name the catalogue takes (40 characters), as the window tells them now: each a row of one line, however much
-/// the card says it lacks (that is the tip's, and only the tip's).
+/// The seven agents of the owner's picture and the longest name the catalogue takes (40 characters), as the window tells them for a Thread whose agent is the only one that is
+/// ready: each a row of one line, however much the card says it lacks (that is the tip's, and only the tip's). Mended to the new fact (the owner's A871): where two agents are ready
+/// the menu has a row of tabs and no row `All agents` (the `+` of the tabs lists the others: `composer_one_row`), so this list has ONE agent that is ready, the Thread's own, and
+/// the row is the way to the rest.
 fn the_picture() -> AgentList {
     AgentList {
         rows: vec![
             agent("Claude Code", "", "", true, 1),
-            agent("Codex", "", "", false, 0),
-            agent("omp", "", "no usage numbers", false, 0),
+            agent("Codex", "Sign in", "", false, 0),
+            agent("omp", "Sign in", "no usage numbers", false, 0),
             agent("pi", "Sign in", "no side questions \u{b7} stops to send \u{b7} no usage numbers", false, 0),
-            agent("OpenCode", "", "", false, 0),
-            agent("dsh", "", "", false, 0),
-            agent("Cursor Agent", "", "stops to send \u{b7} no usage numbers", false, 0),
-            agent("An agent whose name is much too long for", "", "", false, 0),
+            agent("OpenCode", "Sign in", "", false, 0),
+            agent("dsh", "Sign in", "", false, 0),
+            agent("Cursor Agent", "Sign in", "stops to send \u{b7} no usage numbers", false, 0),
+            agent("An agent whose name is much too long for", "Sign in", "", false, 0),
         ],
         current: "Claude Code".into(),
         ..AgentList::default()

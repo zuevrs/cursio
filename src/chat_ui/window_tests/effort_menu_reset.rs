@@ -7,7 +7,7 @@ use super::effort_card::{settings_with, without_motion};
 use super::effort_menu_block::menu_as;
 use super::*;
 use crate::chat_options::{self, fixtures};
-use crate::chat_ui::effort_card::{CARD_PAD, Stops};
+use crate::chat_ui::effort_card::{CARD_PAD, STRIP_PAD, Stops};
 
 /// A name that an agent might give a level in words, longer than the head holds, with a family of emoji in it where it is cut.
 const LONG: &str = "Maximum depth for the hardest problems \u{1F468}\u{200d}\u{1F469}\u{200d}\u{1F467}\u{200d}\u{1F466} only";
@@ -58,7 +58,7 @@ fn the_arrow_is_in_the_head_only_where_the_agent_has_a_default_and_the_level_is_
                 let (arrow, name) = (boxes["chat-effort-reset"], boxes["chat-effort-name"]);
                 assert!((arrow.2 - 22.0).abs() <= 0.5 && (arrow.3 - 22.0).abs() <= 0.5, "{who}: a square of 22 points: {arrow:?}");
                 assert!((arrow.0 + arrow.2 - (card.0 + card.2 - CARD_PAD)).abs() <= 1.0, "{who}: at the right end of the head: {arrow:?} in {card:?}");
-                assert!(arrow.1 >= card.1 + CARD_PAD - 0.5 && arrow.1 + arrow.3 <= track.1, "{who}: in the head, over the track: {arrow:?} {track:?}");
+                assert!(arrow.1 >= card.1 + STRIP_PAD - 0.5 && arrow.1 + arrow.3 <= track.1, "{who}: in the head, over the track: {arrow:?} {track:?}");
                 assert!(name.0 + name.2 <= arrow.0 - 2.0, "{who} at `{}`: the name ends before the arrow: {name:?} {arrow:?}", stop.label);
             }
         }

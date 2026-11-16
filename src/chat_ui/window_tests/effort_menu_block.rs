@@ -90,9 +90,14 @@ fn the_levels_stand_in_the_menu_under_its_rows_after_a_hairline_and_the_row_of_e
         );
         assert!(card.1 + card.3 <= menu.1 + menu.3 + 0.5, "the block is the last thing in the panel: {card:?} {menu:?}");
         assert!((card.2 - CARD_W).abs() <= 0.5, "the block is as wide as the card was: {card:?}");
-        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter", "chat-effort-track", "chat-effort-handle", "chat-effort-recommended"] {
+        // (Mended for the thin strip, A868 to A874: the title and the level on one line over the track; `Faster`, `Smarter` and `Recommended` are gone.)
+        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-track", "chat-effort-handle"] {
             assert!(boxes.contains_key(name) && within(boxes[name], card), "{name} is drawn inside the block: {:?} {card:?}", boxes.get(name));
         }
+        for gone in ["chat-effort-faster", "chat-effort-smarter", "chat-effort-recommended"] {
+            assert!(!boxes.contains_key(gone), "{gone} is not drawn: {:?}", names_with(&boxes, "chat-effort-"));
+        }
+        assert!((card.3 - crate::chat_ui::effort_card::STRIP_BLOCK).abs() <= 0.5, "the strip is the height the plan of the menu counts: {card:?}");
         assert_eq!(
             names_with(&boxes, "chat-effort-stop-"),
             ["chat-effort-stop-0", "chat-effort-stop-1", "chat-effort-stop-2", "chat-effort-stop-3", "chat-effort-stop-4"],

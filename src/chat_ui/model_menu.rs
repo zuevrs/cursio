@@ -494,6 +494,13 @@ pub(super) struct ModelMenu {
     head: Option<Entity<AgentTabs>>,
     in_head: bool,
     _head_events: Option<Subscription>,
+    /// Whether the rows under the head are drawn: they are the Thread's own agent's (its access, its levels, its window), so they stand under its tab only; under the tab of another
+    /// agent, the star or the plus the head's list has their height (`AgentTabs::set_foot`) and the menu is as tall as it was.
+    foot_shown: bool,
+    /// How tall everything under the head was when it was drawn, in design points: the height that the head's list takes over under another tab. It is MEASURED, never planned
+    /// (`newroom::menus::below_head` is the guess for the first frame only, which has no rows drawn yet): a plan counts a note in the lines it can come to and is never short,
+    /// so a menu that took it would stand a few points taller under another tab, and the row of tabs, which is its top, would move under the pointer.
+    foot_drawn: std::rc::Rc<std::cell::Cell<Option<f32>>>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     /// The row that the pointer or the arrows are on. The list that is open is always the lit row's.
@@ -524,10 +531,13 @@ impl Focusable for ModelMenu {
 }
 
 impl ModelMenu {
+    /// `list_rows` is how many rows tall the head's list is made where the menu was planned for fewer than the agent lists (`newroom::menu_fit`).
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn new(
         control: Arc<chat_options::ModelControl>,
         extras: Rc<Vec<Extra>>,
         agents: Option<AgentsSource>,
+        list_rows: Option<usize>,
         live: LiveTheme,
         view: WeakEntity<ChatView>,
         window: &mut Window,
@@ -539,10 +549,13 @@ impl ModelMenu {
         let tabs = list.as_ref().and_then(agent_tabs::tabs);
         let model_door = view.upgrade().is_some_and(|chat| chat.read(cx).is_omp_thread(cx));
         let mut rows = agent_tabs::rows_for(&control, tabs.is_some(), model_door);
-        // The row of the agent is the first of all: it says who the Thread is with, and its list is the one that switches it.
+        // The row of the agent is the first of all: it says who the Thread is with, and its list is the one that switches it. A menu with the row of tabs has no such row (the
+        // owner's A871: `All agents` said the tab row again): the tabs are the agents, and the `+` tab has what they have no place for.
         let mut agent_who = String::new();
         if let Some(list) = list {
-            rows.insert(0, Row { part: Part::Agent, value: list.current });
+            if tabs.is_none() {
+                rows.insert(0, Row { part: Part::Agent, value: list.current });
+            }
             agent_who = view.upgrade().and_then(|chat| chat.read(cx).terminal.read(cx).chat().map(|log| log.who.clone())).unwrap_or_default();
         }
         // Levels that go from less to more stand under the rows as a slider and are no row: the plan (`rows`) says Effort, and the menu leaves it out.
@@ -565,7 +578,7 @@ impl ModelMenu {
         };
         let (head, _head_events) = match tabs {
             Some(tabs) => {
-                let head = cx.new(|cx| AgentTabs::new(tabs, control.clone(), live.clone(), view.clone(), window, cx));
+                let head = cx.new(|cx| AgentTabs::new(tabs, control.clone(), live.clone(), view.clone(), list_rows, window, cx));
                 let events = cx.subscribe_in(&head, window, |this: &mut Self, _, event: &TabsEvent, window, cx| this.head_event(event, window, cx));
                 (Some(head), Some(events))
             }
@@ -598,6 +611,8 @@ impl ModelMenu {
             in_head: head.is_some(),
             head,
             _head_events,
+            foot_shown: true,
+            foot_drawn: Default::default(),
             live,
             view,
             lit: None,
@@ -811,7 +826,8 @@ impl ModelMenu {
     fn head_event(&mut self, event: &TabsEvent, window: &mut Window, cx: &mut Context<Self>) {
         match event {
             TabsEvent::Done => cx.emit(DismissEvent),
-            // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came.
+            // The arrows came off an end of the head's list: the keyboard is the rows', and the walk goes on from where it came. Where the rows are not drawn there is nowhere to go.
+            TabsEvent::Walk(_) if !self.foot_shown => {}
             TabsEvent::Walk(step) => {
                 self.lit = None;
                 self.leave_head(window, cx);
@@ -830,6 +846,19 @@ impl ModelMenu {
                 let event = ChatEvent::PickAgentModel { id: who.id.clone(), model: model.clone(), alt: *alt };
                 self.view.update(cx, |_, cx| cx.emit(event)).ok();
                 cx.emit(DismissEvent);
+            }
+            // A row of the `+` tab: the window does what the row of the list of agents did (a sign-in, the Terminal, the page that adds an agent), and the menu is done.
+            TabsEvent::Door { id, alt } => {
+                let event = ChatEvent::PickAgent { id: id.clone(), alt: *alt };
+                self.view.update(cx, |_, cx| cx.emit(event)).ok();
+                cx.emit(DismissEvent);
+            }
+            // The tab that is lit is another's: the rows under the head are drawn for the Thread's own agent's tab only. A list that is open beside one is shut with them.
+            TabsEvent::Lit { own } => {
+                self.foot_shown = *own;
+                self.lit = None;
+                self.close_side(window, cx);
+                cx.notify();
             }
         }
     }
@@ -1048,6 +1077,8 @@ impl Render for ModelMenu {
         }
         self.read_values(cx);
         let theme = self.live.get();
+        // The room the menu was clamped to where it fits neither over its chip nor under it (`ChatView::menu_clamped`): it is held to it and scrolls, and the field stays.
+        let limit = self.view.upgrade().and_then(|view| view.read(cx).open_limit());
         let dark = theme.appearance == crate::theme::Appearance::Dark;
         // The rows have the corners and the wash of the library's own, so that this menu and the lists beside it read as one.
         let radius = cx.theme().radius.min(gpui_kit::px(8.0));
@@ -1078,24 +1109,22 @@ impl Render for ModelMenu {
             rule: bool,
         }
         let mut shown: Vec<Shown> = Vec::with_capacity(self.count());
-        // With the row of tabs on top the agent is chosen there: the row `Agent` is the door to every agent (the Terminal, an agent to add, one that waits for a
-        // sign-in), says so, and has no value or mark of its own.
-        let tabbed = self.head.is_some();
-        for (ix, row) in self.rows.iter().enumerate() {
-            let door = tabbed && row.part == Part::Agent;
+        // The rows under the head are the Thread's own agent's: another tab has none of them (`foot_shown`), and the head's list is as much taller as they were.
+        let foot = self.foot_shown;
+        for (ix, row) in self.rows.iter().enumerate().filter(|_| foot) {
             shown.push(Shown {
                 key: format!("chat-model-row-{}", row.part.probe()),
                 also: None,
-                label: SharedString::from(if door { "All agents" } else { row.part.label() }),
-                value: SharedString::from(if door { String::new() } else { row.value.clone() }),
-                mark: (row.part == Part::Agent && !door).then(|| row.value.clone()),
+                label: SharedString::from(row.part.label()),
+                value: SharedString::from(row.value.clone()),
+                mark: (row.part == Part::Agent).then(|| row.value.clone()),
                 chevron: true,
                 door: false,
                 // The rule that sets the model apart from what is chosen about it.
                 rule: ix > 0 && row.part == Part::Model,
             });
         }
-        for (place, extra) in self.extras.iter().enumerate() {
+        for (place, extra) in self.extras.iter().enumerate().filter(|_| foot) {
             shown.push(Shown {
                 key: format!("chat-model-row-{}", extra.words.key),
                 also: extra.words.also.clone(),
@@ -1111,12 +1140,20 @@ impl Render for ModelMenu {
         let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
         // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
         if let Some(head) = &self.head {
-            head.update(cx, |head, _| head.set_width(panel));
+            let model_door = self.model_door(cx);
+            let (control, extras) = (self.control.clone(), self.extras.len());
+            let drawn = self.foot_drawn.get();
+            head.update(cx, |head, _| {
+                head.set_width(panel);
+                head.set_foot(if foot { 0.0 } else { drawn.unwrap_or_else(|| newroom::menus::below_head(&control, extras, model_door)) });
+            });
             items.push(head.clone().into_any_element());
-            if !shown.is_empty() || self.block.is_some() {
+            if !shown.is_empty() || (foot && self.block.is_some()) {
                 items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-model-head-rule".to_string()).into_any_element());
             }
         }
+        // Whether a row stands between the head and what comes after the rows: an agent with no row of its own has the head's hairline and then its strip, with no second hairline between.
+        let rows_stand = !shown.is_empty();
         for (ix, row) in shown.into_iter().enumerate() {
             if row.rule {
                 items.push(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)).into_any_element());
@@ -1193,8 +1230,8 @@ impl Render for ModelMenu {
         }
         // The levels of an agent that has an order for them stand under all the rows, after one hairline more, in the panel (a script knows the
         // hairline as `chat-effort-rule`: it is where the block begins).
-        if let Some(block) = &self.block {
-            if !items.is_empty() {
+        if let Some(block) = self.block.as_ref().filter(|_| foot) {
+            if !items.is_empty() && (rows_stand || self.head.is_none()) {
                 items.push(named(design::divider(&theme, Tone::Floating).my(gpui_kit::px(2.0)), || "chat-effort-rule".to_string()).into_any_element());
             }
             // The pointer on the block shuts the list that is open beside a row, as it does on a row that has none.
@@ -1210,7 +1247,7 @@ impl Render for ModelMenu {
                     .child(block.clone())
                     .into_any_element(),
             );
-        } else if let Some((name, words)) = quiet_line(&self.control) {
+        } else if let Some((name, words)) = quiet_line(&self.control).filter(|_| foot && self.block.is_none()) {
             // A level that the agent's own settings force is no slider: ONE quiet line stands in the block's place, the level's name and under it where it is set
             // (`quiet_line`; a script knows the hairline as `chat-effort-forced-rule` and the line as `chat-effort-forced`).
             if !items.is_empty() {
@@ -1230,7 +1267,7 @@ impl Render for ModelMenu {
         }
         // Where the agent's own report says its last turn ran at another level than the one that was set (`ModelControl::ran`, `Claude ran max`), ONE quiet line says so under the block, or under
         // the line of a forced level: in the ink of the small print that says where a level is set, with no colour of its own and no hairline over it (a script knows it as `chat-effort-ran`).
-        if let Some(words) = &self.control.ran {
+        if let Some(words) = self.control.ran.as_ref().filter(|_| foot) {
             let said = div()
                 .id("chat-effort-ran")
                 .w_full()
@@ -1259,9 +1296,27 @@ impl Render for ModelMenu {
                 .on_action(cx.listener(Self::confirm))
                 .on_mouse_down_out(cx.listener(Self::pressed_away))
                 .w(panel)
+                .when_some(limit, |this, limit| this.max_h(px(limit)))
                 .relative()
                 .occlude()
-                .child(div().id("chat-model-items").flex().flex_col().gap_y(gpui_kit::px(2.0)).w_full().children(items))
+                .child({
+                    // Where the rows stand is read here, from the boxes the layout gave them: everything after the head is what the head's list takes over under another tab.
+                    let drawn = self.foot_drawn.clone();
+                    div()
+                        .flex()
+                        .flex_col()
+                        .gap_y(gpui_kit::px(2.0))
+                        .w_full()
+                        .children(items)
+                        .on_children_prepainted(move |boxes, _, _| {
+                            if foot && boxes.len() > 1 && let (Some(head), Some(last)) = (boxes.first(), boxes.last()) {
+                                drawn.set(Some(crate::scale::design(f32::from(last.bottom() - head.bottom())).max(0.0)));
+                            }
+                        })
+                        .id("chat-model-items")
+                        // The panel's padding (4) and its edge (1) at both ends are not the items' room.
+                        .when_some(limit, |this, limit| this.max_h(px((limit - 10.0).max(0.0))).overflow_y_scroll())
+                })
                 // The mark is the ROOT's: the padding of the frame is the root's (the list beside the menu stands from the menu's own edge, not from the rows').
                 .child(bounds_mark(menu.clone(), false)),
             || "chat-model-menu".to_string(),
@@ -1295,6 +1350,8 @@ pub(super) struct ModelMenuButton {
     tabbed: Option<TabbedMemo>,
     /// Whether the menu is to open by itself (`agent_tabs::Wish`), and whether the person has begun to write in the field, which a menu that opens by itself must not interrupt.
     wish: Option<(Rc<std::cell::Cell<agent_tabs::Wish>>, bool)>,
+    /// How many rows tall the head's list is made, where the plan of the menu gave it fewer than the agent lists (`newroom::menu_fit`).
+    list_rows: Option<usize>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     on_open_change: Option<OpenChange>,
@@ -1310,12 +1367,18 @@ impl ModelMenuButton {
         live: LiveTheme,
         view: &WeakEntity<ChatView>,
     ) -> Self {
-        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, live, view: view.clone(), on_open_change: None }
+        ModelMenuButton { id: id.into(), button, anchor, control: Arc::new(control.clone()), extras, agents: None, tabbed: None, wish: None, list_rows: None, live, view: view.clone(), on_open_change: None }
     }
 
-    /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first.
+    /// Where the list of agents comes from, for a Thread that the window can switch to another agent: the menu has the row `Agent` first, or the row of tabs.
     pub(super) fn agents(mut self, source: Option<AgentsSource>) -> Self {
         self.agents = source;
+        self
+    }
+
+    /// How many rows tall the head's list is made (a menu that the room over its chip holds only with a shorter list).
+    pub(super) fn list_rows(mut self, rows: Option<usize>) -> Self {
+        self.list_rows = rows;
         self
     }
 
@@ -1341,7 +1404,7 @@ impl ModelMenuButton {
 impl RenderOnce for ModelMenuButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HostState::default());
-        let (control, extras, agents, live, view) = (self.control, self.extras, self.agents, self.live, self.view);
+        let (control, extras, agents, list_rows, live, view) = (self.control, self.extras, self.agents, self.list_rows, self.live, self.view);
         // Whether there is a row of tabs is told to the Thread, for the plan of the menu's height. The list of agents reads every Thread of the window, so it is asked here, where the
         // Thread's own draw is over, and once a second at most; a change is a reason to draw the chip again with the new plan.
         if let (Some(memo), Some(source)) = (&self.tabbed, &agents)
@@ -1386,7 +1449,7 @@ impl RenderOnce for ModelMenuButton {
                 if let Some(menu) = state.read(cx).menu.clone() {
                     return menu;
                 }
-                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), agents.clone(), live.clone(), view.clone(), window, cx));
+                let menu = cx.new(|cx| ModelMenu::new(control.clone(), extras.clone(), agents.clone(), list_rows, live.clone(), view.clone(), window, cx));
                 state.update(cx, |state, _| state.menu = Some(menu.clone()));
                 menu.focus_handle(cx).focus(window, cx);
                 // Weak handles: the listener lives as long as the menu, which the state owns, and a strong one would close a cycle.

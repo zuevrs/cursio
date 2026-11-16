@@ -88,7 +88,21 @@ fn the_keyboard_goes_along_from_one_message_to_the_next_so_that_every_key_is_the
         assert_eq!(now, on_words(ours[at]), "the keyboard went along down to the next message");
     }
     assert!(at > start, "the keys went down at least one message");
-    assert!(cx.update(|cx| view.read(cx).list.read(cx).is_following_tail()), "the walk ended where the list stands at its end");
+    // Mended with build305 (the owner's A910, way C; it was `is_following_tail()`, which was true only where the last key was the one that goes to the END): the card at rest is the row of 44 and
+    // the foot line 24, so the list is taller by what the old card was higher, and the last messages stand in sight together before the key that ends the walk. The walk reads the end as
+    // `history_rail::at_end` does (not scrolled up, or the end of the conversation within `BOTTOM` of the list's bottom), and that key has nowhere to go from there (`Step::Stay`): the
+    // list stands at its end by that measure.
+    assert!(stands_at_its_end(cx, &view), "the walk ended where the list stands at its end");
+}
+
+/// Whether the list stands at its end as the walk reads it (`prompt_walk`, `Here::at_end`).
+fn stands_at_its_end(cx: &mut TestAppContext, view: &Entity<ChatView>) -> bool {
+    cx.update(|cx| {
+        let chat = view.read(cx);
+        let below = list_slots::last_drawn(&chat.slots).and_then(|last| chat.spans.borrow().end_of(last)).map(|(below, _)| below);
+        // The full path: this folder has a module of tests of its own that is called `history_rail`.
+        crate::chat_ui::history_rail::at_end(chat.list.read(cx).is_scrolled_up(), below)
+    })
 }
 
 #[gpui_kit::test]

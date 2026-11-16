@@ -350,7 +350,7 @@ pub(super) fn rested(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// A bar of 360 points that has the sandbox, the approval, the ring and the voice behind its three dots.
+/// A bar that has the sandbox and the approval behind its three dots (see `crowded_pane`).
 pub(super) fn crowded_bar() -> Vec<Event> {
     let items = vec![
         // Mended for build224 (A3): the Thread is Claude's, whose own start is `auto` and is not told by the bar; the id is a mode that a person picked (`balanced`).
@@ -364,12 +364,25 @@ pub(super) fn crowded_bar() -> Vec<Event> {
     vec![Event::Settings { items }, Event::Usage { used: 80_000, size: 100_000, cost: None }]
 }
 
+/// The widest pane of these in which the crowded bar has the sandbox behind its three dots, drawn: the window is left at that width. Mended with build305 (the owner's A910, way C): the
+/// model is in the card, and the foot line is ONE line of 24 whose first two controls are the access and the ring, so a pane of 360 points keeps the sandbox and has the approval
+/// alone behind the dots (it had the sandbox, the approval, the ring and the voice there with the model's chip in the foot row).
+pub(super) fn crowded_pane(window: &mut Window, cx: &mut App) -> f32 {
+    [360.0f32, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0, 180.0]
+        .into_iter()
+        .find(|width| {
+            let boxes = drawn_at(window, cx, *width);
+            !boxes.contains_key("chat-setting-sandbox") && boxes.contains_key("chat-more")
+        })
+        .expect("one of these panes has the sandbox behind the dots")
+}
+
 #[gpui_kit::test]
 fn the_dots_have_no_tooltip_over_the_list_they_opened_whether_the_press_came_before_the_tooltip_or_after(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, crowded_bar());
     // The control: a pointer that rests on the dots with nothing pressed is told what they are.
     cx.update_window(handle, |_, window, cx| {
-        drawn_at(window, cx, 360.0);
+        crowded_pane(window, cx);
         point_at(window, cx, "chat-more");
     })
     .unwrap();
@@ -414,7 +427,7 @@ fn the_tooltip_of_the_dots_does_not_come_back_as_their_list_closes_under_a_point
     // The press that opens the list and the press that shuts it, one after the other, with the pointer where it came: GPUI is still
     // waiting for the half second after which it builds the tooltip, and the list is shut by then.
     cx.update_window(handle, |_, window, cx| {
-        drawn_at(window, cx, 360.0);
+        crowded_pane(window, cx);
         point_at(window, cx, "chat-more");
         click_on(window, cx, "chat-more");
         let open = drawn_again(window, cx);
@@ -904,9 +917,11 @@ fn codex_2_2_2_has_its_model_in_the_bar_what_is_as_it_is_by_default_in_the_menu_
         assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
         // The plan is no chip of the bar, and the mode is the chip of the access, which stands whatever the mode is.
         assert!(!lit.contains_key("chat-setting-collaboration_mode") && lit.contains_key("chat-setting-mode"), "the plan is not a chip and the access is: {:?}", names_with(&lit, "chat-"));
-        let (fast, model) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
-        assert_eq!((fast.3, fast.1), (model.3, model.1), "it is a chip like the model: as high, on the same row");
-        assert!(fast.0 > model.0 + model.2, "after the model: {fast:?} {model:?}");
+        let (fast, model, foot) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"], lit["chat-foot-line"]);
+        // Mended with build305 (the owner's A910, way C): the model's chip is in the card's row and the foot line has the settings, so Fast mode is a chip of that line: as high as its chips
+        // (24, `field::FOOT_CHIP`), in the middle of it and under the model's chip. (Before: a chip like the model, as high, on the same row, before it.)
+        assert!((fast.3 - field::FOOT_CHIP).abs() <= 0.5 && ((fast.1 + fast.3 / 2.0) - (foot.1 + foot.3 / 2.0)).abs() <= 1.0, "it is a chip of the foot line: as high as its chips, in the middle of it: {fast:?} {foot:?}");
+        assert!(fast.1 >= model.1 + model.3 - 0.5, "under the model's chip, which is in the card: {fast:?} {model:?}");
         assert!(fast.2 < 100.0, "a short word and not `Fast mode: On`: {fast:?}");
     })
     .unwrap();

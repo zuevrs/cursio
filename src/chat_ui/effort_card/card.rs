@@ -1,7 +1,8 @@
-//! The block that stands under the rows of the model's menu, in the same panel (it stood in a card beside the lit `Effort` row until
-//! `build43_effort_in_menu`): the title and the lit level's name, `Faster` and `Smarter` over the ends of a track with a stop for each level the
-//! agent has, the handle, `Recommended` under the agent's own default, and at the top stop the show of the agent's look (`vendors::effort_look`,
-//! drawn by `paint`). It draws no panel of its own: the menu's is the one it stands in.
+//! The strip that stands under the rows of the model's menu, in the same panel (it stood in a card beside the lit `Effort` row until
+//! `build43_effort_in_menu`, and was a tall block of `Faster` and `Smarter` over the ends of the track, the lit name, `Recommended` under the default, until the owner's
+//! A868 to A874, as Zeron's and Synara's): ONE line for the head, the title and the lit level's name, with the arrow that puts the level back at its right where the agent has a
+//! default of its own, and under it the thin track with a stop for each level the agent has and the handle, and at the top stop the show of the agent's look
+//! (`vendors::effort_look`, drawn by `paint`). It draws no panel of its own: the menu's is the one it stands in.
 //!
 //! The kit's slider is only the behaviour here, as it was for the pill that this card replaces (`git log -- src/chat_ui/level_slider.rs`): its
 //! track is what is pressed, its indicator the length the handle runs over, and what it says is the stop under the hand. Everything that is
@@ -15,10 +16,10 @@
 //! the end of the whole menu, as it is on a row, and Escape shuts the menu.
 //!
 //! Names for scripts: the block `chat-effort-card`, the track `chat-effort-track`, each stop's zone `chat-effort-stop-N` and also the name that
-//! the rows of the list had (`chat-setting-{id}-{value}`), the handle `chat-effort-handle`, the lit level's name `chat-effort-name`,
-//! `chat-effort-recommended`, the ends `chat-effort-faster` and `chat-effort-smarter`, the agent's words about the lit level `chat-effort-note`
-//! (under the head, over the ends, and there only where some level has words) and its refusal `chat-effort-refusal` (under `Recommended`, only while
-//! there is one); the menu names the hairline over the block `chat-effort-rule`.
+//! the rows of the list had (`chat-setting-{id}-{value}`), the handle `chat-effort-handle`, the title `chat-effort-title`, the lit level's name `chat-effort-name`,
+//! the arrow `chat-effort-reset` (only where the agent has a default of its own), the agent's words about the lit level `chat-effort-note` (under the head, over
+//! the track, and there only where some level has words) and its refusal `chat-effort-refusal` (under the track, only while there is one); the menu names the hairline
+//! over the strip `chat-effort-rule`.
 
 use super::arrival;
 use super::colours::{self, Colours};
@@ -26,7 +27,7 @@ use super::drag;
 use super::engine;
 use super::glyph_fill;
 use super::name::{self, Ink};
-use super::paint::{self, CARD_PAD, CARD_W, Field, GAP, PAD, ShowFrame, TRACK_H, Track, Wave};
+use super::paint::{self, CARD_PAD, CARD_W, Field, PAD, ShowFrame, TRACK_H, Track, Wave};
 use super::rhythm::{self, Pace};
 use super::stops::Stops;
 use crate::chat::setting_notes::{Called, WHAT_THINKING};
@@ -39,8 +40,11 @@ use gpui_kit::component::slider::{SliderEvent, SliderState};
 use gpui_kit::{Focusable, FontWeight, Hsla, Subscription};
 use std::time::{Duration, Instant};
 
-/// How near an end of the track the stop that is `Recommended` may be and its words stand under it: half of them is 34 points, and the rest is air.
-const RECOMMENDED_NEAR: f32 = 40.0;
+/// How much air the strip keeps over its head and under its track, in points: the strip is thin (the owner's A868 to A874, as Zeron's and Synara's), so this is less than the
+/// `CARD_PAD` that it keeps at its sides.
+pub const STRIP_PAD: f32 = 8.0;
+/// The gap between the head of the strip and what follows it (the words of a level, the track).
+const HEAD_GAP: f32 = 4.0;
 /// The most `char`s of a level's name that the head says, with the ellipsis of a cut one among them. The head is 264 points wide inside the block;
 /// the title, the gap and the arrow that puts the level back take some 80 of them, and the name is 15 points on a medium weight, some 8.5 a letter, so
 /// 20 letters are about 170 points and leave air. The agents' own names are short (`Extra High`, `Provider default`: 16): the cut is for a name that
@@ -48,6 +52,9 @@ const RECOMMENDED_NEAR: f32 = 40.0;
 pub const NAME_MOST: usize = 20;
 /// How big the arrow that puts the level back on the agent's default is, a square of the small ladder's corner (`design::R_SMALL`).
 const RESET: f32 = 22.0;
+/// How tall the strip is where the agent words none of its levels: the air over the head and under the track, the head (the title and the lit level's name on ONE line, with the
+/// arrow at its right), the gap and the track. The plan of the menu counts it (`newroom::menus`), and a window test holds the plan to the strip that is drawn.
+pub const STRIP_BLOCK: f32 = 2.0 * STRIP_PAD + RESET + HEAD_GAP + TRACK_H;
 /// The most lines of the agent's words about a level that the card has room for; a longer text is cut with an ellipsis. The agents' own are a clause of
 /// a line or two at 264 points.
 const TIP_LINES: usize = 3;
@@ -596,15 +603,6 @@ impl Render for EffortCard {
         });
         let head = div().flex().items_center().gap(px(S2)).h(px(RESET)).child(words).child(div().flex_1()).children(reset);
 
-        // ---- the ends of the track: which way is more is never a guess
-        let end = |words: &'static str, probe: &'static str| named(div().text_size(px(META)).text_color(theme.text_dim).child(words), move || probe.to_string());
-        let ends = div()
-            .flex()
-            .justify_between()
-            .h(px(16.0))
-            .child(end("Faster", "chat-effort-faster"))
-            .child(end("Smarter", "chat-effort-smarter"));
-
         // ---- the track
         let cuts = cuts(count);
         let mut zones = Vec::new();
@@ -653,26 +651,10 @@ impl Render for EffortCard {
         let ring = self.keys && self.focus.is_focused(window);
         let track = div().w_full().rounded(px(design::R_CONTROL)).when(ring, |track| track.shadow(design::focus_ring(&theme))).child(body);
 
-        // ---- under the track: `Recommended` under the agent's own default, and what the agent says of the lit level (or why it refused)
+        // ---- the agent's own default is the dot on the track (`Track::default`) and the arrow in the head; no row of words says it again
         let wide = self.width;
-        let recommended = stops.default.map(|index| {
-            let x = paint::x_of(stops.place(index), wide - 2.0 * CARD_PAD - 2.0);
-            let words = named(div().whitespace_nowrap().text_size(px(META)).text_color(theme.text_dim).child("Recommended"), || "chat-effort-recommended".to_string());
-            let row = div().relative().w_full().h(px(16.0));
-            // Under the stop, and where that is near an end of the track (the first stop is Claude's Default) at that end, so that the words
-            // never stand out of the card: a box of no width at the stop, which the words are centred on, is where they are in between.
-            if x < RECOMMENDED_NEAR {
-                row.child(div().absolute().top_0().left_0().child(words))
-            } else if x > wide - 2.0 * CARD_PAD - 2.0 - RECOMMENDED_NEAR {
-                row.child(div().absolute().top_0().right_0().child(words))
-            } else {
-                row.child(div().absolute().top_0().left(px(x)).w_0().flex().justify_center().child(words))
-            }
-        });
-        // The agent's words about the lit level stand UNDER THE HEAD, over the ends of the track, and not under `Recommended`: the two lines that were kept
-        // for them down there (always, on every level of an agent that words any of its levels) were an empty floor of 30 points under every level that has
-        // no words and under every short one. Where some level has words the room is as tall as the tallest of them (each is laid out at the width of the
-        // card's inside in a row that is cut at that width and drawn by nobody, so the row is as tall as the tallest and no more), so the card is as tall on
+        // The agent's words about the lit level stand UNDER THE HEAD, over the track: where some level has words the room is as tall as the tallest of them (each is laid out at the
+        // width of the card's inside in a row that is cut at that width and drawn by nobody, so the row is as tall as the tallest and no more), so the card is as tall on
         // a level with short words or none as on one with long words, and the track never moves under the hand; where no level has words nothing is kept.
         let tips: Vec<SharedString> = stops.stops.iter().filter_map(|stop| stop.tip.clone()).map(SharedString::from).collect();
         let tip_of = |words: SharedString| {
@@ -681,16 +663,14 @@ impl Render for EffortCard {
         let tip = (!tips.is_empty()).then(|| {
             let lit = stop.tip.clone().map(SharedString::from);
             let room = div().invisible().w_full().flex().overflow_hidden().children(tips.into_iter().map(|words| tip_of(words).flex_none()));
-            div()
-                .flex()
-                .flex_col()
-                .child(named(div().relative().w_full().child(room).children(lit.map(|words| div().absolute().top_0().left_0().child(tip_of(words)))), || "chat-effort-note".to_string()))
-                .child(div().h(px(GAP)))
+            // The gap under the words is the one that stands over the track in every case (`HEAD_GAP`, below), so that the strip is as tall as the plan says: the strip's own height
+            // and the room of the words, and nothing else (`newroom::menus::EFFORT_NOTE`).
+            named(div().relative().w_full().child(room).children(lit.map(|words| div().absolute().top_0().left_0().child(tip_of(words)))), || "chat-effort-note".to_string())
         });
-        // The agent's no to a level is worded under `Recommended` and only while it is there: the menu stands over its chip and grows up by its height, as
+        // The agent's no to a level is worded under the track and only while it is there: the menu stands over its chip and grows up by its height, as
         // `a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_stand_under_the_track` (`window_tests/effort_card.rs`) says.
         let refusal = refusal.map(|said| {
-            named(div().w_full().min_h(px(16.0)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).child(SharedString::from(said)), || "chat-effort-refusal".to_string())
+            named(div().w_full().min_h(px(16.0)).pt(px(HEAD_GAP)).text_size(px(META)).line_height(px(MENU_SMALL_LINE)).text_color(theme.danger).child(SharedString::from(said)), || "chat-effort-refusal".to_string())
         });
 
         // ---- the keys: one stop at a time, the ends. Up and Down give the keyboard back to the rows of the first menu, Return is the end of the
@@ -740,16 +720,14 @@ impl Render for EffortCard {
                 .role(gpui_kit::Role::Group)
                 .aria_label(SharedString::from(said))
                 .w(px(wide))
-                .p(px(CARD_PAD))
+                .px(px(CARD_PAD))
+                .py(px(STRIP_PAD))
                 .flex()
                 .flex_col()
                 .child(head)
                 .children(tip)
-                .child(ends)
-                .child(div().h(px(GAP + 2.0)))
+                .child(div().h(px(HEAD_GAP)))
                 .child(track)
-                .child(div().h(px(GAP)))
-                .children(recommended)
                 .children(refusal),
             || "chat-effort-card".to_string(),
         )

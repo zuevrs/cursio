@@ -9,10 +9,17 @@
 //!   the list could not have told.
 //!
 //! The stars are the config's (`model_stars`) and the choice is the config's (`small_job_model`); nothing of either is kept here.
+//!
+//! The last list of each agent is also kept on disk (`KEPT_FILE`, written whole through `atomic_file`) for the one place that wants it in the run after: the first menu's
+//! tab of ANOTHER agent (`agent_tabs`), which lists what that agent listed when a Thread of it last said, with when (`kept_ago`), where this run has seen none. The Settings
+//! row's claim ("the agent does not list it now") still reads only what THIS run saw (`is_listed`), so a list from an earlier run never says a model is gone.
 
 use crate::acp::ModelUsed;
+use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 /// The longest a model's name is shown on a chip of the row, in characters (`graphemes::head` cuts it whole).
 pub(crate) const CHIP_CHARS: usize = 28;
@@ -23,6 +30,72 @@ static LISTED: Mutex<BTreeMap<&'static str, Vec<(String, String)>>> = Mutex::new
 /// The model that was asked for and was not used, the last time that happened to an agent (by its card key); an agent whose last try used the
 /// model it was asked for has none.
 static LEFT_OUT: Mutex<BTreeMap<&'static str, String>> = Mutex::new(BTreeMap::new());
+
+/// The file in Cursio's folder that keeps the last list of each agent between runs. It holds only what a Thread of the agent said and is made again by the next one, so a file that
+/// cannot be read is replaced without a copy of it (`atomic_file::set_aside` is for what a person could not get again).
+const KEPT_FILE: &str = "agent_models_seen.json";
+
+/// The list of one agent on disk, and when it was seen (seconds since 1970).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+struct OnDisk {
+    at: u64,
+    models: Vec<(String, String)>,
+}
+
+/// The agents' lists on disk, by the key of each card, as they were read from `path` last (a test points `path` at a folder of its own, so the lists are read again then).
+static DISK: Mutex<Option<(PathBuf, BTreeMap<String, OnDisk>)>> = Mutex::new(None);
+
+#[cfg(test)]
+thread_local! {
+    /// The folder that a test keeps the lists in: none, which is where a test starts, keeps none (the window tests tell the store a stand-in's list, and none of them may leave one
+    /// for the next test to read).
+    static KEEP_IN: std::cell::RefCell<Option<PathBuf>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Where the lists are kept: Cursio's folder. A test build keeps none unless the test named a folder (`keep_in`).
+fn kept_file() -> Option<PathBuf> {
+    #[cfg(test)]
+    {
+        KEEP_IN.with(|dir| dir.borrow().as_ref().map(|dir| dir.join(KEPT_FILE)))
+    }
+    #[cfg(not(test))]
+    {
+        Some(crate::config::data_dir().join(KEPT_FILE))
+    }
+}
+
+/// What the file at `path` holds, as it was read last or read now; nothing where there is no file or it says nothing that can be read.
+fn on_disk(path: &Path) -> BTreeMap<String, OnDisk> {
+    let mut held = held(&DISK);
+    if let Some((was, lists)) = held.as_ref()
+        && was == path
+    {
+        return lists.clone();
+    }
+    let lists: BTreeMap<String, OnDisk> = std::fs::read(path).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+    *held = Some((path.to_path_buf(), lists.clone()));
+    lists
+}
+
+/// The seconds since 1970 now; none where the clock is before it.
+fn now_secs() -> u64 {
+    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs())
+}
+
+/// Puts the list of `agent` on disk with the time `at`, unless the disk has this very list already (a Thread says its list at every draw: only a change is written).
+fn keep(agent: &str, models: &[(String, String)], at: u64) {
+    let Some(path) = kept_file() else { return };
+    let mut lists = on_disk(&path);
+    if lists.get(agent).is_some_and(|kept| kept.models == models) {
+        return;
+    }
+    lists.insert(agent.to_string(), OnDisk { at, models: models.to_vec() });
+    let Ok(bytes) = serde_json::to_vec(&lists) else { return };
+    // The window's own thread asks, so the write does not wait for the disk: what is lost to a power cut is a list that the next Thread of the agent says again.
+    if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::PRIVATE).is_ok() {
+        *held(&DISK) = Some((path, lists));
+    }
+}
 
 /// A lock that a panic in another test does not make unusable: what is kept here is only words.
 fn held<T>(slot: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -37,6 +110,7 @@ pub(crate) fn seen(agent: &'static str, models: Vec<(String, String)>) {
     }
     let mut listed = held(&LISTED);
     if listed.get(agent) != Some(&models) {
+        keep(agent, &models, now_secs());
         listed.insert(agent, models);
     }
 }
@@ -118,10 +192,56 @@ pub(crate) fn is_listed(agent: &str, value: &str) -> Option<bool> {
     held(&LISTED).get(agent).map(|models| models.iter().any(|(own, _)| own == value))
 }
 
-/// Every model that the agent with this key listed the last time a Thread of it said (the value and the name, in the agent's order); none where no
-/// Thread of it has said in this run. The first menu's tab for another agent reads it (`agent_tabs`): it is all the window knows of that agent's models.
+/// Every model that the agent with this key listed the last time a Thread of it said (the value and the name, in the agent's order): in this run, else in an earlier one (kept on
+/// disk); none where no Thread of it ever said. The first menu's tab for another agent reads it (`agent_tabs`): it is all the window knows of that agent's models.
 pub(crate) fn listed(agent: &str) -> Vec<(String, String)> {
-    held(&LISTED).get(agent).cloned().unwrap_or_default()
+    if let Some(models) = held(&LISTED).get(agent) {
+        return models.clone();
+    }
+    kept_file().and_then(|path| on_disk(&path).remove(agent)).map(|kept| kept.models).unwrap_or_default()
+}
+
+/// How long before `now` the list that `listed` gives for this agent was seen, in words (`3d ago`), where it is a list of an earlier run; none where a Thread of this run said it
+/// (it is as fresh as the run) and where none ever did.
+pub(crate) fn kept_ago(agent: &str, now: SystemTime) -> Option<String> {
+    if held(&LISTED).contains_key(agent) {
+        return None;
+    }
+    let kept = on_disk(&kept_file()?).remove(agent)?;
+    Some(crate::elapsed::ago_at(now, UNIX_EPOCH + std::time::Duration::from_secs(kept.at)))
+}
+
+/// A test keeps the lists in `dir` until the returned guard is dropped, and finds them there as an earlier run would have left them.
+#[cfg(test)]
+pub(crate) struct KeepIn {
+    was: Option<PathBuf>,
+}
+
+#[cfg(test)]
+pub(crate) fn keep_in(dir: &Path) -> KeepIn {
+    *held(&DISK) = None;
+    KeepIn { was: KEEP_IN.with(|keep| keep.replace(Some(dir.to_path_buf()))) }
+}
+
+#[cfg(test)]
+impl Drop for KeepIn {
+    fn drop(&mut self) {
+        *held(&DISK) = None;
+        KEEP_IN.with(|keep| *keep.borrow_mut() = self.was.take());
+    }
+}
+
+/// What the disk keeps for the agent with this key, for a test: the models and when they were seen.
+#[cfg(test)]
+pub(crate) fn kept_on_disk(agent: &str) -> Option<(Vec<(String, String)>, u64)> {
+    let kept = on_disk(&kept_file()?).remove(agent)?;
+    Some((kept.models, kept.at))
+}
+
+/// A list of an earlier run, as the disk holds it, written for a test: the models and the seconds since 1970 when they were seen.
+#[cfg(test)]
+pub(crate) fn keep_for_test(agent: &str, models: &[(String, String)], at: u64) {
+    keep(agent, models, at);
 }
 
 /// The name that the agent gave to the model `value` the last time it listed it: what a chip of the row says in place of an id.
@@ -196,6 +316,34 @@ mod tests {
         seen("small-jobs-test-replace", listing(&["b", "c"]));
         assert_eq!(is_listed("small-jobs-test-replace", "a"), Some(false));
         assert_eq!(is_listed("small-jobs-test-replace", "c"), Some(true));
+    }
+
+    /// A list that a Thread says is kept on disk for the run after (the owner's A870: the tab of another agent in the first menu shows what that agent listed when a Thread of it
+    /// last said, dated), only a changed list is written, and a list of this run is as new as the run and carries no date.
+    #[test]
+    fn a_list_is_kept_on_disk_for_the_next_run_and_a_list_of_this_run_wins_and_has_no_date() {
+        let dir = crate::testkit::scratch::dir("small-jobs-kept");
+        let _disk = keep_in(&dir);
+        assert!(listed("small-jobs-kept-run").is_empty(), "nothing seen and nothing on disk is nothing");
+        assert_eq!(kept_ago("small-jobs-kept-run", SystemTime::now()), None);
+        seen("small-jobs-kept-run", listing(&["x", "y"]));
+        let (models, at) = kept_on_disk("small-jobs-kept-run").expect("the list a Thread said is on disk");
+        assert_eq!(models, listing(&["x", "y"]));
+        keep("small-jobs-kept-run", &listing(&["x", "y"]), at + 100);
+        assert_eq!(kept_on_disk("small-jobs-kept-run").map(|(_, at)| at), Some(at), "the same list is not written again, so its time is the first one");
+        keep("small-jobs-kept-run", &listing(&["z"]), at + 200);
+        assert_eq!(kept_on_disk("small-jobs-kept-run"), Some((listing(&["z"]), at + 200)), "a changed list is");
+        assert_eq!(kept_ago("small-jobs-kept-run", SystemTime::now()), None, "a list of this run carries no date");
+        // A list that an earlier run left: the models, and how long before now they were seen.
+        let then = 1_700_000_000;
+        keep_for_test("small-jobs-kept-before", &listing(&["a", "b"]), then);
+        assert_eq!(listed("small-jobs-kept-before"), listing(&["a", "b"]));
+        let three_days_on = UNIX_EPOCH + std::time::Duration::from_secs(then + 3 * 86_400 + 30);
+        assert_eq!(kept_ago("small-jobs-kept-before", three_days_on).as_deref(), Some("3d ago"));
+        // The file is read again by the next run: it holds both agents, whole.
+        *held(&DISK) = None;
+        assert_eq!(listed("small-jobs-kept-before"), listing(&["a", "b"]), "read back from the file");
+        assert_eq!(kept_on_disk("small-jobs-kept-run").map(|(models, _)| models), Some(listing(&["z"])));
     }
 
     #[test]

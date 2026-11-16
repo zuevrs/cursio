@@ -1480,7 +1480,7 @@ pub(super) fn usage_ring(
     let color = ring_ink(usage.percent().map_or(super::calm::RingTone::Calm, super::calm::ring_tone), theme);
     let mark = match usage.percent() {
         Some(percent) => div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)).into_any_element(),
-        None => div().text_size(px(META)).text_color(color).child(SharedString::from(words.clone())).into_any_element(),
+        None => super::field::lifted(SharedString::from(words.clone()), META).text_size(px(META)).text_color(color).into_any_element(),
     };
     let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a cost are what make it wider.
@@ -1489,8 +1489,8 @@ pub(super) fn usage_ring(
         .custom(look)
         .compact()
         .with_size(Size::XSmall)
-        .h(px(super::slots::HEIGHT))
-        .min_w(px(super::slots::HEIGHT))
+        .h(px(super::field::FOOT_CHIP))
+        .min_w(px(super::field::FOOT_CHIP))
         .rounded(px(design::R_CONTROL))
         .when(bare, |this| this.p_0())
         .when(!bare, |this| this.px(px(S2)))

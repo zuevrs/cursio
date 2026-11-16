@@ -285,11 +285,31 @@ impl ChatView {
     /// The chip: the branch glyph, `This folder` or `New worktree`, and a caret, a button that opens the menu under itself. It is a stop of the Tab key. While
     /// the worktree is made it is a label and cannot be pressed.
     pub(super) fn isolation_door(&self, isolation: &Isolation, cx: &mut Context<Self>) -> AnyElement {
+        self.isolation_button(isolation, false, cx)
+    }
+
+    /// The chip as a control of the foot line under the field (`slots::Slot::Isolation`), for a Thread whose foot line has the chain of where it works (`where_chain`): the same chip and the
+    /// same menu, as high as the other chips of the line (24) and in their size of words, and listed behind the overflow as its menu where the room is short. A Thread with no chain (one
+    /// that works in no folder, or a foot line with no room for it: `branch_chip::CHAIN_FROM` is 0, so no width of a pane takes it away) has it in the row over the field, where it
+    /// stood. None where the chip does not stand (`stands`).
+    pub(super) fn isolation_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
+        if self.shows_room_row(cx) {
+            return None;
+        }
+        let small = self.narrow_class() <= narrow::Class::Small;
+        self.isolation_ask(cx);
+        let isolation = self.isolation_now(cx).filter(|isolation| stands(isolation, small))?;
+        let listing = menu(isolation.clone(), self.card_theme.clone(), cx.entity().downgrade());
+        Some(slots::Entry::new(slots::Slot::Isolation, self.isolation_button(&isolation, true, cx)).listed(listing))
+    }
+
+    /// The chip of `isolation_door`, in the row over the field (`in_bar` false) or in the bar under the field (true).
+    fn isolation_button(&self, isolation: &Isolation, in_bar: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ink = dim(theme);
         let parts = vec![
             glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink).into_any_element(),
-            named(div().min_w_0().truncate().child(SharedString::from(isolation.chip_words())), || "chat-isolation-words".to_string()).into_any_element(),
+            named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(if in_bar { META } else { ROW }))).child(SharedString::from(isolation.chip_words())), || "chat-isolation-words".to_string()).into_any_element(),
         ];
         let look = ButtonCustomVariant::new(cx)
             .color(theme.pill_hover.opacity(0.0))
@@ -301,10 +321,10 @@ impl ChatView {
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
-            .h(px(crate::controls::HIT))
-            .px(px(newroom::PART_SIDE))
+            .h(px(if in_bar { field::FOOT_CHIP } else { crate::controls::HIT }))
+            .px(px(if in_bar { S2 } else { newroom::PART_SIDE }))
             .rounded(px(design::R_CONTROL))
-            .text_size(px(ROW))
+            .text_size(px(if in_bar { META } else { ROW }))
             .disabled(isolation.making.is_some())
             .dropdown_caret(true)
             .tab_stop(true)

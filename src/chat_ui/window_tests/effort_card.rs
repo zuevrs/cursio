@@ -199,8 +199,12 @@ fn the_block_stands_in_the_menu_with_a_stop_for_each_level_and_the_names_a_scrip
         assert!(within(card, menu), "the block is inside the panel of the menu: {card:?} {menu:?}");
         assert!(card.1 >= boxes["chat-model-row-model"].1 + boxes["chat-model-row-model"].3, "and under its rows: {card:?}");
         assert!((card.2 - CARD_W).abs() <= 0.5, "it is as wide as it is made: {card:?}");
-        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter", "chat-effort-track", "chat-effort-handle"] {
+        // (Mended for the thin strip, A868 to A874: `Faster` and `Smarter` are gone, the strip is the title and the level on one line over the track.)
+        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-track", "chat-effort-handle"] {
             assert!(boxes.contains_key(name) && within(boxes[name], card), "{name} is drawn inside the block: {:?} {card:?}", boxes.get(name));
+        }
+        for gone in ["chat-effort-faster", "chat-effort-smarter", "chat-effort-recommended"] {
+            assert!(!boxes.contains_key(gone), "{gone} is not drawn: {:?}", names_with(&boxes, "chat-effort-"));
         }
         let stops = names_with(&boxes, "chat-effort-stop-");
         assert_eq!(stops, ["chat-effort-stop-0", "chat-effort-stop-1", "chat-effort-stop-2", "chat-effort-stop-3", "chat-effort-stop-4"], "a stop for each level, in order along the track");
@@ -314,7 +318,7 @@ fn codexs_six_levels_low_to_ultra_have_the_block_with_the_handle_on_ultra_and_no
         let stops = names_with(&boxes, "chat-effort-stop-");
         assert_eq!(stops.len(), 6, "a stop for each of the six: {stops:?}");
         assert!((handle_at(&boxes) - stop_at(&boxes, 5, 6)).abs() <= 1.5, "the handle stands on `Ultra`, the last stop: {:?}", boxes.get("chat-effort-handle"));
-        for name in ["chat-effort-title", "chat-effort-name", "chat-effort-faster", "chat-effort-smarter"] {
+        for name in ["chat-effort-title", "chat-effort-name"] {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-effort-"));
         }
         assert!(!boxes.contains_key("chat-effort-reset"), "Codex names no default, so nothing is `Recommended` and there is no arrow back to it: {:?}", names_with(&boxes, "chat-effort-"));
@@ -632,36 +636,26 @@ fn a_level_that_the_agent_refuses_takes_the_handle_back_and_the_agents_words_sta
 }
 
 #[gpui_kit::test]
-fn recommended_stands_under_the_agents_own_default_inside_the_card_and_an_agent_that_names_none_has_none(cx: &mut TestAppContext) {
-    // The default first, as Claude's `Default`: the words stand at that end. In the middle (omp's `Auto` is the second of six): under the stop.
-    // At the other end: the words stand at that end. Where the agent names none (Codex): no words at all.
+fn the_arrow_to_the_agents_own_default_is_in_the_head_of_the_strip_where_it_has_one_and_an_agent_that_names_none_has_none_and_no_words_stand_under_the_track(cx: &mut TestAppContext) {
+    // Mended for the thin strip (A868 to A874): the words `Recommended` under the track are gone, and the arrow in the head is the one way back to the agent's own default. The default
+    // first, as Claude's `Default`; in the middle (omp's `Auto` is the second of six); at the other end; and where the agent names none (Codex) there is no arrow at all.
     let omp: Vec<(&str, &str, &str)> =
         vec![("off", "Off", ""), ("auto", "Auto", ""), ("minimal", "Minimal", ""), ("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", "")];
     let last: Vec<(&str, &str, &str)> = vec![("low", "Low", ""), ("medium", "Medium", ""), ("high", "High", ""), ("default", "Default", "")];
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     without_motion(cx, |cx| {
-        for (what, list, lit, under) in [("first", FIVE.to_vec(), "medium", Some(0usize)), ("second of six", omp, "low", Some(1)), ("last", last, "low", Some(3)), ("none", FOUR.to_vec(), "medium", None)] {
+        for (what, list, lit, has_one) in [("first", FIVE.to_vec(), "medium", true), ("second of six", omp, "low", true), ("last", last, "low", true), ("none", FOUR.to_vec(), "medium", false)] {
             let boxes = card_over(cx, handle, &terminal, &view, &list, lit);
             let card = boxes["chat-effort-card"];
-            match under {
-                None => assert!(!boxes.contains_key("chat-effort-recommended"), "{what}: no default is named, so no words: {:?}", names_with(&boxes, "chat-effort-")),
-                Some(index) => {
-                    let words = *boxes.get("chat-effort-recommended").unwrap_or_else(|| panic!("{what}: `Recommended` is drawn: {:?}", names_with(&boxes, "chat-effort-")));
-                    assert!(within(words, card), "{what}: the words stand inside the card: {words:?} {card:?}");
-                    let track = boxes["chat-effort-track"];
-                    assert!(words.1 >= track.1 + track.3 - 0.5, "{what}: they stand under the track: {words:?} {track:?}");
-                    let stop = stop_at(&boxes, index, list.len());
-                    let inner = (card.0 + 1.0 + 12.0, card.0 + card.2 - 1.0 - 12.0);
-                    let centre = words.0 + words.2 / 2.0;
-                    if stop < track.0 + 40.0 {
-                        assert!((words.0 - inner.0).abs() <= 2.0, "{what}: the stop is near the left end, so the words stand at the left end of the track: {words:?} {inner:?}");
-                    } else if stop > track.0 + track.2 - 40.0 {
-                        assert!((inner.1 - (words.0 + words.2)).abs() <= 2.0, "{what}: the stop is near the right end, so the words stand at the right end: {words:?} {inner:?}");
-                    } else {
-                        assert!((centre - stop).abs() <= 1.5, "{what}: the words are centred under their stop: {centre} {stop}");
-                    }
-                }
+            assert!(!boxes.contains_key("chat-effort-recommended"), "{what}: no words stand under the track: {:?}", names_with(&boxes, "chat-effort-"));
+            if !has_one {
+                assert!(!boxes.contains_key("chat-effort-reset"), "{what}: no default is named, so no arrow: {:?}", names_with(&boxes, "chat-effort-"));
+                continue;
             }
+            let reset = *boxes.get("chat-effort-reset").unwrap_or_else(|| panic!("{what}: the arrow is drawn: {:?}", names_with(&boxes, "chat-effort-")));
+            let track = boxes["chat-effort-track"];
+            assert!(within(reset, card), "{what}: the arrow stands inside the strip: {reset:?} {card:?}");
+            assert!(reset.1 + reset.3 <= track.1 + 0.5, "{what}: it stands in the head, over the track: {reset:?} {track:?}");
         }
         close_all(cx, handle);
     });

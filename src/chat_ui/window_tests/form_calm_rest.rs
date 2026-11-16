@@ -7,11 +7,13 @@
 use super::*;
 use crate::chat_options::fixtures;
 
+// (Mended for the foot row, A868 to A874: `assert_the_bar` lists the card's row, from the left, and then the foot row's.)
+// (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, so it is the second control of the list.)
 const AT_REST: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
-/// The same for an agent that has a mode: the access chip stands after the model, whatever the mode is.
-const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-voice", "chat-send"];
-/// The same with the context told: the ring stands after the access chip, whatever the figure is.
-const WITH_CONTEXT: [&str; 6] = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"];
+/// The same for an agent that has a mode: the access chip is the first of the foot line under the card, whatever the mode is.
+const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode"];
+/// The same with the context told: the ring ends the foot line, whatever the figure is.
+const WITH_CONTEXT: [&str; 6] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -68,7 +70,7 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
 }
 
 #[gpui_kit::test]
-fn the_first_menu_of_the_model_has_the_mode_the_context_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar(cx: &mut TestAppContext) {
+fn the_first_menu_of_the_model_has_the_mode_the_plan_and_a_plugin_under_a_second_hairline_in_the_order_of_the_old_bar(cx: &mut TestAppContext) {
     let _told = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
@@ -82,25 +84,25 @@ fn the_first_menu_of_the_model_has_the_mode_the_context_the_plan_and_a_plugin_un
         // the rows are the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar.
         assert_eq!(
             rows_of_the_menu(&open),
-            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-usage", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
-            "the model, and under the second hairline the mode, the context, the plan and the plugin, in the order of the old bar; how much it thinks is the block below them"
+            ["chat-model-row-model", "chat-model-row-mode", "chat-model-row-left", "chat-model-row-plugin-demo-review"],
+            "the model, and under the second hairline the mode, the plan and the plugin, in the order of the old bar (the context is the ring's and has no row: the owner's A870); how much it thinks is the block below them"
         );
         let (last, block) = (open["chat-model-row-plugin-demo-review"], open.get("chat-effort-card").copied().unwrap_or_else(|| panic!("the levels are the block of the menu: {:?}", names_with(&open, "chat-"))));
         assert!(block.1 >= last.1 + last.3, "the block of the levels is under the last row: {last:?} {block:?}");
         // The hairline: there is room between the model's row and the mode's that the rows below do not have between themselves.
         let gap = |upper: &str, lower: &str| open[lower].1 - (open[upper].1 + open[upper].3);
-        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-mode", "chat-model-row-usage"));
+        let (rule, between) = (gap("chat-model-row-model", "chat-model-row-mode"), gap("chat-model-row-mode", "chat-model-row-left"));
         assert!(rule > between + 1.0, "a hairline stands between the model and the mode, and none between the rows under it: {rule} {between}");
-        assert!((gap("chat-model-row-usage", "chat-model-row-left") - between).abs() <= 0.5, "the rows under it are as close as rows are");
+        assert!((gap("chat-model-row-left", "chat-model-row-plugin-demo-review") - between).abs() <= 0.5, "the rows under it are as close as rows are");
         // Each row is known by the name of the control that it took the place of, at the same place.
-        for (row, old) in [("mode", "chat-opt-mode"), ("usage", "chat-usage"), ("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
+        for (row, old) in [("mode", "chat-opt-mode"), ("left", "chat-plan-left"), ("plugin-demo-review", "composer-plugin-demo-review")] {
             assert_eq!(open[old], open[&format!("chat-model-row-{row}")], "{old} is the row {row}: {:?}", names_with(&open, "chat-"));
         }
     });
 }
 
 #[gpui_kit::test]
-fn the_row_of_the_context_says_how_full_it_is_at_any_figure_and_the_ring_is_in_the_bar_at_every_one(cx: &mut TestAppContext) {
+fn the_menu_has_no_row_of_the_context_at_any_figure_and_the_ring_is_in_the_bar_at_every_one(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, _view) = chat_window(cx, true, vec![hello("Claude"), claude_settings("default")]);
     for used in [12_000, 74_000, 75_000, 96_000] {
         step(cx, handle, |window, cx| {
@@ -110,7 +112,7 @@ fn the_row_of_the_context_says_how_full_it_is_at_any_figure_and_the_ring_is_in_t
             assert_eq!(bar, WITH_CONTEXT, "{used} tokens of 100,000: the ring is in the bar at every figure, grey until three in four");
             click_on(window, cx, "chat-setting-model");
             let open = drawn_again(window, cx);
-            assert!(open.contains_key("chat-model-row-usage"), "{used}: the first menu has the words at any figure: {:?}", rows_of_the_menu(&open));
+            assert!(!open.contains_key("chat-model-row-usage"), "{used}: the ring is the one door to the context, the first menu has no row of it: {:?}", rows_of_the_menu(&open));
         });
         step(cx, handle, close_menu);
     }
@@ -140,7 +142,7 @@ fn the_access_chip_is_in_the_bar_for_the_plan_and_for_the_usual_alike_and_the_ro
 }
 
 #[gpui_kit::test]
-fn the_plan_that_is_nearly_gone_is_a_chip_of_the_bar_beside_the_model_and_one_that_has_plenty_left_is_not(cx: &mut TestAppContext) {
+fn the_plan_that_is_nearly_gone_is_a_chip_of_the_foot_line_under_the_card_and_one_that_has_plenty_left_is_not(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }]);
     let plenty = crate::limits::told_in_test("Claude Code", said_of_the_plan(8, 45));
     step(cx, handle, |window, cx| {
@@ -152,8 +154,14 @@ fn the_plan_that_is_nearly_gone_is_a_chip_of_the_bar_beside_the_model_and_one_th
     step(cx, handle, |window, cx| {
         let boxes = drawn_at(window, cx, 860.0);
         assert!(boxes.contains_key("chat-plan-left"), "a plan that is nearly gone is told: {:?}", names_with(&boxes, "chat-"));
-        let (model, left) = (boxes["chat-setting-model"], boxes["chat-plan-left"]);
-        assert!(model.0 + model.2 <= left.0 + 1.0, "after the model: {model:?} {left:?}");
+        // Mended with build305 (the owner's A910, way C; it was "after the model", in the same bar): the model's chip is IN the card's row now, and the chips that the bar kept beside it stand in the
+        // foot line under the card, which is one line of `field::FOOT_ROW` with its chips `field::FOOT_CHIP` high. The plan that is nearly gone is one of them, after the access chip, and the model is over it.
+        let (model, left, foot) = (boxes["chat-setting-model"], boxes["chat-plan-left"], boxes["chat-foot-line"]);
+        assert!(left.1 >= foot.1 - 0.5 && left.1 + left.3 <= foot.1 + foot.3 + 0.5 && (left.3 - field::FOOT_CHIP).abs() <= 0.5, "the plan is a chip of the foot line: {left:?} {foot:?}");
+        assert!(model.1 + model.3 <= foot.1 + 0.5, "the model is in the card, over the foot line that has the plan: {model:?} {foot:?}");
+        if let Some(access) = boxes.get("chat-setting-mode") {
+            assert!(access.0 + access.2 <= left.0 + 1.0, "after the access chip: {access:?} {left:?}");
+        }
     });
 }
 
@@ -163,7 +171,8 @@ fn every_row_that_the_bar_gave_up_opens_what_the_control_opened_and_by_the_name_
     let said = vec![hello("Claude Code"), Event::Settings { items: fixtures::learned(&fixtures::claude_code()) }, usage(12_000)];
     let (_guard, handle, _terminal, _view) = chat_window(cx, true, said);
     // (the name of the old control, a name that its list has when it is open)
-    for (old, list) in [("chat-opt-mode", "chat-setting-mode-plan"), ("chat-usage", "chat-usage-used"), ("chat-plan-left", "chat-plan-left-0")] {
+    // (no row of the context is among them: the menu has none since `design57`, and the ring is the one door to the card that says it, held by `composer_one_row`)
+    for (old, list) in [("chat-opt-mode", "chat-setting-mode-plan"), ("chat-plan-left", "chat-plan-left-0")] {
         step(cx, handle, |window, cx| {
             drawn_at(window, cx, 860.0);
             click_on(window, cx, "chat-setting-model");

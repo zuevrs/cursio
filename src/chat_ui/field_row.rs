@@ -32,11 +32,37 @@ pub(super) struct Change {
     pub epoch: usize,
 }
 
+/// How high the chips are that are being made: the foot line's (`field::FOOT_CHIP`), except while the model's chip is made, which is the card's own control of 28
+/// (`ChatView::model_chip`). Everything that makes a chip asks it, so the one chip of the card and the line under it are not told apart by each builder.
+pub(super) struct ChipHeight(Cell<f32>);
+
+impl Default for ChipHeight {
+    fn default() -> Self {
+        ChipHeight(Cell::new(field::FOOT_CHIP))
+    }
+}
+
+impl ChipHeight {
+    pub(super) fn get(&self) -> f32 {
+        self.0.get()
+    }
+
+    pub(super) fn set(&self, height: f32) {
+        self.0.set(height);
+    }
+}
+
 /// What the view keeps of the card's shape.
 #[derive(Default)]
 pub(super) struct Kept {
+    /// How high the chip that is being made is (`ChipHeight`).
+    pub chip_h: ChipHeight,
     /// What the bar measured of its controls in the frame that it was last drawn in: the widths that the shape of the next is decided from.
     pub seen: slots::Seen,
+    /// The same of the FOOT row under the card (`slots::Bar::new` with `foot`), and what it left behind its overflow: the foot is no part of the card's shape, but it says whether the chain of where the
+    /// Thread works stood in it (`ChatView::shows_room_row`).
+    pub foot_seen: slots::Seen,
+    pub foot_behind: slots::Behind,
     /// What the card was in the frame drawn last; the stacked card before any.
     pub shape: Shape,
     /// What the card is at rest in this pane, with nothing written and nothing attached: what the band of an ended program and the room
@@ -82,17 +108,31 @@ impl ChatView {
         self.row.seen.borrow().clone().unwrap_or_else(|| slots::Measured::typical(self.bar_guess()))
     }
 
-    /// How much room the one row gives the text in this pane, in points; none where the controls leave it less than `field::TEXT_LEAST` (the
-    /// card is stacked there) or the model would have to be cut to give it that.
+    /// How much room the one row gives the text in this pane, in points, with the model's chip in the form that the ladder chooses (`slots::one_row`: the first of its three forms that
+    /// leaves the words `field::TEXT_LEAST`, else the mark alone); none where even that leaves them less than `field::TEXT_FLOOR` (the card is stacked there).
     pub(super) fn row_room(&self) -> Option<f32> {
         let seen = self.bar_seen();
-        let row = slots::one_row(seen.width, &seen.items, seen.bare);
+        let row = slots::one_row(seen.width, &seen.items, seen.short);
         row.fits.then_some(row.text)
     }
 
-    /// How high the field is at rest in this pane, as the last frame decided its shape: what the room under an ask card is made of.
+    /// Which class the words of an empty field are chosen by (`hint_words`): the pane's, and no wider than the room that the row leaves them lets the words be whole: the longest
+    /// are about 300 points and the middle ones 190, and a card whose chip of the model has the room round it gives the words less than the pane's class said (the owner's A910:
+    /// the model is in the row), so the words are the longest of the class that fit, and never end in the middle of a letter at the chip.
+    pub(super) fn hint_class(&self, window: &Window, commands: bool) -> narrow::Class {
+        let class = self.narrow_class();
+        let (field::Shape::OneRow, Some(room)) = (self.row.rest, self.row_room()) else { return class };
+        [narrow::Class::Wide, narrow::Class::Medium]
+            .into_iter()
+            .filter(|candidate| *candidate <= class)
+            .find(|&candidate| field::fits_one_line(&hint_words(commands, self.local, candidate), room, |text| width_of(window, text)))
+            .unwrap_or(narrow::Class::Small)
+    }
+
+    /// How high the field is at rest in this pane, as the last frame decided its shape, with the room that the foot row keeps under it (`field::FOOT_ROW`): what the room under an
+    /// ask card is made of.
     pub(super) fn field_at_rest(&self) -> f32 {
-        field::rest_height(self.row.rest)
+        field::rest_height(self.row.rest) + field::FOOT_ROW
     }
 
     /// What the card is in this frame, and what it is at rest in this pane. The text is one line only if it has no new line and its width fits
@@ -103,9 +143,7 @@ impl ChatView {
     /// what it was drawn at to what the new shape is (`field_glide`). A change that the pane made (its width, the chips: the card at rest is
     /// the other shape) is passed on at once, as a window dragged is, and so is the first frame of a card.
     pub(super) fn settle_shape(&mut self, attached: bool, window: &Window, cx: &App) -> Shape {
-        // Where the Thread works is the first thing of the stacked card's bar (`branch_chip`): the one row has no room for it beside the text, so a card that has the chain is
-        // the stacked one, whatever the room.
-        let room = if self.where_chain(cx).is_some() { None } else { self.row_room() };
+        let room = self.row_room();
         let one_line = room.is_some_and(|room| field::fits_one_line(self.composer.read(cx).value().as_ref(), room, |text| width_of(window, text)));
         let rows = if one_line { field::REST_ROWS } else { field::REST_ROWS + 1 };
         let (was, rest_was) = (self.row.shape, self.row.rest);
@@ -153,15 +191,18 @@ impl ChatView {
     }
 
     /// The text of the one row: the field's text in a box as high as the row with the text in the middle of it, which gives the field the
-    /// keyboard when it is pressed, as the area over the text does in the stacked card.
+    /// keyboard when it is pressed, as the area over the text does in the stacked card. The line is raised by its x-height (`field::x_lift`), so that the middle of the letters
+    /// stands on the axis of the `+`, the model's chip, the voice and the send: its box (`chat-words-line`, as high as the line and twice the lift) is centred on that axis and
+    /// the line is in the upper part of it. The box that centres it is as high as the controls beside it (`slots::HEIGHT`) and not `h_full`: the bar lays this text out as a root, where a
+    /// height in per cent has nothing to be per cent of and is the line's own, so the text stood at the TOP of the band, three quarters of a point over the axis (build305, item 7).
     pub(super) fn row_text(&self, input: Div, usable: bool, cx: &mut Context<Self>) -> AnyElement {
         div()
             .w_full()
-            .h_full()
+            .h(px(slots::HEIGHT))
             .min_w_0()
             .flex()
             .items_center()
-            .child(input.flex_1())
+            .child(named(div().flex_1().min_w_0().pb(px(2.0 * field::x_lift(PROSE))).child(input), || "chat-words-line".to_string()))
             .when(usable, |this| {
                 this.cursor_text().on_mouse_down(
                     MouseButton::Left,

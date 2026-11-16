@@ -10,7 +10,8 @@
 //! and how full the context is should be seen at once: the access chip is there for every agent that has a mode (`access`), the ring of the
 //! context is there wherever the agent says how big its window is, grey to `RING_FROM` per cent and a warning colour from there (`ring_tone`),
 //! and the chain of where the Thread works stands after the `+` (`branch_chip`, which the bar plans after everything else: `slots`). The rows
-//! of the menu below its second hairline stay for all three, with the names they had.
+//! of the menu below its second hairline stay for the access and the plan with the names they had; the ring has no row (the card of the context opens from the
+//! ring itself, the owner's A870).
 //!
 //! A bar that has no chip of the model (an agent that says nothing of itself) has no menu to hold the rest, and nothing is taken out of it:
 //! it is as it was before this rule, so that nothing is ever left with no way to it.
@@ -61,15 +62,14 @@ pub(super) struct Facts<'a> {
     pub plugins: &'a [ComposerAction],
 }
 
-/// A row below the second hairline of the first menu: what the bar had, and what it may have again.
+/// A row below the second hairline of the first menu: what the bar had, and what it may have again. How full the context is, and what it cost, is
+/// not one: the ring says it and its card opens from the ring, so a second door to the same card stood in the menu (the owner's A870).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Lower {
     /// How freely the agent acts.
     Mode,
     /// Any other option of the agent, by its place among the agent's others (Fast mode is not here: it is a row of the model's list).
     Other(usize),
-    /// How full the context is, and what it cost.
-    Usage,
     /// How much of the plan is left.
     Left,
     /// The door to the agent's own settings sheet.
@@ -130,15 +130,13 @@ pub(super) fn plan(facts: &Facts) -> Calm {
         bar.extend((0..facts.plugins.len()).map(Slot::Plugin));
     }
     let said = facts.usage.is_some_and(|usage| usage.words().is_some());
-    // The ring is always there where the agent says how big its window is; what an agent says of its cost and no more is words in the bar that has no menu to hold them.
+    // The ring is always there where the agent says how big its window is, and it is the one door to the card of the context: the menu of the model has no row for it. What an
+    // agent says of its cost and no more is the words of the same button (`cursor::usage_ring`), so the cost has its place too and no agent loses it with the row.
     let known = facts.usage.and_then(chat::Usage::percent).is_some();
-    if known || (said && !hosted) {
+    if known || said {
         bar.push(Slot::Ring);
     }
     if hosted {
-        if said {
-            lower.push(Lower::Usage);
-        }
         if facts.left.is_some() {
             lower.push(Lower::Left);
         }
@@ -180,14 +178,6 @@ pub(super) fn row_words(lower: Lower, facts: &Facts) -> Option<RowWords> {
                 chat_options::OtherKind::Values => other.rows.iter().find(|row| row.current).map(|row| row.title.clone()).unwrap_or_default(),
             };
             made(&crate::probe::slug(&other.id, || format!("option-{place}")), None, &other.name, &value)
-        }
-        Lower::Usage => {
-            let usage = facts.usage?;
-            // The window and how much of it is used, where the agent says how big it is; only what it cost, where it says nothing else.
-            match usage.context_words() {
-                Some(words) => made("usage", Some("chat-usage"), "Context used", &words),
-                None => made("usage", Some("chat-usage"), "Cost so far", &usage.words()?),
-            }
         }
         Lower::Left => made("left", Some("chat-plan-left"), "Plan", &facts.left?.words),
         Lower::Door => made("omp-settings", Some("chat-omp-settings"), facts.door?, ""),

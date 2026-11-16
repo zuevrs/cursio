@@ -519,7 +519,8 @@ impl ChatView {
 /// The words on a chip. They give way before the chip is pushed out of its row: where it has become narrower than they are they are cut
 /// with an ellipsis, on the one line that they are on.
 pub(super) fn chip_words(text: impl Into<SharedString>) -> Div {
-    div().min_w_0().truncate().child(text.into())
+    // Raised by the x-height (`field::x_lift`), so that the middle of the letters stands on the axis of the controls beside it (the owner's A909c).
+    div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(text.into())
 }
 
 /// The command of a failed run as the chip of its suggestion says it: the one line that it begins with (a heredoc is many), cut at

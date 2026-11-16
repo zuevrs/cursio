@@ -454,7 +454,8 @@ fn a_list_that_would_reach_over_the_head_brings_the_field_down_and_it_is_back_wh
         assert!(list.1 >= -0.5, "the list stands inside the pane and does not reach over its head: {list:?}");
         assert!(!open.contains_key("chat-state-room"), "the field is not in the middle: {:?}", names_of(&open));
         let field = at(&open, "chat-field");
-        assert!(520.0 - bottom(field) < 40.0, "it is at the foot, where it is in every Thread: {field:?}");
+        // (Mended for the foot row, A868 to A874: the foot row's room stands under the card, so the card is `field::FOOT_ROW` higher than the 40 that stood under it.)
+        assert!(520.0 - bottom(field) < 40.0 + field::FOOT_ROW, "it is at the foot, where it is in every Thread: {field:?}");
         assert!(bottom(list) <= field.1 + 0.5, "with the list over it");
         assert!((list.3 - view.read(cx).open_list_height().expect("a list is open")).abs() <= 1.5, "the height that the rule is given is the height that is drawn: {list:?}");
         view.update(cx, |view, cx| view.offer_close(cx));
@@ -486,16 +487,20 @@ fn a_list_that_clears_the_head_leaves_the_field_where_it_is_in_a_tall_pane_and_t
 
 #[gpui_kit::test]
 fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_over_the_field(cx: &mut TestAppContext) {
-    // The field of a block 115 points tall stands 32 points under the top of that block; a list stands 8 points over the card, and is
-    // `open_list_height` tall: the field comes down where that does not fit between the card and the top of the pane.
+    // A list stands 8 points over the card, and is `open_list_height` tall: the field comes down where that does not fit between the card and the top of the pane. Mended with build305 (the
+    // owner's A910, way C): the place of the card in the middle was a sum of the heights of its block (the row of 32, 3 more, the card and the foot row under it) and the block is no longer that
+    // sum at every height, so it is read where the window puts the card with no list open (the frame that the rule itself measures, `anchor`), after the move of the field has ended.
     let (_guard, handle, _terminal, view) = room_window(cx, "/w", vec![commands(8)]);
     let mut stands = Vec::new();
     for height in [520.0f32, 580.0, 680.0, 760.0] {
-        cx.update_window(handle, |_, window, cx| {
-            let _ = drawn(window, cx, 900.0, height);
-            view.update(cx, |view, cx| view.add_text("/", window, cx));
-        })
-        .unwrap();
+        let card_top = cx
+            .update_window(handle, |_, window, cx| {
+                let closed = settled(window, cx, 900.0, height);
+                let top = crate::probe::drawn_of("chat-field").map_or_else(|| at(&closed, "chat-field").1, |(_, y, ..)| y);
+                view.update(cx, |view, cx| view.add_text("/", window, cx));
+                top
+            })
+            .unwrap();
         cx.run_until_parked();
         let stood = cx
             .update_window(handle, |_, window, cx| {
@@ -506,15 +511,13 @@ fn the_rule_that_brings_the_field_down_is_the_height_of_the_list_and_the_room_ov
                     view.offer_close(cx);
                 });
                 let _ = drawn(window, cx, 900.0, height);
-                // The block of the room is the row of 32, 3 more and the card, which is one row of 44 here (the pane is 900 wide).
-                let card_under_top = (height - (35.0 + field::rest_height(view.read(cx).row.shape))) / 2.0 + 32.0;
-                (height, open.contains_key("chat-state-room"), card_under_top - S2 - list >= 0.0)
+                (height, open.contains_key("chat-state-room"), card_top - S2 - list >= 0.0, card_top, list)
             })
             .unwrap();
         stands.push(stood);
     }
-    for (height, in_the_middle, fits) in &stands {
-        assert_eq!(in_the_middle, fits, "at {height}: the field is in the middle exactly where the list fits over it: {stands:?}");
+    for (height, in_the_middle, fits, ..) in &stands {
+        assert_eq!(in_the_middle, fits, "at {height}: the field is in the middle exactly where the list fits over it (height, in the middle, fits, the card's top, the list): {stands:?}");
     }
     assert!(stands.iter().any(|stood| stood.1) && stands.iter().any(|stood| !stood.1), "the line is crossed by the heights that were tried: {stands:?}");
 }
@@ -542,7 +545,7 @@ fn a_menu_of_the_footer_brings_the_field_down_in_a_pane_too_short_for_it_and_doe
         // At the foot where the glide of the field is over (`settled`), not in the frame of the change, as it was until 2026-10-23.
         let open = settled(window, cx, 900.0, 520.0);
         assert!(!open.contains_key("chat-state-room"), "the field is at the foot while the menu is open: {:?}", names_of(&open));
-        assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0);
+        assert!(bottom(at(&open, "chat-field")) > 520.0 - 40.0 - field::FOOT_ROW, "and the foot row's room is under it");
         window.press("escape", cx);
         window.render_frame(cx);
     })
@@ -577,9 +580,10 @@ fn the_chip_of_the_footer_is_where_the_menu_rule_says_it_is(cx: &mut TestAppCont
     cx.update_window(handle, |_, window, cx| {
         let boxes = drawn(window, cx, 900.0, 840.0);
         let (field, chip) = (at(&boxes, "chat-field"), at(&boxes, "chat-setting-mode"));
-        // The chips stand 44 under the top of the stacked card and 8 under the top of the one row.
+        // The chips are the foot line's (A868 to A874): the line is 24 right under the card (his A910, way C: no gap), so they stand 44 under the top of the one row (and 80 under the
+        // top of the stacked card).
         let under = field::chip_under(view.read(cx).row.shape);
-        assert_eq!(under, 8.0, "the card of an empty Thread in a pane of 900 is the one row");
+        assert_eq!(under, field::ONE_ROW, "the card of an empty Thread in a pane of 900 is the one row, and its chips are the foot line's, right under it");
         assert!((chip.1 - field.1 - under).abs() <= 1.0, "the chip is {} under the card, the rule says so: {field:?} {chip:?}", chip.1 - field.1);
         click_named(window, cx, "chat-setting-mode");
     })
@@ -681,7 +685,7 @@ fn a_thread_with_something_in_it_and_the_states_that_are_not_the_plain_room_keep
         assert!(!boxes.contains_key("chat-new-folder") && !boxes.contains_key("chat-new-agent"), "{what}: no row of the new room: {:?}", names_of(boxes));
         assert!(what.contains("anew") || !boxes.contains_key("chat-state-room"), "{what}: no room of the new Thread: {:?}", names_of(boxes));
         if let Some(field) = boxes.get("chat-field") {
-            assert!(height - bottom(*field) < 60.0, "{what}: the field is at the foot: {field:?}");
+            assert!(height - bottom(*field) < 60.0 + field::FOOT_ROW, "{what}: the field is at the foot, with the foot row's room under it (A868 to A874): {field:?}");
         }
     };
     // Something said.

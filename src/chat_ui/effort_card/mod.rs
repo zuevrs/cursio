@@ -30,12 +30,12 @@ mod sparkles;
 mod sprite;
 mod stops;
 
-pub(super) use card::{CardEvent, EffortCard};
+pub(super) use card::{CardEvent, EffortCard, STRIP_BLOCK};
 pub(super) use paint::CARD_W;
 #[cfg(test)]
 pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};
 #[cfg(test)]
-pub(super) use card::look_of;
+pub(super) use card::{STRIP_PAD, look_of};
 #[cfg(test)]
 pub(super) use colours::colours;
 #[cfg(test)]

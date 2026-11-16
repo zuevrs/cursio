@@ -394,8 +394,9 @@ fn the_chip_over_the_field_says_where_the_branch_stands_and_a_folder_is_asked_on
     assert_eq!(gh.looks(), 1, "and GitHub is asked once for it: {:?}", gh.calls());
     assert!(gh.calls().iter().all(|call| call.starts_with("pr view")), "it only looks: {:?}", gh.calls());
     let drawn_chip = show(cx, &scene, "chat-above-", "chat-above-branch")["chat-above-branch"];
-    // The chip is the chain in the foot of the card now, and it is as high as the controls of the bar.
-    assert!((drawn_chip[3] - 28.0).abs() < 0.05, "the chain is 28 points tall: {drawn_chip:?}");
+    // The chip is the chain in the foot of the card now, and it is as high as the chips of the foot line. Mended with build305 (the owner's A909b and A910, way C): the foot line is ONE line of
+    // 24 points (`chat_ui::field::FOOT_CHIP`) under the card, and the controls of 28 are in the card's row; the chain was 28 tall in the foot row of design57.
+    assert!((drawn_chip[3] - 24.0).abs() < 0.05, "the chain is 24 points tall: {drawn_chip:?}");
     let _ = fs::remove_dir_all(&repo);
 }
 

@@ -131,8 +131,8 @@ fn a_thread_that_has_told_everything_has_three_chips_in_the_bar_and_every_other_
     assert_eq!(plan.bar, vec![Slot::Model, Slot::Mode, Slot::Ring], "the model, the access and the ring, where the old bar had those, the plan, the gear and two buttons");
     assert_eq!(
         plan.lower,
-        vec![Lower::Mode, Lower::Usage, Lower::Left, Lower::Door, Lower::Plugin(0), Lower::Plugin(1)],
-        "the mode, the context, the plan, the door and the plugins, in the order that the bar had them"
+        vec![Lower::Mode, Lower::Left, Lower::Door, Lower::Plugin(0), Lower::Plugin(1)],
+        "the mode, the plan, the door and the plugins, in the order that the bar had them: the context has no row, the ring is its one door (the owner's A870)"
     );
 }
 
@@ -162,7 +162,7 @@ fn what_differs_from_the_usual_is_in_the_bar_and_only_that() {
 }
 
 #[test]
-fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_the_words_at_any_figure() {
+fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_no_row_of_the_context_at_any_figure() {
     // MENDED: the ring was in the bar only from three in four full; it is there from the first per cent now (grey to RING_FROM,
     // a warning from there, red from nine in ten: `the_ring_is_grey_to_75_warn_from_75_and_danger_from_90`).
     assert_eq!(RING_FROM, 75, "the number of the rule, as the doc comment says it");
@@ -170,17 +170,17 @@ fn the_ring_is_in_the_bar_at_every_figure_and_the_menu_has_the_words_at_any_figu
     for percent in [0, 12, 74, 75, 80, 95, 100, 140] {
         let usage = used(percent);
         let plan = calm::plan(&Facts { footer: &footer, usage: Some(&usage), left: None, door: None, plugins: &[] });
+        // The owner's A870: the card of the context opens from the ring, so the menu has no second door to it (`Lower` has no row of the context).
         assert!(plan.has(Slot::Ring), "{percent} per cent full");
-        assert!(plan.lower.contains(&Lower::Usage), "{percent} per cent full: the menu of the model says it at any figure");
     }
-    // An agent that says only what it cost (no size to be a part of): no ring, a row of its cost.
+    // An agent that says only what it cost (no size to be a part of): the ring stands for it, as words, and the menu has no row of its cost either.
     let cost = Usage { used: 0, size: 0, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&cost), left: None, door: None, plugins: &[] });
-    assert!(!plan.has(Slot::Ring) && plan.lower.contains(&Lower::Usage), "{plan:?}");
+    assert!(plan.has(Slot::Ring), "{plan:?}");
     // And an agent that said nothing of either has neither.
     let nothing = Usage { used: 0, size: 0, cost: None };
     let plan = calm::plan(&Facts { footer: &footer, usage: Some(&nothing), left: None, door: None, plugins: &[] });
-    assert!(!plan.has(Slot::Ring) && !plan.lower.contains(&Lower::Usage), "{plan:?}");
+    assert!(!plan.has(Slot::Ring), "{plan:?}");
 }
 
 #[test]
@@ -251,7 +251,7 @@ fn no_control_that_the_old_bar_had_is_left_without_a_way_to_it_for_any_agent_in_
                                 }
                             }
                             if usage.as_ref().is_some_and(|usage| usage.words().is_some()) {
-                                assert!(reachable(Slot::Ring, Lower::Usage), "{state}: the context");
+                                assert!(plan.has(Slot::Ring), "{state}: the context (the ring is its one door)");
                             }
                             if left.is_some() {
                                 assert!(reachable(Slot::Left, Lower::Left), "{state}: the plan");
@@ -310,8 +310,6 @@ fn the_words_of_a_row_are_the_agents_own_and_each_is_known_by_the_name_of_the_co
     let mode = words(Lower::Mode);
     assert_eq!((mode.key.as_str(), mode.also.as_deref(), mode.label.as_str()), ("mode", Some("chat-opt-mode"), "Mode"), "{mode:?}");
     assert_eq!(mode.value, "Default", "the agent's own word for the mode that is on");
-    let context = words(Lower::Usage);
-    assert_eq!((context.key.as_str(), context.also.as_deref(), context.value.as_str()), ("usage", Some("chat-usage"), "42% of 100k"), "{context:?}");
     let plan = words(Lower::Left);
     assert_eq!((plan.key.as_str(), plan.also.as_deref(), plan.value.as_str()), ("left", Some("chat-plan-left"), "92% left"), "{plan:?}");
     let door = words(Lower::Door);
@@ -321,9 +319,4 @@ fn the_words_of_a_row_are_the_agents_own_and_each_is_known_by_the_name_of_the_co
     // A place that the facts do not have has no words, and so no row.
     assert_eq!(calm::row_words(Lower::Plugin(5), &facts), None);
     assert_eq!(calm::row_words(Lower::Other(9), &facts), None);
-    // The cost where the agent said nothing else of its context.
-    let cost = Usage { used: 0, size: 0, cost: Some(Cost { amount: 0.31, currency: "USD".into() }) };
-    let facts = Facts { footer: &footer, usage: Some(&cost), left: None, door: None, plugins: &[] };
-    let spent = calm::row_words(Lower::Usage, &facts).expect("words for the cost");
-    assert_eq!((spent.label.as_str(), spent.value.as_str()), ("Cost so far", "$0.31"), "{spent:?}");
 }
