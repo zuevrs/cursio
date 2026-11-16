@@ -15,7 +15,7 @@ fn list(rows: Vec<AgentRow>, current: &str) -> AgentList {
     AgentList { rows, current: current.into(), ..AgentList::default() }
 }
 
-/// The names of the tabs, from the left: `*` for the star, and the agents' names, the one in use marked by `!`.
+/// The names of the tabs, from the left: `*` for the star, the agents' names, the one in use marked by `!`, and `+` for what the tabs have no place for.
 fn told(tabs: &Tabs) -> Vec<String> {
     tabs.items
         .iter()
@@ -23,6 +23,7 @@ fn told(tabs: &Tabs) -> Vec<String> {
             Tab::Star => "*".to_string(),
             Tab::Agent(who) if who.own => format!("!{}", who.name),
             Tab::Agent(who) => who.name.clone(),
+            Tab::More => "+".to_string(),
         })
         .collect()
 }
@@ -36,6 +37,8 @@ fn key_of(name: &str) -> &'static str {
 struct World {
     seen: BTreeMap<&'static str, Vec<(String, String)>>,
     stars: BTreeMap<&'static str, Vec<String>>,
+    /// The agents whose list is from an earlier run, with how long ago it was seen.
+    ago: BTreeMap<&'static str, String>,
 }
 
 impl World {
@@ -49,10 +52,17 @@ impl World {
         self
     }
 
+    /// The list of `agent` is from an earlier run, seen `ago`.
+    fn seen_before(mut self, agent: &str, ago: &str) -> World {
+        self.ago.insert(key_of(agent), ago.to_string());
+        self
+    }
+
     fn entries(&self, tabs: &Tabs, at: usize, query: &str, own: &ModelControl) -> Vec<Entry> {
         let seen = |key: &str| self.seen.get(key).cloned().unwrap_or_default();
         let starred = |key: &str| self.stars.get(key).cloned().unwrap_or_default();
-        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred })
+        let when = |key: &str| self.ago.get(key).cloned();
+        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when })
     }
 }
 
@@ -68,6 +78,8 @@ fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
             Entry::Model(pick) if with_agent => format!("{}/{}", pick.who.name, pick.title),
             Entry::Model(pick) => pick.title.clone(),
             Entry::Continue(who) => format!("continue:{}", who.name),
+            Entry::Door(door) => format!("door:{}", door.id()),
+            Entry::Said { words, probe } => format!("{probe}:{words}"),
             Entry::Nothing => "<none>".to_string(),
             Entry::Quiet(words) => format!("\"{words}\""),
         })
@@ -115,7 +127,7 @@ fn the_tabs_are_the_star_then_the_agent_in_use_then_the_other_ready_agents_in_th
         "Claude Code",
     );
     let tabs = tabs(&agents).expect("three agents are ready");
-    assert_eq!(told(&tabs), ["*", "!Claude Code", "Codex", "Cursor Agent"], "an agent that waits for a sign-in or failed has no tab");
+    assert_eq!(told(&tabs), ["*", "!Claude Code", "Codex", "Cursor Agent", "+"], "an agent that waits for a sign-in or failed has no tab: it is a row of the `+`");
     assert_eq!(tabs.own, 1, "the lit tab at first is the agent's own, after the star");
     let own = &tabs.items[tabs.own];
     assert!(matches!(own, Tab::Agent(who) if who.own && who.id == "claude-code" && who.key == Some(key_of("Claude Code"))));
@@ -135,12 +147,13 @@ fn a_menu_with_nobody_to_switch_to_has_no_tab_row() {
 fn the_agent_of_the_thread_is_a_tab_wherever_the_list_has_it_and_whatever_its_word() {
     // An agent that was uninstalled under an open Thread is in use still: its row says `Not installed`, and its tab is the first of the agents.
     let gone = list(vec![agent("codex", "Codex", "", false), agent("claude-code", "Claude Code", "Not installed", true)], "Claude Code");
-    assert_eq!(told(&tabs(&gone).unwrap()), ["*", "!Claude Code", "Codex"]);
+    assert_eq!(told(&tabs(&gone).unwrap()), ["*", "!Claude Code", "Codex", "+"]);
     // An agent that no row of the list is (a program of a person's own config): it is still the one the Thread is with, and has no card, so no list and no star.
     let own = list(vec![agent("codex", "Codex", "", false)], "My own agent");
     let tabs = tabs(&own).unwrap();
-    assert_eq!(told(&tabs), ["*", "!My own agent", "Codex"]);
+    assert_eq!(told(&tabs), ["*", "!My own agent", "Codex", "+"]);
     assert!(matches!(&tabs.items[1], Tab::Agent(who) if who.id.is_empty() && who.key.is_none()));
+    assert_eq!(tabs.placeholder(3), "Search agents\u{2026}", "the `+` searches the agents it lists");
 }
 
 #[test]
@@ -308,7 +321,7 @@ fn a_menu_with_the_row_of_tabs_is_planned_taller_than_the_old_menu_by_about_the_
         let own = model_of(who, &said);
         let model_door = who == "omp";
         let old = menus::first(&own, 0, true);
-        let tabbed = menus::first_tabbed(&own, 0, model_door);
+        let tabbed = menus::first_tabbed(&own, 0, model_door, list_rows(&own));
         // The head stands in the place of the row `Model` (which is no row but for omp's door), with its hairline under it.
         let head = head_height(list_rows(&own));
         assert!(tabbed > old - 2.0 * crate::controls::MENU_ROW, "{who}: the head's plan is not left out: {tabbed} against {old}");
@@ -333,4 +346,53 @@ fn a_wish_never_takes_the_keyboard_from_a_person_who_writes_and_runs_out() {
     assert_eq!(Wish::Asked(at).at_draw(late, false), (Wish::Idle, false), "an old wish is not met much later by a menu that opens by itself");
     let in_time = at + WISH_FOR;
     assert_eq!(Wish::Asked(at).at_draw(in_time, false), (Wish::Open, true), "up to the end of the time it is still served");
+}
+
+// ---- the `+` tab and the lists that are kept (the owner's A871, A870)
+
+/// The window's list of agents with Codex ready, Gemini CLI waiting for a sign-in and OpenCode failed, in a Thread that has said `said` or nothing.
+fn with_waiting(said: bool) -> AgentList {
+    let mut list = list(
+        vec![agent("claude-code", "Claude Code", "", true), agent("codex", "Codex", "", false), agent("gemini-cli", "Gemini CLI", "Sign in", false), agent("opencode", "OpenCode", "Failed", false)],
+        "Claude Code",
+    );
+    list.terminal = !said;
+    list.carries = said;
+    list
+}
+
+#[test]
+fn the_plus_tab_lists_the_terminal_the_agents_that_are_not_ready_and_the_way_to_add_one_and_nothing_else() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let fresh = tabs(&with_waiting(false)).unwrap();
+    let plus = fresh.items.len() - 1;
+    assert!(matches!(fresh.items[plus], Tab::More), "the `+` is the last tab");
+    assert_eq!(
+        words(&World::default().entries(&fresh, plus, "", &control), false),
+        ["door:terminal", "door:gemini-cli", "door:opencode", "door:add-an-agent"],
+        "the Terminal where nothing was said, the agents that wait or failed in the order of the list, and the way to add one"
+    );
+    // Where something was said there is no Terminal (the head's `>_` is its way) and the quiet line says what a choice carries.
+    let said = tabs(&with_waiting(true)).unwrap();
+    let lines = words(&World::default().entries(&said, said.items.len() - 1, "", &control), false);
+    assert_eq!(&lines[..3], ["door:gemini-cli", "door:opencode", "door:add-an-agent"]);
+    assert!(lines[3].starts_with("agent-list-foot:"), "what a choice carries, once, at the foot: {lines:?}");
+    // A word narrows the rows by their names, and then there is no foot.
+    assert_eq!(words(&World::default().entries(&said, said.items.len() - 1, "gem", &control), false), ["door:gemini-cli"]);
+    assert_eq!(words(&World::default().entries(&said, said.items.len() - 1, "zzz", &control), false), ["<none>"]);
+    // Every one of them is a row that a press does something with, and the facts that are not rows are not.
+    assert!(World::default().entries(&said, said.items.len() - 1, "", &control).iter().all(|line| line.is_row() == matches!(line, Entry::Door(_))));
+}
+
+#[test]
+fn a_tab_of_another_agent_says_when_a_list_of_an_earlier_run_was_seen_and_says_nothing_of_a_list_of_this_run() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex"])).unwrap();
+    let at = tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == "Codex")).unwrap();
+    let kept = World::default().lists("Codex", &[("gpt-5", "GPT-5"), ("o3", "o3")]).seen_before("Codex", "3d ago");
+    assert_eq!(words(&kept.entries(&tabs, at, "", &control), false), ["chat-model-dated:As Codex listed them 3d ago", "GPT-5", "o3"], "the models the agent listed, and when");
+    assert_eq!(words(&kept.entries(&tabs, at, "o3", &control), false), ["chat-model-dated:As Codex listed them 3d ago", "o3"], "a word narrows the models, and the date stays");
+    let fresh = World::default().lists("Codex", &[("gpt-5", "GPT-5")]);
+    assert_eq!(words(&fresh.entries(&tabs, at, "", &control), false), ["GPT-5"], "a list of this run is as new as the run and carries no date");
+    assert_eq!(words(&World::default().entries(&tabs, at, "", &control), false), ["continue:Codex"], "an agent that never listed has the one row that goes on with it");
 }

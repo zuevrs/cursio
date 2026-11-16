@@ -109,7 +109,9 @@ fn a_thread_that_is_open_says_this_mac_in_the_name_the_settings_give_it_when_the
     });
     let draw = |cx: &mut TestAppContext| {
         cx.update_window(handle, |_, window, cx| {
-            window.resize(gpui_kit::size(gpui_kit::px(1320.0), gpui_kit::px(836.0)));
+            // The window is narrow, as it was when the row over the field of an empty Thread, which names the place in words, stood in a pane under 420 points only; since build305 the chain of
+            // the foot line stands at every width and says the name given to This Mac in its tip, and the place is read from there (and from the row, where the row still stands).
+            window.resize(gpui_kit::size(gpui_kit::px(400.0), gpui_kit::px(836.0)));
             window.bounds_changed(cx);
             window.render_frame(cx);
             window.render_frame(cx);
@@ -121,7 +123,9 @@ fn a_thread_that_is_open_says_this_mac_in_the_name_the_settings_give_it_when_the
         cx.run_until_parked();
         cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     };
-    let place_of = |cx: &mut TestAppContext, named: &str| {
+    // Mended with build305 (the owner's A910, way C: the chain of the foot line stands at every width, so the row over the field of an empty Thread is gone wherever the window says where the
+    // Thread works): the place is said in the TIP of the chain then (`On Studio upstairs in the corner`), and by the chip of the row (`chat-new-where`, in words) only where the row still stands.
+    let place_of = |cx: &mut TestAppContext, named: &str| -> (Option<f32>, Option<String>) {
         cx.update(|cx| {
             workspace.update(cx, |ws, cx| {
                 let mut config = ws.config.clone();
@@ -130,12 +134,22 @@ fn a_thread_that_is_open_says_this_mac_in_the_name_the_settings_give_it_when_the
             })
         });
         draw(cx);
-        let seen = spots(cx, handle, "chat-new-where");
-        seen.get("chat-new-where").map(|spot| spot[2]).unwrap_or_else(|| panic!("the room row of the open Thread names its place: {:?}", seen.keys().collect::<Vec<_>>()))
+        let row = spots(cx, handle, "chat-new-where").get("chat-new-where").map(|spot| spot[2]);
+        let tip = cx.update(|cx| {
+            let chat = workspace.read(cx).panes[&THREAD].chat.clone().expect("a Thread has its view");
+            chat.read(cx).where_tip(cx)
+        });
+        assert!(row.is_some() || tip.is_some(), "the open Thread names its place, in the row over the field or in the tip of the chain");
+        (row, tip)
     };
-    let plain = place_of(cx, "");
-    let named = place_of(cx, "Studio upstairs in the corner");
-    assert!(named > plain + 40.0, "the open Thread says the name that was given: {named} wide, against {plain} for This Mac");
-    let back = place_of(cx, "");
-    assert!((back - plain).abs() <= 0.5, "the open Thread says This Mac again when the name is taken away: {back} wide, against {plain}");
+    let (plain, named, back) = (place_of(cx, ""), place_of(cx, "Studio upstairs in the corner"), place_of(cx, ""));
+    if let (Some(plain), Some(named), Some(back)) = (&plain.1, &named.1, &back.1) {
+        assert!(plain.to_lowercase().contains("on this mac"), "the tip says This Mac while it has no name: {plain:?}");
+        assert!(named.contains("On Studio upstairs in the corner"), "the open Thread says the name that was given: {named:?}");
+        assert_eq!(back, plain, "the open Thread says This Mac again when the name is taken away");
+    } else {
+        let (plain, named, back) = (plain.0.expect("the row"), named.0.expect("the row"), back.0.expect("the row"));
+        assert!(named > plain + 40.0, "the open Thread says the name that was given: {named} wide, against {plain} for This Mac");
+        assert!((back - plain).abs() <= 0.5, "the open Thread says This Mac again when the name is taken away: {back} wide, against {plain}");
+    }
 }

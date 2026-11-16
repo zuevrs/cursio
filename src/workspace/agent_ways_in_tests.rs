@@ -159,13 +159,26 @@ fn the_name_in_the_head_of_a_thread_opens_the_list_of_one_line_rows_in_a_pane_of
     assert!(faults.is_empty(), "{} faults:\n{}", faults.len(), faults.join("\n"));
 }
 
+// Mended with build305 (the owner's A910, way C: the row over the field is gone at every width): the chain of where the Thread works stands in the foot line from 0 points, shrinking
+// from the right (`branch_chip::CHAIN_FROM`; design57 took it at 420 and the row stood under that), so where the foot line has the chain the room over the field does not say it a
+// second time, and the ways to the list from such a Thread are the name in the head (the test above) and the tabs of the model's menu (`chat_ui::window_tests::agent_list_way_in`).
+// Where the chain does not stand (a Thread that works in no folder) the row is the room's and the press on the agent in it opens the list as it did.
 #[gpui_kit::test]
-fn the_row_over_the_field_of_an_empty_thread_opens_the_same_list_in_a_pane_of_200_to_400_and_stays_where_it_was(cx: &mut TestAppContext) {
+fn the_row_over_the_field_of_an_empty_thread_is_not_said_twice_where_the_foot_line_has_the_chain_and_opens_the_same_list_where_it_stands(cx: &mut TestAppContext) {
     let home = TestHome::new("way-room");
     let (_guard, handle, ws) = threads(cx, &home, &[ROOM]);
     let mut faults = Vec::new();
     for width in WIDTHS {
         at_width(cx, handle, width);
+        let drawn = spots(cx, handle, "chat-");
+        if drawn.contains_key("chat-where") {
+            for row in ["chat-new-agent", "chat-new-folder", "chat-new-where"] {
+                if drawn.contains_key(row) {
+                    faults.push(format!("the row over the field at {width}: {row} is drawn while the foot line has the chain"));
+                }
+            }
+            continue;
+        }
         let at_rest = box_of(cx, handle, "chat-new-agent");
         click(cx, handle, "chat-new-agent", "chat-new-agent");
         if !cx.update(|cx| ws.read(cx).pane_menu.is_some()) {

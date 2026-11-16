@@ -9,13 +9,13 @@
 //! words of the plan while it is nearly gone, and the ring of the context from `calm::RING_FROM` per cent full. A bar that has no chip of
 //! the model has no menu to hold them and keeps them as they were (`calm::plan`).
 //!
-//! The controls, then: one row of controls, each 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card:
-//! the `+`, the model with how much it thinks, how much of the plan is left (where it is nearly gone and the room is there), the mode, any
-//! other setting and the overflow at the left; the ring of the context, the voice and the Send (or Stop) at the right, where the eye ends.
-//! Nothing in it wraps and nothing is made smaller to fit: what does not fit goes behind the overflow, which opens the same menus as a list,
-//! and the order in which the controls are kept is the order in which they are missed least last (`Slot::keeping`). Only a bar too narrow
-//! for the model, the overflow and the send in one line (about 200 points of pane) has a second row, for the model alone: the last
-//! resort, and not the rule.
+//! The controls, then (the owner's A910, way C, build305): the CARD's row, each control 28 high and 4 from the next, the whole row 8 in from the sides and the bottom of the card: the
+//! `+` at the left, the model's chip, the voice and the Send (or Stop) at the right, where the eye ends. The model is in the card, in the row of the words, and it says less before the
+//! words of the field have less than `field::TEXT_LEAST`: its mark, name and level, then its mark and level, then its mark alone (`Form`, `one_row`, `stacked_forms`); never the stacked
+//! card for one line of words. The FOOT LINE under the card is ONE line of 24 with its chips 24 high: the access chip, the chain of where the Thread works, the settings that are not
+//! the usual and the overflow at the left; how much of the plan is left and the ring of the context at the right (`Bar::new` with `foot`). Nothing in either wraps and nothing is made
+//! smaller to fit: what does not fit the foot line goes behind the overflow, which opens the same menus as a list, and the order in which its controls are kept is the order in
+//! which they are missed least last (`Slot::keeping`).
 //!
 //! This file has the rule of the room (`plan`, a pure function of how wide each control is and how wide the bar is) and the element that
 //! applies it (`Bar`). The widths are the controls' own, measured in the frame they are drawn in, so that none is guessed, and the bar that
@@ -44,6 +44,9 @@ pub(super) const MODEL_LEAST: f32 = 96.0;
 pub(super) const WHERE_LEAST: f32 = 72.0;
 /// What a width is let go over by, so that a sum of fractions that comes to the width does not tip a control out of its row.
 const EPS: f32 = 0.01;
+/// How wide the bar of the card is at least for all of its controls to stand in ONE row with the model's chip as its mark alone: the `+`, the model, the voice and the send,
+/// each 28 and 4 from the next. Under it (a pane under about 170 points, which gives up) the bar is planned as it always was, with an overflow.
+pub(super) const STACK_LEAST: f32 = 4.0 * HEIGHT + 3.0 * GAP;
 /// Where the buttons of plugins begin in the order of keeping: after any setting that an agent has (a place is a handful at most).
 const PLUGINS_LAST: usize = 64;
 
@@ -85,6 +88,10 @@ pub(super) enum Slot {
     /// every other control leaves and no more, cut from the right (the branch first) and not drawn under `WHERE_LEAST`; it is never behind the overflow and never makes
     /// the overflow needed, as the chip of what is left of the plan. (At the end of the list: the order of the bar is `bar_order`.)
     Where,
+    /// Where the work will run in a Thread that has not begun, `This folder` or `New worktree` (`isolation`): it stood in a row over the field, and the owner's A868 took that row
+    /// away where the bar has the chain. It stands after the chain, in the room that the chain leaves when its words are whole, and is a menu behind the overflow where there is
+    /// none (`plan_with_bare`), so the chain never gives up room for it. (At the end of the list: the order of the bar is `bar_order`.)
+    Isolation,
 }
 
 impl Ord for Slot {
@@ -106,6 +113,7 @@ impl Slot {
             Slot::Attach => (0, 0),
             Slot::Text => (0, 1),
             Slot::Where => (0, 2),
+            Slot::Isolation => (0, 3),
             Slot::Model => (1, 0),
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
@@ -119,9 +127,33 @@ impl Slot {
         }
     }
 
-    /// Whether it stands at the right of the bar, against the send, and not at the left, after the `+`.
+    /// Whether it stands at the right of the bar, against the send, and not at the left, after the `+`: the model with its mark and how much it thinks, the ring, the voice
+    /// and the send (the owner's A910: the model is in the card's row, at the right of the words, and at the right of the stacked card's bottom row).
     fn right(self) -> bool {
-        matches!(self, Slot::Ring | Slot::Voice | Slot::Send)
+        matches!(self, Slot::Model | Slot::Ring | Slot::Voice | Slot::Send)
+    }
+
+    /// Where it stands from left to right in the FOOT row under the card (`Bar::new` with `foot`): how freely the agent acts first, then where the Thread works, then the rest of the
+    /// left, and the overflow last of the left; at the right the model, what is left of the plan and the ring (`foot_right`).
+    fn foot_order(self) -> (u8, usize) {
+        match self {
+            Slot::Mode => (0, 0),
+            Slot::Where => (1, 0),
+            Slot::Isolation => (1, 1),
+            Slot::Other(place) => (2, place),
+            Slot::Plugin(place) => (3, place),
+            Slot::More => (4, 0),
+            Slot::Menu(place) => (5, place),
+            other => {
+                let (group, place) = other.bar_order();
+                (6 + group, place)
+            }
+        }
+    }
+
+    /// Whether it stands at the right of the foot line, where the eye ends: the plan that is left and the ring of the context (the model is in the card).
+    fn foot_right(self) -> bool {
+        matches!(self, Slot::Left | Slot::Ring)
     }
 
     /// How early it is kept when the room is short, the first being 0: the send, the model with how much it thinks, the `+`, the mode,
@@ -140,11 +172,30 @@ impl Slot {
             Slot::Voice => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
+            // Never kept by this order either: it has what is over after the chain (`plan_with_bare`).
+            Slot::Isolation => usize::MAX / 4,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
             Slot::Plugin(place) => PLUGINS_LAST + place,
         }
     }
+}
+
+/// How the chip of the model is drawn in the card (the owner's A910): WHOLE (its mark, its name and how much it thinks), the MARK and the LEVEL only, or the MARK alone. The
+/// card says less of the model before it gives the words less than `field::TEXT_LEAST`, and it is the chip that says less, never the stacked card for one line of words.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Form {
+    #[default]
+    Whole,
+    Level,
+    Mark,
+}
+
+/// How wide the two shorter chips of the model are, in points: `level` is none for a model that has no level to say.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Short {
+    pub level: Option<f32>,
+    pub mark: f32,
 }
 
 /// A control and how wide it is when it is as wide as what it says, in points.
@@ -207,6 +258,44 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
 /// `MODEL_LEAST`. The word goes after every other control has gone, and not before: a control that was kept is never brought back by it,
 /// so a bar that is narrowed only ever loses things.
 pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
+    let Some(chip) = items.iter().find(|item| item.slot == Slot::Isolation).map(|item| item.width) else { return plan_core(width, items, bare) };
+    // The chip of where the work will run is the last of the controls and the chain does not give up its room for it: the others are planned without it, and it stands after the
+    // chain where the room that is left holds it whole; where it does not, it is a menu behind the overflow, which the others are planned with (the overflow takes its room).
+    let others: Vec<Item> = items.iter().filter(|item| item.slot != Slot::Isolation).copied().collect();
+    let mut plan = plan_core(width, &others, bare);
+    let room = width - row_width(&plan, &others, bare);
+    if plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && room + EPS >= GAP + chip {
+        if let Some(row) = plan.rows.first_mut() {
+            row.push(Slot::Isolation);
+            row.sort();
+        }
+        return plan;
+    }
+    let held_back = Slot::Menu(usize::MAX / 4);
+    let mut with_menu = others;
+    with_menu.push(Item { slot: held_back, width: 0.0 });
+    let mut plan = plan_core(width, &with_menu, bare);
+    for slot in plan.behind.iter_mut().filter(|slot| **slot == held_back) {
+        *slot = Slot::Isolation;
+    }
+    plan.behind.sort();
+    plan
+}
+
+/// How wide the one row of a plan is, the controls as wide as the plan makes them (the model cut or without its word, the chain cut) with the gaps between them.
+fn row_width(plan: &Plan, items: &[Item], bare: Option<f32>) -> f32 {
+    let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map_or(0.0, |item| item.width);
+    let row = plan.rows.first().map(Vec::as_slice).unwrap_or_default();
+    let each = |slot: Slot| match slot {
+        Slot::Model => plan.model.or(bare.filter(|_| plan.bare)).unwrap_or_else(|| wide(Slot::Model)),
+        Slot::Where => plan.chain.unwrap_or_else(|| wide(Slot::Where)),
+        slot => wide(slot),
+    };
+    row.iter().map(|&slot| each(slot)).sum::<f32>() + GAP * row.len().saturating_sub(1) as f32
+}
+
+/// `plan_with_bare` for controls that have no chip of where the work will run.
+fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     let of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
     let (send, model, more) = (of(Slot::Send).unwrap_or(0.0), of(Slot::Model), of(Slot::More).unwrap_or(MORE));
     let bare = model.zip(bare).filter(|&(model, bare)| bare + EPS < model).map(|(_, bare)| bare);
@@ -311,54 +400,87 @@ pub(super) fn compact_helps(width: f32, items: &[Item], compact: f32, bare: Opti
 // ---- the one row ----------------------------------------------------------------------------------------------------------------
 
 /// What the card has when it is ONE ROW, for a bar `width` wide: the `+` at the left, as it is the first of the stacked card's bar, but `field::SIDE` in
-/// from the card's edge, where the words of every row of the Thread begin (`field::PLUS_INSET`); the text after it, with all the room that the controls
-/// leave it; and the other controls at the right, in the order of the bar.
+/// from the card's edge, where the words of every row of the Thread begin (`field::PLUS_INSET`); the words after it, with all the room that the controls
+/// leave them; and at the right the chip of the model, the voice and the send (the owner's A910, way C: the model is in the card's row).
 #[derive(Debug, PartialEq)]
 pub(super) struct OneRow {
-    /// The bar's own plan, one row of it, for the room that is left when the `+`, the room round it and the least that the text keeps are taken. It has
-    /// the `+` first where the bar has one (a Thread on another computer cannot attach) and never the text; the `+` stands at the left of the text and
-    /// the rest of the row at the right of it (`Bar::place_one_row`).
+    /// The bar's own plan, one row of it: the `+` first where the bar has one (a Thread on another computer cannot attach), the model, the voice and the send; never the
+    /// words, which stand between the `+` and the model (`Bar::place_one_row`).
     pub plan: Plan,
-    /// How wide the text's room is, the kit's padding at its sides included, in points.
+    /// How wide the words' room is, the kit's padding at its sides included, in points.
     pub text: f32,
-    /// Whether this is a row at all: the chips stand whole in one line (the model neither cut nor without the word of how much it
-    /// thinks: a card that has to squeeze the model is better the stacked one), the text has `field::TEXT_LEAST`, and nothing that the
-    /// stacked card's bar shows is put behind the overflow or left out for it (a chip that says the sandbox is open, or the plan that is
-    /// nearly gone, is never hidden to give the text its room: the card is stacked then and the bar has all of its width, as it had).
+    /// Whether this is a row at all: the words have `field::TEXT_FLOOR` with the model's chip as short as it can be said.
     pub fits: bool,
+    /// How the chip of the model is drawn in this row.
+    pub form: Form,
 }
 
-/// The one row for a bar `width` wide whose controls are `items` (the `+` among them, the text not). Where the chips do not leave the
-/// text its least, the bar is the stacked card's and this is only what the row would have been (`fits` says so). The room of the `+`, its inset
-/// and the gap after it is taken first and the chips are planned in what is left.
-pub(super) fn one_row(width: f32, items: &[Item], bare: Option<f32>) -> OneRow {
+/// The one row for a bar `width` wide whose controls are `items` (the `+` among them, the words not) and whose model's chip can also be said in `short`. The chip is as WHOLE
+/// as it can be while the words keep `field::TEXT_LEAST`: where they would not, the chip says its mark and its level only, and where they still would not, its mark alone;
+/// and the row is the row (`fits`) wherever the words keep `field::TEXT_FLOOR` after that. Nothing of the row is ever put behind an overflow: the `+`, the model, the voice
+/// and the send are always in it.
+pub(super) fn one_row(width: f32, items: &[Item], short: Option<Short>) -> OneRow {
     let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
-    let plus = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
-    let lead = plus.unwrap_or(0.0);
-    let chips: Vec<Item> = items.iter().filter(|item| !matches!(item.slot, Slot::Attach | Slot::Text)).copied().collect();
-    // What the chips may take is what is left of the bar when the `+` and the least of the text, with the room round it, are put aside.
-    let mut plan = plan_with_bare(width - lead - GAP - field::TEXT_LEAST, &chips, bare);
-    let shown: Vec<Slot> = plan.rows.first().cloned().unwrap_or_default();
-    let each = |slot: Slot| match slot {
-        Slot::Model => plan.model.or(bare.filter(|_| plan.bare)).or(wide(Slot::Model)).unwrap_or(0.0),
-        slot => wide(slot).unwrap_or(0.0),
-    };
-    let used: f32 = shown.iter().map(|&slot| each(slot)).sum::<f32>() + GAP * shown.len().saturating_sub(1) as f32;
-    let text = width - lead - if shown.is_empty() { 0.0 } else { GAP + used };
-    // What the bar would show of the chips in the stacked card: the row loses none of it, behind the overflow or not at all.
-    let stacked = plan_with_bare(width, items, bare);
-    let chips_of = |plan: &Plan| plan.rows.first().map_or(0, |row| row.iter().filter(|slot| !matches!(slot, Slot::Attach | Slot::Text)).count());
-    let loses_none = plan.behind.len() == stacked.behind.len() && chips_of(&plan) >= chips_of(&stacked);
-    let whole = plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && loses_none;
-    let fits = whole && text + EPS >= field::TEXT_LEAST;
-    // The `+` is the first of the bar, as it is the first of the stacked card's bar: it is in the plan so that the plan is the whole row, in the order that
-    // it is read in, and `place_one_row` puts it at the left of the text and the rest at the right.
-    if plus.is_some()
-        && let Some(row) = plan.rows.first_mut()
-    {
-        row.insert(0, Slot::Attach);
+    let lead = wide(Slot::Attach).map(|attach| field::PLUS_INSET + attach + GAP);
+    // What is at the right of the words besides the model, each with the gap before it (the first is the gap between the words and it).
+    let others: f32 = [Slot::Voice, Slot::Send].into_iter().filter_map(wide).map(|each| GAP + each).sum();
+    let forms: Vec<(Form, f32)> = wide(Slot::Model).map_or_else(Vec::new, |whole| {
+        let mut forms = vec![(Form::Whole, whole)];
+        if let Some(short) = short {
+            if let Some(level) = short.level.filter(|&level| level + EPS < whole) {
+                forms.push((Form::Level, level));
+            }
+            let last = forms.last().map_or(whole, |form| form.1);
+            if short.mark + EPS < last {
+                forms.push((Form::Mark, short.mark));
+            }
+        }
+        forms
+    });
+    let room = |model: f32| width - lead.unwrap_or(0.0) - others - model;
+    let chosen = forms.iter().find(|(_, each)| room(GAP + each) + EPS >= field::TEXT_LEAST).or_else(|| forms.last()).copied();
+    let text = room(chosen.map_or(0.0, |(_, each)| GAP + each));
+    let fits = text + EPS >= field::TEXT_FLOOR;
+    let mut row: Vec<Slot> = Vec::new();
+    row.extend(lead.map(|_| Slot::Attach));
+    row.extend(chosen.map(|_| Slot::Model));
+    row.extend([Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
+    let plan = Plan { rows: vec![row], behind: Vec::new(), model: None, bare: false, chain: None };
+    OneRow { plan, text, fits, form: chosen.map_or(Form::Whole, |(form, _)| form) }
+}
+
+/// The bar of the STACKED card when every control of it stands in ONE row, the model's chip as whole as the room lets it be: the `+` at the left and the model, the voice and
+/// the send at the right. None where the bar has a control that is not one of these (the planner of `plan_with_bare` has those), or where even the model's mark alone leaves one out
+/// (a bar under `STACK_LEAST`, which is a pane that gives up).
+pub(super) fn stacked_forms(width: f32, items: &[Item], short: Option<Short>) -> Option<(Plan, Form)> {
+    if items.iter().any(|item| !matches!(item.slot, Slot::Attach | Slot::Model | Slot::Voice | Slot::Send | Slot::More)) {
+        return None;
     }
-    OneRow { fits, text, plan }
+    let wide = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
+    let whole = wide(Slot::Model)?;
+    let others: f32 = [Slot::Attach, Slot::Voice, Slot::Send].into_iter().filter_map(wide).sum::<f32>();
+    let count = 1 + [Slot::Attach, Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()).count();
+    let held = |model: f32| others + model + GAP * (count - 1) as f32;
+    let mut forms = vec![(Form::Whole, whole)];
+    if let Some(short) = short {
+        forms.extend(short.level.filter(|&level| level + EPS < whole).map(|level| (Form::Level, level)));
+        let last = forms.last().map_or(whole, |form| form.1);
+        if short.mark + EPS < last {
+            forms.push((Form::Mark, short.mark));
+        }
+    }
+    let (form, _) = forms.into_iter().find(|&(_, each)| held(each) <= width + EPS)?;
+    let mut row: Vec<Slot> = Vec::new();
+    row.extend(wide(Slot::Attach).map(|_| Slot::Attach));
+    row.push(Slot::Model);
+    row.extend([Slot::Voice, Slot::Send].into_iter().filter(|slot| wide(*slot).is_some()));
+    Some((Plan { rows: vec![row], behind: Vec::new(), model: None, bare: false, chain: None }, form))
+}
+
+/// How many rows the bar of the card has when it is `width` wide: one wherever all of its controls stand in it with the model as its mark alone (`STACK_LEAST`), else what `rows`
+/// says for the planner that has an overflow. This is all that decides it, so that the bar can be asked how high it is before a control of it has been measured.
+pub(super) fn card_rows(width: f32, model: bool) -> usize {
+    if model && width + EPS >= STACK_LEAST { 1 } else { rows(width, model) }
 }
 
 /// What the bar measured of its controls in the frame that it was last drawn in: how wide it was, and how wide each control is as wide as
@@ -370,6 +492,11 @@ pub(super) struct Measured {
     pub width: f32,
     pub items: Vec<Item>,
     pub bare: Option<f32>,
+    /// How wide the chip of the model is in its two shorter forms (`one_row`).
+    pub short: Option<Short>,
+    /// Whether the chain of where the Thread works stood in the foot line as it was planned: the room of an empty Thread says the path once, in the foot line where the chain
+    /// stands (`branch_chip::CHAIN_FROM` is 0: at every width, shrinking from the right) and in the row over the field where it does not (`ChatView::shows_room_row`).
+    pub chain: bool,
 }
 
 impl Measured {
@@ -379,18 +506,18 @@ impl Measured {
         near(self.width, other.width)
             && self.bare.is_some() == other.bare.is_some()
             && self.bare.zip(other.bare).is_none_or(|(a, b)| near(a, b))
+            && self.short.is_some() == other.short.is_some()
+            && self.short.zip(other.short).is_none_or(|(a, b)| near(a.mark, b.mark) && a.level.is_some() == b.level.is_some() && a.level.zip(b.level).is_none_or(|(x, y)| near(x, y)))
+            && self.chain == other.chain
             && self.items.len() == other.items.len()
             && self.items.iter().zip(&other.items).all(|(a, b)| a.slot == b.slot && near(a.width, b.width))
     }
 
-    /// The bar of a card that no frame has drawn yet, in a bar `width` wide: the `+`, a model as long as an agent's usually is, the
-    /// overflow, the voice and the send. The first frame is decided from it, and the next from what was drawn.
+    /// The bar of a card that no frame has drawn yet, in a bar `width` wide: the `+`, the voice and the send (the model's chip is measured by the first frame that draws it). The
+    /// first frame is decided from it, and the next from what was drawn.
     pub(super) fn typical(width: f32) -> Measured {
-        let items = [(Slot::Attach, HEIGHT), (Slot::Model, 130.0), (Slot::More, MORE), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)]
-            .into_iter()
-            .map(|(slot, width)| Item { slot, width })
-            .collect();
-        Measured { width, items, bare: None }
+        let items = [(Slot::Attach, HEIGHT), (Slot::Voice, HEIGHT), (Slot::Send, HEIGHT)].into_iter().map(|(slot, width)| Item { slot, width }).collect();
+        Measured { width, items, bare: None, short: None, chain: false }
     }
 }
 
@@ -402,6 +529,14 @@ pub(super) type Seen = Rc<RefCell<Option<Measured>>>;
 /// What is behind the overflow, as the bar last planned it: the menu of the overflow is made when it opens and lists what is behind it
 /// then. The bar writes it in the frame that it is drawn, and the menu reads it.
 pub(super) type Behind = Rc<RefCell<Vec<Slot>>>;
+
+/// What a frame knows of the settings of the Thread (`ChatView::footer_frame`): what the rule of the bar is given, what it says is worth a chip, and the rows below the
+/// second hairline of the model's menu. It is made once for the frame, and the model's chip (in the card's bar) and the foot line read it.
+pub(super) struct Frame {
+    pub(super) setup: calm_rows::Setup,
+    pub(super) calm: calm::Calm,
+    pub(super) extras: Rc<Vec<model_menu::Extra>>,
+}
 
 /// How a control is listed in the menu of the overflow when it is behind it: the rows of its own menu, or one row for a control that has
 /// none.
@@ -417,17 +552,28 @@ pub(super) struct Entry {
     bare: Option<AnyElement>,
     /// The same control with its picture alone, for the chip of the access (`compact_helps`): drawn in place of `element` where that keeps more of the bar.
     compact: Option<AnyElement>,
+    /// The chip of the model with its mark and its level only, and with its mark alone (`one_row`): drawn in place of `element` where the words of the field need the room.
+    level: Option<AnyElement>,
+    mark: Option<AnyElement>,
 }
 
 impl Entry {
     pub(super) fn new(slot: Slot, element: AnyElement) -> Self {
-        Entry { slot, element, listing: None, bare: None, compact: None }
+        Entry { slot, element, listing: None, bare: None, compact: None, level: None, mark: None }
     }
 
     /// What the control is made as where the bar has no room for its words and has for its picture: the same control, with the same names and the same menu (the two share
     /// their state), that says its words in a tip instead.
     pub(super) fn compact(mut self, element: AnyElement) -> Self {
         self.compact = Some(element);
+        self
+    }
+
+    /// What the chip of the model is made as where the card gives the words the room (`one_row`): the mark with the level only (none for a model that says no level) and the
+    /// mark alone. The same control with the same names and the same menu (they share their state), saying less.
+    pub(super) fn shorter(mut self, level: Option<AnyElement>, mark: AnyElement) -> Self {
+        self.level = level;
+        self.mark = Some(mark);
         self
     }
 
@@ -463,16 +609,20 @@ pub(super) struct Bar {
     /// Whether the bar is the whole of the card's one row: it has the text among its entries, is as high as the card, and puts the `+` at its
     /// left, the text after it and every other control at its right.
     one_row: bool,
+    /// Whether the bar is the FOOT row under the card (`Bar::new` says it): the access, the chain of where the Thread works and the other settings at the left, the model, the plan
+    /// that is left and the ring at the right.
+    foot: bool,
 }
 
 impl Bar {
-    /// The bar of these controls, and the overflow that goes with it.
-    pub(super) fn new(mut entries: Vec<Entry>, behind: Behind, seen: Seen, theme: Theme, cx: &mut Context<ChatView>) -> Self {
+    /// The bar of these controls, and the overflow that goes with it. `foot` says that it is the foot row under the card (the controls that are not the writing, in the order of
+    /// `Slot::foot_order`) and not the card's own row: the two each have an overflow, and the overflow of one must not be the other's list (see `more_button`).
+    pub(super) fn new(mut entries: Vec<Entry>, behind: Behind, seen: Seen, theme: Theme, foot: bool, cx: &mut Context<ChatView>) -> Self {
         let lists: Vec<(Slot, Listing)> = entries.iter().filter_map(|entry| entry.listing.clone().map(|rows| (entry.slot, rows))).collect();
-        entries.push(Entry::new(Slot::More, more_button(theme, more_menu(behind.clone(), lists), cx)));
+        entries.push(Entry::new(Slot::More, more_button(theme, more_menu(behind.clone(), lists), foot, cx)));
         entries.sort_by_key(|entry| entry.slot);
         let one_row = entries.iter().any(|entry| entry.slot == Slot::Text);
-        Bar { entries, behind, seen, one_row }
+        Bar { entries, behind, seen, one_row, foot }
     }
 }
 
@@ -500,7 +650,7 @@ impl Element for Bar {
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&InspectorElementId>, window: &mut Window, _: &mut App) -> (LayoutId, ()) {
         // As wide as the room it is given, and as high as the rows that the room makes: that is all that `rows` needs to know of it.
         let model = self.entries.iter().any(|entry| entry.slot == Slot::Model);
-        let one_row = self.one_row;
+        let (one_row, foot) = (self.one_row, self.foot);
         let mut style = Style::default();
         style.size.width = relative(1.0).into();
         style.flex_shrink = 0.0;
@@ -509,9 +659,9 @@ impl Element for Bar {
                 AvailableSpace::Definite(width) => Some(width),
                 AvailableSpace::MinContent | AvailableSpace::MaxContent => None,
             });
-            let count = width.map_or(1, |width| rows(crate::scale::design(f32::from(width)), model));
-            // The one row is as high as the card; its controls are 28 in it, centred, and the text is as high as the row.
-            let high = if one_row { field::ONE_ROW } else { height(count) };
+            let count = width.map_or(1, |width| card_rows(crate::scale::design(f32::from(width)), model));
+            // The one row is as high as the card; its controls are 28 in it, centred, and the text is as high as the row. The foot line is one line of 24 under the card.
+            let high = if foot { field::FOOT_ROW } else if one_row { field::ONE_ROW } else { height(count) };
             size(width.unwrap_or_default(), px(high))
         });
         (layout, ())
@@ -543,11 +693,17 @@ impl Element for Bar {
         let bare = at(Slot::Model)
             .and_then(|ix| self.entries[ix].bare.as_mut())
             .map(|bare| f32::from(bare.layout_as_root(natural, window, cx).width) / factor);
+        // The chip of the model also says less: the mark with the level, and the mark alone (`one_row`).
+        let short = at(Slot::Model).and_then(|ix| {
+            let entry = &mut self.entries[ix];
+            let mark = entry.mark.as_mut().map(|mark| f32::from(mark.layout_as_root(natural, window, cx).width) / factor)?;
+            let level = entry.level.as_mut().map(|level| f32::from(level.layout_as_root(natural, window, cx).width) / factor);
+            Some(Short { level, mark })
+        });
         let compact = at(Slot::Mode)
             .and_then(|ix| self.entries[ix].compact.as_mut())
             .map(|compact| f32::from(compact.layout_as_root(natural, window, cx).width) / factor);
         let width = f32::from(bounds.size.width) / factor;
-        self.remember(Measured { width, items: items.clone(), bare }, window);
         // The chip of the access that has no room for its words and has for its picture says the picture alone (`compact_helps`). The one row is the bar of chips that all
         // stand whole, so it is never compact there; what the card remembers of the bar (`Measured`) is the chips whole in both.
         let narrow = (!self.one_row).then_some(compact).flatten().filter(|&compact| compact_helps(width, &items, compact, bare));
@@ -555,9 +711,31 @@ impl Element for Bar {
             Some(compact) => items.iter().map(|item| if item.slot == Slot::Mode { Item { slot: item.slot, width: compact } } else { *item }).collect(),
             None => items.clone(),
         };
-        // The one row plans the controls, the `+` among them, for the room that the text leaves; the bar of the stacked card has all of its width.
-        let plan = if self.one_row { one_row(width, &planned, bare).plan } else { plan_with_bare(width, &planned, bare) };
+        // The one row plans the controls, the `+` among them, for the room that the words leave; the bar of the stacked card has all of its width, and puts all of its controls in
+        // one row with the model as whole as it can be (`stacked_forms`) where it has no other kind of control.
+        let mut form = Form::Whole;
+        let plan = if self.one_row {
+            let row = one_row(width, &planned, short);
+            form = row.form;
+            row.plan
+        } else if !self.foot && let Some((plan, chosen)) = stacked_forms(width, &planned, short) {
+            form = chosen;
+            plan
+        } else {
+            plan_with_bare(width, &planned, bare)
+        };
         *self.behind.borrow_mut() = plan.behind.clone();
+        self.remember(Measured { width, items: items.clone(), bare, short, chain: plan.rows.iter().any(|row| row.contains(&Slot::Where)) }, window);
+        // The chip of the model that says less where the words of the field need the room (`one_row`, `stacked_forms`).
+        if form != Form::Whole
+            && let Some(ix) = at(Slot::Model)
+        {
+            let shorter = if form == Form::Level { self.entries[ix].level.take() } else { self.entries[ix].mark.take() };
+            if let Some(shorter) = shorter {
+                self.entries[ix].element = shorter;
+                sizes[ix] = self.entries[ix].element.layout_as_root(natural, window, cx);
+            }
+        }
         if narrow.is_some()
             && let Some(ix) = at(Slot::Mode)
             && let Some(compact) = self.entries[ix].compact.take()
@@ -587,9 +765,18 @@ impl Element for Bar {
             return self.place_one_row(&plan, bounds, &mut sizes, &slots, window, cx);
         }
         let gap = gpui_kit::px(GAP * factor);
-        let row_height = gpui_kit::px(crate::scale::lens(HEIGHT));
+        let foot = self.foot;
+        // The foot line is one line of 24 under the card, its chips as high as it; the card's bar is a row of 28.
+        let row_height = gpui_kit::px(crate::scale::lens(if foot { field::FOOT_ROW } else { HEIGHT }));
         let row_gap = gpui_kit::px(crate::scale::lens(GAP));
+        let right_of = move |slot: Slot| if foot { slot.foot_right() } else { slot.right() };
         for (number, row) in plan.rows.iter().enumerate() {
+            let mut row = row.clone();
+            if foot {
+                row.sort_by_key(|slot| slot.foot_order());
+            }
+            // A slot that the plan names and no control stands for (the send, which the foot row has none of) takes no room and no gap.
+            row.retain(|slot| at(*slot).is_some());
             let top = bounds.origin.y + (row_height + row_gap) * number as f32;
             let mut put = |slot: Slot, x: Pixels, window: &mut Window, cx: &mut App| {
                 let Some(ix) = at(slot) else { return };
@@ -600,14 +787,14 @@ impl Element for Bar {
             };
             // The left is laid out from the left edge, and the right from the right edge, which is where the send is.
             let mut x = bounds.origin.x;
-            for &slot in row.iter().filter(|slot| !slot.right()) {
+            for &slot in row.iter().filter(|slot| !right_of(**slot)) {
                 let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
                 put(slot, x, window, cx);
                 x += width + gap;
             }
             let mut end = bounds.origin.x + bounds.size.width;
             let mut right = Vec::new();
-            for &slot in row.iter().rev().filter(|slot| slot.right()) {
+            for &slot in row.iter().rev().filter(|slot| right_of(**slot)) {
                 let width = at(slot).map_or(gpui_kit::px(0.0), |ix| sizes[ix].width);
                 end -= width;
                 right.push((slot, end));
@@ -668,7 +855,11 @@ fn more_menu(behind: Behind, lists: Vec<(Slot, Listing)>) -> impl Fn(PopupMenu, 
 
 /// The overflow: three dots on a round button as high as the bar, that opens the list upward over itself. It is not there while the
 /// controls all fit (the bar does not place it), and it is the only control that the bar adds to what the window makes.
-fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static, cx: &mut Context<ChatView>) -> AnyElement {
+fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static, foot: bool, cx: &mut Context<ChatView>) -> AnyElement {
+    // The card's bar and the foot row each make an overflow, whether they draw it or not (a control is measured before the plan says where it stands), and the library keeps the list
+    // that a button opens, and whether it is open, by the button's id: two buttons of one id are one list, built by the bar that was measured first, so the foot's three dots opened
+    // the card's list, which has nothing behind it. Each has an id of its own; the name that a script knows the dots by is `chat-more` in both.
+    let (id, menu_id) = if foot { ("chat-foot-more", "chat-foot-more-menu") } else { ("chat-more", "chat-more-menu") };
     let look = ButtonCustomVariant::new(cx)
         .color(transparent_black())
         .foreground(theme.text_dim)
@@ -676,18 +867,19 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .active(design::pressed(&theme, Tone::Raised));
     // Made as the round buttons of `widgets::round_button` are, which cannot open a menu: the library draws the picture at three quarters
     // of the size it is given, so this makes it half of the button.
-    let button = Button::new("chat-more-menu")
+    let size = if foot { field::FOOT_CHIP } else { MORE };
+    let button = Button::new(menu_id)
         .custom(look)
         .icon(Icon::empty().path(assets::MORE))
-        .with_size(Size::Size(px(MORE * 2.0 / 3.0)))
+        .with_size(Size::Size(px(size * 2.0 / 3.0)))
         .rounded_full()
-        .size(px(MORE))
+        .size(px(size))
         .p_0()
         .cursor_pointer()
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-more"));
     // Its tooltip is not drawn over the list it opens: the list says what the dots are (`widgets::TipGate`).
-    let wrapper = widgets::list_button("chat-more", button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
+    let wrapper = widgets::list_button(id, button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
     named(wrapper, || "chat-more".to_string()).into_any_element()
 }
 
@@ -722,50 +914,69 @@ fn voice_row() -> PopupMenuItem {
 }
 
 impl ChatView {
-    /// The bar under the field: the `+` (`clip`), what the rule says of the agent's settings (`calm::plan`: the model, and only what differs
-    /// from the usual or is in danger besides), the ring of the context once it is full enough, the voice and the send (`action`), in the
-    /// places that `Bar` gives them. Each is drawn as it always was (a chip is a chip and opens its own menu) and is listed behind the
-    /// overflow as its menu where it did not fit; what the bar does not have at rest is in the menu of the model.
+    /// What a frame knows of the settings of the Thread, made once for the card's bar (the chip of the model) and for the foot line (everything else).
+    pub(super) fn footer_frame(&self, cx: &mut Context<Self>) -> Frame {
+        let view = cx.entity().downgrade();
+        let setup = self.setup(cx);
+        let facts = setup.facts();
+        let calm = calm::plan(&facts);
+        let extras = Rc::new(calm_rows::rows(&calm, &facts, &self.card_theme, &view));
+        Frame { setup, calm, extras }
+    }
+
+    /// The bar of the card: the `+` (`clip`), the model's chip (`model`), the voice and the send (`action`) and, in the one row, the words of the field (`text`), in the places that
+    /// `Bar` gives them. The settings, the chain of where the Thread works and the ring of the context are the foot line under the card (`foot_row`): the owner's A868 to A874
+    /// took everything that is not the writing out of the card, and his A910 (way C) brought the model's chip back into the card's row, as Cursor's field has it, so that the
+    /// field is ONE row whatever the agent has to say about itself.
     pub(super) fn bar(
         &mut self,
         clip: Option<AnyElement>,
         voice: Option<AnyElement>,
         action: AnyElement,
         text: Option<AnyElement>,
-        can_compact: bool,
+        frame: &Frame,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = self.theme;
         let view = cx.entity().downgrade();
         // A control that the bar leaves out is not drawn, and its box is not where it was: the names are made again by the ones drawn now.
-        // (`render` does the same for the chips of the settings, `chat-setting-`, `chat-opt-` and `chat-model-`.)
-        for name in ["chat-attach", "chat-voice", "chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch"] {
+        for name in ["chat-attach", "chat-voice", "chat-model-picker"] {
             forget_named(name);
         }
-        let setup = self.setup(cx);
-        let facts = setup.facts();
-        let calm = calm::plan(&facts);
-        let extras = calm_rows::rows(&calm, &facts, setup.breakdown, can_compact, &self.card_theme, &view);
         let mut entries = Vec::new();
         if let Some(clip) = clip {
-            let view = view.clone();
             entries.push(Entry::new(Slot::Attach, clip).listed(move |menu, _, _| menu.item(attach_row(&view))));
         }
-        // Where the Thread works stands after the `+` in the stacked card's bar; the one row has no room for it (`settle_shape` makes the card stacked where it stands).
-        if text.is_none() {
-            entries.extend(self.where_entry(cx));
-        }
-        entries.extend(self.settings_entries(cx, &setup, &calm, extras).unwrap_or_default());
-        entries.extend(self.plugin_entries(&calm, cx));
-        entries.extend(self.ring_entry(&setup, &calm, can_compact, cx));
+        entries.extend(self.model_entry(cx, &frame.setup, &frame.extras));
         if let Some(voice) = voice {
             entries.push(Entry::new(Slot::Voice, voice).listed(move |menu, _, _| menu.item(voice_row())));
         }
         entries.push(Entry::new(Slot::Send, action));
-        // The text of the field is a control of the bar only where the card is one row (`field::Shape::OneRow`): it stands between the
-        // `+` and the chips.
+        // The words of the field are a control of the bar only where the card is one row (`field::Shape::OneRow`): they stand between the `+` and the model.
         entries.extend(text.map(|text| Entry::new(Slot::Text, text)));
-        Bar::new(entries, self.behind.clone(), self.row.seen.clone(), theme, cx).into_any_element()
+        Bar::new(entries, self.behind.clone(), self.row.seen.clone(), theme, false, cx).into_any_element()
+    }
+
+    /// The foot line under the card, the same in an empty Thread and in one with messages (the owner's A868 to A874; Zeron's and Synara's): at the left how freely the agent acts
+    /// (what `calm::plan` says is worth a chip) and where the Thread works (`folder > branch` and where it runs), at the right the ring of the context; ONE line of
+    /// `field::FOOT_ROW`, with no model in it (A910). Each is drawn as it always was (a chip is a chip and opens its own menu) and is listed behind the overflow as its menu where it
+    /// did not fit. None where nothing stands in it.
+    pub(super) fn foot_row(&mut self, can_compact: bool, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let theme = self.theme;
+        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation"] {
+            forget_named(name);
+        }
+        let Frame { setup, calm, .. } = frame;
+        let mut entries = Vec::new();
+        entries.extend(self.where_entry(cx));
+        entries.extend(self.isolation_entry(cx));
+        entries.extend(self.settings_entries(cx, setup, calm).unwrap_or_default());
+        entries.extend(self.plugin_entries(calm, cx));
+        entries.extend(self.ring_entry(setup, calm, can_compact, cx));
+        if entries.is_empty() {
+            return None;
+        }
+        Some(Bar::new(entries, self.row.foot_behind.clone(), self.row.foot_seen.clone(), theme, true, cx).into_any_element())
     }
 
     /// The buttons that plugins put in the footer, for a bar that has no menu of the model to hold them (`calm::plan`; otherwise they are
@@ -782,7 +993,7 @@ impl ChatView {
             }
             let (plugin, command, name) = (action.plugin.clone(), action.action.clone(), action.probe.clone());
             let button = named(
-                round_button(("chat-plugin", place), action.icon, theme, HEIGHT)
+                round_button(("chat-plugin", place), action.icon, theme, field::FOOT_CHIP)
                     .stop(format!("chat-plugin-{place}"))
                     .tooltip(widgets::tip_with(action.title.clone(), format!("Plugin \u{b7} {}", action.plugin_name), theme))
                     .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {

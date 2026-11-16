@@ -171,14 +171,15 @@ fn codex_with_low_to_ultra_gets_the_track_and_the_agents_own_six_words_in_its_ow
 fn eight_levels_make_a_track_whose_stops_are_a_finger_apart_and_seven_are_a_little_wider() {
     // The geometry is the card's: a track of CARD_W less its two pads and the line, the first and the last stop half a handle and the air (PAD) inside its ends.
     let way = CARD_W - 2.0 * CARD_PAD - 2.0 - 2.0 * PAD;
-    assert_eq!(way, 230.0);
+    // (Mended for the thin strip, A868 to A874: the air at the end of the track is 2 points and not 4, so the way is 238 and not 230.)
+    assert_eq!(way, 238.0);
     let eight = Stops::of(&with_levels(&EIGHT)).expect("eight");
     assert_eq!((eight.len(), eight.top()), (8, 7));
-    assert!((way / eight.top() as f32 - 32.86).abs() < 0.01, "eight stops are 32.9 points apart");
+    assert!((way / eight.top() as f32 - 34.0).abs() < 0.01, "eight stops are 34.0 points apart");
     assert!(way / eight.top() as f32 >= BETWEEN_STOPS, "and that is at least the {BETWEEN_STOPS} points that the brief keeps (the finger needs {})", crate::controls::HIT);
     let seven = Stops::of(&with_levels(&EIGHT[1..])).expect("seven");
     assert_eq!(seven.len(), 7);
-    assert!((way / seven.top() as f32 - 38.33).abs() < 0.01, "seven stops are 38.3 points apart");
+    assert!((way / seven.top() as f32 - 39.67).abs() < 0.01, "seven stops are 39.7 points apart");
     assert!(way / seven.top() as f32 > way / eight.top() as f32, "seven are further apart than eight");
     // The places are even and the keys step one stop, as for any other list.
     assert_eq!(eight.place(7), 1.0);

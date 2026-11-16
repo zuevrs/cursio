@@ -132,9 +132,11 @@ fn codex_has_fast_mode_in_the_menu_of_the_model_under_how_much_it_thinks_and_not
     on.iter_mut().find(|setting| setting.id == "fast-mode").unwrap().current = "true".into();
     let lit = cx.update_window(handle, |_, window, cx| agent_says(window, cx, &terminal, &view, who, &on)).unwrap();
     assert!(lit.contains_key("chat-setting-fast-mode") && lit.contains_key("chat-opt-fast-mode-mark"), "Fast mode is on: {:?}", names_with(&lit, "chat-"));
-    let (fast_chip, model_chip) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"]);
-    assert_eq!((fast_chip.3, fast_chip.1), (model_chip.3, model_chip.1), "it is a chip like the model: as high, on the same row");
-    assert!(fast_chip.0 > model_chip.0 + model_chip.2 && fast_chip.2 < 100.0, "after the model, a short word and not `Fast mode: On`: {fast_chip:?} {model_chip:?}");
+    let (fast_chip, model_chip, foot) = (lit["chat-setting-fast-mode"], lit["chat-setting-model"], lit["chat-foot-line"]);
+    // Mended with build305 (the owner's A910, way C): the model's chip is in the card's row and the foot line under the card has the settings, so Fast mode is a chip of that line: as high as
+    // the line's chips (24, `field::FOOT_CHIP`) and in the middle of the line, under the model's chip. (Before: it was a chip like the model, as high, on the same row, before it.)
+    assert!((fast_chip.3 - field::FOOT_CHIP).abs() <= 0.5 && ((fast_chip.1 + fast_chip.3 / 2.0) - (foot.1 + foot.3 / 2.0)).abs() <= 1.0, "it is a chip of the foot line: as high as its chips, in the middle of it: {fast_chip:?} {foot:?}");
+    assert!(fast_chip.1 >= model_chip.1 + model_chip.3 - 0.5 && fast_chip.2 < 100.0, "under the model's chip, a short word and not `Fast mode: On`: {fast_chip:?} {model_chip:?}");
     let first = the_first_menu(cx, handle);
     assert!(
         !first.contains_key("chat-setting-fast-mode-switch") && names_with(&first, "chat-menu-fast").is_empty() && !lit.contains_key("chat-more"),

@@ -6,8 +6,10 @@
 //! lit tab lists for a query (`entries`), which rows the first menu keeps under the tab row (`rows_for`) and whether a model goes along with a switch of the
 //! agent (`carries`). `model_menu::tabs_view` draws it.
 //!
-//! What the window knows of ANOTHER agent's models is only what a Thread of that agent listed in this run (`small_jobs::listed`): nothing is kept on disk and no
-//! card carries a list. A tab of an agent that has told nothing has no list to show and no list is made up: it has the one row `Continue with Codex`.
+//! What the window knows of ANOTHER agent's models is what a Thread of that agent listed, in this run or in an earlier one (`small_jobs::listed`: the last list is kept
+//! on disk, and a list that is from an earlier run says when it was seen); no card carries a list. A tab of an agent that has never told anything has no list to show and
+//! no list is made up: it has the one row `Continue with Codex`. The last tab is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are
+//! not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
 
 use super::agent_list::{AgentList, AgentRow};
 use super::model_menu::{self, Part};
@@ -64,6 +66,19 @@ pub(super) enum Tab {
     /// The models that were starred, of every agent whose list is known.
     Star,
     Agent(Who),
+    /// The `+` at the end of the row: what the tabs have no place for (`More`).
+    More,
+}
+
+/// What the `+` tab lists, from the window's list of agents.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct More {
+    /// The agents that are here and have no tab because they are not ready: each with the quiet word that says why (`Sign in`, `Failed`).
+    pub(super) waiting: Vec<(Who, String)>,
+    /// The Thread has said nothing: the Terminal is a choice too (`AgentList::terminal`).
+    pub(super) terminal: bool,
+    /// What a choice carries, said once at the foot where something was said in the Thread (`agent_list::foot_words`).
+    pub(super) carries: Option<String>,
 }
 
 /// The row of tabs: the star first, then the agent the Thread is with, then the other agents that are ready, in the order of the window's own list of agents.
@@ -72,11 +87,13 @@ pub(super) struct Tabs {
     pub(super) items: Vec<Tab>,
     /// Which tab is the Thread's own agent: the one that is lit when the menu opens.
     pub(super) own: usize,
+    /// What the last tab, the `+`, lists.
+    pub(super) more: More,
 }
 
 /// The tabs of a Thread's first menu, from the list of agents the window gives (`agent_list`). None where fewer than two agents are ready: a menu with nobody to
 /// switch to has no tab row and is the menu it was. A ready agent is one the list has with no word at its right (`Sign in`, `Failed`); the agent in use is
-/// one whatever its word, because the Thread is with it. An agent that waits for a sign-in has no tab and stays in the list that the row `All agents` opens.
+/// one whatever its word, because the Thread is with it. An agent that waits for a sign-in has no tab and is a row of the `+` tab, with the Terminal and `Add an agent`.
 pub(super) fn tabs(list: &AgentList) -> Option<Tabs> {
     let ready: Vec<&AgentRow> = list.rows.iter().filter(|row| row.in_use || row.word.is_empty()).collect();
     let mut agents: Vec<Who> = Vec::new();
@@ -94,7 +111,10 @@ pub(super) fn tabs(list: &AgentList) -> Option<Tabs> {
     }
     let mut items = vec![Tab::Star];
     items.extend(agents.into_iter().map(Tab::Agent));
-    Some(Tabs { items, own: 1 })
+    items.push(Tab::More);
+    let waiting = list.rows.iter().filter(|row| !(row.in_use || row.word.is_empty())).map(|row| (Who::of(row, false), row.word.clone())).collect();
+    let more = More { waiting, terminal: list.terminal, carries: list.carries.then(|| super::agent_list::foot_words(list.level)) };
+    Some(Tabs { items, own: 1, more })
 }
 
 impl Tabs {
@@ -102,6 +122,7 @@ impl Tabs {
     pub(super) fn placeholder(&self, at: usize) -> String {
         match self.items.get(at) {
             Some(Tab::Agent(who)) => format!("Search {} models\u{2026}", who.name),
+            Some(Tab::More) => "Search agents\u{2026}".to_string(),
             _ => "Search starred models\u{2026}".to_string(),
         }
     }
@@ -135,6 +156,10 @@ pub(super) enum Entry {
     Model(Pick),
     /// The one row of an agent that has told no models: the Thread goes on with it and the menu opens on it once it is up.
     Continue(Who),
+    /// A row of the `+` tab: an agent that waits for a sign-in, the Terminal, the way to add an agent.
+    Door(Door),
+    /// A quiet line that is no row, with the name a script knows it by: when the list of another agent's models was seen, what a choice carries.
+    Said { words: String, probe: &'static str },
     /// What a query that no model has says.
     Nothing,
     /// A quiet line that is no row: the tab has nothing to list, and says why.
@@ -144,7 +169,38 @@ pub(super) enum Entry {
 impl Entry {
     /// Whether a press on the line does something: a model, Fast mode, the row of an agent that has told nothing.
     pub(super) fn is_row(&self) -> bool {
-        matches!(self, Entry::Fast | Entry::Model(_) | Entry::Continue(_))
+        matches!(self, Entry::Fast | Entry::Model(_) | Entry::Continue(_) | Entry::Door(_))
+    }
+}
+
+/// A row of the `+` tab.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum Door {
+    /// An agent that is here and is not ready, with the quiet word at the right of its row: a choice is what the row `All agents` made of it.
+    Agent { who: Who, word: String },
+    /// This tab becomes a plain shell, in the same pane and folder (`agent_list::TERMINAL`).
+    Terminal,
+    /// The Agents page of Settings (`agent_list::ADD_AGENT`).
+    Add,
+}
+
+impl Door {
+    /// What the window is told of a press on it (`ChatEvent::PickAgent`).
+    pub(super) fn id(&self) -> String {
+        match self {
+            Door::Agent { who, .. } => who.id.clone(),
+            Door::Terminal => super::agent_list::TERMINAL.to_string(),
+            Door::Add => super::agent_list::ADD_AGENT.to_string(),
+        }
+    }
+
+    /// The words a query is looked for in.
+    fn words(&self) -> &str {
+        match self {
+            Door::Agent { who, .. } => &who.name,
+            Door::Terminal => "Terminal",
+            Door::Add => "Add an agent",
+        }
     }
 }
 
@@ -154,6 +210,8 @@ pub(super) struct Facts<'a> {
     pub(super) own: &'a ModelControl,
     pub(super) seen: &'a dyn Fn(&str) -> Vec<(String, String)>,
     pub(super) starred: &'a dyn Fn(&str) -> Vec<String>,
+    /// How long ago the list of another agent was seen, in words (`3d ago`), for the agent with this key where its list is from an earlier run and not from a Thread of this one.
+    pub(super) when: &'a dyn Fn(&str) -> Option<String>,
 }
 
 /// What tab `at` lists for `query`. A tab of the Thread's own agent lists what its menu of models always listed (Fast mode, the models by group, the starred ones first
@@ -164,6 +222,7 @@ pub(super) fn entries(tabs: &Tabs, at: usize, query: &str, facts: &Facts<'_>) ->
         Some(Tab::Star) => starred(tabs, query, facts),
         Some(Tab::Agent(who)) if who.own => own(who, query, facts),
         Some(Tab::Agent(who)) => other(who, query, facts),
+        Some(Tab::More) => doors(&tabs.more, query),
         None => Vec::new(),
     }
 }
@@ -208,7 +267,33 @@ fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     }
     // The starred models stand first, each side in the order the agent gave its rows (`model_stars::starred_first`).
     let (first, rest): (Vec<&ModelRow>, Vec<&ModelRow>) = rows.iter().partition(|row| stars.contains(&row.value));
-    first.into_iter().chain(rest).map(|row| Entry::Model(pick_of(who, row))).collect()
+    // A list from an earlier run says when it was seen: the agent may list other models now.
+    let dated = who.key.and_then(|key| (facts.when)(key)).map(|ago| Entry::Said { words: format!("As {} listed them {ago}", who.name), probe: "chat-model-dated" });
+    dated.into_iter().chain(first.into_iter().chain(rest).map(|row| Entry::Model(pick_of(who, row)))).collect()
+}
+
+/// What the `+` tab lists for `query`: the Terminal (for a Thread that has said nothing), the agents that wait for a sign-in, `Add an agent`, and under them the quiet line
+/// that says what a choice carries. A query keeps the rows whose words have all of its words.
+fn doors(more: &More, query: &str) -> Vec<Entry> {
+    let words = model_search::words_of(query);
+    let mut rows: Vec<Door> = Vec::new();
+    if more.terminal {
+        rows.push(Door::Terminal);
+    }
+    rows.extend(more.waiting.iter().map(|(who, word)| Door::Agent { who: who.clone(), word: word.clone() }));
+    rows.push(Door::Add);
+    rows.retain(|row| {
+        let name = row.words().to_lowercase();
+        words.iter().all(|word| name.contains(word.as_str()))
+    });
+    if rows.is_empty() {
+        return vec![Entry::Nothing];
+    }
+    let mut out: Vec<Entry> = rows.into_iter().map(Entry::Door).collect();
+    if let Some(carries) = more.carries.as_ref().filter(|_| words.is_empty()) {
+        out.push(Entry::Said { words: carries.clone(), probe: "agent-list-foot" });
+    }
+    out
 }
 
 fn starred(tabs: &Tabs, query: &str, facts: &Facts<'_>) -> Vec<Entry> {

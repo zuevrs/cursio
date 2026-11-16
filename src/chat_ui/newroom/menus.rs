@@ -18,9 +18,9 @@ const FIRST_AROUND: f32 = 10.0;
 const BETWEEN: f32 = 2.0;
 /// A hairline of the first menu with its air: one point of line and two over it and under it.
 const RULE: f32 = 5.0;
-/// How tall the block of the levels is where the agent words none of its levels: its padding, the name, `Faster` and `Smarter`, the track and `Recommended`
-/// (a window test holds it to the block that is drawn). It was taken as 150 for every agent, which put the field down in panes that the menu fits.
-const EFFORT_BLOCK: f32 = 120.0;
+/// How tall the strip of the levels is where the agent words none of its levels: its air, the title and the level's name on one line, and the track
+/// (`effort_card::STRIP_BLOCK`; a window test holds it to the strip that is drawn). It was 120 with `Faster`, `Smarter` and `Recommended` under and over the track.
+const EFFORT_BLOCK: f32 = effort_card::STRIP_BLOCK;
 /// What the block keeps under the track where the agent words its levels: two lines of the small print (`effort_card::card`, `room`), so that the block is
 /// as tall on a level with a short note as on one with a long one.
 const EFFORT_NOTE: f32 = 2.0 * MENU_SMALL_LINE;
@@ -132,18 +132,27 @@ pub(in crate::chat_ui) fn left(said: &crate::limits::Said) -> f32 {
 /// hairlines that stand where `render` puts them, and the block of the levels where the agent's levels go from less to more. `agent_row` is whether
 /// the menu has the row of the agent at its head (the window can switch the agent of this Thread).
 pub(in crate::chat_ui) fn first(control: &ModelControl, extras: usize, agent_row: bool) -> f32 {
-    first_plan(control, extras, agent_row, None)
+    first_plan(control, extras, agent_row, None, 0)
 }
 
-/// The same for a menu that has the row of tabs at its head (`agent_tabs`, where two agents are ready; the row `Agent` is there then): the head is one child, as tall as its row
-/// of tabs, hairline, field and list (`agent_tabs::head_height`, the list as tall as it can be), with a hairline under it, and the row `Model` is the head's list and is not
-/// counted. `model_door` is omp, whose row `Model` stays as the door to its own window.
-pub(in crate::chat_ui) fn first_tabbed(control: &ModelControl, extras: usize, model_door: bool) -> f32 {
-    first_plan(control, extras, true, Some(model_door))
+/// The same for a menu that has the row of tabs at its head (`agent_tabs`, where two agents are ready; the row `Agent` is not there then, the `+` tab has what it had): the head is one
+/// child, as tall as its row of tabs, hairline, field and list (`agent_tabs::head_height` of `list_rows` rows: `agent_tabs::list_rows` where the room is not short, else fewer, down to
+/// `agent_tabs::LEAST_ROWS`: `newroom::menu_fit`), with a hairline under it, and the row `Model` is the head's list and is not counted. `model_door` is omp, whose row `Model` stays as
+/// the door to its own window.
+pub(in crate::chat_ui) fn first_tabbed(control: &ModelControl, extras: usize, model_door: bool, list_rows: usize) -> f32 {
+    first_plan(control, extras, false, Some(model_door), list_rows)
 }
 
-/// `first` and `first_tabbed`: `tabs` is none for a menu with no row of tabs, and says whether the agent has the door to its models' window for one that has.
-fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabs: Option<bool>) -> f32 {
+/// How tall everything under the head of a menu with the row of tabs is: the rows, the hairlines, the block of the levels and the lines under it, with the gaps between them and the one
+/// that follows the head. A tab that is not the Thread's own agent's has none of it, and its list is that much taller, so the menu keeps its height while the tabs are walked.
+pub(in crate::chat_ui) fn below_head(control: &ModelControl, extras: usize, model_door: bool) -> f32 {
+    let least = agent_tabs::LEAST_ROWS;
+    first_plan(control, extras, false, Some(model_door), least) - FIRST_AROUND - agent_tabs::head_height(least)
+}
+
+/// `first` and `first_tabbed`: `tabs` is none for a menu with no row of tabs, and says whether the agent has the door to its models' window for one that has; `list_rows` is the
+/// rows of the head's list then.
+fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabs: Option<bool>, list_rows: usize) -> f32 {
     let block = effort_card::takes_a_card(control);
     let mut parts = agent_tabs::rows_for(control, tabs.is_some(), tabs == Some(true));
     if block {
@@ -161,14 +170,14 @@ fn first_plan(control: &ModelControl, extras: usize, agent_row: bool, tabs: Opti
     // the words under it, counted in lines as a note is, and a hairline over it.
     let forced = control.forced.as_ref().filter(|_| !block);
     let forced_height = forced.map_or(0.0, |forced| 2.0 * S1 + MENU_WORDS_LINE + BETWEEN + lines(&forced.words, FORCED_WIDTH) * MENU_SMALL_LINE);
-    let rule_forced = forced.is_some() && shown + extras > 0;
+    let rule_forced = forced.is_some() && (shown + extras > 0 || tabs.is_some());
     // Where the agent's own report says its last turn ran at another level than the one that was set (`ModelControl::ran`) one quiet line stands last, under the block or the forced level's line,
     // with no hairline: the air over and under it, and its words counted in lines as a note is.
     let ran = control.ran.as_deref();
     let ran_height = ran.map_or(0.0, |ran| 2.0 * S1 + lines(ran, FORCED_WIDTH) * MENU_SMALL_LINE);
     let rows = shown + extras;
     // The head of a menu with a row of tabs, and the hairline under it (`ModelMenu::render`: it stands where there is any row or the block under it).
-    let head = tabs.map_or(0.0, |_| agent_tabs::head_height(agent_tabs::list_rows(control)));
+    let head = tabs.map_or(0.0, |_| agent_tabs::head_height(list_rows));
     let rule_head = tabs.is_some() && (rows > 0 || block);
     let rules = usize::from(rule_model) + usize::from(rule_extras) + usize::from(rule_block) + usize::from(rule_forced) + usize::from(rule_head);
     let children = rows + rules + usize::from(block) + usize::from(forced.is_some()) + usize::from(ran.is_some()) + usize::from(tabs.is_some());

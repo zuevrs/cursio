@@ -259,10 +259,11 @@ fn the_ring_is_always_in_the_bar_where_the_agent_says_its_context_and_nowhere_el
         }
         let calm = calm::plan(&Facts { footer: &footer, usage: None, left: None, door: None, plugins: &[] });
         assert!(!calm.has(Slot::Ring), "{label}: the agent says nothing of its context, so no ring");
-        // What it cost, with no window size, is no context: a hosted bar has no ring for it (the row of the model's menu has the cost).
+        // What it cost, with no window size, is no context but it is the words of the ring's own button (`cursor::usage_ring`): the menu of the model has no row for the cost since the
+        // owner's A870, so the ring stands for every agent that says one, and no agent loses the cost with the row.
         let cost_only = Usage { used: 5, size: 0, cost: Some(Cost { amount: 0.3, currency: "USD".into() }) };
         let calm = calm::plan(&Facts { footer: &footer, usage: Some(&cost_only), left: None, door: None, plugins: &[] });
-        assert_eq!(calm.has(Slot::Ring), footer.model.is_none(), "{label}: a bar with no model chip keeps the ring for a cost, as it did");
+        assert!(calm.has(Slot::Ring), "{label}: a cost with no window is the words of the ring, so the ring stands for it");
     }
 }
 
@@ -354,9 +355,11 @@ fn the_parts_are_cut_between_whole_clusters_and_the_tip_has_all_of_them() {
     assert!(whole(branch, family), "the branch is whole families: {branch:?}");
 }
 
+/// Mended to the new fact (build305, the owner's A910, way C: an empty Thread and one with messages are one look): the chain stands at EVERY width, from the least pane up, and shrinks
+/// from the right in a narrow foot line and never goes (design57 had it from 420 points, and the row over the field stood under that). Held here: `branch_chip::CHAIN_FROM` is 0.
 #[test]
-fn the_chain_is_there_from_420_points_and_not_under_it() {
-    assert!(!stands(419.0) && stands(420.0) && stands(700.0) && stands(1_100.0));
+fn the_chain_is_there_at_every_width_and_the_row_over_the_field_is_not_what_says_the_folder_under_420() {
+    assert!(stands(0.0) && stands(200.0) && stands(300.0) && stands(419.0) && stands(420.0) && stands(700.0) && stands(1_100.0));
 }
 
 // ---- the foot as data: what stands in the bar at 420, 700 and 1,100 points

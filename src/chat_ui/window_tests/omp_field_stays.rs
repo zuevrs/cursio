@@ -19,6 +19,10 @@ const HEIGHT: f32 = 600.0;
 /// How near is the same place: the middle has a point of its own at times (`newroom::pad_for`), and a move is tens of points.
 const SAME: f32 = 1.0;
 
+/// How far over the pane's foot the bottom of a field that stands at the foot is: the 40 points that it was, and the foot row of 32 that stands under the card in every Thread (the
+/// model, the access and the ring are under the field now, the owner's A868 to A874), so a field at the foot ends 72 points over it and a field in the middle hundreds.
+pub(super) const AT_THE_FOOT: f32 = 40.0 + field::FOOT_ROW;
+
 /// How the pane of a Thread that has just begun came to be, as the window that made it knows before the program says a word.
 #[derive(Clone, Copy)]
 pub(super) enum Begins {
@@ -256,7 +260,7 @@ fn stays(frames: &[Frame], what: &str) {
 fn comes_down_gliding(frames: &[Frame], what: &str) {
     let (first, last) = (&frames[0], frames.last().unwrap());
     assert!(first.middle && first.top() > HEIGHT / 3.0 && first.bottom() < HEIGHT * 2.0 / 3.0, "{what}: it first stands in the middle:\n{}", timeline(frames));
-    assert!(!last.middle && HEIGHT - last.bottom() < 40.0, "{what}: it ends at the foot:\n{}", timeline(frames));
+    assert!(!last.middle && HEIGHT - last.bottom() < AT_THE_FOOT, "{what}: it ends at the foot:\n{}", timeline(frames));
     assert!(frames.iter().any(|frame| frame.moving), "{what}: it glides, and does not jump:\n{}", timeline(frames));
     let tops: Vec<f32> = frames.iter().map(Frame::top).collect();
     assert!(tops.windows(2).all(|pair| pair[1] >= pair[0] - 0.01), "{what}: it only goes down: {tops:?}\n{}", timeline(frames));
@@ -278,7 +282,7 @@ fn in_the_middle(frames: &[Frame], what: &str) {
 pub(super) fn at_the_foot(frames: &[Frame], what: &str) {
     stays(frames, what);
     let first = &frames[0];
-    assert!(!first.middle && HEIGHT - first.bottom() < 40.0, "{what}: it stands at the foot:\n{}", timeline(frames));
+    assert!(!first.middle && HEIGHT - first.bottom() < AT_THE_FOOT, "{what}: it stands at the foot:\n{}", timeline(frames));
 }
 
 /// The frames from the moment `at` on, with the last one before it first: where a move that something told then begins from.
@@ -512,7 +516,7 @@ fn a_session_that_was_asked_for_and_loads_with_nothing_in_it_keeps_its_field_at_
     // The first message comes in over the field where it stands: the field is at the foot in every frame of it, and on no move.
     assert!(!said.is_empty(), "frames after the message");
     assert!(
-        said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < 40.0),
+        said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < AT_THE_FOOT),
         "the first message does not take the field anywhere:\n{}",
         timeline(&frames)
     );
@@ -538,7 +542,7 @@ fn a_thread_that_was_started_with_a_line_of_resume_and_loads_with_nothing_in_it_
         "once it is up the room is the plain one, and it asks for no middle:\n{}",
         timeline(&frames)
     );
-    assert!(!said.is_empty() && said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < 40.0), "and the first message takes the field nowhere:\n{}", timeline(&frames));
+    assert!(!said.is_empty() && said.iter().all(|frame| !frame.middle && !frame.moving && HEIGHT - frame.bottom() < AT_THE_FOOT), "and the first message takes the field nowhere:\n{}", timeline(&frames));
 }
 
 #[gpui_kit::test]

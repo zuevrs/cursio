@@ -1,5 +1,5 @@
 //! No empty floor under the block of the levels (`build126_menus_and_cards_plain`, t1; the owner asked why the gap under the reasoning is so big).
-//! The block ends under `Recommended` and the card's own padding: from the bottom of that word to the bottom of the panel it is at most 24 points,
+//! The block ends under the track and the card's own padding (the thin strip of A868 to A874 has no words under the track): from the bottom of the track to the bottom of the panel it is at most 24 points,
 //! for an agent whose levels carry words of their own (a tip each, as ACP gives them) and for one whose levels carry none, at every width of a pane.
 //! The room for the lit level's tip is reserved only while some level has one and only as tall as the tallest tip, and it stands over the track,
 //! inside the card's rhythm, so that the track does not move under the hand when the handle goes from a level with a tip to one without.
@@ -8,7 +8,7 @@ use super::effort_card::{FIVE, settings_with, without_motion};
 use super::effort_card_widths::in_a_pane;
 use super::*;
 
-/// The panel and the card's padding together: the least that stands under `Recommended` (`CARD_PAD` of the card, 4 points of the panel).
+/// The panel and the card's padding together: the least that stands under the track (`STRIP_PAD` of the strip, 4 points of the panel and its edge).
 const FLOOR_AT_MOST: f32 = 24.0;
 
 /// An agent whose levels carry words of their own, as Codex's do: one line for a short tip, two for a long one, and none for the level that is the
@@ -43,10 +43,10 @@ fn menu_at(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<T
     .unwrap()
 }
 
-/// How far the panel ends under the bottom of `Recommended`.
+/// How far the panel ends under the bottom of the track.
 fn floor(boxes: &Boxes) -> f32 {
-    let (menu, recommended) = (boxes["chat-model-menu"], boxes["chat-effort-recommended"]);
-    (menu.1 + menu.3) - (recommended.1 + recommended.3)
+    let (menu, track) = (boxes["chat-model-menu"], boxes["chat-effort-track"]);
+    (menu.1 + menu.3) - (track.1 + track.3)
 }
 
 /// How far the track ends over the bottom of the panel: what does not change while the handle goes from one level to another.
@@ -56,7 +56,7 @@ fn track_height_over_the_floor(boxes: &Boxes) -> f32 {
 }
 
 #[gpui_kit::test]
-fn the_panel_ends_within_24_points_under_recommended_where_no_level_has_a_tip(cx: &mut TestAppContext) {
+fn the_panel_ends_within_24_points_under_the_track_where_no_level_has_a_tip(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = in_a_pane(cx, (56.0, 8.0));
     let mut seen = Vec::new();
     without_motion(cx, |cx| {
@@ -68,12 +68,12 @@ fn the_panel_ends_within_24_points_under_recommended_where_no_level_has_a_tip(cx
         }
     });
     // The numbers are printed for the report (`--nocapture`), and the test says all of them at once when one is too big.
-    eprintln!("floor under Recommended, no tip anywhere (pane width, points): {seen:?}");
-    assert!(seen.iter().all(|(_, under)| *under <= FLOOR_AT_MOST), "no tip anywhere: more than {FLOOR_AT_MOST} points under Recommended (pane width, points): {seen:?}");
+    eprintln!("floor under the track, no tip anywhere (pane width, points): {seen:?}");
+    assert!(seen.iter().all(|(_, under)| *under <= FLOOR_AT_MOST), "no tip anywhere: more than {FLOOR_AT_MOST} points under the track (pane width, points): {seen:?}");
 }
 
 #[gpui_kit::test]
-fn the_panel_ends_within_24_points_under_recommended_where_some_levels_have_a_tip_whichever_is_lit(cx: &mut TestAppContext) {
+fn the_panel_ends_within_24_points_under_the_track_where_some_levels_have_a_tip_whichever_is_lit(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = in_a_pane(cx, (56.0, 8.0));
     let mut seen = Vec::new();
     without_motion(cx, |cx| {
@@ -86,10 +86,10 @@ fn the_panel_ends_within_24_points_under_recommended_where_some_levels_have_a_ti
             }
         }
     });
-    eprintln!("floor under Recommended, some levels have a tip (pane width, lit level, points): {seen:?}");
+    eprintln!("floor under the track, some levels have a tip (pane width, lit level, points): {seen:?}");
     assert!(
         seen.iter().all(|(_, _, under)| *under <= FLOOR_AT_MOST),
-        "some levels have a tip: more than {FLOOR_AT_MOST} points under Recommended (pane width, lit level, points): {seen:?}"
+        "some levels have a tip: more than {FLOOR_AT_MOST} points under the track (pane width, lit level, points): {seen:?}"
     );
 }
 
@@ -122,13 +122,13 @@ fn the_track_does_not_move_when_the_handle_goes_from_a_level_with_a_tip_to_one_w
 }
 
 #[gpui_kit::test]
-fn the_tip_of_the_lit_level_is_drawn_in_the_block_over_the_track_and_never_under_recommended(cx: &mut TestAppContext) {
+fn the_tip_of_the_lit_level_is_drawn_in_the_block_over_the_track(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = in_a_pane(cx, (56.0, 8.0));
     without_motion(cx, |cx| {
         let boxes = menu_at(cx, handle, &terminal, &view, (56.0, 8.0), 700.0, &settings_with(&TIPS, "high"));
-        let (card, note, track, recommended) = (boxes["chat-effort-card"], boxes["chat-effort-note"], boxes["chat-effort-track"], boxes["chat-effort-recommended"]);
+        let (card, note, track) = (boxes["chat-effort-card"], boxes["chat-effort-note"], boxes["chat-effort-track"]);
         assert!(note.1 + note.3 <= track.1 + 0.5, "the tip is over the track: {note:?} over {track:?}");
-        assert!(note.1 + note.3 <= recommended.1 + 0.5, "and so over Recommended: {note:?} over {recommended:?}");
+        assert!(!boxes.contains_key("chat-effort-recommended"), "no words stand under the track: {:?}", names_with(&boxes, "chat-effort-"));
         assert!(note.0 >= card.0 - 0.5 && note.0 + note.2 <= card.0 + card.2 + 0.5, "and inside the card: {note:?} in {card:?}");
         cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
     });

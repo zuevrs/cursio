@@ -602,15 +602,14 @@ impl ChatView {
                     .line_height(px(field::LINE)),
             );
         let input = named(input, || "chat-input".to_string());
-        // What goes along the bottom control bar of the composer, with no rule above it (the field is one card): the `+` attachment
-        // button, the model and the setting chips (mode, effort) on the left, and the ring of the context, the voice and the Send/Stop
-        // button on the right, one row of 28 point controls (`slots`). Nothing in it is made smaller to fit, and nothing wraps: what the
-        // room is too short for is listed behind the overflow, the send and the model last, so that no label is cut short in a narrow pane.
-        // In the one row the text is the bar's own control, between the `+` at the left and the chips at the right; in the stacked card it stands over
-        // the bar, with nothing above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
+        // What goes along the bottom control bar of the card, with no rule above it (the field is one card): the `+` attachment button at the left, and the voice and the
+        // Send/Stop button at the right, one row of 28 point controls (`slots`). The model, the settings, where the Thread works and the ring of the context are the foot row
+        // under the card (`foot_row`). In the one row the text is the bar's own control, between the `+` and the voice; in the stacked card it stands over the bar, with nothing
+        // above the bar (the text has its own room over it) and `field::BOTTOM` under, as the numbers of `field.rs` say.
         let one_row = shape == field::Shape::OneRow;
         let (inside, stacked_text) = if one_row { (Some(self.row_text(input, usable, cx)), None) } else { (None, Some(input)) };
-        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, agent_up && !working, cx);
+        let frame = self.footer_frame(cx);
+        let bar = self.bar(clip.map(IntoElement::into_any_element), voice.map(IntoElement::into_any_element), action.into_any_element(), inside, &frame, cx);
         let bottom = div().w_full().min_w_0().px(px(field::SIDE_CONTROLS)).when(!one_row, |this| this.pb(px(field::BOTTOM))).child(bar);
         // What is going on, and the chips of the plan, the queued follow-ups and the changes, stand on the top edge of the composer card in one line,
         // the strip with the branch and the ring under it, and the prompt that is being answered, with the drawer of to-dos
@@ -637,6 +636,8 @@ impl ChatView {
         // stand in one row.
         let band_height = field::rest_height(self.row.rest);
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
+        // The foot row under the card (`slots::Bar::new` with `foot`): the same in an empty Thread and in one with messages, and none where a band stands in the card's place.
+        let foot_row = if band.is_none() { self.foot_row(agent_up && !working, &frame, cx) } else { None };
         // The working line and the chips of the row are ONE line on the card's top edge, half over it, the working line first (`foot_chips`): it is no part of
         // the flow, so nothing moves when a chip comes or goes, and it stands in the same place whatever it holds.
         let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
@@ -768,6 +769,8 @@ impl ChatView {
                             .flex_col()
                             .children(offers)
                             .child(div().w_full().min_w_0().relative().flex().flex_col().children(over.card).child(field).children(over.line))
+                            // The foot line's room is held whether anything stands in it or not (`field::FOOT_ROW`): one line of 24 right under the card, with the chips in the middle of it.
+                            .child(named(div().w_full().min_w_0().flex_none().h(px(field::FOOT_ROW)).px(px(field::SIDE_CONTROLS)).flex().items_center().child(div().w_full().min_w_0().children(foot_row)), || "chat-foot-line".to_string()))
                             .when(middle, |this| this.child(self.anchor_mark())),
                     ),
                 )

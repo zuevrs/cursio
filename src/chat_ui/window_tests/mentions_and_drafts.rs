@@ -1122,17 +1122,20 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
     .unwrap();
     shut(cx);
 
-    // The plan is nearly gone: the chip stands after the model's chip, in the same row, as high as it is, and it stands in the menu as well.
+    // The plan is nearly gone: the chip stands in the foot line under the card, at its right with the ring, as high as the line's chips, and it stands in the menu as well.
+    // (Mended with build305, the owner's A910, way C: it stood after the model's chip in the same row; the model is in the card's row now and the foot line is ONE line of 24.)
     drop(plenty);
     let danger = crate::limits::told_in_test("Claude Code", nearly_gone.clone());
     cx.update_window(handle, |_, window, cx| {
         let all = drawn(window, cx);
         let at = |name: &str| all.get(name).copied().unwrap_or_else(|| panic!("`{name}` is drawn: {all:?}"));
-        let (chip, model) = (at("chat-plan-left"), at("chat-model-picker"));
-        assert!(model.0 + model.2 <= chip.0 + 1.0, "after the model: {model:?} {chip:?}");
-        assert!(all.contains_key("chat-opt-mode"), "and the access chip, which is always there, is in the row with it: {all:?}");
-        assert!(((chip.1 + chip.3 / 2.0) - (model.1 + model.3 / 2.0)).abs() <= 1.0, "in the row of the model: {chip:?} {model:?}");
-        assert!((chip.3 - model.3).abs() <= 1.0, "as high as a chip of the bar: {chip:?} {model:?}");
+        let (chip, model, field) = (at("chat-plan-left"), at("chat-model-picker"), at("chat-field"));
+        assert!(model.1 + model.3 <= field.1 + field.3 + 0.5 && chip.1 >= field.1 + field.3 - 0.5, "the model is in the card and the chip in the foot line under it: {model:?} {chip:?} {field:?}");
+        assert!(all.contains_key("chat-opt-mode"), "and the access chip, which is always there, is in the line with it: {all:?}");
+        let (mode, ring) = (at("chat-opt-mode"), all.get("chat-usage").copied());
+        assert!(((chip.1 + chip.3 / 2.0) - (mode.1 + mode.3 / 2.0)).abs() <= 1.0, "in the line of the access chip: {chip:?} {mode:?}");
+        assert!((chip.3 - field::FOOT_CHIP).abs() <= 0.5, "as high as a chip of the foot line: {chip:?}");
+        assert!(ring.is_none_or(|ring| chip.0 + chip.2 <= ring.0 + 0.5), "before the ring, which ends the line: {chip:?} {ring:?}");
         assert!((40.0..110.0).contains(&chip.2), "as wide as `5% left` and a chip's padding: {chip:?}");
         click_on(window, cx, "chat-setting-model");
         assert!(drawn_again(window, cx).contains_key("chat-model-row-left"), "the menu still has its row of the plan");
@@ -1141,8 +1144,9 @@ fn how_much_of_the_plan_is_left_is_a_row_of_the_models_menu_and_a_chip_of_the_ba
     shut(cx);
 
     cx.update_window(handle, |_, window, cx| {
-        // Where the room is short the chip is the first to go and the model stays.
-        window.resize(gpui_kit::size(px(340.0), px(760.0)));
+        // Where the room is short the chip is the first to go and the model stays. (Mended with build305: the foot line has its own room, the access and the ring first, so the chip stands
+        // in a pane of 340 and goes in one of 200, and the model is in the card, which has the room of the whole card.)
+        window.resize(gpui_kit::size(px(200.0), px(760.0)));
         window.bounds_changed(cx);
         let narrow = drawn(window, cx);
         assert!(narrow.contains_key("chat-model-picker"), "the model stays: {narrow:?}");
@@ -1226,8 +1230,11 @@ fn a_level_or_a_mode_that_the_footer_no_longer_has_is_not_known_to_the_probe_any
     .unwrap();
 }
 
+// Mended with build305 (the owner's A910, way C; it was `a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_first_and_then_its_name`): the chip of the model is in
+// the card's row and says less in a new order, the WHOLE chip (the mark, the name and how much it thinks), then the mark with the level, then the mark alone, each as the words of the
+// field would have less than their 160 (`field::TEXT_LEAST`); it is the level that stays and the name that goes first, and a name is never cut in half.
 #[gpui_kit::test]
-fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_first_and_then_its_name(cx: &mut TestAppContext) {
+fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_forms_and_never_half_of_itself(cx: &mut TestAppContext) {
     // The longest names that agents have: an omp model with its notes, and one of forty characters; each with a level that the agent says.
     let names = [("llm-router/deepseek", "DeepSeek-V4.1-Flash (auto, off-peak)"), ("a-40-character-model-name-from-a-gateway", "a-40-character-model-name-from-a-gateway")];
     let (_guard, handle, terminal, view) = chat_window(cx, true, Vec::new());
@@ -1238,12 +1245,9 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_fi
             setting("thinking", "Thinking", "thought_level", "medium", "Medium"),
         ];
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items }], cx));
-        let mut natural = None;
-        // (the level is drawn, the name is cut) for each width, from the widest pane down: the level goes before the name is cut and never
-        // comes back in a narrower one.
-        let mut seen: Vec<(f32, bool, bool)> = Vec::new();
-        // The widest pane first: what the words need is what the chip is there. 240 is narrower than any pane there is, and is there to make
-        // the row too narrow for the chip (the row has room for the mark and the caret there, and for little of the name).
+        // The form of the chip for each width, from the widest pane down: 0 the whole chip, 1 the mark with the level, 2 the mark alone; and whether the card is the row there (it is the stacked card
+        // under a pane of about 268, `field::shape`).
+        let mut seen: Vec<(f32, u8, bool)> = Vec::new();
         for width in [900.0f32, 480.0, 420.0, 380.0, 360.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
@@ -1254,46 +1258,49 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_gives_up_how_much_it_thinks_fi
                 window.render_frame(cx);
                 let boxes = boxes_drawn();
                 let (field, chip) = (boxes["chat-field"], boxes["chat-setting-model"]);
-                let words = boxes["chat-model-name"];
-                let level = boxes.get("chat-model-level").copied();
-                if natural.is_none() {
-                    natural = Some((words.2, level.expect("the level is drawn in the widest pane").2, chip.2));
-                }
-                let (natural_words, natural_level, natural_chip) = natural.expect("measured in the widest pane");
-                assert!(chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0, "{name}: the chip sticks out of the card at {width}px: {chip:?} {field:?}");
-                let cut = words.2 + 1.0 < natural_words;
+                let (words, level) = (boxes.get("chat-model-name").copied(), boxes.get("chat-model-level").copied());
+                let rank = if words.is_some() { 0 } else if level.is_some() { 1 } else { 2 };
+                assert!(
+                    chip.0 >= field.0 - 1.0 && chip.0 + chip.2 <= field.0 + field.2 + 1.0 && chip.1 >= field.1 - 0.5 && chip.1 + chip.3 <= field.1 + field.3 + 0.5,
+                    "{name}: the chip is inside the card at {width}px: {chip:?} {field:?}"
+                );
                 if let Some(level) = level {
-                    assert!(level.0 + level.2 <= chip.0 + chip.2 + 0.5 && level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name and inside the chip at {width}px: {level:?} {words:?} {chip:?}");
-                    // How much it thinks is as wide as its words are in a wide pane, or it is not there: it is never half of itself.
-                    assert!((level.2 - natural_level).abs() <= 1.0, "{name}: the level is cut at {width}px: {} wide where its words need {natural_level}", level.2);
-                    assert!(!cut, "{name}: the name is cut at {width}px while the level is still there: {} against {natural_words}", words.2);
+                    assert!(level.0 >= chip.0 - 0.5 && level.0 + level.2 <= chip.0 + chip.2 + 0.5, "{name}: the level is inside the chip at {width}px: {level:?} {chip:?}");
+                    // How much it thinks is there whole or is not there: it is never half of itself.
+                    assert!(level.2 >= 20.0, "{name}: the level is cut at {width}px: {} wide", level.2);
                 }
-                // The chip is as wide as its words, unless the row is narrower than they are: then it is the whole of what is left of the
-                // row (the overflow and the send are after it, 4 apart, and end the row) and the level and then the name gave way.
-                let (more, send) = (boxes.get("chat-more").copied().unwrap_or_default(), boxes["chat-send"]);
-                let whole_row = boxes.contains_key("chat-more")
-                    && (more.0 - (chip.0 + chip.2) - slots::GAP).abs() <= 0.5
-                    && (send.0 - (more.0 + more.2) - slots::GAP).abs() <= 0.5;
-                if cut {
-                    assert!(whole_row && level.is_none(), "{name}: the name is cut at {width}px, so the chip is the whole of its row and has given up its level: {chip:?} where its words need {natural_chip}");
-                } else if level.is_none() {
-                    assert!((words.2 - natural_words).abs() <= 1.0, "{name}: the level is gone and the name is whole at {width}px: {} against {natural_words}", words.2);
+                if let (Some(words), Some(level)) = (words, level) {
+                    assert!(level.0 >= words.0 + words.2 - 0.5, "{name}: the level is after the name at {width}px: {level:?} {words:?}");
                 }
-                if width >= 480.0 {
-                    assert!(chip.2 + 1.0 >= natural_chip && level.is_some(), "{name}: a pane of {width}px has room for the whole chip: {} against {natural_chip}", chip.2);
+                // The words of the field keep their 160 where the chip says more than its mark: the mark alone is the last that it gives up.
+                if let Some(input) = boxes.get("chat-input")
+                    && (field.3 - field::ONE_ROW).abs() <= 0.5
+                    && rank < 2
+                {
+                    assert!(input.2 >= field::TEXT_LEAST - 0.5, "{name}: the words have {} points at {width}px while the chip still says more than its mark: {input:?}", input.2);
                 }
-                // Mended to the new fact (the effort word goes first): the name used to be cut at 300 and it is now whole down to 320 or
-                // 300, where the word has already given way; only in the narrowest pane is the name cut for sure.
+                if width >= 900.0 {
+                    assert_eq!(rank, 0, "{name}: a pane of {width}px has room for the whole chip");
+                }
                 if width <= 240.0 {
-                    assert!(cut && level.is_none(), "{name}: the name has given way and the level with it in a pane of {width}px: {} against {natural_words}", words.2);
+                    assert!(rank >= 1, "{name}: the name has given way in a pane of {width}px");
                 }
-                seen.push((width, level.is_some(), cut));
+                // In the stacked card the model is in its bottom row, under the words.
+                let in_the_row = (field.3 - field::ONE_ROW).abs() <= 0.5;
+                if !in_the_row && let Some(input) = boxes.get("chat-input") {
+                    assert!(chip.1 >= input.1 + input.3 - 0.5, "{name}: in the stacked card the chip is in the bottom row, under the words, at {width}px: {chip:?} {input:?}");
+                }
+                seen.push((width, rank, in_the_row));
             })
             .unwrap();
         }
-        // Narrowing only takes away: no level comes back after it went, and no name is whole again after it was cut.
-        assert!(seen.windows(2).all(|pair| (pair[1].2 || !pair[0].2) && (pair[0].1 || !pair[1].1)), "{name}: the chip says less as the pane narrows, never more: {seen:?}");
-        assert!(seen.iter().any(|&(_, level, cut)| !level && !cut), "{name}: there is a width where the level has gone and the name is still whole: {seen:?}");
+        // Narrowing only takes away while the card is the row: no form comes back after it went. (Mended with build305: the stacked card, which a pane under about 268 points has, puts the chip in a
+        // bottom row of its own where the words are not beside it, and there it says more again: 260 and 240 points had the level where 280 had the mark alone.)
+        let row_only: Vec<(f32, u8)> = seen.iter().filter(|&&(_, _, in_the_row)| in_the_row).map(|&(width, rank, _)| (width, rank)).collect();
+        assert!(row_only.windows(2).all(|pair| pair[1].1 >= pair[0].1), "{name}: in the row the chip says less as the pane narrows, never more: {seen:?}");
+        assert!(seen.iter().any(|&(_, _, in_the_row)| !in_the_row), "{name}: there is a width where the card is the stacked one: {seen:?}");
+        assert!(seen.iter().any(|&(_, rank, _)| rank == 1), "{name}: there is a width where the name has gone and the level stays: {seen:?}");
+        assert!(seen.iter().any(|&(_, rank, _)| rank == 2), "{name}: there is a width where the chip is its mark alone: {seen:?}");
     }
 }
 

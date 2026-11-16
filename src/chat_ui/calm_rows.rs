@@ -10,9 +10,6 @@ const LEFT_MENU_MIN: f32 = 300.0;
 pub(super) const PLAN_LEFT: &str = "chat-plan-left";
 /// How wide the list of an option is at least, as the list behind its chip is (`cards::other_menu`).
 const OPTION_MENU_MIN: f32 = 260.0;
-/// How wide the list of the context is at least, as the menu of the ring is (`cursor::usage_menu`).
-const CONTEXT_MENU_MIN: f32 = 270.0;
-
 /// What the rule needs to know of a Thread, as values (`calm::Facts` borrows them): the settings that the agent told, what it says of its
 /// context and of its plan, whether it has a door to its own settings sheet, and the buttons of plugins.
 pub(super) struct Setup {
@@ -120,14 +117,7 @@ pub(super) fn left_menu(left: &LeftChip, live: LiveTheme, stem: &'static str) ->
 
 /// The rows below the second hairline of the model's menu: for each row that the rule says (`calm::Calm::lower`) its words and what it does
 /// when it is pressed. A row that the facts do not have is left out.
-pub(super) fn rows(
-    calm: &calm::Calm,
-    facts: &calm::Facts,
-    breakdown: (u64, u64, u64),
-    can_compact: bool,
-    live: &LiveTheme,
-    view: &WeakEntity<ChatView>,
-) -> Vec<model_menu::Extra> {
+pub(super) fn rows(calm: &calm::Calm, facts: &calm::Facts, live: &LiveTheme, view: &WeakEntity<ChatView>) -> Vec<model_menu::Extra> {
     use model_menu::{Extra, How};
     let footer = facts.footer;
     let mut rows = Vec::new();
@@ -141,10 +131,6 @@ pub(super) fn rows(
             calm::Lower::Other(place) => {
                 let Some(other) = footer.others.get(place) else { continue };
                 How::List(Rc::new(other_menu(other, live.clone(), view)), OPTION_MENU_MIN)
-            }
-            calm::Lower::Usage => {
-                let Some(usage) = facts.usage else { continue };
-                How::List(Rc::new(cursor::usage_menu(usage.clone(), breakdown, live.clone(), can_compact, view.clone())), CONTEXT_MENU_MIN)
             }
             calm::Lower::Left => {
                 let Some(left) = facts.left else { continue };

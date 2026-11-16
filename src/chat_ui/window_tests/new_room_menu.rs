@@ -11,14 +11,15 @@ use super::effort_card::{settings_with, FIVE};
 use super::menus_and_slash::{claude_settings, slash_window};
 use super::*;
 use crate::chat_options::fixtures;
-use crate::chat_ui::newroom::{menu_place, MenuPlace};
+use crate::chat_ui::field;
+use crate::chat_ui::newroom::{menu_clamp, menu_place, menu_place_of, MenuPlace};
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
 }
 
 /// A window over the empty Thread of agent `who`, which says `items` of what it can change.
-fn room_of(cx: &mut TestAppContext, who: &str, items: Vec<chat::Setting>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+pub(super) fn room_of(cx: &mut TestAppContext, who: &str, items: Vec<chat::Setting>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     slash_window(cx, vec![hello(who), Event::Settings { items }])
 }
 
@@ -35,13 +36,13 @@ fn drawn(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
 }
 
 /// `drawn` once the clock has gone past the glide of the field (200 ms), so that where the field stands is where it is laid out.
-fn settled(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
+pub(super) fn settled(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
     let _ = drawn(window, cx, width, height);
     crate::widgets::advance_clock(std::time::Duration::from_millis(600));
     drawn(window, cx, width, height)
 }
 
-fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
+pub(super) fn at(boxes: &Boxes, name: &str) -> (f32, f32, f32, f32) {
     *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", boxes.keys().filter(|name| name.starts_with("chat-")).collect::<Vec<_>>()))
 }
 
@@ -107,6 +108,20 @@ pub(super) fn claude_with_modes(rows: usize) -> Event {
 /// the name that their values are known by.
 const MENUS: [(&str, &str); 3] = [("chat-setting-model", "chat-model-menu"), ("chat-setting-mode", "chat-setting-mode-"), ("chat-setting-sandbox", "chat-setting-sandbox-")];
 
+/// What the rule says of the menu of `chip` that is `tall`, for a card whose top is `field_top` in a pane `height` high, and the room that the menu is held to where it has no place and is clamped
+/// to the room there is (`menu_clamp`): the model's chip is a control of the CARD (`field::model_under`, 28 high: the owner's A910, way C), every other chip is a chip of the foot line under it
+/// (`field::chip_under`, 24 high), and only the model's menu is clamped, so the field stays for it where the room is a row or two short.
+fn rule(chip: &str, field_top: f32, height: f32, tall: f32, shape: field::Shape) -> (MenuPlace, Option<f32>) {
+    if chip != "chat-setting-model" {
+        return (menu_place(field_top, height - field_top, tall, field::chip_under(shape)), None);
+    }
+    let (under, high) = (field::model_under(shape), slots::HEIGHT);
+    match menu_place_of(field_top, height - field_top, tall, under, high) {
+        MenuPlace::Glide => menu_clamp(field_top, height - field_top, tall, under, high).map_or((MenuPlace::Glide, None), |(place, room)| (place, Some(room))),
+        place => (place, None),
+    }
+}
+
 /// How far the menu that is drawn reaches: its top and its foot. The first menu is a box; a menu of the library is its rows, and the air that the
 /// library puts round them (10 points).
 fn reach(boxes: &Boxes, shown: &str) -> (f32, f32) {
@@ -139,12 +154,23 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                 })
                 .unwrap();
             // Where the menu has its place is the rule's own, from the measures of the frame before it opened.
-            assert_eq!(way, menu_place(field.1, height - field.1, tall, crate::chat_ui::field::chip_under(shape)), "{chip} at {height}: the place is what the rule says of the room");
+            let (wanted, limit) = rule(chip, field.1, height, tall, shape);
+            assert_eq!(way, wanted, "{chip} at {height}: the place is what the rule says of the room");
             match way {
                 MenuPlace::Glide => {
                     came_down += 1;
                     assert!(!open.contains_key("chat-state-room"), "{chip} at {height}: with no room for the menu the field comes down");
-                    assert!(height - bottom(at(&open, "chat-field")) < 40.0, "{chip} at {height}: to the foot");
+                    assert!(height - bottom(at(&open, "chat-field")) < 40.0 + crate::chat_ui::field::FOOT_ROW, "{chip} at {height}: to the foot, with the foot row's room under the card");
+                }
+                MenuPlace::Below => {
+                    kept += 1;
+                    let during = at(&open, "chat-field");
+                    assert!((during.1 - field.1).abs() <= 0.5, "{chip} at {height}: the field's top edge is where it was while the menu is open: {field:?} {during:?}");
+                    assert!(open.contains_key("chat-state-room"), "{chip} at {height}: and the room stands in the middle");
+                    let (top, foot) = reach(&open, shown);
+                    assert!(top >= bottom(chip_box) - 0.5, "{chip} at {height}: a menu that opens down begins under its chip: {top} {chip_box:?}");
+                    assert!(foot <= height + 0.5, "{chip} at {height}: and ends inside the pane: {foot}");
+                    assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
                 _ => {
                     kept += 1;
@@ -154,7 +180,7 @@ fn the_field_stays_where_it_stands_while_each_menu_of_the_footer_opens_and_after
                     let (top, foot) = reach(&open, shown);
                     assert!(top >= -0.5, "{chip} at {height}: the menu does not reach over the head of the pane: {top}");
                     assert!(foot <= chip_box.1 + 0.5, "{chip} at {height}: it ends over its chip: {foot} {chip_box:?}");
-                    assert!(foot - top <= tall + 0.5, "{chip} at {height}: it is as tall as its plan says or less: {} of {tall}", foot - top);
+                    assert!(foot - top <= limit.unwrap_or(tall) + 0.5, "{chip} at {height}: it is as tall as its plan says or the room that it is clamped to, or less: {} of {tall} {limit:?}", foot - top);
                 }
             }
             cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();

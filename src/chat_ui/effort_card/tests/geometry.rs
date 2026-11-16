@@ -21,7 +21,7 @@ fn the_cuts_are_halfway_between_stops() {
 #[test]
 fn the_zones_of_three_to_eight_stops_fill_the_track_with_no_gap_and_each_is_a_finger_wide() {
     // EXTENDED for build86 (e2): the most is eight stops and no longer six; the test says it for 7 and 8 as it said it for the rest, and the way between two stops
-    // keeps the 28 points that the brief set for eight (it is 32.9 for eight stops and 38.3 for seven, `tests/stops.rs`).
+    // keeps the 28 points that the brief set for eight (it is 34.0 for eight stops and 39.7 for seven, `tests/stops.rs`).
     // The stops stand between the two handle radii (and the air) of the track, which is as wide as the card less its room at both sides.
     let way = TRACK - 2.0 * PAD;
     for stops in 3..=8_usize {

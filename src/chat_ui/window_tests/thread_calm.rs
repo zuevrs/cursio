@@ -364,7 +364,10 @@ fn stop_is_the_round_button_of_send_with_the_square_and_no_word_and_stopping_is_
             assert!(button.3 >= crate::controls::HIT && button.2 >= crate::controls::HIT, "at {width}: a hand finds at least {} points each way: {button:?}", crate::controls::HIT);
             let (model, attach) = (running["chat-setting-model"], running.get("chat-attach").copied().unwrap_or(running["chat-setting-model"]));
             assert!((button.3 - model.3).abs() <= 0.5 && (button.3 - attach.3).abs() <= 0.5, "at {width}: as high as the chips beside it: {button:?} {model:?} {attach:?}");
-            assert!(button.1 + button.3 / 2.0 > 0.0 && (button.1 + button.3 / 2.0 - (model.1 + model.3 / 2.0)).abs() <= 0.5, "at {width}: in the middle of their row: {button:?} {model:?}");
+            // Mended for the foot row (the owner's A868 to A874): the chips are under the card, not beside the button, so the button is in the middle of the card's row, which is the
+            // whole card while the card is the one row (at 860 and at 360 it is).
+            let card = running["chat-field"];
+            assert!(button.1 + button.3 / 2.0 > 0.0 && (button.1 + button.3 / 2.0 - (card.1 + card.3 / 2.0)).abs() <= 0.5, "at {width}: in the middle of the card's row: {button:?} {card:?}");
 
             click_on(window, cx, "chat-stop");
             let stopping = frames_of(window, cx);

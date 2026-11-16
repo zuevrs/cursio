@@ -24,7 +24,7 @@ fn one_ready() -> AgentList {
     AgentList { rows: vec![ready("Claude Code", true)], current: "Claude Code".into(), ..AgentList::default() }
 }
 
-fn settings() -> Vec<chat::Setting> {
+pub(super) fn settings() -> Vec<chat::Setting> {
     match claude_settings("default") {
         Event::Settings { items } => items,
         other => panic!("settings were wanted: {other:?}"),
@@ -39,7 +39,7 @@ fn key_of(name: &str) -> &'static str {
 /// end, and `widgets::now()` moves only where a test moves it, here with `settled`). The card of an empty Thread slides to make room for the menu on the wall clock, and a card that slides
 /// under a pointer at rest makes the rows hover at whatever moment the frames happen to come: a hover clears the lit row and takes the keys, so the same test passed on a quiet machine and
 /// failed on a busy one. The clock is taken before the window opens, so that nothing the window makes was stamped by the wall clock.
-fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Calm) {
+pub(super) fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>, Calm) {
     let calm = Calm { _clock: crate::widgets::step_clock_in_test() };
     let (guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
     cx.update(|cx| cx.set_reduce_motion(true));
@@ -55,7 +55,7 @@ fn window_of(cx: &mut TestAppContext) -> (crate::probe::WindowGuard, AnyWindowHa
 /// What a test of this file holds besides the window: the step clock, and the process's flag for motion put back where a process starts it when the test ends, well or not. The app's own flag
 /// that `window_of` turns goes with the app, and a `follow_the_system` that runs in the window may copy it into the process's: this gives it back while the window lock is still held,
 /// since the guard of the lock is the last of the bindings of a test to be let go.
-struct Calm {
+pub(super) struct Calm {
     _clock: crate::widgets::TestStepClockGuard,
 }
 
@@ -65,7 +65,7 @@ impl Drop for Calm {
     }
 }
 
-fn tell(cx: &mut TestAppContext, view: &Entity<ChatView>, list: fn() -> AgentList) {
+pub(super) fn tell(cx: &mut TestAppContext, view: &Entity<ChatView>, list: fn() -> AgentList) {
     view.update(cx, |view, _| view.set_agents_source(Rc::new(move |_: &gpui_kit::App| Some(list()))));
 }
 
@@ -91,7 +91,7 @@ fn opened(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Te
     opened_at(cx, handle, terminal, view, 860.0)
 }
 
-fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap()
 }
 
@@ -109,7 +109,7 @@ fn star(cx: &mut TestAppContext, view: &Entity<ChatView>, starred: &[(&str, &[&s
     view.update(cx, |view, _| view.stars.take(&stars));
 }
 
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) -> Boxes {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) -> Boxes {
     cx.update_window(handle, |_, window, cx| {
         window.press(keys, cx);
         drawn_again(window, cx)
@@ -117,7 +117,7 @@ fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, keys: &str) -> Boxes 
     .unwrap()
 }
 
-fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     cx.update_window(handle, |_, window, cx| click_on(window, cx, name)).unwrap();
 }
 
@@ -143,7 +143,7 @@ fn click_with_alt(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) 
 }
 
 /// What the menu asked of the window to switch, as short words, in the order it asked.
-fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<Vec<String>>>, impl Sized + use<>) {
+pub(super) fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<Vec<String>>>, impl Sized + use<>) {
     let asked = Rc::new(RefCell::new(Vec::new()));
     let kept = asked.clone();
     let listening = cx.update(|cx| {
@@ -158,7 +158,7 @@ fn watch_picks(view: &Entity<ChatView>, cx: &mut TestAppContext) -> (Rc<RefCell<
 }
 
 /// The tab that is lit, by the name of its agent: the star is `star`.
-fn lit_tab(boxes: &Boxes) -> Vec<String> {
+pub(super) fn lit_tab(boxes: &Boxes) -> Vec<String> {
     names_with(boxes, "chat-model-tab-").into_iter().filter(|name| name.ends_with("-lit")).map(|name| name["chat-model-tab-".len()..name.len() - "-lit".len()].to_string()).collect()
 }
 
@@ -189,7 +189,8 @@ fn the_first_menu_has_a_row_of_tabs_where_two_agents_are_ready_and_none_where_on
     assert!(boxes.contains_key("chat-model-search"), "the search stands under the tabs: {boxes:?}");
     assert!(boxes["chat-model-search"].1 > boxes["chat-model-tabs"].1, "under, not over: {boxes:?}");
     assert!(!boxes.contains_key("chat-model-row-model"), "the Model row is the lit tab's list now: {boxes:?}");
-    assert!(boxes.contains_key("chat-model-row-agent"), "the way to Terminal, to sign in and to add an agent stays: {boxes:?}");
+    assert!(!boxes.contains_key("chat-model-row-agent"), "the row `All agents` said the tab row again and is gone (the owner's A871): {boxes:?}");
+    assert!(boxes.contains_key("chat-model-tab-more"), "the way to Terminal, to sign in and to add an agent is the `+` after the tabs: {boxes:?}");
     assert_eq!(names_with(&boxes, "chat-setting-model-").len(), 3, "the lit agent's three models: {boxes:?}");
     cx.update_window(handle, |_, window, cx| close_menu(window, cx)).unwrap();
 }
@@ -199,7 +200,7 @@ fn left_and_right_walk_the_tabs_round_and_the_words_in_the_search_keep_the_keys(
     let (_guard, handle, terminal, view, _clock) = window_of(cx);
     tell(cx, &view, three_ready);
     opened(cx, handle, &terminal, &view);
-    for (key, lit) in [("right", "codex"), ("right", "gemini-cli"), ("right", "star"), ("left", "gemini-cli"), ("left", "codex"), ("left", "claude-code")] {
+    for (key, lit) in [("right", "codex"), ("right", "gemini-cli"), ("right", "more"), ("right", "star"), ("left", "more"), ("left", "gemini-cli"), ("left", "codex"), ("left", "claude-code")] {
         let boxes = press(cx, handle, key);
         assert_eq!(lit_tab(&boxes), [lit], "{key}: {boxes:?}");
     }

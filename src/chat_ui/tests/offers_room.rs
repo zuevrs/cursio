@@ -6,28 +6,28 @@ use super::new_room_menu::{block_of, card_under_top};
 use crate::chat_ui::field::{self, Shape};
 use crate::chat_ui::newroom::covers_head;
 
-/// The list of offers (`@` and `/`, t2) stands over the card as every list does, and under the card there is never more room than over it: the card
-/// is 83 tall (80 and the 3 under it; the one row is 47), so a list that is too tall for the room over the field is more too tall for the room under
-/// it, and "open it down" would only move the field for another reason. The one rule is `covers_head`, and this holds it to the pane heights from
-/// which a list of the most rows clears the head: `2 * list + 67` points of pane for the stacked card (the menus' `2 * menu - 29`, a menu being a
-/// list that begins 48 lower) and `2 * list + 31` for the one row, whose block of the room is 36 lower.
+/// The list of offers (`@` and `/`, t2) stands over the card as every list does. Mended for the foot row (A868 to A874): the block of the room is the card and the foot row
+/// under it (`field::FOOT_ROW`, 24 since the owner's A910: the line is 24 and its chips 24, it was 32), with nothing over the card, so the room under the card is the room over it and the
+/// foot row's 24 more (it was less than the room over it, where the row of the room stood over the card and 3 points stood under it); the list is still opened over the field and not
+/// down, so the one rule is `covers_head`, and this holds it to the pane heights from which a list of the most rows clears the head: `2 * list + 120` points of pane for the stacked card
+/// (it was 128 with the foot row of 32, and 67 before it) and `2 * list + 84` for the one row, whose block of the room is 36 lower.
 #[test]
-fn the_list_of_offers_never_has_more_room_under_the_field_than_over_it_so_the_one_rule_that_brings_the_field_down_is_the_whole_rule() {
+fn the_list_of_offers_has_the_foot_rows_room_more_under_the_field_than_over_it_and_the_one_rule_that_keeps_it_over_the_head_is_covers_head() {
     use crate::chat_ui::newroom::list_height;
     use crate::chat_ui::{OFFERS_SHOWN, S2};
     for shape in [Shape::Stacked, Shape::OneRow] {
-        // The card and the 3 that stand under it.
-        let card = 3.0 + field::rest_height(shape);
+        // The card, and the foot row that stands under it.
+        let card = field::rest_height(shape);
         for height in 300..=1200 {
             let height = height as f32;
             let over = card_under_top(height, shape) - S2;
             let under = height - (card_under_top(height, shape) + card) - S2;
-            assert!(under < over, "{shape:?} at {height}: {under} under the card, {over} over it");
+            assert!((under - (over + field::FOOT_ROW)).abs() <= 0.01, "{shape:?} at {height}: {under} under the card, {over} over it, and the foot row's room is the difference");
         }
         for heads in 0..=3 {
             for rows in 1..=OFFERS_SHOWN {
                 let list = list_height(rows, heads);
-                let from = 2.0 * list + 2.0 * S2 - 64.0 + block_of(shape);
+                let from = 2.0 * list + 2.0 * S2 + block_of(shape);
                 for height in (300..=1200).step_by(7) {
                     let height = height as f32;
                     assert_eq!(!covers_head(card_under_top(height, shape), 0.0, list), height >= from, "{shape:?}: {rows} rows and {heads} heads ({list} tall) in a pane of {height}: from {from}");
@@ -35,7 +35,7 @@ fn the_list_of_offers_never_has_more_room_under_the_field_than_over_it_so_the_on
             }
         }
         // A list that is three rows or fewer clears the head in every pane that the field stands in the middle of at all (the window's own least is 300).
-        assert!(2.0 * list_height(3, 0) + 2.0 * S2 - 64.0 + block_of(shape) <= 300.0 + 100.0, "{shape:?}: a short list never moves the field in a pane of 400");
+        assert!(2.0 * list_height(3, 0) + 2.0 * S2 + block_of(shape) <= 300.0 + 100.0, "{shape:?}: a short list never moves the field in a pane of 400");
     }
-    assert_eq!(2.0 * list_height(3, 0) + 67.0, 2.0 * list_height(3, 0) + 2.0 * S2 - 64.0 + block_of(Shape::Stacked), "the stacked card's rule is the old 67");
+    assert_eq!(2.0 * list_height(3, 0) + 120.0, 2.0 * list_height(3, 0) + 2.0 * S2 + block_of(Shape::Stacked), "the stacked card's rule is 120 now (128 with the foot row of 32, build305 made it 24), the old 67 less the row over the card and the foot row more");
 }

@@ -79,8 +79,9 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         to_the_field(window, cx, &view);
         assert_eq!(at(window, &view, cx), "field");
         let seen = tabbed(window, cx, &view);
-        // The bar is read from the left: the plus, the model and the settings after it, the ring of the context, the voice, the send.
-        let bar = ["chat-attach", "chat-setting-model", "chat-setting-mode", "chat-usage", "chat-voice", "chat-send"];
+        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the model (in the card since the owner's A910, way C, build305), the voice and the
+        // send, and then the foot line under it, the access and the ring of the context at its end.
+        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name}: {seen:?}");
@@ -434,7 +435,9 @@ const WAYS: &[Way] = &[
         name: "the list behind the overflow of a narrow pane",
         width: 360.0,
         open: |window, cx, view| enter_on("chat-more")(window, cx, view),
-        shown: |boxes, _| !names_with(boxes, "chat-more-").is_empty(),
+        // Mended with build305 (the owner's A910, way C): the `+` and the voice stand in the card and the access in the foot line, so what is behind the overflow of a pane of 360 points is the
+        // approval alone, whose rows are the list that is open (it was `chat-more-attach`, `chat-more-mode` and the like, the rows of what the old bar left out).
+        shown: |boxes, _| !names_with(boxes, "chat-more-").is_empty() || boxes.contains_key("chat-setting-approval-ask"),
     },
 ];
 

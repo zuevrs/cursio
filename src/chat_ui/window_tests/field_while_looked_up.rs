@@ -10,7 +10,7 @@
 //! The lookup is pending until the test pumps its executor, so the frames before it are the frames of the lookup, and every frame is written
 //! down, for a failure to say where the field stood and when.
 
-use super::omp_field_stays::{Begins, hello, omp_window};
+use super::omp_field_stays::{AT_THE_FOOT, Begins, hello, omp_window};
 use super::*;
 use crate::chat_states::files_hold_in_test;
 use crate::widgets;
@@ -141,7 +141,7 @@ fn the_field_of_a_session_that_has_something_in_it_but_tells_nothing_never_leave
     // those and down at the foot after them.
     let seen = go_back(cx, true);
     let first = &seen[0];
-    assert!(!first.middle && HEIGHT - first.bottom < 40.0, "the wait for the session has the field at the foot:\n{}", timeline(&seen));
+    assert!(!first.middle && HEIGHT - first.bottom < AT_THE_FOOT, "the wait for the session has the field at the foot:\n{}", timeline(&seen));
     for frame in &seen {
         assert!(
             (frame.top - first.top).abs() <= SAME && !frame.middle && !frame.moving,
@@ -167,7 +167,7 @@ fn the_field_of_a_session_with_nothing_in_it_stays_at_the_foot_when_the_files_ha
     // nothing (`omp_field_stays::a_session_that_was_asked_for_and_loads_with_nothing_in_it_keeps_its_field_at_the_foot_...`).
     let seen = go_back(cx, false);
     let first = &seen[0];
-    assert!(!first.middle && HEIGHT - first.bottom < 40.0, "the wait for the session has the field at the foot:\n{}", timeline(&seen));
+    assert!(!first.middle && HEIGHT - first.bottom < AT_THE_FOOT, "the wait for the session has the field at the foot:\n{}", timeline(&seen));
     for frame in &seen {
         assert!(
             (frame.top - first.top).abs() <= SAME && !frame.middle && !frame.moving,

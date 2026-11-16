@@ -7,7 +7,7 @@
 //! (`side_row`, `switch_element`), drawn here in a line of their own, because the library's menu frames itself and a frame inside the frame would be a second one.
 
 use super::*;
-use crate::chat_ui::agent_tabs::{self, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, Tab, Tabs, Who};
+use crate::chat_ui::agent_tabs::{self, Door, Entry, Facts, LEAST_ROWS, ROW_PITCH, TAB_BOX, Tab, Tabs, Who};
 use gpui_kit::ScrollHandle;
 use gpui_kit::component::scroll::ScrollableElement as _;
 
@@ -30,6 +30,11 @@ pub(in crate::chat_ui) enum TabsEvent {
     Hovered,
     /// A row of another agent's tab was pressed: the Thread goes on with that agent, with the model of the row where the agent can start with it.
     Switch { who: Who, model: Option<String>, alt: bool },
+    /// A row of the `+` tab was pressed: an agent that waits for a sign-in, the Terminal or `Add an agent`, by the id that the window is told (`agent_list`).
+    Door { id: String, alt: bool },
+    /// The lit tab changed: whether it is the Thread's own agent's. The rows of the menu under the head are that agent's (its access, its levels), so they stand under
+    /// its tab only.
+    Lit { own: bool },
 }
 
 pub(in crate::chat_ui) struct AgentTabs {
@@ -44,6 +49,11 @@ pub(in crate::chat_ui) struct AgentTabs {
     scroll: ScrollHandle,
     /// How wide the menu's panel is, for the room that a name has in a row.
     width: f32,
+    /// How many rows tall the list is at most, where the menu was planned for fewer than the agent lists (`newroom::menu_fit`: the list gives rows to keep the menu over its chip).
+    cap: Option<usize>,
+    /// How much of the height of the menu the rows under the head have, while they are not drawn (a tab that is not the Thread's own agent's has none of them): the list is taller
+    /// by it, so that the menu keeps its height while the tabs are walked.
+    foot: f32,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
     _field: Subscription,
@@ -58,6 +68,7 @@ impl AgentTabs {
         control: Arc<chat_options::ModelControl>,
         live: LiveTheme,
         view: WeakEntity<ChatView>,
+        cap: Option<usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -91,7 +102,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), width: 264.0, live, view, _field: query, _keys: keys }
+        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), width: 264.0, cap, foot: 0.0, live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -102,6 +113,16 @@ impl AgentTabs {
     /// How wide the menu's panel is now.
     pub(in crate::chat_ui) fn set_width(&mut self, panel: f32) {
         self.width = panel;
+    }
+
+    /// How much height the list has besides its rows, while the rows under the head are not drawn.
+    pub(in crate::chat_ui) fn set_foot(&mut self, foot: f32) {
+        self.foot = foot;
+    }
+
+    /// Whether the lit tab is the Thread's own agent's.
+    pub(in crate::chat_ui) fn lit_is_own(&self) -> bool {
+        matches!(self.tabs.items.get(self.at), Some(Tab::Agent(who)) if who.own)
     }
 
     /// What the Thread's own agent says of its models now: a choice made in the list leaves the menu, but a star or the agent's own report can change a row.
@@ -120,7 +141,8 @@ impl AgentTabs {
             let (Some(chat), Some(vendor)) = (chat.as_ref(), crate::vendors::by_key(key)) else { return Vec::new() };
             chat.read(cx).stars.list(vendor.spec().key).values()
         };
-        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred })
+        let when = |key: &str| crate::small_jobs::kept_ago(key, std::time::SystemTime::now());
+        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when })
     }
 
     /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.
@@ -137,6 +159,7 @@ impl AgentTabs {
             return;
         }
         let changed = ix != self.at;
+        let was_own = self.lit_is_own();
         self.at = ix;
         self.lit = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
@@ -147,6 +170,9 @@ impl AgentTabs {
         });
         self.field.read(cx).focus.clone().focus(window, cx);
         if changed {
+            if was_own != self.lit_is_own() {
+                cx.emit(TabsEvent::Lit { own: self.lit_is_own() });
+            }
             cx.notify();
         }
     }
@@ -237,6 +263,7 @@ impl AgentTabs {
             }
             Some(Entry::Model(pick)) => cx.emit(TabsEvent::Switch { who: pick.who.clone(), model: Some(pick.value.clone()), alt }),
             Some(Entry::Continue(who)) => cx.emit(TabsEvent::Switch { who: who.clone(), model: None, alt }),
+            Some(Entry::Door(door)) => cx.emit(TabsEvent::Door { id: door.id(), alt }),
             Some(Entry::Fast) => {
                 let Some(fast) = self.control.fast.as_ref() else { return };
                 let chat_options::OtherKind::Switch { on, on_value, off_value } = &fast.kind else { return };
@@ -259,10 +286,10 @@ impl AgentTabs {
 
     /// How many rows tall the list is, for every tab: as many as the Thread's own agent lists up to the most that a menu shows (`agent_tabs::list_rows`), and fewer in a window that
     /// is not tall, so that the menu, which opens upward from its chip, stays inside the window. The menu's plan counts the first (`newroom::menus::first_tabbed`), which is never less.
-    fn list_rows(window: &Window, control: &chat_options::ModelControl) -> usize {
+    fn list_rows(&self, window: &Window) -> usize {
         let room = f32::from(window.bounds().size.height) - REST_OF_MENU;
         let by_window = ((room / ROW_PITCH).floor().max(0.0) as usize).max(LEAST_ROWS);
-        agent_tabs::list_rows(control).min(by_window)
+        self.cap.unwrap_or_else(|| agent_tabs::list_rows(&self.control)).min(by_window)
     }
 
     /// The row of tabs.
@@ -282,6 +309,8 @@ impl AgentTabs {
                     let tile = widgets::disc(TAB_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
                     (who.name.clone(), who.slug(), tile.into_any_element())
                 }
+                // The tabs have no place for an agent that waits for a sign-in, for the Terminal or for the way to add an agent: they stand under the plus.
+                Tab::More => ("More agents".to_string(), "more".to_string(), glyph(assets::PLUS, crate::controls::ICON, theme.text).into_any_element()),
             };
             let key = format!("chat-model-tab-{slug}");
             let tab = div()
@@ -404,6 +433,15 @@ impl AgentTabs {
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
                     continue;
                 }
+                Entry::Said { words, probe } => {
+                    let label = quiet_label_element(words, probe.to_string(), self.live.clone())(window, cx);
+                    lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::Door(door) => {
+                    place += 1;
+                    door_row(door, theme)
+                }
                 Entry::Fast => match self.control.fast.as_ref() {
                     Some(fast) => match &fast.kind {
                         chat_options::OtherKind::Switch { on, .. } => switch_element(fast, *on, self.live.clone())(window, cx).into_any_element(),
@@ -486,8 +524,37 @@ impl AgentTabs {
             lines.push(line.into_any_element());
         }
         // The list is as tall for every tab (a tab with fewer rows leaves room): the menu keeps its height while the tabs are walked.
-        let shown = Self::list_rows(window, &self.control) as f32;
-        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
+        let shown = self.list_rows(window) as f32;
+        let area = div().id("chat-model-inline").w_full().flex().flex_col().gap_y(px(2.0)).h(px(shown * ROW_PITCH - 2.0 + self.foot)).overflow_y_scroll().track_scroll(&self.scroll).children(lines);
         named(div().relative().w_full().child(area).vertical_scrollbar(&self.scroll), || "chat-model-inline-list".to_string()).into_any_element()
+    }
+}
+
+/// A row of the `+` tab, as a row of the old list of agents was (`agent_list`, whose names a script keeps): an agent's mark and name with the quiet word at the right, the shell's mark
+/// and `Terminal` with what it is, a plus and `Add an agent`.
+fn door_row(door: &Door, theme: &Theme) -> AnyElement {
+    let quiet = |words: SharedString| div().flex_none().text_size(px(META)).text_color(theme.text_faint).child(words);
+    let words = |text: SharedString| div().flex_1().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text).child(text);
+    let row = div().w_full().min_h(px(MENU_ROW)).flex().items_center().gap(px(S2));
+    match door {
+        Door::Agent { who, word } => {
+            let tile = widgets::disc(ROW_MARK, crate::mark::auto_rgb(&who.name), agent_list::face_of(&who.name), None, *theme);
+            let slug = who.slug();
+            named(row.child(tile).child(words(SharedString::from(who.name.clone()))).child(quiet(SharedString::from(word.clone()))), move || format!("agent-list-{slug}")).into_any_element()
+        }
+        Door::Terminal => {
+            let shell = crate::mark::head_tile(None, None);
+            let tile = crate::mark::tile(ROW_MARK + 2.0, shell.tint, shell.face, None, *theme, "agent-list-terminal-mark");
+            let keys = agent_list::terminal_keys().map(|keys| quiet(SharedString::from(keys)));
+            named(row.child(tile).child(words(SharedString::from("Terminal"))).child(quiet(SharedString::from(agent_list::TERMINAL_NOTE))).children(keys), || "chat-agent-terminal".to_string())
+                .into_any_element()
+        }
+        Door::Add => named(
+            row.child(div().flex_none().w(px(ROW_MARK + 2.0)).flex().justify_center().child(glyph(assets::PLUS, crate::controls::ICON_SMALL, theme.text_dim))).child(
+                div().flex_1().min_w_0().truncate().text_size(px(MENU_WORDS)).text_color(theme.text_dim).child("Add an agent\u{2026}"),
+            ),
+            || "chat-agent-add".to_string(),
+        )
+        .into_any_element(),
     }
 }

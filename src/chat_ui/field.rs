@@ -3,21 +3,30 @@
 //!
 //! The field is thin, as the one in Cursor is, and it has two shapes (`Shape`). At rest, and while what is written is one line that the
 //! row has room for, it is ONE ROW of 44 points: the `+` at the left, `SIDE` in from the card's edge where the words of every row of the Thread begin
-//! (`PLUS_INSET`), the text after it, and at the right the chips, the voice and the send, all in the one row. When the text needs a second line, when
-//! something is attached to the field, or when the row cannot give the text
-//! `TEXT_LEAST` points (a narrow pane), it is the STACKED card that it was before the row: one line of text over the row of controls
-//! (80 points with the 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill
-//! is its edge, and a ring of one point is put over that edge only while the keyboard has the field.
+//! (`PLUS_INSET`), the words after it, and at the right the chip of the model with its mark and how much it thinks, the voice and the send, all in the one row (the
+//! owner's A909 to A910, way C: Cursor's field). The chip of the model says less before the words do (`slots::Form`: whole, the mark and the level, the mark
+//! alone), and the row is the row at every width that has room for the words' `TEXT_FLOOR`. When the text needs a second line, or something is attached to the
+//! field, it is the STACKED card: the words over a row of controls, `+` at the left and the model, the voice and the send at the right (80 points with the
+//! 24-point line), and it grows by a line for each row that is written, to ten. It has no frame at rest: its fill is its edge, and a ring of one point is put over
+//! that edge only while the keyboard has the field.
 //!
-//! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height` and `chip_under` say what that
+//! Under the card stands ONE quiet line of `FOOT_ROW` (24) points: the access and where the Thread works at the left, the ring of the context at the right, and no
+//! model in it.
+//!
+//! `shape` is the ONE place that says which of the two the card is, and `card_height`, `rest_height`, `chip_under` and `model_under` say what that
 //! costs everywhere that has to know it (the card, the band that stands in its place, the room that the ask card leaves, where the
 //! menu of a chip stands under the card's top): nothing else keeps a number of the field's height.
 
-use super::S1;
+use super::*;
 
 /// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
 pub(super) const REST_ROWS: usize = 1;
 pub(super) const MAX_ROWS: usize = 10;
+/// How high a chip of the foot line is: the line is as high as its chips, so it is ONE line of 24 points, as Cursor's is (about 22), and no row of 28 with a gap.
+pub(super) const FOOT_CHIP: f32 = 24.0;
+/// How much room the foot line keeps under the card, whether anything stands in it or not. The room is held from the first frame, so that the card does not rise by it
+/// when the agent says its settings, and the band of an ended program leaves it as it was.
+pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
 /// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the field says the whole
 /// number itself (24 for the prose's 15 at 1.6; it was 22 for 14 at 1.6, whose 22.4 is drawn as 22) so that the card is as tall as its rows
 /// are (the field's text is the Thread's size, `PROSE`, and its line the prose's: what is written is set as it will be read). It was 19
@@ -50,10 +59,37 @@ pub(super) const PLUS_INSET: f32 = SIDE - SIDE_CONTROLS;
 /// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
 /// own for it.
 pub(super) const ONE_ROW: f32 = 2.0 * SIDE_CONTROLS + CONTROLS;
-/// The least room that the text has in the one row, the kit's own padding at its sides included: a row that cannot give it this much is not
-/// a row (`shape`). It is the words of an empty field ("Ask anything") and some more, and it is what makes a pane of about 440 points the
-/// narrowest that has the row with the model's chip as long as an agent's usually is.
+/// How much room the row tries to give the words, the kit's own padding at its sides included: the chip of the model says less (the mark and the level, then the mark
+/// alone: `slots::one_row`) before the words have less than this. It is the words of an empty field ("Ask anything, @ for files") and some more.
 pub(super) const TEXT_LEAST: f32 = 160.0;
+/// The least room that the words keep in the row, whatever the chip says: the words of an empty field in a narrow pane ("Ask anything", about 85 points) and the kit's
+/// padding. A room under this is no row (`shape`): one line of words is never put in the stacked card for want of a few points above it (a pane of 300 points has the row
+/// with the model's mark alone and about 94 points of words), and it is stacked only where the words would be cut by the card's edge.
+pub(super) const TEXT_FLOOR: f32 = 88.0;
+/// How big the agent's mark in the model's chip is, and so how wide the chip is when it is the mark alone: `mark_chip_side` says how much room it has at each side.
+pub(super) const MARK: f32 = 14.0;
+
+/// How much room the mark has at each side in the model's chip when that is the mark alone, so that the chip is as wide as it is high.
+pub(super) fn mark_chip_side(height: f32) -> f32 {
+    (height - MARK) / 2.0
+}
+
+/// How far the middle of the x-height of a label lies UNDER the middle of the line that GPUI sets it in, as a part of the size of the font: GPUI puts the baseline at
+/// `(line - (ascent + descent)) / 2 + ascent` from the top of the line, so the middle of the x-height is `((ascent - descent) - x_height) / 2` under the middle of the
+/// line, which is 0.083 of the size for the system's UI font at the sizes of the card (measured in the owner's screenshot of 2026-11-15: 1.04 points at 12.5, the labels' x-height
+/// middle at 982.6 against the circles' middle at 981.0 at 1.4375 pixels to the point; `window_tests/composer_axis.rs` holds the number to the window's own font metrics).
+pub(super) const X_BELOW_EM: f32 = 0.083;
+
+/// How far a label of `size` points is raised, so that the middle of its x-height stands on the middle of the box that holds it, which is the axis of the card's controls:
+/// the label's box is made `2 * x_lift` taller at the foot (`lifted`), and the centred box then puts the label's own line that much over the middle.
+pub(super) fn x_lift(size: f32) -> f32 {
+    size * X_BELOW_EM
+}
+
+/// `words`, raised to stand on the axis of the controls (`x_lift` at `size`): the middle of their x-height is on the middle of the row that they are in, to within the pixel.
+pub(super) fn lifted(words: impl IntoElement, size: f32) -> Div {
+    div().pb(px(2.0 * x_lift(size))).child(words)
+}
 /// What a line is kept short of the room by, to be said to fit it: the caret at its end, and what the layout rounds a line up by. A line
 /// that is within this of the room's end is already two, so that the card is never a row with a word clipped in it.
 pub(super) const FIT_SAFETY: f32 = 6.0;
@@ -93,10 +129,10 @@ fn controls(control_rows: usize) -> f32 {
 /// says whether it is one), `attached` whether anything stands in the card besides the text (a file, a quote, an offer: they have their
 /// room above the text), and `room` how much the row can give the text, in points (none where the row cannot be made at all: the model, the
 /// overflow and the send cannot all stand in it, or it would hide what the stacked card shows). It is the one row only where the text is no more than one line, nothing is attached,
-/// and the room is `TEXT_LEAST` at least.
+/// and the room is `TEXT_FLOOR` at least.
 pub(super) fn shape(rows: usize, attached: bool, room: Option<f32>) -> Shape {
     match room {
-        Some(room) if rows <= REST_ROWS && !attached && room + EPS >= TEXT_LEAST => Shape::OneRow,
+        Some(room) if rows <= REST_ROWS && !attached && room + EPS >= TEXT_FLOOR => Shape::OneRow,
         _ => Shape::Stacked,
     }
 }
@@ -114,12 +150,18 @@ pub(super) fn rest_height(shape: Shape) -> f32 {
     card_height(shape, REST_ROWS, 1, LINE)
 }
 
-/// How far under the top of the card the chips of the bar begin, so where a menu that stands under a chip is to stand when the card is
-/// this shape: the text and the room round it in the stacked card (`TOP`, `LINE`, `GAP`), and only the padding of the row in the one row.
+/// How far under the top of the card the chips of the foot line begin, so where a menu that stands under one of them is to stand when the card is this shape: the
+/// card at rest (the row of 44, or the stacked card), and the line stands right under it with chips as high as itself (`FOOT_CHIP`).
 pub(super) fn chip_under(shape: Shape) -> f32 {
+    rest_height(shape)
+}
+
+/// How far under the top of the card the chip of the model begins: in the row it is centred in the 44 (`SIDE_CONTROLS` over it), in the stacked card it is the right of the
+/// bottom row of controls, `BOTTOM` over the card's foot, so a menu that opens over it ends this far from the card's top.
+pub(super) fn model_under(shape: Shape) -> f32 {
     match shape {
         Shape::OneRow => (ONE_ROW - CONTROLS) / 2.0,
-        Shape::Stacked => TOP + LINE + GAP,
+        Shape::Stacked => rest_height(Shape::Stacked) - BOTTOM - CONTROLS,
     }
 }
 
@@ -207,23 +249,39 @@ mod tests {
         // Something attached stands over the text, and the card makes room for it as it did.
         let with_file = shape(1, true, wide);
         assert_eq!((with_file, card_height(with_file, 1, 1, LINE)), (Shape::Stacked, 80.0), "a file or a quote is over the text, so the card is stacked");
-        // A room that is too short for the text, or none at all (the controls do not fit beside the text's least): the old card, as it was.
-        for room in [Some(TEXT_LEAST - 1.0), Some(0.0), Some(-20.0), None] {
+        // A room that is too short for the words, or none at all (the controls do not fit beside the words' floor): the old card, as it was. Mended to the new fact (A910):
+        // the floor is `TEXT_FLOOR` (the chip of the model says less before the words do), and the 160 of `TEXT_LEAST` is what the chip's forms try to give them.
+        for room in [Some(TEXT_FLOOR - 1.0), Some(0.0), Some(-20.0), None] {
             let narrow = shape(1, false, room);
             assert_eq!((narrow, rest_height(narrow)), (Shape::Stacked, 80.0), "a room of {room:?} is no row");
         }
-        assert_eq!(shape(1, false, Some(TEXT_LEAST)), Shape::OneRow, "a room of exactly the least is a row");
+        assert_eq!(shape(1, false, Some(TEXT_FLOOR)), Shape::OneRow, "a room of exactly the floor is a row");
+        assert_eq!(shape(1, false, Some(TEXT_LEAST - 1.0)), Shape::OneRow, "and so is one under what the chip tries to give: never the stacked card for one line of words");
         // The one row is what it says whatever it was asked: it does not grow, for what grows is another shape.
         assert_eq!(card_height(Shape::OneRow, 7, 2, LINE), 44.0);
     }
 
     #[test]
-    fn the_chips_of_the_bar_stand_44_under_the_top_of_a_stacked_card_and_8_under_the_top_of_the_row() {
-        assert_eq!(chip_under(Shape::Stacked), 44.0, "a row of text and the room round it: 12, 24 and 8");
-        assert_eq!(chip_under(Shape::OneRow), 8.0, "only the padding of the row");
-        // Both are where the chip's top is, so the chip's foot and the card's own foot are as far from the top as the shape says.
-        assert_eq!(chip_under(Shape::OneRow) + CONTROLS + SIDE_CONTROLS, ONE_ROW);
-        assert_eq!(chip_under(Shape::Stacked) + CONTROLS + BOTTOM, rest_height(Shape::Stacked));
+    fn the_foot_line_is_one_line_of_24_under_the_card_and_the_models_chip_is_in_the_card() {
+        // Mended to the new fact (the owner's A910, way C): the foot line is ONE line of 24 (it was a gap of 4 and a row of 28), its chips are as high as it, and the model's chip
+        // is no longer in it but in the card, so a menu of the model stands over a chip that is in the row, or in the bottom row of the stacked card.
+        assert_eq!((FOOT_ROW, FOOT_CHIP), (24.0, 24.0), "the foot line is 24 points and its chips fill it");
+        assert_eq!(chip_under(Shape::OneRow), ONE_ROW, "the foot's chips begin where the row of 44 ends");
+        assert_eq!(chip_under(Shape::Stacked), 80.0, "and where a stacked card at rest ends");
+        assert_eq!(model_under(Shape::OneRow), 8.0, "the model's chip is centred in the row of 44: 8 over it");
+        assert_eq!(model_under(Shape::Stacked), 80.0 - BOTTOM - CONTROLS, "and in the bottom row of the stacked card, the foot of it");
+        for shape in [Shape::OneRow, Shape::Stacked] {
+            assert_eq!(chip_under(shape), rest_height(shape));
+            assert!(model_under(shape) + CONTROLS <= rest_height(shape), "the model's chip is inside the card");
+        }
+    }
+
+    #[test]
+    fn a_label_is_raised_by_its_x_height_so_that_its_middle_is_on_the_axis() {
+        // The numbers of the owner's screenshot (A909c): a label of 12.5 points has its x-height middle 1.04 points under the middle of its box.
+        assert!((x_lift(12.5) - 1.04).abs() < 0.01, "{}", x_lift(12.5));
+        assert!((x_lift(15.0) - 1.245).abs() < 0.01, "{}", x_lift(15.0));
+        assert_eq!(x_lift(0.0), 0.0);
     }
 
     #[test]

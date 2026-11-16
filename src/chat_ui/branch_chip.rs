@@ -69,8 +69,9 @@ pub fn branch_dot(tone: BranchTone, theme: Theme) -> gpui_kit::Hsla {
 
 // ---- the chain as data
 
-/// From how wide the pane is, in points, that the foot has the chain: under it the model chip keeps the room the chain would take.
-pub(super) const CHAIN_FROM: f32 = 420.0;
+/// From how wide the pane is, in points, that the foot line has the chain: every pane, since the row over the field is gone (the owner's A910). Where the line has no room for
+/// it the bar leaves it out (`slots::WHERE_LEAST`), and the pane's head says the folder.
+pub(super) const CHAIN_FROM: f32 = 0.0;
 /// The most letters of each part that the chain keeps: a longer name is cut between whole clusters with an ellipsis (`graphemes::head`), and the tip has all of it.
 const COMPUTER_MOST: usize = 16;
 const FOLDER_MOST: usize = 24;
@@ -214,7 +215,7 @@ impl ChatView {
         newroom::shown_path(&full, home.as_deref())
     }
 
-    /// The chain for this Thread now, or none where it has none: the pane is under `CHAIN_FROM`, or the Thread works in no folder.
+    /// The chain for this Thread now, or none where it has none: the Thread works in no folder, or the window says nothing of where it works (`CHAIN_FROM` is 0: no width takes it away).
     pub(super) fn where_chain(&self, cx: &App) -> Option<Chain> {
         if !self.thread_width().is_none_or(stands) {
             return None;
@@ -224,6 +225,13 @@ impl ChatView {
         let now = self.where_now(cx);
         let pull_request = self.branch_chip_now(cx);
         chain(&ChainFacts { path: &path, computer: self.machine.as_deref(), this_mac: &self.this_mac, now: now.as_ref(), pull_request: pull_request.as_ref() })
+    }
+
+    /// The tip of the chain as the Thread has it now: what it says of where the work runs (`On Studio` for a Thread on this Mac that the settings gave a name). A tip is no box, so a window test of
+    /// the workspace reads it here (build305: the row over the field that said the place in words is gone wherever the chain stands, which is at every width).
+    #[cfg(test)]
+    pub(crate) fn where_tip(&self, cx: &App) -> Option<String> {
+        self.where_chain(cx).map(|chain| chain.more)
     }
 
     /// The chain as an entry of the bar: a rectangle of the ladder as high as the other chips, quiet at rest, a folder, the parts with a small `>` between them, and the dot of the
@@ -242,7 +250,7 @@ impl ChatView {
         let said = seen.clone();
         let view = cx.entity().downgrade();
         let part = |words: String, name: &'static str, shrink: f32| {
-            let mut part = named(div().min_w_0().truncate().child(SharedString::from(words)), move || name.to_string());
+            let mut part = named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(SharedString::from(words)), move || name.to_string());
             part.style().flex_shrink = Some(shrink);
             part
         };
@@ -274,7 +282,7 @@ impl ChatView {
             .relative()
             .flex_none()
             .max_w_full()
-            .h(px(slots::HEIGHT))
+            .h(px(field::FOOT_CHIP))
             .px(px(S2))
             .flex()
             .items_center()

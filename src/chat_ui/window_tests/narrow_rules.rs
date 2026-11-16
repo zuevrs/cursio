@@ -20,7 +20,14 @@ fn the_field_says_the_words_of_the_width_of_its_thread(cx: &mut TestAppContext) 
         cx.update_window(handle, |_, window, cx| {
             // One width of each class that works, both sides of the edge between Medium and Small (a Thread of 254 points stands in a pane of 280),
             // and the way back: the words follow the pane as it is dragged, and none is left over from a width that it no longer has.
-            for (width, words) in [(520.0f32, wide), (300.0, files), (260.0, files), (250.0, "Ask anything"), (200.0, "Ask anything"), (260.0, files), (520.0, wide)] {
+            // Mended with build305 (the owner's A910: the words are the row's, and the row has the voice and the send at its right, and the model's chip where the agent has one): where the card is
+            // the ROW the words are the longest of the pane's class that FIT the room the row leaves (`ChatView::hint_class`), and a line fits where its width, the 6 points that a line is kept short by
+            // and the kit's 4 at each side are within the room (`field::fits_one_line`): at 300 points the room is a bar of 252 less the `+`, the voice, the send and the model's chip, and the middle
+            // words (25 letters, 9 points each in the test's text, 225 and 14 more) do not fit it, so the short ones are what a pane of 300 says. The longest (41 letters, 369 and 14: 383) did not fit
+            // what a pane of 520 leaves either (372 less the chip), which is what the test read as a fact before the words shared the row: the widest pane (900: the column is 780, the bar 764) is
+            // where they come. Under a pane of about 268 the card is the STACKED one (`field::shape`), whose words have the card's whole width and are the pane's class as they were
+            // (`hint_class` leaves the class alone there): 260 points says the middle words again, as the pass of an agent with no commands saw.
+            for (width, words) in [(900.0f32, wide), (300.0, "Ask anything"), (260.0, files), (250.0, "Ask anything"), (200.0, "Ask anything"), (260.0, files), (900.0, wide)] {
                 window.resize(gpui_kit::size(px(width), px(600.0)));
                 window.bounds_changed(cx);
                 // The width is read from the frame before, and the words follow it a frame later.

@@ -68,7 +68,7 @@ impl ChatView {
         // (`held`), so nothing in the field says that it is not. Only where the field takes nothing is that said.
         let open = self.takes_words(cx);
         let placeholder = if open {
-            hint_words(has_commands, self.local, self.narrow_class())
+            hint_words(has_commands, self.local, self.hint_class(window, has_commands))
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
             // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
             connecting_words(&log.who, self.terminal.read(cx).chat_command())

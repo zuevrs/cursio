@@ -240,7 +240,7 @@ fn a_list_of_offers_that_brings_the_field_down_glides_with_it_and_is_never_over_
     assert!(middle.room && middle.list.is_none() && middle.field.0 < tall + S2, "the card is where a list would reach over the head: {middle:?} and a list of {tall}");
     let down = cx.update_window(handle, |_, window, cx| timeline(&view, window, cx, &TIMES)).unwrap();
     let (first, foot) = (down[0].1, down.last().unwrap().1);
-    assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "it ends at the foot, where it is in every Thread: {foot:?}");
+    assert!(!foot.room && 520.0 - foot.field.1 < 40.0 + field::FOOT_ROW, "it ends at the foot, where it is in every Thread: {foot:?}");
     // The list is under the head from the first frame to the last, and stands on the card (8 points over it) wherever the card is; the card
     // is held where the list allows, so it begins at the highest place that the list can stand in.
     for (ms, seen) in &down {
@@ -311,7 +311,7 @@ fn a_menu_that_brings_the_field_down_rides_with_its_chip_and_is_held_where_it_is
         let need = menu_list_for(tall, chip_under) + S2;
         assert!(tops[0] >= need - 1.0 && tops[0] > middle.field.0, "the card is {} under the top and the menu needs {need}: {tops:?}", tops[0]);
         let foot = samples.last().unwrap().1;
-        assert!(!foot.room && 520.0 - foot.field.1 < 40.0, "and it ends at the foot: {foot:?}");
+        assert!(!foot.room && 520.0 - foot.field.1 < 40.0 + field::FOOT_ROW, "and it ends at the foot: {foot:?}");
     })
     .unwrap();
 }
@@ -376,7 +376,7 @@ fn a_resize_on_the_way_moves_the_place_the_field_goes_to_and_the_move_goes_on(cx
     // The card goes on to the foot of the taller window.
     let end = cx.update_window(handle, |_, window, cx| timeline(&view, window, cx, &[0, 140, 400])).unwrap();
     let foot = end.last().unwrap().1;
-    assert!(foot.field.1 > 700.0 - 40.0 && foot.field.0 > foot_600.field.0 + 50.0, "the card ends at the foot of the taller window: {foot:?}");
+    assert!(foot.field.1 > 700.0 - 40.0 - field::FOOT_ROW && foot.field.0 > foot_600.field.0 + 50.0, "the card ends at the foot of the taller window: {foot:?}");
     // The way that was left at 60 ms is the way that is left after the resize: the move did not begin again (that would be all of the way)
     // and it was not over (that would be none of it), and the way that is left is the one that the curve gives.
     let left_before = at_60.field.0 - foot_600.field.0;

@@ -145,13 +145,12 @@ fn the_model_menu_mode_menu_and_context_ring_rows_follow_the_look_when_it_change
 fn open_footer_menus_stay_open_with_their_rows_drawn_when_the_look_changes(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = chat_window(cx, true, a_turn_with_footer_menus());
     let (dark, light) = (Theme::new(Appearance::Dark), Theme::new(Appearance::Light));
-    // Mended for `build16_form_calm`: the mode that is the usual and a context that is 12 per cent full are no chips of the bar, they are rows of
-    // the model's first menu, so all three menus are reached through the chip of the model: the list of models, and the lists of the mode and
-    // of the context beside their rows below the second hairline. The lists are the ones their chips open.
+    // Mended for `build16_form_calm`: the mode that is the usual is no chip of the bar, it is a row of the model's first menu, so the list of models and the list of the mode are
+    // reached through the chip of the model, beside their rows. Mended again for the owner's A870 (`design57`): the context has no row of that menu, its card opens from the ring.
     for (trigger, row, expected_probe, next_theme) in [
-        ("chat-model-picker", "chat-model-row-model", "chat-setting-model-sonnet", light),
-        ("chat-model-picker", "chat-model-row-mode", "chat-setting-mode-default", dark),
-        ("chat-model-picker", "chat-model-row-usage", "chat-usage-compact", light),
+        ("chat-model-picker", Some("chat-model-row-model"), "chat-setting-model-sonnet", light),
+        ("chat-model-picker", Some("chat-model-row-mode"), "chat-setting-mode-default", dark),
+        ("chat-context-ring", None, "chat-usage-compact", light),
     ] {
         // The menu of the case before is gone after the update that pressed Escape, not in it: it is shut in a step of its own.
         handle.update(cx, |_, window, cx| super::menus_and_slash::close_menu(window, cx)).unwrap();
@@ -159,9 +158,11 @@ fn open_footer_menus_stay_open_with_their_rows_drawn_when_the_look_changes(cx: &
             .update(cx, |_, window, cx| {
                 click_on(window, cx, trigger);
                 drawn_boxes(window, cx);
-                click_on(window, cx, row);
+                if let Some(row) = row {
+                    click_on(window, cx, row);
+                }
                 let boxes = drawn_boxes(window, cx);
-                assert!(boxes.contains_key(expected_probe), "{expected_probe} is open after clicking {trigger} and {row}: {:?}", boxes.keys().collect::<Vec<_>>());
+                assert!(boxes.contains_key(expected_probe), "{expected_probe} is open after clicking {trigger} and {row:?}: {:?}", boxes.keys().collect::<Vec<_>>());
                 view.update(cx, |view, cx| view.set_theme(next_theme, cx));
                 let after = drawn_boxes(window, cx);
                 assert!(after.contains_key(expected_probe), "{expected_probe} stays drawn after theme switch: {:?}", after.keys().collect::<Vec<_>>());
