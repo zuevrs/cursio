@@ -269,3 +269,82 @@ fn a_refused_action_on_the_goal_says_so_once_in_the_agents_words() {
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {}}));
     assert!(notes(&talk.heard()).is_empty());
 }
+
+// ---- item 4: a failure as one entry
+
+#[test]
+fn a_failure_record_is_one_entry_for_its_id_and_only_a_higher_revision_takes_its_place() {
+    let mut talk = bridge(CLAUDE, claude_air());
+    talk.update(info(failure_meta("inc-1", 1, "warning", "Usage limit reached")));
+    talk.update(info(failure_meta("inc-1", 1, "warning", "the same revision, other words")));
+    talk.update(info(failure_meta("inc-1", 0, "warning", "a revision that is none")));
+    talk.update(info(failure_meta("inc-1", 2, "error", "Back in 3 hours")));
+    talk.update(info(failure_meta("inc-1", 1, "warning", "a lower one after")));
+    talk.update(info(failure_meta("inc-2", 1, "warning", "Another incident")));
+    let log = log_of(talk.heard());
+    let rows: Vec<&chat::Failure> = log
+        .items
+        .iter()
+        .filter_map(|item| match item {
+            chat::Item::Failure(failure) => Some(failure),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 2, "one row for each id: {rows:?}");
+    assert_eq!((rows[0].id.as_str(), rows[0].revision, rows[0].title.as_str()), ("inc-1", 2, "Back in 3 hours"));
+    assert!(rows[0].error && rows[0].kind == chat::FailureKind::Limit, "{:?}", rows[0]);
+    assert_eq!(rows[0].details, "resets at 5pm");
+    assert_eq!(rows[0].actions, [chat::FailureAction::Retry, chat::FailureAction::Login], "the ways that the window can run, in the agent's order, each once: none made up");
+    assert_eq!(rows[1].title, "Another incident");
+}
+
+#[test]
+fn a_record_of_a_failure_that_is_not_well_made_is_not_read() {
+    let mut talk = bridge(CLAUDE, claude_air());
+    let record = |edit: &dyn Fn(&mut Value)| {
+        let mut meta = failure_meta("inc-1", 1, "warning", "Usage limit reached");
+        edit(&mut meta["jetbrains"]["air"]["sessionFailure"]);
+        meta
+    };
+    let bad: Vec<(&str, Value)> = vec![
+        ("no id", record(&|r| drop(r.as_object_mut().unwrap().remove("id")))),
+        ("a blank id", record(&|r| r["id"] = json!("  "))),
+        ("no revision", record(&|r| drop(r.as_object_mut().unwrap().remove("revision")))),
+        ("a revision that is not whole", record(&|r| r["revision"] = json!(1.5))),
+        ("a severity that is neither", record(&|r| r["severity"] = json!("fatal"))),
+        ("no title", record(&|r| drop(r.as_object_mut().unwrap().remove("title")))),
+        ("a blank title", record(&|r| r["title"] = json!("   "))),
+        ("a record that is no object", json!({"jetbrains": {"air": {"sessionFailure": "it broke"}}})),
+    ];
+    for (how, meta) in bad {
+        talk.update(info(meta));
+        assert!(log_of(talk.heard()).items.iter().all(|item| !matches!(item, chat::Item::Failure(_))), "{how}: no row");
+    }
+    // A category that is none of the five is `unknown`, and a record with no ways out has none.
+    talk.update(info(record(&|r| {
+        r["category"] = json!("weather");
+        r["actions"] = json!([]);
+        drop(r.as_object_mut().unwrap().remove("details"));
+    })));
+    let log = log_of(talk.heard());
+    let Some(chat::Item::Failure(failure)) = log.items.iter().find(|item| matches!(item, chat::Item::Failure(_))) else { panic!("a row") };
+    assert_eq!((failure.kind, failure.actions.len(), failure.details.as_str()), (chat::FailureKind::Unknown, 0, ""));
+}
+
+#[test]
+fn the_record_that_comes_with_the_end_of_a_turn_is_read_and_a_warning_does_not_end_one() {
+    let mut talk = bridge_with(CODEX, codex_air(), json!({"sessionId": "s1"}), Some("go"));
+    // The turn is on (the prompt is request 3); a warning in the middle of it is a row, and the turn goes on.
+    talk.update(info(failure_meta("inc-1", 1, "warning", "Connection is slow")));
+    let log = log_of(talk.heard());
+    assert!(log.items.iter().any(|item| matches!(item, chat::Item::Failure(failure) if !failure.error)), "{:?}", log.items);
+    assert_eq!(talk.exit, None);
+    // The answer to the prompt carries the record of the failure that ended it: the row is there before the turn's end.
+    let mut meta = failure_meta("inc-2", 1, "error", "Request was refused");
+    meta["jetbrains"]["air"]["sessionFailure"]["category"] = json!("request");
+    talk.hears(json!({"jsonrpc": "2.0", "id": 3, "result": {"stopReason": "end_turn", "_meta": meta}}));
+    let told = talk.heard();
+    let at_failure = told.iter().position(|event| matches!(event, chat::Event::Failure { .. })).expect("the record is told");
+    let at_end = told.iter().position(|event| matches!(event, chat::Event::Done { .. })).expect("the turn is over");
+    assert!(at_failure < at_end, "{told:?}");
+}

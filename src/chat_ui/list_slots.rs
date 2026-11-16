@@ -112,7 +112,7 @@ pub(super) fn kind_of(item: &Item) -> Kind {
         Item::Plan(_) | Item::Ask(_) => Kind::Card,
         // What stands under the end of a turn belongs to it: the turn after it begins as it does after the end.
         Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } => Kind::End,
-        Item::Note { .. } | Item::Report { .. } | Item::RunEnded { .. } => Kind::Note,
+        Item::Note { .. } | Item::Report { .. } | Item::RunEnded { .. } | Item::Failure(_) => Kind::Note,
     }
 }
 

@@ -106,7 +106,9 @@ pub fn thread_markdown(who: &str, items: &[Item]) -> String {
                 speak(&mut blocks, Voice::Agent);
                 blocks.push(Block::Text(quoted(&format!("{}: {}", one_line(name), words.trim()))));
             }
-            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::RunEnded { .. } => {}
+            // The agent's own record of a failure is what a turn that failed says: a record that is an error, in its words.
+            Item::Failure(failure) if failure.error && !failure.title.trim().is_empty() => blocks.push(Block::Text(quoted(failure.title.trim()))),
+            Item::Thought(_) | Item::Footer { .. } | Item::Note { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Report { .. } | Item::RunEnded { .. } | Item::Failure(_) => {}
         }
     }
     let mut out = format!("# Thread with {who}\n");

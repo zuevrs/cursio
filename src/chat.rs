@@ -619,6 +619,9 @@ pub enum Event {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         exit: Option<i32>,
     },
+    /// The agent's own record of something that went wrong with the session (AIR `sessionFailure`): ONE row of the conversation for each `Failure::id`, which a record of the same
+    /// id and a higher revision takes the place of without moving it (`ChatLog::apply`); the same revision or a lower one is let go of.
+    Failure { failure: Failure },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -787,6 +790,47 @@ pub struct Quiet {
     /// What the program said in its own words, where there is something to say: it is shown under `Details` and nowhere else.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub details: String,
+}
+
+/// What kind of trouble the agent's own record of a failure names (AIR `sessionFailure.category`). It chooses the quiet sign of the row and nothing else: never its words,
+/// never its buttons.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureKind {
+    Connection,
+    Limit,
+    Request,
+    Service,
+    #[default]
+    Unknown,
+}
+
+/// A way out that the agent recommends in its record of a failure and that the window can run (`retry`: the message is said again; `login`: the sign-in, at the agent's own
+/// screen; `new_session`: a new Thread). A word that the window cannot run, or that comes twice, is not kept: a button is never made up from the category.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FailureAction {
+    Retry,
+    Login,
+    NewSession,
+}
+
+/// One incident that the agent put in the conversation as a record of its own (`Event::Failure`, `Item::Failure`): the words are the agent's (`title` whole, `details` behind a
+/// press), and an incident is told again under the same `id` with a higher `revision` when it changes (a retry that goes on, then the end of it).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    pub id: String,
+    pub revision: u64,
+    #[serde(default)]
+    pub kind: FailureKind,
+    /// An error. Where it is not, it is a warning: the operation can still succeed and the turn goes on.
+    #[serde(default)]
+    pub error: bool,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub details: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub actions: Vec<FailureAction>,
 }
 
 /// A goal that the agent works towards across turns (`omp --mode rpc`: `goal` command, `goal_updated`, `get_state.goal`).
@@ -1481,6 +1525,8 @@ pub enum Item {
     /// A program that the agent left running ended (`Event::RunEnded`): ONE quiet line at the end of the Thread, made by the window and no part of anyone's words (the search
     /// does not find it, a Markdown copy leaves it out, and a Thread that is read from the agent's file has none).
     RunEnded { name: String, how: crate::running::End, secs: u64, exit: Option<i32> },
+    /// The agent's own record of a failure (`Event::Failure`): one row for each id of an incident, whose words are the agent's.
+    Failure(Failure),
 }
 
 /// What a turn that did not end well is said again with.
@@ -2656,6 +2702,7 @@ impl ChatLog {
                 }
             }
             Event::EditorText { text } => self.editor_prefill = Some((self.told, text)),
+            Event::Failure { failure } => self.record_failure(failure),
             Event::Loading { total } => self.loading_total = (total > 0).then_some(total),
             Event::Titled { title } => self.title = title,
             Event::OpenUrl { url } => self.open_url = Some((self.told, url)),
@@ -2704,6 +2751,51 @@ impl ChatLog {
             Item::Footer { how: How::Failed | How::Stopped, .. } => Some(Retry { row, text: text.clone(), files: files.clone() }),
             _ => None,
         }
+    }
+
+    /// The agent's record of a failure (`Event::Failure`) is ONE row for its id: a record of an id that has a row takes the row's place, where it stands, when its revision is higher,
+    /// and is let go of when it is the same or lower; a record of an id that has none is a new row at the end. The row stays when the incident is over: the agent says no end of it.
+    fn record_failure(&mut self, failure: Failure) {
+        let Some(at) = self.items.iter().position(|item| matches!(item, Item::Failure(old) if old.id == failure.id)) else {
+            self.add(Item::Failure(failure));
+            return;
+        };
+        if matches!(&self.items[at], Item::Failure(old) if failure.revision > old.revision) {
+            self.touch(at);
+            self.items[at] = Item::Failure(failure);
+        }
+    }
+
+    /// Whether the row `at`, which is a record of the agent's, owns the buttons of its ways out: it is the newest of them, and the person has said nothing since (an older
+    /// record keeps its words and has no button, as an older error line has none). Not while the agent works or asks something, or a message waits: a way out that began
+    /// a second turn in the middle of one would lose it.
+    pub fn failure_owns_buttons(&self, at: usize) -> bool {
+        if !self.ready || self.over || self.working.is_some() || self.asked().is_some() {
+            return false;
+        }
+        if !matches!(self.items.get(at), Some(Item::Failure(_))) {
+            return false;
+        }
+        !self.items[at + 1..].iter().any(|item| matches!(item, Item::Failure(_) | Item::User { .. }))
+    }
+
+    /// Whether the turn that was over last did not end well and the person has said nothing since: its footer says it failed, or the agent put a record of an error in the Thread
+    /// after the last message (it may say the turn itself ended well: it is the agent's own record that something went wrong).
+    pub fn failed_last(&self) -> bool {
+        let since = self.items.iter().rposition(|item| matches!(item, Item::User { queued: false, .. })).map_or(0, |at| at + 1);
+        self.items[since..].iter().any(|item| matches!(item, Item::Footer { how: How::Failed, .. } | Item::Failure(Failure { error: true, .. })))
+    }
+
+    /// What the `retry` of the record at `at` says again: the words and files of the last message of the person before it. The agent ended that turn as it says it does
+    /// (its prompt came back as done), so `retry` has no failed footer to read it from.
+    pub fn failure_retry(&self, at: usize) -> Option<(String, Vec<String>)> {
+        if !self.failure_owns_buttons(at) {
+            return None;
+        }
+        self.items[..at].iter().rev().find_map(|item| match item {
+            Item::User { text, files, queued: false } => Some((text.clone(), files.clone())),
+            _ => None,
+        })
     }
 
     /// Where what is new goes: at the end, but before what waits its turn, which stays the last until it is taken
@@ -3465,6 +3557,17 @@ impl ChatLog {
                     },
                     one_line(name),
                     exit.map_or(String::new(), |code| format!(" exit {code}"))
+                ),
+                // The agent's own record, in its own words: what a script reads is the title, which kind it is, the revision it stands at and the ways out it offers.
+                Item::Failure(failure) => format!(
+                    "failure {} r{}: {} ({:?}{}){}{}",
+                    failure.id,
+                    failure.revision,
+                    one_line(&failure.title),
+                    failure.kind,
+                    if failure.error { ", error" } else { ", warning" },
+                    if failure.details.is_empty() { "" } else { " [details]" },
+                    if failure.actions.is_empty() { String::new() } else { format!(" => {}", failure.actions.iter().map(|action| format!("{action:?}")).collect::<Vec<_>>().join(" | ")) },
                 ),
             });
         }
@@ -4253,6 +4356,17 @@ mod tests {
             Event::Over,
             Event::Login { on: true },
             Event::Login { on: false },
+            Event::Failure {
+                failure: Failure {
+                    id: "inc-1".into(),
+                    revision: 2,
+                    kind: FailureKind::Limit,
+                    error: true,
+                    title: "Rate limit reached for this hour".into(),
+                    details: "429 Too Many Requests\nresets at 17:00".into(),
+                    actions: vec![FailureAction::Retry, FailureAction::NewSession],
+                },
+            },
         ];
         let key = test_key();
         for event in events {
@@ -4630,7 +4744,8 @@ fn said_again(items: &[Item], before: usize, at: usize) -> bool {
     let Some(end) = between.iter().rposition(|item| matches!(item, Item::Footer { .. })) else {
         return false;
     };
-    matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. }) && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. }))
+    matches!(between[end], Item::Footer { how: How::Failed | How::Stopped, .. })
+        && between[end + 1..].iter().all(|item| matches!(item, Item::Note { .. } | Item::Report { .. } | Item::Checkpoint { .. } | Item::RunEnded { .. } | Item::Failure(_)))
 }
 
 /// How each item of `items` is shown, as `Fold` says. A chain of tries is the questions that say again the one before them: its first

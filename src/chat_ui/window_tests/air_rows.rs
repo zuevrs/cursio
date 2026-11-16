@@ -17,6 +17,10 @@ fn at_rest(who: &str, more: Vec<Event>) -> Vec<Event> {
     told
 }
 
+fn record(id: &str, revision: u64, kind: FailureKind, error: bool, title: &str, details: &str, actions: &[FailureAction]) -> Failure {
+    Failure { id: id.into(), revision, kind, error, title: title.into(), details: details.into(), actions: actions.to_vec() }
+}
+
 fn goal(status: &str, actions: Option<&[&str]>) -> Event {
     Event::Goal {
         goal: Some(Goal {
@@ -70,4 +74,60 @@ fn the_goals_line_draws_a_button_only_for_an_action_that_the_agent_listed(cx: &m
             assert_eq!(boxes.contains_key(name), want.contains(&name), "{who} {status}: {name} among {:?}", names_with(&boxes, "chat-goal"));
         }
     }
+}
+
+// ---- the agent's own record of a failure
+
+fn buttons(boxes: &Boxes) -> Vec<&'static str> {
+    ["chat-failure-retry", "chat-failure-sign-in", "chat-failure-new-thread"].into_iter().filter(|name| boxes.contains_key(*name)).collect()
+}
+
+/// A Thread of `who` at rest with this record of a failure in it, drawn, and its window let go of: a window holds the lock that every other window waits for until it is dropped
+/// (a `let` that names a new guard does not drop the old one), so a test that looks at several opens each in its own call and never holds two.
+fn failure_drawn(cx: &mut TestAppContext, who: &str, failure: Failure) -> Boxes {
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_rest(who, vec![Event::Failure { failure }]));
+    drawn(cx, handle, &view)
+}
+
+#[gpui_kit::test]
+fn a_record_of_a_failure_is_one_line_with_a_button_for_each_way_out_that_it_lists_and_the_window_can_run(cx: &mut TestAppContext) {
+    let all = [FailureAction::Retry, FailureAction::Login, FailureAction::NewSession];
+    let limit = record("inc-1", 1, FailureKind::Limit, false, "Usage limit reached", "Resets at 5pm.", &all);
+    let boxes = failure_drawn(cx, "Claude Code", limit);
+    assert_eq!(buttons(&boxes), ["chat-failure-retry", "chat-failure-sign-in", "chat-failure-new-thread"], "{:?}", names_with(&boxes, "chat-failure"));
+    assert_eq!(names_with(&boxes, "chat-failure-more-").len(), 1, "the details are behind one `more`");
+    // A way out that the record does not list is not made up from the category.
+    let only_retry = record("inc-2", 1, FailureKind::Connection, true, "The connection dropped", "", &[FailureAction::Retry]);
+    let boxes = failure_drawn(cx, "Claude Code", only_retry);
+    assert_eq!(buttons(&boxes), ["chat-failure-retry"], "{:?}", names_with(&boxes, "chat-failure"));
+    assert!(names_with(&boxes, "chat-failure-more-").is_empty(), "no details, no `more`");
+    let none = record("inc-3", 1, FailureKind::Service, true, "The service is down", "", &[]);
+    let boxes = failure_drawn(cx, "Codex", none);
+    assert!(buttons(&boxes).is_empty() && boxes.keys().any(|name| name.starts_with("chat-failure-")), "the words stay, and no button: {:?}", names_with(&boxes, "chat-failure"));
+}
+
+#[gpui_kit::test]
+fn a_sign_in_is_drawn_only_where_the_agent_has_a_screen_to_sign_in_at(cx: &mut TestAppContext) {
+    let login = record("inc-1", 1, FailureKind::Request, true, "Sign in again", "", &[FailureAction::Login, FailureAction::Retry]);
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_rest("Nobody Knows", vec![Event::Failure { failure: login }]));
+    let boxes = drawn(cx, handle, &view);
+    assert_eq!(buttons(&boxes), ["chat-failure-retry"], "an agent that Cursio does not know has no screen of its own to go to: {:?}", names_with(&boxes, "chat-failure"));
+}
+
+#[gpui_kit::test]
+fn an_older_record_keeps_its_words_and_has_no_button_and_a_revision_changes_the_row_in_place(cx: &mut TestAppContext) {
+    let first = record("inc-1", 1, FailureKind::Limit, false, "Usage limit reached", "", &[FailureAction::Retry]);
+    let (_guard, handle, terminal, view) = chat_window(cx, true, at_rest("Codex", vec![Event::Failure { failure: first }]));
+    assert_eq!(buttons(&drawn(cx, handle, &view)), ["chat-failure-retry"]);
+    // The agent revises the incident: one row, with the new words.
+    let revised = record("inc-1", 2, FailureKind::Limit, true, "Back in 3 hours", "", &[FailureAction::Retry]);
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Failure { failure: revised }], cx)));
+    let rows = cx.update(|cx| terminal.read(cx).chat().expect("a Thread").items.iter().filter(|item| matches!(item, crate::chat::Item::Failure(_))).count());
+    assert_eq!(rows, 1, "one row for the incident");
+    assert_eq!(buttons(&drawn(cx, handle, &view)), ["chat-failure-retry"]);
+    // The person says something else: the record is the past of the Thread, and its button is gone.
+    let told = [Event::User { text: "never mind".into(), queued: false, files: Vec::new() }, Event::Said { text: "Fine.".into(), fresh: true }, Event::Done { how: How::Fine, words: String::new(), secs: 1 }];
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&told, cx)));
+    let boxes = drawn(cx, handle, &view);
+    assert!(buttons(&boxes).is_empty(), "{:?}", names_with(&boxes, "chat-failure"));
 }
