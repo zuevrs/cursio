@@ -114,14 +114,15 @@ fn with_sdk(name: &str, first: &str) -> Scratch {
 fn the_turn_on_reads_the_stamp_of_the_sdk_a_plugin_carries_and_refuses_a_bad_one_or_one_this_cursio_is_too_old_for() {
     let plain = parsed("");
     // This Cursio's own SDK is the newest a plugin may have been made with.
-    assert_eq!(needs::host_sdk(), (1, 0), "the stamp on the copy of the SDK that Cursio ships");
-    for ok in ["// cursio-plugin-sdk: 1", "// cursio-plugin-sdk: 1.0", "// cursio-plugin-sdk: 1 (cursio 0.1.0)", "// cursio-plugin-sdk: 1 (cursio 0.1.0-alpha.4, build abc)"] {
+    // Mended to the new fact: the copy of the SDK that Cursio ships is `1.1` since its method `agents_deny` (it was `1.0`), here and in the two messages below.
+    assert_eq!(needs::host_sdk(), (1, 1), "the stamp on the copy of the SDK that Cursio ships");
+    for ok in ["// cursio-plugin-sdk: 1", "// cursio-plugin-sdk: 1.0", "// cursio-plugin-sdk: 1.1", "// cursio-plugin-sdk: 1 (cursio 0.1.0)", "// cursio-plugin-sdk: 1 (cursio 0.1.0-alpha.4, build abc)"] {
         assert_eq!(turn_on_refusal(&plain, &with_sdk("engines-sdk-ok", ok), "0.1.0-alpha.4"), None, "{ok}");
     }
     let newer = turn_on_refusal(&plain, &with_sdk("engines-sdk-minor", "// cursio-plugin-sdk: 1.2 (cursio 0.2.0, build abc)"), "0.1.0-alpha.4").expect("a newer SDK");
-    assert_eq!(newer, "plugin `demo` was made with SDK 1.2 (from Cursio 0.2.0), and this Cursio has SDK 1.0: update Cursio, then turn it on");
+    assert_eq!(newer, "plugin `demo` was made with SDK 1.2 (from Cursio 0.2.0), and this Cursio has SDK 1.1: update Cursio, then turn it on");
     let bare = turn_on_refusal(&plain, &with_sdk("engines-sdk-major", "// cursio-plugin-sdk: 2"), "0.1.0-alpha.4").expect("a newer SDK");
-    assert_eq!(bare, "plugin `demo` was made with SDK 2.0, and this Cursio has SDK 1.0: update Cursio, then turn it on", "no note, no `from`");
+    assert_eq!(bare, "plugin `demo` was made with SDK 2.0, and this Cursio has SDK 1.1: update Cursio, then turn it on", "no note, no `from`");
 
     let bad = turn_on_refusal(&plain, &with_sdk("engines-sdk-bad", "// cursio-plugin-sdk: banana"), "0.1.0-alpha.4").expect("a bad stamp");
     assert_eq!(bad, "plugin `demo` has a bad SDK stamp on the first line of src/cursio_plugin.rs (it says `banana`): it should be a number like `1` or `1.2`");

@@ -20,17 +20,17 @@ pub const SCAFFOLD_EDITION: &str = "2024";
 /// an error about `let` expressions that does not say what to do.
 pub const SCAFFOLD_RUST_VERSION: &str = "1.88";
 
-/// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it.
+/// Returns `src/cursio_plugin.rs` with the first line stamped by the `cursio` build that wrote it: the number of the SDK that is embedded here (the one on
+/// its own first line, which says which methods the copy has), and the build.
 pub fn stamped_sdk_rs() -> String {
     let version = env!("CARGO_PKG_VERSION");
     let build = option_env!("CURSIO_BUILD").unwrap_or("dev");
-    let stamp = format!("// cursio-plugin-sdk: 1 (cursio {version}, build {build})");
-    match RAW_SDK_RS.split_once('\n') {
-        Some((first, rest)) if first.starts_with("// cursio-plugin-sdk:") => {
-            format!("{stamp}\n{rest}")
-        }
-        _ => format!("{stamp}\n{RAW_SDK_RS}"),
-    }
+    let stamped = RAW_SDK_RS.split_once('\n').and_then(|(first, rest)| Some((first.strip_prefix("// cursio-plugin-sdk:")?, rest)));
+    let (number, rest) = match stamped {
+        Some((stamp, rest)) => (stamp.split_whitespace().next().unwrap_or("1"), rest),
+        None => ("1", RAW_SDK_RS),
+    };
+    format!("// cursio-plugin-sdk: {number} (cursio {version}, build {build})\n{rest}")
 }
 
 /// Converts a kebab-case or snake_case plugin id (`open-prs`, `test_plug`) into a human-readable title (`Open Prs`, `Test Plug`).
@@ -616,8 +616,9 @@ mod tests {
         // Check SDK stamp on first line of `src/cursio_plugin.rs`.
         let sdk_text = fs::read_to_string(dir2.join("src/cursio_plugin.rs")).unwrap();
         let first_line = sdk_text.lines().next().unwrap();
+        // Mended to the new fact: a plugin that is made now carries the number of the SDK that its copy is, `1.1` since the method `agents_deny` (it was `1`).
         assert!(
-            first_line.starts_with("// cursio-plugin-sdk: 1 (cursio "),
+            first_line.starts_with("// cursio-plugin-sdk: 1.1 (cursio "),
             "unexpected stamp line: {first_line}"
         );
         assert!(first_line.contains(env!("CARGO_PKG_VERSION")));

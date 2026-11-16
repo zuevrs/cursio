@@ -1,4 +1,4 @@
-// cursio-plugin-sdk: 1 (cursio 0.1.0)
+// cursio-plugin-sdk: 1.1 (cursio 0.1.0)
 //! Single-file Rust SDK for Cursio plugins.
 //!
 //! A Cursio plugin is a standalone program that the session server starts beside itself and
@@ -22,8 +22,11 @@ use std::io::{self, BufRead, Write};
 /// Wire protocol version spoken by this SDK and checked during `init`.
 pub const PROTOCOL_VERSION: u32 = 1;
 
-/// SDK header version stamped on line 1 of this file for `cursio plugin doctor`.
+/// SDK header version stamped on line 1 of this file for `cursio plugin doctor`: its MAJOR number.
 pub const SDK_VERSION: u32 = 1;
+
+/// The MINOR number of the same stamp (`1.1` is MAJOR 1 and MINOR 1): a method that is new in this file raises it.
+pub const SDK_MINOR: u32 = 1;
 
 /// Maximum bytes in a single JSON-RPC line on `stdin` or `stdout` (`256 KiB`).
 /// Lines above this bound are rejected before allocating an unbounded buffer.
