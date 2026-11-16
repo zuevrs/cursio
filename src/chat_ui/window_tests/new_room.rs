@@ -352,8 +352,9 @@ fn the_room_row_is_one_line_in_a_small_pane(cx: &mut TestAppContext) {
     // The row at its longest: a folder with a long name and a branch, the place, and an agent whose head has a door. In a Small pane (a Thread of 174 to 253
     // points, a pane of 200 to 279) it is the folder and the agent on ONE line, with no branch (the study's Q4, build160 item 6); each part cuts its words to
     // the line, and from a Medium pane the row is as it was, with the branch and the place.
-    // Mended to the new fact (b972): the folder is `abc`, short enough to stand beside the agent from a Thread of 226 (in a narrower line it is left out, which
-    // `the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole` holds); the long folder of the row at its longest is not in a Small line at all.
+    // Mended to the new fact (b972): the folder is `abc`, short enough to stand beside the agent from a Thread of 253 (in a narrower line it is left out, which
+    // `the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole` holds: it was 226 until the folder became a chip with a caret, build321); the long folder
+    // of the row at its longest is not in a Small line at all.
     let cwd = a_folder("small", "abc", Some("a-long-branch-name"));
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
@@ -385,6 +386,9 @@ fn the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole
     // together, the folder to `a…` and the agent to `Claud…`, which said nothing. The agent is the first part (`narrow::one_line`): it keeps its whole name, and
     // the folder stands only where it fits whole beside it. The test platform sets every letter 7.2 points wide, so the agent with its mark, name and caret is
     // 136 points, the folder `abc` with its mark 56, and the line is 158, 184, 210 and 237 at the four widths.
+    // Mended to the new fact (build321_new_tab_pickers_work, the owner's A931d): the folder is a chip that opens the list of folders now, with a caret after its words
+    // (`room_picker`), 18 points wider, 74 with its mark. It fits beside the agent (136, the 4 between them and 74: 214) from a line of 237, a Thread of 253, and no longer
+    // at 226, where the line is 210: the row leaves the folder out there as it leaves it out in a narrower line, whole or not at all.
     let cwd = a_folder("agent-first", "abc", None);
     let (_guard, handle, _terminal, view) = room_window(cx, &cwd, Vec::new());
     view.update(cx, |view, _| view.set_door_source(Rc::new(|_| true)));
@@ -392,7 +396,7 @@ fn the_agent_keeps_its_name_whole_and_the_folder_stands_only_where_it_fits_whole
         // What the two parts are drawn at where they have room: a Thread of 300.
         let roomy = drawn(window, cx, 300.0, 600.0);
         let (door, folder) = (at(&roomy, "chat-new-agent").2, at(&roomy, "chat-new-folder").2);
-        for (width, stands) in [(174.0f32, false), (200.0, false), (226.0, true), (253.0, true)] {
+        for (width, stands) in [(174.0f32, false), (200.0, false), (226.0, false), (253.0, true)] {
             let boxes = drawn(window, cx, width, 600.0);
             let agent = at(&boxes, "chat-new-agent");
             assert!(agent.2 >= door - 0.5, "{width}: the agent keeps its whole name: {agent:?} where a door is {door} wide");

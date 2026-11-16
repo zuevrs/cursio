@@ -16,9 +16,11 @@
 //!
 //! The page is a view of its own, so that the places that show it have ONE implementation: a Thread that is a page (`ChatView::set_page`: the tab the plus, the key
 //! and the menu make, the first tab of a window, and the new pane of a split of a Thread) and the window with no tab at all (`Workspace::render_empty`). Each says
-//! where the cells and the chips come from (`Sources`) and hears one event, `PageEvent::Chose`: the cell that was pressed, or that the ring was on at Return, or the Nth that a
+//! where the cells and the chips come from (`Sources`) and hears `PageEvent::Chose`: the cell that was pressed, or that the ring was on at Return, or the Nth that a
 //! digit named, or the one that a typed or pasted letter went to, with the letters. What a choice does is the host's: a Thread puts the page away for the agent it is already
-//! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab.
+//! (and the keyboard goes to its field), switches in its place for another (`Workspace::pick_agent`), or becomes a shell; the window with no tab opens a tab. The two chips are
+//! buttons too (`build321_new_tab_pickers_work`): a press, or Return or Space on one that has the ring, says `PageEvent::Folder` or `PageEvent::Where` with the foot of the chip,
+//! and the host opens the list under it (`workspace::page_pickers`). The chips stand before the cells in the order of the Tab key, and no digit or letter of the page is theirs.
 //!
 //! How it is cut for the pane (`Form`, `form_of`) is a function of the pane's own width and height and of nothing else, so a pane of a split is cut for itself and not for its window.
 //! The WIDTH gives how many cells stand in a row: as many as the column holds (four at most), in rows that are as even as they can be, and as many rows as that needs. The HEIGHT gives
@@ -384,6 +386,11 @@ pub(crate) enum PageEvent {
     /// A tile was chosen: pressed, or had the ring at Return, or was named by a digit, or a letter was typed (or pasted) and the ring was on it, in which case `text` holds the
     /// letters, for the Thread that the tab becomes to have them in its field. `alt` asks for the choice to open in a new tab and leave this page as it is.
     Chose { id: String, alt: bool, text: String },
+    /// The chip with the folder was pressed, or Return or Space came to it: the host opens the list of recent folders under it. `at` is the foot of the chip, in the window, where the
+    /// list hangs from; the host keeps the list inside the pane (`Workspace::open_picker`).
+    Folder { at: gpui_kit::Point<gpui_kit::Pixels> },
+    /// The chip that says where it runs, likewise: the host opens the list of Computers under it.
+    Where { at: gpui_kit::Point<gpui_kit::Pixels> },
 }
 
 impl EventEmitter<PageEvent> for StartPage {}
@@ -414,12 +421,21 @@ pub(crate) struct StartPage {
     stops: RefCell<HashMap<String, FocusHandle>>,
     /// How wide and how tall the page was in the last frame, in real points; zero before one.
     span: Rc<Cell<(f32, f32)>>,
+    /// Where the two chips stood in the last frame: the foot of each, where its list hangs from, for the mouse and for the keyboard alike.
+    at: Rc<ChipsAt>,
+}
+
+/// The foot of each chip of the page as the last frame drew it, in the window (`corner`): where the list of folders and the list of Computers hang from.
+#[derive(Default)]
+struct ChipsAt {
+    folder: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+    place: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
 }
 
 impl StartPage {
     /// A page whose pane is `around` points wider than it (`form_of`).
     pub(crate) fn new(theme: Theme, focus: FocusHandle, sources: Sources, around: f32) -> StartPage {
-        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default() }
+        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default() }
     }
 
     pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -555,9 +571,14 @@ impl StartPage {
     /// A key that went down while the page has the keyboard (or one of its tiles has). The arrows, Return and the digits are the page's; a letter starts the conversation; a
     /// paste key (Command-V, and on a PC Control-V and Shift-Insert) pastes; and everything else with Command, Control or Option is the keymap's and the terminal's, as ever.
     /// Escape is nobody's here: the page has nothing to leave.
-    fn key_down(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) {
+    fn key_down(&mut self, event: &KeyDownEvent, window: &Window, cx: &mut Context<Self>) {
         let keys = &event.keystroke;
         let modifiers = keys.modifiers;
+        // A chip that has the keyboard (the Tab key came to it) is pressed by Return and Space as a click is, when the key comes up (`controls::key_stop`): the page does not take
+        // Return for the lit tile then, which would start an agent when a list was asked for.
+        if (keys.key == "enter" || keys.key == "space") && crate::controls::stop_here(window).is_some_and(|stop| CHIP_STOPS.contains(&stop.as_str())) {
+            return;
+        }
         // The keys that a PC person presses to paste come before the rule for Control, which lets every other chord of it go on to the keymap.
         if crate::keymap::windows::windows_keys() && pastes_as_a_pc(keys) {
             self.paste(cx);
@@ -639,10 +660,24 @@ fn measured(span: &Rc<Cell<(f32, f32)>>, me: &WeakEntity<StartPage>) -> AnyEleme
     .into_any_element()
 }
 
+/// The names of the two chips, which are also what `controls::stop_here` says while the Tab key has one of them: the page leaves Return and Space to such a chip.
+pub(crate) const FOLDER_CHIP: &str = "chat-new-folder";
+pub(crate) const WHERE_CHIP: &str = "chat-new-where";
+const CHIP_STOPS: [&str; 2] = [FOLDER_CHIP, WHERE_CHIP];
+
+/// What the two chips of a frame need to be controls: the page that hears them, the handles of their stops of the Tab key (the same from one frame to the next, so that the keyboard stays on
+/// the chip) and where each stood in the last frame. The chips have no tip: a tip that is on its way when the list under a chip opens is not taken back by GPUI, and the caret says what a chip is.
+struct Wires<'a> {
+    me: &'a WeakEntity<StartPage>,
+    at: &'a Rc<ChipsAt>,
+    folder: FocusHandle,
+    place: FocusHandle,
+}
+
 /// The two chips that say where it will run, as the row over the field of an empty Thread says it, with the names that row has (`chat-new-folder`, `chat-new-branch`, `chat-new-where`).
-/// Each has a hairline and a caret, as a control that opens a choice has; nothing is pressed here yet. A chip that is wider than the room shrinks and cuts its words, so none of it
-/// leaves a narrow pane.
-fn pickers_row(chips: &Chips, theme: Theme) -> Div {
+/// Each has a hairline and a caret, as a control that opens a choice has, and is one: a press opens the list of recent folders or of Computers under it (`PageEvent::Folder`, `Where`), and the Tab
+/// key comes to each in the order they stand. A chip that is wider than the room shrinks and cuts its words, so none of it leaves a narrow pane.
+fn pickers_row(chips: &Chips, theme: Theme, wires: Wires) -> Div {
     let (ink, faint) = (dim(theme), theme.text_faint);
     let word = |text: String| div().min_w_0().truncate().child(SharedString::from(text)).into_any_element();
     let (place_glyph, place_words) = match &chips.computer {
@@ -654,34 +689,79 @@ fn pickers_row(chips: &Chips, theme: Theme) -> Div {
         folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
     }
     let place = vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)];
-    div().min_w_0().flex().items_center().gap(px(GAP_PICKERS)).child(picker("chat-new-folder", folder, theme)).child(picker("chat-new-where", place, theme))
+    let Wires { me, at, folder: folder_handle, place: place_handle } = wires;
+    let folder_chip = picker(FOLDER_CHIP, folder, theme, Wire { me: me.clone(), foot: Foot::of(at, |at| &at.folder), handle: folder_handle, event: |at| PageEvent::Folder { at } });
+    let place_chip = picker(WHERE_CHIP, place, theme, Wire { me: me.clone(), foot: Foot::of(at, |at| &at.place), handle: place_handle, event: |at| PageEvent::Where { at } });
+    div().min_w_0().flex().items_center().gap(px(GAP_PICKERS)).child(folder_chip).child(place_chip)
 }
 
-/// One chip of that row: a card's fill and its hairline over the pane, the words in the quiet ink and the caret of a choice at the end, 28 points high.
-fn picker(name: &'static str, parts: Vec<AnyElement>, theme: Theme) -> AnyElement {
+/// Where one chip stood in the last frame: a handle on its cell of `ChipsAt`, which the chip's own canvas writes and its press reads.
+#[derive(Clone)]
+struct Foot {
+    at: Rc<ChipsAt>,
+    cell: fn(&ChipsAt) -> &Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+}
+
+impl Foot {
+    fn of(at: &Rc<ChipsAt>, cell: fn(&ChipsAt) -> &Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>) -> Foot {
+        Foot { at: at.clone(), cell }
+    }
+
+    fn get(&self) -> Option<gpui_kit::Point<gpui_kit::Pixels>> {
+        (self.cell)(&self.at).get()
+    }
+
+    fn set(&self, at: gpui_kit::Point<gpui_kit::Pixels>) {
+        (self.cell)(&self.at).set(Some(at));
+    }
+}
+
+/// What one chip is wired to: the page it tells, where it stands, the handle of its stop of the Tab key and the event that a press makes of the place.
+struct Wire {
+    me: WeakEntity<StartPage>,
+    foot: Foot,
+    handle: FocusHandle,
+    event: fn(gpui_kit::Point<gpui_kit::Pixels>) -> PageEvent,
+}
+
+/// One chip of that row: a card's fill and its hairline over the pane, the words in the quiet ink and the caret of a choice at the end, 28 points high. It is a stop of the Tab key with
+/// the one ring of the others, the pointer's wash is a step of the card's fill, and a press (or Return or Space, which GPUI makes a click of when the key comes up) tells the page where the
+/// chip's foot is, so that the list hangs from it for the keyboard as for the mouse.
+fn picker(name: &'static str, parts: Vec<AnyElement>, theme: Theme, wire: Wire) -> AnyElement {
     let fill = design::fill(&theme, Tone::Card);
-    named(
-        div()
-            .h(px(CHIP_H))
-            // A part of the chip that is wider than its line shrinks to it and cuts its words (`min_w_0`): the pictures keep their size (`flex_none` in themselves), the words give.
-            .flex_shrink_1()
-            .min_w_0()
-            .overflow_hidden()
-            .px(px(CHIP_SIDE))
-            .flex()
-            .items_center()
-            .gap(px(CHIP_STEP))
-            .rounded(px(design::R_SMALL))
-            .bg(fill)
-            .edged(design::edge_on(&theme, fill))
-            .text_size(px(BODY))
-            .line_height(px(BODY_H))
-            .text_color(dim(theme))
-            .children(parts)
-            .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint)),
-        move || name.to_string(),
-    )
-    .into_any_element()
+    let (over, down) = (design::hover(&theme, Tone::Card), design::pressed(&theme, Tone::Card));
+    let Wire { me, foot, handle, event } = wire;
+    let drawn = foot.clone();
+    let element = div()
+        .id(name)
+        .relative()
+        .h(px(CHIP_H))
+        // A part of the chip that is wider than its line shrinks to it and cuts its words (`min_w_0`): the pictures keep their size (`flex_none` in themselves), the words give.
+        .flex_shrink_1()
+        .min_w_0()
+        .overflow_hidden()
+        .px(px(CHIP_SIDE))
+        .flex()
+        .items_center()
+        .gap(px(CHIP_STEP))
+        .rounded(px(design::R_SMALL))
+        .bg(fill)
+        .edged(design::edge_on(&theme, fill))
+        .text_size(px(BODY))
+        .line_height(px(BODY_H))
+        .text_color(dim(theme))
+        .cursor_pointer()
+        .hover(move |style| style.bg(over))
+        .active(move |style| style.bg(down))
+        .children(parts)
+        .child(glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint))
+        // Where its foot is, as laid out: the list opens under it whether it was pressed with the mouse or with Return.
+        .child(super::newroom::corner_mark(move |bounds| drawn.set(bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)))))
+        .on_click(move |click, _, cx| {
+            let at = foot.get().unwrap_or_else(|| click.position());
+            me.update(cx, |_, cx| cx.emit(event(at))).ok();
+        });
+    named(crate::controls::key_stop(element, &handle, name, &theme), move || name.to_string()).into_any_element()
 }
 
 /// What stands at the top right of a cell: how the agent stands, or the key that does the same as the cell.
@@ -863,6 +943,7 @@ impl Render for StartPage {
         }
         let grid_w = grid_wide(form.per_row());
         let grid = div().flex_none().w(px(grid_w)).max_w_full().flex().flex_col().gap(px(GAP_CELLS)).children(rows);
+        let wires = Wires { me: &me, at: &self.at, folder: self.stop_handle(FOLDER_CHIP, cx), place: self.stop_handle(WHERE_CHIP, cx) };
         let title = named(
             div().h(px(TITLE_H)).whitespace_nowrap().text_size(px(TITLE)).line_height(px(TITLE_H)).font_weight(FontWeight::SEMIBOLD).text_color(theme.text).child(NEW_TAB),
             || "chat-start-title".to_string(),
@@ -879,7 +960,7 @@ impl Render for StartPage {
                     .gap(px(GAP_TITLE))
                     .child(title)
                     .child(named(div().h(px(BODY_H)).text_size(px(BODY)).line_height(px(BODY_H)).text_color(dim(theme)).child("Choose what runs in it"), || QUIET_PROBE.to_string())),
-                Some(pickers_row(&chips, theme).w(px(grid_w)).max_w_full().mb(px(GAP_GRID)).into_any_element()),
+                Some(pickers_row(&chips, theme, wires).w(px(grid_w)).max_w_full().mb(px(GAP_GRID)).into_any_element()),
             ),
             Head::Line => (
                 div().flex_none().w_full().max_w(px(COLUMN_MOST)).px(px(AIR_SIDE)).flex().justify_center().child(
@@ -891,7 +972,7 @@ impl Render for StartPage {
                         .items_center()
                         .gap(px(S3))
                         .child(div().flex_none().child(title))
-                        .child(pickers_row(&chips, theme).flex_1()),
+                        .child(pickers_row(&chips, theme, wires).flex_1()),
                 ),
                 None,
             ),
@@ -921,7 +1002,7 @@ impl Render for StartPage {
                 .items_center()
                 .track_focus(&self.focus)
                 .key_context("StartPage")
-                .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| this.key_down(event, cx)))
+                .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| this.key_down(event, window, cx)))
                 // A press on the page that is on no cell takes the keyboard to it, so that the arrows and the letters are its own again.
                 .on_mouse_down(MouseButton::Left, move |_, window, cx| window.focus(&focus, cx))
                 .child(measured(&self.span, &me))
@@ -967,6 +1048,9 @@ impl ChatView {
         let page = cx.new(|_| StartPage::new(theme, focus, sources, AROUND));
         let heard = cx.subscribe_in(&page, window, |this, _, event: &PageEvent, window, cx| match event {
             PageEvent::Chose { id, alt, text } => this.page_chose(id.clone(), *alt, text.clone(), window, cx),
+            // The two chips are the window's to answer, as the same two chips in the row over the field are (`newroom`): the list opens under the chip, in this pane.
+            PageEvent::Folder { at } => cx.emit(ChatEvent::FolderMenu(*at)),
+            PageEvent::Where { at } => cx.emit(ChatEvent::PlaceMenu(*at)),
         });
         self.page = Some(PageState { page, _heard: heard });
         cx.notify();

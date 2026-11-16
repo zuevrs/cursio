@@ -297,6 +297,9 @@ struct Marks {
     anchor: Cell<Option<f32>>,
     /// The bottom left of the agent's door: where the hand-off door opens from, for the mouse and for the keyboard alike.
     door: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+    /// The bottom left of the chip with the folder and of the chip that says where it runs: where their lists open from, as `door` is for the hand-off (`room_picker`).
+    folder_at: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+    place_at: Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
     /// How far from its laid-out place the card of the field is drawn in the frame that is being drawn (`slide`): what is measured in the
     /// card (`anchor`, `door`) says where it is laid out and not where the move has got to, so that the stand of the field is decided by
     /// the place the card is going to, and not by one that it passes.
@@ -317,8 +320,8 @@ struct Marks {
     stood: Cell<bool>,
 }
 
-/// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`).
-fn corner_mark(said: impl FnOnce(gpui_kit::Bounds<gpui_kit::Pixels>) + 'static) -> AnyElement {
+/// A mark with nothing to see, at the corner of what it is in and as big as it, that says where that is (see `rest::pane_mark`). The new tab's page uses it for its two chips.
+pub(super) fn corner_mark(said: impl FnOnce(gpui_kit::Bounds<gpui_kit::Pixels>) + 'static) -> AnyElement {
     gpui_kit::canvas(move |bounds, _, _| said(bounds), |_, _, _, _| {}).absolute().top_0().left_0().size_full().into_any_element()
 }
 
@@ -812,6 +815,59 @@ impl ChatView {
         named(element, || "chat-new-agent".to_string()).into_any_element()
     }
 
+    /// A chip of the row that opens a list of the window's: the folder, or where it runs (`build321_new_tab_pickers_work`, the owner's A931d: «эти кнопки директории и машины они вообще хоть где то
+    /// работают? у меня нигде не кликаются»). The words and a caret after them, a hairline round them as the same two chips of the new tab's page have, a stop of the Tab key with its
+    /// ring, and a press (or Return, or Space) that asks the window for the list under the chip: `ask` is told the foot of the chip as the last frame laid it out (`at`), so that the list hangs
+    /// from it for the keyboard as for the mouse. The window keeps the list inside this pane (`Workspace::open_picker`).
+    fn room_picker(
+        &self,
+        name: &'static str,
+        parts: Vec<AnyElement>,
+        ask: fn(gpui_kit::Point<gpui_kit::Pixels>) -> ChatEvent,
+        at: fn(&Marks) -> &Cell<Option<gpui_kit::Point<gpui_kit::Pixels>>>,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = self.theme;
+        let fill = design::fill(&theme, Tone::Card);
+        let (hover, pressed) = (design::hover(&theme, Tone::Card), design::pressed(&theme, Tone::Card));
+        let caret = glyph(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme.text_faint).into_any_element();
+        let (marks, me) = (self.placing.marks.clone(), cx.entity().downgrade());
+        let drawn = marks.clone();
+        let handle = self.stop_handle(name, cx);
+        let element = div()
+            .id(name)
+            .relative()
+            .h(px(crate::controls::HIT))
+            // The chip shrinks and cuts its words in a pane that is narrower than it (`min_w_0`): its pictures and its caret keep their size and stay inside the pane.
+            .flex_shrink_1()
+            .min_w_0()
+            .max_w(px(PART_MOST))
+            .px(px(PART_SIDE))
+            .flex()
+            .items_center()
+            .gap(px(PART_GAP))
+            .rounded(px(design::R_CONTROL))
+            .bg(fill)
+            .edged(design::edge_on(&theme, fill))
+            .cursor_pointer()
+            .text_size(px(ROW))
+            .text_color(dim(theme))
+            .hover(move |style| style.bg(hover))
+            .active(move |style| style.bg(pressed))
+            .children(parts)
+            .child(caret)
+            .child(corner_mark(move |bounds| {
+                at(&drawn).set(Some(bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0 - drawn.slid.get()))));
+            }))
+            .on_click(move |event, _, cx| {
+                // The list opens under the chip, whether it was pressed with the mouse or with Return or Space.
+                let place = at(&marks).get().unwrap_or_else(|| event.position());
+                me.update(cx, |_, cx| cx.emit(ask(place))).ok();
+            });
+        // No tip: one that is on its way when the list under the chip opens is not taken back by GPUI, and the caret says what the chip is.
+        named(crate::controls::key_stop(element, &handle, name, &theme), move || name.to_string()).into_any_element()
+    }
+
     /// Whether the pane's head has a door for the agent (`DoorSource`): the agent in the row is a button then, and has a caret after its name.
     fn has_door(&self, cx: &App) -> bool {
         self.placing.door.as_ref().is_some_and(|door| door(cx))
@@ -866,11 +922,13 @@ impl ChatView {
                 widths.push(self.isolation_width(isolation, window));
                 widths.len() - 1
             });
+            // The folder and the place are controls now, each with a caret after its words (`room_picker`), as the agent's door is.
+            let caret = PART_GAP + crate::controls::ICON_SMALL;
             let place_at = said.then(|| {
-                widths.push(part_width(marks, row_words(window, &place_words), 0.0));
+                widths.push(part_width(marks, row_words(window, &place_words), caret));
                 widths.len() - 1
             });
-            widths.push(part_width(marks, row_words(window, &facts.folder), 0.0));
+            widths.push(part_width(marks, row_words(window, &facts.folder), caret));
             let kept = narrow::row_parts(wide, S1, &widths);
             show_folder = kept[kept.len() - 1];
             show_place = place_at.is_some_and(|at| kept[at]);
@@ -881,7 +939,16 @@ impl ChatView {
         if let Some(branch) = facts.branch.clone().filter(|_| !small) {
             folder.push(named(div().min_w_0().max_w(px(90.0)).truncate().text_color(faint).child(SharedString::from(branch)), || "chat-new-branch".to_string()).into_any_element());
         }
-        let place = show_place.then(|| plain_words("chat-new-where", vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)], ink));
+        let place = show_place.then(|| {
+            self.room_picker(
+                "chat-new-where",
+                vec![glyph(place_glyph, crate::controls::ICON_SMALL, ink).into_any_element(), word(place_words)],
+                ChatEvent::PlaceMenu,
+                |marks| &marks.place_at,
+                cx,
+            )
+        });
+        let folder = show_folder.then(|| self.room_picker("chat-new-folder", folder, ChatEvent::FolderMenu, |marks| &marks.folder_at, cx));
         let chip = isolation.filter(|_| show_chip).map(|isolation| self.isolation_door(&isolation, cx));
         in_column(
             div()
@@ -889,7 +956,7 @@ impl ChatView {
                 .when(!small || wraps, |row| row.flex_wrap())
                 .items_center()
                 .gap(px(S1))
-                .children(show_folder.then(|| plain_words("chat-new-folder", folder, ink)))
+                .children(folder)
                 .children(chip)
                 .children(place)
                 .child(self.agent_door(&facts, cx))

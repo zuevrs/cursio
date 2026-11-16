@@ -540,15 +540,18 @@ fn every_tile_is_a_stop_of_the_tab_key_and_is_named_for_a_script(cx: &mut TestAp
         assert!(boxes.contains_key(name), "{name}: {:?}", start_names(&boxes));
     }
     assert!(!boxes.contains_key("chat-start-grid"), "the old grid's name is gone: the page is the one component");
-    // Tab walks the tiles in the order they are drawn in.
+    // Tab walks the page in the order it is drawn in. Mended to the new fact (build321_new_tab_pickers_work, his A931d): the two chips are buttons now (the folder's and the
+    // Computer's), so they are stops of the Tab key, and they stand over the tiles, so they come first.
     page_has_the_keyboard(cx, handle, &view);
     let mut stops = Vec::new();
-    for _ in 0..4 {
+    for _ in 0..TILES.len() + 2 {
         cx.simulate_keystrokes(handle, "tab");
         let at = cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap();
         stops.push(at.unwrap_or_default());
     }
-    assert_eq!(stops, TILES, "Tab goes from tile to tile, in the order of the page");
+    let mut want = vec!["chat-new-folder", "chat-new-where"];
+    want.extend(TILES);
+    assert_eq!(stops, want, "Tab goes from chip to chip and then from tile to tile, in the order of the page");
 }
 
 #[gpui_kit::test]
