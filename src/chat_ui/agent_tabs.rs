@@ -322,12 +322,12 @@ fn starred(tabs: &Tabs, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     out
 }
 
-/// The rows of the first menu for an agent whose menu has the tab row: the models are the lit tab's list, so there is no row `Model`; every other row is as
-/// `model_menu::rows` says. For a menu with no tab row it is `rows` itself. `model_door` is for the agent whose own window of models stands in the row's place
-/// (omp: `ModelMenu::opens_the_model_window`): its row stays, as the door to that window, and the tab lists the models as well.
-pub(super) fn rows_for(control: &ModelControl, tabbed: bool, model_door: bool) -> Vec<model_menu::Row> {
+/// The rows of the first menu for an agent whose menu has the tab row: the models are the lit tab's list, so there is no row `Model`, for omp as for every other agent (a row
+/// that opened omp's window of models beside that list was a second place to choose the same model; the window stays on the `model` tab of omp's settings); every other row is
+/// as `model_menu::rows` says. For a menu with no tab row it is `rows` itself.
+pub(super) fn rows_for(control: &ModelControl, tabbed: bool) -> Vec<model_menu::Row> {
     let mut rows = model_menu::rows(control);
-    if tabbed && !model_door {
+    if tabbed {
         rows.retain(|row| row.part != Part::Model);
     }
     rows

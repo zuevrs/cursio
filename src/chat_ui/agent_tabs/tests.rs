@@ -263,10 +263,11 @@ fn the_rows_under_the_tab_row_are_the_rows_of_the_menu_without_the_model_for_eve
     for (who, said) in fixtures_agents() {
         let control = model_of(who, &said);
         let all = model_menu::rows(&control);
-        assert_eq!(rows_for(&control, false, false), all, "{who}: with no tab row the rows are the rows");
-        assert_eq!(rows_for(&control, true, true), all, "{who}: where a window of models stands in the row's place the row stays");
-        let without = rows_for(&control, true, false);
-        assert!(without.iter().all(|row| row.part != Part::Model), "{who}: the models are the tab's list");
+        assert_eq!(rows_for(&control, false), all, "{who}: with no tab row the rows are the rows");
+        // MENDED to the new fact (his A937d, why does omp have two places to choose the model): the pin here said that omp's row stays as the door to its window of models, beside the tab's list.
+        // It does not: no agent's menu with the tab row has the row `Model`, omp's included, and omp's window is reached by `omp settings`.
+        let without = rows_for(&control, true);
+        assert!(without.iter().all(|row| row.part != Part::Model), "{who}: the models are the tab's list, for omp too");
         let kept: Vec<_> = all.into_iter().filter(|row| row.part != Part::Model).collect();
         assert_eq!(without, kept, "{who}: nothing else moves or goes");
     }
@@ -279,7 +280,7 @@ fn an_agent_with_one_ready_agent_or_none_listed_is_the_menu_it_was() {
         // Nobody else is ready: no tab row, whatever the lists say.
         let alone = list(vec![agent(&crate::catalogue::slug(who), who, "", true)], who);
         assert_eq!(tabs(&alone), None, "{who}");
-        assert_eq!(rows_for(&control, tabs(&alone).is_some(), false), model_menu::rows(&control), "{who}");
+        assert_eq!(rows_for(&control, tabs(&alone).is_some()), model_menu::rows(&control), "{who}");
     }
 }
 
@@ -319,10 +320,9 @@ fn a_menu_with_the_row_of_tabs_is_planned_taller_than_the_old_menu_by_about_the_
     use crate::chat_ui::newroom::menus;
     for (who, said) in fixtures_agents() {
         let own = model_of(who, &said);
-        let model_door = who == "omp";
         let old = menus::first(&own, 0, true);
-        let tabbed = menus::first_tabbed(&own, 0, model_door, list_rows(&own));
-        // The head stands in the place of the row `Model` (which is no row but for omp's door), with its hairline under it.
+        let tabbed = menus::first_tabbed(&own, 0, list_rows(&own));
+        // MENDED to the new fact (his A937d): the head stands in the place of the row `Model` for every agent, omp's too (the plan used to count that row for omp as its door to a window), with its hairline under it.
         let head = head_height(list_rows(&own));
         assert!(tabbed > old - 2.0 * crate::controls::MENU_ROW, "{who}: the head's plan is not left out: {tabbed} against {old}");
         assert!(tabbed >= head, "{who}: the plan has the whole head in it: {tabbed} against {head}");

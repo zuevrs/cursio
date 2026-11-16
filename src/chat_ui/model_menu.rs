@@ -547,11 +547,9 @@ impl ModelMenu {
         cx: &mut Context<Self>,
     ) -> Self {
         let list = agents.as_ref().and_then(|source| source(cx));
-        // Where more than one agent is ready the menu has a head of tabs (`agent_tabs`): the lit tab's models stand in the place of the row `Model`. The agent whose own
-        // window of models stands in that row's place (omp) keeps the row as the door to the window.
+        // Where more than one agent is ready the menu has a head of tabs (`agent_tabs`): the lit tab's models stand in the place of the row `Model`, for every agent.
         let tabs = list.as_ref().and_then(agent_tabs::tabs);
-        let model_door = view.upgrade().is_some_and(|chat| chat.read(cx).is_omp_thread(cx));
-        let mut rows = agent_tabs::rows_for(&control, tabs.is_some(), model_door);
+        let mut rows = agent_tabs::rows_for(&control, tabs.is_some());
         // The row of the agent is the first of all: it says who the Thread is with, and its list is the one that switches it. A menu with the row of tabs has no such row (the
         // owner's A871: `All agents` said the tab row again): the tabs are the agents, and the `+` tab has what they have no place for.
         let mut agent_who = String::new();
@@ -640,7 +638,7 @@ impl ModelMenu {
         let mut footer = chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(here).as_deref());
         footer.recommend(&log.recommended);
         let Some(live) = footer.model else { return };
-        let mut fresh = agent_tabs::rows_for(&live, self.head.is_some(), self.model_door(cx));
+        let mut fresh = agent_tabs::rows_for(&live, self.head.is_some());
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);
         }
@@ -662,11 +660,6 @@ impl ModelMenu {
         if let Some(head) = self.head.clone() {
             head.update(cx, |head, cx| head.set_control(&live, cx));
         }
-    }
-
-    /// Whether the row of the model is the door to omp's own window of models, which the tabs' list does not replace.
-    fn model_door(&self, cx: &App) -> bool {
-        self.view.upgrade().is_some_and(|chat| chat.read(cx).is_omp_thread(cx))
     }
 
     /// How many places the arrows walk to in all: the rows of the parts, then the rows below the second hairline, then the block of the levels
@@ -691,7 +684,8 @@ impl ModelMenu {
     }
 
     /// Whether row `at` is the row of the model in the Thread of omp, where it opens omp's model window and no list (`build72_omp_windows_2` q1):
-    /// the window has the models, what omp says of each and the roles, and the menu keeps the other rows (the levels, the window, the mode).
+    /// the window has the models, what omp says of each and the roles, and the menu keeps the other rows (the levels, the window, the mode). A menu with the row of tabs has no
+    /// such row, as the tab lists the models (`agent_tabs::rows_for`), so only a menu with no tabs, where omp is the one agent ready, comes here.
     fn opens_the_model_window(&self, at: usize, cx: &App) -> bool {
         self.part_at(at) == Some(Part::Model) && self.view.upgrade().is_some_and(|view| view.read(cx).is_omp_thread(cx))
     }
@@ -1146,12 +1140,11 @@ impl Render for ModelMenu {
         let mut items: Vec<AnyElement> = Vec::with_capacity(shown.len() + 3);
         // The head: the row of tabs, the field and the lit tab's models, as one place that the arrows walk to first.
         if let Some(head) = &self.head {
-            let model_door = self.model_door(cx);
             let (control, extras) = (self.control.clone(), self.extras.len());
             let drawn = self.foot_drawn.get();
             head.update(cx, |head, _| {
                 head.set_width(panel);
-                head.set_foot(if foot { 0.0 } else { drawn.unwrap_or_else(|| newroom::menus::below_head(&control, extras, model_door)) });
+                head.set_foot(if foot { 0.0 } else { drawn.unwrap_or_else(|| newroom::menus::below_head(&control, extras)) });
             });
             items.push(head.clone().into_any_element());
             if !shown.is_empty() || (foot && self.block.is_some()) {
