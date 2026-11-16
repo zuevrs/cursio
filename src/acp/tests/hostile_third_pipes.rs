@@ -11,10 +11,9 @@ use super::hostile_third::need;
 use super::*;
 use crate::acp::cli::event_of;
 use crate::testkit::matrix::Matrix;
-#[cfg(unix)]
 use crate::testkit::slack_for;
-#[cfg(unix)]
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 // ---- a real child
 
@@ -153,6 +152,97 @@ fn a_real_child_that_shuts_its_output_and_lives_on_is_told_gone_at_the_mute_wait
     eprintln!("MEASURE real child | output shut, the child lives 7 s | told gone after {} ms", shut.took.as_millis());
     assert!(shut.took < Duration::from_secs(6), "told gone at the mute wait, not when the child ended: {:?}", shut.took);
     assert_eq!(shut.order, Vec::<String>::new(), "{shut:?}");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_real_child_that_leaves_a_child_on_its_pipe_after_a_line_of_ten_megabytes_is_heard_whole_and_gone_within_moments() {
+    // The line is whole when the shell's last bytes are in, and it takes longer than the quiet that the readers are given after the end to make a message of it
+    // where the machine is busy; the child of the shell that holds the pipe open says nothing, and is not waited for after the line and the answer behind it.
+    let script = r#"sleep 30 & printf '{"jsonrpc":"2.0","method":"x/pad","params":{"pad":"'; head -c 10485760 /dev/zero | tr '\0' a; printf '"}}\n{"jsonrpc":"2.0","id":9,"result":{}}\n'"#;
+    let heard = heard_from(script, Duration::ZERO).expect("the child is heard");
+    eprintln!("MEASURE real child | one line of 10 MiB, an answer, a child on the pipe | {} ms of wall clock", heard.took.as_millis());
+    assert_eq!(heard.order, ["notice x/pad", "response 9"], "{heard:?}");
+    assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
+    assert!(heard.took < slack_for(Duration::from_secs(20)), "the end of the shell was waited for for {:?}", heard.took);
+}
+
+// ---- the end of an agent, after what it said last
+
+/// What `wait_for_last_words` takes for a reader that holds a line for `holds_for` from the agent's end (none: it holds none), and never says that it is done.
+fn waited_for(holds_for: Option<Duration>, quiet: Duration, most: Duration) -> Duration {
+    let (holding, stop) = (Arc::new(AtomicBool::new(holds_for.is_some())), Arc::new(AtomicBool::new(false)));
+    let began = Instant::now();
+    let reader = holds_for.map(|holds_for| {
+        let (holding, stop) = (holding.clone(), stop.clone());
+        std::thread::spawn(move || {
+            let until = Instant::now() + holds_for;
+            while Instant::now() < until && !stop.load(Ordering::Acquire) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
+            holding.store(false, Ordering::Release);
+        })
+    });
+    cli::wait_for_last_words(|| false, || holding.load(Ordering::Acquire), || false, quiet, most);
+    let took = began.elapsed();
+    stop.store(true, Ordering::Release);
+    if let Some(reader) = reader {
+        reader.join().expect("the reader ended");
+    }
+    took
+}
+
+#[test]
+fn the_end_of_an_agent_waits_for_a_reader_that_holds_a_line_as_long_as_it_holds_it_and_for_the_line_behind_it() {
+    // The reader holds its line for six times the quiet that the readers are given after the end, and then lets go of it: the end is told after that, and not
+    // at the first quiet, where the line was still being made.
+    let (holds, quiet) = (Duration::from_millis(600), Duration::from_millis(100));
+    let took = waited_for(Some(holds), quiet, Duration::from_secs(60));
+    assert!(took >= holds, "the end was told after {took:?}, with the line still held for {holds:?}");
+    assert!(took < holds + slack_for(Duration::from_secs(10)), "the end was told after {took:?}");
+}
+
+#[test]
+fn the_end_of_an_agent_is_told_after_the_quiet_where_no_reader_holds_a_line() {
+    // A pipe that a child of the agent holds open, and nobody says anything on.
+    let quiet = Duration::from_millis(150);
+    let took = waited_for(None, quiet, Duration::from_secs(60));
+    assert!(took >= quiet, "the end was told after {took:?}, before the quiet of {quiet:?}");
+    assert!(took < slack_for(Duration::from_secs(10)), "the end was told after {took:?}");
+}
+
+#[test]
+fn the_end_of_an_agent_is_told_at_the_most_while_a_reader_goes_on_holding_lines() {
+    // A child of the agent that says things without end keeps a reader at work for as long as it likes.
+    let most = Duration::from_millis(400);
+    let took = waited_for(Some(Duration::from_secs(600)), Duration::from_millis(100), most);
+    assert!(took >= most, "the end was told after {took:?}, before the most of {most:?}");
+    assert!(took < most + slack_for(Duration::from_secs(10)), "the end was told after {took:?}");
+}
+
+#[test]
+fn the_end_of_an_agent_is_not_waited_for_when_its_readers_are_done_or_the_engine_let_go_of_it() {
+    let (quiet, most) = (Duration::from_secs(600), Duration::from_secs(600));
+    let began = Instant::now();
+    cli::wait_for_last_words(|| true, || true, || false, quiet, most);
+    cli::wait_for_last_words(|| false, || true, || true, quiet, most);
+    let took = began.elapsed();
+    assert!(took < slack_for(Duration::from_secs(5)), "{took:?}");
+}
+
+#[test]
+fn a_reader_says_that_it_holds_a_line_from_the_moment_the_line_is_whole_until_it_has_passed_it_on() {
+    let holding = AtomicBool::new(false);
+    let mut seen = Vec::new();
+    cli::each_line_holding(std::io::Cursor::new(b"one\ntwo\n".to_vec()), 100, &holding, |line, _| {
+        seen.push((line, holding.load(Ordering::Acquire)));
+        true
+    });
+    assert_eq!(seen, [("one".to_string(), true), ("two".to_string(), true)]);
+    assert!(!holding.load(Ordering::Acquire), "a reader that has ended holds nothing");
+    // One that is told to stop lets go of the line it stopped at.
+    cli::each_line_holding(std::io::Cursor::new(b"one\ntwo\n".to_vec()), 100, &holding, |_, _| false);
+    assert!(!holding.load(Ordering::Acquire), "a reader that stopped holds nothing");
 }
 
 // ---- one line, once the pipe has given it

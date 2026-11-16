@@ -155,8 +155,12 @@ pub(super) const MOST_MESSAGE: usize = 128 << 20;
 /// The same for its error output, where there is only talk.
 pub(super) const MOST_TALK: usize = 1 << 20;
 /// How long what an agent said last is given to be passed on once the agent itself is gone: what is in its pipes is at most
-/// the pipes' own size, and is passed on at once. A pipe that a child of the agent holds open is not waited for longer.
+/// the pipes' own size, and is passed on at once. A pipe that a child of the agent holds open is not waited for longer. This is
+/// a quiet that is counted again while the reader of its messages is making an event of a line it has read (`wait_for_last_words`).
 const LAST_WORDS: Duration = Duration::from_millis(500);
+/// The most that what an agent said last is waited for, however long the reader of its messages is kept at work: a child of the
+/// agent that holds the pipe open and keeps saying things is no end of last words.
+const LAST_WORDS_AT_MOST: Duration = Duration::from_secs(30);
 
 /// How long an agent whose output is shut (what it says can be heard no more) is given to end by itself: one that does ends within
 /// moments, and its end is told with the code it ended with. One that lives on is told gone when this is over, since nothing it could
@@ -167,7 +171,14 @@ const MUTE_WAIT: Duration = Duration::from_secs(3);
 /// whether it was longer than `most` bytes, in which case it is the first `most` bytes of it and the rest was let go of. A
 /// line that is not UTF-8 is a line all the same, with `\u{fffd}` for what is not: to stop at the first one is to stop hearing an
 /// agent that is alive, and to stop emptying its pipe, which stops the agent.
-pub(super) fn each_line(reader: impl std::io::Read, most: usize, mut each: impl FnMut(String, bool) -> bool) {
+pub(super) fn each_line(reader: impl std::io::Read, most: usize, each: impl FnMut(String, bool) -> bool) {
+    each_line_holding(reader, most, &AtomicBool::new(false), each);
+}
+
+/// `each_line`, which says through `holding` that it holds a line, from the moment the line is whole until `each` is done with it: the thread that
+/// waits for an agent asks it, once the agent is gone, to tell a reader at work on what the agent said from one that waits on a pipe that nobody
+/// says anything on (`wait_for_last_words`).
+pub(super) fn each_line_holding(reader: impl std::io::Read, most: usize, holding: &AtomicBool, mut each: impl FnMut(String, bool) -> bool) {
     let mut reader = BufReader::new(reader);
     let mut bytes = Vec::new();
     loop {
@@ -176,9 +187,33 @@ pub(super) fn each_line(reader: impl std::io::Read, most: usize, mut each: impl 
             Ok(crate::far::LineRead::Line) => false,
             Ok(crate::far::LineRead::Long) => true,
         };
-        if !each(String::from_utf8_lossy(&bytes).into_owned(), long) {
+        holding.store(true, Ordering::Release);
+        let more = each(String::from_utf8_lossy(&bytes).into_owned(), long);
+        holding.store(false, Ordering::Release);
+        if !more {
             return;
         }
+    }
+}
+
+/// What the thread that waits for an agent does once the agent is gone and before its end is told, so that the end comes after the agent's last words: the
+/// readers of its pipes are given `quiet` to pass them on, and given it again from each look at which the reader of its messages is found holding a line
+/// (`holding`). A line is whole only when its end is read, so a message of ten megabytes that an agent says as it ends is begun on as the agent ends, and making an
+/// event of it can take longer than `quiet` (on a busy machine, and in a test build on any): that is waited for, and the line behind it. A pipe that a child of the
+/// agent holds open and nobody says anything on is given up after `quiet`, and one that keeps the reader at work is given up `most` from the agent's end.
+/// `done` says that the readers have said all they had, `let_go` that the engine let go of the agent and there is nobody to tell.
+pub(super) fn wait_for_last_words(done: impl Fn() -> bool, holding: impl Fn() -> bool, let_go: impl Fn() -> bool, quiet: Duration, most: Duration) {
+    let ended = Instant::now();
+    let mut seen_at_work = ended;
+    while !done() && !let_go() {
+        let now = Instant::now();
+        if holding() {
+            seen_at_work = now;
+        }
+        if now >= ended + most || now >= seen_at_work + quiet {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -787,9 +822,12 @@ pub(super) fn start_agent_logged(
     });
     let (says_tx, says_retired, says_backlog, says_bridge, says_to) = (tx.clone(), retired.clone(), backlog.clone(), bridge, to.replies());
     let (mute_tx, mute_retired) = (tx.clone(), retired.clone());
+    // Whether the reader of its messages holds a line that it is making an event of, for the thread that waits for the agent (`wait_for_last_words`).
+    let says_holding = Arc::new(AtomicBool::new(false));
+    let holding = says_holding.clone();
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
-        each_line(from_agent, MOST_MESSAGE, |line, long| {
+        each_line_holding(from_agent, MOST_MESSAGE, &holding, |line, long| {
             if let Some(traffic) = traffic {
                 traffic.line(Way::From, &line);
             }
@@ -849,11 +887,14 @@ pub(super) fn start_agent_logged(
         // and what it says then has no end.
         let code = wait();
         // What it said last is in the pipes still, and its error output comes before that it ended: the readers are given a
-        // moment to pass it on, and are not waited for after it.
-        let until = Instant::now() + LAST_WORDS;
-        while !(says.is_finished() && log.is_finished()) && Instant::now() < until {
-            std::thread::sleep(Duration::from_millis(10));
-        }
+        // moment to pass it on, and are not waited for after it, but for one that is at work on a line they have read.
+        wait_for_last_words(
+            || says.is_finished() && log.is_finished(),
+            || says_holding.load(Ordering::Acquire),
+            || end_retired.load(Ordering::Acquire),
+            LAST_WORDS,
+            LAST_WORDS_AT_MOST,
+        );
         // What is said after its end (by what outlived it) is not heard.
         if !end_retired.swap(true, Ordering::AcqRel) {
             let _ = end_tx.send(Ev::Gone(code));
