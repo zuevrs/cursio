@@ -8638,11 +8638,11 @@ sleep 6
         // What the setting says, as it was last read.
         lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), false));
         let watcher = Window::hearing(&path);
-        tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2)).unwrap();
+        crate::testkit::ports::through_the_pool(|| tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2))).unwrap();
         assert!(elsewhere_heard(&watcher, Duration::from_millis(500), |_| true).is_none());
         assert!(lock(&server.outside).table.is_empty());
         lock(&server.outside).wanted = Some((Instant::now() + Duration::from_secs(3600), true));
-        tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2)).unwrap();
+        crate::testkit::ports::through_the_pool(|| tell_within(&path, &outside_word("claude:a", Some(AgentState::Waiting), None, None), Duration::from_secs(2))).unwrap();
         assert!(elsewhere_heard(&watcher, crate::testkit::slack_for(Duration::from_secs(3)), |list| list.len() == 1).is_some());
         let _ = std::fs::remove_dir_all(&dir);
     }

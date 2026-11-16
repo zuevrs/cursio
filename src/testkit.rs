@@ -22,6 +22,7 @@ pub mod stage;
 pub mod scratch;
 pub mod scale;
 pub mod wall;
+pub mod ports;
 pub mod slack;
 pub mod sources;
 pub mod home;
