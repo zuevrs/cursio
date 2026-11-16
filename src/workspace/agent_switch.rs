@@ -728,6 +728,13 @@ impl Workspace {
             self.hand_off_pane(pane, to, window, cx);
             return;
         }
+        // The old agent's programs end with its pane: where it left some running the Thread asks first, in a card over its field (`chat_ui/leaving.rs`, b2080), and the
+        // switch waits for a press on `Switch anyway`, which comes back through here and goes by. A new tab (`hand_off`, above) leaves the old Thread alive and is not asked.
+        if let Some(chat) = self.panes.get(&pane).and_then(|held| held.chat.clone())
+            && chat.update(cx, |chat, cx| chat.ask_before_leaving(&entry.name, agent, model, from_tabs, cx))
+        {
+            return;
+        }
         self.continue_in_place(pane, entry, line, cwd, wish, window, cx);
     }
 

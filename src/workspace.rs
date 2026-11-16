@@ -887,6 +887,9 @@ mod palette_computers_order_tests;
 mod strip_scope;
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_scope_tests;
+// A switch of agent that would end what the old agent left running asks first (b2080): the window's side.
+#[cfg(all(test, feature = "offscreen"))]
+mod leaving_switch_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

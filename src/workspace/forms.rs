@@ -227,6 +227,15 @@ impl Workspace {
                 // (`page_pickers`).
                 ChatEvent::FolderMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Folder, *at, window, cx),
                 ChatEvent::PlaceMenu(at) => this.open_picker(Some(id), super::page_pickers::Picker::Place, *at, window, cx),
+                // `Switch anyway` on the card that says what a switch ends: the switch that was asked for is made by the same door, which lets this one by. Whatever came of it, the Thread
+                // that is still in the pane is told it was answered, so that a leave that came to nothing does not stay for a later switch.
+                ChatEvent::SwitchAnyway { id: agent, model, from_tabs } => {
+                    this.note_focus(id, cx);
+                    this.pick_agent_with(id, agent, model.as_deref(), *from_tabs, false, window, cx);
+                    if let Some(chat) = this.panes.get(&id).and_then(|held| held.chat.clone()) {
+                        chat.update(cx, |chat, cx| chat.leaving_answered(cx));
+                    }
+                }
             });
             if let Some(pane) = self.panes.get_mut(&id) {
                 pane.chat = Some(chat);

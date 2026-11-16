@@ -756,8 +756,11 @@ impl ChatView {
         };
         // An omp that died in the middle of a turn and was opened again: one quiet strip over the field with the way to go on (`continue_where.rs`, D5).
         let continuing = self.continue_strip(asking.is_some(), cx);
+        // What a switch of agent would end, asked once over the field where the agent left programs running (`leaving.rs`, b2080): it lists the same programs as the tray and
+        // stands in its place.
+        let leaving = self.leaving_strip(asking.is_some(), cx);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422).
-        let tray = self.tray_strip(asking.is_some(), lift, cx);
+        let tray = self.tray_strip(asking.is_some() || leaving.is_some(), lift, cx);
         // The one line that says the folder is on another branch than the Thread, only while it is (`branch_notice.rs`): told, never acted on.
         let notice = self.notice_strip(asking.is_some(), cx);
         // The words of an answer that a question took with it when it went, given back in one line with a way to put them in the field (`ask_dock/lost_answer.rs`, b2079).
@@ -768,6 +771,7 @@ impl ChatView {
                 .flex_col()
                 .children(asking)
                 .children(continuing)
+                .children(leaving)
                 .children(tray)
                 .children(notice)
                 .children(lost)
