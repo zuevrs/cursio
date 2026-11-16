@@ -274,9 +274,9 @@ fn start_of(scope: &str, root: &Path, limits: &Limits) -> checkpoint::Result<Opt
 fn end_of(scope: &str, root: &Path, limits: &Limits, start: &checkpoint::Checkpoint) -> checkpoint::Result<Option<(Option<u32>, usize)>> {
     #[cfg(test)]
     gate::pass(root);
-    let end = checkpoint::on_turn_end_with(scope, root, limits)?;
-    Ok(match end {
-        Some(end) if end.turn == start.turn => Some((end.turn, checkpoint::turn_diff(root, &start.tree, &end.tree)?.len())),
+    // The end counts the files of the turn itself, with the folder that it has open: a diff that is asked for afterwards opens the folder again.
+    Ok(match checkpoint::on_turn_end_counting(scope, root, limits, start)? {
+        Some((end, Some(changed))) => Some((end.turn, changed)),
         _ => None,
     })
 }
@@ -765,6 +765,8 @@ pub(in crate::acp) mod gate {
 
 #[cfg(test)]
 mod hostile_tests;
+#[cfg(test)]
+mod turn_starts_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

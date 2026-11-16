@@ -870,6 +870,9 @@ impl Drop for TempIndex {
 /// many of them or too large and it is not made, and a file over the limit of a file is left out.
 struct Survey {
     left_out: Vec<Vec<u8>>,
+    /// What a shadow store kept from an earlier look and ignores now, as git printed it (`-z`), and nothing for a repository. `survey` asks for it, and `write_tree`
+    /// takes those names out of the index it works on with this: git is not asked twice for what no file of the folder could have changed between.
+    ignored: Vec<u8>,
 }
 
 /// The folders of the project that are an agent's own home (`~/.claude` where the project is the home itself, b724), as paths under its top:
@@ -1018,7 +1021,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
     if bytes > limits.max_bytes {
         return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
     }
-    Ok(Survey { left_out })
+    Ok(Survey { left_out, ignored })
 }
 
 /// How a refusal words why, for these limits: the note that says it once is only about what is said here.
@@ -1043,14 +1046,13 @@ fn unread_file(note: &str) -> Option<&str> {
 
 /// The tree of the working tree as it is now. Nothing of the person's is touched: git works on a copy of the index.
 fn write_tree(repo: &Repo) -> Result<Tree> {
-    let seen = survey(repo)?;
+    let mut seen = survey(repo)?;
     let index = TempIndex::new(repo)?;
     let git = repo.git().with_index(&index.path);
-    if repo.shadow {
-        let ignored = git.ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])?;
-        if !ignored.is_empty() {
-            git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(ignored))?;
-        }
+    // The index that git works on is a copy of the store's own, which `survey` has just been asked what it ignores: the same answer is taken, and no second `ls-files` is started for it.
+    let ignored = std::mem::take(&mut seen.ignored);
+    if !ignored.is_empty() {
+        git.ask_with(&["update-index", "--force-remove", "-z", "--stdin"], Some(ignored))?;
     }
     let mut notes = Vec::new();
     let mut left_out = Vec::new();
@@ -1439,8 +1441,12 @@ fn raw_diff(git: &Git, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange
 
 /// Paths that were in tree `a` and are missing from tree `b` only because an ignore rule in `b` covers them.
 fn newly_ignored_between(repo: &Repo, a: &str, b: &str) -> Result<Vec<Vec<u8>>> {
-    let git = repo.git();
-    let changes = raw_diff(&git, a, b, false)?;
+    let changes = raw_diff(&repo.git(), a, b, false)?;
+    newly_ignored_among(repo, &changes, a, b)
+}
+
+/// `newly_ignored_between` for a caller that has the diff of `a` and `b` read without renames already (`raw_diff` with `false`): git is not asked for it again.
+fn newly_ignored_among(repo: &Repo, changes: &[FileChange], a: &str, b: &str) -> Result<Vec<Vec<u8>>> {
     if !changes.iter().any(|change| change.kind == ChangeKind::Deleted) {
         return Ok(Vec::new());
     }
@@ -1490,9 +1496,12 @@ fn newly_ignored_between(repo: &Repo, a: &str, b: &str) -> Result<Vec<Vec<u8>>> 
 /// What `a` and `b` changed, leaving out paths that were in `a` only because `b`'s ignore rules had not yet covered them.
 fn turn_raw_diff(repo: &Repo, a: &str, b: &str, renames: bool) -> Result<Vec<FileChange>> {
     let git = repo.git();
-    let ignored = newly_ignored_between(repo, a, b)?;
+    // Read without renames first, which is how a path that is gone is seen as gone and not as one half of a rename.
+    let plain = raw_diff(&git, a, b, false)?;
+    let ignored = newly_ignored_among(repo, &plain, a, b)?;
     if ignored.is_empty() {
-        return raw_diff(&git, a, b, renames);
+        // A rename is a path that is gone and one that is new, so where none is gone the diff that was read says what `-M` would say, and git is asked once and not twice.
+        return if renames && plain.iter().any(|change| change.kind == ChangeKind::Deleted) { raw_diff(&git, a, b, true) } else { Ok(plain) };
     }
     let index = TempIndex::empty(repo)?;
     let trimmed = git.with_index(&index.path);
@@ -2399,23 +2408,50 @@ pub fn on_turn_end(scope: &str, root: &Path) -> Result<Option<Checkpoint>> {
 pub fn on_turn_end_with(scope: &str, root: &Path, limits: &Limits) -> Result<Option<Checkpoint>> {
     word(scope)?;
     test_pause();
-    automatically(root, limits, |repo| {
-        if repo.recreated {
-            return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
+    automatically(root, limits, |repo| end_in(repo, scope))
+}
+
+/// The end of the turn that `start` began, and how many files the turn changed (what `turn_diff` of the two trees lists) when what was made is the end of that turn: none when it is the
+/// end of another. The diff is read with the folder that the end has open. `turn_diff` after the end opens the folder again, which is a git started for nothing, and reads the diff
+/// without and with renames where `turn_raw_diff` reads it once if no file is gone. What the end makes, and when it is refused, is as for `on_turn_end_with`; a diff that cannot be
+/// read fails the call and the end stays made, as it did when the diff was asked for apart from it.
+pub fn on_turn_end_counting(scope: &str, root: &Path, limits: &Limits, start: &Checkpoint) -> Result<Option<(Checkpoint, Option<usize>)>> {
+    word(scope)?;
+    test_pause();
+    let mut changed = None;
+    let made = automatically(root, limits, |repo| {
+        let end = end_in(repo, scope)?;
+        if let Some(end) = &end
+            && end.turn == start.turn
+        {
+            changed = Some(turn_raw_diff(repo, &start.tree, &end.tree, true).map(|changes| changes.len()));
         }
-        let ledger = ledger_in(repo, scope)?;
-        let turns = turns_of(&ledger.all);
-        let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
-        match open {
-            Some(turn) => {
-                let (tree, head) = tree_and_head(repo);
-                let made = commit(repo, scope, &format!("{}-end", turn.n), &tree?, head, Some(ledger.next))?;
-                tidy(repo, &Policy::default(), turns.len(), now());
-                Ok(Some(made))
-            }
-            None => Ok(None),
+        Ok(end)
+    })?;
+    match (made, changed) {
+        (Some(end), Some(changed)) => Ok(Some((end, Some(changed?)))),
+        (Some(end), None) => Ok(Some((end, None))),
+        (None, _) => Ok(None),
+    }
+}
+
+/// The checkpoint `N-end` of the latest turn of `scope` that began and did not end, made in `repo`; none when there is no such turn.
+fn end_in(repo: &Repo, scope: &str) -> Result<Option<Checkpoint>> {
+    if repo.recreated {
+        return Err(Error::Missing("the checkpoint store was removed during the turn".to_string()));
+    }
+    let ledger = ledger_in(repo, scope)?;
+    let turns = turns_of(&ledger.all);
+    let open = turns.iter().rev().find(|turn| turn.start.is_some() && turn.end.is_none());
+    match open {
+        Some(turn) => {
+            let (tree, head) = tree_and_head(repo);
+            let made = commit(repo, scope, &format!("{}-end", turn.n), &tree?, head, Some(ledger.next))?;
+            tidy(repo, &Policy::default(), turns.len(), now());
+            Ok(Some(made))
         }
-    })
+        None => Ok(None),
+    }
 }
 
 /// What a hook of an agent in a pane does when it hears a turn begin or end: nothing, unless the config says
