@@ -135,7 +135,11 @@ fn the_row_of_an_older_server_is_whole_at_410_700_and_1100_points_and_its_contro
             // The control is the builds over the buttons: all of it is in the body, and none of it stands over the words.
             for name in buttons.iter().chain(&["about-server"]) {
                 let spot = boxes.at(name);
-                assert!(spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5, "{width} (asking: {asking}): {name} {spot:?} is whole in the body {body:?}");
+                assert!(
+                    spot.x >= body.x - 0.5 && spot.right() <= body.right() + 0.5,
+                    "{width} (asking: {asking}): {name} {spot:?} is whole in the body {body:?} (the id of this build is {:?}: a build of a tree with changes in it has eight more characters)",
+                    crate::BUILD
+                );
                 assert!(apart(spot, words), "{width} (asking: {asking}): {name} {spot:?} lies over the words {words:?}");
             }
             assert!(apart(boxes.at("about-server"), boxes.at(buttons[0])), "{width}: the builds do not lie over the button");

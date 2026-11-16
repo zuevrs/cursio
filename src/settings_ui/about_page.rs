@@ -379,7 +379,10 @@ impl SettingsView {
         let control = div()
             .flex()
             .flex_col()
-            .flex_none()
+            // It may be given less than its builds take (the row's own `max_w_full` is what it is given): the id of a build that was made from a tree with changes in it is eight characters
+            // longer than a clean one's, and in the narrowest window the builds are drawn on two lines instead of standing out of the card.
+            .flex_initial()
+            .min_w_0()
             .items_end()
             .gap(px(controls::SM))
             .when(self.rows_wrap.get(), |control| control.min_w(px(NEWER_UNDER)))
