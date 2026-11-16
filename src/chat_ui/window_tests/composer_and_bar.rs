@@ -377,16 +377,9 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     {
         for (at, (name, b)) in row.iter().enumerate() {
             assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
-            // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at. The one exception is
-            // the send while a turn is at work and a message is written (build307): the capsule that names the way the message goes, as high as the row and wider than round, with
-            // its word inside it (`chat-send-word` is drawn for no other state of the button).
+            // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
             if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more" | "chat-omp-settings") {
-                if name.as_str() == "chat-send" && boxes.contains_key("chat-send-word") {
-                    let word = boxes["chat-send-word"];
-                    assert!(b.2 > high + 0.5 && word.0 >= b.0 - 0.5 && word.0 + word.2 <= b.0 + b.2 + 0.5, "{name} is the capsule with its word inside it {when}: {b:?} {word:?}");
-                } else {
-                    assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
-                }
+                assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
             }
             assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
             // The foot line begins `field::FOOT_LEFT` in from the card's edge, so that the first chip's own padding brings its first visible thing to the axis of the `+` (the owner's A933e);
@@ -443,6 +436,65 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
         }
     }
     card.into_iter().chain(foot).map(|(name, _)| name.clone()).collect()
+}
+
+/// `text` written in the field with the keyboard in it, the field's own flag of being empty set as its change would set it, and the boxes of the window once everything has settled.
+fn drawn_written(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> Boxes {
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| {
+            input.set_value(text, window, cx);
+            input.focus(window, cx);
+        });
+        view.empty = text.trim().is_empty();
+    });
+    super::field_glide::settle(window, cx);
+    crate::probe::forget();
+    window.render_frame(cx);
+    boxes_drawn()
+}
+
+/// The send button is the round arrow of `slots::HEIGHT` points with a turn at work and a message written, as it is at rest: a message sent while the agent works goes to the queue card over
+/// the field, and the button does not turn into a capsule that says `Queue` or `Steer`. The capsule is out by his word of 2026-11-16. With a turn at work and nothing written the button is
+/// the Stop, and that is the same round button.
+#[gpui_kit::test]
+fn the_send_button_stays_the_round_arrow_of_28_points_with_a_turn_at_work_and_a_message_written(cx: &mut TestAppContext) {
+    let said = vec![
+        Event::TakesInTurn { can: true },
+        Event::Settings { items: vec![setting("model", "Model", "model", "sonnet", "Claude Sonnet")] },
+        Event::User { text: "hello".into(), queued: false, files: Vec::new() },
+        Event::Said { text: "Done.".into(), fresh: true },
+        Event::Done { how: How::Fine, words: "done".into(), secs: 1 },
+    ];
+    let (_guard, handle, terminal, view) = chat_window(cx, true, said);
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(px(900.0), px(700.0)));
+        window.bounds_changed(cx);
+        for _ in 0..4 {
+            window.render_frame(cx);
+        }
+        // No turn at work and a message written: the round arrow that it always was.
+        let rest = drawn_written(&view, "and then fix it", window, cx);
+        let at_rest = rest["chat-send"];
+        assert!((at_rest.2 - slots::HEIGHT).abs() <= 0.5 && (at_rest.3 - slots::HEIGHT).abs() <= 0.5, "at rest the send is the round arrow of {} points: {at_rest:?}", slots::HEIGHT);
+        // A turn is at work and the message is still written: the same button, as wide as it was.
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[Event::User { text: "go on".into(), queued: false, files: Vec::new() }, Event::Working { doing: Some("thinking".into()), secs: 0 }], cx)
+        });
+        let working = drawn_written(&view, "and then fix it", window, cx);
+        let send = *working.get("chat-send").unwrap_or_else(|| panic!("the send is drawn with a turn at work and a message written: {working:?}"));
+        assert!(
+            (send.2 - slots::HEIGHT).abs() <= 0.5 && (send.3 - slots::HEIGHT).abs() <= 0.5,
+            "with a turn at work and a message written the send is the round arrow of {} points, not a capsule with a word: {send:?}",
+            slots::HEIGHT
+        );
+        assert!((send.2 - at_rest.2).abs() <= 0.01, "as wide as at rest: {send:?} against {at_rest:?}");
+        assert_the_bar(&working, "with a turn at work and a message written");
+        // A turn at work and nothing written: the Stop takes the button's place, and it is the same round button.
+        let stopped = drawn_written(&view, "", window, cx);
+        let stop = *stopped.get("chat-stop").unwrap_or_else(|| panic!("the Stop is drawn with a turn at work and nothing written: {stopped:?}"));
+        assert!((stop.2 - slots::HEIGHT).abs() <= 0.5 && (stop.3 - slots::HEIGHT).abs() <= 0.5, "the Stop is the round button of {} points: {stop:?}", slots::HEIGHT);
+    })
+    .unwrap();
 }
 
 #[gpui_kit::test]
