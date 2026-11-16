@@ -791,9 +791,15 @@ pub(super) fn rises(item: &Item) -> bool {
     matches!(item, Item::Footer { .. } | Item::Ask(_) | Item::User { .. })
 }
 
+/// The copy and the time at the end of a turn, clear until the pointer is on the line that holds them, and in the line's own room all the while, so that nothing moves when
+/// they show (his A933g: under the last answer of a turn that did not end well they were drawn all the time).
+pub(super) fn pointed_with_the_line(actions: Div, group: SharedString) -> Div {
+    div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions)
+}
+
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
-/// copy what the agent said in the turn and the time it was said (`clock_words`: the day too, when it is not today's). Those two show when the pointer is on the line, and always
-/// on the last answer, where they are most wanted. A turn that ended well and is not to be tried again has neither: the buttons under its
+/// copy what the agent said in the turn and the time it was said (`clock_words`: the day too, when it is not today's). Those two show when the pointer is on the line, on the
+/// last answer too (his A933g: they stood there all the time). A turn that ended well and is not to be tried again has neither: the buttons under its
 /// last answer have the copy and the time (`message_strip`), and a second pair here would only say it twice. What is left of it is the
 /// card of what it changed, or a row with no height when it changed nothing. A script knows the row as `chat-footer-N`.
 ///
@@ -804,17 +810,9 @@ pub(super) fn rises(item: &Item) -> bool {
 pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat::Fold, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, last, stamp, edits, finished, who, model_setting, expanded) = view
+    let (again, answer, stamp, edits, finished, who, model_setting, expanded) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
-            let last = log.is_some_and(|log| {
-                let last_footer = if this.render_summary.told == log.told && this.render_summary.len == log.items.len() {
-                    this.render_summary.last_footer
-                } else {
-                    log.items.iter().rposition(|item| matches!(item, Item::Footer { .. }))
-                };
-                last_footer == Some(ix)
-            });
             let stamp = this
                 .stamps
                 .get(&ix)
@@ -831,7 +829,6 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             (
                 log.and_then(|log| log.retry()).is_some_and(|retry| retry.row == ix),
                 log.and_then(|log| turn_answer(&log.items, ix)),
-                last,
                 stamp,
                 edits,
                 finished,
@@ -876,13 +873,10 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             ))
         })
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
-    // An older answer's buttons and its time keep their place and are only faint until the pointer comes: their room is the line's own, no taller, and it
-    // is kept so that the list does not jump as the pointer goes over it (t6 of build126: a reserve that stops a jump, left on purpose). The last answer's are drawn.
-    let actions = if last {
-        actions.into_any_element()
-    } else {
-        div().opacity(0.0).group_hover(group.clone(), |style| style.opacity(1.0)).child(actions).into_any_element()
-    };
+    // The buttons and the time keep their place and are only faint until the pointer comes, under the last answer as under an older one (his A933g: the last answer's were
+    // drawn): their room is the line's own, no taller, and it is kept so that the list does not jump as the pointer goes over it (t6 of build126: a reserve that stops a jump,
+    // left on purpose).
+    let actions = pointed_with_the_line(actions, group.clone()).into_any_element();
     let line = if let (How::Failed, chat::Fold::Failures(times)) = (how, fold) {
         // The tries that failed before the one under it: one line, and what the newest of them said is its own line below.
         named(
