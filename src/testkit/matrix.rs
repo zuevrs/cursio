@@ -36,16 +36,29 @@ impl Matrix {
     /// it may hold `times` the `size` instead of three, and each of `rounds` after the first is given a fifth of a second of CPU on
     /// top of the floor (a file read twenty million times, once for each of its lines). The test that passes them says why.
     pub fn cell_costing(&mut self, damage: &str, size: u64, rounds: u64, times: u64, work: impl FnOnce() -> Result<(), String>) {
+        let slowest = Duration::from_secs(6) + Duration::from_millis(size / 5_000) + Duration::from_millis(rounds.saturating_sub(1).saturating_mul(200));
+        self.judge(damage, size, Some(slowest), times, work);
+    }
+
+    /// A cell whose cost is a COUNT: the work says in its own words, by what it counted (the bytes that it copied, the places that it looked at, the rows that it
+    /// laid out), whether it held, and the CPU that it took is printed with the cell and is not judged, since the same work costs a quiet machine what it costs a
+    /// busy one two or three times over (the page faults of a swap and a memory that others use are counted as the thread's own CPU time, which a count of the
+    /// copies of a text is not). It may hold `times` the `size` at once, as `cell_costing` does.
+    pub fn cell_counted(&mut self, damage: &str, size: u64, times: u64, work: impl FnOnce() -> Result<(), String>) {
+        self.judge(damage, size, None, times, work);
+    }
+
+    fn judge(&mut self, damage: &str, size: u64, slowest: Option<Duration>, times: u64, work: impl FnOnce() -> Result<(), String>) {
         self.ran += 1;
         let began = thread_cpu_time();
         let (outcome, held) = peak_of(|| catch_unwind(AssertUnwindSafe(work)));
         let took = thread_cpu_time().saturating_sub(began);
-        let slowest = Duration::from_secs(6) + Duration::from_millis(size / 5_000) + Duration::from_millis(rounds.saturating_sub(1).saturating_mul(200));
+        let late = slowest.filter(|slowest| took > *slowest);
         let most = size.saturating_mul(times).min(usize::MAX as u64 / 2) as usize + (24 << 20);
         let verdict = match outcome {
             Err(panic) => Err(format!("panicked: {}", panic_words(&*panic))),
             Ok(Err(why)) => Err(why),
-            Ok(Ok(())) if took > slowest => Err(format!("took {took:?} of CPU for {size} bytes (bound {slowest:?})")),
+            Ok(Ok(())) if late.is_some() => Err(format!("took {took:?} of CPU for {size} bytes (bound {:?})", late.unwrap_or_default())),
             Ok(Ok(())) if held > most => Err(format!("held {held} bytes at once for {size} bytes (bound {most})")),
             Ok(Ok(())) => Ok(()),
         };

@@ -583,9 +583,16 @@ fn place_of(children: &[String], child: &str) -> (Option<usize>, usize) {
 /// four bytes is two of them, so an end that falls between its halves is none: the cut is then made on the units (`None`). Only as much of the text is looked
 /// at as lies before the end of the cut, and a text that is all of one-byte letters is not walked at all.
 fn bytes_of_cut(held: &str, at: usize, del: usize) -> Option<(usize, usize)> {
+    cut_of(held, at, del).0
+}
+
+/// `bytes_of_cut`, and how many bytes of the text were walked to find it: none for a text of one-byte letters, and no more than the end of the cut for another.
+/// The tests count them (`a_cut_of_a_text_walks_no_more_of_it_than_lies_before_the_end_of_the_cut`), since what a walk of six megabytes costs is for the memory
+/// of the machine to say at the moment, and the bytes that it walks are not.
+fn cut_of(held: &str, at: usize, del: usize) -> (Option<(usize, usize)>, usize) {
     if held.is_ascii() {
         let from = at.min(held.len());
-        return Some((from, from.saturating_add(del).min(held.len())));
+        return (Some((from, from.saturating_add(del).min(held.len()))), 0);
     }
     let want_to = at.saturating_add(del);
     let (mut from, mut to) = (None, None);
@@ -613,7 +620,7 @@ fn bytes_of_cut(held: &str, at: usize, del: usize) -> Option<(usize, usize)> {
     }
     let end = (held.len(), true);
     let (from, to) = (from.unwrap_or(end), to.unwrap_or(end));
-    (from.1 && to.1).then_some((from.0, to.0))
+    ((from.1 && to.1).then_some((from.0, to.0)), byte)
 }
 
 impl Surface {

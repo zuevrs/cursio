@@ -3,10 +3,12 @@
 //! not mend, each now with the time or the memory it comes to and a bound that the cost is held to.
 //!
 //! The cells are `Matrix` cells (a run with `--nocapture` prints the table, and the `MEASURE` lines say the figures of the costs). The time is the thread's own
-//! CPU, in the test program, where this crate is not optimised: the figures are several times those of the program that is shipped.
+//! CPU, in the test program, where this crate is not optimised: the figures are several times those of the program that is shipped. A cost that is the count of some work (the bytes that
+//! a splice asks of the allocator, the rows that a paint lays out) is held to that count (`cell_counted`) and its time is only printed: the same work takes a busy machine two or three times the CPU.
 
 use super::omp_fixtures::*;
 use super::*;
+use crate::testkit::alloc::asked_by;
 use crate::testkit::matrix::Matrix;
 use crate::testkit::mutate::thread_cpu_time;
 use crate::testkit::slack_for;
@@ -57,6 +59,14 @@ fn cpu_of(work: impl FnOnce()) -> Duration {
     let began = thread_cpu_time();
     work();
     thread_cpu_time().saturating_sub(began)
+}
+
+/// What `work` took of the thread's CPU, which is told and not judged, and how many bytes it asked of the allocator, which is what it copied and is the count
+/// that a cell holds it to (the same on every machine, where the CPU of the same copies is two or three times as much on a busy one).
+fn counted(work: impl FnOnce()) -> (Duration, u64) {
+    let began = thread_cpu_time();
+    let ((), asked) = asked_by(work);
+    (thread_cpu_time().saturating_sub(began), asked)
 }
 
 // ---- the pieces of one message
@@ -131,48 +141,51 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
     // A text of six million letters, edited at its end two hundred times: one letter is put in and one is taken out each time. The splice made the text a
     // list of 16-bit units and a list again and a text again, three copies of it for each edit.
     // What the cells hold at most is the text put in (the pieces, the joined body, the value that is read, the node's copy and the copy that tells the window
-    // each have it once, and the cell has its own), so the bound of memory is nine times the text: the edits themselves hold nothing, which the time shows.
-    matrix.cell_costing("200 splices of a text of 6,000,000 letters", 6_000_000, 1, 9, || {
+    // each have it once, and the cell has its own), so the bound of memory is nine times the text: the edits themselves hold nothing, which what they asked of the
+    // allocator shows. That count is what the cells are judged by, and not the clock: all the edits of a cell together ask for less than the text once, where
+    // three copies for each edit were six hundred of it, and the same walk of six megabytes costs a busy machine two or three times the CPU that it costs a quiet one.
+    matrix.cell_counted("200 splices of a text of 6,000,000 letters", 6_000_000, 9, || {
         let mut tsp = with_text(6_000_000);
-        let took = cpu_of(|| {
+        let (took, asked) = counted(|| {
             for at in 0..200 {
                 let ops = json!([["splice", "t", 5_999_990 + (at % 5), 1, "b"]]);
                 let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3 + at, "ops": ops }));
                 assert!(errors_told(&fed.reply).is_empty(), "{:?}", errors_told(&fed.reply));
             }
         });
-        eprintln!("MEASURE tsp splice | 200 splices of a text of 6,000,000 letters | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(2)), || format!("200 splices took {took:?} of CPU"))?;
+        eprintln!("MEASURE tsp splice | 200 splices of a text of 6,000,000 letters | {} ms of CPU, {asked} bytes asked of the allocator", took.as_millis());
+        need(asked < 6_000_000, || format!("200 splices asked the allocator for {asked} bytes, and the text is 6,000,000: they copy it"))?;
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let text = surface.nodes["t"].props["text"].as_str().unwrap_or_default();
         need(text.len() == 6_000_000 && text.contains('b'), || format!("the text is {} letters", text.len()))
     });
     // The same in ONE frame: a hundred splices said together, which the pane's lock is held for as one piece of work.
-    matrix.cell_costing("a frame of 100 splices of a text of 6,000,000 letters", 6_000_000, 1, 9, || {
+    matrix.cell_counted("a frame of 100 splices of a text of 6,000,000 letters", 6_000_000, 9, || {
         let mut tsp = with_text(6_000_000);
         let ops: Vec<Value> = (0..100).map(|at| json!(["splice", "t", 5_999_990 + (at % 5), 1, "b"])).collect();
-        let took = cpu_of(|| {
+        let (took, asked) = counted(|| {
             let fed = feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3, "ops": ops }));
             assert!(errors_told(&fed.reply).is_empty(), "{:?}", errors_told(&fed.reply));
         });
-        eprintln!("MEASURE tsp splice | a frame of 100 splices of a text of 6,000,000 letters | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(1)), || format!("a frame of 100 splices took {took:?} of CPU"))
+        eprintln!("MEASURE tsp splice | a frame of 100 splices of a text of 6,000,000 letters | {} ms of CPU, {asked} bytes asked of the allocator", took.as_millis());
+        need(asked < 6_000_000, || format!("a frame of 100 splices asked the allocator for {asked} bytes, and the text is 6,000,000: they copy it"))
     });
     // The same with letters of two bytes: the offsets are in 16-bit units and a letter of two bytes is one. The text is walked up to the place of the edit (the
     // first byte of each letter says how long it is) and is never copied: that walk is what is left, 17 to 24 ms for each edit of six megabytes in this program,
-    // where this crate is not optimised, against 90 to 100 ms that the copies cost; nine seconds for the two hundred is the bound, about half of what they cost.
-    matrix.cell_costing("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, 1, 9, || {
+    // where this crate is not optimised, against 90 to 100 ms that the copies cost, and on a busy machine two or three times that. It is not timed: what the walk
+    // may come to is counted by `a_cut_of_a_text_walks_no_more_of_it_than_lies_before_the_end_of_the_cut`, and that nothing is copied by what the edits ask of the allocator.
+    matrix.cell_counted("200 splices of a text of 3,000,000 letters of two bytes", 6_000_000, 9, || {
         let mut tsp = Tsp::new(SIZE, true);
         open_regions(&mut tsp);
         let node = json!({ "id": "t", "k": "text", "p": { "text": "\u{e9}".repeat(3_000_000) } });
         say_in_pieces(&mut tsp, "text", &json!({ "sf": "s:1", "s": 2, "ops": [["add", "t", "main", null, node]] }));
-        let took = cpu_of(|| {
+        let (took, asked) = counted(|| {
             for at in 0..200 {
                 feed(&mut tsp, 'f', json!({ "sf": "s:1", "s": 3 + at, "ops": [["splice", "t", 2_999_990 + (at % 5), 1, "b"]] }));
             }
         });
-        eprintln!("MEASURE tsp splice | 200 splices of a text of 3,000,000 letters of two bytes | {} ms of CPU", took.as_millis());
-        need(took < slack_for(Duration::from_secs(9)), || format!("200 splices took {took:?} of CPU"))?;
+        eprintln!("MEASURE tsp splice | 200 splices of a text of 3,000,000 letters of two bytes | {} ms of CPU, {asked} bytes asked of the allocator", took.as_millis());
+        need(asked < 6_000_000, || format!("200 splices asked the allocator for {asked} bytes, and the text is 6,000,000: they copy it"))?;
         let surface = tsp.doc.surface_mut("s:1").unwrap();
         let text = surface.nodes["t"].props["text"].as_str().unwrap_or_default();
         need(text.chars().count() == 3_000_000 && text.contains('b'), || format!("the text is {} letters", text.chars().count()))
@@ -196,6 +209,28 @@ fn a_program_that_edits_a_long_text_a_little_at_a_time_is_not_made_to_copy_all_o
         need(cut == "a\u{fffd}-b", || format!("the text cut between the halves of a letter is {cut:?}"))
     });
     matrix.end();
+}
+
+/// The walk that an edit of a long text costs is counted in bytes, and not timed: a cut looks at no more of the text than lies before the end of the cut, a text of
+/// letters of one byte is not walked, and an end that falls between the halves of a letter of four bytes is found by the walk and told so.
+#[test]
+fn a_cut_of_a_text_walks_no_more_of_it_than_lies_before_the_end_of_the_cut() {
+    let two = "\u{e9}".repeat(1_000);
+    // Ten letters in and one taken out: the walk ends at the end of the eleventh, which is 22 bytes of the 2,000.
+    assert_eq!(cut_of(&two, 10, 1), (Some((20, 22)), 22));
+    // The same at the end of the text: the walk is all of it, which is what an edit at the end of a text of two-byte letters costs, and all that it costs.
+    assert_eq!(cut_of(&two, 999, 1), (Some((1_998, 2_000)), 2_000));
+    // And past the end, where the cut is the end.
+    assert_eq!(cut_of(&two, 5_000, 3), (Some((2_000, 2_000)), 2_000));
+    // A text of letters of one byte is not walked, whichever way the cut lies.
+    let one = "a".repeat(1_000);
+    assert_eq!(cut_of(&one, 500, 1), (Some((500, 501)), 0));
+    assert_eq!(cut_of(&one, 999, 10), (Some((999, 1_000)), 0));
+    // A cut between the halves of a letter of four bytes is none, and the walk that found it ended at the end of the cut.
+    assert_eq!(cut_of("a\u{1f600}b", 2, 1), (None, 5));
+    // A text with a letter of two bytes after a long run of the others is walked to the end of the cut and no further.
+    let mixed = format!("{}\u{e9}{}", "a".repeat(500), "b".repeat(500));
+    assert_eq!(cut_of(&mixed, 10, 1), (Some((10, 11)), 11));
 }
 
 // ---- the children of a node
