@@ -1446,6 +1446,10 @@ fn the_oldest_sessions_copies_of_a_folder_are_dropped_when_the_store_passes_the_
     assert_eq!(MAX_STORE_TURNS, 200);
 }
 
+// Not on Windows, where a start of git is a quarter of a second on a quiet PC and several seconds under a load (an antivirus looks at each program that starts), and
+// this turn starts git ten times besides reading what it changed: a bound of a second is then the PC's to miss and not the folder's. What the turn asks of git is
+// counted in `warm_turn_calls_tests`, which is the same on every machine.
+#[cfg(not(windows))]
 #[test]
 fn a_warm_turn_of_five_thousand_files_in_a_shadow_store_takes_under_one_second() {
     let Some(p) = Project::folder("five-thousand-shadow") else { return };

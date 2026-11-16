@@ -483,6 +483,8 @@ impl Git {
         if let Some(index) = &self.index {
             command.env("GIT_INDEX_FILE", index);
         }
+        #[cfg(test)]
+        warm_turn_calls_tests::note(args);
         command
     }
 
@@ -2632,6 +2634,8 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod warm_turn_calls_tests;
 #[cfg(test)]
 mod project_tests;
 #[cfg(test)]
