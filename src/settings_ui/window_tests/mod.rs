@@ -445,3 +445,5 @@ mod general_first;
 mod chrome_away_row;
 // The lead under the title of each page as the window draws it, the strip of a narrow window, and the compact card with none (`design51`, his A835).
 mod page_leads;
+// The one line that pi's row has when pi is here: its tools are kept by pi-acp and not handed to pi (b2086).
+mod tools_pi_note;

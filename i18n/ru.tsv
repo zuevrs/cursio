@@ -62,3 +62,6 @@ Connect to {name}	Подключиться к {name}
 # The Thread: the words under a message that is cut at its third line, and under one that is open (src/chat_ui/rows.rs, the button msg-fold-N)
 Show more	Показать больше
 Show less	Показать меньше
+
+# The Tools page: the one line behind the row of pi, where pi is here (b2086)
+pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Thread даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.

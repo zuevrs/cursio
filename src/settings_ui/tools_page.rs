@@ -232,6 +232,14 @@ impl Stands {
     }
 }
 
+/// The one line that pi has behind its row where pi is here (b2086). A Thread starts pi with Cursio's tools (`--tools panes`), and `pi-acp`, which runs pi there, keeps the list and does
+/// not hand it to pi (its own README says so), so pi, asked, tells the person that it has no Cursio tool, and the page, which lists pi with the agents that can have them, said nothing of
+/// it. The line is what is so and no more: that the tools are kept and not handed on. Handing them to pi is another work (the adapter of pi), and nothing here is a step for it. Through
+/// `tr!`, as every word of a row that is new is (the table has its Russian).
+pub(super) fn tools_note(agent: mcp_setup::Agent, here: bool) -> Option<&'static str> {
+    (here && agent == mcp_setup::Agent::Pi).then(|| tr!("pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none."))
+}
+
 /// How the mark of a row stands: a dot of a colour at its corner, a quiet tile with a grey dot (it is not here), or no dot.
 #[derive(Clone, Copy, Debug)]
 enum Dot {
@@ -738,6 +746,11 @@ impl SettingsView {
                 move || format!("tools-take-{slug}"),
             ))
         });
+        // The one line that an agent whose tools are kept and not handed on has (pi), in a box of its own for the tests and the scripts that look for it.
+        let note = tools_note(agent, entry.here).map(|text| {
+            let slug = slug.to_string();
+            named(line(text.to_string(), theme.text_dim), move || format!("tools-note-{slug}"))
+        });
         div()
             .flex_none()
             .flex()
@@ -748,6 +761,7 @@ impl SettingsView {
             .pb(px(controls::MD))
             .child(line(stands.sentence(wanted), theme.text_dim))
             .children(stands.can_line(wanted).map(|text| line(text, theme.text_dim)))
+            .children(note)
             .when_some(said, |panel, (_, text, bad)| panel.child(line(text.clone(), if *bad { theme.danger } else { theme.text_dim })))
             .children(take)
     }
@@ -792,6 +806,11 @@ impl SettingsView {
             self.tools_open.map_or("none", |agent| agent.title()),
             if self.expanded_advanced.contains(ADVANCED_TOOLS) { "open" } else { "shut" },
         );
+        // The line behind pi's row, while that panel is open (`tools_note`): it is the one thing that the panel of one agent says that the others do not.
+        let open_note = self.tools_open.and_then(|agent| self.tools.iter().find(|entry| entry.agent == agent).and_then(|entry| tools_note(agent, entry.here)));
+        if let Some(note) = open_note {
+            line.push_str(&format!("  tools note: {note}\n"));
+        }
         // The line under the levels says what the chosen one adds to an agent's list; it is not there where no level is chosen.
         if let Some(words) = cost_words(self.card_level()) {
             line.push_str(&format!("  tools cost: {words}\n"));
