@@ -234,6 +234,8 @@ pub(crate) struct Spec {
     /// What a sign-in card says of going on with another agent, besides the way in (`WayOn`). The Thread's dock fills it where the window knows what is ready
     /// (`ChatView::sign_in_way_on`, never the agent that asks to sign in); `spec_of` leaves it unsaid.
     pub way_on: WayOn,
+    /// The agent asked this and does not wait for the answer (`Shape::later`): the foot says that it can keep working.
+    pub later: bool,
 }
 
 /// What a card that asks to sign in says of going on with another agent (his A916a: «А почему продолжить в Клауд коде. А если нет его. А если вообще больше ничего нет»).
@@ -247,8 +249,6 @@ pub(crate) enum WayOn {
     /// Agents are ready: the quiet button `label` (`Continue with NAME`, the first of `list`) beside `Sign in`, and where `list` has more than one agent a chevron at its
     /// right edge that opens them all as the agent chip's list does (`agent_list::fill_menu`), the one used last first.
     Agents { label: String, list: super::agent_list::AgentList },
-    /// The agent asked this and does not wait for the answer (`Shape::later`): the foot says that it can keep working.
-    pub later: bool,
 }
 
 impl Spec {
