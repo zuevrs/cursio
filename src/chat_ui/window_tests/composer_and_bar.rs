@@ -381,9 +381,16 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
     {
         for (at, (name, b)) in row.iter().enumerate() {
             assert!((b.3 - high).abs() <= 0.5, "{name} is {} high, not {high} {when}: {b:?}", b.3);
-            // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at.
+            // The round buttons keep their size, whatever the pane: the send and the stop (the one button), the more and the gear of omp are what a hand aims at. The one exception is
+            // the send while a turn is at work and a message is written (build307): the capsule that names the way the message goes, as high as the row and wider than round, with
+            // its word inside it (`chat-send-word` is drawn for no other state of the button).
             if matches!(name.as_str(), "chat-attach" | "chat-voice" | "chat-send" | "chat-stop" | "chat-more" | "chat-omp-settings") {
-                assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
+                if name.as_str() == "chat-send" && boxes.contains_key("chat-send-word") {
+                    let word = boxes["chat-send-word"];
+                    assert!(b.2 > high + 0.5 && word.0 >= b.0 - 0.5 && word.0 + word.2 <= b.0 + b.2 + 0.5, "{name} is the capsule with its word inside it {when}: {b:?} {word:?}");
+                } else {
+                    assert!((b.2 - high).abs() <= 0.5, "{name} is {} wide, not {high} {when}: {b:?}", b.2);
+                }
             }
             assert!((raw_middle(name, *b) - middle).abs() <= 0.25, "{name} is not on the axis of its row {when}: {b:?} {field:?} (its middle {}, the axis {middle})", raw_middle(name, *b));
             assert!(b.0 >= field.0 + field::SIDE_CONTROLS - 0.5 && b.0 + b.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{name} is not 8 in from the sides of the card {when}: {b:?} {field:?}");
