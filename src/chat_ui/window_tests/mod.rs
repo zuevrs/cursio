@@ -486,3 +486,4 @@ mod strip_cluster;
 mod strip_fade;
 mod list_arrival;
 mod mascot_leaves;
+mod strip_fade;
