@@ -131,6 +131,8 @@ impl Engine {
         }
         self.instructions_look(out);
         self.window(out, chat::Event::Started);
+        // What the agent predicted the person would write is spent by the message that is written (AIR `promptSuggestions`).
+        self.air_prompt_sent(out);
         self.cancelling = None;
         self.stop_left_command = false;
         self.cancel_said = false;

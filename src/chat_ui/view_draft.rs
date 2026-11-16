@@ -10,7 +10,7 @@ impl ChatView {
     /// field, and what calls this is the program speaking (the messages that waited come back after a Stop, a saved draft comes back once the
     /// session is known), which is also the program of a Thread in a tab that is not in front: it took the keyboard to a field that is not
     /// drawn, and every key of the window was dead until a click (found by the window monkey, seed 1016).
-    fn caret_to_end_quietly(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn caret_to_end_quietly(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         let kept = window.focused(cx);
         self.composer.update(cx, |input, cx| input.set_cursor_position(end_of(text), window, cx));
         match kept {
@@ -68,7 +68,11 @@ impl ChatView {
         // (`held`), so nothing in the field says that it is not. Only where the field takes nothing is that said.
         let open = self.takes_words(cx);
         let placeholder = if open {
-            hint_words(has_commands, self.local, self.hint_class(window, has_commands))
+            // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
+            match self.suggestion_now(cx) {
+                Some((_, text)) => suggest::shown_words(&text),
+                None => hint_words(has_commands, self.local, self.hint_class(window, has_commands)),
+            }
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {
             // A Thread with no agent has no start to wait for: its field is shut, and said it connects to nothing before, so it still does.
             connecting_words(&log.who, self.terminal.read(cx).chat_command())

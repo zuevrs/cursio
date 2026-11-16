@@ -270,6 +270,44 @@ fn a_refused_action_on_the_goal_says_so_once_in_the_agents_words() {
     assert!(notes(&talk.heard()).is_empty());
 }
 
+// ---- item 3: what the person writes next
+
+#[test]
+fn the_first_prediction_that_is_not_blank_is_told_and_an_empty_list_takes_it_back() {
+    let mut talk = bridge(CLAUDE, claude_air());
+    talk.update(suggestion_update(json!([{"text": "   "}, {"text": "run the tests\n  again"}, {"text": "other"}])));
+    assert_eq!(suggestion_told(&talk.heard()), Some(Some("run the tests again".into())), "the first that is not blank, as one line");
+    talk.update(suggestion_update(json!([{"text": "run the tests again"}])));
+    assert_eq!(suggestion_told(&talk.heard()), None, "the window is told what changed");
+    talk.update(suggestion_update(json!([])));
+    assert_eq!(suggestion_told(&talk.heard()), Some(None), "the agent takes it back");
+    talk.update(suggestion_update(json!([])));
+    assert_eq!(suggestion_told(&talk.heard()), None);
+    // What is not a list says nothing of it.
+    talk.update(suggestion_update(json!("run the tests")));
+    talk.update(info(json!({"promptSuggestions": 3})));
+    talk.update(info(json!({"promptSuggestions": {"suggestions": null}})));
+    assert_eq!(suggestion_told(&talk.heard()), None);
+}
+
+#[test]
+fn a_message_that_is_sent_spends_the_prediction_and_nothing_is_ever_sent_by_itself() {
+    let mut talk = bridge(CODEX, codex_air());
+    talk.update(suggestion_update(json!([{"text": "commit it"}])));
+    assert_eq!(suggestion_told(&talk.heard()), Some(Some("commit it".into())));
+    let before = talk.sent.len();
+    assert_eq!(talk.sent.iter().filter(|line| line["method"] == "session/prompt").count(), 0, "the prediction alone sends no prompt");
+    talk.says(chat::Input::Say { text: "something else".into(), files: Vec::new() });
+    assert_eq!(suggestion_told(&talk.heard()), Some(None), "a new prompt clears it");
+    assert_eq!(prompts_sent(&talk), ["something else"], "only what the person said went");
+    assert!(talk.sent.len() > before);
+    // The prediction works for a window as an item of the log's: its seq is when it was told.
+    let mut log = log_of(vec![chat::Event::Suggestion { text: Some("commit it".into()) }]);
+    assert_eq!(log.suggestion.as_ref().map(|(_, text)| text.as_str()), Some("commit it"));
+    log.apply(chat::Event::Suggestion { text: None });
+    assert!(log.suggestion.is_none());
+}
+
 // ---- item 4: a failure as one entry
 
 #[test]
