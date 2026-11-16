@@ -86,11 +86,6 @@ impl ChatView {
         forget_named("chat-web-place-");
         forget_named("chat-tool-");
         forget_named("chat-verb-");
-        // What the row of a command adds (the words of what it is for, how long it has run and its Stop: `chat-command-*`, `chat-stop-command-*`) and the quiet line of a program that
-        // ended are drawn again in each frame by the rows that have them: a command that is over has none of its own.
-        forget_named("chat-command-");
-        forget_named("chat-stop-command-");
-        forget_named("chat-run-ended-");
         forget_named("chat-fold-");
         forget_named("chat-thought-");
         forget_named("chat-thinking-label-");

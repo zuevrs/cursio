@@ -600,5 +600,3 @@ mod escapes_tests;
 mod seen_tests;
 #[cfg(test)]
 mod ends_tests;
-#[cfg(test)]
-mod foreground_tests;

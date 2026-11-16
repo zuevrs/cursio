@@ -18,8 +18,6 @@ pub(crate) struct Processes {
     pub(crate) in_this_pane: &'static str,
     /// The press that asks a process to end.
     pub(crate) stop: &'static str,
-    /// The press, on the row of a command that has run in the foreground for a while, that ends that command and goes no further (`b2047`).
-    pub(crate) stop_command: &'static str,
     /// What a row says of a process that was asked to stop a moment ago and is still there.
     pub(crate) asked: &'static str,
     /// What a row says of a process that is there still after the wait, and the press that ends it with no more asking.
@@ -56,7 +54,6 @@ pub(crate) const PROCESSES: Processes = Processes {
     many: "processes",
     in_this_pane: "Processes in this pane",
     stop: "Stop",
-    stop_command: tr_const!("Stop command"),
     asked: "Asked to stop",
     still_running: "Still running",
     stop_anyway: "Stop anyway",
@@ -123,7 +120,6 @@ mod tests {
         ("Asked to stop", Find::Part, "`PROCESSES.asked`"),
         ("Still running", Find::Part, "`PROCESSES.still_running`"),
         ("Stop anyway", Find::Part, "`PROCESSES.stop_anyway`"),
-        ("Stop command", Find::Part, "`PROCESSES.stop_command`"),
         ("It did not stop:", Find::Part, "`PROCESSES.did_not_stop`"),
         ("Force quit", Find::Part, "`PROCESSES.stop_anyway`"),
         ("Did not stop", Find::Whole, "`PROCESSES.still_running`"),
