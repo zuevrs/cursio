@@ -1,3 +1,4 @@
+On laptop MSK-40448 use FIRST_SITTING_LAPTOP.md
 # First sitting: the twelve things only a person at a PC can see
 
 For one person at a Windows 10/11 PC or a virtual machine, about 90 minutes. Use a VM or a spare Windows account: the
