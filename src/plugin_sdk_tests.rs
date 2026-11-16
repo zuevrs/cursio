@@ -83,10 +83,99 @@ impl sdk::Plugin for TestPlugin {
 fn sdk_header_matches_doctor_version_check() {
     let raw = include_str!("../extensions/cursio_plugin.rs");
     let first_line = raw.lines().next().expect("non-empty SDK file");
-    assert_eq!(first_line, "// cursio-plugin-sdk: 1");
-    assert_eq!(sdk::SDK_VERSION, 1);
+    // Mended to the new fact: the stamp is `1.1` since the method `agents_deny` (it was `1`, which reads as `1.0`); `ADDED_BY` says what each stamp added.
+    assert_eq!(first_line, "// cursio-plugin-sdk: 1.1");
+    assert_eq!((sdk::SDK_VERSION, sdk::SDK_MINOR), (1, 1));
     assert_eq!(sdk::PROTOCOL_VERSION, proto::PROTOCOL_VERSION);
     assert_eq!(sdk::MAX_LINE_BYTES, proto::MAX_LINE_BYTES);
+}
+
+/// The four copies of the SDK: the one that Cursio embeds, and the ones that the plugins of the repository carry.
+const COPIES: [(&str, &str); 4] = [
+    ("extensions/cursio_plugin.rs", include_str!("../extensions/cursio_plugin.rs")),
+    ("plugins/open-prs/src/cursio_plugin.rs", include_str!("../plugins/open-prs/src/cursio_plugin.rs")),
+    ("plugins/reviewer/src/cursio_plugin.rs", include_str!("../plugins/reviewer/src/cursio_plugin.rs")),
+    ("plugins/test-watch/src/cursio_plugin.rs", include_str!("../plugins/test-watch/src/cursio_plugin.rs")),
+];
+
+/// The methods of `Ctx` (its `pub fn`) that each stamp of the SDK added, the oldest stamp first. `1.0` is the stamp that the SDK had when it began to be read, and
+/// all that it had until the first bump.
+///
+/// What a bump is owed for: a method in a copy of the SDK that the stamp of the copy does not know. A plugin carries the stamp of the copy it was made with, and a
+/// Cursio turns on no plugin that carries a stamp newer than its own (`turn_on_refusal`), so a method that the stamp does not know is one that a Cursio of that stamp
+/// may not have, and the plugin that calls it is turned on and fails at the call. A new method is a new MINOR number, here and on the first line of the four copies.
+const ADDED_BY: &[((u32, u32), &[&str])] = &[
+    (
+        (1, 0),
+        &[
+            "call_raw", "host_info", "panes_list", "panes_focused", "panes_read", "panes_send", "panes_keys", "panes_spawn", "panes_close", "agents_start", "agents_prompt",
+            "agents_wait", "agents_answer", "agents_roster", "agents_explain", "kv_get", "kv_get_str", "kv_get_i64", "kv_set", "kv_delete", "settings_get", "settings",
+            "log", "info", "warn", "error", "ui_toast", "toast", "ui_rail_set", "rail_set", "ui_rail_clear", "rail_clear", "ui_panel_set", "panel_set", "ui_open", "open",
+            "ui_compose_insert", "compose_insert",
+        ],
+    ),
+    // `agents.answer` with `deny`: a plugin can say No at a helper's permission ask, and only No.
+    ((1, 1), &["agents_deny"]),
+];
+
+/// The number on the first line of a copy of the SDK, as (major, minor): `1` is `1.0`.
+fn stamp_of(copy: &str) -> (u32, u32) {
+    let first = copy.lines().next().expect("a first line");
+    let number = first.strip_prefix("// cursio-plugin-sdk:").and_then(|rest| rest.split_whitespace().next()).expect("a stamp on the first line");
+    let (major, minor) = number.split_once('.').unwrap_or((number, "0"));
+    (major.parse().expect("a major number"), minor.parse().expect("a minor number"))
+}
+
+/// The names of the `pub fn` of the `impl Ctx` blocks of a copy of the SDK.
+fn methods_of(copy: &str) -> Vec<&str> {
+    let mut inside = false;
+    let mut names = Vec::new();
+    for line in copy.lines() {
+        if line.starts_with("impl<'a> Ctx<'a> {") {
+            inside = true;
+        } else if line == "}" {
+            inside = false;
+        } else if inside && let Some(rest) = line.strip_prefix("    pub fn ") {
+            names.push(rest.split(['(', '<']).next().unwrap_or(rest));
+        }
+    }
+    names
+}
+
+#[test]
+fn a_method_in_a_copy_that_the_stamp_does_not_know_is_owed_a_bump() {
+    for (name, copy) in COPIES {
+        let stamp = stamp_of(copy);
+        let known: Vec<&str> = ADDED_BY.iter().filter(|(at, _)| *at <= stamp).flat_map(|(_, methods)| methods.iter().copied()).collect();
+        let methods = methods_of(copy);
+        assert!(methods.len() >= 30, "{name}: the methods of `Ctx` were not found: {methods:?}");
+        let unknown: Vec<&&str> = methods.iter().filter(|method| !known.contains(method)).collect();
+        assert!(
+            unknown.is_empty(),
+            "{name}: SDK {}.{} does not know the method {unknown:?} of `Ctx`. A method that is new in a copy is owed a bump of the stamp (the first line of the four copies and \
+             `SDK_MINOR`) and a row of ADDED_BY with its name: a plugin that calls it must not be turned on by a Cursio that has not got it",
+            stamp.0,
+            stamp.1
+        );
+        let gone: Vec<&&str> = known.iter().filter(|method| !methods.contains(method)).collect();
+        assert!(
+            gone.is_empty(),
+            "{name}: SDK {}.{} had the method {gone:?} of `Ctx` and the copy has not: a plugin that calls it would not build, which is a new MAJOR number",
+            stamp.0,
+            stamp.1
+        );
+    }
+}
+
+#[test]
+fn the_copies_of_the_sdk_in_the_plugins_are_the_sdk_but_for_the_note_on_the_first_line() {
+    let (_, sdk_text) = COPIES[0];
+    let (_, body) = sdk_text.split_once('\n').expect("lines");
+    for (name, copy) in &COPIES[1..] {
+        assert_eq!(stamp_of(copy), stamp_of(sdk_text), "{name}: its stamp is not the SDK's");
+        let (_, copy_body) = copy.split_once('\n').expect("lines");
+        assert!(copy_body == body, "{name} is not the SDK below its first line: a change of the SDK is made in the four copies");
+    }
 }
 
 #[test]
