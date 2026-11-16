@@ -806,6 +806,11 @@ pub struct Goal {
     pub time_used_seconds: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub time_budget_seconds: Option<u64>,
+    /// A goal of the session that an agent publishes as its state (AIR `_meta.jetbrains.air.goal`: Claude Code, Codex) and no work that goes on between its turns:
+    /// the actions of `_session/goal` that the agent says it takes (`set`, `pause`, `resume`, `clear`), and none where it said none. A button of the goal's line is
+    /// drawn only for an action that is listed; `None` is every other goal (omp's), which has the three buttons it always had.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actions: Option<Vec<String>>,
 }
 
 impl Goal {
@@ -814,13 +819,25 @@ impl Goal {
     }
 
     pub fn is_done(&self) -> bool {
-        matches!(self.status.to_ascii_lowercase().as_str(), "completed" | "done" | "aborted" | "failed" | "stopped")
+        matches!(self.status.to_ascii_lowercase().as_str(), "completed" | "complete" | "done" | "aborted" | "failed" | "stopped")
+    }
+
+    /// Whether the agent keeps it as the state of the session (`actions`): the live line, the pill and the Stop do not follow such a goal, which is no turn.
+    pub fn is_session_state(&self) -> bool {
+        self.actions.is_some()
+    }
+
+    /// Whether the agent says that it takes `action` of this goal (`pause`, `resume`, `clear`): a goal that is no session state takes all of them.
+    pub fn takes(&self, action: &str) -> bool {
+        self.actions.as_ref().is_none_or(|listed| listed.iter().any(|said| said == action))
     }
 
     /// Whether the agent still works towards it: what it begins between turns is work only while this is so (`Engine::at_work`), and the
-    /// Thread's work of that kind ends when it is not (`ChatLog::apply`): one word for both, so that they do not part.
+    /// Thread's work of that kind ends when it is not (`ChatLog::apply`): one word for both, so that they do not part. A goal that the agent keeps as the
+    /// state of the session is not work of that kind: the agent runs its turns as turns, and the Thread says Working for those (AIR: goal activity and prompt
+    /// activity are independent).
     pub fn goes_on(&self) -> bool {
-        !self.is_done() && !self.is_paused()
+        !self.is_session_state() && !self.is_done() && !self.is_paused()
     }
 
     /// Formats spent tokens, token budget, and elapsed time into one quiet summary (`12.4k / 50k · 1m 20s`).

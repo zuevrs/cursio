@@ -68,6 +68,12 @@ impl Engine {
             }
             return;
         }
+        // The answer to a request for an action on the agent's goal (`air_updates.rs`).
+        if let Some(pos) = self.air_goal_calls.iter().position(|(call, _)| *call == id) {
+            let (_, action) = self.air_goal_calls.remove(pos);
+            self.air_goal_answered(&action, result, out);
+            return;
+        }
         if let Some(pos) = self.pending_steers.iter().position(|s| s.id == id) {
             let steer = self.pending_steers.remove(pos);
             match result {
@@ -228,6 +234,8 @@ impl Engine {
                 if update.get("usage").is_some() || update.get("_meta").and_then(|meta| meta.get("usage")).is_some() {
                     self.learn_usage(update, out);
                 }
+                // What an agent with the AIR extensions says besides: the goal of the session, what the person writes next, a record of a failure.
+                self.air_updated(update, out);
                 return;
             }
             // omp's `todo` tool says its list whole with its result, where the `plan` update has only the tasks, and its `task` tool says

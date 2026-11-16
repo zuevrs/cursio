@@ -2356,6 +2356,7 @@ pub fn parse_goal(val: &Value) -> Option<chat::Goal> {
         token_budget,
         time_used_seconds,
         time_budget_seconds,
+        actions: None,
     })
 }
 

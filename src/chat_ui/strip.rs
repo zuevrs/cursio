@@ -223,17 +223,34 @@ fn goal_state(goal: &Goal) -> String {
     }
 }
 
+impl GoalWay {
+    /// The action of `_session/goal` that the way stands for: what an agent that keeps its goal as the state of its session lists, and what a button needs it to list.
+    fn action(self) -> &'static str {
+        match self {
+            GoalWay::Pause => "pause",
+            GoalWay::Resume => "resume",
+            GoalWay::Clear => "clear",
+        }
+    }
+}
+
 impl GoalWords {
-    /// A goal that is at work can be paused, one that is paused resumed, and any can be cleared.
+    /// A goal that is at work can be paused, one that is paused resumed, and any can be cleared. A goal that an agent keeps as the state of its session (AIR) has a button
+    /// only for an action that the agent listed: Claude Code lists `set` and `clear` and so has the one, `Clear`, and Codex lists all four. One that is blocked or has hit
+    /// its limit is not at work and is not to be paused: it waits, in the colour of what waits, with the way to take it away.
     pub(super) fn of(goal: &Goal) -> GoalWords {
+        let stuck = goal.is_session_state() && matches!(goal.status.trim().to_ascii_lowercase().as_str(), "blocked" | "limited");
         let (tone, mut ways) = if goal.is_paused() {
             (GoalTone::Paused, vec![GoalWay::Resume])
         } else if goal.is_done() {
             (GoalTone::Done, Vec::new())
+        } else if stuck {
+            (GoalTone::Paused, Vec::new())
         } else {
             (GoalTone::Active, vec![GoalWay::Pause])
         };
         ways.push(GoalWay::Clear);
+        ways.retain(|way| goal.takes(way.action()));
         // One line: an objective that the agent wrote over several lines is read as one.
         let objective = goal.objective.split_whitespace().collect::<Vec<_>>().join(" ");
         GoalWords { head: format!("Goal \u{b7} {}", goal_state(goal)), objective, budget: goal.budget_words(), tone, ways }

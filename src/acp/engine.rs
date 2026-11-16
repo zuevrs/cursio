@@ -29,6 +29,7 @@ mod command_end;
 mod paragraph;
 mod login;
 mod navigate;
+mod air_updates;
 #[cfg(unix)]
 pub(super) use self::client_terminal::end_all_from_signal;
 
@@ -1068,6 +1069,7 @@ impl Engine {
             agent_turn_id: None,
             pending_steers: Vec::new(),
             air: air::Said::default(),
+            air_goal_calls: Vec::new(),
             queue_paused: false,
             held_wakes: VecDeque::new(),
             held_wakes_dropped: 0,
@@ -1670,6 +1672,8 @@ impl Engine {
                 }
             }
             chat::Input::SubagentWake(wake) => self.on_subagent_wake(wake, out),
+            // A goal that the agent keeps as the state of its session (AIR) is acted on by the request the agent advertised, and only by the actions it listed.
+            chat::Input::Goal { op, .. } if self.air_goal_is_session_state() => self.air_goal_op(&op, out),
             chat::Input::Goal { op, objective } => {
                 out.push(Out::Agent(notice("omp/goal", json!({"op": op, "objective": objective}))));
                 match op.as_str() {
