@@ -689,13 +689,16 @@ impl ChatView {
         };
         // The rows of a preview are drawn at once, though the agent is not up: they are what the Thread has to show while it starts. So are the rows
         // that a switch of agent carried over from the one before (`ChatLog::voices`, put by the window with the agent that said each): they are
-        // the Thread's own, and the new agent has told nothing yet that could change them (build81 b6: a switch is drawn in its first frame).
+        // the Thread's own, and the new agent has told nothing yet that could change them (build81 b6: a switch is drawn in its first frame). So is the
+        // first message that the person said before the agent was up (`ChatLog::early_row`): it is not the agent's to tell, and it is on the screen in the
+        // frame it was said.
         if !log.ready
             && !log.over
             && !log.login
             && !log.who.is_empty()
             && !log.previewing()
             && log.voices.is_empty()
+            && log.early_row().is_none()
             && log.items.iter().any(|item| !matches!(item, Item::Note { .. }))
         {
             return;
@@ -1090,7 +1093,8 @@ impl ChatView {
         if self.isolation_takes(&text, cx) {
             return;
         }
-        // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is.
+        // What waits for the agent to come up is in the strip and not in the conversation, as what waits for a turn is; but for the first message of
+        // a Thread that begins, which has its row at once (`early_row`, below).
         let waits = !ready
             || self
                 .terminal
@@ -1102,6 +1106,8 @@ impl ChatView {
         // then pressed `Send now`, at the place that it takes in the strip (`Engine::send_now` finds it there by its words).
         let steer_at = (ready && send_ways::ways(self.send_facts(cx)).of_key(key) == send_ways::SendAs::Steer)
             .then(|| self.terminal.read(cx).chat().map_or(0, waiting_at_end));
+        // The first message said before the agent is up stands in the conversation as a row and not in the strip (`show_first_words`).
+        let mut early_row = false;
         let sent = {
             let files: Vec<String> = self.files.iter().map(|file| file.path.clone()).collect();
             let said_files = files.clone();
@@ -1117,6 +1123,7 @@ impl ChatView {
                     // and a message that is taken back or moved leaves it where it was.
                     self.restart_prelude = saved_prelude.clone();
                     self.hold(text.clone(), files);
+                    early_row = self.show_first_words(cx);
                     true
                 }
             } else {
@@ -1139,6 +1146,8 @@ impl ChatView {
         if !sent {
             return;
         }
+        // A message that stands in the conversation at once is said into it, and what waits in the strip is not.
+        let waits = waits && !early_row;
         self.clear_field(window, cx);
         // What was said straight into the conversation is at the end of it; what waits in the strip above the field leaves a
         // scrolled-up reader where they are. Either way, whatever was above has been seen enough to reply to.

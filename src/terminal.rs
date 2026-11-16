@@ -1242,6 +1242,14 @@ impl Terminal {
         cx.notify();
     }
 
+    /// The first message that a person said before the agent was up, as a row of the conversation with the mark of a message that waits
+    /// (`ChatLog::put_early`). Nothing is done where the pane has no conversation to put it in.
+    pub fn chat_put_early(&mut self, text: String, files: Vec<String>, cx: &mut Context<Self>) {
+        let Some(log) = self.chat.as_mut() else { return };
+        log.put_early(text, files);
+        cx.notify();
+    }
+
     /// `chat_put`, for a row that `author` said before the conversation went on with the agent it is with now (`ChatLog::put_by`).
     pub fn chat_put_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
         self.keep_above(&item, author);

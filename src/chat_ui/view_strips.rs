@@ -269,7 +269,7 @@ impl ChatView {
         // What waits for the agent to come up stands after what the engine holds, in the same look (`held`): its rows have no `Send now`, for
         // there is no turn to be put before.
         let first_held = rows.len();
-        rows.extend(self.held_rows(first_held));
+        rows.extend(self.held_rows(first_held, cx));
         (rows, first_held)
     }
 
