@@ -971,8 +971,9 @@ fn corner_words(text: &str, stamp: Option<&str>, window: &Window) -> String {
 /// keeps the room that the box's padding gave (`msg-box-N` is that row), so that no height moved. The pointer on a message that can be edited lights it with the one
 /// wash of the window and no edge, and a press opens the box that edits it (`edit_row`, which is a card). A message that waits for its turn is the line over the field
 /// until the agent takes it (see `parked`). The buttons of the message are in the corner at the bottom right, and the words leave them room at the end of their last
-/// line; what is asked about taking the message back is under it. Words of more than three and a half lines are cut and fade into the pane; a press opens the message
-/// (`msg-fold-N`), and a second one cuts it again.
+/// line; what is asked about taking the message back is under it. Words of more than three and a half lines are cut (`user_box::Cut`): where the pane has a colour of
+/// its own the half line fades into it and a press opens the message (`msg-fold-N` is the message); where the pane lets the desktop through (every plain look and the glass)
+/// the cut is at the whole third line and `Show more` stands under it (`msg-fold-N` is that button, which opens the message in its place and says `Show less` then).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, theme: Theme, view: &WeakEntity<ChatView>, group: SharedString, window: &Window, cx: &App) -> AnyElement {
     // A prompt that another agent sent carries its mark in front of its words (`control::tagged`): the head says who sent it, and the card has the words.
@@ -998,9 +999,11 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     let cut = has_words && user_box::user_fold(text);
     let shut = cut && !view.read_with(cx, |this, _| this.is_open(&user_box::key(ix), false)).unwrap_or(false);
     // No fill and no edge at rest: the words stand on the pane. The pointer on a message that can be edited lights the row with the one wash of the window
-    // (`user_box::pointed`, see-through, with no edge: the one sign that a press edits it).
+    // (`user_box::pointed`, see-through, with no edge: the one sign that a press edits it). How a cut message ends depends on the pane (`user_box::cut_of`).
     let ground = user_box::ground(&theme);
     let wash = user_box::pointed(&theme);
+    let how_cut = user_box::cut_of(&theme);
+    let foot = cut && how_cut == user_box::Cut::Foot;
     let (fade_from, fade_to) = user_box::fade(&theme);
     let (lit_from, lit_to) = user_box::fade_lit(&theme);
     let card_group = SharedString::from(format!("msg-card-{ix}"));
@@ -1023,14 +1026,17 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
     });
     let (words_row, alone_row) = if has_words { (thumbs_row, None) } else { (None, thumbs_row) };
     let card = has_words.then(|| {
-        let words = if in_card.is_some() { corner_words(text, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { text.to_string() };
+        // The corner stands at the end of the last line of the words, which keep room for it (`corner_words`); under a message cut at its whole third line it stands in the
+        // foot, beside `Show more`, and the words keep no room for it.
+        let (corner_in_foot, corner_at_end) = if foot { (in_card, None) } else { (None, in_card) };
+        let words = if corner_at_end.is_some() { corner_words(text, facts.as_ref().and_then(|facts| facts.stamp.as_deref()), window) } else { text.to_string() };
         let spoken = div()
             .w_full()
             .text_size(px(PROSE))
             .line_height(relative(PROSE_LINE))
             .text_color(theme.text)
             .whitespace_normal()
-            .when(shut, |this| this.max_h(px(user_box::CUT_HEIGHT)).overflow_hidden())
+            .when(shut, |this| this.max_h(px(how_cut.height())).overflow_hidden())
             .child(selection::HisWords::new(ix, SharedString::from(words), view.read_with(cx, |this, _| this.his_selected(ix)).ok().flatten(), theme.term.selection, view.clone()));
         // The words that run on past the cut are not cut off at its edge but let go of: they fade into the pane's own colour (where the pane has one), and into the pane as
         // the wash lights it while the row is pointed at, so that the fade is never a band in the wash.
@@ -1047,21 +1053,38 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
                     style.bg(gpui_kit::linear_gradient(180.0, gpui_kit::linear_color_stop(lit_from, 0.0), gpui_kit::linear_color_stop(lit_to, 1.0)))
                 })
             });
+        // The foot of a message cut at its whole third line: `Show more` at the text edge and the corner at the right, in the room the half line gave up.
+        let foot_row = foot.then(|| {
+            div()
+                .absolute()
+                .left(px(user_box::TEXT_IN - S2))
+                .right(px(CORNER_RIGHT))
+                .bottom(px(0.0))
+                .h(px(STRIP))
+                .flex()
+                .items_center()
+                .justify_between()
+                .child(fold_label(ix, shut, theme, view))
+                .children(corner_in_foot)
+        });
         let card = div()
             .id(("msg-user", ix))
             .group(card_group.clone())
             .relative()
             .w_full()
             .px(px(user_box::TEXT_IN))
-            .py(px(S2))
+            .pt(px(S2))
+            .pb(px(if foot { user_box::FOOT_ROOM } else { S2 }))
             // Round only so that the wash under the pointer is a card's shape; at rest nothing is drawn: no fill and no edge.
             .rounded(px(design::R_CONTROL))
             .children(words_row.map(|row| row.pb(px(S2))))
             .child(spoken)
-            .when(shut, |this| this.child(fade))
-            .children(in_card.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
+            .when(shut && !foot, |this| this.child(fade))
+            .children(foot_row)
+            .children(corner_at_end.map(|corner| div().absolute().right(px(CORNER_RIGHT)).bottom(px(CORNER_BOTTOM)).child(corner)));
         // A press on a message that can be edited opens the edit (a press that moved, or that selected words, is not one); a cut one that cannot
-        // (the agent works) opens and shuts as it did. The press target of a cut message is `msg-fold-N` either way.
+        // (the agent works) opens and shuts as it did. The press target of a cut message is `msg-fold-N` either way, except under a foot, where it is
+        // the button of the foot (which opens and shuts the message in its place, for a message that can be edited as well).
         let card = if can_edit {
             let on = view.clone();
             let pressed = card
@@ -1077,13 +1100,13 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
                     })
                     .ok();
                 });
-            if cut { named(pressed, move || format!("msg-fold-{ix}")) } else { pressed }
+            if cut && !foot { named(pressed, move || format!("msg-fold-{ix}")) } else { pressed }
         } else if cut {
             let (on, key) = (view.clone(), user_box::key(ix));
             let pressed = card.cursor_pointer().on_click(move |_: &ClickEvent, _, cx| {
                 on.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
             });
-            named(pressed, move || format!("msg-fold-{ix}"))
+            if foot { pressed } else { named(pressed, move || format!("msg-fold-{ix}")) }
         } else {
             card
         };
@@ -1126,6 +1149,32 @@ pub(super) fn user_row(text: &str, files: &[String], ix: usize, item: &Item, the
         .children(under)
         .children(questions.map(|questions| div().w_full().child(questions)))
         .into_any_element()
+}
+
+/// `Show more` under a message that is cut at its whole third line (`user_box::Cut::Foot`), and `Show less` under one that is open: the Thread's small dim words, a button of
+/// the row of its own (`msg-fold-N`), as high as a button is (`STRIP`) and a word lit by the wash while the pointer is on it. It opens and shuts the message in its place,
+/// also where the message can be edited (a press on the words is what edits it), and the press is its own: it does not reach the message under it.
+fn fold_label(ix: usize, shut: bool, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let (on, key) = (view.clone(), user_box::key(ix));
+    let words = if shut { tr!("Show more") } else { tr!("Show less") };
+    let button = div()
+        .id(("msg-more", ix))
+        .flex_none()
+        .h(px(STRIP))
+        .px(px(S2))
+        .flex()
+        .items_center()
+        .rounded(px(design::R_SMALL))
+        .text_size(px(THREAD_META))
+        .text_color(dim(theme))
+        .cursor_pointer()
+        .hover(move |style| style.bg(design::wash(&theme)).text_color(theme.text))
+        .on_click(move |_: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            on.update(cx, |this, cx| this.toggle(&key, ix, cx)).ok();
+        })
+        .child(words);
+    named(button, move || format!("msg-fold-{ix}")).into_any_element()
 }
 
 /// Where a press of the pointer began and where it was let go, in window points: what tells a click from a drag (`edit_box::is_a_click`).

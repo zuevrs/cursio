@@ -6,19 +6,30 @@
 //! takes from the last line of the words, and whether the corner is there for good. (A conversation that is taken back lets go of the
 //! boxes that were opened, as it does of every disclosure: the list takes it for one that began again, see `ChatView::sync`.)
 
-use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S3, STRIP, dim, pane};
+use super::{COLUMN, PROSE, PROSE_LINE_DRAWN, READABLE, S2, S3, STRIP, dim, pane};
 use crate::chat::Item;
 use crate::design::{self, Tone};
 use crate::theme::{Appearance, HOVER_STEP, Theme, contrast, mix, over};
 use gpui_kit::Hsla;
 
 /// How many lines of his words a message shows while it is cut: three and a half, as Cursor's does. The half line, faded into the pane,
-/// is what says that there is more.
+/// is what says that there is more (where the pane has a colour to fade into, `Cut::Fade`).
 pub(super) const CUT_LINES: f32 = 3.5;
 
-/// How high his words are while the message is cut: three and a half lines as they are drawn (GPUI draws a line at whole points: 24
+/// How high his words are while the message is cut and fades: three and a half lines as they are drawn (GPUI draws a line at whole points: 24
 /// for the prose's 24), 84 points. It was 77 for the 14-point prose and 68 for the 13-point one.
 pub(super) const CUT_HEIGHT: f32 = PROSE_LINE_DRAWN * CUT_LINES;
+
+/// How high his words are while the message is cut at its whole third line (`Cut::Foot`): three lines as they are drawn, 72 points.
+pub(super) const CUT_WHOLE: f32 = PROSE_LINE_DRAWN * 3.0;
+
+/// What a message cut at its whole third line gives to its foot over the room that every message keeps under its words: the half line that
+/// is not shown (`CUT_HEIGHT` less `CUT_WHOLE`, 12 points), so that it stands as high as the one that fades, 100 points, and the row of
+/// `Show more` and the corner (`STRIP` high) stands in that room and the padding.
+pub(super) const FOOT: f32 = CUT_HEIGHT - CUT_WHOLE;
+
+/// The room that such a message keeps at the bottom of its words: the padding that every message has (`S2`) and the foot.
+pub(super) const FOOT_ROOM: f32 = S2 + FOOT;
 
 /// How high the fade is, in the words, above the place where they are cut: a line of the prose and two points, 26 (it was 24 over a line of
 /// 22, the same share of a line). The padding of the message below it is the pane's own colour, whole.
@@ -167,6 +178,33 @@ pub(super) fn lit_pane(theme: &Theme) -> Hsla {
     design::hover_over(theme, pane(*theme))
 }
 
+/// How a message of more than three and a half lines ends, which is a question of what the pane is made of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Cut {
+    /// The pane has one colour of its own (`Theme::pane_is_see_through` says no): three and a half lines, the half line fading into the pane's
+    /// colour (`fade`), a press on the message opens it (or edits it, where it can be edited).
+    Fade,
+    /// The pane lets the desktop through, which is every plain look (the card is 0.74 or 0.78 of itself) and the glass: no colour of the Thread's
+    /// own can be laid on it without showing as a patch, so there is nothing to fade into. The message is cut at its whole third line, and
+    /// `Show more` stands under it (a button of the row, which opens it in its place and says `Show less` then).
+    Foot,
+}
+
+/// How a message is cut in a window of this look: the fade where the pane has a colour to fade into, else the foot (`Cut::Foot`).
+pub(super) fn cut_of(theme: &Theme) -> Cut {
+    if theme.pane_is_see_through() { Cut::Foot } else { Cut::Fade }
+}
+
+impl Cut {
+    /// How high his words are while the message is cut this way.
+    pub(super) fn height(self) -> f32 {
+        match self {
+            Cut::Fade => CUT_HEIGHT,
+            Cut::Foot => CUT_WHOLE,
+        }
+    }
+}
+
 /// The edge of the box: the outline of the Thread (`Theme::outline_of`) of the box's own fill, in one solid colour (the design's 7 per cent of
 /// the text in a Dark look, a line darker than the pane in a Light one), drawn as a point just inside the box that takes no room
 /// (`Surface::edged`). The card of a pane lets the desktop through, so that the pane is lighter over a light
@@ -177,7 +215,7 @@ pub(super) fn edge(theme: &Theme) -> Hsla {
     theme.outline_of(ground(theme))
 }
 
-/// The colours that the fade of a cut message runs between: the pane's own colour, clear and whole, so that it ends where the
+/// The colours that the fade of a cut message runs between (`Cut::Fade`): the pane's own colour, clear and whole, so that it ends where the
 /// message goes on. (Mended to the new fact, his A909a: it ended in the box's tone, and a message has no box.)
 pub(super) fn fade(theme: &Theme) -> (Hsla, Hsla) {
     let pane = pane(*theme);
@@ -515,5 +553,33 @@ mod tests {
                 assert!(seen >= super::super::READABLE, "{name}: the words of the corner are {seen:.2} to 1 of the pane {on}");
             }
         }
+    }
+
+    /// A look whose card is one solid colour: the pane has a colour of its own, which no plain look has (the card is 0.74 or 0.78 of itself).
+    fn solid_card(theme: Theme) -> Theme {
+        Theme { card: Hsla { a: 1.0, ..theme.card }, ..theme }
+    }
+
+    #[test]
+    fn a_cut_message_fades_into_the_pane_where_it_has_a_colour_and_is_cut_at_its_whole_third_line_with_show_more_where_it_has_none() {
+        for (name, theme) in looks() {
+            let see_through = theme.pane_is_see_through();
+            assert_eq!(cut_of(&theme), if see_through { Cut::Foot } else { Cut::Fade }, "{name}: the foot where the pane lets the desktop through");
+            // What a plain look is (every scheme's card is a part of itself) is told by the table of the theme, and the app draws the foot in all of them.
+            let solid = solid_card(Theme { glass: false, ..theme });
+            assert_eq!(cut_of(&solid), Cut::Fade, "{name}: a solid card is a colour to fade into");
+            assert_eq!(cut_of(&solid.glassy()), Cut::Foot, "{name}: and the glass over it is none again");
+        }
+        // A look that a person has today is see-through in every scheme (`Theme::pane_is_see_through`), so it is the foot that the window draws; the fade is for a card that is whole.
+        for (name, theme) in looks().iter().filter(|(_, theme)| !theme.glass) {
+            assert_eq!(cut_of(theme), Cut::Foot, "{name}: a plain look's card is a part of itself, 0.74 or 0.78");
+        }
+        assert_eq!(Cut::Fade.height(), CUT_HEIGHT);
+        assert_eq!(Cut::Foot.height(), CUT_WHOLE);
+        assert_eq!(CUT_WHOLE, 72.0, "three whole lines of 24");
+        assert_eq!(FOOT, 12.0, "the half line that the cut gives up");
+        assert_eq!(CUT_WHOLE + FOOT, CUT_HEIGHT, "a message cut either way is as high as it was: 3.5 lines of words and the padding, 100 points");
+        assert_eq!(FOOT_ROOM, S2 + FOOT);
+        const { assert!(FOOT_ROOM < STRIP, "the row of Show more is a button of STRIP and stands over the third line's own leading by the difference") };
     }
 }
