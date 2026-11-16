@@ -335,6 +335,9 @@ pub(super) enum Funnel {
     Agents,
     /// "All", or an agent, as `shown_chips` has it.
     Agent(Chip),
+    /// The switch `Show archived` with how many there are, in the open group of the list of tabs only (`funnel_lines_in_list`): the panel has the fold `Archived (N)` at its
+    /// foot, and the group, whose foot is the list's own, has this line in its funnel in place of that row. `on` is whether they are listed among the others.
+    Archived { count: usize, on: bool },
 }
 
 /// What the funnel's menu holds: the two places first, then, where there is a choice of agent (`choice`: `filter_visible`), the small word
@@ -351,6 +354,17 @@ pub(super) fn funnel_lines(place: Option<(&'static str, bool)>, chips: Vec<Chip>
             lines.push(Funnel::Agents);
         }
         lines.extend(chips.into_iter().map(Funnel::Agent));
+    }
+    lines
+}
+
+/// What the funnel's menu holds in the open group `Earlier` of the list of tabs (`design61_sessions_one_column`, his A904): the lines of `funnel_lines`, the two places among
+/// them, and, apart under them, the switch `Show archived` where some sessions are archived or the switch is on (`archived` is how many there are, None in the panel, whose
+/// foot has the fold; `on` is whether they are listed). The group has no foot of its own: what the panel's foot says, the funnel does.
+pub(super) fn funnel_lines_in_list(place: Option<(&'static str, bool)>, chips: Vec<Chip>, choice: bool, archived: Option<usize>, on: bool) -> Vec<Funnel> {
+    let mut lines = funnel_lines(place, chips, choice);
+    if let Some(count) = archived.filter(|count| *count > 0 || on) {
+        lines.push(Funnel::Archived { count, on });
     }
     lines
 }
@@ -384,8 +398,14 @@ fn filter_line(word: &str, count: usize, on: bool, theme: Theme) -> gpui_kit::Di
         .when(count > 0, |line| line.child(controls::menu_aside(count.to_string(), &theme)))
 }
 
-/// What the foot of the list says: how many are archived, or how to fold them again when they are listed. The last row of the tab list's group `Earlier` says the same
-/// words (`list_earlier.rs`, `build201_tabs_calm` t4).
+/// What the row that lists the rest of the sessions says: `More sessions (N)` in the panel, and `Show N more` in the group of the list of tabs, where the other lines of the
+/// list's foot (the switch for the archived ones, the places) are said as a funnel's switch says them.
+pub(super) fn more_words(count: usize, in_list: bool) -> String {
+    if in_list { tr_f!("Show {count} more", count = count) } else { format!("More sessions ({count})") }
+}
+
+/// What the foot of the panel's list says: how many are archived, or how to fold them again when they are listed. The group `Earlier` of the tab list has no foot: its
+/// funnel has the switch `Show archived` (`funnel_lines_in_list`).
 pub(super) fn foot_words(count: usize, shown: bool) -> String {
     if shown { format!("Hide archived ({count})") } else { format!("Archived ({count})") }
 }
@@ -791,11 +811,8 @@ impl Workspace {
     /// The place the filter is typed in, made the first time the panel is drawn; and the keyboard is given back from a menu
     /// that is not there any more. Called with every frame.
     pub(in crate::workspace) fn session_tend(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.files.sessions.open && self.files.card.filter.is_none() {
-            let theme = self.theme;
-            let field = cx.new(|cx| Field::new("Filter sessions", theme, 12.5, window, cx));
-            cx.subscribe_in(&field, window, |_, _, _: &FieldEvent, _, cx| cx.notify()).detach();
-            self.files.card.filter = Some(field);
+        if self.files.sessions.open {
+            self.ensure_session_filter(window, cx);
         }
         let card = &mut self.files.card;
         if card.menu.is_none() && card.menu_focus.as_ref().is_some_and(|focus| focus.is_focused(window)) {
@@ -804,7 +821,19 @@ impl Workspace {
         }
     }
 
-    /// The keyboard goes to the filter (the group `Earlier`'s `All sessions` does it too once the panel is open).
+    /// The place the filter is typed in, made when there is none: `session_tend` makes it at the first frame the sessions are open, and a key that opens the group and
+    /// puts the keyboard in it (`focus_sessions_panel`) makes it first, so that there is a field to give the keyboard to.
+    fn ensure_session_filter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.files.card.filter.is_some() {
+            return;
+        }
+        let theme = self.theme;
+        let field = cx.new(|cx| Field::new("Filter sessions", theme, 12.5, window, cx));
+        cx.subscribe_in(&field, window, |_, _, _: &FieldEvent, _, cx| cx.notify()).detach();
+        self.files.card.filter = Some(field);
+    }
+
+    /// The keyboard goes to the filter (the command Sessions does it in the open group of the list of tabs).
     pub(super) fn session_filter_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(field) = self.files.card.filter.clone() {
             let focus = field.read(cx).focus.clone();
@@ -822,8 +851,18 @@ impl Workspace {
         cx.notify();
     }
 
+    /// Escape in the filter of the open group of the list of tabs (`design61_sessions_one_column`, s3): the keyboard goes back to the list with the word `Earlier` picked, and
+    /// what was typed stays, so that the arrow keys walk the sessions it lets through. A second Escape, with the word picked, folds the group (`rail_key`), and a third gives the
+    /// keyboard to the pane. The stop it is given to is the word itself (`earlier_head`): the row of the tab in front may be far above it, out of what the list builds.
+    fn session_filter_to_list(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let stop = self.earlier_stop(cx);
+        self.areas.pick_earlier(0);
+        window.focus(&stop, cx);
+        cx.notify();
+    }
+
     /// The list is of this project, or of all folders.
-    pub(super) fn set_session_scope(&mut self, all: bool, cx: &mut Context<Self>) {
+    fn set_session_scope(&mut self, all: bool, cx: &mut Context<Self>) {
         if self.files.card.all_folders == all {
             return;
         }
@@ -848,10 +887,13 @@ impl Workspace {
 
     /// The head of the list: ONE row, drawn always: the
     /// place to filter, a well with no label, and at its end the funnel, whose menu holds what else narrows the list, the choice between
-    /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it.
+    /// this project and all folders and the agents (`open_filter_menu`). Where accounts are set up their chips stand under it. In the open group of the list of tabs the
+    /// funnel's menu has the switch `Show archived` as well (`archived_for_funnel`), and the funnel is lit while it is on. The well is the part of the row that gives way
+    /// when the column is narrow, the funnel is the last to be cut.
     pub(super) fn sessions_head(&self, items: &[Item], window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let card = &self.files.card;
+        let archived = self.archived_for_funnel(cx);
         let field = card.filter.clone();
         let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window));
         let typed = !self.session_query(cx).is_empty();
@@ -879,6 +921,9 @@ impl Workspace {
                                 cx.stop_propagation();
                                 if event.keystroke.key != "escape" {
                                     this.focus_current(window, cx);
+                                } else if this.files.card.in_list.get() {
+                                    // In the list of tabs the first Escape gives the keyboard back to the list, and what was typed stays.
+                                    this.session_filter_to_list(window, cx);
                                 } else {
                                     this.session_filter_clear(window, cx);
                                 }
@@ -925,12 +970,13 @@ impl Workspace {
         let all = self.session_all();
         let menu_open = self.files.card.has_menu();
         let tip = if self.machine.is_none() { "Filter by project or agent" } else { "Filter by agent" };
-        let funnel = (!funnel_lines(self.funnel_place(), Vec::new(), filter_visible(items, &card.chips)).is_empty()).then(|| {
+        // The switch `Show archived` is there where some are archived, and where it is on so that it can be turned off (`funnel_lines_in_list`).
+        let funnel = (!funnel_lines_in_list(self.funnel_place(), Vec::new(), filter_visible(items, &card.chips), archived, card.show_archived).is_empty()).then(|| {
             self.card_stop(
                 "sessions-filter",
                 probe::named(
                     controls::icon_button("sessions-filter", assets::FILTER, theme)
-                        .selected(!card.chips.is_empty() || all)
+                        .selected(!card.chips.is_empty() || all || (archived.is_some() && card.show_archived))
                         .opens_list(menu_open)
                         .when(!menu_open, |button| button.tooltip(widgets::tip_for_icon(tip, None, theme)))
                         .on_click(cx.listener(|this, event: &ClickEvent, window, cx| this.open_filter_menu(event.position(), window, cx))),
@@ -1080,23 +1126,36 @@ impl Workspace {
 
     /// The place the list is of, for the funnel's menu: the word of this place (a project where a repository is, a folder where there is
     /// none) and whether the list is of all folders. None on another computer, whose list is of its project.
-    pub(super) fn funnel_place(&self) -> Option<(&'static str, bool)> {
+    fn funnel_place(&self) -> Option<(&'static str, bool)> {
         self.machine.is_none().then(|| (self.place().map_or("This project", |place| place.this()), self.session_all()))
+    }
+
+    /// How many sessions are archived, as the funnel's switch `Show archived` says it (`funnel_lines_in_list`): the count the panel's fold would say, for the root the
+    /// list reads. None in the panel, which has the fold; zero while the sessions are not read. The head's funnel and its menu take it from here, so that they agree.
+    fn archived_for_funnel(&self, cx: &gpui_kit::App) -> Option<usize> {
+        if !self.files.card.in_list.get() {
+            return None;
+        }
+        let cached = self.sessions_root().and_then(|root| self.cached_sessions(&root, cx));
+        Some(cached.map_or(0, |cached| cached.arranged.archived))
     }
 
     /// Opens the menu of the funnel where it was asked for (`funnel_lines`): the two places the list can be of, with a tick before the one
     /// it is of; and, where there is a choice, the small word and "All" and each agent that has a row or is chosen (`shown_chips`), with
-    /// a tick before those that are chosen and how many rows each has. A line chooses, and closes the menu.
+    /// a tick before those that are chosen and how many rows each has; in the open group of the list of tabs, apart under them, the switch
+    /// `Show archived` (`funnel_lines_in_list`). A line chooses, and closes the menu. The sessions are read for the root the list itself reads them for
+    /// (`sessions_root`: a pane in a copy of the project reads the main project's), so what the menu counts is the list's own.
     fn open_filter_menu(&mut self, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let (theme, this) = (self.theme, cx.entity().downgrade());
-        let root = self.files.tree.as_ref().map(|tree| tree.root().to_path_buf());
+        let root = self.sessions_root();
         let cached = root.and_then(|root| self.cached_sessions(&root, cx));
         let choice = cached.as_ref().map_or_else(|| !self.files.card.chips.is_empty(), |cached| filter_visible(&cached.items, &self.files.card.chips));
+        let archived = self.archived_for_funnel(cx);
         let chips = cached.map(|cached| cached.shown_chips).unwrap_or_else(|| shown_chips(&[], &self.files.card.chips));
-        let lines = funnel_lines(self.funnel_place(), chips, choice);
+        let lines = funnel_lines_in_list(self.funnel_place(), chips, choice, archived, self.files.card.show_archived);
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(176.0));
-            for line in lines {
+            for (n, line) in lines.into_iter().enumerate() {
                 let this = this.clone();
                 match line {
                     Funnel::Place { every, word, on } => {
@@ -1140,6 +1199,23 @@ impl Workspace {
                             }),
                         );
                     }
+                    Funnel::Archived { count, on } => {
+                        // Apart from the lines above it, and no hairline where it is the only line.
+                        if n > 0 {
+                            menu = menu.separator();
+                        }
+                        menu = menu.item(
+                            PopupMenuItem::element(move |_, _| probe::named(filter_line(tr!("Show archived"), count, on, theme), || "session-show-archived".to_string()))
+                                .on_click(move |_, window, cx| {
+                                    this.update(cx, |this, cx| {
+                                        this.files.card.menu = None;
+                                        this.focus_current(window, cx);
+                                        this.press_tail(&Tail::Archived, cx);
+                                    })
+                                    .ok();
+                                }),
+                        );
+                    }
                 }
             }
             menu
@@ -1163,8 +1239,8 @@ impl Workspace {
     /// others, the newest first, and at the foot the archived ones, and what the agents that are asked have to say. The rows are what
     /// was read (`earlier_all`) arranged by the marks and the filter.
     ///
-    /// `sight` is what the list shows when the section is not the panel's own scroll area (the group `Earlier` of the list of tabs, `list_earlier.rs`), and
-    /// `scope` a row of its own that stands above the foot's `Archived (N)` (`All folders`, which only that group has).
+    /// `sight` is what the list shows when the section is not the panel's own scroll area (the group `Earlier` of the list of tabs, `list_earlier.rs`). That group has no
+    /// fold of the archived ones at its foot and says the rest of the list as `Show N more`: where the list is the group's (`Card::in_list`) the funnel has the switch.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn earlier_section(
         &self,
@@ -1175,7 +1251,6 @@ impl Workspace {
         above: Option<f32>,
         ringed: bool,
         sight: Option<Sight>,
-        scope: Option<gpui_kit::AnyElement>,
         window: &Window,
         cx: &mut Context<Self>,
     ) -> (Stateful<gpui_kit::Div>, std::rc::Rc<Vec<Item>>) {
@@ -1288,7 +1363,9 @@ impl Workspace {
         // The rows under the last session that a key stops at, and the one that has the ring: they come after the sessions in the walk
         // (`sessions_list_key`), in the order that they are drawn here.
         let folds = folds_back(card.more, filter, arranged.rest.len());
-        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, arranged.archived > 0);
+        // The fold of the archived ones is the panel's: in the group of the list of tabs the funnel has the switch, and the row and its stop are not there (`sessions_tail`).
+        let fold = arranged.archived > 0 && !card.in_list.get();
+        let tail = tail_of(arranged.rest.len() > most || folds, only_in_archived(filter, arranged), self.asked_stops(root), arranged.untitled > 0, fold);
         let ring_on = |stop: &Tail| ringed && tail.iter().position(|one| one == stop).is_some_and(|at| card.session_pick == running_len + ix + at);
         let ask_ring = tail.iter().find(|stop| matches!(stop, Tail::Ask(_)) && ring_on(stop)).and_then(|stop| match stop {
             Tail::Ask(name) => Some(name.clone()),
@@ -1303,16 +1380,16 @@ impl Workspace {
         if arranged.untitled > 0 {
             list = list.child(self.untitled_row(arranged.untitled, filter.untitled, ring_on(&Tail::Untitled), cx));
         }
-        list = list.children(scope);
-        if arranged.archived > 0 {
+        if fold {
             list = list.child(self.archived_row(arranged.archived, filter.archived, ring_on(&Tail::Archived), cx));
         }
         (list, cached.items)
     }
 
-    /// The row that stands for the sessions that are not listed until it is pressed.
+    /// The row that stands for the sessions that are not listed until it is pressed (`more_words`).
     fn more_row(&self, count: usize, focused: bool, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
+        let words = more_words(count, self.files.card.in_list.get());
         probe::named(
             div()
                 .id("session-more")
@@ -1321,7 +1398,7 @@ impl Workspace {
                 .hover_tone(&theme, Tone::Raised)
                 .when(focused, |row| ringed_stop(row, theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_tail(&Tail::More, cx)))
-                .child(fold_row(format!("More sessions ({count})"), theme)),
+                .child(fold_row(words, theme)),
             || "session-more".to_string(),
         )
         .into_any_element()
@@ -1693,11 +1770,23 @@ impl Workspace {
             .collect()
     }
 
-    /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick.
+    /// Opens the Sessions panel if closed and puts keyboard focus on its session list, selecting the active pane's running row or the current pick. Where the sessions are
+    /// the open group `Earlier` of the list of tabs (`design61_sessions_one_column`, s3) the command opens the group, scrolls the list to it and puts the keyboard in the
+    /// FILTER, the first thing of the body: the rows are walked from the word `Earlier` with Down (`enter_earlier_body`), as before.
     pub(in crate::workspace) fn focus_sessions_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.card_open(super::View::Sessions, window, cx);
         // Where the sessions are the open group of the list of tabs, the list is scrolled to them once (`ask_to_see_the_sessions`).
         self.ask_to_see_the_sessions(window);
+        if self.sessions_in_list(f32::from(crate::scale::viewport(window).width)) {
+            self.ensure_session_filter(window, cx);
+            self.session_filter_focus(window, cx);
+            return;
+        }
+        self.focus_session_rows(window, cx);
+    }
+
+    /// The keyboard goes to the rows of the Sessions list (the panel's, or the open group's body in the list of tabs), on the active pane's running row or the current pick.
+    pub(in crate::workspace) fn focus_session_rows(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(root) = self.sessions_root() {
             let running = self.running_shown(&root, cx);
             let earlier = self.shown_earlier_rows(&root, cx);
@@ -2040,7 +2129,10 @@ impl Workspace {
         if only_in_archived(&filter, arranged) {
             out.push_str(&format!("sessions search: {}\n", only_archived_words(arranged.archived)));
         }
-        if arranged.archived > 0 {
+        if arranged.archived > 0 && card.in_list.get() {
+            // The group in the list of tabs has no foot: the funnel's switch says how many are archived and whether they are listed (`funnel_lines_in_list`).
+            out.push_str(&format!("sessions switch: Show archived ({}) {}\n", arranged.archived, if filter.archived { "on" } else { "off" }));
+        } else if arranged.archived > 0 {
             out.push_str(&format!("sessions foot: {}\n", foot_words(arranged.archived, filter.archived)));
         }
         // The row for the sessions with no title, said only where there are some, so that every other report is what it was.
@@ -2563,6 +2655,12 @@ mod session_block_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "list_earlier_archived_tests.rs"]
 mod list_earlier_archived_tests;
+
+// The group `Earlier` as way C has it (design61_sessions_one_column, his A904): one door that grows in place, no group `Running`, no row of the other place, the funnel's
+// switch for the archived ones, and the keys that step back one at a time.
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "session_group_tests.rs"]
+mod session_group_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "session_no_title_tests.rs"]

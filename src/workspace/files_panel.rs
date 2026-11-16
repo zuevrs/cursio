@@ -71,9 +71,10 @@ pub(super) enum Side {
 
 /// Which panel a stop of the Tab key made by `card_stop_handle` stands in, by its name: the rows and the head of the sessions and the usage
 /// foot are the left panel's, every other is the right panel's. None for the stops that are no panel's: the tabs, the sidebar's tabs and the
-/// heads of the panes, and the file or the change that is looked at over the panes (`preview-`, `peek-`).
+/// word of its last group `Earlier` (`side-earlier-head`, which the keyboard stands on after the Escape of the open group's filter), the heads of
+/// the panes, and the file or the change that is looked at over the panes (`preview-`, `peek-`).
 pub(super) fn panel_of_stop(name: &str) -> Option<Side> {
-    const CHROME: [&str; 5] = ["tab-", "side-tab-", "pane-head-", "preview-", "peek-"];
+    const CHROME: [&str; 6] = ["tab-", "side-tab-", "side-earlier-", "pane-head-", "preview-", "peek-"];
     if CHROME.iter().any(|prefix| name.starts_with(prefix)) {
         None
     } else if name.starts_with("session") {

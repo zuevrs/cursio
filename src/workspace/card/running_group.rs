@@ -432,11 +432,13 @@ impl Workspace {
     }
 
     /// The sessions of the group as the panel shows them now: what was read for this project and scope, less what a pane of this window
-    /// holds (the rail and the tab are the row of that one), the one that began last at the top. None on another computer.
+    /// holds (the rail and the tab are the row of that one), the one that began last at the top. None on another computer. The body in the list of tabs draws no
+    /// group (`design61_sessions_one_column`, his A904: «активные вряд ли нужны»), but it has the same sessions here: they are the ones its rows leave out while they run
+    /// (`running_ids`), and an ordinary row once they stop.
     pub(super) fn running_now(&self, root: &Path, cx: &gpui_kit::App) -> Vec<Running> {
         // A closed panel has no group, and what it read when it was last open is never told to the other lists (the earlier sessions of the tab list
         // are what they were while the panel is shut).
-        if self.machine.is_some() || !self.files.sessions.open || self.files.card.in_list.get() {
+        if self.machine.is_some() || !self.files.sessions.open {
             return Vec::new();
         }
         let all = self.session_all();
@@ -607,6 +609,10 @@ impl Workspace {
     /// What a script is told of the group: how many rows, and each one's agent, title, folder, what it does, since when and how it is known; then the
     /// agents that are being read and those that could not be.
     pub(super) fn running_describe(&self, root: &Path, out: &mut String, cx: &gpui_kit::App) {
+        // The body in the list of tabs draws no group, so a script is told of none: what runs is only left out of its rows.
+        if self.files.card.in_list.get() {
+            return;
+        }
         let now = sessions::wall_now();
         let list = self.running_now(root, cx);
         let (waiting, unreadable) = self.running_states(root);
