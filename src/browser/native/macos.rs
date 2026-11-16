@@ -1,7 +1,8 @@
 //! The person's pages on the Mac: one `WKWebView` for each tab, all in the container view that the window's composition gives (`Window::enable_window_composition`: a layer-backed `NSView`
-//! that clips what is in it, between the window's own content and its overlays, so a popover of the window is drawn OVER the page). WebKit is not linked: the framework is opened
-//! the first time a window asks (`caps`), so a Cursio that never shows a native page does not carry it. The classes are named and called by `msg_send!` and nothing in this file is
-//! typed by a binding crate, which a build with no network does not have.
+//! that clips what is in it, between the window's own content and its overlays, so a popover of the window is drawn OVER the page). WebKit is linked only by a build made for it
+//! (the feature `native-browser`, the one whose window can layer a view over its own drawing); any other build carries no part of it, finds none of its classes and answers that it cannot
+//! show a native page, and no build opens a library by a name at run time. The classes are named and called by `msg_send!` and nothing in this file is typed by a binding crate, which a
+//! build with no network does not have.
 //!
 //! Every callback of the system lands in `Wire`, which does nothing but turn it into an `Event` for the window: no window code runs inside WebKit's calls. What a page may be taken to
 //! is decided by `model::navigation`, never here.
@@ -18,7 +19,7 @@ use std::cell::{Cell, RefCell};
 use std::ffi::{CStr, c_char, c_void};
 use std::path::Path;
 use std::ptr::{NonNull, null_mut};
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 /// What the decision handlers of WebKit are given: `WKNavigationActionPolicy` and `WKNavigationResponsePolicy` are both these.
 const CANCEL: isize = 0;
@@ -37,16 +38,21 @@ const BLANK: &str = "<!doctype html><meta charset=utf-8><meta name=color-scheme 
 /// The version that a page's scripts are told the browser is, in the way that Safari says it: a site that tells browsers by this word takes the page for Safari's own.
 const SAFARI: &str = "Version/18.0 Safari/605.1.15";
 
-/// The framework is a system one, found here on every Mac that has a WebKit to speak of.
-const WEBKIT: &CStr = c"/System/Library/Frameworks/WebKit.framework/WebKit";
+/// The system's WebKit, linked as the other frameworks of the program are (and only by the build that shows native pages: no other carries it, and no web view is made by the link alone).
+#[cfg(feature = "native-browser")]
+#[link(name = "WebKit", kind = "framework")]
+unsafe extern "C" {}
 
-/// Opens WebKit once. False when the system will not (it is not there).
+/// Whether WebKit is there to be called: this build carries it and the system answers to the name of its view. False in every other build.
 fn webkit() -> bool {
-    static OPENED: OnceLock<bool> = OnceLock::new();
-    *OPENED.get_or_init(|| {
-        // SAFETY: `dlopen` with a constant path; the handle is never closed, so the framework stays for the run.
-        !unsafe { libc::dlopen(WEBKIT.as_ptr(), libc::RTLD_LAZY | libc::RTLD_GLOBAL) }.is_null()
-    })
+    #[cfg(feature = "native-browser")]
+    {
+        AnyClass::get(c"WKWebView").is_some()
+    }
+    #[cfg(not(feature = "native-browser"))]
+    {
+        false
+    }
 }
 
 fn class(name: &CStr) -> Result<&'static AnyClass, String> {
@@ -450,11 +456,11 @@ pub struct Page {
 }
 
 impl Page {
-    /// A host in `window`, with the person's store named by `root`. Opens WebKit, takes the window into composition and makes the container; any of them can fail, and the window then
+    /// A host in `window`, with the person's store named by `root`. Finds WebKit, takes the window into composition and makes the container; any of them can fail, and the window then
     /// keeps its pictures.
     pub fn new(window: &Window, events: Arc<Events>, root: &Path) -> Result<Page, String> {
         if !webkit() {
-            return Err("WebKit could not be opened".to_string());
+            return Err("this build has no WebKit to show pages with".to_string());
         }
         if !caps().persistent_store {
             return Err("this Mac's WebKit cannot keep logins between runs".to_string());
@@ -525,7 +531,7 @@ impl Page {
     /// Makes a tab's web view, with its wire, and puts it in the container (hidden).
     fn make(&self, id: TabId) -> Result<Tab, String> {
         let wire = Wire::new(self.events.clone(), id);
-        // SAFETY: plain messages to WebKit classes that exist (`webkit()` opened them) with the arguments their headers say.
+        // SAFETY: plain messages to WebKit classes that exist (`webkit()` found them) with the arguments their headers say.
         let web = unsafe {
             let configuration: Retained<AnyObject> = msg_send![class(c"WKWebViewConfiguration")?, new];
             let _: () = msg_send![&*configuration, setWebsiteDataStore: &*self.store];

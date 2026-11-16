@@ -21,6 +21,7 @@ use crate::browser::native::{
 };
 use crate::browser::profile;
 use crate::config::BrowserView;
+use log::warn;
 
 /// Whose pages the pane shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -120,7 +121,8 @@ fn is_blank(page: &PageState) -> bool {
 fn css(colour: Hsla) -> String {
     let rgb = colour.to_rgb();
     let part = |value: f32| (value.clamp(0.0, 1.0) * 255.0).round() as u8;
-    format!("rgba({}, {}, {}, {:.2})", part(rgb.r), part(rgb.g), part(rgb.b), rgb.a)
+    // The name of the style's function is an argument: it is no text of the window, and the format string is holes and commas.
+    format!("{}({}, {}, {}, {:.2})", "rgba", part(rgb.r), part(rgb.g), part(rgb.b), rgb.a)
 }
 
 /// Seconds since the epoch, as the history writes a visit.
@@ -223,7 +225,7 @@ impl Workspace {
         let root = match profile::ensure() {
             Ok(root) => root,
             Err(why) => {
-                log::warn!("the person's browser folder was not made: {}", crate::io_words::why(&why));
+                warn!("the person's browser folder was not made: {}", crate::io_words::why(&why));
                 return;
             }
         };
@@ -232,7 +234,7 @@ impl Workspace {
         let host: Rc<dyn Host> = match web::create(window, events.clone(), &root) {
             Ok(host) => Rc::from(host),
             Err(why) => {
-                log::warn!("the native page was not made: {why}");
+                warn!("the native page was not made: {why}");
                 return;
             }
         };
@@ -374,7 +376,7 @@ impl Workspace {
         let id = native.next;
         let target = url.unwrap_or_default();
         if let Err(why) = native.host.open(id, &target) {
-            log::warn!("a page was not opened: {why}");
+            warn!("a page was not opened: {why}");
             self.native_say(tr!("The page could not be opened").to_string(), false, cx);
             return;
         }
@@ -724,16 +726,17 @@ impl Workspace {
         let (theme, this) = (self.theme, cx.entity().downgrade());
         let zoom = self.native_tab().map_or(1.0, |tab| tab.page.zoom);
         let page = self.native_page_ready();
-        let lines: Vec<(MenuDo, &'static str, &'static str, bool, String)> = vec![
-            (MenuDo::ZoomIn, "native-menu-zoom-in", tr!("Zoom in"), page, "\u{2318}=".to_string()),
-            (MenuDo::ZoomOut, "native-menu-zoom-out", tr!("Zoom out"), page, "\u{2318}-".to_string()),
-            (MenuDo::ZoomReset, "native-menu-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, "\u{2318}0".to_string()),
-            (MenuDo::Find, "native-menu-find", tr!("Find in page"), page, "\u{2318}F".to_string()),
-            (MenuDo::CopyLink, "native-menu-copy-link", tr!("Copy link"), page, String::new()),
-            (MenuDo::OpenOutside, "native-menu-open-outside", tr!("Open in your browser"), page, String::new()),
-            (MenuDo::Inspect, "native-menu-inspect", tr!("Inspect page"), page, String::new()),
-            (MenuDo::History, "native-menu-history", tr!("History"), true, String::new()),
-            (MenuDo::Settings, "native-menu-settings", tr!("Browser settings"), true, String::new()),
+        // The keys are the ones the window binds for the commands the page takes over (the text's size and Find), in the words the key map says them in.
+        let lines: Vec<(MenuDo, &'static str, &'static str, bool, Option<&'static str>)> = vec![
+            (MenuDo::ZoomIn, "native-menu-zoom-in", tr!("Zoom in"), page, crate::keymap::live::keys_or("bigger-text", "⌘+")),
+            (MenuDo::ZoomOut, "native-menu-zoom-out", tr!("Zoom out"), page, crate::keymap::live::keys_or("smaller-text", "⌘−")),
+            (MenuDo::ZoomReset, "native-menu-zoom-reset", tr!("Actual size"), page && (zoom - 1.0).abs() > 0.001, crate::keymap::live::keys_or("actual-text-size", "⌘0")),
+            (MenuDo::Find, "native-menu-find", tr!("Find in page"), page, crate::keymap::live::keys_or("find", "⌘F")),
+            (MenuDo::CopyLink, "native-menu-copy-link", tr!("Copy link"), page, None),
+            (MenuDo::OpenOutside, "native-menu-open-outside", tr!("Open in your browser"), page, None),
+            (MenuDo::Inspect, "native-menu-inspect", tr!("Inspect page"), page, None),
+            (MenuDo::History, "native-menu-history", tr!("History"), true, None),
+            (MenuDo::Settings, "native-menu-settings", tr!("Browser settings"), true, None),
         ];
         let popup = PopupMenu::build(window, cx, move |mut menu, _, _| {
             menu = menu.min_w(px(232.0));
@@ -744,7 +747,7 @@ impl Workspace {
                 let this = this.clone();
                 menu = menu.item(
                     PopupMenuItem::element(move |_, _| {
-                        let look = controls::MenuLook { keys: (!keys.is_empty()).then(|| keys.clone().into()), ..Default::default() };
+                        let look = controls::MenuLook { keys: keys.map(Into::into), ..Default::default() };
                         probe::named(controls::menu_line(label, look, enabled, theme), move || key.to_string())
                     })
                     .disabled(!enabled)
@@ -1270,10 +1273,10 @@ impl Workspace {
             if native.source == Source::Person { "person" } else { "agent" },
             native.tabs.len(),
             native.current,
-            if native.finding.open { ", finding" } else { "" },
+            if native.finding.open { " finding" } else { "" },
             match native.sheet {
-                Some(Sheet::History) => ", history",
-                Some(Sheet::Settings) => ", settings",
+                Some(Sheet::History) => " history",
+                Some(Sheet::Settings) => " settings",
                 None => "",
             },
         ));

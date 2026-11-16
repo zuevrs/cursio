@@ -14,16 +14,16 @@ pub fn history_file() -> PathBuf {
     root().join("history.json")
 }
 
-/// The folder, made for the person alone (0700) if it was not there.
+/// The folder, made if it was not there and, where the system keeps modes (not Windows, whose per-user folders are the person's alone), closed to everyone but the person (0700) even
+/// when it was made earlier with the default.
 pub fn ensure() -> std::io::Result<PathBuf> {
     let root = root();
+    std::fs::create_dir_all(&root)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::DirBuilderExt as _;
-        std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&root)?;
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(&root, std::fs::Permissions::from_mode(0o700))?;
     }
-    #[cfg(not(unix))]
-    std::fs::create_dir_all(&root)?;
     Ok(root)
 }
 
