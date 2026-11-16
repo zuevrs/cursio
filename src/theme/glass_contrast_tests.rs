@@ -200,6 +200,25 @@ fn an_off_switch_and_a_button_of_the_frame_read_on_the_tinted_glass_over_both_de
     assert!(pairs > 0, "no dark look was read");
 }
 
+/// The track of an off switch on the pane that the screen draws, in a dark look on the glass that the system tints itself (fix453, his A937a: build323 made that pane the list's own tone, `card_on_ground` paints nothing
+/// there). `off_track` held the track to 3 to 1 on the card over the desktop and on a panel, and that pane is neither: it is the ground alone, a good deal lighter than the card was over the same desktop, so the
+/// track read 2.11 to 2.45 to 1 on it (`the_table_of_the_pane_for_the_report`, `track new`). Over both desktops as the hold reads them (`held_desktop`), in every dark look.
+#[test]
+fn an_off_switch_reads_3_to_1_on_the_one_tone_pane_of_the_tinted_glass_over_both_desktops_in_every_dark_look() {
+    let mut pairs = 0;
+    for scheme in schemes::all().iter().filter(|scheme| scheme.family == Appearance::Dark) {
+        let glass = Theme::from_scheme(scheme).glassy_on(Platform::MacTinted, Strength::Calm);
+        assert!(glass.tint_counted, "{}: the glass of macOS 26 counts its tint", scheme.name);
+        let track = glass.off_track();
+        for (desktop_name, desktop) in [("white", white()), ("black", black())] {
+            let read = contrast(track, glass.pane_over(glass.held_desktop(desktop)));
+            assert!(read >= OFF_TRACK_LEAST - SLACK, "{}: an off switch on the pane the screen draws, over {desktop_name} under the tint, reads {read:.2} to 1", scheme.name);
+            pairs += 1;
+        }
+    }
+    assert!(pairs >= 2 * 10, "the dark looks of the catalogue were read: {pairs}");
+}
+
 #[test]
 fn increase_contrast_has_nothing_to_add_to_the_line_round_a_control_and_makes_the_hairline_of_a_panel_firmer() {
     // The two numbers that the system's switch changes.

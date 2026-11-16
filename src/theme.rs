@@ -1054,10 +1054,12 @@ impl Theme {
         }
         if self.glass {
             // The Glass has no fixed colour behind a card: the track reads 3 : 1 on the pane and on the panel over each of the two worst
-            // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey).
+            // desktops as well, which on a dark look takes it a good way from the well (white behind a dark pane is a mid grey). The pane
+            // is read twice: as the table's card over the desktop and as the screen draws it (`pane_over`), which on the glass of macOS 26
+            // is the ground alone for a dark look (the card paints nothing there) and so is lighter than the card was.
             for desktop in [white(), black()] {
                 let desktop = self.held_desktop(desktop);
-                stands_on.extend([over(self.card, desktop), over(self.glass_fills.panel, desktop)]);
+                stands_on.extend([over(self.card, desktop), over(self.glass_fills.panel, desktop), self.pane_over(desktop)]);
             }
         }
         let mut step = 0.0;
