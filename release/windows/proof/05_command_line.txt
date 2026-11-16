@@ -57,6 +57,8 @@ quit
 #? has c10_completions_bash.txt exit 0
 #? has c11_completions_zsh.txt exit 0
 #? has c12_completions_fish.txt exit 0
+#? has c13_completions_powershell.txt exit 0
+#? has c13_completions_powershell.txt Register-ArgumentCompleter -Native -CommandName cursio
 #? has c14_adapters_list.txt exit 0
 #? count c14_adapters_list.txt 3 ^(claude|codex|pi)\s+@?[a-z/-]+
 #? has c15_machine_list.txt exit 0
