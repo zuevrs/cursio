@@ -1612,6 +1612,10 @@ fn a_rewrite_of_the_same_size_in_the_second_of_its_entry_is_in_the_turn_in_git_a
         }
         p.write("src/app.js", "v1\n");
         set_time(&p.path("src/app.js"), then);
+        // The time of the file was put back by hand, which no look at the times can tell from a file that was not written (on a Unix the change time can, and on a Windows
+        // there is none): what the start kept of the folder is dropped, so that the end is asked of git, whose check of an entry against the time of the index is the one that
+        // is tried here. A rewrite in the second of the entry that nobody put back is the other test's (`call_count_tests`, as many bytes written within a tick of the clock).
+        kept_trees().lock().unwrap().clear();
         let end = on_turn_end("s", &p.dir).unwrap().unwrap();
         assert_eq!(p.changes(&start, &end), ["M src/app.js"], "{kind}: an edit of the same size in the second of its entry was taken for no edit");
         let undone = undo(&p.dir, &start, &end, &[]).unwrap();
