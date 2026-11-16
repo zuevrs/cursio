@@ -209,7 +209,10 @@ fn a_load_with_no_place_is_what_it_was() {
 fn a_place_that_comes_with_another_session_is_not_moved_to() {
     // Standing at a turn is a thing inside the session that omp is in: with another session the switch is what it was, and nothing is moved in it.
     let mut bridge = OmpRpcBridge::new();
-    let (sent, _) = bridge.from_engine(&load_at(Some("u4"), "/tmp/another.jsonl"));
+    // The file is named by its whole path as the system writes it: `/tmp/another.jsonl` is no whole path on Windows, which wants a drive, and a name that is no whole
+    // path is taken for the id of a session, which the bridge does not switch to.
+    let another = std::env::temp_dir().join("another.jsonl");
+    let (sent, _) = bridge.from_engine(&load_at(Some("u4"), &another.to_string_lossy()));
     assert_eq!(types(&sent), ["switch_session", "get_messages", "get_state"]);
 }
 
