@@ -559,11 +559,6 @@ pub enum Event {
     /// empty list says none). It is a state of the Thread and no part of the conversation: a window that comes later is told it again, and
     /// `Reset` takes it away. See `running`.
     Running { items: Vec<crate::running::Left> },
-    /// The command that is at work and has a program of its own that a Stop on its row can end (`b2047`): the id of the call, the number of the first program that it
-    /// started, and how far a Stop has got with it. One command at most, and an empty list says none (two commands at work at once have no programs that can be told
-    /// apart, and an agent whose command has no program that is seen has none). It is a state of the Thread and no part of the conversation: a window that comes later is
-    /// told it again, and `Reset` takes it away. See `running::Watch::foreground`.
-    Foreground { items: Vec<crate::running::Foreground> },
     /// The last things that were said in the session this Thread goes back to, read from the agent's own file by the program before the agent
     /// has started (`sessions::tail`, build89): the Thread shows them as rows at once, instead of the card that says it loads. They stand IN
     /// PLACE of the session's replay until the agent is up: what it tells of the session meanwhile is kept apart, and at `Hello { ready: true }`
@@ -1113,10 +1108,9 @@ pub enum Input {
     Sleep,
     /// Bring the agent back from its session now, as a message does (a press on the chip that says it is asleep).
     Wake,
-    /// Stop the program with this number that the agent left running (`Event::Running`), or the first program of the command that is at work and whose row has a Stop
-    /// (`Event::Foreground`: what is under that program goes with it, and the agent is asked for nothing). The first press asks it to end; a press after the wait, when
-    /// it is still there, ends it with no asking; a number that is in neither is not touched, and the window never says which signal (`running::Watch::stop`,
-    /// `running::Watch::stop_command`).
+    /// Stop the program with this number that the agent left running (`Event::Running`). The first press asks it to end; a press after the wait, when
+    /// it is still there, ends it with no asking; a number that is not in the list is not touched, and the window never says which signal
+    /// (`running::Watch::stop`).
     StopRun { pid: i32 },
     /// Read the words of a helper that is over out of omp's file of it (the chip `Transcript` of its card, `card` being the call that holds that card): they
     /// stand in the card, in the order of the file, and where the file cannot be read the card says why. Only omp's bridge takes it (`get_subagent_messages`),
@@ -1786,8 +1780,6 @@ pub struct ChatLog {
     pub asleep: bool,
     /// What the agent left running, as the program last told it (`Event::Running`): the chip over the field counts it and its card lists it.
     pub running: Vec<crate::running::Left>,
-    /// The command whose row has a `Stop command`, as the program last told it (`Event::Foreground`): none, or one. It goes with the turn.
-    pub(crate) foreground: Vec<crate::running::Foreground>,
     /// The agent is being brought back from sleep: `ready` is false until it is up, and what it tells again of the session is not shown
     /// (the rows are here). `Hello { ready: true }` ends it.
     pub waking: bool,
@@ -2268,7 +2260,6 @@ impl ChatLog {
             }
             Event::Wakeable { can } => self.can_wake = can,
             Event::Running { items } => self.running = items,
-            Event::Foreground { items } => self.foreground = items,
             Event::Preview { rows } => self.preview_with(rows),
             Event::PreviewKept => self.keep_preview(),
             Event::Asleep { on } => {
@@ -2599,7 +2590,6 @@ impl ChatLog {
             Event::Done { how, words, secs } => {
                 self.working = None;
                 self.purposes.clear();
-                self.foreground.clear();
                 // The bridge takes the questions that it did not wait for back when the turn ends: the capsule goes with it.
                 self.later.clear();
                 self.early_words = None;
@@ -2657,7 +2647,6 @@ impl ChatLog {
             Event::Over => {
                 self.over = true;
                 self.working = None;
-                self.foreground.clear();
                 self.login = false;
                 self.waking = false;
                 // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
@@ -3922,8 +3911,6 @@ mod export_tests;
 mod purpose_tests;
 #[cfg(test)]
 mod run_end_tests;
-#[cfg(test)]
-mod foreground_tests;
 
 #[cfg(test)]
 mod tests {

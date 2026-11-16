@@ -525,7 +525,6 @@ mod verb_entry;
 mod say_it_once;
 mod command_purpose;
 mod run_ended;
-mod stop_command;
 mod thread_cards_one_style;
 mod air_rows;
 mod foot_axis;

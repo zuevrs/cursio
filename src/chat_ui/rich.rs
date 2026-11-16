@@ -671,11 +671,7 @@ fn command(look: &Look, cx: &App) -> AnyElement {
     let words = if capped { well::more_words(well::lines_below(lines, kept)) } else { all_words(kept, left) };
     let all = binary.is_none().then(|| (opens_to_more(lines, &tool.whole, MOST_DETAIL) || capped, words, MOST_DETAIL));
     let (details, whole) = (plain(lines), plain(&tool.whole));
-    let mut chips: Vec<AnyElement> = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
-    // A command at work that has run in the foreground for a while, and that the engine named a program of, has how long and a quiet Stop at the end of its row (`b2047`).
-    if look.state == ToolState::Running {
-        chips.extend(super::running_card::command_stop_chips(look.view, &tool.id, look.ix, look.theme, cx));
-    }
+    let chips = exit_words(&tool.details, look.state).map(|words| chip(words, dim(look.theme), None)).into_iter().collect();
     // A command that the row says in fewer words than it was worded in (its shell and its folder taken away, or what it looks at) opens, even
     // if it printed nothing: the card keeps what ran.
     let raw = said.raw;
