@@ -180,8 +180,10 @@ pub fn selected(theme: &Theme, tone: Tone) -> Hsla {
 /// at 15 per cent), so a thing that is "the one" on a dark look is lit by the same amount. A light look keeps the tone: it cannot be lighter than the paper, and a step towards the
 /// text would bring it nearer to its track.
 pub fn chosen(theme: &Theme) -> Hsla {
-    // Before the fix a dark look had the panel tone too, the colour of its track: this is the finding, and the next commit is the fix.
-    fill(theme, Tone::Panel)
+    match theme.appearance {
+        Appearance::Dark => lit(theme, Tone::Panel, PRESSED_STEP),
+        Appearance::Light => fill(theme, Tone::Panel),
+    }
 }
 
 /// What a thing on this tone is filled with while the button is down on it: the tone with `press` over it, as one solid colour.

@@ -926,8 +926,7 @@ fn chosen_fill(theme: &Theme) -> Div {
 /// which `apply_component_theme` paints with the raised tone, solid), which is the colour `design::chosen` gives a choice of ours, to the last bit on a solid ground. None on a
 /// light look: the raised tone is the lightest there is, and it reads 1.22 : 1 against its well as it is.
 pub fn chosen_lift_colour(theme: &Theme) -> Option<Hsla> {
-    let _ = theme;
-    None
+    (theme.appearance == crate::theme::Appearance::Dark).then(|| Hsla { a: crate::theme::PRESSED_STEP, ..theme.text })
 }
 
 /// What the library's row of choices (`TabBar::segmented`: every row of choices on the pages of the Settings) lays over its chosen tab, for the tab at `at` of a row whose chosen
