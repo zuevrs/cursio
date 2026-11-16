@@ -122,7 +122,7 @@ impl Default for OneRowState {
 pub(super) const PANE_EDGE: f32 = 1.0;
 
 /// How far from the left edge of its head the first control of the corner stands: clear of the window's buttons, so that it is where the bar's first control stood
-/// (the bar's own room, less the `margin` that the card has at the left, which is the gutter of 8 on a Mac and `INSET` on the ground of a window of Windows (`one_surface.rs`), and
+/// (the bar's own room, less the `margin` that the card has at the left, which is the gutter of 8 (`one_surface.rs`), and
 /// the border `edge` that the head stands inside), or the head's own padding `own` in full screen, where there are none.
 pub(super) fn corner_padding(fullscreen: bool, scale: f32, own: f32, margin: f32, edge: f32) -> f32 {
     // One row is a window of a Mac's or a Linux's (`one_row_allowed`), whose buttons are at the left: the room is theirs.
@@ -196,7 +196,8 @@ impl Workspace {
 
     /// Where the cards (the panes and the panels beside them) begin from the top: under the bar, or, where the window has no row over its cards (`one_surface.rs`: the heads are the
     /// row in one row, or the bar's buttons stand over the heads, `bar_over_the_heads`), the one gutter of 8 under the window's top edge, as the cards keep it at the other three sides.
-    /// That is every window of a Mac, in either style, with the list put away or at the left. A window of Windows never has one row (`one_row_allowed`) and keeps its bar's row.
+    /// That is every window, in either style, with the list at the left, and a Mac's with the list put away. A window of Windows never has one row (`one_row_allowed`): with its list put away it
+    /// keeps its bar's row, which holds the three buttons of its caption, and its cards begin under it.
     pub(super) fn cards_top(&self, window_width: f32) -> f32 {
         if self.one_row(window_width) || self.bar_goes_over_the_heads(window_width) { design::GLASS_GUTTER } else { self.bar_height() }
     }
@@ -299,7 +300,7 @@ impl Workspace {
         let first = in_top_row.iter().min_by(|a, b| a.1.total_cmp(&b.1)).map(|(id, _)| *id);
         let head = design::pane_head();
         let fullscreen = window.is_fullscreen();
-        // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`; a window of Windows has no one row).
+        // The card's own margin at the left: the list is away in a window in one row, so it is the gutter of 8 (`Margins::of`).
         let margin = self.margins(window_width).left;
         // The buttons that come only under the pointer (`chrome_pill.rs` decided it this frame): none is drawn in the head, but the place where the pill comes is kept clear, so that
         // it covers nothing when it comes (fix390, A786).

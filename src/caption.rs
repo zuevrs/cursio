@@ -33,8 +33,8 @@ use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT, Look, Pointer};
 /// Whether the window is drawn as a Windows one: in the program on Windows. The tests of the window itself are the Mac's on every system (the gate reads a Mac's numbers, and a
 /// Windows or a Linux machine that runs them reads the same ones: `keymap::windows::windows_keys` is the same rule for the keys), so a window that a test draws is a Mac's one
 /// there too. What is Windows' is read through the `_as` forms below, `rules::room`, `one_row_allowed` and `left_room_for`, which take the choice as an argument; and a test of the whole
-/// window that is to read how Windows lays it out (the ground of 12 and the head in the bar's row, which a Mac has in neither style since `design34_classic_the_same_rounds`) asks
-/// `pretend_windows` for as long as it holds the guard it gets.
+/// window that is to read what Windows keeps of its own (the three buttons over the top right corner and what keeps clear of them, the window that is never in one row, no rim of ours on
+/// the Glass and a dark pane painted as the ground: since build324 its cards are laid as a Mac's are, `Workspace::rex_geometry`) asks `pretend_windows` for as long as it holds the guard it gets.
 pub(crate) fn windows_window() -> bool {
     #[cfg(test)]
     if pretending::on() {
@@ -58,7 +58,8 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
     }
     // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it unless the
     // system draws a material there, and what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). So the
-    // ground is the solid tone of the window, unless there is a material to show.
+    // ground is the solid tone of the window, unless there is a material to show. Where the material is the acrylic of the Glass, the window lays its ground over it ONCE, as a Mac's
+    // does (`Workspace::render`, at its root, since build324: the cards lie on it, `Theme::card_on_ground`), and this lays nothing.
     let ground = div().size_full().relative().bg(under(&theme)).child(content);
     let room = rules::room(windows, window.is_fullscreen());
     if room == 0.0 {
