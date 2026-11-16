@@ -641,7 +641,7 @@ fn pushed_feature(name: &str) -> (PathBuf, PathBuf) {
 
 /// The words in the line of the agent for the Thread of `pane`.
 #[cfg(unix)]
-fn said_in_the_line(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
+pub(super) fn said_in_the_line(cx: &mut TestAppContext, scene: &Scene, pane: PaneId) -> String {
     cx.update(|cx| scene.workspace.read(cx).panes[&pane].chat.as_ref().map(|chat| chat.read(cx).draft(cx)).unwrap_or_default())
 }
 

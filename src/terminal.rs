@@ -1267,6 +1267,20 @@ impl Terminal {
         }
     }
 
+    /// The line of how the checks of a pull request ended (`ChatLog::put_ci`), where what is new goes. Nothing is notified where the Thread says it already.
+    pub fn chat_put_ci(&mut self, line: chat::CiLine, cx: &mut Context<Self>) {
+        if self.chat.as_mut().is_some_and(|log| log.put_ci(line)) {
+            cx.notify();
+        }
+    }
+
+    /// The lines of how checks ended are hidden, or shown again (`ChatLog::hide_ci`, the setting `thread_ci_lines`).
+    pub fn chat_hide_ci(&mut self, hidden: bool, cx: &mut Context<Self>) {
+        if self.chat.as_mut().is_some_and(|log| log.hide_ci(hidden)) {
+            cx.notify();
+        }
+    }
+
     /// `chat_put`, for a row that `author` said before the conversation went on with the agent it is with now (`ChatLog::put_by`).
     pub fn chat_put_by(&mut self, item: chat::Item, author: &str, cx: &mut Context<Self>) {
         self.keep_above(&item, author);

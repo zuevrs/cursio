@@ -3476,6 +3476,10 @@ pub struct Config {
     /// Whether a Thread shows what the agent thought, as one line for each thought (the words are behind a press), which it does unless this
     /// says `false` (`show_thoughts()` is the answer; the file's own word is kept so that a default is not written out).
     pub show_thoughts: Option<bool>,
+    /// Whether a Thread says, in one quiet line, how the checks of a pull request that its agent opened or pushed to ended (`CI green on #37`, or
+    /// `CI failing on #37` with a `Fix`), which it does unless this says `false` (`thread_ci_lines()` is the answer; the file's own word is kept
+    /// so that a default is not written out).
+    pub thread_ci_lines: Option<bool>,
     /// How the work of a turn is set in a Thread: `grouped` (a run of two or more thoughts or calls is one closed line while the agent works) or
     /// `every` (a row for each call, folded at the end of the turn). Not said, `grouped` (and `every` in a window that a script drives). Read it
     /// through `thread_calls`.
@@ -3858,6 +3862,7 @@ impl Default for Config {
             dock_badge: None,
             dock_badge_counts: None,
             show_thoughts: None,
+            thread_ci_lines: None,
             thread_calls: None,
             new_page: None,
             model_stars: std::collections::BTreeMap::new(),
@@ -4090,6 +4095,11 @@ impl Config {
     /// Whether a Thread has a row for what the agent thought. The thoughts are kept in the session either way.
     pub fn show_thoughts(&self) -> bool {
         self.show_thoughts.unwrap_or(true)
+    }
+
+    /// Whether a Thread has the line that says how the checks of its agent's pull request ended. The checks themselves are the pull request's, either way.
+    pub fn thread_ci_lines(&self) -> bool {
+        self.thread_ci_lines.unwrap_or(true)
     }
 
     /// How the work of a turn is set in a Thread (`thread_calls`): what the config says, else `grouped`, and `every` in a window that a script drives
@@ -5088,6 +5098,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # a limit, a refusal and a turn in which the agent did something are never sent again. false sends nothing
 # again; a thread that is open takes it up at its next failure. (The settings, Agents, More, switch it on or off.)
 # retry_failed_turns = true
+# Whether a thread says, in one quiet line under the turn that opened or pushed to a pull request, how its checks ended: `CI green on #37 · 14
+# checks` or `CI failing on #37 · 2 of 14 checks` with a Fix that puts what failed on the line of the agent and asks it nothing until you press
+# Send. false shows none of it. (There is no switch for it in the settings.)
+# thread_ci_lines = true
 # Whether the window starts the adapter of an agent that is slow to answer (Claude Code, OpenCode) while that agent's own
 # screen is quiet, and holds it for a few minutes, so that switching to its thread does not wait for the start: one for each
 # agent and two in all, asked nothing but its greeting, let go of at once when the agent's program or sign-in changes or the
@@ -8795,6 +8809,8 @@ mod search_threads_tests;
 mod retry_turns_tests;
 #[cfg(test)]
 mod thread_sleep_tests;
+#[cfg(test)]
+mod thread_ci_lines_tests;
 #[cfg(test)]
 mod keep_awake_tests;
 // Agent profiles, `[[profile]]` (build150, t2).

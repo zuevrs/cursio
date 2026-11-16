@@ -19,13 +19,13 @@ use crate::chat_ui::GitStep;
 
 /// The turn begins: his words, and the agent at work.
 #[cfg(unix)]
-fn begin() -> [Event; 3] {
+pub(super) fn begin() -> [Event; 3] {
     [Event::User { text: "commit it".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: None, secs: 0 }]
 }
 
 /// The turn ends: it edited `a.txt` (the line over the field offers the next step of git for what a Thread changed), said so, and is done.
 #[cfg(unix)]
-fn end(repo: &Path) -> Vec<Event> {
+pub(super) fn end(repo: &Path) -> Vec<Event> {
     let path = repo.join("a.txt").to_string_lossy().into_owned();
     vec![
         Event::ToolBegan { id: "edit-0".into(), title: "Editing a.txt".into(), kind: "edit".into(), parent: None, agent: None, args: None },
@@ -37,7 +37,7 @@ fn end(repo: &Path) -> Vec<Event> {
 
 /// The cards of what turns did in git that the Thread of the pane has, with the place of each among its rows.
 #[cfg(unix)]
-fn cards_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(usize, GitCard)> {
+pub(super) fn cards_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(usize, GitCard)> {
     cx.update(|cx| {
         let log = scene.workspace.read(cx).panes[&PANE].terminal.read(cx);
         let items = log.chat().map(|log| log.items.clone()).unwrap_or_default();
@@ -47,6 +47,7 @@ fn cards_of(cx: &mut TestAppContext, scene: &Scene) -> Vec<(usize, GitCard)> {
             .filter_map(|(at, item)| match item {
                 Item::Git(row) => match *row {
                     crate::chat::GitRow::Turn(card) => Some((at, card)),
+                    crate::chat::GitRow::Ci(_) => None,
                 },
                 _ => None,
             })
@@ -68,7 +69,7 @@ fn until_based(cx: &mut TestAppContext, scene: &Scene) {
 
 /// Frames until the Thread has `count` cards of what turns did in git.
 #[cfg(unix)]
-fn until_cards(cx: &mut TestAppContext, scene: &Scene, count: usize) -> Vec<(usize, GitCard)> {
+pub(super) fn until_cards(cx: &mut TestAppContext, scene: &Scene, count: usize) -> Vec<(usize, GitCard)> {
     for _ in 0..80 {
         beat(cx, scene);
         let cards = cards_of(cx, scene);
@@ -81,7 +82,7 @@ fn until_cards(cx: &mut TestAppContext, scene: &Scene, count: usize) -> Vec<(usi
 
 /// A few frames more, for what must NOT come.
 #[cfg(unix)]
-fn settled(cx: &mut TestAppContext, scene: &Scene) {
+pub(super) fn settled(cx: &mut TestAppContext, scene: &Scene) {
     for _ in 0..12 {
         beat(cx, scene);
     }
@@ -104,7 +105,7 @@ pub(super) fn set_pull(cx: &mut TestAppContext, scene: &Scene, change: impl FnOn
 
 /// A turn that commits `a.txt` as the agent would (real git), seen begin and end by the window.
 #[cfg(unix)]
-fn a_turn_that_commits(cx: &mut TestAppContext, scene: &Scene, repo: &Path, text: &str, subject: &str) {
+pub(super) fn a_turn_that_commits(cx: &mut TestAppContext, scene: &Scene, repo: &Path, text: &str, subject: &str) {
     hear(cx, scene, PANE, &begin());
     until_based(cx, scene);
     commit_a(repo, text, subject);

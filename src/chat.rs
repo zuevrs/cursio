@@ -3888,9 +3888,11 @@ pub(crate) mod asides;
 /// What a turn did in git, as a row of the Thread that the window makes from git's own log, and what became of it (`b2072`, N17).
 mod git_card;
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
-pub use git_card::{GitCard, GitRow, Pull, PullState};
+pub use git_card::{CiLine, GitCard, GitRow, Pull, PullState};
 #[cfg(test)]
 mod git_card_tests;
+#[cfg(test)]
+mod git_ci_tests;
 
 /// A Thread as one Markdown document, for the line `Copy Thread as markdown` of a pane's head menu.
 #[cfg(feature = "gui")]

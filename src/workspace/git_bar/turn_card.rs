@@ -12,6 +12,7 @@
 
 use super::*;
 use crate::chat::{GitCard, GitRow, Item, Pull, PullState};
+use crate::chat::CiLine;
 use crate::chat_ui::GitAct;
 use crate::gitops::{self, turn};
 use std::collections::HashMap;
@@ -31,7 +32,7 @@ pub(super) struct Cards {
     turns: HashMap<PaneId, Began>,
     /// What the cards of a Thread were last made to say of its folder's pull request and of a push of the line's own: a card is changed only when this changes (and the
     /// first time the Thread is in front, whatever it is).
-    seen: HashMap<PaneId, (Option<gitops::Pr>, bool)>,
+    seen: HashMap<PaneId, (Option<gitops::Pr>, bool, bool)>,
 }
 
 /// The pull request as a card says it.
@@ -119,46 +120,60 @@ impl Workspace {
         }
     }
 
-    /// Called with every frame after the follow of the line has looked at the Threads in front: the cards of each folder say of its pull request and of a push of
-    /// the line's own what the window knows now. A card is changed only when what is known is not what it was last given.
+    /// Called with every frame after the follow of the line has looked at the Threads in front: the cards of each Thread say of its folder's pull request and of a push of
+    /// the line's own what the window knows now, and the line of how the checks of that pull request ended is put when they are done (`git_card_ci`). A card is changed only
+    /// when what is known is not what it was last given.
     pub(super) fn git_card_follow(&mut self, front: &[(PaneId, PathBuf)], cx: &mut Context<Self>) {
+        let lines = self.config.thread_ci_lines();
         let ship = &self.files.card.ship;
         let mut todo: Vec<(PaneId, PathBuf, Option<gitops::Pr>, bool)> = Vec::new();
         for (id, root) in front {
             let pr = ship.folders.get(root).and_then(|folder| folder.pr.as_ref()).and_then(|pr| pr.as_ref().ok()).and_then(|pr| pr.as_ref());
             let pushing = ship.bars.acting.as_ref().is_some_and(|acting| acting.push && acting.root == *root);
             // Compared where it stands: what is asked of every frame copies nothing.
-            let told = ship.bars.cards.seen.get(id).is_some_and(|(seen, was)| seen.as_ref() == pr && *was == pushing);
+            let told = ship.bars.cards.seen.get(id).is_some_and(|(seen, was, shown)| seen.as_ref() == pr && *was == pushing && *shown == lines);
             if !told {
                 todo.push((*id, root.clone(), pr.cloned(), pushing));
             }
         }
         for (id, root, pr, pushing) in todo {
-            self.files.card.ship.bars.cards.seen.insert(id, (pr.clone(), pushing));
             let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else { continue };
             let at = root.display().to_string();
-            terminal.update(cx, |terminal, cx| {
-                terminal.chat_git_edit(
-                    |card, newest| {
-                        if card.root != at {
-                            return false;
-                        }
-                        let pull = pr.as_ref().filter(|pr| pull_fits(pr, card)).map(pull_of);
-                        let mut changed = card.pull != pull;
-                        card.pull = pull;
-                        // A push that runs, and one that was refused, are of the newest card of the folder only: an older one is a turn that is over.
-                        let running = newest && pushing;
-                        changed |= card.pushing != running;
-                        card.pushing = running;
-                        if running && card.rejected.is_some() {
-                            card.rejected = None;
-                            changed = true;
-                        }
-                        changed
-                    },
-                    cx,
-                );
+            // This runs inside the draw of the window (`Workspace::render`). A Thread that is told of a change while its window is on the update stack does not hear it (GPUI
+            // skips an observer that needs the window), so its list would keep the old rows until something else woke the Thread: what is changed is changed after the frame.
+            let (edited, edit_at, edit_pr) = (terminal.clone(), at.clone(), pr.clone());
+            cx.defer(move |cx| {
+                edited.update(cx, |terminal, cx| {
+                    terminal.chat_git_edit(
+                        |card, newest| {
+                            if card.root != edit_at {
+                                return false;
+                            }
+                            let pull = edit_pr.as_ref().filter(|pr| pull_fits(pr, card)).map(pull_of);
+                            let mut changed = card.pull != pull;
+                            card.pull = pull;
+                            // A push that runs, and one that was refused, are of the newest card of the folder only: an older one is a turn that is over.
+                            let running = newest && pushing;
+                            changed |= card.pushing != running;
+                            card.pushing = running;
+                            if running && card.rejected.is_some() {
+                                card.rejected = None;
+                                changed = true;
+                            }
+                            changed
+                        },
+                        cx,
+                    );
+                });
             });
+            // A line that waits for the Thread to be quiet is asked again at the next frame.
+            let waits = self.git_card_ci(&terminal, &at, pr.as_ref(), lines, cx);
+            let ship = &mut self.files.card.ship;
+            if waits {
+                ship.bars.cards.seen.remove(&id);
+            } else {
+                ship.bars.cards.seen.insert(id, (pr, pushing, lines));
+            }
         }
     }
 
@@ -195,6 +210,7 @@ impl Workspace {
             GitAct::CopyHash(oid) => self.ship_copy(oid, cx),
             GitAct::ViewCommit(from) => self.branch_open(id, from, window, cx),
             GitAct::OpenPull(url) => self.ship_open_url(&url, cx),
+            GitAct::FixCi => self.git_card_fix_ci(id, window, cx),
         }
     }
 
@@ -204,5 +220,69 @@ impl Workspace {
         self.files.card.ship.bars.cards.turns.get(&id).is_some_and(|began| began.base.is_some())
     }
 
+    /// The line of how the checks of this folder's pull request ended, for the Thread of `terminal`: made when they are done and the pull request is one of this Thread's
+    /// (`ci_of`), put where what is new goes once the Thread is quiet, and hidden or shown again with the setting. True where a line is wanted and the Thread is at work, so
+    /// that the follow asks again at the next frame.
+    fn git_card_ci(&mut self, terminal: &Entity<Terminal>, root: &str, pr: Option<&gitops::Pr>, lines: bool, cx: &mut Context<Self>) -> bool {
+        // After the frame, as the edit of the cards (`git_card_follow`): this is asked inside the draw of the window, where a Thread is not woken.
+        let hides = terminal.clone();
+        cx.defer(move |cx| {
+            hides.update(cx, |terminal, cx| terminal.chat_hide_ci(!lines, cx));
+        });
+        let Some(pr) = pr.filter(|_| lines) else { return false };
+        let wanted = terminal.read(cx).chat().and_then(|log| {
+            let cards: Vec<&GitCard> = log.git_cards().filter(|card| card.root == root).collect();
+            ci_of(pr, root, &cards).map(|line| (line, log.working.is_some()))
+        });
+        let Some((line, busy)) = wanted else { return false };
+        if busy {
+            return true;
+        }
+        let puts = terminal.clone();
+        cx.defer(move |cx| {
+            puts.update(cx, |terminal, cx| terminal.chat_put_ci(line, cx));
+        });
+        false
+    }
+
+    /// `Fix` on the line of failed checks: what failed is read away from the window (`ship::ci_told`, as the Board's `Fix CI` reads it) and put on the line of this Thread's agent,
+    /// for the person to look over and send; nothing is sent. What cannot be read is said in the foot line of the pane.
+    fn git_card_fix_ci(&mut self, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let place = match ship::place_of(&self.config, self.machine.as_deref()) {
+            Ok(place) => place,
+            Err(why) => {
+                self.say_for(id, why, true, TROUBLED, cx);
+                return;
+            }
+        };
+        let Some(root) = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat().and_then(|log| log.git_cards().last().map(|card| PathBuf::from(&card.root)))) else { return };
+        cx.spawn_in(window, async move |this, cx| {
+            let told = cx.background_executor().spawn(async move { ship::ci_told(&place, &root) }).await;
+            let _ = this.update_in(cx, |this, window, cx| match told {
+                Ok(gitops::Told::Prompt { text, .. }) => {
+                    this.ask_agent_with(id, text, window, cx);
+                }
+                Ok(gitops::Told::Nothing(why)) => this.say_for(id, why, false, SETTLED, cx),
+                Err(error) => this.say_for(id, tr_f!("The pull request could not be read: {error}", error = error), true, TROUBLED, cx),
+            });
+        })
+        .detach();
+    }
 }
 
+/// What the checks of the pull request came to, as the line of a Thread says it, where the checks are done (all passed, or some failed or were cancelled), the pull request
+/// is open, and its head is a commit of one of this Thread's cards in this folder: only a push that a card's commit went with is this Thread's agent's (where GitHub does not
+/// say the head, nobody's line is made). Checks that were left out are no checks; a pull request none of whose checks ran has no line.
+pub(super) fn ci_of(pr: &gitops::Pr, root: &str, cards: &[&GitCard]) -> Option<CiLine> {
+    let failed = match pr.checks.summary {
+        gitops::Summary::Passing => 0,
+        gitops::Summary::Failing(failed) => failed,
+        gitops::Summary::Pending(_) | gitops::Summary::None | gitops::Summary::Unknown => return None,
+    };
+    let total = pr.checks.items.iter().filter(|check| check.state != gitops::CheckState::Skipped).count();
+    if pr.state != gitops::PrState::Open || pr.head_sha.is_empty() || total == 0 || !cards.iter().any(|card| pull_fits(pr, card)) {
+        return None;
+    }
+    let at = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |since| since.as_millis() as u64);
+    Some(CiLine { root: root.to_string(), number: pr.number, sha: crate::graphemes::head(&pr.head_sha, 7).to_string(), total, failed, at, hidden: false })
+}

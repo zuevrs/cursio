@@ -7,7 +7,7 @@
 
 use super::thread_card::{self, Head, Row, Seat, ThreadCard};
 use super::*;
-use crate::chat::{GitCard, GitRow, PullState};
+use crate::chat::{CiLine, GitCard, GitRow, PullState};
 
 /// What a press on the card asks of the window.
 #[derive(Clone, Debug)]
@@ -18,6 +18,8 @@ pub enum GitAct {
     ViewCommit(gpui_kit::Bounds<gpui_kit::Pixels>),
     /// The pull request's page.
     OpenPull(String),
+    /// `Fix` on the line of failed checks: what failed goes on the line of this Thread's agent, for the person to look over and send (nothing is sent).
+    FixCi,
 }
 
 /// How many commits the card has a row for: a turn that made more says how many more (`GitCard::turn.more` counts those that git's log had and the card did not read).
@@ -144,10 +146,63 @@ fn turn_row(ix: usize, card: &GitCard, theme: Theme, mono: &SharedString, view: 
 
 /// A line of git, as the row `ix` of the Thread.
 pub(super) fn draw(ix: usize, row: &GitRow, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    let GitRow::Turn(card) = row;
-    turn_row(ix, card, theme, mono, view, cx)
+    match row {
+        GitRow::Turn(card) => turn_row(ix, card, theme, mono, view, cx),
+        GitRow::Ci(line) if line.hidden => div().w_full().h(px(0.0)).into_any_element(),
+        GitRow::Ci(line) => ci_row(ix, line, theme, view),
+    }
 }
 
+// ---- how the checks ended ---------------------------------------------------------------------------------------------------------
+
+/// What the line of how checks ended says first: `CI green`, `CI failing`.
+pub(super) fn ci_title(line: &CiLine) -> &'static str {
+    if line.passed() { tr!("CI green") } else { tr!("CI failing") }
+}
+
+/// The rest of the line, quiet: `on #37`, the checks, `at` the commit's hash; where some failed the checks are `2 of 14 checks`.
+pub(super) fn ci_note(line: &CiLine) -> String {
+    let checks = if line.passed() || line.total <= 1 { tr_n!(line.total, "{n} check", "{n} checks") } else { tr_f!("{failed} of {total} checks", failed = line.failed, total = line.total) };
+    tr_f!("on #{number} \u{b7} {checks} \u{b7} at {sha}", number = line.number, checks = checks, sha = line.sha)
+}
+
+/// The line of how the checks of a pull request ended (`b2073`, N18, the sketch `sketch_N18_ci_line`): ONE quiet line in the card's frame, `CI green on #37`, the checks and the hash,
+/// with the time that the window saw them end at its right; where some failed it is the same line in the warm word of a state with `Fix`, which puts what failed on the line of
+/// the Thread's agent and sends nothing (`GitAct::FixCi`).
+pub(super) fn ci_row(ix: usize, line: &CiLine, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
+    let seat = Seat::Thread;
+    let ground = seat.ground(theme);
+    let (sign, ink) = if line.passed() {
+        (glyph(assets::CHECK, crate::controls::ICON_SMALL, legible_on(theme.ok, ground, theme)), theme.text)
+    } else {
+        let warm = legible_on(theme.warn, ground, theme);
+        (glyph(assets::ALERT, crate::controls::ICON_SMALL, warm), warm)
+    };
+    let time = clock_words(SystemTime::UNIX_EPOCH + Duration::from_millis(line.at), when::wall(), &crate::sessions::utc_offset);
+    let mut actions: Vec<AnyElement> = Vec::new();
+    if !line.passed() {
+        let fix_view = view.clone();
+        actions.push(
+            named(
+                thread_card::action(("ci-fix", ix), format!("chat-turn-git-ci-fix-{ix}"), tr!("Fix"), theme.text).on_click(move |_: &ClickEvent, _, cx| {
+                    fix_view.update(cx, |_, cx| cx.emit(ChatEvent::GitCard(GitAct::FixCi))).ok();
+                }),
+                move || format!("chat-turn-git-ci-fix-{ix}"),
+            )
+            .into_any_element(),
+        );
+    }
+    actions.push(
+        named(div().flex_none().px(px(thread_card::SIDE)).text_size(px(thread_card::FIGURE)).line_height(px(thread_card::LINE)).text_color(dim(theme)).child(SharedString::from(time)), move || {
+            format!("chat-turn-git-ci-time-{ix}")
+        })
+        .into_any_element(),
+    );
+    let head = Head::new(("ci", ix), ci_title(line)).title_ink(ink).sign(sign).note(ci_note(line)).actions(actions).mark(format!("chat-turn-git-ci-head-{ix}"));
+    ThreadCard::new(seat, theme).named(format!("chat-turn-git-ci-{ix}")).head(head).element()
+}
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod ci_tests;
