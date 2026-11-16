@@ -283,10 +283,7 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     let hidden = Some(vec!["bar-board".to_string()]);
     let (_guard, handle, workspace) = open(cx, 1000.0, TabsLayout::Vertical, hidden, &[100, 101], |_| {});
     let keys_of = |cx: &mut TestAppContext, id: PaneId| -> Vec<Vec<String>> {
-        cx.update(|cx| {
-            let ws = workspace.read(cx);
-            pane_menu_lines(PaneMenuKind::Head, ws.pane_facts(id, PaneMenuKind::Head, cx)).keys().into_iter().map(|group| group.into_iter().map(str::to_string).collect()).collect()
-        })
+        cx.update(|cx| workspace.read(cx).window_groups_of(id, cx).into_iter().map(|group| group.into_iter().map(|line| line.key).collect()).collect())
     };
     // Mended to the new fact by design36 (his A762, rule 8): the filter's funnel is in the foot of the list, so a list that is put away has no foot on the screen and its first head's
     // `...` has the funnel's line (`side-eye`), first among the bar's lines (the table's order), and none while the list stands.
@@ -295,12 +292,14 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     // Mended again to the new fact by `build294_browser_is_a_tab`: `Browser` is no line of the bar's menu any more (the browser is a tab, and no card over the panes is left to open).
     // Mended again to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the clock is drawn nowhere, so its line (`sessions`) is always one of the bar's lines and
     // stands first in the table's order, before the funnel's.
+    // Mended again to the new fact by design59 (his A886, rule 8): the bar's lines are no longer lines of the pane's menu (the right button's, with Close pane last) but the menu of the first
+    // head's `...` and of nothing else, so this reads that menu (`window_groups_of`): its groups are the bar's, the list of notices ends the one before the settings, and the settings are last.
     let ours = ["sessions", "side-eye", "bar-board", "bar-schedules", "bar-subscriptions", "settings"];
     // The list stands, and the bar has its own menu: no head carries its lines.
     boxes(cx, handle);
     for id in [100, 101] {
         let all: Vec<String> = keys_of(cx, id).into_iter().flatten().collect();
-        assert!(ours.iter().all(|key| !all.iter().any(|line| line == key)), "{id}: {all:?}");
+        assert!(all.is_empty(), "{id}: {all:?}");
     }
     run(cx, handle, &workspace, Command::HideTabList);
     boxes(cx, handle);
@@ -309,11 +308,11 @@ fn the_bars_lines_are_lines_of_the_first_heads_menu_and_of_no_other(cx: &mut Tes
     for key in ours {
         assert!(all.iter().any(|line| line == key), "the first head's `...` has {key}: {first:?}");
     }
-    let (last, before) = (first.last().unwrap(), &first[first.len() - 2]);
-    assert_eq!(last, &["close".to_string()], "Close pane stays the last line");
-    assert_eq!(before.iter().map(String::as_str).collect::<Vec<_>>()[..3], ["sessions", "side-eye", "bar-board"], "the bar's lines are a group of their own, Sessions and the funnel's first and then the hidden buttons: {before:?}");
+    assert_eq!(first.last().unwrap(), &["settings".to_string()], "the settings stand last, alone, as they do in the bar's own menu");
+    assert_eq!(first[0].iter().map(String::as_str).collect::<Vec<_>>()[..3], ["sessions", "side-eye", "bar-board"], "the bar's lines are a group of their own, Sessions and the funnel's first and then the hidden buttons: {first:?}");
+    assert!(!all.iter().any(|line| line == "close"), "no line of the pane's menu is in the window's: {all:?}");
     let second: Vec<String> = keys_of(cx, 101).into_iter().flatten().collect();
-    assert!(ours.iter().all(|key| !second.iter().any(|line| line == key)), "no other head has them: {second:?}");
+    assert!(second.is_empty(), "no other head has them: its `...` opens the pane's menu, {second:?}");
     // A line does what the bar's line did: the settings are asked for, and the menu is closed.
     let asked: Rc<RefCell<u32>> = Rc::default();
     let log = asked.clone();

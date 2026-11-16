@@ -1014,8 +1014,11 @@ impl Workspace {
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
-        // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count).
-        rows.push((super::notices_list::menu_words(self.notices_unseen()), "notices".to_string(), HeaderMenuDo::Notices, true));
+        // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). The head that carries the
+        // window's lines has it in the window's menu, its `...` (`one_row.rs`), and not here: a line is in one menu only.
+        if !self.carries_window_lines(id) {
+            rows.push((super::notices_list::menu_words(self.notices_unseen()), "notices".to_string(), HeaderMenuDo::Notices, true));
+        }
         // The door to the agent's in-window settings sheet, when the pane shows a Thread of an agent that has one (`vendors::settings_door`).
         if shows_chat
             && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
@@ -1660,7 +1663,8 @@ impl Workspace {
                     .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.open_head_menu(id, event.position(), window, cx);
+                        // The window's menu on the head that carries the window's lines, the pane's menu on every other (design59); the right button on any head is the pane's.
+                        this.open_head_more_menu(id, event.position(), window, cx);
                     })),
                 move || format!("pane-move-{id}"),
             ))
@@ -1748,7 +1752,8 @@ impl Workspace {
                     this.focus_pane(id, window, cx);
                 }),
             )
-            // The header opens the whole menu of the pane, as its `...` does: it holds what the header does not show.
+            // The right button on the header opens the whole menu of the pane: it holds what the header does not show. The `...` opens it too, but on the head that carries the
+            // window's lines its `...` is the window's menu (`open_head_more_menu`), so that no menu is both.
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
