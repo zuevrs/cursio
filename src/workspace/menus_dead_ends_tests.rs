@@ -260,6 +260,73 @@ fn the_pane_menu_has_no_hand_off_line(cx: &mut TestAppContext) {
     .unwrap();
 }
 
+// His A931b (fix445): the page of a new tab is a Thread with a warm agent under it that nobody chose, and the menu took it for a Thread that has a session: it offered Paste, Copy pane number,
+// Notices, Copy session ID, the agent's settings and Fork this session, each of them a door to nothing while nothing is chosen. The page has the menu of what is done to the pane itself, as a
+// Browser pane has (`open_menu_of_pane`); a Thread that has had a message keeps every line it had.
+#[gpui_kit::test]
+fn the_menu_of_a_new_tabs_page_has_only_what_is_done_to_the_pane_and_a_thread_that_has_had_a_message_keeps_its_lines(cx: &mut TestAppContext) {
+    let (_guard, handle, workspace) = window(cx, |window, cx| {
+        let mut ws = quiet_workspace(window, cx);
+        ws.candidates = vec![
+            Agent { name: "Claude Code".to_string(), command: "\"$CURSIO_BIN\" acp --name \"Claude Code\" -- claude".to_string(), listed: true, twin: None },
+            Agent { name: "Codex".to_string(), command: "codex".to_string(), listed: true, twin: None },
+        ];
+        // Pane 91 is the page and pane 92 a Thread that has had a message, side by side in one tab.
+        tab_of(&mut ws, &[91, 92], "main", window, cx);
+        ws
+    });
+    cx.update(|cx| {
+        for (id, had_a_message) in [(91, false), (92, true)] {
+            let terminal = workspace.read(cx).panes[&id].terminal.clone();
+            terminal.update(cx, |terminal, cx| {
+                let mut told = vec![
+                    crate::chat::Event::Reset,
+                    crate::chat::Event::Hello { who: "Claude Code".into(), cwd: format!("/w/{id}").into(), ready: true, session: Some(format!("sess-{id}").into()) },
+                    crate::chat::Event::Forkable { can: true },
+                ];
+                if had_a_message {
+                    told.push(crate::chat::Event::User { text: "hello".into(), queued: false, files: Vec::new() });
+                    told.push(crate::chat::Event::Said { text: "Done.".into(), fresh: true });
+                    told.push(crate::chat::Event::Done { how: crate::chat::How::Fine, words: "done".into(), secs: 1 });
+                }
+                terminal.hears(&told, cx);
+            });
+        }
+        // What makes pane 91 the page is this flag (`Workspace::show_page` sets it on the pane whose Thread the page lies over): its agent is up and has a session, as any agent's is.
+        workspace.update(cx, |ws, _| ws.panes.get_mut(&91).expect("pane 91").page = true);
+    });
+    cx.run_until_parked();
+
+    // The words of the menu that the head's `...` opens on pane `id`, as `describe` says them.
+    let words_of = |cx: &mut TestAppContext, id: PaneId| -> Vec<String> {
+        let at = gpui_kit::point(gpui_kit::px(300.0), gpui_kit::px(200.0));
+        cx.update_window(handle, |_, window, cx| {
+            workspace.update(cx, |ws, cx| {
+                ws.close_pane_menu(window, cx);
+                ws.open_head_menu(id, at, window, cx);
+                ws.pane_menu.as_ref().expect("the head's menu is open").says.split(", ").map(str::to_string).collect()
+            })
+        })
+        .unwrap()
+    };
+    // A line is there when a word is it whole, or it with a note after it (`Notices (2)`, `Close pane (closes tab)`).
+    let has = |words: &[String], line: &str| words.iter().any(|word| word == line || word.starts_with(&format!("{line} (")));
+
+    // The Thread that has had a message has all of them, so that what the page lacks is the page's doing and not the stand-in's.
+    let thread = words_of(cx, 92);
+    for line in ["Paste", "Copy pane number", "Notices", "Copy session ID", "Fork this session", "Claude Code settings", "Split right", "Close pane"] {
+        assert!(has(&thread, line), "a Thread that has had a message keeps {line}: {thread:?}");
+    }
+
+    let page = words_of(cx, 91);
+    for line in ["Paste", "Copy pane number", "Notices", "Copy session ID", "Fork this session", "Claude Code settings"] {
+        assert!(!has(&page, line), "the menu of a new tab's page has no {line}, a door that leads nowhere while nothing is chosen: {page:?}");
+    }
+    for line in ["Split right", "Split down", "Close pane"] {
+        assert!(has(&page, line), "the menu of a new tab's page keeps {line}: {page:?}");
+    }
+}
+
 #[gpui_kit::test]
 fn the_palettes_hand_off_opens_the_hand_off_window_at_once(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = window(cx, |window, cx| {
