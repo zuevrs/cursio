@@ -734,36 +734,39 @@ impl Theme {
         if self.glass { self.glass_fills.side } else { Hsla { a: 1.0, ..self.sidebar } }
     }
 
-    /// Whether a card lies on the window's ground (`window_ground`) and not on the desktop itself: the Glass of a Mac, where the ground is laid once under every card (the window asks the same
-    /// in `Workspace::glass_cards`). A window of Windows lays no ground of its own (the acrylic is under its cards), and Classic's ground is solid, so nothing shows through it.
+    /// Whether a card lies on the window's ground (`window_ground`) and not on the desktop itself: the Glass, on a Mac and on Windows (build324, his A937a, «и на виндоус наверное тоже»), where the
+    /// ground is laid once under every card (the window asks the same in `Workspace::glass_cards`; the root of the window lays it, and on Windows the acrylic is under it). Classic's ground is
+    /// solid, so nothing shows through it.
     fn cards_lie_on_the_ground(&self) -> bool {
-        self.glass && !crate::caption::windows_window()
+        self.glass
     }
 
     /// The light over the window's very top edge (`glass_style::Rim`, fix414: the glass of Rex catches light on its edge), or none. The Glass of a Mac has it and nothing else does: Classic is
-    /// solid and has no glass edge to catch light, a window of Windows has the system's own edge, and Reduce transparency turns the look into Classic before the window asks (`look.rs`).
-    /// So the rule is the one that lays the ground under the cards (`cards_lie_on_the_ground`), and the window paints what this says and reads nothing else of the style.
+    /// solid and has no glass edge to catch light, a window of Windows has the system's own edge (its Glass lays the ground under its cards as a Mac's does, and still has no rim of ours), and Reduce
+    /// transparency turns the look into Classic before the window asks (`look.rs`). So the rule is the one that lays the ground under the cards (`cards_lie_on_the_ground`) less Windows, and the
+    /// window paints what this says and reads nothing else of the style.
     pub fn window_rim(&self) -> Option<crate::glass_style::Rim> {
-        self.cards_lie_on_the_ground().then_some(crate::glass_style::Rim::of(self.appearance == Appearance::Dark))
+        (self.cards_lie_on_the_ground() && !crate::caption::windows_window()).then_some(crate::glass_style::Rim::of(self.appearance == Appearance::Dark))
     }
 
     /// The colour a pane's card is PAINTED with. The table of the Glass says what a pane lets through (`Alphas::pane`: a dark pane keeps 0.82 of itself, so 18 per cent of the desktop shows) and
     /// `card` holds that number, which is what the words are read against. But the card lies on the window's ground, which hides 0.68 of the desktop already in a dark look (0.47 on the glass of macOS 26; 0.62 in a light one), and a card
     /// painted at its own alpha on that hid the two multiplied: 94.2 per cent in a dark look and 89.4 in a light one, where the table says 82 and 72 (`fix412`, which found it with the numbers of its day, 84
     /// and 74 for a dark look: 95.8 per cent; his words of 2026-11-14: «у нас вроде хуже просвечивает чет у него и рекса»). So where a card lies on the ground it keeps only the alpha that makes the
-    /// ground and the card together hide what the table says: `1 - (1 - card.a) / (1 - ground.a)` (0.438 and 0.263 on the Calm glass). Everywhere else (Classic, a window of Windows) it is the card itself.
+    /// ground and the card together hide what the table says: `1 - (1 - card.a) / (1 - ground.a)` (0.438 and 0.263 on the Calm glass). Everywhere else (Classic) it is the card itself.
     ///
-    /// The exception is a DARK look on the glass that the system tints itself (`tint_counted`, macOS 26; build323, his A937a: «у нас стекло хуже чем у рекс», the fifth time). There the card paints NOTHING: the
+    /// The exception is a DARK look on the glass that the system tints itself (`tint_counted`, macOS 26; build323, his A937a: «у нас стекло хуже чем у рекс», the fifth time) and, since build324 (the same
+    /// ask, «и на виндоус наверное тоже»), on the glass of Windows, whose cards lie on the ground as a Mac's do. There the card paints NOTHING: the
     /// pane is the ground, one tone with the list. Every dark card is darker than the list's composed tone over any desktop but a nearly black one (a card of 19 of 255 under a list that composes to 40 and over, because the
     /// list holds the lighter desktop under its fill), so each alpha above nothing sinks the pane below the list (his picture: list 40, pane 35 and 32) and none can lift it: Rex's pane is its list within three levels
-    /// (48 50 52 and 49 51 54). The number the words are read at (`Alphas::pane`, which `card` holds) is untouched and is still held to the same contrast; the words are asked on a pane that is no darker than the
+    /// (48 50 52 and 49 51 54). The number the words are read at (`Alphas::pane`, which `card` holds: 84 per cent on Windows, `WIN_PANE_DARK`) is untouched and is still held to the same contrast; the words are asked on a pane that is no darker than the
     /// sidebar they already read on. The light round each pane (the rim) and the gaps between the panes are the ground's own, so the pane is still seen as a plate.
     pub fn card_on_ground(&self) -> Hsla {
         let ground = self.window_ground().a;
         if !self.cards_lie_on_the_ground() || ground >= 1.0 {
             return self.card;
         }
-        if self.tint_counted && self.appearance == Appearance::Dark {
+        if self.appearance == Appearance::Dark && (self.tint_counted || crate::caption::windows_window()) {
             return Hsla { a: 0.0, ..self.card };
         }
         Hsla { a: (1.0 - (1.0 - self.card.a) / (1.0 - ground)).clamp(0.0, 1.0), ..self.card }

@@ -1640,10 +1640,10 @@ fn door_tip(alerts: Alerts, theme: Theme) -> impl Fn(&mut Window, &mut gpui_kit:
 
 /// What the strip of tabs lies on, which is the colour its edge fades must end in. The bar paints nothing of its own, so the strip lies on what the window is laid on, which is `header`
 /// (`Workspace::header_ground`): the sidebar's tone (`Theme::window_ground`), and the Board's own solid ground while the Board is open on the Glass (fix441). A fade of the ground tone, which in
-/// a dark look is a good step darker than the sidebar's, was a dark band at the end of the strip. A window of Windows lays no ground of its own (its backdrop is `caption::under`, the ground
-/// tone), so the ground tone is what lies under the strip there.
+/// a dark look is a good step darker than the sidebar's, was a dark band at the end of the strip. The Classic look of a window of Windows lays no ground of its own (its backdrop is `caption::under`, the ground
+/// tone, or the Mica that shows through), so the ground tone is what lies under the strip there; its Glass lays the window's ground as a Mac's does (build324), and the strip lies on `header`.
 fn strip_ground(theme: &Theme, header: Hsla) -> Hsla {
-    if crate::caption::windows_window() { design::fill(theme, Tone::Ground) } else { header }
+    if crate::caption::windows_window() && !theme.glass { design::fill(theme, Tone::Ground) } else { header }
 }
 
 /// How wide the fade is where the strip of tabs goes on past its edge.

@@ -2514,9 +2514,10 @@ impl Render for Workspace {
             // paints nothing of its own (`side_column`), it IS the ground, so the rim is the list's colour and the one line between them is the card's own. On the Glass it is
             // the sidebar's fill, and a card lies on it, so over the glass a dark card is about 96 per cent solid where it was 84, a light one about 89 where it was 72. In
             // Classic it is the same tone, solid: nothing used to be laid there, the system's glass showed in the list, the bar and the gaps, a grey as light as the desktop
-            // round a card that is darker (`fix314`). A window of Windows has its own ground, which `caption` lays under this one, and it is left to that. While the Board is open on the Glass
+            // round a card that is darker (`fix314`). The Classic look of a window of Windows has its own ground, which `caption` lays under this one, and it is left to that; its Glass lays this
+            // one as a Mac's does (build324), over the acrylic, and `caption` lays nothing under it. While the Board is open on the Glass
             // this is the Board's own solid ground (`header_ground`), so the header that stands above the Board is not see-through over a Board that is not (`fix441`).
-            .when(!crate::caption::windows_window(), |root| root.bg(self.header_ground()))
+            .when(!crate::caption::windows_window() || self.theme.glass, |root| root.bg(self.header_ground()))
             .key_context("Workspace")
             // A pane that is carried: the zone of the pane that the pointer is over says the box that shows where it would land.
             .on_drag_move::<DraggedPane>(cx.listener(|this, event: &gpui_kit::DragMoveEvent<DraggedPane>, _, cx| {
@@ -2659,7 +2660,7 @@ impl Render for Workspace {
             .children(self.window_rim())
             // Over glass the bar has a fill of its own, under what is drawn in it: its colour is the cards'. A row with no bar has none. A window of a Mac has none either, in either style:
             // a row that is left over its cards (a list at the right, the tabs along the top, a narrow window) stands on the ground, as Rex's list column does.
-            // So it is the Glass in a window of Windows that has it.
+            // Since build324 no window has it (`glass_cards` is every Glass's): it stays for the day `rex_geometry` says no.
             .when(self.theme.glass && !one_row && !self.glass_cards(), |root| {
                 root.child(div().absolute().top_0().left(px(left)).right(px(edges.right)).h(px(bar_h)).bg(self.theme.bar))
             })
