@@ -1707,8 +1707,9 @@ impl ChatView {
         let ground = field_ground(theme);
         let view = cx.entity().downgrade();
         if let Some(bar) = git.bar.as_ref() {
-            // The words of the line and its one button, in the box of a chip.
-            let line = div().flex_none().h(px(PILL)).flex().items_center().pl(px(S3)).rounded(px(design::R_SMALL)).bg(theme.chip).child(self.git_line(bar, cx));
+            // The words of the line and its one button, in the box of a chip. The line stands half over the card's top edge, so its fill is the chip laid on the field's own
+            // ground as ONE opaque colour (`foot_chips`: a chip keeps an opaque fill over the card's outline): on the see-through `theme.chip` the border ran through its words.
+            let line = div().flex_none().h(px(PILL)).flex().items_center().pl(px(S3)).rounded(px(design::R_SMALL)).bg(over(theme.chip, ground)).child(self.git_line(bar, cx));
             acts.changes = Some((format!("{} {}", bar.words, bar.step.label()), line.into_any_element()));
         }
         if wants.commit {
