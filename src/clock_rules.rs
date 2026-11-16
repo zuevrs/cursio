@@ -98,7 +98,6 @@ const ON_PURPOSE: &[(&str, &str, &str)] = &[
     ("src/mcp_http/tests/kit.rs", "began.elapsed() < Duration::from_secs(20)", "the run of the stand-in's own tool, which goes on until it is cancelled or its 20 s end: the pace of what the test cancels, not a wait of the test's"),
     ("src/mcp_http/tests/kit.rs", "began.elapsed() < call.limit", "the stand-in's tool runs for the time that the call gave it: that limit is what the test hands to the code and is the code's"),
     ("src/mcp_http/tests/serve.rs", "TcpStream::connect_timeout(&address, Duration::from_millis(200))", "the connect of a poll step: a closed port refuses at once"),
-    ("src/plugin_host/wait_tests.rs", "assert!(noticed < ms(1200)", "it pins that the host does not sleep through a request: the bound tells the host's own pause from its absence"),
     ("src/plugin_host/wait_tests.rs", "assert!(took < ms(1000)", "it pins that the host does not sleep through a request: the bound tells the host's own pause from its absence"),
     ("src/plugin_host/wait_tests.rs", "let now = Instant::now() + Duration::from_secs(10)", "a time that the test gives the code (an instant or a mtime to compare with, a limit of its own): the code's, never stretched"),
     ("src/pty.rs", "while began.elapsed() < Duration::from_millis(1500)", "the reader of a pseudo-terminal pane: its own pace, in a test that this pack does not run or change"),
