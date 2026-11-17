@@ -951,7 +951,7 @@ pub(super) fn restart_agent(
             }
             Ev::Restarted(Ok(account))
         }
-        Err(error) => Ev::Restarted(Err(format!("cannot run {}: {}", start.command[0], crate::io_words::why(&error)))),
+        Err(error) => Ev::Restarted(Err(format!("cannot run {}: {}", start.command[0], why_not_run(&start.command[0], &error)))),
     }
 }
 
@@ -1091,7 +1091,7 @@ fn run_login_within(
     for (name, value) in env {
         run.env(name, value);
     }
-    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {}", crate::io_words::why(&error)))?;
+    let mut child = run.spawn().map_err(|error| format!("cannot run {program}: {}", why_not_run(program, &error)))?;
     LOGIN.store(child.id() as i32, Ordering::Relaxed);
     let status = wait_for_login(&mut child, within, typed);
     LOGIN.store(0, Ordering::Relaxed);
@@ -1188,12 +1188,19 @@ fn chat_on_screen(key: Option<&chat::Token>, event: &chat::Event) -> Option<Stri
     key.map(|key| chat::event_command(key, event))
 }
 
+/// What the system says of a program it could not run, for after `cannot run {program}: `: the words of `io_words::why`, with the program
+/// named where the system left the place of its name (`%1`: of a file that is no program Windows says "this version of %1 is not compatible
+/// with the version of Windows you are running").
+fn why_not_run(program: &str, error: &std::io::Error) -> String {
+    crate::io_words::why(error).replace("%1", program)
+}
+
 /// What `cursio acp` tells the window when the agent's own program cannot be started (`NotFound` is exit code 127,
 /// anything else 126): the Thread comes up in its card instead of leaving the error on a bare shell screen, and the
 /// technical line goes into the log for `Details`.
 pub(crate) fn spawn_failure_events(options: &Options, program: &str, error: &std::io::Error) -> (i32, String, [chat::Event; 4]) {
     let code = if error.kind() == std::io::ErrorKind::NotFound { 127 } else { 126 };
-    let technical = format!("cursio: acp: cannot run {program}: {}", crate::io_words::why(error));
+    let technical = format!("cursio: acp: cannot run {program}: {}", why_not_run(program, error));
     let who = options
         .name
         .clone()
@@ -1491,7 +1498,7 @@ fn run(mut options: Options) -> i32 {
                         // It cannot be run now (it was moved or taken away while the Thread slept): the engine is told as for an agent that ended
                         // at its start, with the reason first, and the Thread says so in the card of a Thread that did not open.
                         Err(error) => {
-                            let _ = tx.send(Ev::Noise(format!("cannot run {}: {}", woken[0], crate::io_words::why(&error))));
+                            let _ = tx.send(Ev::Noise(format!("cannot run {}: {}", woken[0], why_not_run(&woken[0], &error))));
                             let _ = tx.send(Ev::Gone(None));
                         }
                     }
@@ -1607,7 +1614,7 @@ fn run(mut options: Options) -> i32 {
                             let _ = tx.send(ev);
                         }
                     }
-                    Err(error) => result = Err(format!("cannot run {}: {}", command[0], crate::io_words::why(&error))),
+                    Err(error) => result = Err(format!("cannot run {}: {}", command[0], why_not_run(&command[0], &error))),
                 }
             }
             outs = engine.on(Ev::LoginDone(result), started.elapsed());
