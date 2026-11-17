@@ -20,7 +20,7 @@
 //! (`under`, `glass::sees_through`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
 //!
 //! A window that is asked to hide its buttons at rest (`chrome_when_list_away = "hover"`, the person's own window) draws none of them in the bar: they come as one pill at the top right
-//! while the pointer is there (`pill`, drawn by the workspace).
+//! while the pointer is there (`pill`, drawn by the workspace), and what keeps clear of them keeps clear of the pill only while it is shown (`room`).
 
 mod late;
 pub(crate) mod pill;
@@ -80,10 +80,12 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
     ground.child(Late::new(move |window: &Window| (covered || pill::taken(window).is_none()).then(|| buttons(theme, maximized, active).into_any_element()))).into_any_element()
 }
 
-/// How much of the right end of the top row the three buttons take in this window, in design points: nothing where the window is not a Windows one or is in full screen.
-/// The bar, the head of a list at the right and the bar of a window with no tab keep this much clear.
+/// How much of the right end of the top row the three buttons (or the pill, while it is shown) take in this window, in design points: nothing where the window is not a Windows one or
+/// is in full screen, and nothing at rest where the window hides its buttons and the pill is away. The bar, the head of a list at the right and the bar of a window with no tab keep
+/// this much clear, so the head's own buttons (the search, the panel, the menu) stand at the edge where nothing is drawn, and keep clear of the pill while it is shown.
 pub(crate) fn room(window: &Window) -> f32 {
-    rules::room(windows_window(), window.is_fullscreen())
+    let drawn = rules::room(windows_window(), window.is_fullscreen());
+    if drawn == 0.0 { 0.0 } else { pill::taken(window).unwrap_or(drawn) }
 }
 
 /// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where the window sees through (`glass::sees_through`: the blur that the Glass look
