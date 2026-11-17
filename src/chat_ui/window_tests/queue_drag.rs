@@ -165,15 +165,19 @@ fn a_line_let_go_on_itself_or_outside_every_line_stays_where_it_was_and_leaves_n
 
 #[gpui_kit::test]
 fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_whole(cx: &mut TestAppContext) {
-    let said = vec![Event::Reset, Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None }];
+    // A Thread that has a message already (a person's own, above) keeps every line that waits in the strip: the first words stand as a row of the Thread only in a
+    // Thread that begins (`show_first_words`), so this is the strip that listed all that waited, and the three lines are its own.
+    let said = vec![
+        Event::Reset,
+        Event::Hello { who: "Claude Code".into(), cwd: "/w".into(), ready: false, session: None },
+        Event::User { text: "an earlier message".into(), queued: false, files: Vec::new() },
+    ];
     let (_guard, handle, _terminal, view) = chat_window(cx, true, said);
     forget_told();
     let boxes = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            // MENDED to the new fact of the first words: the first message said before the agent is up stands in the Thread as a row of its own (`show_first_words`) and the
-            // strip lists the rest, so a fourth line is said for the strip to have three, as it had when it listed all that waited.
-            for words in ["one", "two", "three", "four"] {
+            for words in ["one", "two", "three"] {
                 view.update(cx, |view, cx| {
                     view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
                     view.empty = false;
@@ -186,7 +190,7 @@ fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_who
     let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
     assert!(over.contains_key("chat-queue-landing"), "the blue line shows here too: {:?}", names_with(&over, "chat-queue"));
     release(cx, handle, end);
-    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["one", "four", "two", "three"], "the line that waits for the agent went to the first place of the strip, whole, and the message that is a row of the Thread stayed before them");
+    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["three", "one", "two"], "the line that waits for the agent went to the first place of the strip, whole");
     assert!(moves_told().is_empty(), "the program has none of them: it is not up");
 }
 
