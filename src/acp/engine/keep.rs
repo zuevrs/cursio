@@ -4,7 +4,10 @@
 //! handler never waits for the disk (fix156). What a person typed is on the screen, and the Stop button is there, before the first file
 //! is read; the prompt is held until the snapshot of the start is made or has had `HOOK_WAIT`, which is as long as a hook of an agent in a
 //! pane waits, or `FIRST_WAIT` for the first snapshot that the Thread asks, which makes the folder's store. A project that is slower than that
-//! goes on without a snapshot, the footer says so (quietly, once: `keep_slow`), and what comes late is cleared away by its own thread.
+//! goes on without a snapshot, the footer says so (quietly, once: `keep_slow`), and what comes late is cleared away by its own thread. Where the
+//! limits say that a late one is kept (`checkpoint::Late::Kept`, a Windows PC's) the wait is only how long the agent is held: the snapshot goes
+//! on, nothing is said while it does, and when it comes it is the start of the turn, which has its end and its row then (`overdue_polled`), a turn
+//! that was over before it came too.
 //! The end of a turn is told as over at once (`Done`, the footer, the words of the agent); the row under it, which says how many files the turn
 //! changed, comes when the snapshot of the end is made or has had `END_WITHIN` (when it has not, the footer says so too), and what would be
 //! told between the two waits for it, because the row must be right under the turn's line (`chat_checkpoint::last_kept`).
@@ -117,6 +120,19 @@ impl<T: Send + 'static> Job<T> {
         Job { handoff, asked: now, within }
     }
 
+    /// Takes the answer if it is made. When it is not, says whether `within` is over, and does not give the job up: what is not made in time goes on
+    /// (`checkpoint::Late::Kept`) and is looked at again, by whoever took the news that it was late.
+    fn look(&self, now: Duration) -> Poll<T> {
+        let mut meeting = self.handoff.lock();
+        match std::mem::replace(&mut meeting.slot, Slot::Making) {
+            Slot::Made(made) => Poll::Made(made),
+            other => {
+                meeting.slot = other;
+                if now.saturating_sub(self.asked) >= self.within { Poll::Late } else { Poll::Waiting }
+            }
+        }
+    }
+
     /// Takes the answer if it is made. When it is not and `within` is over it is given up, in the same look, so that no answer can slip in
     /// between the two.
     fn poll(&self, now: Duration) -> Poll<T> {
@@ -176,6 +192,9 @@ pub(super) struct Keeping {
     /// The turn that was just over, while the snapshot of its end is made: it is told as over, and its row comes when the snapshot is made
     /// (`keep_end`, `keep_poll`).
     ending: Option<Ending>,
+    /// The snapshot of the start of the turn that goes on, or that was just over, which the prompt did not wait for and which goes on all the same
+    /// (`Late::Kept`). It is the start of that turn when it comes (`overdue_polled`); the turn after it lets go of it (`keep_lets_go_of_overdue`).
+    overdue: Option<Overdue>,
     /// This Thread has asked the first snapshot of a turn's start (fix156 t7): the one that makes the folder's store, which is waited for
     /// `FIRST_WAIT`. The ones after it keep `HOOK_WAIT`. It stays set whatever became of the first (made, lost or stopped): a late one is
     /// cleared away as a ref, but what it read stays in the store.
@@ -208,6 +227,16 @@ struct Starting {
     presses: Vec<(usize, String)>,
     /// Where in the lines of the call that held the prompt the lines that are to go behind it begin; none for a call after that one.
     mark: Option<usize>,
+}
+
+/// The snapshot of a turn's start that was not made in the time the prompt was held for it, and that is made all the same.
+struct Overdue {
+    job: Job<Start>,
+    scope: String,
+    root: PathBuf,
+    limits: Limits,
+    /// The turn is over: the end of it is kept as soon as the start comes, for the row under the turn.
+    over: bool,
 }
 
 /// A turn that is over, and whose end is being kept.
@@ -295,12 +324,18 @@ impl Engine {
     /// A turn begins: its words are told and it is at work already (the caller has done that), and the files are kept as they are before the
     /// agent hears the prompt, for what it does with them is what the checkpoint is to tell apart. The snapshot is made on a thread and the
     /// prompt is held for it, no longer than a hook of an agent in a pane waits (`HOOK_WAIT`), or `FIRST_WAIT` for the first one that this
-    /// Thread asks: one that is slower is lost, the footer says so, and the turn goes on without one (and is not given an end). Where the chat
-    /// keeps no checkpoints the prompt goes at once.
+    /// Thread asks: one that is slower is lost, the footer says so, and the turn goes on without one (and is not given an end), unless the limits keep
+    /// a late one (`Late::Kept`): that one goes on with the turn, says nothing, and is the start of the turn when it comes (`overdue_polled`). Where
+    /// the chat keeps no checkpoints the prompt goes at once.
     pub(super) fn keep_start(&mut self, id: u64, session: String, prompt: Saying, out: &mut Vec<Out>) {
         self.keeping.open = None;
         // A turn begins when the one before is over and has let go of what it waited for: this is for a turn that was given up inside.
         self.keep_forgets_start();
+        // What the turn before did not wait for is let go of too: this turn has a snapshot of its own, and two of one scope at once would number their
+        // checkpoints in the order they came. The turn that it was of has no way back, which the footer says as it does for a start that was lost.
+        if self.keep_lets_go_of_overdue() {
+            self.keep_slow(out);
+        }
         let Some(limits) = self.opts.checkpoints.and_then(|ask| ask(&self.opts.cwd)) else {
             return self.prompt_goes(id, &session, &prompt, out);
         };
@@ -344,6 +379,7 @@ impl Engine {
     /// What the engine looks at first of each event: a snapshot that is made, or whose time is up, goes on with what waited for it.
     pub(super) fn keep_poll(&mut self, out: &mut Vec<Out>) {
         self.start_polled(out);
+        self.overdue_polled(out);
         self.end_polled(out);
     }
 
@@ -351,12 +387,15 @@ impl Engine {
         let Some(starting) = self.keeping.starting.as_ref() else {
             return;
         };
-        let made = match starting.job.poll(self.now) {
+        // A snapshot that is late is given up in the look that finds the time over, unless the limits keep it: then it is only looked at, and goes on.
+        let kept = starting.limits.late == checkpoint::Late::Kept;
+        let polled = if kept { starting.job.look(self.now) } else { starting.job.poll(self.now) };
+        let made = match polled {
             Poll::Waiting => return,
             Poll::Made(made) => Some(made),
             Poll::Late => None,
         };
-        let Some(Starting { scope, root, limits, id, session, prompt, behind, presses, .. }) = self.keeping.starting.take() else {
+        let Some(Starting { job, scope, root, limits, id, session, prompt, behind, presses, .. }) = self.keeping.starting.take() else {
             return;
         };
         match made {
@@ -364,6 +403,8 @@ impl Engine {
                 self.keep_works(out);
                 self.keeping.open = Some(Open { scope, root, limits, start });
             }
+            // One that is kept goes on with the turn, and says what it came to when it comes (`overdue_polled`): nothing is lost yet.
+            None if kept => self.keeping.overdue = Some(Overdue { job, scope, root, limits, over: false }),
             // One that is too slow is lost, and the footer says so; one that failed says its own reason.
             None => self.keep_slow(out),
             Some(Ok(None)) => {}
@@ -374,6 +415,32 @@ impl Engine {
         // The turn is at work now, and what a person pressed meanwhile is looked at as if it had been pressed after the prompt.
         for (at, text) in presses {
             self.send_now(at, &text, out);
+        }
+    }
+
+    /// The snapshot that the prompt did not wait for (`Late::Kept`) is made: it is the start of the turn, so undo works here (`keep_works`: a word that
+    /// said it did not is taken away). A turn that goes on has its end kept when it ends; one that was over meanwhile has its end kept now, and its row
+    /// comes under its line when that is made (`end_polled`). One that failed says its own reason, as it does on time.
+    fn overdue_polled(&mut self, out: &mut Vec<Out>) {
+        let Some(overdue) = self.keeping.overdue.as_ref() else {
+            return;
+        };
+        let Poll::Made(made) = overdue.job.look(self.now) else {
+            return;
+        };
+        let Some(Overdue { scope, root, limits, over, .. }) = self.keeping.overdue.take() else {
+            return;
+        };
+        match made {
+            Ok(Some(start)) => {
+                self.keep_works(out);
+                self.keeping.open = Some(Open { scope, root, limits, start });
+                if over {
+                    self.keep_end(out);
+                }
+            }
+            Ok(None) => {}
+            Err(error) => self.keep_failed(&error, false, out),
         }
     }
 
@@ -463,7 +530,20 @@ impl Engine {
     /// the disk was of the turn that was, and is let go of.
     pub(super) fn keep_forgets(&mut self) {
         self.keep_forgets_start();
+        self.keep_lets_go_of_overdue();
         self.keeping.ending = None;
+    }
+
+    /// The snapshot that a turn did not wait for (`Late::Kept`) is let go of: what was made already is cleared away, and what is still being made
+    /// is cleared away by its thread. True where there was one.
+    fn keep_lets_go_of_overdue(&mut self) -> bool {
+        let Some(Overdue { job, root, .. }) = self.keeping.overdue.take() else {
+            return false;
+        };
+        if let Some(Ok(Some(orphan))) = job.give_up() {
+            clear_away(root, orphan);
+        }
+        true
     }
 
     /// A prompt that is held for a snapshot is not sent, and its snapshot is let go of (its thread clears it away if it comes).
@@ -480,6 +560,7 @@ impl Engine {
     /// where nobody is waiting for the program: it ends.
     pub(super) fn keep_settle(&mut self, out: &mut Vec<Out>) {
         self.keep_forgets_start();
+        self.keep_lets_go_of_overdue();
         let Some(ending) = self.keeping.ending.as_ref() else {
             return;
         };
@@ -500,9 +581,10 @@ impl Engine {
     /// test harness, which is the loop that hears `Ev::Kept` in a program.
     #[cfg(test)]
     pub(in crate::acp) fn keep_waits_for(&self, limit: Duration) -> bool {
-        match (&self.keeping.starting, &self.keeping.ending) {
-            (Some(starting), _) => starting.job.wait_made(limit),
-            (_, Some(ending)) => ending.job.wait_made(limit),
+        match (&self.keeping.starting, &self.keeping.overdue, &self.keeping.ending) {
+            (Some(starting), ..) => starting.job.wait_made(limit),
+            (_, Some(overdue), _) => overdue.job.wait_made(limit),
+            (.., Some(ending)) => ending.job.wait_made(limit),
             _ => false,
         }
     }
@@ -510,9 +592,10 @@ impl Engine {
     /// What tells a test that the thread of the snapshot that is being made has done all it does, a late one cleared away too.
     #[cfg(test)]
     pub(in crate::acp) fn keep_probe(&self) -> Option<Arc<dyn Finish>> {
-        match (&self.keeping.starting, &self.keeping.ending) {
-            (Some(starting), _) => Some(Arc::clone(&starting.job.handoff) as Arc<dyn Finish>),
-            (_, Some(ending)) => Some(Arc::clone(&ending.job.handoff) as Arc<dyn Finish>),
+        match (&self.keeping.starting, &self.keeping.overdue, &self.keeping.ending) {
+            (Some(starting), ..) => Some(Arc::clone(&starting.job.handoff) as Arc<dyn Finish>),
+            (_, Some(overdue), _) => Some(Arc::clone(&overdue.job.handoff) as Arc<dyn Finish>),
+            (.., Some(ending)) => Some(Arc::clone(&ending.job.handoff) as Arc<dyn Finish>),
             _ => None,
         }
     }
@@ -525,6 +608,10 @@ impl Engine {
             self.keep_ended(None, out);
         }
         let Some(Open { scope, root, limits, start }) = self.keeping.open.take() else {
+            // The start of this turn is still being made and the prompt did not wait for it (`Late::Kept`): the end is kept when it comes.
+            if let Some(overdue) = self.keeping.overdue.as_mut() {
+                overdue.over = true;
+            }
             return;
         };
         let job = {

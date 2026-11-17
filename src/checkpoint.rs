@@ -91,28 +91,49 @@ fn known_shadows() -> &'static std::sync::Mutex<std::collections::HashSet<PathBu
 
 // ---- what can be asked, and what can go wrong -------------------------------------------------------------------
 
-/// How much of a project is taken, and how long git has for each thing it is asked.
+/// What becomes of the snapshot of a turn's start that is not made in the time the turn waits for it (`HOOK_WAIT`, `FIRST_WAIT`): the wait is
+/// only how long the agent is held, and a snapshot that is slower is either given up or left to go on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Late {
+    /// It is let go of and cleared away when it comes: the turn goes on with no way back.
+    Cleared,
+    /// It goes on while the turn does, and when it comes it is the start of the turn, which then has its end, its row and its Undo All. Git takes
+    /// half a second to start on Windows and longer on a busy PC, and a snapshot is several starts of it, so it may be late for the wait.
+    Kept,
+}
+
+impl Late {
+    /// What a system does: a Windows PC keeps a snapshot that comes late, anything else gives it up as it always did.
+    pub const fn on(windows: bool) -> Late {
+        if windows { Late::Kept } else { Late::Cleared }
+    }
+}
+
+/// How much of a project is taken, how long git has for each thing it is asked, and what becomes of a snapshot that the turn did not wait for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Limits {
     pub max_files: usize,
     pub max_bytes: u64,
     pub max_file: u64,
     pub timeout: Duration,
+    pub late: Late,
 }
 
 impl Default for Limits {
     fn default() -> Self {
-        Limits { max_files: MAX_FILES, max_bytes: MAX_BYTES, max_file: MAX_FILE, timeout: Duration::from_secs(60) }
+        Limits { max_files: MAX_FILES, max_bytes: MAX_BYTES, max_file: MAX_FILE, timeout: Duration::from_secs(60), late: Late::Cleared }
     }
 }
 
 impl Limits {
-    /// What the config says (`checkpoints_max_files`, `checkpoints_max_mib`); what it leaves out is the default.
+    /// What the config says (`checkpoints_max_files`, `checkpoints_max_mib`); what it leaves out is the default. The program that runs asks what
+    /// its own system does with a snapshot that comes late (`Late::on`); the default is the cautious one that a test and a Mac have.
     pub fn from_config(config: &Config) -> Limits {
         let more = Limits::default();
         Limits {
             max_files: config.checkpoints_max_files.unwrap_or(more.max_files),
             max_bytes: config.checkpoints_max_mib.map_or(more.max_bytes, |mib| mib.saturating_mul(1 << 20)),
+            late: Late::on(cfg!(windows)),
             ..more
         }
     }
