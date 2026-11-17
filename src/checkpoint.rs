@@ -3255,6 +3255,7 @@ mod warm_tests;
 mod line_ends_kept_tests;
 #[cfg(test)]
 mod call_count_tests;
+#[cfg(test)]
 mod restored_time_tests;
 #[cfg(all(test, windows))]
 mod restored_index_tests;
