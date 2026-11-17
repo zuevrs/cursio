@@ -1583,6 +1583,18 @@ impl Transcript {
             tool.assigned = Some(words.clone());
             draws.push(Draw::Assigned { id: id.to_string(), text: words });
         }
+        // What a command is FOR, where the agent said it (a `description` beside the command), is told the same way and as the same event: the live line says it while the
+        // command runs, in place of a command line that is long or says little. A call that is already over (a session that is replayed) has no line at work to say it.
+        if tool.kind == "execute"
+            && tool.agent.is_none()
+            && !matches!(tool.status.as_str(), "completed" | "failed")
+            && (new || update.get("rawInput").is_some_and(|input| !input.is_null()))
+            && let Some(words) = child::purpose_of(tool.input.as_ref())
+            && tool.assigned.as_deref() != Some(words.as_str())
+        {
+            tool.assigned = Some(words.clone());
+            draws.push(Draw::Assigned { id: id.to_string(), text: words });
+        }
         let parent_ended = matches!(tool.status.as_str(), "completed" | "failed") && !tool.ended;
         let parent_ok = tool.status == "completed";
         if parent_ended {

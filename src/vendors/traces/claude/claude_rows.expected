@@ -8,6 +8,7 @@ Started
 Said fresh=false text="Let me look around, run the checks and change what fails."
 ToolBegan id="r1" kind="execute" title="ls -la src"
 Working doing="ls -la src" secs=0
+Assigned id="r1" text="List src"
 ToolEnded id="r1" ok=true title="ls -la src" details=[out:"total 24", out:"drwxr-xr-x  6 user staff  192 Oct 13 08:01 .", out:"-rw-r--r--  1 user staff 1203 Oct 13 08:01 main.rs", out:"-rw-r--r--  1 user staff  412 Oct 13 08:01 lib.rs", out:"drwxr-xr-x  3 user staff   96 Oct 13 08:01 parse"]
 ToolBegan id="r2" kind="execute" title="cargo build --release"
 Working doing="cargo build --release" secs=0

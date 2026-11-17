@@ -1855,6 +1855,10 @@ pub struct ChatLog {
     /// It is no part of the rows, so a preview that stands (`Preview`) does not hold it back: the ids are the same behind it. It is gone when the
     /// conversation is told again from its beginning, and it keeps at most `MOST_ASSIGNED` calls.
     pub assigned: std::collections::HashMap<String, String>,
+    /// What each command that is at work says it is FOR, by the call's id (`Event::Assigned` of a call of the `execute` kind, b2311): the live line says it while the command runs.
+    /// It is kept apart from `assigned`, whose 400 places are what the cards of child agents are read from and which a long Thread of commands would fill; it holds at most
+    /// `MOST_PURPOSES` calls, goes with each command's end and with the turn's, and is no part of the rows: the row of a command says its command and nothing beside it.
+    pub(crate) purposes: std::collections::HashMap<String, String>,
     /// The lines that each call printed in colour, by the call's id (`Event::Ink`): the card of a command draws them in those colours. As `assigned`, it is no part of the
     /// rows, so a preview that stands does not hold it back; it is gone when the conversation is told again from its beginning, and it keeps at most `MOST_INKED_CALLS`
     /// calls.
@@ -1867,6 +1871,8 @@ pub struct ChatLog {
 
 /// How many calls of child agents keep what they were sent to do (`ChatLog::assigned`): a Thread that started more keeps the first of them.
 const MOST_ASSIGNED: usize = 400;
+/// How many commands at work keep what they say they are for (`ChatLog::purposes`): the turn that runs more keeps the first of them.
+const MOST_PURPOSES: usize = 64;
 /// How many calls keep the lines that they printed in colour (`ChatLog::inks`): a Thread that ran more keeps the first of them.
 pub(crate) const MOST_INKED_CALLS: usize = 200;
 /// The most calls that update the to-do list that a log tells apart (`ChatLog::hushes`): a Thread of more of them shows the rest as the calls they are.
@@ -2240,8 +2246,24 @@ impl ChatLog {
             Event::Steerable { can } => self.can_steer_subagents = can,
             Event::TakesInTurn { can } => self.takes_in_turn = can,
             Event::Assigned { id, text } => {
-                if self.assigned.len() < MOST_ASSIGNED || self.assigned.contains_key(&id) {
-                    self.assigned.insert(id, text);
+                // What a command is for has its own table (`purposes`): it is for a command that is at work, and a late line of one that is over has nowhere to be
+                // said. A call that is not here yet, or that is of another kind, is what a child was sent to do, as it was.
+                let command = self.tool_at(&id).and_then(|at| match &self.items[at] {
+                    Item::Tool(tool) if tool.kind == "execute" => Some(tool.state == ToolState::Running),
+                    _ => None,
+                });
+                match command {
+                    Some(true) => {
+                        if self.purposes.len() < MOST_PURPOSES || self.purposes.contains_key(&id) {
+                            self.purposes.insert(id, text);
+                        }
+                    }
+                    Some(false) => {}
+                    None => {
+                        if self.assigned.len() < MOST_ASSIGNED || self.assigned.contains_key(&id) {
+                            self.assigned.insert(id, text);
+                        }
+                    }
                 }
             }
             Event::Ink { id, lines } => {
@@ -2454,6 +2476,7 @@ impl ChatLog {
                 }
             }
             Event::ToolEnded { id, title, ok, details, stopped } => {
+                self.purposes.remove(&id);
                 let stopped = stopped || (!ok && crate::acp::omp_rpc::is_aborted_details(&details));
                 let state = match (ok, stopped) {
                     (true, _) => ToolState::Done,
@@ -2617,6 +2640,7 @@ impl ChatLog {
             }
             Event::Done { how, words, secs } => {
                 self.working = None;
+                self.purposes.clear();
                 // The bridge takes the questions that it did not wait for back when the turn ends: the capsule goes with it.
                 self.later.clear();
                 self.early_words = None;
@@ -2660,6 +2684,7 @@ impl ChatLog {
             Event::Over => {
                 self.over = true;
                 self.working = None;
+                self.purposes.clear();
                 self.login = false;
                 self.waking = false;
                 // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
@@ -3322,6 +3347,12 @@ impl ChatLog {
             Event::ToolEnded { id, .. } | Event::Output { id, .. } => self.hushed.contains(id),
             _ => false,
         }
+    }
+
+    /// What the command `id` says it is for, while it is at work (b2311): the words of the agent, one line; none for a command that said nothing or is over. Only the live
+    /// line asks: the row of a command does not say it.
+    pub fn purpose_of(&self, id: &str) -> Option<&str> {
+        self.purposes.get(id).map(String::as_str)
     }
 
     /// A tool of this turn: what an agent numbers its tools by is its own, and may begin again with the next

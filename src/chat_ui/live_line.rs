@@ -279,11 +279,19 @@ pub(crate) fn line_stands(log: &crate::chat::ChatLog, link_down: bool) -> bool {
     Standing::of(log, link_down).stands()
 }
 
-/// What the agent does now, from the items of the conversation: the call that goes on (in the words of the cards of the tabs), `Thinking` when its
+/// What the agent does now, from the items of the conversation alone: the call that goes on (in the words of the cards of the tabs), `Thinking` when its
 /// last word is a thought, and otherwise what the turn knows between its calls (`between_steps`); none where it knows none of these, which the line
-/// says as `Working`.
+/// says as `Working`. The line asks `doing_in`, which adds what only the log knows; the tests of the items ask this one.
+#[cfg(test)]
 pub(super) fn doing_of(items: &[Item]) -> Option<String> {
-    call_words(items).or_else(|| thinking_words(items)).or_else(|| between_steps(items).map(str::to_string))
+    doing_in(items, None)
+}
+
+/// `doing_of`, and what only the log knows: what a command that goes on says it is for (`call_words_in`). `facts` asks this one; the pill over the field asks `call_words`.
+pub(super) fn doing_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
+    call_words_in(items, log)
+        .or_else(|| thinking_words(items))
+        .or_else(|| between_steps(items).map(str::to_string))
 }
 
 /// What the line says while the agent's last word is a thought: `Thinking`, and after a dot the title that the thought has given itself once it has one
@@ -332,6 +340,12 @@ fn engine_speaks(told: Option<&str>) -> bool {
 /// The row of the Thread, the pill over the field and this line said one call three ways, and a script that began with an assignment was
 /// `Ran rounds='/Users/...'` in one and its raw title in another (b720): they now ask the row's own words.
 pub(super) fn call_words(items: &[Item]) -> Option<String> {
+    call_words_in(items, None)
+}
+
+/// `call_words`, and what only the log knows of a command that goes on: what the agent said it is for (`ChatLog::purpose_of`), which the line says in the place of a command
+/// line that says too little or too much (`chat_tools::described_words`, b2311). The row of the command says its command, as it always did.
+fn call_words_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
     let doing = crate::activity::of_items(items, true);
     let Some(crate::activity::Now::At { same, .. }) = doing.now else { return None };
     if same == 1
@@ -340,6 +354,9 @@ pub(super) fn call_words(items: &[Item]) -> Option<String> {
         // A call that had no words of its own says what Cursor's line says of that step (`chat_tools::step_words`), and a helper's call that says nothing of
         // what it was sent to do says what helper it is (`helper_call_words`); the rows of the Thread keep `said` as it was.
         if let Some(words) = helper_call_words(tool).or_else(|| crate::chat_tools::step_words(tool)) {
+            return Some(words);
+        }
+        if let Some(words) = crate::chat_tools::described_words(tool, log.and_then(|log| log.purpose_of(&tool.id))) {
             return Some(words);
         }
         let (verb, said) = crate::chat_tools::words(tool, tool.state);
@@ -538,7 +555,7 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let told = log.working.as_ref().and_then(|working| working.doing.as_deref());
     let doing = waiting_words(&helpers)
         .filter(|_| only_helpers)
-        .or_else(|| doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
+        .or_else(|| doing_in(&log.items, Some(log)).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
         // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
         // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
         .map(|words| if waits && words.starts_with(THINKING) { THINKING.to_string() } else { words });

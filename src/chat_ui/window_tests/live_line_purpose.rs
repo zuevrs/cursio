@@ -1,0 +1,124 @@
+//! The live line says what a command is FOR, in the agent's words, while a long command runs (b2311), the words that Cursor's line has for the same moment (his A965b). The row
+//! of a command is NOT told: it is drawn as it is without the words (the guard of `command_row_plain` stands, and the test below says it for the same command with and without
+//! them). The data of the words is in `tests/live_line_described.rs`.
+
+use super::follow_and_line::began;
+use super::thought_line::{Drawn, at_rest, ended, message, tell};
+use super::*;
+use crate::chat::Event;
+use crate::widgets;
+use std::time::Duration;
+
+const LONG: &str = "find . -name '*.rs' -not -path './target/*' | xargs wc -l | tail -1";
+
+/// The boxes of a frame drawn `ms` of the clock after the last, with nothing left in them from an earlier frame.
+fn at(window: &mut Window, cx: &mut App, ms: u64) -> Drawn {
+    widgets::advance_clock(Duration::from_millis(ms));
+    frames_of(window, cx)
+}
+
+/// The name that says what the line says, if there is a line.
+fn says(boxes: &Drawn) -> Option<&str> {
+    boxes.keys().find_map(|name| name.strip_prefix("chat-live-says-"))
+}
+
+/// The names that begin with `prefix`, for a failure to say what stood.
+fn named(boxes: &Drawn, prefix: &str) -> Vec<String> {
+    boxes.keys().filter(|name| name.starts_with(prefix)).cloned().collect()
+}
+
+/// A second of frames, so that the words that a change waits for (`HOLD`) are taken and the old verb has gone out.
+fn settled(window: &mut Window, cx: &mut App) -> Drawn {
+    let mut last = frames_of(window, cx);
+    for _ in 0..10 {
+        last = at(window, cx, 100);
+    }
+    last
+}
+
+fn purpose(id: &str, words: &str) -> Event {
+    Event::Assigned { id: id.into(), text: words.into() }
+}
+
+/// A turn whose agent read a file and now runs `command`, with what it said it is for where `words` has it. Two calls make a run of their own, which the Thread shows as one shut line:
+/// no row of the command is in sight, so this is where the line speaks of it.
+fn a_run_that_ends_in(command: &str, words: Option<&str>) -> Vec<Event> {
+    let mut told = vec![message("count the lines"), Event::Started, began("a", "Read src/a.rs", "read"), ended("a", "Read src/a.rs"), began("b", command, "execute")];
+    told.extend(words.map(|words| purpose("b", words)));
+    told
+}
+
+#[gpui_kit::test]
+fn a_long_command_that_has_no_row_in_sight_is_said_by_the_agents_words_and_not_by_its_command_line(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, terminal, view) = grouped_window(cx, true, a_run_that_ends_in(LONG, Some("Count the lines of the Rust files")));
+    cx.update_window(handle, |_, window, cx| {
+        at_rest(window, cx);
+        let shut = at(window, cx, 0);
+        assert!(shut.contains_key("chat-fold-1"), "the two calls are one shut line: {:?}", named(&shut, "chat-"));
+        assert_eq!(says(&shut), Some("running-count-the-lines-of-the-rust-files"), "{:?}", named(&shut, "chat-live"));
+        assert!(!shut.contains_key("chat-edge"), "the line says it and the pill does not (A933a)");
+        // The command ends: the words of what it was for go with it, and the line says what the turn knows between its calls.
+        tell(window, cx, &terminal, &view, vec![ended("b", LONG)]);
+        let gap = settled(window, cx);
+        assert_eq!(says(&gap), Some("planning-next-moves"), "{:?}", named(&gap, "chat-live"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_long_command_that_the_agent_said_nothing_of_is_said_by_its_command_line_as_it_always_was(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, _view) = grouped_window(cx, true, a_run_that_ends_in(LONG, None));
+    cx.update_window(handle, |_, window, cx| {
+        at_rest(window, cx);
+        let shut = at(window, cx, 0);
+        let line = says(&shut).unwrap_or_else(|| panic!("the line speaks: {:?}", named(&shut, "chat-")));
+        assert!(line.starts_with("running-find-"), "the command line: {line}");
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn a_short_command_that_says_what_it_does_is_said_by_its_command_line_whatever_the_agent_said_it_is_for(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, _view) = grouped_window(cx, true, a_run_that_ends_in("cargo build", Some("Build the binary the e2e run needs")));
+    cx.update_window(handle, |_, window, cx| {
+        at_rest(window, cx);
+        let shut = at(window, cx, 0);
+        assert_eq!(says(&shut), Some("running-cargo-build"), "{:?}", named(&shut, "chat-live"));
+    })
+    .unwrap();
+}
+
+#[gpui_kit::test]
+fn the_row_of_a_command_is_drawn_as_it_is_without_the_words_of_what_it_is_for(cx: &mut TestAppContext) {
+    // His word of 2026-11-17 (A948c): the row of a command has no dim line of what it is for, no seconds with a Stop and no end line of a program left running. The words that the live
+    // line says come to the window beside the call, and nothing that the row draws is made of them.
+    let told = vec![message("count the lines"), Event::Started, began("b1", LONG, "execute")];
+    let (_guard, handle, terminal, _view) = chat_window(cx, true, told);
+    cx.update_window(handle, |_, window, cx| {
+        let before: Vec<(f32, Drawn)> = [300.0, 700.0].into_iter().map(|width| (width, drawn_at(window, cx, width).into_iter().collect())).collect();
+        terminal.update(cx, |terminal, cx| {
+            terminal.hears(&[purpose("b1", "Count the lines of the Rust files")], cx);
+            cx.notify();
+        });
+        assert_eq!(terminal.read(cx).chat().and_then(|log| log.purpose_of("b1")), Some("Count the lines of the Rust files"), "the window was told");
+        for (width, without) in before {
+            let with: Drawn = drawn_at(window, cx, width).into_iter().collect();
+            assert_eq!(with.keys().collect::<Vec<_>>(), without.keys().collect::<Vec<_>>(), "at {width}: the same things are drawn with the words");
+            for (name, put) in &with {
+                let was = without[name];
+                assert!(
+                    (put.0 - was.0).abs() < 0.5 && (put.1 - was.1).abs() < 0.5 && (put.2 - was.2).abs() < 0.5 && (put.3 - was.3).abs() < 0.5,
+                    "at {width}: {name} stands where it stood: {put:?} and {was:?}"
+                );
+            }
+            for extra in ["chat-command-", "chat-stop-command", "chat-run-ended", "chat-live"] {
+                assert!(named(&with, extra).is_empty(), "at {width}: nothing named {extra}* is drawn: {:?}", named(&with, "chat-"));
+            }
+            assert!(with.keys().any(|name| name.starts_with("chat-tool-")), "at {width}: the row of the command is drawn: {:?}", named(&with, "chat-"));
+        }
+    })
+    .unwrap();
+}
