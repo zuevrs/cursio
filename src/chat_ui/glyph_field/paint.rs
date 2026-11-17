@@ -64,8 +64,8 @@ const FLOOR_LEVELS: f32 = 4.5;
 
 /// The glow's alpha at its middle, four to six per cent: where the light is the text's own ink (`plain`) and where it is an agent's colour (dimmer than the text,
 /// so it takes more), each in a dark look and in a light one.
-const GLOW_PLAIN: (f32, f32) = (0.0, 0.0);
-const GLOW_COLOUR: (f32, f32) = (0.0, 0.0);
+const GLOW_PLAIN: (f32, f32) = (0.05, 0.04);
+const GLOW_COLOUR: (f32, f32) = (0.06, 0.05);
 
 /// The inks of the field for a theme and a look of the agents' marks.
 #[derive(Clone, Copy, Debug, PartialEq)]
