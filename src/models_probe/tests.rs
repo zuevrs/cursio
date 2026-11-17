@@ -150,7 +150,8 @@ fn sh(name: &str, script: &str, within: Duration) -> Result<String, String> {
 /// Whether the process with this number is gone, asked for a moment (a process that was killed is a zombie until the one that holds it lets it go).
 #[cfg(unix)]
 fn gone(pid: i32) -> bool {
-    for _ in 0..100 {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(5));
+    while Instant::now() < until {
         // SAFETY: signal 0 only asks whether the process is there.
         if unsafe { libc::kill(pid, 0) } != 0 {
             return true;
@@ -162,7 +163,8 @@ fn gone(pid: i32) -> bool {
 
 #[cfg(unix)]
 fn pid_in(file: &Path) -> i32 {
-    for _ in 0..100 {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(2));
+    while Instant::now() < until {
         if let Some(pid) = std::fs::read_to_string(file).ok().and_then(|text| text.trim().parse().ok()) {
             return pid;
         }
@@ -192,7 +194,7 @@ fn a_command_that_never_ends_is_ended_at_the_limit_with_what_it_started() {
     let ended = run_command(Path::new("/bin/sh"), &["-c", &script], dir, Duration::from_millis(600));
     let why = ended.expect_err("it did not answer");
     assert!(why.contains("did not answer"), "{why}");
-    assert!(then.elapsed() < Duration::from_secs(10), "the limit was kept: {:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "the limit was kept: {:?}", then.elapsed());
     assert!(gone(pid_in(&started)), "what the program started is ended with it");
 }
 
@@ -202,7 +204,7 @@ fn a_command_that_prints_without_end_is_stopped_at_four_mebibytes() {
     let then = Instant::now();
     let why = sh("probe-run-flood", "yes provider/model | head -c 9000000", Duration::from_secs(30)).expect_err("more than a list can be");
     assert!(why.contains("more than 4 MiB"), "{why}");
-    assert!(then.elapsed() < Duration::from_secs(20), "{:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)), "{:?}", then.elapsed());
 }
 
 #[cfg(unix)]
@@ -214,7 +216,7 @@ fn a_command_that_ends_and_leaves_a_child_with_its_output_is_not_waited_for() {
     let script = format!("sleep 60 &\necho $! > '{}'\necho p/m", started.display());
     let then = Instant::now();
     assert_eq!(run_command(Path::new("/bin/sh"), &["-c", &script], dir, Duration::from_secs(20)), Ok("p/m\n".to_string()));
-    assert!(then.elapsed() < Duration::from_secs(10), "the child that holds the pipe is ended, not waited for: {:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(10)), "the child that holds the pipe is ended, not waited for: {:?}", then.elapsed());
     assert!(gone(pid_in(&started)));
 }
 
@@ -359,7 +361,7 @@ fn a_million_short_lines_that_fit_are_read_to_their_end_and_make_one_model() {
     let said = sh("probe-run-million", "yes a/b | head -n 1000000", Duration::from_secs(30)).expect("four million bytes fit in what is read");
     assert_eq!(said.lines().count(), 1_000_000);
     assert_eq!(parse(Parse::Slugs, &said), rows(&[("a/b", "a/b")]), "each value once, whatever the number of lines");
-    assert!(then.elapsed() < Duration::from_secs(25), "{:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(25)), "{:?}", then.elapsed());
 }
 
 /// What a read leaves behind: the list in the one file that holds the lists, and nothing else of its own; the folder it ran in is taken away and no program of it is left.
