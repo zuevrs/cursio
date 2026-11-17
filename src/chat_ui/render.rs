@@ -21,28 +21,57 @@ fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
     keys.key == "/" && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
 }
 
-/// What the key of dictation says, in the words a tip says keys in (`⌃⌥V`; `Ctrl+Alt+V` on a PC), as the settings give it: none where dictation is off or the key is no key that the
-/// window can read. The settings are read from the file at most once in `DICTATION_KEY_KEEP`, never at each frame (a tip is asked for at every draw of the Thread).
-fn dictation_key_words() -> Option<String> {
+/// Whether dictation is on in the settings, and its key in the words of a tip (`dictation_settings`).
+type Dictation = (bool, Option<String>);
+
+/// What the settings say of dictation: whether it is on, and its key in the words a tip says keys in (`⌃⌥V`; `Ctrl+Alt+V` on a PC; none where it is off or the key is no key that the
+/// window can read). The settings are read from the file at most once in `DICTATION_KEEP`, never at each frame (the button and its tip are made at every draw of the Thread).
+fn dictation_settings() -> Dictation {
     thread_local! {
-        static KEPT: RefCell<Option<(Instant, Option<String>)>> = const { RefCell::new(None) };
+        static KEPT: RefCell<Option<(Instant, Dictation)>> = const { RefCell::new(None) };
+    }
+    #[cfg(test)]
+    if DICTATION_OFF_IN_TEST.with(|off| off.get()) {
+        return (false, None);
     }
     KEPT.with(|kept| {
         let mut kept = kept.borrow_mut();
-        if let Some((at, words)) = kept.as_ref()
-            && at.elapsed() < DICTATION_KEY_KEEP
+        if let Some((at, said)) = kept.as_ref()
+            && at.elapsed() < DICTATION_KEEP
         {
-            return words.clone();
+            return said.clone();
         }
         let config = config_of_the_thread();
-        let words = config.voice.enabled.then(|| crate::hotkey::parse(&config.voice.key).ok().map(|key| key.describe())).flatten();
-        *kept = Some((Instant::now(), words.clone()));
-        words
+        let said = (config.voice.enabled, config.voice.enabled.then(|| crate::hotkey::parse(&config.voice.key).ok().map(|key| key.describe())).flatten());
+        *kept = Some((Instant::now(), said.clone()));
+        said
     })
 }
 
-/// How long what the settings said of the dictation key is kept (`dictation_key_words`): a key that was changed in the settings is in the tip within a few seconds.
-const DICTATION_KEY_KEEP: Duration = Duration::from_secs(3);
+#[cfg(test)]
+thread_local! {
+    /// A test that wants dictation off in the settings says so here (the settings file is not read in a test, `config_of_the_thread`); the thread is the test's own.
+    static DICTATION_OFF_IN_TEST: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test says that dictation is off in the settings, or on again (`DICTATION_OFF_IN_TEST`).
+#[cfg(test)]
+pub(super) fn dictation_off_in_test(off: bool) {
+    DICTATION_OFF_IN_TEST.with(|cell| cell.set(off));
+}
+
+/// The key of dictation as its tip says it (`dictation_settings`).
+fn dictation_key_words() -> Option<String> {
+    dictation_settings().1
+}
+
+/// Whether dictation is on in the settings: the microphone is offered in Send's place while nothing is written (`ChatView::draw`).
+fn dictation_is_on() -> bool {
+    dictation_settings().0
+}
+
+/// How long what the settings said of dictation is kept (`dictation_settings`): a change made in the settings is in the button and its tip within a few seconds.
+const DICTATION_KEEP: Duration = Duration::from_secs(3);
 
 /// What the pill over the field says that the agent is doing, in the two parts it is set in: the first word, which is the verb
 /// (`Reading`, `Searching`, `Editing`) and shimmers while motion is wanted, and the rest of it.
@@ -537,13 +566,19 @@ impl ChatView {
         }
         let clip = (self.local && usable).then(|| named(plus_button(theme, cx.entity().downgrade(), cx), || "chat-attach".to_string()));
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
+        // Nothing is written, nothing waits to be stopped and dictation is on (the owner's A959, P2; Cursor's field does it): the round button in Send's place is the microphone, the fill of a lit Send
+        // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
+        // written the arrow Send comes back and the bare microphone stands beside it, as it always did; where dictation is off, or the Thread cannot take words, the muted arrow stays.
+        let mic_here = usable && !sending && !as_stop && dictation_is_on();
+        // While a turn runs with nothing written, the Stop stands in the same place and the bare microphone stays away too, so that the model's chip does not move when a turn begins or ends.
+        let stop_in_place = as_stop && dictation_is_on();
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
-        let voice = usable.then(|| {
+        let voice = (usable && !mic_here && !stop_in_place).then(|| {
             named(
                 round_button("chat-voice", assets::MIC, theme, slots::HEIGHT)
                     .stop("chat-voice")
                     // The key of dictation is in its tip, as the settings give it (`dictation_key_words`).
-                    .tooltip(widgets::tip("Dictate", None, dictation_key_words(), theme))
+                    .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
             )
@@ -553,7 +588,8 @@ impl ChatView {
         // what is attached and what the bar measured last).
         let shape = self.settle_shape(files.is_some(), window, cx);
         let action = {
-            let lit = sending || as_stop;
+            // The microphone in Send's place has the fill of a lit Send: it is lit for the change from one look to another (the arrow that comes with the first word is no fade out of a muted one).
+            let lit = sending || as_stop || mic_here;
             // The button is muted when there is nothing to send and in the accent when there is: it changes from one to the other, not in a
             // blink. Send is a little smaller at the moment it becomes lit, and grows to its size.
             self.morph = self.morph.look(lit, as_stop);
@@ -561,7 +597,10 @@ impl ChatView {
             // What the button is made of is one function, which the field of a side's card asks too (`cards::send_colours`).
             let colours_of = |lit: bool, as_stop: bool| send_colours(theme, lit, as_stop);
             let colours = colours_of(lit, as_stop);
-            forget_named(if as_stop { "chat-send" } else { "chat-stop" });
+            forget_named(if as_stop || mic_here { "chat-send" } else { "chat-stop" });
+            if mic_here {
+                forget_named("chat-stop");
+            }
             forget_named("chat-stop-spinner");
             if as_stop {
                 // Stop is the round button that Send is, with the stop square in it and no word, in the same place and of the same size: one
@@ -570,8 +609,8 @@ impl ChatView {
                 let button = self.stop_button(colours, from, epoch, cx);
                 named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), || "chat-stop".to_string())
             } else {
-                // Send is the arrow at the size of a button's picture.
-                let id = "chat-send";
+                // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
+                let id = if mic_here { "chat-voice" } else { "chat-send" };
                 let button = div()
                     .id(id)
                     .relative()
@@ -589,19 +628,27 @@ impl ChatView {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
-                    .child(glyph(assets::SEND, crate::controls::ICON, colours.text));
-                // What the keys do now is what the tip and the button's name say (`send_ways`: `Send`, or `Queue` and `Steer` while a turn is at
-                // work). With no turn at work they are the two rows and the arrow that this button has always had.
-                let facts = self.send_facts(cx);
-                let ways = send_ways::ways(facts);
-                let tip = send_ways::tip(facts);
-                let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
-                // A screen reader is told what a press does: the button has no word of its own, only the arrow.
-                let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
-                // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
-                let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
-                    .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)));
+                    .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text));
+                let button = if mic_here {
+                    // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
+                    let button = button.role(gpui_kit::Role::Button).aria_label(tr!("Dictate"));
+                    crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
+                        .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
+                        .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate))
+                } else {
+                    // What the keys do now is what the tip and the button's name say (`send_ways`: `Send`, or `Queue` and `Steer` while a turn is at
+                    // work). With no turn at work they are the two rows and the arrow that this button has always had.
+                    let facts = self.send_facts(cx);
+                    let ways = send_ways::ways(facts);
+                    let tip = send_ways::tip(facts);
+                    let rows: Vec<widgets::TipRow> = tip.rows.into_iter().map(|(words, key)| (SharedString::from(words), key.map(SharedString::from))).collect();
+                    // A screen reader is told what a press does: the button has no word of its own, only the arrow.
+                    let button = button.role(gpui_kit::Role::Button).aria_label(ways.plain.word());
+                    // One stop for both: it is the same button that changes into the other, and the keyboard stays on it while it does.
+                    crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), id, &theme)
+                        .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
+                };
                 // Only a button that changed fades; the first one is as it is.
                 let from = colours_of(self.morph.from_lit, false);
                 let faded = if epoch == 0 {
