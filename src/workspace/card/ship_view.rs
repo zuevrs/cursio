@@ -69,10 +69,11 @@ pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: 
 
 /// What the Changes view says when there is nothing to list: that nothing has changed, or that the folder is not in a git
 /// repository and what to do about it (a quiet picture and a line, `controls::state_block`).
-fn empty_changes(in_repository: bool, theme: Theme) -> StateBlock {
+fn empty_changes(in_repository: bool, branch: Option<&str>, theme: Theme) -> StateBlock {
+    // A clean branch says `No changes` and, under it, which branch it is (design65, his A949j: `nothing_changed_line`).
     state_block(Phase::Empty, Room::Panel, nothing_changed(in_repository), &theme)
         .icon(assets::GIT_BRANCH)
-        .hint(nothing_changed_hint(in_repository))
+        .hint(nothing_changed_line(in_repository, branch))
         .named("state-changes-empty")
 }
 
@@ -235,7 +236,7 @@ impl Workspace {
         let ship = &self.files.card.ship;
         let again = |cx: &mut Context<Self>| Way::retry("changes-try-again", cx.listener(|this, _: &ClickEvent, _, cx| this.ship_again(cx)));
         match &ship.trouble {
-            Some(gitops::Error::NotARepo) => return empty_changes(false, theme).into_any_element(),
+            Some(gitops::Error::NotARepo) => return empty_changes(false, None, theme).into_any_element(),
             Some(gitops::Error::NoGit) => {
                 let (title, line) = no_git_words(self.machine.as_deref());
                 return StateBlock::failed(Room::Panel, title, Why::plain(line), again(cx), &theme).named("state-changes-nogit").into_any_element();
@@ -246,7 +247,7 @@ impl Workspace {
         let end = (low && ship.read.is_some()).then(|| self.ship_foot(window, cx, true));
         let list = match &ship.read {
             Some(_) => self.ship_list(width, end, window, cx),
-            None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), theme).into_any_element(),
+            None if tree.changes().is_empty() && ship.trouble.is_none() => empty_changes(self.in_repository(tree), tree.branch(), theme).into_any_element(),
             // What git said is the line under the sentence, in the font of the terminal.
             None => match &ship.trouble {
                 Some(error) => {
@@ -465,7 +466,7 @@ impl Workspace {
         }
         if rows.is_empty() {
             self.files.card.changes_rows_drawn.set(0);
-            list = list.child(empty_changes(self.in_repository(tree), theme));
+            list = list.child(empty_changes(self.in_repository(tree), tree.branch(), theme));
             return widgets::scrolling(list.children(end), &self.files.card.scroll_changes).into_any_element();
         }
         let review = self.files.card.review.as_ref().filter(|review| review.root == tree.root());
@@ -506,6 +507,10 @@ impl Workspace {
                 let here: Vec<(usize, &Row)> = places.iter().map(|&place| (place, &rows[place])).collect();
                 list = list.child(self.ship_group_head(*section, here.len(), (turn_shown, stage_all_on == Some(*section)), head_cut, cx));
                 cursor_y += GROUP;
+                // A group folded to its head lists none of its files, and what it holds is not counted against the most that is listed (`ship_visual_rows` leaves it out as well).
+                if self.files.card.groups_folded.contains(section) {
+                    continue;
+                }
                 let remaining = MOST_LISTED.saturating_sub(listed_total);
                 let shown = &here[..here.len().min(remaining)];
                 let group_base = listed_total;
@@ -569,7 +574,8 @@ impl Workspace {
             Section::Group(Group::Changes) if turn_shown => "Other changes",
             Section::Group(group) => group.label(),
         };
-        let head = heading(group_words(label, count, cut), theme);
+        let folded = self.files.card.groups_folded.contains(&section);
+        let conflicts = section == Section::Group(Group::Conflicts);
         let staged = section == Section::Group(Group::Staged);
         let button = if staged {
             Some(("ship-unstage-all", "Unstage all", "Take everything out of the next commit"))
@@ -578,13 +584,36 @@ impl Workspace {
         } else {
             None
         };
-        // The pill is drawn 22 high and found in 24 (`controls::hit_tall`): the handlers and the name are of the box, the pill is its face.
+        // The head is a row as every row is, 26 points tall: a faint arrow that says whether the files of the group are listed, the small grey label with its count, and the group's one button at the
+        // end; a step of space over it sets the group apart (no line does, `GROUP_GAP`). A press on it folds the group into it, and the others are as they were.
+        let name = format!("ship-group-{}", crate::probe::slug(label, || "group".to_string()));
+        let head = div()
+            .id(SharedString::from(name.clone()))
+            .flex_none()
+            .h(px(GROUP_HEAD))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .rounded(px(controls::RADIUS))
+            .cursor_pointer()
+            .hover_tone(&theme, Tone::Panel)
+            .pressed_tone(&theme, Tone::Panel)
+            .text_size(px(11.0))
+            .font_weight(gpui_kit::FontWeight::MEDIUM)
+            .text_color(if conflicts { theme.danger } else { theme.text_faint })
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.ship_fold_group(section, cx)))
+            .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
+            .child(SharedString::from(group_words(label, count, cut)));
+        // The pill is drawn 22 high and found in 24 (`controls::hit_tall`): the handlers and the name are of the box, the pill is its face. A press on it is its own and does not fold the group.
         let head = match button {
             Some((id, label, help)) => head.child(div().flex_1()).child(probe::named(
                 controls::hit_tall(id, 22.0)
                     .tooltip(widgets::tip(help, None, None, theme))
+                    .on_mouse_down(MouseButton::Left, |_: &MouseDownEvent, _, cx| cx.stop_propagation())
                     .when(!busy, |button| {
                         button.on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
                             if staged {
                                 this.ship_unstage_all(window, cx);
                             } else {
@@ -597,12 +626,19 @@ impl Workspace {
             )),
             None => head,
         };
-        let head = if section == Section::Group(Group::Conflicts) {
-            head.text_color(theme.danger)
-        } else {
-            head
-        };
-        head.into_any_element()
+        div().flex_none().pt(px(GROUP_GAP)).child(probe::named(head, move || name)).into_any_element()
+    }
+
+    /// The head of a group folds its files into itself, or lists them again; the other groups are as they were.
+    fn ship_fold_group(&mut self, section: Section, cx: &mut Context<Self>) {
+        let folded = &mut self.files.card.groups_folded;
+        match folded.iter().position(|one| *one == section) {
+            Some(at) => {
+                folded.remove(at);
+            }
+            None => folded.push(section),
+        }
+        cx.notify();
     }
 
     /// One file of the list: how it differs (a quiet coloured letter), its name, and what it came to. The click on the row looks at
@@ -1876,7 +1912,11 @@ impl Workspace {
             _ => &[],
         };
         let mut out = Vec::new();
-        for (_, places) in turn_group::sections(&rows, turn) {
+        for (section, places) in turn_group::sections(&rows, turn) {
+            // A group folded to its head has no row drawn, so the keys have none of it to walk.
+            if self.files.card.groups_folded.contains(&section) {
+                continue;
+            }
             for place in places {
                 if out.len() >= MOST_LISTED {
                     break;

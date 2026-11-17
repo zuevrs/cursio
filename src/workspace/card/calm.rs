@@ -39,7 +39,8 @@ pub(super) fn list_row(id: impl Into<ElementId>, height: f32, theme: Theme) -> S
         .flex()
         .items_center()
         .gap(px(design::SM))
-        .rounded(px(design::R_CONTROL))
+        // A row as tall as a changed file is, which is a row of 26 points, has the corner of a small thing (design60: 6 up to 26 points tall, 10 from 28); a session's row is taller.
+        .rounded(px(if height <= change_row_height() { design::R_SMALL } else { design::R_CONTROL }))
         .cursor_pointer()
         .hover_tone(&theme, Tone::Raised)
         .pressed_tone(&theme, Tone::Raised)
