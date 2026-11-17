@@ -403,6 +403,35 @@ fn a_new_word_on_top_that_is_in_use_is_drawn_as_the_agent_says_it_and_a_track_th
     }
 }
 
+/// The effort in use that the agent never listed (`gone`, a level of another model): no stop and no row of the list is lit for it, and the chip says the agent's own word for its default
+/// level, `Default` where its list has none, and not the word that nobody named. The row of the menu says the same.
+#[test]
+fn an_effort_in_use_that_the_agent_never_listed_lights_no_stop_and_the_chip_says_the_default_word() {
+    let mut cells = 0;
+    for (label, who, said) in dialects() {
+        let base = settings_of(&said);
+        if control_of(who, &base).levels.is_empty() || !base.iter().any(is_effort) {
+            continue;
+        }
+        let control = holds(&format!("{label} / gone"), who, &effort_in_use_not_listed(base.clone()));
+        assert_eq!(control.levels.iter().filter(|level| level.current).count(), 0, "{label}: no level is lit for a word that the agent never listed");
+        let lit_rows = model_search::levels_plan(&control).iter().filter(|line| matches!(line, Line::Level(row) if row.current)).count();
+        assert_eq!(lit_rows, 0, "{label}: no row of the list is lit");
+        assert_eq!(Stops::of(&control), None, "{label}: no track has a handle to put");
+        // An omp model that does not reason says no word after its name at all (the note under its levels says why).
+        if control.levels_note.is_some() {
+            assert_eq!(level_words(&control), None, "{label}");
+            continue;
+        }
+        let own = control.levels.iter().map(|level| level.label.as_str()).find(|word| chat_options::is_usual(word) && !word.trim().is_empty()).unwrap_or("Default");
+        assert_eq!(level_words(&control).as_deref(), Some(own), "{label}: the chip says the agent's default word, and not the id that it never listed");
+        let row = model_menu::rows(&control).into_iter().find(|row| row.part == Part::Effort).map(|row| row.value);
+        assert_eq!(row.as_deref(), Some(own), "{label}: the row of the menu says the same");
+        cells += 1;
+    }
+    assert!(cells >= 7, "efforts were put in use ({cells})");
+}
+
 #[test]
 fn a_very_long_word_is_one_level_whole_in_the_plan_and_two_rows_of_one_name_are_two_rows() {
     for (label, who, said) in dialects() {

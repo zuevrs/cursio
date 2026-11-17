@@ -264,6 +264,26 @@ fn chip_level_of(effort: &chat::Setting) -> Option<String> {
     }
 }
 
+/// The agent's own word for the level that it begins in, from its own list: the first level that is the usual one (`Default`, `Provider default`, `Default (recommended)`), and `Default`
+/// where its list has none.
+fn default_level_word(levels: &[LevelRow]) -> String {
+    levels.iter().map(|level| level.label.as_str()).find(|word| !word.trim().is_empty() && is_usual(word)).map_or_else(|| tr!("Default").to_string(), str::to_string)
+}
+
+/// The agent's own word for the model that it begins with, from its own list of models, and `Default` where its list has none.
+fn default_model_word(rows: &[ModelRow]) -> String {
+    rows.iter().map(|row| row.title.as_str()).find(|word| !word.trim().is_empty() && is_usual(word)).map_or_else(|| tr!("Default").to_string(), str::to_string)
+}
+
+/// What the chip says after the name of the model of how much it thinks (`chip_level_of`), against the levels that the agent lists: a level in use that is none of them (the word of
+/// another model's levels, an id that the agent never named) is no level that anyone can name, no stop of the track is lit for it, and the chip says the agent's word for its default
+/// level and not the word that nobody named. The words of a switch (`Thinking off`, `Thinking on`) are kept: they are what it is, listed or not.
+fn chip_level_in(effort: &chat::Setting, levels: &[LevelRow]) -> Option<String> {
+    let word = chip_level_of(effort)?;
+    let unlisted = !levels.is_empty() && !levels.iter().any(|level| level.current);
+    if unlisted && !word.starts_with("Thinking ") { Some(default_level_word(levels)) } else { Some(word) }
+}
+
 fn model_thinks(choice: &chat::Choose, is_current: bool, has_multi_levels: bool) -> bool {
     if is_current && has_multi_levels {
         return true;
@@ -604,7 +624,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             } else {
                 effort.name.clone()
             };
-            (chip_level_of(effort), Some(effort.id.clone()), title, levels, levels_note)
+            (chip_level_in(effort, &levels), Some(effort.id.clone()), title, levels, levels_note)
         }
         (None, None) => (None, None, "Thinking".to_string(), Vec::new(), None),
     };
@@ -664,9 +684,11 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             })
             .collect();
         let searchable = rows.len() > 8;
+        // A model that the agent never named (no model in use, or one with no words) is its default one: the chip says the agent's own word for it, and not nothing.
+        let shown = [name, value].into_iter().find(|words| !words.trim().is_empty()).map_or_else(|| default_model_word(&rows), str::to_string);
         Some(ModelControl {
             id: setting.id.clone(),
-            chip: model_chip_label(name),
+            chip: model_chip_label(&shown),
             level,
             mark,
             searchable,
