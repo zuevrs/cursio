@@ -13,7 +13,7 @@
 //! on purpose: it ends by itself, and a motion that is drawn at 24 a second would be a step that the eye sees.
 //!
 //! What the patterns do not see, and why it needs no row: a one-shot `with_animation` (it ends by itself, and GPUI asks at every refresh only
-//! while it runs), and a timer of `cx.spawn` that notifies once (the mascot's rhythm, the Roll's wake: one notify for each wait, named by the
+//! while it runs), and a timer of `cx.spawn` that notifies once (the glyph field's rhythm, the Roll's wake: one notify for each wait, named by the
 //! code beside it). A loop is only ever `.repeat()` or `.repeat_synced()`, and those the patterns see.
 //!
 //! `idle_frames_tests` measures the loops on a window of GPUI's test platform and holds them to those numbers.
@@ -226,15 +226,7 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`FLASH` (700 ms) after the press; `wash` clears the flash and asks nothing when `done` reaches 1 or motion is not wanted. The glide is 100 ms (`design::motion::FOLLOW`): `Growth::at` says it is on its way only until then, and with no motion or in a stepped run it snaps and asks nothing",
     },
-    // A NEW row (b2019, F06): the corner creature that the room stops wanting goes out over 150 ms, as a picture of its own, and is no longer gone in the frame that the room ends in.
-    Row {
-        file: "src/chat_ui/mascot/paint.rs",
-        calls: 1,
-        what: "the corner creature goes out over 150 ms when its room ends, where it was gone in one frame",
-        when: When::Moving,
-        rate: Rate::Refresh,
-        reason: "`Mascot::leaving` is some only for the 150 ms after the room ended and none once that is over; with reduced motion, a scripted run or a stepped clock no leaving begins or none asks for a frame, so a Thread at rest asks nothing",
-    },
+    // His word of 2026-11-17 (A949h): the row of the corner creature's going out (b2019, F06) is gone with the creature, and its one call with it.
     Row {
         file: "src/chat_ui/motion.rs",
         calls: 1,
