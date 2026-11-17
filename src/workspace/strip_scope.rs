@@ -7,6 +7,10 @@
 //! and not the old one at the right end; a bar with no strip (the list put away, in its drawer) keeps the old one. A scope is a look and never a place for a tab: the window never
 //! moves, closes or hides a tab of its own for it.
 //!
+//! The list of the vertical tabs has the same chip (`build_vertical_list_project_chip`, his A983a, the answer to «в горизонтальной есть projects, а вертикальной нет»): the second row
+//! of its head holds it, made by the same function (`scope_chip_in`), reading the same state (`Workspace::strip_scope`), and the list shows only the tabs that the strip would
+//! (`sidebar::sections_in`). Its menu is this menu, hung under the chip that was pressed.
+//!
 //! What this file keeps true is one thing: the tab in front is always in the strip. Whatever puts a tab in front (a notification, the palette, the Board, a hook, ⌘1 to ⌘9 of a tab
 //! that is shown) moves the scope to that tab's project in the next frame (`settle_scope`), a tab that closes in front of a scope goes to a tab of the scope while it has one
 //! (`keep_to_scope`), and a scope that has no tab left is every project again.
@@ -34,6 +38,17 @@ const FIELD: f32 = 28.0;
 /// The menu is at least this wide, and never taller than this: more projects than fit scroll.
 const MENU_LEAST: f32 = 264.0;
 const MENU_MOST: f32 = 424.0;
+
+/// How the chip is made for the place it stands in (`scope_chip_in`): the bar's, or the second row of the list's head.
+#[derive(Clone, Copy)]
+struct Place {
+    /// The folder and the dot alone: no words, no chevron, no lock and no colour.
+    compact: bool,
+    /// The most it is wide, in points.
+    widest: f32,
+    /// Where its menu hangs from, in points of the window; none is the bar's place (`open_scope_menu`).
+    hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>,
+}
 
 // ---- what the menu says, as data ----------------------------------------------------------------------------------------------
 
@@ -463,9 +478,22 @@ impl Workspace {
     /// quiet dot for how the tabs that are out of the strip stand. A press opens the menu; a right press opens the project's own menu (its lock and its colour), for the scope or,
     /// with none, for the project of the tab in front. In a window under 576 points (`COMPACT_UNDER`) it is the folder and the dot, with no words, no chevron, no lock and no colour.
     pub(super) fn scope_chip(&self, window_width: f32, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let compact = window_width < COMPACT_UNDER;
+        self.scope_chip_in(Place { compact, widest: if compact { CHIP_LEAST } else { CHIP_MOST }, hangs: None }, agents, cx)
+    }
+
+    /// The same chip in the second row of the list's head (`sidebar.rs`, his A983a): it is never the folder alone (the narrowest column, 200 points, has this row to itself), it
+    /// is as wide as the room `room` that the column leaves it up to what a chip is at most, and its menu hangs under its own left edge, at `hangs`, where the bar's chip's hangs
+    /// from the bar's.
+    pub(super) fn scope_chip_in_list(&self, room: f32, hangs: gpui_kit::Point<gpui_kit::Pixels>, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        self.scope_chip_in(Place { compact: false, widest: room.clamp(CHIP_LEAST, CHIP_MOST), hangs: Some(hangs) }, agents, cx)
+    }
+
+    /// The one chip, made for the place it stands in: what it says, its press, its right press and its dot are the same wherever it is.
+    fn scope_chip_in(&self, place: Place, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let scope = self.strip_scope.clone();
-        let compact = window_width < COMPACT_UNDER;
+        let Place { compact, widest, hangs } = place;
         let open = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER);
         let locked = !compact && scope.as_deref().is_some_and(|root| self.is_project_locked(root));
         let colour = if compact { None } else { self.project_mark(scope.as_deref(), "strip-scope-colour".to_string()) };
@@ -479,14 +507,14 @@ impl Workspace {
                 .when(!compact, |chip| chip.chevron())
                 .selected(open)
                 .bright(scope.is_some())
-                .max_w(px(if compact { CHIP_LEAST } else { CHIP_MOST }))
+                .max_w(px(widest))
                 .children(colour)
                 .when(locked, |chip| {
                     chip.child(probe::named(div().flex_none().child(glyph(assets::LOCK, controls::ICON_SMALL, theme.text_faint)), || "strip-scope-lock".to_string()))
                 })
                 .children(status.map(|status| probe::named(div().flex_none().child(mark::alone(status, theme, ("strip-scope-busy", 0_u64))), || "strip-scope-dot".to_string())))
                 .tooltip(widgets::tip(tr!("Projects"), Some(tr!("Show the tabs of one project")), None, theme))
-                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_scope_menu(window, cx)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_scope_menu(hangs, window, cx)))
                 .when_some(about, |chip, root| {
                     chip.on_mouse_down(
                         MouseButton::Right,
@@ -501,21 +529,24 @@ impl Workspace {
         .into_any_element()
     }
 
-    /// Opens the menu under the chip, or puts it away when it is open.
-    pub(super) fn toggle_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens the menu under the chip that was pressed, or puts it away when it is open. `hangs` is where that chip says its menu hangs from; a chip that says none is the bar's.
+    pub(super) fn toggle_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         if self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER) {
             self.close_tab_menu(window, cx);
         } else {
-            self.open_scope_menu(window, cx);
+            self.open_scope_menu(hangs, window, cx);
         }
     }
 
-    /// The menu, hung from the chip: its left edge is where the chip's is (after the room for the window's lights and the clock of the Sessions, when the bar has it:
-    /// `sessions_clock_room`) and it begins under the bar's buttons' row.
-    pub(super) fn open_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    /// The menu, hung from the chip that was pressed: its left edge is where that chip's is and it begins two points under it. The bar's chip is the bar's first thing, after the room
+    /// for the window's lights and the clock of the Sessions, when the bar has it (`sessions_clock_room`), and the menu begins under the bar's buttons' row; the list's has its own place to say
+    /// (`scope_chip_in_list`), which is not the strip's left edge.
+    pub(super) fn open_scope_menu(&mut self, hangs: Option<gpui_kit::Point<gpui_kit::Pixels>>, window: &mut Window, cx: &mut Context<Self>) {
         let width = f32::from(crate::scale::viewport(window).width);
-        let left = left_room(window.is_fullscreen(), crate::scale::factor()) + self.sessions_clock_room(width);
-        let at = gpui_kit::point(gpui_kit::px(left), gpui_kit::px(self.bar_menu_top()));
+        let at = hangs.unwrap_or_else(|| {
+            let left = left_room(window.is_fullscreen(), crate::scale::factor()) + self.sessions_clock_room(width);
+            gpui_kit::point(gpui_kit::px(left), gpui_kit::px(self.bar_menu_top()))
+        });
         let (popup, field) = self.scope_popup(window, cx);
         self.show_tab_menu(LAYER, None, at, popup, window, cx);
         if let Some(menu) = self.sidebar.menu.as_mut() {
@@ -617,7 +648,8 @@ impl Workspace {
     pub(super) fn scope_report(&self, cx: &gpui_kit::App) -> String {
         let shown = (0..self.tabs.len()).filter(|ix| !self.out_of_scope(*ix)).count();
         let out_of_sight = self.out_of_sight_status(&self.agents(cx), cx).map(|status| format!(", out of sight: {}", format!("{status:?}").to_lowercase())).unwrap_or_default();
-        let mut report = format!("strip scope: {} ({shown} of {} tabs in the strip{out_of_sight})\n", self.scope_label(), self.tabs.len());
+        let place = if self.vertical() { "list" } else { "strip" };
+        let mut report = format!("strip scope: {} ({shown} of {} tabs in the {place}{out_of_sight})\n", self.scope_label(), self.tabs.len());
         if self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == LAYER) {
             report.push_str("strip scope menu: open\n");
         }

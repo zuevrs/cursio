@@ -107,14 +107,15 @@ fn the_chip_follows_the_project(cx: &mut TestAppContext) {
     assert!(!boxes_in(cx, handle, &workspace, None).contains_key("projects-chip"), "{layout:?}: the chip goes when the pane leaves the project");
 }
 
-/// With the tabs in the list the bar has no chip for a pane that is in a project either, and the one menu has no line for the way to the projects: the headings of the list are
-/// that way (`build297_sessions_in_the_list`).
+/// With the tabs in the list the bar has no chip for a pane that is in a project either, and the one menu has no line for the way to the projects: the list is that way
+/// (`build297_sessions_in_the_list`). MENDED (`build_vertical_list_project_chip`, his A983a, rule 8): the way is the chip in the second row of the list's head (`strip-scope-chip`,
+/// `list_project_chip_tests`) and no longer the headings of its projects; the old chip of the bar is still not drawn.
 #[gpui_kit::test]
 fn with_the_tabs_in_the_list_the_bar_has_no_chip_for_any_pane_and_the_menu_no_line_for_it(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = open(cx, TabsLayout::Vertical);
     for root in [None, Some("/work/alpha")] {
         let seen = boxes_in(cx, handle, &workspace, root);
-        assert!(!seen.contains_key("projects-chip"), "{root:?}: the list's headings are the projects, no chip: {:?}", seen.keys().collect::<Vec<_>>());
+        assert!(!seen.contains_key("projects-chip"), "{root:?}: the list's own chip is the way to the projects, the bar's old chip is not drawn: {:?}", seen.keys().collect::<Vec<_>>());
         assert_eq!(chip_line(cx, &workspace), "bar: projects chip: none", "{root:?}: and the describe names no chip");
         assert!(!menu_has_a_line_for(cx, &workspace, "projects-chip"), "{root:?}: and the one menu has no line for the way to the projects");
         assert!(seen.contains_key("side-search"), "{root:?}: the search is the list's head's: {:?}", seen.keys().collect::<Vec<_>>());

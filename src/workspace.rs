@@ -910,6 +910,9 @@ mod limit_resume_hand_window_tests;
 // The clock is back in the strip: the button that opens the Sessions panel, first after the lights, and its line in the menu where a person hid it (`build_horizontal_sessions_door`, his A983b).
 #[cfg(all(test, feature = "offscreen"))]
 mod sessions_clock_window_tests;
+// The vertical list's own chip of the projects in the second row of its head, and the list it narrows (`build_vertical_list_project_chip`, his A983a).
+#[cfg(all(test, feature = "offscreen"))]
+mod list_project_chip_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

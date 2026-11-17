@@ -969,7 +969,7 @@ impl Workspace {
         let id = tab.id;
         let next = self.tabs.get(ix + 1).map(|tab| tab.id);
         let rows = self.sidebar_rows(cx);
-        let sections = self.sidebar_sections(&rows, cx);
+        let sections = self.sidebar_sections(&rows, self.list_narrowed_now(), cx);
         let anchor = crate::sidebar::anchor_of(&rows, &sections, ix);
         // Pictures of tabs that were closed a moment ago and stood before this one, or under it, now stand before the
         // one after it, or under the one above: they do not jump to the end.
