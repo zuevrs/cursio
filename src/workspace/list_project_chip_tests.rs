@@ -8,6 +8,7 @@ use super::strip_scope::Target;
 use super::strip_scope_tests::{Places, Scene, open_knowing, pick, report, scope_of, settle, with};
 use super::*;
 use crate::config::{TabsHide, TabsLayout, TabsSide};
+use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 
 /// Three projects that each have tabs: `alpha` has `a one` and `a two` (places 0 and 2), `beta` has `b one` and `b two` (1 and 4), `elsewhere` has `loose` (3).
