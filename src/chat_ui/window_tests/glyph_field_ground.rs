@@ -75,3 +75,43 @@ fn with_the_setting_off_there_is_no_ground_no_lift_no_rim_no_glow_and_no_letters
     .unwrap();
 }
 
+#[gpui_kit::test]
+fn at_rest_every_glyph_of_the_middle_third_reads_four_levels_over_the_ground_in_every_scheme_and_look_of_the_marks(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    let (width, height) = (900.0f32, 700.0f32);
+    rested(cx, handle, &view, width, height);
+    let mut counted = 0usize;
+    for icons in [AgentIcons::Plain, AgentIcons::Colour] {
+        widgets::set_agent_icons(icons);
+        let all: Vec<Theme> = schemes::all().iter().map(Theme::from_scheme).chain([Theme::new(Appearance::Dark).glassy(), Theme::new(Appearance::Light).glassy()]).collect();
+        for theme in all {
+            let (rest, plan) = cx
+                .update_window(handle, |_, window, cx| {
+                    view.update(cx, |view, cx| view.set_theme(theme, cx));
+                    view.update(cx, |_, cx| cx.notify());
+                    window.render_frame(cx);
+                    (painted(), ground())
+                })
+                .unwrap();
+            let (rest, plan) = (rest.expect("the field rests drawn"), plan.expect("on its ground"));
+            assert_eq!((rest.moment.lit, rest.lit), (0.0, 0), "it is the rest: no light, no lit cell");
+            let (cols, rows) = engine::grid(width, height);
+            let field = engine::Field::new(rest.seed, rest.moment, (width, height));
+            let statics: Vec<engine::Static> = (0..rows).flat_map(|row| (0..cols).map(move |col| engine::static_of(rest.seed, col, row))).collect();
+            for row in rows / 3..2 * rows / 3 {
+                let first = (row * cols) as usize;
+                field.row(row, &statics[first..first + cols as usize], |col, cell| {
+                    if cell.glyph.is_none() || cell.presence < 0.999 || cell.before.is_some() || cell.fresh < 0.999 {
+                        return;
+                    }
+                    counted += 1;
+                    let ground = plan.over(pane(theme), (col as f32 + 0.5) * CELL_W, (row as f32 + 0.5) * CELL_H);
+                    let read = (luma(over(ink(&rest.inks, cell.weight, cell.gain, cell.light, rest.fade), ground)) - luma(ground)).abs();
+                    assert!(read >= 4.0, "{icons:?}: a glyph at col {col}, row {row} reads {read:.2} levels over the ground");
+                });
+            }
+        }
+    }
+    assert!(counted > 10_000, "the window met only {counted} cells");
+}

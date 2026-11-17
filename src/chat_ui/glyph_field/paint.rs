@@ -60,7 +60,7 @@ const TINT_FULL: f32 = 0.5;
 
 /// What a glyph at rest reads over the pane at the very least, in levels of the screen (the luma of an 8-bit pixel, which is what a still picture of the room is
 /// measured in): the owner's desk read +2 to +3 in the lower third of the room and asked for four, and the half level over it is for the pixel that is rounded.
-const FLOOR_LEVELS: f32 = 0.0;
+const FLOOR_LEVELS: f32 = 4.5;
 
 /// The glow's alpha at its middle, four to six per cent: where the light is the text's own ink (`plain`) and where it is an agent's colour (dimmer than the text,
 /// so it takes more), each in a dark look and in a light one.
@@ -538,6 +538,52 @@ mod tests {
         let (hue, brightness) = share_of(TINT_FULL);
         assert!((hue - 1.0).abs() < 1e-5 && brightness <= 0.5 + 1e-5, "from {TINT_FULL} of the light the colour is whole ({hue}), the alpha at {brightness}");
         assert_eq!(share_of(0.0).0, 0.0, "and no light has no hue");
+    }
+
+    #[test]
+    fn a_glyph_that_stands_whole_at_rest_in_the_middle_third_reads_four_levels_over_the_pane_in_every_scheme() {
+        // design63: the picture that stays (no calm, so no breath and no light) of two panes and a few seeds: every cell of the middle third that stands whole is
+        // at least four levels of luma over the pane, whatever the scheme and whichever way the light is.
+        let mut counted = 0usize;
+        for (name, theme) in &themes() {
+            let ground = pane(*theme);
+            for agent in [None, Some(0xD97757u32)] {
+                let inks = Inks::of(theme, agent);
+                for seed in 1..=4u64 {
+                    for (width, height) in [(900.0f32, 700.0f32), (640.0, 600.0)] {
+                        let (cols, rows) = engine::grid(width, height);
+                        let field = Field::new(seed, engine::Moment::STILL, (width, height));
+                        let statics: Vec<Static> = (0..rows).flat_map(|row| (0..cols).map(move |col| engine::static_of(seed, col, row))).collect();
+                        for row in rows / 3..2 * rows / 3 {
+                            let first = (row * cols) as usize;
+                            field.row(row, &statics[first..first + cols as usize], |col, cell| {
+                                if cell.glyph.is_none() || cell.presence < 0.999 || cell.before.is_some() || cell.fresh < 0.999 {
+                                    return;
+                                }
+                                counted += 1;
+                                let step = (luma(over(ink(&inks, cell.weight, cell.gain, cell.light, 1.0), ground)) - luma(ground)).abs();
+                                assert!(step >= 4.0, "{name} ({agent:?}) seed {seed} {width}x{height} col {col} row {row}: a glyph at rest reads {step:.2} levels over the pane");
+                            });
+                        }
+                    }
+                }
+            }
+        }
+        assert!(counted > 10_000, "the table met only {counted} cells");
+    }
+
+    #[test]
+    fn the_floor_is_the_least_a_cell_has_whatever_its_depth_and_it_holds_the_words_where_they_are() {
+        for (name, theme) in &themes() {
+            let inks = Inks::of(theme, None);
+            let ground = pane(*theme);
+            let step = (luma(over(Hsla { a: inks.floor, ..inks.neutral }, ground)) - luma(ground)).abs();
+            assert!((FLOOR_LEVELS - 0.05..FLOOR_LEVELS + 0.05).contains(&step), "{name}: the floor reads {step:.2} levels, not {FLOOR_LEVELS}");
+            assert!(inks.floor <= inks.neutral_alpha.1 + 1e-6, "{name}: the floor {} is over the strongest ink {}", inks.floor, inks.neutral_alpha.1);
+            // A cell at the quietest of the depth, with the breath at its ebb, has the floor, and a share of a cell that is not whole is a share of it.
+            assert_eq!(ink(&inks, 0.0, 0.05, 0.0, 1.0).a, inks.floor, "{name}");
+            assert!((ink(&inks, 0.0, 0.05, 0.0, 0.5).a * 2.0 - inks.floor).abs() < 1e-6, "{name}");
+        }
     }
 
     #[test]
