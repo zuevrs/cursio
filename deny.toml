@@ -23,8 +23,8 @@ targets = [
 version = 2
 # A version its author took back is not one to build on.
 yanked = "deny"
-# Why an advisory is let through, one by one, with the reason. These seven say
-# that a crate has no maintainer any more; none is a hole, and all seven come
+# Why an advisory is let through, one by one, with the reason. These eight say
+# that a crate has no maintainer any more; none is a hole, and all eight come
 # with GPUI (the interface toolkit), which has to move off them: when it does,
 # an entry that is not needed any more is told, and goes.
 ignore = [
@@ -35,6 +35,7 @@ ignore = [
     { id = "RUSTSEC-2026-0370", reason = "`zvariant`, unmaintained (merged into zbus 6): comes with gpui-pre-linux, through accesskit_unix, atspi and zbus; Linux only" },
     { id = "RUSTSEC-2026-0371", reason = "`zbus_names`, unmaintained (merged into zbus 6): comes with gpui-pre-linux, through accesskit_unix and atspi; Linux only" },
     { id = "RUSTSEC-2026-0372", reason = "`zvariant_derive`, unmaintained (merged into zbus 6): comes with gpui-pre-linux, through zvariant; Linux only" },
+    { id = "RUSTSEC-2026-0543", reason = "`chrono`, unmaintained (all versions): comes with gpui-base, gpui-component and gpui-pre, none of it is ours; the advisory names jiff and time as the ways out, and GPUI has to take one" },
 ]
 
 [licenses]
