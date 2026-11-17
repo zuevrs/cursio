@@ -153,6 +153,8 @@ mod new_room_glide;
 mod field_glide;
 mod field_boxes;
 mod composer_axis;
+// The chips of the line under the field, as the owner's A959 draws them like Cursor's: one kind of chip, the place the Thread runs, the menu of the `+`, the mic in the send's place.
+mod foot_chip_kind;
 mod composer_menu_still;
 mod field_edges;
 mod silent_start;

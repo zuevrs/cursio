@@ -18,6 +18,8 @@
 //! menu of a chip stands under the card's top): nothing else keeps a number of the field's height.
 
 use super::*;
+use crate::theme::contrast;
+use gpui_kit::svg;
 
 /// How many rows of text the field has when nothing is written, and the most that it grows to; past that the text scrolls inside.
 pub(super) const REST_ROWS: usize = 1;
@@ -32,6 +34,57 @@ pub(super) const FOOT_ROW: f32 = FOOT_CHIP;
 /// chip's box, the press, still begins `S2` before it (the owner's A933e: the line stood 4 to 8 points right of that axis, as if it were no part of the form). The right end of
 /// the line is `SIDE_CONTROLS` in, where the Send ends.
 pub(super) const FOOT_LEFT: f32 = SIDE - S2;
+/// How much of the text's own ink a chip of the foot line has while nothing points at it (the owner's A959, P8: one kind of chip for the whole line under the field, with no
+/// fill at rest and none under the pointer; what lights up under the pointer is the ink, which is the whole of it then).
+pub(super) const FOOT_INK_REST: f32 = 0.74;
+/// The step by which the share of a chip's ink is raised where `FOOT_INK_REST` of the text is not read on the pane (a scheme whose own text is quiet).
+const FOOT_INK_STEP: f32 = 0.02;
+
+/// The ink of a chip of the foot line: `rest` while nothing points at it, `pointed` under the pointer and while it is pressed.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct FootInk {
+    pub(super) rest: gpui_kit::Hsla,
+    pub(super) pointed: gpui_kit::Hsla,
+}
+
+/// The ink that every chip of the foot line has (`FootInk`): the text of the theme at `FOOT_INK_REST` of itself, or at the least more that is read on the pane (4.5 : 1, as the
+/// quiet words of the Thread are: `dim`), and the whole text where the pointer is. The chip has no fill to go with it, at rest or under the pointer: the chain, the access, the
+/// chips of the settings, the isolation, the overflow and the place the Thread runs are all of this one kind.
+pub(super) fn foot_ink(theme: Theme) -> FootInk {
+    let ground = pane(theme);
+    let reads = |share: f32| contrast(over(theme.text.opacity(share), ground), ground) >= READABLE;
+    let share = (0..)
+        .map(|step| FOOT_INK_REST + step as f32 * FOOT_INK_STEP)
+        .take_while(|share| *share < 1.0)
+        .find(|share| reads(*share))
+        .unwrap_or(1.0);
+    let rest = theme.text.opacity(share);
+    FootInk { rest, pointed: theme.text }
+}
+
+/// The look of the library's button for a chip of the foot line with no fill of its own (`foot_ink`): no fill at rest and none under the pointer, and a press that is a little lit as every
+/// button's is. The library gives a custom button the same ink at rest and under the pointer, so the variant has the WHOLE ink and the button is given the rest ink as its own
+/// `text_color` (`foot_chip`), which the library lays under its hover style: the words and the pictures that take their colour from the button light up under the pointer.
+pub(super) fn foot_variant(theme: Theme, cx: &App) -> ButtonCustomVariant {
+    let none = theme.pill_hover.opacity(0.0);
+    ButtonCustomVariant::new(cx).color(none).foreground(foot_ink(theme).pointed).hover(none).active(crate::design::press(&theme))
+}
+
+/// The group that every chip of the foot line is, so that a picture on it knows when the pointer is on the chip and lights with its words (`foot_picture`). The chips stand side by side and
+/// none is inside another, so one name is enough: a picture asks the chip it stands in.
+pub(super) const FOOT_GROUP: &str = "chat-foot-chip";
+
+/// A button of the library made a chip of the foot line (`foot_variant`): its rest ink is the one of `foot_ink`, and it is the group that its picture lights with.
+pub(super) fn foot_chip(button: Button, theme: Theme) -> Button {
+    button.text_color(foot_ink(theme).rest).group(FOOT_GROUP)
+}
+
+/// A picture on a chip of the foot line, in the rest ink of the chip's words and, while the pointer is on the chip (`FOOT_GROUP`), in the whole ink, so it lights with the words. A
+/// picture takes no colour from the box it stands in (GPUI paints it in the colour of its OWN style, and a picture with none draws nothing), so the ink is said here.
+pub(super) fn foot_picture(path: &'static str, size: f32, theme: Theme) -> gpui_kit::Svg {
+    let ink = foot_ink(theme);
+    svg().path(path).size(px(size)).flex_none().text_color(ink.rest).group_hover(FOOT_GROUP, move |style| style.text_color(ink.pointed))
+}
 /// A row of the text: the line of the prose as GPUI draws it. GPUI draws a line at a whole number of points, so the field says the whole
 /// number itself (24 for the prose's 15 at 1.6; it was 22 for 14 at 1.6, whose 22.4 is drawn as 22) so that the card is as tall as its rows
 /// are (the field's text is the Thread's size, `PROSE`, and its line the prose's: what is written is set as it will be read). It was 19

@@ -244,7 +244,9 @@ impl ChatView {
             return None;
         };
         let theme = self.theme;
-        let ink = dim(theme);
+        // The chain is a chip of the one kind of the foot line (`field::foot_ink`): the ink of the text at three quarters of it, the whole of it under the pointer, no fill; the pictures and the
+        // words take the ink of the chip they stand on, so that they light up together.
+        let foot = field::foot_ink(theme);
         let faint = theme.text_faint;
         let seen = self.pills.branch.at.clone();
         let said = seen.clone();
@@ -256,7 +258,7 @@ impl ChatView {
         };
         // look-allow: the mark between the parts of the chain is a quiet separator, smaller than the pictures that stand beside words, as the caret of a chip; it is drawn here and nowhere else
         let sign = || div().flex_none().child(glyph(assets::CHEVRON_RIGHT, 10.0, faint));
-        let mut parts: Vec<AnyElement> = vec![div().flex_none().child(glyph(assets::FOLDER, crate::controls::ICON_SMALL, ink)).into_any_element()];
+        let mut parts: Vec<AnyElement> = vec![div().flex_none().child(field::foot_picture(assets::FOLDER, crate::controls::ICON_SMALL, theme)).into_any_element()];
         if let Some(computer) = &chain.computer {
             parts.push(part(computer.clone(), "chat-where-computer", 3.0).into_any_element());
             parts.push(sign().into_any_element());
@@ -279,6 +281,7 @@ impl ChatView {
         let opens = chain.opens;
         let chip = div()
             .id("chat-where-chip")
+            .group(field::FOOT_GROUP)
             .relative()
             .flex_none()
             .max_w_full()
@@ -291,8 +294,8 @@ impl ChatView {
             // The words of every other chip of the bar are drawn by the kit's Button, which sets `text_xs` over any size given to it; a plain box says the same, so that the
             // line reads as one size (the owner's A948d: the block with `Supervised` did not fit the row with the folder and the branch, a point larger than they were).
             .text_xs()
-            .text_color(ink)
-            .when(opens, |this| this.cursor_pointer().hover(|style| style.bg(theme.pill_hover)))
+            .text_color(foot.rest)
+            .when(opens, |this| this.cursor_pointer().hover(|style| style.text_color(foot.pointed)))
             .tooltip(widgets::tip_with(chain.path.clone(), chain.more.clone(), theme))
             .when(opens, |this| {
                 this.on_click(move |event: &ClickEvent, _, cx| {

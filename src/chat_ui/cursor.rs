@@ -1480,7 +1480,8 @@ pub(super) fn usage_ring(
         Some(percent) => named(div().flex().items_center().child(widgets::ring(percent.min(100) as u32, super::slots::RING, color)), || "chat-context-ring-mark".to_string()).into_any_element(),
         None => super::field::lifted(SharedString::from(words.clone()), META).text_size(px(META)).text_color(color).into_any_element(),
     };
-    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(theme.pill_hover).active(crate::design::press(&theme));
+    // The ring is a control of the foot line, whose chips have no fill at rest or under the pointer (`field::foot_ink`); its colour says how full the window is, and its box stays the 24 it was.
+    let look = ButtonCustomVariant::new(cx).color(ground.opacity(0.0)).foreground(color).hover(ground.opacity(0.0)).active(crate::design::press(&theme));
     // The ring by itself is a round button; the words of a cost are what make it wider.
     let bare = usage.percent().is_some();
     let button = Button::new("chat-usage-menu")

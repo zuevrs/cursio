@@ -861,11 +861,16 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
     // that a button opens, and whether it is open, by the button's id: two buttons of one id are one list, built by the bar that was measured first, so the foot's three dots opened
     // the card's list, which has nothing behind it. Each has an id of its own; the name that a script knows the dots by is `chat-more` in both.
     let (id, menu_id) = if foot { ("chat-foot-more", "chat-foot-more-menu") } else { ("chat-more", "chat-more-menu") };
-    let look = ButtonCustomVariant::new(cx)
-        .color(transparent_black())
-        .foreground(theme.text_dim)
-        .hover(design::hover(&theme, Tone::Raised))
-        .active(design::pressed(&theme, Tone::Raised));
+    // The dots of the foot line are a chip of its one kind (`field::foot_ink`): no fill at rest or under the pointer, and the ink that lights up with it.
+    let look = if foot {
+        field::foot_variant(theme, cx)
+    } else {
+        ButtonCustomVariant::new(cx)
+            .color(transparent_black())
+            .foreground(theme.text_dim)
+            .hover(design::hover(&theme, Tone::Raised))
+            .active(design::pressed(&theme, Tone::Raised))
+    };
     // Made as the round buttons of `widgets::round_button` are, which cannot open a menu: the library draws the picture at three quarters
     // of the size it is given, so this makes it half of the button.
     let size = if foot { field::FOOT_CHIP } else { MORE };
@@ -879,6 +884,7 @@ fn more_button(theme: Theme, menu: impl Fn(PopupMenu, &mut Window, &mut Context<
         .cursor_pointer()
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-more"));
+    let button = if foot { field::foot_chip(button, theme) } else { button };
     // Its tooltip is not drawn over the list it opens: the list says what the dots are (`widgets::TipGate`).
     let wrapper = widgets::list_button(id, button, Anchor::BottomLeft, menu, widgets::tip("More", Some("What did not fit in this width"), None, theme));
     named(wrapper, || "chat-more".to_string()).into_any_element()

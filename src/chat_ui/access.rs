@@ -377,10 +377,16 @@ impl ChatView {
         // The colour of a warning is for the level that asks about nothing, by the table: the words of a value that the table does not know do not colour the chip.
         let tone = if plan.level == Some(Level::Full) { ModeTone::Free } else { ModeTone::Quiet };
         let (ink, fill, hover) = mode_chip_look(tone, theme);
+        // The chip of the one kind of the foot line (`field::foot_ink`) takes the ink of its button for its words and its picture, so that they light up under the pointer; the mode that
+        // does what it likes has the colour of a warning of its own on a fill of it.
+        let own_ink = fill.a > 0.0;
         // The picture of the chip: the level's own, or for a value the table has no level for what the agent's own card says it is (a shield, the agent's mark, or nothing).
         let mark = || -> Vec<AnyElement> {
             match plan.level {
-                Some(level) => vec![named(div().flex_none().child(glyph(level.picture(), crate::controls::ICON_SMALL, ink)), || "chat-opt-mode-mark".to_string()).into_any_element()],
+                Some(level) => {
+                    let picture = if own_ink { glyph(level.picture(), crate::controls::ICON_SMALL, ink) } else { field::foot_picture(level.picture(), crate::controls::ICON_SMALL, theme) };
+                    vec![named(div().flex_none().child(picture), || "chat-opt-mode-mark".to_string()).into_any_element()]
+                }
                 None => setup
                     .settings
                     .iter()
@@ -391,7 +397,8 @@ impl ChatView {
             }
         };
         let mut parts = mark();
-        parts.push(named(chip_words(plan.words.clone()).text_color(ink), || "chat-access-words".to_string()).into_any_element());
+        let words = chip_words(plan.words.clone());
+        parts.push(named(if own_ink { words.text_color(ink) } else { words }, || "chat-access-words".to_string()).into_any_element());
         let tall = tall(&plan, room);
         let chip = self.setting_chip(cx, at, &plan.option, parts, fill, hover, tall, menu(&plan, live.clone(), view));
         let chip = named(named(chip, || "chat-access".to_string()), || "chat-opt-mode".to_string());

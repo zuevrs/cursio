@@ -307,15 +307,21 @@ impl ChatView {
     fn isolation_button(&self, isolation: &Isolation, in_bar: bool, cx: &mut Context<Self>) -> AnyElement {
         let theme = self.theme;
         let ink = dim(theme);
+        // In the foot line the chip is of its one kind (`field::foot_ink`): no fill at rest or under the pointer, and a picture and words that take the ink of the button and light up with it.
+        let picture = if in_bar { field::foot_picture(assets::GIT_BRANCH, crate::controls::ICON_SMALL, theme) } else { glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink) };
         let parts = vec![
-            glyph(assets::GIT_BRANCH, crate::controls::ICON_SMALL, ink).into_any_element(),
+            picture.into_any_element(),
             named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(if in_bar { META } else { ROW }))).child(SharedString::from(isolation.chip_words())), || "chat-isolation-words".to_string()).into_any_element(),
         ];
-        let look = ButtonCustomVariant::new(cx)
-            .color(theme.pill_hover.opacity(0.0))
-            .foreground(ink)
-            .hover(design::hover(&theme, Tone::Raised))
-            .active(design::pressed(&theme, Tone::Raised));
+        let look = if in_bar {
+            field::foot_variant(theme, cx)
+        } else {
+            ButtonCustomVariant::new(cx)
+                .color(theme.pill_hover.opacity(0.0))
+                .foreground(ink)
+                .hover(design::hover(&theme, Tone::Raised))
+                .active(design::pressed(&theme, Tone::Raised))
+        };
         let view = cx.entity().downgrade();
         let button = Button::new(("isolation", 0usize))
             .custom(look)
@@ -329,8 +335,9 @@ impl ChatView {
             .dropdown_caret(true)
             .tab_stop(true)
             .key_context(crate::controls::stop_context("chat-isolation".to_string()))
-            .children(parts)
-            .dropdown_menu_with_anchor(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
+            .children(parts);
+        let button = if in_bar { field::foot_chip(button, theme) } else { button };
+        let button = button.dropdown_menu_with_anchor(Anchor::TopLeft, menu(isolation.clone(), self.card_theme.clone(), view));
         named(div().flex_none().max_w_full().min_w_0().child(button), || "chat-isolation".to_string()).into_any_element()
     }
 

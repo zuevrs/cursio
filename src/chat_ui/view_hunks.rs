@@ -275,9 +275,16 @@ impl ChatView {
     #[allow(clippy::too_many_arguments)]
     fn chip_button_as(&self, cx: &mut Context<Self>, at: usize, id: &str, parts: Vec<AnyElement>, fill: gpui_kit::Hsla, hover: gpui_kit::Hsla, mark_only: bool) -> Button {
         let theme = self.theme;
-        let look = ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme));
         let height = self.row.chip_h.get();
-        Button::new(("setting", at))
+        // A chip of the foot line (24 high, the model's in the card is 28) with no fill of its own is the one kind of chip of that line (`field::foot_ink`): the ink of the text at three quarters
+        // of it, the whole of it under the pointer, and no fill at rest or under the pointer. A chip that is filled (the mode that does what it likes, the plan nearly gone) keeps its tone.
+        let bare = height <= field::FOOT_CHIP && fill.a == 0.0;
+        let look = if bare {
+            field::foot_variant(theme, cx)
+        } else {
+            ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme))
+        };
+        let chip = Button::new(("setting", at))
             .custom(look)
             .compact()
             .with_size(Size::XSmall)
@@ -288,7 +295,8 @@ impl ChatView {
             .dropdown_caret(!mark_only)
             .tab_stop(true)
             .key_context(crate::controls::stop_context(format!("chat-setting-{id}")))
-            .children(parts)
+            .children(parts);
+        if bare { field::foot_chip(chip, theme) } else { chip }
     }
 
     /// What every chip of a setting is wrapped in: as wide as what it shows, known as `chat-setting-{id}`.
@@ -352,8 +360,10 @@ impl ChatView {
         let theme = self.theme;
         let (ink, fill) = left_chip_look(chip.danger, theme);
         // The one recipe (`hover_rules`): the wash over the chip's own fill where it has one, the wash alone where it is bare at rest.
-        let hover = if chip.danger { design::hover_over(&theme, fill) } else { design::wash(&theme) };
-        let parts = vec![chip_words(chip.words.clone()).text_color(ink).into_any_element()];
+        let hover = if chip.danger { design::hover_over(&theme, fill) } else { fill };
+        // The plan nearly gone has its own colour; every other chip of the line has the ink of the button it is on, which lights up under the pointer (`field::foot_ink`).
+        let words = chip_words(chip.words.clone());
+        let parts = vec![if chip.danger { words.text_color(ink) } else { words }.into_any_element()];
         let button = self.chip_button(cx, at, "plan-left", parts, fill, hover);
         // The card's height is told to the window before the menu opens, as every menu of the footer is (`newroom::menus`).
         let tall = newroom::menus::left(&chip.said);
