@@ -48,10 +48,16 @@ fn a_file_written_again_with_as_many_bytes_and_its_time_put_back_by_hand_is_a_ch
     for file in [&changed, &kept] {
         crate::os_fs::set_modified(file, long_ago).unwrap();
     }
+    // Git on a Mac or a Linux tells the `ctime` of the index from the file's by the second, so a write in the very second of the one above is the same file to it and the test is a lottery
+    // (five runs of six were red on a Mac, alone): the second write waits for a later second, as an agent's does between its two turns.
+    let made_in = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs();
     // The code gives each git a minute. A PC that looks at each file that git reads or writes needs more for the first add of a folder, and the test is about what the turn has.
     let limits = Limits { timeout: Duration::from_secs(600), ..Limits::default() };
     let start = on_turn_start_with("s", &folder.dir, &limits).unwrap().unwrap();
 
+    while SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() == made_in {
+        std::thread::sleep(Duration::from_millis(25));
+    }
     // The agent writes the file again with as many bytes and puts its time back, as a tool that keeps the times of what it copies does.
     std::fs::write(&changed, "BBBB\n").unwrap();
     crate::os_fs::set_modified(&changed, long_ago).unwrap();
