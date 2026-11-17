@@ -10,11 +10,6 @@ use super::*;
 use std::collections::HashSet;
 use std::path::Component;
 
-/// How wide the panel has to be for its foot to hold the hint as well as the two buttons (the hint, "New File" and "New Folder" take
-/// about 330 points between them with the room round them). Narrower, the buttons have the foot to themselves, and below
-/// `FILES_LEAST` plus a little they go on two lines rather than be cut.
-const HINT_FROM: f32 = 360.0;
-
 /// What the line in the foot of the files makes when Enter is pressed in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Make {
@@ -319,54 +314,26 @@ impl Workspace {
 
     // ---- a new file or folder ----------------------------------------------------------------
 
-    /// The foot of the files with the buttons that make something new: the hint at the left when the panel is wide enough to hold
-    /// it beside them (`HINT_FROM`), and the buttons at the right. `foot` is the foot as the panel draws it, given the hint. Where
-    /// there are no buttons (on another computer) the foot is as it was, with its hint.
-    pub(super) fn foot_with_new(
-        &self,
-        hint: &'static str,
-        width: f32,
-        foot: impl Fn(&'static str) -> gpui_kit::Div,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) -> gpui_kit::Div {
-        let buttons = self.new_buttons(window, cx);
-        let hint = if buttons.is_none() || width >= HINT_FROM { hint } else { "" };
-        foot(hint).py(px(5.0)).flex().items_center().justify_between().gap(px(8.0)).children(buttons)
+    /// Whether the panel can make a file or a folder: here, in a project that has its files, and not on another computer, where what is over there is not made from here.
+    pub(super) fn can_make(&self) -> bool {
+        self.machine.is_none() && self.files.tree.is_some()
     }
 
-    /// The two buttons that make a file and a folder in the project, side by side. Not on another computer: what is over there is
-    /// not made from here. On two lines when the panel is too narrow for both on one.
-    fn new_buttons(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
-        if self.machine.is_some() || self.files.tree.is_none() {
-            return None;
-        }
-        Some(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .justify_end()
-                .gap(px(4.0))
-                .child(self.new_button(Make::File, window, cx))
-                .child(self.new_button(Make::Folder, window, cx))
-                .into_any_element(),
-        )
-    }
-
-    /// The button of one of them, a picture with its words in the tooltip: lit while the line that names that kind of thing is open.
-    fn new_button(&self, make: Make, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+    /// The button of one of them for the head of the files, a picture with its words in the tooltip: lit while the line that names that kind of thing is open. Its picture is
+    /// drawn only while the pointer is on the panel (`group`, the panel's own, `shown_with`; the button itself is always there to be pressed), except while its line is open or
+    /// the keyboard is on it, when there is a reason to see it.
+    pub(super) fn new_button(&self, make: Make, group: &'static str, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let open = self.files.card.new_entry.as_ref().is_some_and(|open| open.make == make);
         let (id, icon, label, example) = match make {
             Make::File => ("files-new-file", assets::FILE_PLUS, "New file", "Name it from the project folder: src/notes.md"),
             Make::Folder => ("files-new-folder", assets::FOLDER_PLUS, "New folder", "Name it from the project folder: src/utils"),
         };
+        let kept = open || self.card_stop_handle(id, cx).is_focused(window);
         let button = probe::named(
             controls::icon_button(id, icon, theme)
                 .selected(open)
+                .when(!kept, |button| button.shown_with(group))
                 .tooltip(widgets::tip(label, Some(example), None, theme))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_open(make, window, cx))),
             move || id.to_string(),
@@ -820,11 +787,12 @@ mod tests {
         assert_eq!(naming_said(Make::File, Some("x")), "new file: naming, refused: x\n");
     }
 
+    /// design65 (his A949j): the foot of the files, with its hint and its two buttons (`foot_with_new`, `HINT_FROM`), is gone; the buttons are in the head, two of the three tools
+    /// that it keeps in the order they give way in. The panel as it begins (`FILES_WIDTH`, 280) has room for all three, and the least it is made (240) for two.
     #[test]
-    fn the_foot_holds_its_hint_only_where_the_panel_is_wide_enough_for_it_and_both_buttons() {
-        // The panel as it begins has no room for the hint beside the two buttons, and the least it is made has them on two lines.
-        const { assert!(FILES_WIDTH < HINT_FROM && FILES_LEAST < FILES_WIDTH) };
-        // What the foot needs besides the buttons is no more than the hint, the gap and the padding of the foot.
-        const { assert!(HINT_FROM > 2.0 * 14.0 + 8.0 + 4.0 + 2.0 * 80.0) };
+    fn the_buttons_that_make_something_are_tools_of_the_head_and_the_panel_as_it_begins_holds_all_three() {
+        assert_eq!(card::head_tools(FILES_WIDTH, 0.0, card::HEAD_TOOLS, true), card::HEAD_TOOLS);
+        assert!(card::head_tools(crate::workspace::files_panel::CHANGES_LEAST, 0.0, card::HEAD_TOOLS, true) >= 2, "find a file and a new file at the least width");
+        assert_eq!(card::head_tools(card::HEAD_BARE, 0.0, card::HEAD_TOOLS, true), 0, "with room for the switch and the cross only, no tool is drawn");
     }
 }

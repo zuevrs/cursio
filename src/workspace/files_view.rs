@@ -2,9 +2,13 @@ use super::*;
 use crate::widgets::TipBeside as _;
 use crate::controls::{Phase, Room, StateBlock, Way, Why, state_block};
 use crate::design::{self, Surface as _, Tone};
+use crate::keymap::live::tip_keys;
 
-/// How tall the head of the panel at the right is: it holds the switch between the files and the changes.
-const DOCK_HEAD: f32 = 36.0;
+/// How tall the head of the panel at the right is: it is ONE row, the switch between the files and the changes at the left and the tools and the way to put the panel away at the right.
+pub(super) const DOCK_HEAD: f32 = 36.0;
+
+/// The group that the card of Files and Changes is: what the icons of its head that are drawn only while the pointer is on the card (`IconButton::shown_with`) wait for.
+const FILES_CARD: &str = "files-card";
 
 /// How wide and where a side panel's box is drawn when `done` of its `design::motion::SIDEBAR` opening has gone by: it grows
 /// from the edge of the window it sits on, while the panes under it are resized once to their final place.
@@ -52,6 +56,21 @@ impl Place {
     }
 }
 
+/// The well that the name of a file is typed in, under the head: a field's own well (`controls::field_well`) with no line round it at rest. The ring of the keyboard is the one line,
+/// and it is drawn only while the keyboard is in the field (design65, his A949j: «rim only while focused»); the sunk fill tells where the well is.
+pub(super) fn search_well(theme: &Theme, focused: bool) -> gpui_kit::Div {
+    div()
+        .h(px(controls::CONTROL))
+        .px(px(design::MD))
+        .flex()
+        .items_center()
+        .gap(px(design::SM))
+        .rounded(px(controls::RADIUS_CARD))
+        .text_size(px(12.5))
+        .tone(theme, Tone::Well)
+        .when(focused, |well| well.shadow(controls::focus_ring(theme)))
+}
+
 impl Workspace {
     /// What the panels call the project of the pane in front: the name of its folder; the computer, on another computer that
     /// has none yet; and `nothing` where there is no folder to show.
@@ -94,6 +113,8 @@ impl Workspace {
         let (glass_cards, outlined) = (self.glass_cards(), self.card_has_outline());
         div()
             .id(id)
+            // What the quiet icons of the head of Files wait for (`FILES_CARD`).
+            .when(id == "files", |card| card.group(FILES_CARD))
             // What F6 reads to tell which area has the keyboard (`focus_areas.rs`).
             .key_context(if id == "sessions" { "SessionsPanel" } else { "FilesPanel" })
             .absolute()
@@ -112,6 +133,21 @@ impl Workspace {
                 let edge = crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel });
                 card.edged(edge)
             })
+    }
+
+    /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now
+    /// (`find_file`). It is lit while that row is open, it is always drawn (the two that make something new are drawn while the pointer is on the card), and it is a stop of the Tab
+    /// key as the field's own place was.
+    fn find_tool(&self, open: bool, window: &Window, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let button = probe::named(
+            controls::icon_button("files-search", assets::SEARCH, theme)
+                .selected(open)
+                .tooltip(widgets::tip(tr!("Find a file"), None, tip_keys("find-file", "\u{21e7}\u{2318}B"), theme))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.find_file(window, cx))),
+            || "files-search".to_string(),
+        );
+        self.card_stop("files-search", button, controls::RADIUS, window, cx, |this, window, cx| this.find_file(window, cx)).into_any_element()
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
@@ -219,7 +255,16 @@ impl Workspace {
         let files_away = self.bar_away.borrow().contains(&"files");
         let shown = plugin_panels::tabs_in_switch(rect.w - under_group, &tabs);
         let extra = plugin_panels::switch_extra(&tabs, shown);
-        let fit = card::head_fit_with(rect.w - under_group, digits, self.files.card.ship.pr().is_some(), extra);
+        // The tools of the head belong to the tree: find a file and, where one can be made here, a new file and a new folder. They keep their room before the count and the chip
+        // (`card::head_tools`) and the rest of the head is laid out with what is left; the switch and the way to put the panel away are never given up for them.
+        let in_tree = tree.is_some() && view == card::View::Files;
+        let wanted = if !in_tree { 0 } else if self.can_make() { card::HEAD_TOOLS } else { 1 };
+        let close_drawn = super::head_row::dock_close_drawn(rect.w, under_group, extra, files_away);
+        let tools = card::head_tools(rect.w - under_group, extra, wanted, close_drawn);
+        let fit = card::head_fit_with(rect.w - under_group - card::head_tools_room(tools), digits, self.files.card.ship.pr().is_some(), extra);
+        // The field of the search is the row under the head while it has the keyboard or holds words, and is folded into the icon of the head otherwise.
+        let field = self.files.search.clone().filter(|_| in_tree);
+        let search_open = field.as_ref().is_some_and(|field| searching || field.read(cx).focus.is_focused(window));
         let close_button = probe::named(
             controls::icon_button("files-close", assets::CLOSE, theme)
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx))),
@@ -236,9 +281,21 @@ impl Workspace {
             .child(div().flex_1().min_w_0())
             // The pull request of the branch, when it has one: its number and how its checks stand.
             .children(self.ship_chip(cx).filter(|_| fit.chip))
+            // The tools of the tree, quiet icons that stand together at the right of the head: find a file (always drawn), a new file and a new folder (drawn while the pointer is on the panel).
+            .when(tools > 0, |header| {
+                header.child(
+                    div()
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .child(self.find_tool(search_open, window, cx))
+                        .when(tools > 1, |row| row.child(self.new_button(super::files_choice::Make::File, FILES_CARD, window, cx)))
+                        .when(tools > 2, |row| row.child(self.new_button(super::files_choice::Make::Folder, FILES_CARD, window, cx))),
+                )
+            })
             // Not where the bar's Files button is over the head: it puts the panel away from right there, and a cross beside it would be a second way to do one thing (his A899e). Nor where the room is taken
             // (`dock_close_fits`): a button that cannot be pressed is not drawn.
-            .when(super::head_row::dock_close_drawn(rect.w, under_group, extra, files_away), |header| {
+            .when(close_drawn, |header| {
                 header.child(div().flex_none().ml(px(design::SM)).child(self.card_stop(
                     "files-close",
                     close_button,
@@ -250,14 +307,13 @@ impl Workspace {
             });
         // What the panel says when it has nothing to list is one thing wherever it is said (`controls::state_block`).
         let block = |phase: Phase, title: String| state_block(phase, Room::Panel, title, &theme);
-        // Where a file is looked for by a few letters of its name.
-        let search = (tree.is_some() && view == card::View::Files).then(|| {
-            let field = self.files.search.clone();
-            let search_stop = self.card_stop_handle("files-search", cx);
-            let focused = field.as_ref().is_some_and(|field| field.read(cx).focus.is_focused(window)) || search_stop.is_focused(window);
-            let well = probe::named(
-                controls::field_well(&theme, if focused { controls::FieldState::Focused } else { controls::FieldState::Rest })
-                    .id("files-search")
+        // Where a file is looked for by a few letters of its name: the field is the row under the head while it has the keyboard or holds words (`search_open`), and the icon of the
+        // head (`find_tool`) is all of it otherwise. The line round the well is the ring of the keyboard, drawn while the keyboard is in it and not at rest (design65, his A949j).
+        let search = field.filter(|_| search_open).map(|field| {
+            let focused = field.read(cx).focus.is_focused(window);
+            probe::named(
+                search_well(&theme, focused)
+                    .id("files-search-row")
                     .mx(px(design::SM))
                     .mb(px(design::SM))
                     .flex_none()
@@ -270,23 +326,15 @@ impl Workspace {
                         }),
                     )
                     .child(glyph(assets::SEARCH, controls::ICON, theme.text_faint))
-                    .child(match field.clone() {
-                        Some(field) => div()
+                    .child(
+                        div()
                             .flex_1()
                             .min_w_0()
                             .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
                                 this.search_key(event, window, cx);
                             }))
-                            .child(field)
-                            .into_any_element(),
-                        None => div()
-                            .flex_1()
-                            .min_w_0()
-                            .text_size(px(12.5))
-                            .text_color(theme.text_faint)
-                            .child("Find a file")
-                            .into_any_element(),
-                    })
+                            .child(field),
+                    )
                     .when(searching, |row| {
                         row.child(probe::named(
                             controls::small_button("files-search-clear", assets::CLOSE, theme)
@@ -294,52 +342,9 @@ impl Workspace {
                             || "files-search-clear".to_string(),
                         ))
                     }),
-                || "files-search".to_string(),
-            );
-            if field.is_some() {
-                well.into_any_element()
-            } else {
-                div()
-                    .id("stop-files-search")
-                    .key_context(controls::stop_context("files-search"))
-                    .track_focus(&search_stop)
-                    .tab_stop(true)
-                    .on_key_down(cx.listener(|this, event: &KeyDownEvent, window, cx| {
-                        if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
-                            return;
-                        }
-                        match event.keystroke.key.as_str() {
-                            "enter" | "space" => {
-                                this.find_file(window, cx);
-                                cx.stop_propagation();
-                                cx.notify();
-                            }
-                            "escape" => {
-                                this.focus_current(window, cx);
-                                cx.stop_propagation();
-                                cx.notify();
-                            }
-                            _ => {}
-                        }
-                    }))
-                    .child(well)
-                    .into_any_element()
-            }
+                || "files-search-field".to_string(),
+            )
         });
-        // On another computer, the computer is the first thing the foot of the panel says.
-        let machine_said = self.machine.clone();
-        let footer = move |text: &'static str| {
-            div()
-                .flex_none()
-                .px(px(design::LG))
-                .py(px(design::SM))
-                .text_size(px(11.0))
-                .text_color(theme.text_faint)
-                .child(SharedString::from(match &machine_said {
-                    Some(machine) => format!("{machine} \u{b7} {text}"),
-                    None => text.to_string(),
-                }))
-        };
         // What went wrong in reaching the other computer: what it is, what the computer said in a line under it, and the button that
         // mends it (to ask again now, or to update the Cursio over there).
         let mono = SharedString::from(self.config.font.family.clone());
@@ -502,19 +507,20 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .children(trouble)
+                        // The line that a new file or folder is named in stands under the head, where the buttons that ask for it are (they are in the head, and the foot is gone).
+                        .children(self.new_row(window, cx))
                         .child(tree_box)
                         .children(self.choice_bar(cx))
-                        .children(self.new_row(window, cx))
-                        .child(self.foot_with_new("Click a file to read it", rect.w, &footer, window, cx))
                         .into_any_element()
                 }
-                // An empty folder is where a new file is most wanted: the one button is the foot's own "New file" (a folder on another
+                // An empty folder is where a new file is most wanted: the one button is its own "New file" (a folder on another
                 // computer is not made in from here, so there it is a line only).
                 _ => div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    .children(self.new_row(window, cx))
                     .child(div().flex_1().min_h_0().flex().flex_col().child({
                         let empty = block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).hint("A file you make shows up here");
                         let local = self.machine.is_none();
@@ -522,8 +528,6 @@ impl Workspace {
                         let empty = if local { empty.action("files-empty-new-file", "New file", cx.listener(new_file)) } else { empty };
                         empty.named("state-files-empty")
                     }))
-                    .children(self.new_row(window, cx))
-                    .child(self.foot_with_new("Make a file to start", rect.w, &footer, window, cx))
                     .into_any_element(),
             },
         };
@@ -541,6 +545,31 @@ impl Workspace {
                     }
                 },
             ));
+        }
+        // Where there is no room for the find tool (the narrowest panel under the bar's buttons) its stop is not drawn, and F6 puts the keyboard where the tool would have been
+        // (`focus_files_panel`, for a folder with no rows): the body holds the handle then, a stop of no Tab, and Enter or Space on it finds a file as the tool does. Only while it is
+        // the one that has the keyboard: a key of the field that is typed in is not for it.
+        if in_tree && tools == 0 {
+            let handle = self.card_stop_handle("files-search", cx);
+            body_box = body_box.key_context(controls::stop_context("files-search")).track_focus(&handle).on_key_down(cx.listener({
+                let handle = handle.clone();
+                move |this, event: &KeyDownEvent, window, cx| {
+                    if !handle.is_focused(window) || event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
+                        return;
+                    }
+                    match event.keystroke.key.as_str() {
+                        "enter" | "space" => {
+                            this.find_file(window, cx);
+                            cx.stop_propagation();
+                        }
+                        "escape" => {
+                            this.focus_current(window, cx);
+                            cx.stop_propagation();
+                        }
+                        _ => {}
+                    }
+                }
+            }));
         }
         let card = self
             .dock_card("files", rect)

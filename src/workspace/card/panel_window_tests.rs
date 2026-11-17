@@ -1,0 +1,198 @@
+//! The panel at the right as the window draws it (design65, his A949j 2026-11-17: «весь правый сайдбар тоже просто ужасный по дизайну»): the head is ONE row of 36 points with two
+//! plain words and no line round the pair, the tools stand at its right and the foot is gone. The test platform draws no picture, so what is read here is the layout the window
+//! decided and the boxes its frame names (`probe`); the numbers are the table's (`panel_table_tests.rs`).
+
+use super::*;
+use crate::config::InterfaceStyle;
+use crate::workspace::files_view::{search_well, DOCK_HEAD};
+use crate::workspace::glass_edges_window_tests::{open_scene, resize, LOOKS, SCENES};
+use crate::workspace::popover_kit::{click, spots};
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+/// The window the scenes are read in, wide enough for the panel at any width the tests give it.
+const SIZE: (f32, f32) = (1180.0, 760.0);
+
+/// How close two edges are to be called one: half a point.
+const SAME: f32 = 0.5;
+
+/// A project on the disk, as small as one is: two folders and two files, so that the tree has rows to draw. The folder is the test's own and goes with it.
+struct Project(PathBuf);
+
+impl Project {
+    fn make(name: &str) -> Project {
+        let root = std::env::temp_dir().join(format!("cursio-panel-window-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        for dir in ["src", "docs"] {
+            std::fs::create_dir_all(root.join(dir)).expect("the folder is made");
+        }
+        for file in ["README.md", "Cargo.toml"] {
+            std::fs::write(root.join(file), "x\n").expect("the file is written");
+        }
+        Project(root)
+    }
+}
+
+impl Drop for Project {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// The panel at the right open on the Files, `width` points wide, over `project`, in a look: the window is settled and the tree has been made into rows.
+fn files_window(
+    cx: &mut TestAppContext,
+    style: InterfaceStyle,
+    light: bool,
+    width: f32,
+    project: &Project,
+) -> (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>) {
+    let scene = *SCENES.iter().find(|scene| scene.name == "one pane, Files dock at right").expect("the scene is in the table");
+    let (guard, handle, view) = open_scene(cx, scene, style, light, SIZE);
+    view.update(cx, |ws, cx| {
+        let mut tree = files::Tree::new(project.0.clone());
+        tree.set_branch(Some("main".to_string()));
+        ws.files.tree = Some(tree);
+        ws.files.card.view = View::Files;
+        ws.files.width = Some(width);
+        ws.sync_files_list(cx);
+    });
+    resize(cx, handle, SIZE);
+    (guard, handle, view)
+}
+
+/// Where the panel stands in the window, as the layout decided it.
+fn dock_of(cx: &mut TestAppContext, view: &Entity<Workspace>) -> crate::layout::Rect {
+    view.read_with(cx, |ws, _| ws.card_room(SIZE).files).expect("the panel at the right is open")
+}
+
+/// Whether the look can be read here: the Glass is a Mac's.
+fn readable(style: InterfaceStyle) -> bool {
+    style != InterfaceStyle::Glass || crate::theme::glass_supported()
+}
+
+/// The head is one row of 36: the switch is two plain words with no track (a track was two points taller and a few wider than its words), every control of the head stands in the row
+/// on its middle line, the tools are at the right of the switch, one box of 24 each and in the order they give way in, and what made something new stood in the foot and is in the head now.
+#[gpui_kit::test]
+fn the_head_is_one_row_of_36_with_two_plain_words_the_tools_at_its_right_and_nothing_in_a_foot(cx: &mut TestAppContext) {
+    let project = Project::make("head");
+    let mut widths = Vec::new();
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        let (_guard, handle, view) = files_window(cx, style, false, 280.0, &project);
+        let seen = spots(cx, handle, "");
+        let dock = dock_of(cx, &view);
+        let head = [dock.y, dock.y + DOCK_HEAD];
+        let (switch, files, changes) = (seen["card-switch"], seen["card-files"], seen["card-changes"]);
+        // No line, no well and no padding round the pair: its box is the two words and the gap between them.
+        assert!((switch[3] - crate::controls::ICON_BUTTON).abs() <= SAME, "{name}: the pair is as tall as a word, with no track round it: {switch:?}");
+        assert!((switch[0] - files[0]).abs() <= SAME, "{name}: it begins where Files does: {switch:?} {files:?}");
+        assert!((switch[0] + switch[2] - (changes[0] + changes[2])).abs() <= SAME, "{name}: it ends where Changes does: {switch:?} {changes:?}");
+        widths.push((name, switch[2]));
+        // One row: every control of the head is inside its 36 points, on the middle line.
+        for control in ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder"] {
+            let spot = seen.get(control).copied().unwrap_or_else(|| panic!("{name}: {control} is in the head: {:?}", seen.keys().collect::<Vec<_>>()));
+            assert!(spot[1] >= head[0] - SAME && spot[1] + spot[3] <= head[1] + SAME, "{name}: {control} is in the head's row: {spot:?} of {head:?}");
+            assert!((spot[1] + spot[3] / 2.0 - (head[0] + DOCK_HEAD / 2.0)).abs() <= SAME, "{name}: {control} is on the head's middle line: {spot:?}");
+        }
+        // The tools: find, new file, new folder, left to right, a box of 24 each, all at the right of the switch.
+        let tools = ["files-search", "files-new-file", "files-new-folder"].map(|tool| seen[tool]);
+        for (ix, spot) in tools.iter().enumerate() {
+            assert!((spot[2] - HEAD_TOOL).abs() <= SAME && (spot[3] - HEAD_TOOL).abs() <= SAME, "{name}: a tool is a box of {HEAD_TOOL}: {spot:?}");
+            assert!(spot[0] >= switch[0] + switch[2] - SAME, "{name}: the tools are at the right of the switch: {spot:?} {switch:?}");
+            if let Some(next) = tools.get(ix + 1) {
+                assert!((spot[0] + spot[2] - next[0]).abs() <= SAME, "{name}: the tools stand side by side: {spot:?} {next:?}");
+            }
+        }
+        // The foot is gone: the two that make something new are not under the tree.
+        for control in ["files-new-file", "files-new-folder"] {
+            assert!(seen[control][1] < dock.y + DOCK_HEAD, "{name}: {control} is no longer in a foot: {:?} in {dock:?}", seen[control]);
+        }
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+    // The room the head keeps for the two words (`HEAD_SWITCH`) is the widest that any look sets them: the Glass's face sets them wider than the Classic's does.
+    for (name, width) in &widths {
+        assert!(*width <= HEAD_SWITCH + SAME, "the room the head keeps for the switch is enough in every look: {widths:?} of {HEAD_SWITCH} ({name} goes over)");
+    }
+}
+
+/// The head gives way in the order the table says, at any width of the panel and under the bar's buttons where they lie over it: what is drawn of it has no two controls over one
+/// another, all of it is inside the card, and the tools that are drawn are the number that `card::head_tools` says there is room for.
+#[gpui_kit::test]
+fn the_head_keeps_every_control_apart_and_inside_its_card_at_every_width_and_gives_the_tools_the_room_that_is_left(cx: &mut TestAppContext) {
+    let project = Project::make("widths");
+    const HEAD: [&str; 10] =
+        ["card-files", "card-changes", "files-search", "files-new-file", "files-new-folder", "files-close", "palette", "bar-board", "files", "bar-more"];
+    let mut drawn_tools = std::collections::BTreeSet::new();
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        for width in [240.0, 252.0, 280.0, 320.0, 400.0, 520.0] {
+            let (_guard, handle, view) = files_window(cx, style, false, width, &project);
+            let seen = spots(cx, handle, "");
+            let (dock, under) = view.read_with(cx, |ws, _| {
+                let dock = ws.card_room(SIZE).files.expect("the panel is open");
+                (dock, ws.dock_under_the_group(dock))
+            });
+            let look = format!("{name}, {width} points wide (the bar's buttons take {under} of the head)");
+            let drawn: Vec<(&str, [f32; 4])> = HEAD.iter().filter_map(|control| seen.get(*control).map(|spot| (*control, *spot))).collect();
+            for (ix, (a_name, a)) in drawn.iter().enumerate() {
+                for (b_name, b) in &drawn[ix + 1..] {
+                    let apart = a[0] + a[2] <= b[0] + SAME || b[0] + b[2] <= a[0] + SAME || a[1] + a[3] <= b[1] + SAME || b[1] + b[3] <= a[1] + SAME;
+                    assert!(apart, "{look}: {a_name} {a:?} lies over {b_name} {b:?}");
+                }
+                if !["palette", "bar-board", "files", "bar-more"].contains(a_name) {
+                    assert!(a[0] >= dock.x - SAME && a[0] + a[2] <= dock.right() + SAME, "{look}: {a_name} {a:?} is inside the card {dock:?}");
+                }
+            }
+            let tools = ["files-search", "files-new-file", "files-new-folder"].iter().filter(|tool| seen.contains_key(**tool)).count();
+            let close = seen.contains_key("files-close");
+            assert_eq!(tools, head_tools(dock.w - under, 0.0, HEAD_TOOLS, close), "{look}: the tools drawn are those there is room for");
+            // They go last first, and the find tool is the one that stays.
+            for (ix, tool) in ["files-search", "files-new-file", "files-new-folder"].iter().enumerate() {
+                assert_eq!(seen.contains_key(*tool), ix < tools, "{look}: {tool} is drawn when {tools} of the tools are");
+            }
+            drawn_tools.insert(tools);
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+    assert!(drawn_tools.contains(&HEAD_TOOLS), "the panel as it begins has room for all three: {drawn_tools:?}");
+    assert!(drawn_tools.len() >= 2, "and a narrow one has fewer, which these widths reach: {drawn_tools:?}");
+}
+
+/// The find icon opens the field in the row under the head, and the field is that row only while it has the keyboard or holds words: left empty, it folds into the icon again. Every
+/// way that opened the search (`find_file`: the key, the palette's line, the icon) opens the same row.
+#[gpui_kit::test]
+fn the_find_icon_opens_the_field_as_the_row_under_the_head_and_the_row_folds_when_it_is_left_empty(cx: &mut TestAppContext) {
+    let project = Project::make("find");
+    let (_guard, handle, view) = files_window(cx, InterfaceStyle::Classic, false, 280.0, &project);
+    let dock = dock_of(cx, &view);
+    let seen = spots(cx, handle, "files-");
+    assert!(seen.contains_key("files-search") && !seen.contains_key("files-search-field"), "folded into the icon at rest: {:?}", seen.keys().collect::<Vec<_>>());
+    // The icon opens it, with the keyboard in it.
+    click(cx, handle, "files-", "files-search");
+    let seen = spots(cx, handle, "files-");
+    let row = seen.get("files-search-field").copied().unwrap_or_else(|| panic!("the field is the row under the head: {:?}", seen.keys().collect::<Vec<_>>()));
+    assert!(row[1] >= dock.y + DOCK_HEAD - SAME, "the row is under the head: {row:?} in {dock:?}");
+    assert!((row[3] - crate::controls::CONTROL).abs() <= SAME, "and as tall as a field: {row:?}");
+    assert!(view.read_with(cx, |ws, cx| ws.files.search.as_ref().is_some_and(|field| field.read(cx).text().is_empty())), "nothing is typed in it");
+    // The keyboard goes back to the pane with nothing typed: the row folds into the icon.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.end_search(window, cx))).unwrap();
+    let seen = spots(cx, handle, "files-");
+    assert!(!seen.contains_key("files-search-field") && seen.contains_key("files-search"), "folded again: {:?}", seen.keys().collect::<Vec<_>>());
+    // The other way in, as the key and the palette take it, opens the same row.
+    cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.find_file(window, cx))).unwrap();
+    assert!(spots(cx, handle, "files-").contains_key("files-search-field"), "the key opens the row the icon opens");
+    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+}
+
+/// The ring of the keyboard is the one line round the field, and only while the keyboard is in it: at rest the well has no shadow of any kind (its fill tells where it is).
+#[test]
+fn the_well_of_the_field_has_a_ring_only_while_the_keyboard_is_in_it() {
+    use gpui_kit::Styled as _;
+    let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
+    assert!(search_well(&theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
+    assert!(search_well(&theme, true).style().box_shadow.as_ref().is_some_and(|shadows| !shadows.is_empty()), "the ring while it has the keyboard");
+}
