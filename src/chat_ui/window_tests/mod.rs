@@ -159,6 +159,7 @@ mod foot_place_chip;
 mod mic_in_place;
 mod plus_menu;
 mod tip_keys;
+mod way_to_the_end;
 mod composer_menu_still;
 mod field_edges;
 mod silent_start;

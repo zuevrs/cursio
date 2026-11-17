@@ -33,8 +33,9 @@ use std::path::{Path, PathBuf};
 /// `progress_bar.rs`; and 76 to 77 when the card of the interface style that is in use got a ring in the look's accent, the one `.accent` line
 /// of `settings_ui/style_cards.rs`, `build119` t3: the owner's form asked for "an accent ring on the style in use", as the picture of a look in the
 /// list of looks has its own colour; and 77 to 75 when the card of a note in the diff view (`peek/kit.rs` `note_row`) became a neutral card whose
-/// state is a dot and words, and lost its accent edge and tint, the two `owed` rows of that file, `b2081`).
-const ACCENT_CAP: usize = 75;
+/// state is a dot and words, and lost its accent edge and tint, the two `owed` rows of that file, `b2081`; and 75 to 71 when the pill that jumps to the latest message became a quiet
+/// round arrow with no fill, and only the count on its corner is the accent, which took four of the five `.accent` lines of `render.rs`, the owner's A959, P5).
+const ACCENT_CAP: usize = 71;
 const ACCENT_MARKER: &str = "// accent:";
 const ROLES: &[&str] = &["press", "transient", "own-colour", "owed"];
 
