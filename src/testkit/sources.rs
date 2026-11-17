@@ -25,6 +25,18 @@ pub fn rust_files() -> &'static BTreeMap<String, String> {
     })
 }
 
+/// The same files as `rust_files`, in the order that a walk of the folders gives them, each folder's entries by name: the files of a folder come before
+/// the file whose name begins with the folder's own (`links/apps.rs` before `links.rs`, where the order of the paths as words has `links.rs` first). The
+/// lints that took the tree by walking it have their findings in this order, and take it from here in the same.
+pub fn by_path() -> &'static [(&'static str, &'static str)] {
+    static ORDERED: OnceLock<Vec<(&'static str, &'static str)>> = OnceLock::new();
+    ORDERED.get_or_init(|| {
+        let mut all: Vec<(&'static str, &'static str)> = rust_files().iter().map(|(path, text)| (path.as_str(), text.as_str())).collect();
+        all.sort_by(|a, b| Path::new(a.0).cmp(Path::new(b.0)));
+        all
+    })
+}
+
 /// How many files of the tree this test program has read: the same number after any number of asks.
 pub fn files_read() -> usize {
     READ.load(Ordering::Relaxed)
@@ -59,5 +71,31 @@ mod tests {
         }
         assert_eq!(files_read(), read, "the tree was read again by an ask after the first");
         assert!(first["src/testkit/sources.rs"].contains("fn rust_files"), "the text of a file is the file's");
+    }
+
+    #[test]
+    fn the_files_in_the_order_of_a_walk_are_the_same_files_and_a_folder_comes_before_the_file_that_is_named_like_it() {
+        let order = by_path();
+        assert_eq!(order.len(), rust_files().len());
+        assert!(order.iter().all(|(path, text)| rust_files()[*path] == *text), "the texts are the files'");
+        let at = |path: &str| order.iter().position(|(file, _)| *file == path).unwrap_or_else(|| panic!("{path} is not in the tree"));
+        assert!(at("src/links/apps.rs") < at("src/links.rs"), "the files of a folder come before the file that has its name");
+        assert!(order.windows(2).all(|pair| Path::new(pair[0].0) < Path::new(pair[1].0)), "in the order of the walk, and none twice");
+        assert!(std::ptr::eq(order, by_path()), "the order is made once");
+    }
+
+    #[test]
+    fn the_lints_that_look_at_the_whole_tree_take_it_from_here_and_none_walks_the_folders_for_itself() {
+        // Each of them that walks `src` and opens every file is a read of the tree more in a test program that runs them all.
+        let lints = ["src/clock_rules.rs", "src/hover_rules.rs", "src/look_rules.rs", "src/wall_clock_bound_tests.rs", "src/words_test.rs"];
+        let files = rust_files();
+        let walking: Vec<String> = lints
+            .iter()
+            .flat_map(|lint| {
+                let text = files.get(*lint).unwrap_or_else(|| panic!("{lint} is no file of the program: take it out of the list"));
+                text.lines().enumerate().filter(|(_, line)| line.contains("read_dir(")).map(move |(at, _)| format!("{lint}:{}", at + 1))
+            })
+            .collect();
+        assert!(walking.is_empty(), "these walk the folders of the tree and read the files for themselves: take the tree from `testkit::sources::rust_files`: {walking:?}");
     }
 }
