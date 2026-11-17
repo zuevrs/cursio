@@ -1163,7 +1163,8 @@ fn a_hook_makes_a_checkpoint_only_when_the_config_says_so() {
     // The limits are the config's.
     let tiny = Config::parse("checkpoints = true\ncheckpoints_max_files = 2").unwrap();
     assert_eq!(Limits::from_config(&tiny).max_files, 2);
-    assert_eq!(Limits::from_config(&Config::default()), Limits::default());
+    // What the config leaves out is the default, but for what a snapshot that comes late becomes: that is what the system does with it (`Late::on`).
+    assert_eq!(Limits::from_config(&Config::default()), Limits { late: Late::on(cfg!(windows)), ..Limits::default() });
     assert_eq!(Limits::from_config(&Config::parse("checkpoints_max_mib = 3").unwrap()).max_bytes, 3 << 20);
     assert!(matches!(hook_with(&tiny, 9, Some(root), Edge::Start, wait), Some(Err(Error::TooBig { .. }))));
 }
