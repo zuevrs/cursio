@@ -387,6 +387,60 @@ mod tests {
     }
 
     #[test]
+    fn the_glow_is_the_inks_alpha_at_its_middle_and_nothing_at_forty_per_cent_of_the_width() {
+        for theme in the_house() {
+            for agent in [None, Some(AGENT)] {
+                let inks = Inks::of(&theme, agent);
+                // In the two looks of the house the words leave room for the whole of it: four to six per cent.
+                assert!((0.04 - 1e-6..=0.06 + 1e-6).contains(&inks.glow.a), "{:?} ({agent:?}): the glow is {} at its middle", theme.appearance, inks.glow.a);
+                for (width, height) in SIZES {
+                    for stand in STANDS {
+                        let plan = plan(&inks, (width, height), stand, 1.0);
+                        let (x, y) = middle_of(&plan);
+                        assert!((plan.glow_at(x, y) - inks.glow.a).abs() < 1e-5, "{width}x{height}: {} at the middle", plan.glow_at(x, y));
+                        for turn in 0..32 {
+                            let angle = turn as f32 * std::f32::consts::TAU / 32.0;
+                            let there = plan.glow_at(x + 0.40 * width * angle.cos(), y + 0.40 * width * angle.sin());
+                            assert!(there < 1e-4, "{width}x{height} ({stand:?}): {there} of alpha at 40 per cent of the width, at {turn}/32 of a turn");
+                        }
+                        let (mut across, mut down) = (plan.glow_at(x, y), plan.glow_at(x, y));
+                        for step in 1..=60 {
+                            let (to_the_side, below) = (plan.glow_at(x + step as f32 * 0.01 * width, y), plan.glow_at(x, y + step as f32 * 0.01 * width));
+                            assert!(to_the_side <= across + 1e-7 && below <= down + 1e-7, "{width}x{height}: the glow only falls away from its middle");
+                            (across, down) = (to_the_side, below);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_glow_is_the_lights_ink_the_texts_where_it_is_plain_and_the_agents_where_it_is_colour_and_the_rest_is_the_panes_own() {
+        for theme in the_house() {
+            let (plain, colour) = (Inks::of(&theme, None), Inks::of(&theme, Some(AGENT)));
+            let (p, c) = (plan(&plain, (900.0, 700.0), Stand::Middle, 1.0), plan(&colour, (900.0, 700.0), Stand::Middle, 1.0));
+            assert_eq!(rgb_of(p.glow.ink), rgb_of(plain.neutral), "plain: the text's ink and no hue of its own");
+            assert_eq!(rgb_of(c.glow.ink), rgb_of(Hsla::from(gpui_kit::rgb(AGENT))), "colour: the agent's own");
+            assert_eq!(rgb_of(plain.neutral), rgb_of(colour.neutral));
+            // The lift is the pane's ink in both looks, and the rim too (white in a light look); neither takes the agent's colour.
+            for plan in [p, c] {
+                assert_eq!(rgb_of(plan.lift.ink), rgb_of(plain.neutral), "{:?}", theme.appearance);
+            }
+            let rim = if theme.appearance == Appearance::Dark { plain.neutral } else { Hsla::from(gpui_kit::rgb(0xFFFFFF)) };
+            assert_eq!((rgb_of(p.rim.ink), rgb_of(c.rim.ink)), (rgb_of(rim), rgb_of(rim)), "{:?}", theme.appearance);
+        }
+    }
+
+    #[test]
+    fn the_ground_comes_and_goes_with_its_fade() {
+        let inks = Inks::of(&Theme::new(Appearance::Dark), Some(AGENT));
+        let (whole, half, gone) = (plan(&inks, (900.0, 700.0), Stand::Middle, 1.0), plan(&inks, (900.0, 700.0), Stand::Middle, 0.5), plan(&inks, (900.0, 700.0), Stand::Middle, 0.0));
+        assert!((half.lift.top * 2.0 - whole.lift.top).abs() < 1e-6 && (half.glow.peak * 2.0 - whole.glow.peak).abs() < 1e-6 && (half.rim.ink.a * 2.0 - whole.rim.ink.a).abs() < 1e-6);
+        assert!(gone.lift.top == 0.0 && gone.lift.foot == 0.0 && gone.glow.peak == 0.0 && gone.rim.ink.a == 0.0 && gone.glow_at(450.0, 364.0) == 0.0, "gone is no ink at all");
+    }
+
+    #[test]
     fn the_ground_and_the_strongest_glyph_together_leave_the_words_what_the_look_asks_of_them_in_every_scheme() {
         // The words that stand nearest the composer (over its card and under it, at its middle and to the side), the greeting at the top left, and the strongest
         // glyph of the whole show over the ground, at each place; the glow's ink is counted as the text's, which only ever asks more of a light look and of a dark one.
