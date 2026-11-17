@@ -37,9 +37,11 @@ fn overs(items: &[Item]) -> Vec<bool> {
 fn an_answer_that_a_row_follows_has_its_line_over_its_edge_and_the_last_answer_of_a_turn_that_is_over_keeps_its_room() {
     let items = [a_turn("one"), a_turn("two")].concat();
     // 0 user, 1 the older answer, 2 its end (no height), 3 user, 4 the last answer, 5 its end.
-    assert_eq!(overs(&items), [false, true, false, false, false, false], "only the older answer hangs its line over its edge");
+    // Mended to the new fact (fix465): the end of a turn that a row follows has `over` too (it gives up the room that the last end keeps under its line), so the older footer is true.
+    assert_eq!(overs(&items), [false, true, true, false, false, false], "only the older answer hangs its line over its edge, and the older end has a row after it");
     let three = [a_turn("one"), a_turn("two"), a_turn("three")].concat();
-    assert_eq!(overs(&three), [false, true, false, false, true, false, false, false, false], "each older answer does, the last one keeps the room");
+    // Mended to the new fact (fix465): each end of a turn that a row follows is true as well.
+    assert_eq!(overs(&three), [false, true, true, false, true, true, false, false, false], "each older answer does, the last one keeps the room");
 }
 
 #[test]
@@ -55,7 +57,8 @@ fn an_answer_that_nothing_follows_keeps_its_room_so_that_nothing_moves_when_its_
 #[test]
 fn a_note_after_an_older_answer_is_a_row_that_follows() {
     let items = [vec![user(), said("one"), footer(How::Fine), note()], a_turn("two")].concat();
-    assert_eq!(overs(&items), [false, true, false, false, false, false, false]);
+    // Mended to the new fact (fix465): the end of the first turn has the note after it.
+    assert_eq!(overs(&items), [false, true, true, false, false, false, false]);
 }
 
 fn kept(files: usize) -> Item {
@@ -69,7 +72,8 @@ fn the_checkpoint_of_a_turn_that_changed_no_file_is_an_end_of_no_height_and_the_
     let turn = |answer: &str, files| vec![user(), said(answer), footer(How::Fine), kept(files)];
     let none = [turn("one", 0), turn("two", 0)].concat();
     // 0 user, 1 the older answer, 2 its footer, 3 its checkpoint, 4 user, 5 the last answer, 6 its footer, 7 its checkpoint.
-    assert_eq!(overs(&none), [false, true, false, false, false, false, false, false], "past a checkpoint of no file the older answer is over its edge");
+    // Mended to the new fact (fix465): the older footer has the next user after its checkpoint of no height; the last footer has none, and keeps its room.
+    assert_eq!(overs(&none), [false, true, true, false, false, false, false, false], "past a checkpoint of no file the older answer is over its edge");
     // A checkpoint of files that no card of the footer speaks for is a line of its own (`Undo`), and the answer keeps the room above it.
     let some = [turn("one", 2), turn("two", 0)].concat();
     assert!(!overs(&some)[1], "a checkpoint with a line is a visible end");
@@ -79,10 +83,12 @@ fn the_checkpoint_of_a_turn_that_changed_no_file_is_an_end_of_no_height_and_the_
 fn a_visible_end_of_a_turn_keeps_the_room_of_its_answer_for_what_hangs_over_would_cover_it() {
     // A turn that failed has its own line, with the way to try again, right under the answer.
     let failed = [vec![user(), said("could not"), footer(How::Failed)], a_turn("two")].concat();
-    assert_eq!(overs(&failed), [false, false, false, false, false, false]);
+    // Mended to the new fact (fix465): the failed end has a row after it, and says so (its line keeps no room of its own to give up).
+    assert_eq!(overs(&failed), [false, false, true, false, false, false]);
     // A turn that changed files has the card of them there.
     let changed = [vec![user(), tool(ToolState::Done, vec![Detail::File("a.rs".into()), Detail::Added("x".into())]), said("done"), footer(How::Fine)], a_turn("two")].concat();
-    assert_eq!(overs(&changed), [false; 7], "the card of the changed files is under the answer");
+    // Mended to the new fact (fix465): the end with the card has a row after it (index 3).
+    assert_eq!(overs(&changed), [false, false, false, true, false, false, false], "the card of the changed files is under the answer");
     // The same turn with nothing changed has no line there, and the row after it is the user's.
     let nothing = [vec![user(), tool(ToolState::Done, Vec::new()), said("done"), footer(How::Fine)], a_turn("two")].concat();
     assert!(overs(&nothing)[2], "an end of no height is passed over to the row after it");

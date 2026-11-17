@@ -560,6 +560,8 @@ mod leaving_card;
 // `Resume at 18:40` on the limit line (b2064): the Thread's side, with the window's answer given by a stand-in.
 mod resume_at_line;
 mod foot_one_size;
+// The last row of a Thread has air over the strip docked on the field, the line of finished tasks too (his A984f).
+mod last_row_air;
 // A Manager whose helpers are at work names them in its live line (his A949a, gap 4): the roster that the window tells the Thread, asked for the panes that work.
 mod live_line_helper;
 mod cache_hint_window;
