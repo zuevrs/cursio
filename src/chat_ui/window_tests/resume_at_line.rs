@@ -34,7 +34,7 @@ fn at_its_limit(cx: &mut TestAppContext, state: ResumeState) -> Held {
     let (answer, log) = (shown.clone(), asked.clone());
     cx.update(|cx| {
         view.update(cx, |view, _| {
-            view.set_resume_source(Rc::new(move |_, thread: &str, row| {
+            view.set_resume_source(Rc::new(move |_, thread: &str, row, _said| {
                 log.borrow_mut().push((thread.to_string(), row));
                 answer.get()
             }))

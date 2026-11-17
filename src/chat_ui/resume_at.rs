@@ -26,8 +26,18 @@ pub enum ResumeState {
     Armed(i64),
 }
 
-/// How the Thread asks the window: the conversation, and the row of its stop.
-pub type Source = std::rc::Rc<dyn Fn(&App, &str, usize) -> ResumeState>;
+/// What the Thread knows of itself that the window's answer needs: how many Stops were asked in it and whether something is written in its field. The line is asked for while the
+/// Thread is drawn, when the window cannot read the Thread (`cannot read ChatView while it is already being updated`), so the Thread says it and the window never asks.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Said {
+    /// How many times a Stop was asked in the Thread.
+    pub stops: u32,
+    /// Whether the field has something written in it.
+    pub drafting: bool,
+}
+
+/// How the Thread asks the window: the conversation, the row of its stop, and what the Thread says of itself.
+pub type Source = std::rc::Rc<dyn Fn(&App, &str, usize, Said) -> ResumeState>;
 
 /// What the limit line shows of it.
 pub(super) enum Line {
@@ -62,7 +72,8 @@ impl ChatView {
         let terminal = self.terminal.read(cx);
         let log = terminal.chat()?;
         let stop = limit_resume::stop_of(log).filter(|stop| stop.row == ix)?;
-        match source(cx, &stop.thread, stop.row) {
+        let said = Said { stops: self.stops_pressed(), drafting: !self.draft(cx).trim().is_empty() };
+        match source(cx, &stop.thread, stop.row, said) {
             ResumeState::Unavailable => None,
             ResumeState::Armed(at) => Some(Line::Armed { at: limit_resume::clock_of(at) }),
             ResumeState::Free => {

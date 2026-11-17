@@ -96,8 +96,8 @@ impl Workspace {
                 chat.set_computers_source(std::rc::Rc::new(move |cx: &gpui_kit::App| computers.upgrade().is_some_and(|workspace| workspace.read(cx).has_other_computer(cx))));
                 chat.set_zoom_source(std::rc::Rc::new(move |cx: &gpui_kit::App| zoom.upgrade().is_some_and(|workspace| workspace.read(cx).zoom_state(id) == Some(false))));
                 chat.set_isolation_source(std::rc::Rc::new(move |cx: &gpui_kit::App| isolation.upgrade()?.read(cx).isolation_for(id)));
-                chat.set_resume_source(std::rc::Rc::new(move |cx: &gpui_kit::App, thread: &str, row: usize| {
-                    resume.upgrade().map_or(crate::chat_ui::ResumeState::Unavailable, |workspace| workspace.read(cx).resume_state_of(id, thread, row, cx))
+                chat.set_resume_source(std::rc::Rc::new(move |cx: &gpui_kit::App, thread: &str, row: usize, said: crate::chat_ui::Said| {
+                    resume.upgrade().map_or(crate::chat_ui::ResumeState::Unavailable, |workspace| workspace.read(cx).resume_state_of(id, thread, row, said, cx))
                 }));
                 chat.set_side_source(self.side_maker());
                 chat.set_side_memory(self.files.side_card.clone());
