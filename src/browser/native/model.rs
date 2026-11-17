@@ -3,7 +3,9 @@
 //! of them lives in `macos.rs`.
 
 use crate::config::BrowserView;
+#[cfg(any(target_os = "macos", test))]
 use sha2::{Digest, Sha256};
+#[cfg(any(target_os = "macos", test))]
 use std::path::Path;
 
 /// A tab of the native page. The window numbers them as it opens them and never gives a number twice in a run.
@@ -89,6 +91,7 @@ impl PageState {
 }
 
 /// Where a navigation of a page is asked for.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Place {
     /// The page itself.
@@ -100,6 +103,7 @@ pub enum Place {
 }
 
 /// What the page is told to do with a navigation.
+#[cfg(any(target_os = "macos", test))]
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Navigation {
     Allow,
@@ -127,6 +131,7 @@ fn after_web_scheme(address: &str) -> Option<&str> {
 }
 
 /// The documents a frame has of its own, besides the web: they are made by the page and leave nothing.
+#[cfg(any(target_os = "macos", test))]
 fn frame_document(address: &str) -> bool {
     let address = address.trim();
     ["about:blank", "about:srcdoc"].contains(&address) || address.starts_with("data:") || address.starts_with("blob:")
@@ -134,6 +139,7 @@ fn frame_document(address: &str) -> bool {
 
 /// What a navigation to `address` is. The page itself goes to the web and to `about:blank` and nowhere else (never to a file of the computer, a script, a program of the system);
 /// a frame also to the documents a page makes; a new window is a new tab at an address of the web, and nothing when it is not one.
+#[cfg(any(target_os = "macos", test))]
 pub fn navigation(address: &str, place: Place) -> Navigation {
     match place {
         Place::Main if allowed_page(address) || address.trim() == "about:blank" => Navigation::Allow,
@@ -244,6 +250,7 @@ pub fn route(chord: &Chord, pc: bool) -> Route {
 /// The identifier of the store that the person's pages keep their logins in. It is made of the folder that Cursio keeps its data in, so that a copy of Cursio that has a data folder
 /// of its own (a trial window, a test) has a store of its own and shares no login with another, and the same folder gives the same store at every start, which is what keeps a login.
 /// A number of 16 bytes, with the bits that make it a UUID of version 8 and the variant of RFC 4122: `WKWebsiteDataStore` is given a UUID.
+#[cfg(any(target_os = "macos", test))]
 pub fn store_identifier(root: &Path) -> [u8; 16] {
     let mut hash = Sha256::new();
     hash.update(b"cursio-person-web-store-v1\0");
@@ -257,6 +264,7 @@ pub fn store_identifier(root: &Path) -> [u8; 16] {
 }
 
 /// The identifier as a UUID is written: eight, four, four, four and twelve hexadecimal digits.
+#[cfg(any(target_os = "macos", test))]
 pub fn uuid_text(id: [u8; 16]) -> String {
     let hex: String = id.iter().map(|byte| format!("{byte:02x}")).collect();
     format!("{}-{}-{}-{}-{}", &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32])
