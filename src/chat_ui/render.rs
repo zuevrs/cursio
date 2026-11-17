@@ -125,9 +125,10 @@ pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
     design::quiet_on_picked(theme)
 }
 
-/// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`, and a fill at
-/// rest, so that it is seen as a button. The mic beside it stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key.
-pub(super) fn plus_base(theme: Theme) -> Button {
+/// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`. The mic beside it
+/// stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key. It is the click box and the picture and has no fill of its
+/// own: the disc that is seen is behind it (`attach_circle`), 0.61 of the row and not the whole box, as Cursor draws it (his A964e).
+pub(super) fn plus_base() -> Button {
     Button::new("chat-attach-button")
         .icon(Icon::empty().path(assets::PLUS))
         // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture (as `widgets::round_button` does).
@@ -136,8 +137,8 @@ pub(super) fn plus_base(theme: Theme) -> Button {
         .size(px(slots::HEIGHT))
         .p_0()
         .cursor_pointer()
-        // The fill at rest is the button's own (`bg`): the library lays the colour of a custom button over what is under it at a fifth of its alpha.
-        .bg(attach_fills(&theme).fill)
+        // No fill at rest (and none under the pointer or pressed, `plus_button`): the disc that is behind the button is what is seen, and what changes.
+        .bg(gpui_kit::transparent_black())
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-attach"))
 }
@@ -163,13 +164,34 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
     }
 }
 
-/// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` in the ink and the fills of the field's
-/// bar (`attach_fills`), with the tip that it has always had, which is not drawn over the list (`widgets::list_button`). The names are the old ones, so nothing that finds the
-/// button moves: a script presses `chat-attach` and then the row it wants.
+/// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` in the ink of the field's bar, with the tip that
+/// it has always had, which is not drawn over the list (`widgets::list_button`). It draws nothing under the pointer and nothing pressed: the fills of both (`attach_fills`) are the disc's,
+/// which stands behind it and takes them from the box that the pointer is on (`attach_circle`). The names are the old ones, so nothing that finds the button moves: a script presses
+/// `chat-attach` and then the row it wants.
 fn plus_button(theme: Theme, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
+    let none = gpui_kit::transparent_black();
+    let look = ButtonCustomVariant::new(cx).color(none).foreground(theme.text_dim).hover(none).active(none);
+    widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip("Attach files", None, None, theme))
+}
+
+/// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest, and the two it has when it is pointed at and
+/// pressed (`attach_fills`), which it takes from the `group` that the box is, because the button above it is the one that the pointer is on.
+pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoElement {
     let fills = attach_fills(&theme);
-    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_dim).hover(fills.hover).active(fills.pressed);
-    widgets::list_button("chat-attach-list", plus_base(theme).custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip("Attach files", None, None, theme))
+    let room = (slots::HEIGHT - field::PLUS_CIRCLE) / 2.0;
+    named(
+        div()
+            .id("chat-attach-circle")
+            .absolute()
+            .top(px(room))
+            .left(px(room))
+            .size(px(field::PLUS_CIRCLE))
+            .rounded_full()
+            .bg(fills.fill)
+            .group_hover(group, move |style| style.bg(fills.hover))
+            .group_active(group, move |style| style.bg(fills.pressed)),
+        || "chat-attach-circle".to_string(),
+    )
 }
 
 impl ChatView {
@@ -603,7 +625,13 @@ impl ChatView {
         if !busy {
             self.stop_asked = false;
         }
-        let clip = (self.local && usable).then(|| named(plus_button(theme, cx.entity().downgrade(), cx), || "chat-attach".to_string()));
+        let clip = (self.local && usable).then(|| {
+            // The box that is clicked is `slots::HEIGHT` as it was, and it is the library's button that opens the list of the `+` (`plus_button`); the disc that is seen in it is
+            // `field::PLUS_CIRCLE` and stands behind the button's picture, in the box that the pointer is on (`attach_circle`).
+            let group = "chat-attach-group";
+            let button = plus_button(theme, cx.entity().downgrade(), cx);
+            named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group)).child(button), || "chat-attach".to_string())
+        });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
         // Nothing is written, nothing waits to be stopped and dictation is on (the owner's A959, P2; Cursor's field does it): the round button in Send's place is the microphone, the fill of a lit Send
         // with the microphone in the colour of the ground and no arrow, and the bare microphone beside it is not drawn (the model's chip, and what is before it, move right by its room). With words
@@ -639,6 +667,9 @@ impl ChatView {
             forget_named(if as_stop || mic_here { "chat-send" } else { "chat-stop" });
             if mic_here {
                 forget_named("chat-stop");
+            } else {
+                // The disc of the microphone in Send's place is not drawn where the arrow or the Stop stands (the bare microphone beside Send has no disc).
+                forget_named("chat-voice-circle");
             }
             forget_named("chat-stop-spinner");
             if as_stop {
@@ -650,8 +681,37 @@ impl ChatView {
             } else {
                 // Send is the arrow at the size of a button's picture; with nothing written and dictation on it is the microphone, at the same size and in the same place.
                 let id = if mic_here { "chat-voice" } else { "chat-send" };
+                let group = "chat-send-group";
+                // The disc that is seen is `field::SEND_CIRCLE` across (his A964e: 0.55 of the row, as Cursor's), in the middle of the box that is clicked, which is `SEND` as it was; it is the
+                // same disc for the arrow and for the microphone that stands in its place. The box is the group and the disc takes the fills of the pointer from it; a button that changed
+                // fades, and it is the disc that fades and grows to its size.
+                let circle_id = if mic_here { "chat-voice-circle" } else { "chat-send-circle" };
+                let circle = named(
+                    div()
+                        .id(circle_id)
+                        .flex_none()
+                        .size(px(field::SEND_CIRCLE))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded_full()
+                        .bg(colours.fill)
+                        .group_hover(group, move |style| style.bg(colours.hover))
+                        .group_active(group, move |style| style.bg(colours.press))
+                        .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text)),
+                    move || circle_id.to_string(),
+                );
+                let from = colours_of(self.morph.from_lit, false);
+                let circle = if epoch == 0 {
+                    circle.into_any_element()
+                } else {
+                    widgets::eased(widgets::moves(), circle, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |circle, time| {
+                        circle.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(field::SEND_CIRCLE, SEND_FROM, time)))
+                    })
+                };
                 let button = div()
                     .id(id)
+                    .group(group)
                     .relative()
                     .size(px(SEND))
                     .flex_none()
@@ -659,15 +719,12 @@ impl ChatView {
                     .items_center()
                     .justify_center()
                     .rounded_full()
-                    .bg(colours.fill)
                     .cursor_pointer()
-                    .hover(move |style| style.bg(colours.hover))
-                    .active(move |style| style.bg(colours.press))
                     .on_mouse_down(MouseButton::Left, |_, window, cx| {
                         window.prevent_default();
                         gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
                     })
-                    .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text));
+                    .child(circle);
                 let button = if mic_here {
                     // A press listens, as the bare microphone's does; the words are typed where the keyboard is. The button is the one stop of the Tab key that Send is.
                     let button = button.role(gpui_kit::Role::Button).aria_label(tr!("Dictate"));
@@ -688,16 +745,7 @@ impl ChatView {
                         .tooltip(widgets::tip_rows_of(rows, tip.hint.map(SharedString::from), theme))
                         .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.send(window, cx)))
                 };
-                // Only a button that changed fades; the first one is as it is.
-                let from = colours_of(self.morph.from_lit, false);
-                let faded = if epoch == 0 {
-                    button.into_any_element()
-                } else {
-                    widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
-                        button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
-                    })
-                };
-                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(faded), move || id.to_string())
+                named(div().flex_none().size(px(SEND)).flex().items_center().justify_center().child(button), move || id.to_string())
             }
         };
         // The words stand `field::SIDE` from the edge of the card, where the words of every row of the Thread begin, wherever nothing stands before them: the

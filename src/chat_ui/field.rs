@@ -117,6 +117,13 @@ pub(super) const PLUS_INSET: f32 = SIDE - SIDE_CONTROLS;
 /// card has them at its foot. The text is in the same row, so a line of it (`LINE`) is centred in these 44 and the card has no room of its
 /// own for it.
 pub(super) const ONE_ROW: f32 = 2.0 * SIDE_CONTROLS + CONTROLS;
+/// The circle that is DRAWN for the `+`: 0.61 of the one row's height, as Cursor draws it (his A964e: ours was 0.67, the whole 28). The click box is still the controls' `CONTROLS`
+/// and the picture is still the middle of it; the circle is the smaller disc behind the picture, in the middle of that box. Cursor puts it 0.20 of the height from the card's
+/// left edge, and ours stands 12.6 (0.29): the box of the `+` is on the axis of the words of every row of the Thread (`PLUS_INSET`, the owner's A933e), and that is not moved.
+pub(super) const PLUS_CIRCLE: f32 = 0.61 * ONE_ROW;
+/// The circle that is DRAWN for Send and for Stop: 0.55 of the one row's height (his A964e: ours was 0.67). It is in the middle of its click box of `CONTROLS`, so its right edge is
+/// `SIDE_CONTROLS` and the room round the circle in the box from the card's right edge: 9.9 points, 0.225 of the height, where Cursor has 0.22.
+pub(super) const SEND_CIRCLE: f32 = 0.55 * ONE_ROW;
 /// How much room the row tries to give the words, the kit's own padding at its sides included: the chip of the model says less (the mark and the level, then the mark
 /// alone: `slots::one_row`) before the words have less than this. It is the words of an empty field ("Ask anything, @ for files") and some more.
 pub(super) const TEXT_LEAST: f32 = 160.0;
@@ -332,6 +339,22 @@ mod tests {
             assert_eq!(chip_under(shape), rest_height(shape));
             assert!(model_under(shape) + CONTROLS <= rest_height(shape), "the model's chip is inside the card");
         }
+    }
+
+    #[test]
+    fn the_drawn_circles_are_cursors_shares_of_the_row_and_sit_in_click_boxes_that_stay_28() {
+        // The numbers of the pictures of Cursor's input (A964e): the `+` is 0.61 of the height and Send and Stop 0.55; ours were the whole 28, 0.64 of the 44 (measured 0.67).
+        assert!((PLUS_CIRCLE / ONE_ROW - 0.61).abs() < 0.0005, "{}", PLUS_CIRCLE / ONE_ROW);
+        assert!((SEND_CIRCLE / ONE_ROW - 0.55).abs() < 0.0005, "{}", SEND_CIRCLE / ONE_ROW);
+        // The click boxes are what they were: the controls' 28 (Send and Stop are `SEND`), and a circle is inside its box, so a press that was a hit is one still.
+        assert_eq!((CONTROLS, SEND), (28.0, 28.0), "the click box of every round control of the row is 28");
+        const { assert!(PLUS_CIRCLE < CONTROLS && SEND_CIRCLE < PLUS_CIRCLE, "the circles are smaller than the boxes and Send's is smaller than the `+`'s") };
+        // Send's circle is in the middle of its box, which ends `SIDE_CONTROLS` from the card's edge: its own distance from the edge is Cursor's 0.22 of the height.
+        let from_the_right = SIDE_CONTROLS + (CONTROLS - SEND_CIRCLE) / 2.0;
+        assert!((from_the_right / ONE_ROW - 0.22).abs() < 0.01, "Send's circle is {from_the_right} from the right edge: {}", from_the_right / ONE_ROW);
+        // The `+`'s circle is in the middle of its box too, and the box stays on the axis of the words (A933e): the circle's own edge is a little in from it, never out.
+        let from_the_left = SIDE + (CONTROLS - PLUS_CIRCLE) / 2.0;
+        assert!((SIDE..SIDE + 1.0).contains(&from_the_left), "the `+`'s circle is {from_the_left} from the left edge, its box on the axis at {SIDE}");
     }
 
     #[test]

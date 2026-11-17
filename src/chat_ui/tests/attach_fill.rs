@@ -1,5 +1,6 @@
 //! The `+` of the field's bar is a round button that has a fill at rest, as Cursor's is (his A810, «плюсик в чате бы как у курсора»): a tone of the ladder, so that what was a bare
-//! sign is seen as a button. The test builds the button as the composer does (`plus_base`, which the list of the `+` hangs from since the owner's A959, P3: the button was `attach_button`, a round button that could not open a list) and reads the fill that it was given, in every scheme, on the Glass and off it,
+//! sign is seen as a button. The fill is the one that the disc behind the button is painted with (`attach_fills`, his A964e: the disc is 0.61 of the row and the button over it is the click box
+//! and the picture, with none of its own). The test builds the button as the composer does (`plus_base`, which the list of the `+` hangs from since the owner's A959, P3: the button was `attach_button`, a round button that could not open a list), reads that it has no fill and reads the fill of the disc, in every scheme, on the Glass and off it,
 //! against the fill of the field it stands in. The mic beside it stays bare, as every other round button of the window.
 //!
 //! How far the disc reads from the field is printed for each scheme (`--nocapture`), beside what the plain quiet fill would read and the figure that the outline of the field is held
@@ -37,9 +38,12 @@ fn the_plus_of_the_field_is_a_disc_that_is_filled_at_rest_and_is_not_the_fill_of
                 on_field(fills.pressed),
                 on_field(design::quiet(&theme).fill)
             );
-            let at_rest = plus_base(theme).style().background.clone();
-            if at_rest != Some(Fill::from(fills.fill)) {
-                faults.push(format!("{} {look}: the `+` is not filled with its fill at rest: {at_rest:?}", scheme.name));
+            // Mended to the new fact (his A964e): the disc that is seen is 0.61 of the row and stands behind the button (`attach_circle`, which takes `attach_fills` and is read
+            // as painted in `window_tests/circle_places.rs`), so the button over it (`plus_base`, which the list of the `+` hangs from) is the click box and the picture and has no
+            // fill of its own.
+            let at_rest = plus_base().style().background.clone();
+            if at_rest != Some(Fill::from(gpui_kit::transparent_black())) {
+                faults.push(format!("{} {look}: the button of the `+` draws a disc of its own, over the one behind it: {at_rest:?}", scheme.name));
             }
             if fills.fill.a <= 0.0 {
                 faults.push(format!("{} {look}: its fill is transparent", scheme.name));
