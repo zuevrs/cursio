@@ -34,6 +34,8 @@ mod origin_base_tests;
 mod same_name_tests;
 #[cfg(test)]
 mod windows_names_tests;
+#[cfg(test)]
+mod odd_names_tests;
 /// The name of a task from what it was asked to do: the window asks for it, and so does a start that gives a helper a Worktree of its own
 /// (`helper_worktree.rs`, which is in the build without a window too).
 mod name;
