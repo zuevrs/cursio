@@ -1451,17 +1451,21 @@ pub(super) fn ring_ink(tone: super::calm::RingTone, theme: Theme) -> gpui_kit::H
     legible_on(color, pane(theme), theme)
 }
 
+/// What builds the view of the ring's tip: the one that says how full the context is, or that and what is known of the prompt cache (`cache_hint`).
+type RingTip = Box<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
+
 /// What the session has used of its context, as a ring in the bar of the card (`slots`) that is as full as the context is: its tip says how
 /// much of how much (`Context 12% used (24k of 200k)`) and what it cost; a click opens the menu of it. The ring is always there where the agent says how big
 /// its window is, grey while there is plenty and the colour of a warning as the context fills up (`ring_ink`); it draws no number. An agent that says what it
 /// cost and not how much it holds has the cost in words in place of the ring.
-/// The button is a round one as high as the bar, with the ring in it.
+/// The button is a round one as high as the bar, with the ring in it. A Claude Thread whose prompt cache can be spoken of (`cache`) has its tip say so under the first row (`cache_hint`).
 pub(super) fn usage_ring(
     usage: Option<&chat::Usage>,
     breakdown: (u64, u64, u64),
     live: LiveTheme,
     view: &WeakEntity<ChatView>,
     can_compact: bool,
+    cache: Option<&super::cache_hint::Tip>,
     cx: &mut Context<ChatView>,
 ) -> Option<AnyElement> {
     let Some((usage, words)) = usage.and_then(|usage| usage.words().map(|words| (usage, words))) else {
@@ -1492,7 +1496,12 @@ pub(super) fn usage_ring(
         .key_context(crate::controls::stop_context("chat-usage"))
         .child(mark);
     let menu = usage_menu(usage.clone(), breakdown, live, can_compact, view.clone());
-    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, widgets::tip_with(usage.tip_words().unwrap_or(words), usage.details(), theme));
+    let (said, details) = (usage.tip_words().unwrap_or(words), usage.details());
+    let tip: RingTip = match cache {
+        Some(cache) => Box::new(widgets::tip_rows_of(cache.all_rows(said), Some(SharedString::from(cache.paragraph(&details))), theme)),
+        None => Box::new(widgets::tip_with(said, details, theme)),
+    };
+    let chip = widgets::list_button("chat-usage", button, Anchor::BottomRight, menu, tip);
     Some(named(named(chip, || "chat-usage".to_string()), || "chat-context-ring".to_string()).into_any_element())
 }
 

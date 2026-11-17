@@ -1381,6 +1381,9 @@ impl Engine {
             chat::Event::Tree { .. } => {}
             // The providers are read when a window asks and are told to it that asked, as the tree is.
             chat::Event::LoginProviders { .. } => {}
+            // What a turn used of the prompt cache is told to the window that is there when the turn ends and is no part of the conversation: a window that comes later has lived
+            // no turn to read it by, and is told the next at the end of the next turn (`chat_ui::cache_hint`).
+            chat::Event::Cache { .. } => {}
             chat::Event::ModelFacts { append, .. } => {
                 if !*append {
                     self.chat.models.clear();

@@ -639,6 +639,19 @@ pub enum Event {
     },
     /// The capsule `id` is gone: it was opened, or the agent took the question back.
     LaterGone { id: u64 },
+    /// What the agent said, in the answer that ended a turn, of the prompt cache that the turn used (`CacheUsed`): told once for each turn of an agent whose card says it (Claude Code's),
+    /// before the turn's end, and with nothing in it where the answer said none, so that the numbers of the turn before are not read as this one's. It is no part of the conversation and is
+    /// not kept for a window that comes later: the hint over the field reads it for a turn that the window watched end (`chat_ui::cache_hint`).
+    Cache {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        read: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        written: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        input: Option<u64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        kept_secs: Option<u64>,
+    },
 }
 
 /// One thing of a preview (`Event::Preview`): what the person asked (`user`), or what the agent said, as text and nothing else.
@@ -942,8 +955,62 @@ pub struct Usage {
     pub cost: Option<Cost>,
 }
 
+/// What the agent said, in the answer that ended its last turn, of the prompt cache that the turn used (`Event::Cache`). An agent tallies the requests of a turn together, so each count
+/// is the turn's and not one request's; each is none where the answer did not say it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CacheUsed {
+    /// What the turn read from the cache.
+    pub read: Option<u64>,
+    /// What the turn wrote to the cache.
+    pub written: Option<u64>,
+    /// What went in outside the cache.
+    pub input: Option<u64>,
+    /// How long what was written is kept, in seconds, where the answer said how it was asked to be kept: an hour or five minutes.
+    pub kept_secs: Option<u64>,
+}
+
+impl CacheUsed {
+    /// The prompt cache that the answer to a prompt reports. The adapter of Claude Code (`claude-agent-acp` 0.102.0) ends a turn with `usage`: `inputTokens`, `cachedReadTokens` and
+    /// `cachedWriteTokens` (and `outputTokens`, `totalTokens`), tallied over the requests of the turn; the names of the SDK's own record (`cache_read_input_tokens`,
+    /// `cache_creation_input_tokens`, and the camel-case forms of them) are read as well, from `usage` or from `_meta.usage`. A count that is not a whole number of the size of a counter
+    /// (a negative, a text, `NaN`) is not said. How long a write is kept is said by a record that splits the write by it (`cache_creation.ephemeral_1h_input_tokens` and
+    /// `ephemeral_5m_input_tokens`, which the adapter reads itself for its idle compaction and does not pass on): an hour where any of the turn was written for an hour, as the adapter reads
+    /// it, else five minutes where any was written for five, else not said. The names are the wire's and no text of the window: they are read here and not in `acp/engine/session.rs`,
+    /// whose literals `words_test` counts as the window's English.
+    pub(crate) fn of_answer(result: &serde_json::Value) -> CacheUsed {
+        use serde_json::Value;
+        let Some(usage) = result.get("usage").or_else(|| result.get("_meta").and_then(|meta| meta.get("usage"))).and_then(Value::as_object) else {
+            return CacheUsed::default();
+        };
+        let count = |from: &serde_json::Map<String, Value>, names: &[&str]| -> Option<u64> {
+            names.iter().find_map(|name| {
+                let said = from.get(*name)?;
+                said.as_u64().or_else(|| said.as_f64().filter(|number| number.is_finite() && *number >= 0.0).map(|number| number as u64))
+            })
+        };
+        let split = usage.get("cache_creation").or_else(|| usage.get("cacheCreation")).and_then(Value::as_object);
+        let wrote = |hour: bool| -> u64 {
+            let names: &[&str] = if hour { &["ephemeral_1h_input_tokens", "ephemeral1hInputTokens"] } else { &["ephemeral_5m_input_tokens", "ephemeral5mInputTokens"] };
+            split.and_then(|split| count(split, names)).unwrap_or(0)
+        };
+        let kept_secs = if wrote(true) > 0 {
+            Some(60 * 60)
+        } else if wrote(false) > 0 {
+            Some(5 * 60)
+        } else {
+            None
+        };
+        CacheUsed {
+            read: count(usage, &["cachedReadTokens", "cacheReadInputTokens", "cache_read_input_tokens", "cacheReadTokens", "cache_read_tokens", "cacheRead"]),
+            written: count(usage, &["cachedWriteTokens", "cacheCreationInputTokens", "cache_creation_input_tokens", "cacheWriteTokens", "cache_write_tokens", "cacheWrite"]),
+            input: count(usage, &["inputTokens", "input_tokens"]),
+            kept_secs,
+        }
+    }
+}
+
 /// A count of tokens in few characters: `8.2k`, `200k`, `1M`.
-fn compact(count: u64) -> String {
+pub(crate) fn compact(count: u64) -> String {
     let trimmed = |value: f64, unit: &str| {
         let text = format!("{value:.1}");
         format!("{}{unit}", text.trim_end_matches('0').trim_end_matches('.'))
@@ -1644,6 +1711,8 @@ pub struct ChatLog {
     /// (`Event::Stats`): the Session window lists them.
     pub served: Vec<(String, u64)>,
     pub refused: Vec<(String, u64)>,
+    /// What the agent said of the prompt cache at the end of the turn that ended last, when it says (`Event::Cache`).
+    pub cache: Option<CacheUsed>,
     /// The agent's sign-in goes on, on the screen of the pane (see `Event::Login`).
     pub login: bool,
     /// How going back to a session went, when the conversation did (see `Event::Resumed`): whether the agent tells what was said
@@ -2429,6 +2498,7 @@ impl ChatLog {
                 self.served = served;
                 self.refused = refused;
             }
+            Event::Cache { read, written, input, kept_secs } => self.cache = Some(CacheUsed { read, written, input, kept_secs }),
             Event::Plan { steps } => {
                 // A plan that is told again as it changes is the same plan: it is the one of the turn that goes on, which begins after the last
                 // footer (`run_start`), and not after the last message of the person: one that the agent took into the turn is no new turn, and

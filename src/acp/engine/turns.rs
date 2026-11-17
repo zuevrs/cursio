@@ -263,6 +263,8 @@ impl Engine {
             }
             Err(_) => ("error".to_string(), false),
         };
+        // What the answer says of the prompt cache goes to the window before the turn's end, so that a Thread that sees the turn over has it.
+        self.learn_cache(result.as_ref().ok(), out);
         let cause = match &result {
             Err(failure) => self.cause_of(failure),
             Ok(_) => None,

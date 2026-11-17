@@ -87,6 +87,7 @@ mod agent_pipes;
 mod own_log;
 mod allowed_edit_diff;
 mod failures_told;
+mod cache_numbers;
 mod client_terminal;
 mod secret_asks;
 mod tray;

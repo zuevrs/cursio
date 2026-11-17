@@ -46,6 +46,7 @@ mod model_menu_plan;
 mod models_odd_shapes;
 mod form_calm_rule;
 mod composer_row_rule;
+mod cache_hint;
 mod attach_fill;
 mod start_pill;
 mod start_preparing;

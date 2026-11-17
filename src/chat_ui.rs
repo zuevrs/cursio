@@ -74,7 +74,9 @@ mod branch_chip;
 pub use branch_chip::{BranchChip, BranchTone, WhereNow, branch_dot};
 // The line over the field that says the folder is on another branch than the Thread.
 mod branch_notice;
-// What a Thread keeps between frames for the foot of its card (the plan's way back, its branch).
+// Whether the prompt cache of a Claude Thread is probably warm: the words of the context ring's tooltip and the line over the field that says it has expired.
+mod cache_hint;
+// What a Thread keeps between frames for the foot of its card (the plan's way back, its branch, when its agent last answered).
 mod composer_row;
 mod context;
 mod cursor;
