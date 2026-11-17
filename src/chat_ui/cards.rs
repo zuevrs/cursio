@@ -980,6 +980,29 @@ pub(super) fn hint_words(commands: bool, files: bool, class: Class) -> String {
     words
 }
 
+/// What the empty field says by what the Thread is doing: the words of a follow-up input, which says how the next message goes. The first message of a
+/// Thread keeps `hint_words` (what the field is for, and what can be asked for while writing). After it: while the agent works and the message is taken
+/// into the turn (`steers`: `send_ways`, the key that steers), `Steer without interrupting`; at rest, and while the agent works and the message would
+/// only wait for the turn to end, `Send follow-up`. `history` is whether a message of the person's is in the Thread already.
+///
+/// The words stay whole, by the class that `hint_words` keeps them whole by (`ChatView::hint_class` says which class the room allows): a class under
+/// Medium has the short forms, `Steer` and `Follow up`, which are the longest that the narrowest row holds (`tests/field_words.rs` measures them).
+pub(super) fn field_words(history: bool, working: bool, steers: bool, commands: bool, files: bool, class: Class) -> String {
+    let whole = class >= Class::Medium;
+    match (working, steers) {
+        (true, true) if whole => tr!("Steer without interrupting").to_string(),
+        (true, true) => tr!("Steer").to_string(),
+        (true, false) => follow_up_words(whole),
+        (false, _) if history => follow_up_words(whole),
+        (false, _) => hint_words(commands, files, class),
+    }
+}
+
+/// The words of a message that goes after another: whole, or the short form of a narrow field.
+fn follow_up_words(whole: bool) -> String {
+    if whole { tr!("Send follow-up").to_string() } else { tr!("Follow up").to_string() }
+}
+
 /// The face of an agent: its logo when it is a program that is known, else its letters.
 pub(super) fn agent_face(who: &str) -> widgets::Face {
     match crate::mark::auto_logo(who) {

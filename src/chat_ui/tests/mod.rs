@@ -102,6 +102,7 @@ mod head_parts;
 mod model_name;
 mod ask_letter_ink;
 mod narrow_rules;
+mod field_words;
 mod roster_row;
 mod agent_open_count;
 mod strip_ticks;
