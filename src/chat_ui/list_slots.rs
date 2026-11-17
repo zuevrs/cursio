@@ -216,12 +216,13 @@ pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) 
 
 /// Whether the item at `at` is of the work of a turn, which is folded into one line: a thought, or a tool (whatever came of it) that no
 /// question stands for. What the agent says, plans or asks is not work: it is read, and stays where it is (but for what it said while
-/// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`). The reply to a slash command is no tool that ran (`activity::count_tool` counts none of
-/// them) and is a card of its own: it is not work, so no fold is made of replies alone, a line that has nothing to say.
+/// it worked in a turn that is over, which the fold takes in: see `turn::folded_narration`). A call that is no tool that ran (`activity::is_tool_that_ran`, the rule that `count_tool` counts by
+/// too: the reply to a slash command, a call that never ran) is a card of its own: it is not work, so no fold is made of such calls alone, a line that has nothing to say, and none is a
+/// row that the words of a fold leave out.
 pub(super) fn works_with(items: &[Item], at: usize, pairs: &govern::PermissionPairs) -> bool {
     match items.get(at) {
         Some(Item::Thought(_)) => true,
-        Some(Item::Tool(tool)) => tool.kind != crate::activity::SLASH && !pairs.tool_hidden(items, at),
+        Some(Item::Tool(tool)) => crate::activity::is_tool_that_ran(tool) && !pairs.tool_hidden(items, at),
         _ => false,
     }
 }
