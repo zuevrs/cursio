@@ -83,6 +83,7 @@ mod self_compaction;
 mod adapter_idle_compaction;
 mod goal_stop;
 mod assignments;
+mod command_description;
 mod agent_pipes;
 mod own_log;
 mod allowed_edit_diff;

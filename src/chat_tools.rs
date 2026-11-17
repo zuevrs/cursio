@@ -130,12 +130,15 @@ fn looking_verb(looks: Looks, state: ToolState) -> &'static str {
     }
 }
 
+/// The verb of a command that goes on and has no verb of its own in its title.
+const RUNNING: &str = "Running";
+
 /// `words`, and what else the row of the call is told (`Said`).
 pub fn said(tool: &Tool, state: ToolState) -> Said {
     let going = state == ToolState::Running;
     let title = tool.title.trim();
     let (verbs, now, then): (&[&str], &str, &str) = match tool.kind.as_str() {
-        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"], "Running", if state == ToolState::Stopped { "Run" } else { "Ran" }),
+        "execute" => (&["run", "running", "ran", "bash", "shell", "execute", "terminal", "$"], RUNNING, if state == ToolState::Stopped { "Run" } else { "Ran" }),
         "read" => (&["read", "reading", "view", "open", "cat"], "Reading", "Read"),
         "edit" | "write" => {
             let wrote = tool.kind == "write"
@@ -254,6 +257,44 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         _ => return None,
     };
     Some(verb.to_string())
+}
+
+/// The programs whose command line says what they run and nothing of what that does: a script or a piece of text that they are given. A program is known by its name without
+/// the digits and dots of its version (`python3.12` is `python`). The tools that have a word of their own for each job (`bun test`, `deno task build`) are not here: they say it.
+const RUN_A_SCRIPT: &[&str] = &["python", "pypy", "node", "nodejs", "ruby", "perl", "php", "lua", "bash", "sh", "zsh", "fish", "osascript", "pwsh", "powershell"];
+
+/// Whether the command line of a command, as the line over the field would say it (`Said::object`), says too much or too little to be the words of a step: more than the
+/// characters of a line (`activity::LINE`) or more than one line of them, one that is a path, one that is a program that runs a script or text it is given (`python3 x.py`,
+/// `bash run.sh`, `node -e '...'`), and one with nothing in it. A short command that says what it does (`cargo build`, `git status`, `npm test`) is not, and is said as it is.
+pub fn says_little_or_much(command: &str) -> bool {
+    let command = command.trim();
+    // The length is asked first and stops at the first character past a line, so that a command of a megabyte costs no more to ask than one of a line, and only a command
+    // that is a line or less is looked at for a break.
+    if command.is_empty() || command.chars().nth(crate::activity::LINE).is_some() || command.contains('\n') {
+        return true;
+    }
+    let program = command.split_whitespace().next().unwrap_or("");
+    program.contains('/') || RUN_A_SCRIPT.contains(&program.trim_end_matches(|ch: char| ch.is_ascii_digit() || ch == '.'))
+}
+
+/// What the live line says of a command that goes on, where the agent said what it is for (`ChatLog::purpose_of`, b2311) and the command line says too little or too much
+/// (`says_little_or_much`): `Running` and the agent's words (`Running Count the lines of the Rust files`), the way that Cursor's line says it. None for a call that is no
+/// command, one that is not at work, one that a helper runs, a command that is said as what it looks at (`Listing src`: its object says what it does) or as the verb of its own
+/// title (`Checking git status`), a command that says what it does in a line, and where the agent said nothing; the line then says what the row says (`said`). The row of the
+/// command is not told these words and says its command as it did: only the live line asks.
+pub fn described_words(tool: &Tool, purpose: Option<&str>) -> Option<String> {
+    if tool.kind != "execute" || tool.state != ToolState::Running || tool.parent.is_some() {
+        return None;
+    }
+    let purpose = purpose?.trim();
+    if purpose.is_empty() {
+        return None;
+    }
+    let row = said(tool, ToolState::Running);
+    if row.looks.is_some() || row.verb != RUNNING || !says_little_or_much(&row.object) {
+        return None;
+    }
+    Some(format!("{} {purpose}", row.verb))
 }
 
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
