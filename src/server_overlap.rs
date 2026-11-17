@@ -88,7 +88,7 @@ pub(super) enum Look {
 pub(super) struct FamilyFound {
     family: u32,
     members: Vec<usize>,
-    found: Option<asked::Overlap>,
+    pub(super) found: Option<asked::Overlap>,
 }
 
 /// The sentence that a Manager is told and a card's tooltip may say: who, which file, and what follows. Not that anything is wrong yet: that
