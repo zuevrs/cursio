@@ -4,11 +4,13 @@
 //! The study is `design30_thread_glyph_field` (the owner's «хочу как на видео сделать фон для треда»); this is its way A: the room of a Thread that has no
 //! message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default, or `off`) turns it off.
 //!
-//! It is built in four slices: `engine` is the field's life as arithmetic of a seed and a time (a cell and an
+//! It is built in five slices: `engine` is the field's life as arithmetic of a seed and a time (a cell and an
 //! instant in, the letter it shows and how lit it is out), `rhythm` decides WHICH moment is shown and what asks the window for a frame (it moves only while the
 //! window is in front and the pane has the keyboard, rests after twenty seconds of quiet and then asks for nothing), `wake` keeps what the clicks have done
 //! (the field answers a click on the room: a ring begins at the place of the click and travels out, as in the owner's video, `build246_glyph_field_pointer`),
-//! and `paint` is the one canvas under everything that draws it, with the inks.
+//! `paint` is the one canvas under everything that draws it, with the inks, and `surface` is the ground under the letters (a soft lift from the top of the room
+//! to its foot, a thin light along its top edge and a glow behind the composer: the owner's A949h, "the background is simple") which, unlike the letters, is
+//! the same in a frame that moves and in one that stands still.
 
 use crate::config::ThreadBackground;
 
@@ -18,6 +20,8 @@ pub(super) mod engine;
 pub(super) mod paint;
 /// When the field moves and when it rests, and what asks the window for a frame.
 pub(super) mod rhythm;
+/// The ground under the letters: the lift, the rim and the glow behind the composer.
+pub(super) mod surface;
 /// What the clicks have done over the pane: the rings they send out.
 pub(super) mod wake;
 /// The table that asks the strongest ink of the whole show of every scheme's words.

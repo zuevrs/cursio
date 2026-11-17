@@ -167,6 +167,7 @@ mod perf_thread;
 mod no_corner_creature;
 mod glyph_field;
 mod glyph_field_clicks;
+mod glyph_field_ground;
 mod dead_ends;
 mod undrawn;
 mod continue_where;
