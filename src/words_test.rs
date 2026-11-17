@@ -1419,10 +1419,11 @@ mod translations {
     /// The foot of the field as the owner's A959 draws it writes its words through `tr!` and took the bare English of the old bar (the footer's tips, the plus's tip, the way to the end's words
     /// `Latest` and `{n} new`) out of `src/chat_ui`: Thread goes from 1299 to 1295 (it was 1300 to 1296 on the tree that pack was written on; the other two lowerings above are not its own).
     /// `design65_right_panel_files_changes` (his A949j) took the foot of the Files panel away (its hint `Click a file to read it` and the one of the empty folder `Make a file to start` went with it:
-    /// the tools are in the head, and an empty folder says `Nothing here yet`): on its own tree Workspace goes from 2638 to 2635 (the scanner of this file said so); at the rebase onto
-    /// the landing of `design62_blocks_cards_look` it takes those three off the 2635 that that one left, so the row reads 2632.
+    /// the tools are in the head, and an empty folder says `Nothing here yet`) and, with the Changes half of the pack (the head of a group is a row of its own, a clean branch says `No changes`
+    /// and its name), three more texts that were bare: on its own tree Workspace goes from 2638 to 2632 (the scanner of this file said so); at the rebase onto the landing of
+    /// `design62_blocks_cards_look` it takes those six off the 2635 that that one left, so the row reads 2629.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2632),
+        ("Workspace", 2629),
         ("Settings", 1915),
         ("Thread", 1295),
         ("Other window files", 941),

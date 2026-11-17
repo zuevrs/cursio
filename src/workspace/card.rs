@@ -701,7 +701,7 @@ fn middle(path: &str, most: usize) -> String {
 //   guides          keylines / on hover, 7.5% ink      always, 1 px   none                                      1 pt at 6% of the ink (`design::LINE_STEP`), always
 //   fills           hover and inactive pick 6.7%,      n/a            hover 6%, pick 10% on `Raised`            the same two steps (the library's `list_hover` and
 //                   active pick 11.8%                                                                           `list_active`, from the one mapping)
-//   ink             names 74% of the text, section     n/a            folder `text`, file `text_dim`            one ink for names (`text_dim`), faint for dotfiles
+//   ink             names 74% of the text, section     n/a            folder `text`, file `text_dim`            one ink for names (`text`), faint for dotfiles
 //                   heads 36%                                                                                   and the words beside a name; chevron faint
 //   git marks       a letter at the right edge in the  name tinted    a letter at the right edge, a dot on a    kept as it is: one letter in `warn`/`ok`/`danger`,
 //                   status colour, a dot on a folder                  folder                                    the name is never tinted
