@@ -580,6 +580,8 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
             (Some(level.to_string()), Some(model.id.clone()), "Thinking".to_string(), vec![row(pair.off, "Off"), row(pair.on, "On")], None)
         }
         (Some(effort), _) => {
+            // A level that the agent gives no name (a blank one, or one that is only the lead that is taken off) is no stop of the track and no row of the list: a person reads a level by its
+            // word, and a stop or a row without one says nothing. It is left out as the card leaves out what it has no word for.
             let levels: Vec<LevelRow> = effort
                 .choices
                 .iter()
@@ -589,6 +591,7 @@ pub fn footer(who: &str, settings: &[chat::Setting]) -> Footer {
                     tip: (!choice.note.is_empty()).then(|| choice.note.clone()),
                     current: choice.value == effort.current,
                 })
+                .filter(|level| !level.label.trim().is_empty())
                 .collect();
             // The Thread's name is what the agent said it is (`omp 18.13.3`) or the line's `--name`, so it is looked up as a NAME (`by_name`):
             // `by_key` takes the whole of it as a key and found no card for a name with a version, and omp's note never showed (fix137 i5).

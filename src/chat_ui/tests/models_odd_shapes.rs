@@ -427,6 +427,38 @@ fn a_very_long_word_is_one_level_whole_in_the_plan_and_two_rows_of_one_name_are_
     }
 }
 
+/// A level that the agent lists with a blank name, first or after the first level: it is no stop of the track and no row of the list (a word is what a person reads a level by, and
+/// the card leaves out what it has no word for), and the level in use, which comes after it where it is the first, is still the one that is lit.
+#[test]
+fn a_level_with_a_blank_name_is_no_stop_and_no_row_and_the_level_in_use_after_it_is_still_the_lit_one() {
+    let mut cells = 0;
+    for (label, who, said) in dialects() {
+        let base = settings_of(&said);
+        let before = control_of(who, &base);
+        if before.levels.is_empty() || !base.iter().any(is_effort) {
+            continue;
+        }
+        let lit = |control: &ModelControl| control.levels.iter().find(|level| level.current).map(|level| level.value.clone());
+        let rows = |control: &ModelControl| model_search::levels_plan(control).iter().filter(|line| matches!(line, Line::Level(_))).count();
+        let track = |control: &ModelControl| Stops::of(control).map(|stops| (stops.len(), stops.current, stops.default));
+        for (place, blank) in [(0, ""), (1, "   ")] {
+            let mut settings = base.clone();
+            for effort in settings.iter_mut().filter(|setting| is_effort(setting)) {
+                effort.choices.insert(place.min(effort.choices.len()), choice("nameless", blank));
+            }
+            let case = format!("{label} / a level named {blank:?} at {place}");
+            let control = holds(&case, who, &settings);
+            assert_eq!(control.levels.len(), before.levels.len(), "{case}: no level more than the ones with a name");
+            assert!(control.levels.iter().all(|level| !level.label.trim().is_empty() && level.value != "nameless"), "{case}: no blank row");
+            assert_eq!(rows(&control), rows(&before), "{case}: a row for each level that has a name");
+            assert_eq!(lit(&control), lit(&before), "{case}: the level in use is the one that is lit");
+            assert_eq!(track(&control), track(&before), "{case}: the stops are the ones of the levels with a name, and the handle is where it was");
+            cells += 1;
+        }
+    }
+    assert!(cells >= 14, "levels were added ({cells})");
+}
+
 // ---- a model with no effort after one that had it, and a model that is gone -------------------------------------------------------------------
 
 #[test]
