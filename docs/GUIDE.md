@@ -47,7 +47,7 @@ You get Claude Code, Codex, Gemini CLI and your other agents side by side, each 
 2. ⌘D splits the pane to the right, ⇧⌘D splits it down, and ⌘W closes it. The new pane of a Thread is the same page of tiles, so Return starts a second Thread of the same agent in the same folder.
 3. ⌥⌘ and an arrow moves to the pane beside it. ⌘] and ⌘[ go to the next and the previous pane.
 4. To start an agent by name, press ⌘P and type it. Return starts it in a new tab, ⌘Return beside the current pane, and ⌥⌘N starts a Thread.
-5. Tabs run along the top, or down the left as a list: `tabs = "vertical"` in the config.
+5. Tabs run down the left as a list, or along the top: `tabs = "horizontal"` in the config.
 
 Cursio knows by name Claude Code, Codex, Gemini CLI, Cursor Agent, OpenCode, omp, pi, Grok and dsh, and others such as Aider, Amp and Droid. A program of yours is an agent too: `[[agents]]` in the config names it ([REFERENCE.md](REFERENCE.md#settings)).
 
