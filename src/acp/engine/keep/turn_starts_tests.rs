@@ -12,6 +12,11 @@ use super::*;
 use crate::checkpoint::starts;
 use crate::testkit::scratch::Scratch;
 
+/// How long the files of a turn age before its end looks at them: more than the 100 ms in which a write can still look like another (`checkpoint::Looks`), as the files of a turn in a Thread
+/// that has been going are (its end comes a round trip of the model after the agent's last write). An end that looked sooner would find files that it cannot tell from files that are written
+/// again, would keep no tree, and the next start would ask git for the tree again: 6 calls where the pin says 4, on a machine that starts git in a few milliseconds.
+const AGED: std::time::Duration = std::time::Duration::from_millis(250);
+
 /// A folder with three files in it, taken away when the test is done: a repository with one commit (`repository`), or none.
 struct Folder {
     _place: Scratch,
@@ -68,6 +73,7 @@ fn turn_in(folder: &Folder, work: impl FnOnce(&Path)) -> Turn {
     let start = start_of(scope, &folder.dir, &limits).unwrap().expect("a checkpoint at the start");
     let at_start = starts::take(&folder.dir);
     work(&folder.dir);
+    std::thread::sleep(AGED);
     let ended = end_of(scope, &folder.dir, &limits, &start).unwrap();
     let at_end = starts::take(&folder.dir);
     let (turn, changed) = ended.expect("the end of the turn that began");
@@ -93,9 +99,8 @@ fn a_turn_in_a_repository_starts_git_four_times_at_its_start_and_eight_at_its_en
         println!("SKIPPED: git is not here");
         return;
     };
-    // The first turn is not counted: the second is a turn of a Thread that has been going. Its files are older than the 100 ms in which a write can still look like another.
+    // The first turn is not counted: the second is a turn of a Thread that has been going. The files of the first are aged when its end looks at them (`AGED`), so that its tree is kept.
     turn_in(&folder, edits(1));
-    std::thread::sleep(std::time::Duration::from_millis(250));
     let turn = turn_in(&folder, edits(2));
     assert_eq!(turn.changed, 2, "the file that was changed and the one that was made");
     println!("a turn in a repository asked git {} times at its start and {} at its end: {:?}, then {:?}", turn.at_start.len(), turn.at_end.len(), turn.at_start, turn.at_end);
@@ -119,9 +124,8 @@ fn a_turn_in_a_folder_that_is_no_repository_starts_git_once_more_than_one_in_a_r
         println!("SKIPPED: git is not here");
         return;
     };
-    // The first turn makes the folder's store, and is not counted. Its files are older than the 100 ms in which a write can still look like another.
+    // The first turn makes the folder's store, and is not counted. The files of the first are aged when its end looks at them (`AGED`), so that its tree is kept.
     turn_in(&folder, edits(1));
-    std::thread::sleep(std::time::Duration::from_millis(250));
     let turn = turn_in(&folder, edits(2));
     assert_eq!(turn.changed, 2, "the file that was changed and the one that was made");
     println!("a turn in a folder with no git asked git {} times at its start and {} at its end: {:?}, then {:?}", turn.at_start.len(), turn.at_end.len(), turn.at_start, turn.at_end);
