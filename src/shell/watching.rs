@@ -46,8 +46,18 @@ pub(super) struct Watching {
     menus: HashMap<rail::Key, FarMenu>,
     /// A pane to bring to the front when its computer is open.
     reveal: Option<(String, u32)>,
+    /// A choice of the new tab's page that waits for the Computer it was aimed at to be open (`Shell::start_on`).
+    start: Option<(String, PageStart)>,
     /// How many asks were made, for tests.
     asks: u32,
+}
+
+/// What a cell of a new tab's page that was aimed at a Computer asks that Computer's window to start: the cell (an agent's id, or the Terminal's), the folder chosen for it (none: where the
+/// shell begins) and the words typed on the page.
+pub(super) struct PageStart {
+    pub(super) id: String,
+    pub(super) folder: Option<std::path::PathBuf>,
+    pub(super) words: String,
 }
 
 impl Watching {
@@ -59,8 +69,18 @@ impl Watching {
             shown: Instant::now(),
             menus: HashMap::new(),
             reveal: None,
+            start: None,
             asks: 0,
         }
+    }
+
+    /// The choice that was waiting for its computer to be open, if it is on that one.
+    pub(super) fn take_start(&mut self, machine: &str) -> Option<PageStart> {
+        self.start.take_if(|pending| pending.0 == machine).map(|(_, start)| start)
+    }
+
+    pub(super) fn wait_to_start(&mut self, machine: &str, start: PageStart) {
+        self.start = Some((machine.to_string(), start));
     }
 
     /// The pane that was waiting for its computer to be open, if it is on that one.
@@ -569,6 +589,26 @@ impl Shell {
         }
         self.open_machine(name, true, window, cx);
         self.show(window, cx);
+    }
+
+    /// A cell of a new tab's page that was aimed at the Computer `name` was chosen (`WorkspaceEvent::StartOnComputer`): that Computer comes to the front and the tab the cell names is
+    /// started in its own window. One that is open starts it at once; one that is being reached or is not open is opened (the window connects, as it does for a chip) and the choice waits
+    /// for it (`connected`); one that cannot be reached is shown as it is, and nothing is started. A name that is no Computer of the settings is no place to start in.
+    pub(super) fn start_on(&mut self, name: &str, start: PageStart, window: &mut Window, cx: &mut Context<Self>) {
+        let at = self.list.iter().position(|machine| machine.name == name);
+        if let Some(ix) = at
+            && let Slot::Ready { workspace, .. } = &self.list[ix].slot
+        {
+            let workspace = workspace.clone();
+            self.select(ix, window, cx);
+            workspace.update(cx, |workspace, cx| workspace.start_choice(&start.id, start.folder, &start.words, window, cx));
+            return;
+        }
+        if at.is_none() && !self.config.machines.iter().any(|machine| machine.name == name) {
+            return;
+        }
+        self.far.wait_to_start(name, start);
+        self.open_machine(name, true, window, cx);
     }
 
     // ---- for tests -------------------------------------------------------------------------------------------------------

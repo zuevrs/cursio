@@ -1468,6 +1468,9 @@ pub enum WorkspaceEvent {
     AgentCatalogue,
     /// The settings are to be opened at the Subscriptions page: what each agent says of its plan, and what the agents used (the palette's row, the `...` menu's line).
     Subscriptions,
+    /// A cell of the new tab's page was chosen while the page was aimed at a Computer (`page_pickers`): the Computer comes to the front, opened first when it is not, and the tab that the cell
+    /// names (`id`: an agent's id, or the Terminal's) is made in its own window, in `folder` (none: where its shell begins) with the `words` that were typed on the page.
+    StartOnComputer { computer: String, id: String, folder: Option<PathBuf>, words: String },
 }
 
 impl EventEmitter<WorkspaceEvent> for Workspace {}

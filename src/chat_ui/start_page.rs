@@ -266,6 +266,9 @@ pub(crate) struct Tile {
     pub shell: bool,
     /// The Browser's tile, which has the globe and no agent behind it either: what it makes is the other kind of tab that is no agent's (`Workspace::open_browser_tab`).
     pub browser: bool,
+    /// How the agent stands is not known where the tile will start it (the page is aimed at a Computer, and what is installed and signed in there is not asked from here): the cell has
+    /// no dot, no word and no dim, for each of them says how the agent stands on THIS Mac.
+    pub unknown: bool,
 }
 
 /// What a quiet word of a row of the list of agents means, said as the first row of the tile's tip: the one thing that the person could do about the dim tile.
@@ -288,7 +291,20 @@ impl Tile {
     fn of_agent(row: &AgentRow) -> Tile {
         let says = reason_of(&row.word).map(str::to_string).into_iter().chain(row.tip_lines()).collect();
         // The list says a word only where there is something to do or something wrong; an agent that it says nothing of can be started, and the tile says nothing of it either.
-        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false }
+        Tile { id: row.id.clone(), name: row.name.clone(), lit: row.in_use, dim: !row.word.is_empty(), status: row.word.clone(), says, note: row.note.clone(), keys: None, shell: false, browser: false, unknown: false }
+    }
+
+    /// The tile as a page that is aimed at a Computer shows it: an agent's cell says nothing of how the agent stands (the word, the dim and the rows of its tip are what THIS Mac knows of it,
+    /// and a dot would say that it is ready where it is going to run), so it has no dot and no word. The Terminal and the Browser have no state to say and stay as they are.
+    fn as_not_known(mut self) -> Tile {
+        if self.is_agent() {
+            self.dim = false;
+            self.status.clear();
+            self.note.clear();
+            self.says.clear();
+            self.unknown = true;
+        }
+        self
     }
 
     /// The tile `Browser`: a globe, the name, and one sentence in its tip. It has no key of its own (the palette's `New Browser tab` is its other way in) and is never lit: it is no
@@ -305,6 +321,7 @@ impl Tile {
             keys: None,
             shell: false,
             browser: true,
+            unknown: false,
         }
     }
 
@@ -326,6 +343,7 @@ impl Tile {
             keys,
             shell: true,
             browser: false,
+            unknown: false,
         }
     }
 
@@ -423,6 +441,8 @@ pub(crate) struct StartPage {
     span: Rc<Cell<(f32, f32)>>,
     /// Where the two chips stood in the last frame: the foot of each, where its list hangs from, for the mouse and for the keyboard alike.
     at: Rc<ChipsAt>,
+    /// The page is aimed at a Computer (`ChatView::aim_page`): the cells of agents say nothing of how an agent stands (`Tile::as_not_known`).
+    aimed: bool,
 }
 
 /// The foot of each chip of the page as the last frame drew it, in the window (`corner`): where the list of folders and the list of Computers hang from.
@@ -435,12 +455,20 @@ struct ChipsAt {
 impl StartPage {
     /// A page whose pane is `around` points wider than it (`form_of`).
     pub(crate) fn new(theme: Theme, focus: FocusHandle, sources: Sources, around: f32) -> StartPage {
-        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default() }
+        StartPage { theme, focus, sources, around, ring: None, stops: RefCell::default(), span: Rc::default(), at: Rc::default(), aimed: false }
     }
 
     pub(crate) fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
         if self.theme != theme {
             self.theme = theme;
+            cx.notify();
+        }
+    }
+
+    /// Whether the page is aimed at a Computer, which the cells of agents are drawn by.
+    fn set_aimed(&mut self, aimed: bool, cx: &mut Context<Self>) {
+        if self.aimed != aimed {
+            self.aimed = aimed;
             cx.notify();
         }
     }
@@ -463,6 +491,7 @@ impl StartPage {
         if tiles.is_empty() {
             return None;
         }
+        let tiles = if self.aimed { tiles.into_iter().map(Tile::as_not_known).collect() } else { tiles };
         let (pane, tall) = self.measure();
         let form = form_of(pane, tall, self.around, tiles.len());
         Some(Current { tiles, form })
@@ -783,7 +812,7 @@ pub(crate) fn corner_of(tile: &Tile) -> Corner<'_> {
         Corner::Waits(&tile.status)
     } else if let Some(keys) = tile.keys.filter(|keys| keys.chars().count() <= KEY_FITS) {
         Corner::Key(keys)
-    } else if tile.is_agent() {
+    } else if tile.is_agent() && !tile.unknown {
         Corner::Ready
     } else {
         Corner::Empty
@@ -1014,10 +1043,24 @@ impl Render for StartPage {
     }
 }
 
+/// Where a page that was aimed at a Computer will start what is chosen on it (`Workspace::picked_place`): the Computer, and the folder of it that was chosen under the folder chip (none
+/// until one is: the Computer's shell then begins where it begins). An aimed page has gone nowhere: the window is still on this Mac and the page is still in its tab, and the choice
+/// of a cell is what takes the work to the Computer.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) struct PageAim {
+    pub computer: String,
+    pub folder: Option<PathBuf>,
+}
+
 /// What a Thread holds while it is a page.
 pub(super) struct PageState {
     pub(super) page: Entity<StartPage>,
     _heard: Subscription,
+    /// Where the page is aimed, none while it is for this Mac.
+    aim: Option<PageAim>,
+    /// What was typed on an aimed page when a cell was chosen: it is not put in the field of the Thread under the page (that Thread is this Mac's and goes), the window takes it on
+    /// to the Thread that starts on the Computer (`ChatView::take_page_words`).
+    words: String,
 }
 
 impl ChatView {
@@ -1052,15 +1095,43 @@ impl ChatView {
             PageEvent::Folder { at } => cx.emit(ChatEvent::FolderMenu(*at)),
             PageEvent::Where { at } => cx.emit(ChatEvent::PlaceMenu(*at)),
         });
-        self.page = Some(PageState { page, _heard: heard });
+        self.page = Some(PageState { page, _heard: heard, aim: None, words: String::new() });
         cx.notify();
         true
     }
 
-    /// What the page shows of where the tab runs (`Chips`): the Thread's own folder, branch and Computer, as the row over its field says them.
-    fn page_chips(&self, cx: &App) -> Chips {
+    /// What the page shows of where the tab runs (`Chips`): the Thread's own folder, branch and Computer, as the row over its field says them. A page that is aimed at a Computer says
+    /// that Computer and its folder (`~` until one is chosen: where its shell begins), and no branch, for the Thread under the page is this Mac's and what it knows is not the Computer's.
+    pub(crate) fn page_chips(&self, cx: &App) -> Chips {
         let facts = self.room_facts(cx);
-        Chips { folder: facts.folder, branch: facts.branch, computer: facts.computer, this_mac: facts.this_mac }
+        let Some(aim) = self.page_aim() else {
+            return Chips { folder: facts.folder, branch: facts.branch, computer: facts.computer, this_mac: facts.this_mac };
+        };
+        let folder = aim.folder.as_deref().map_or_else(|| "~".to_string(), |dir| super::newroom::folder_of(&dir.to_string_lossy()));
+        Chips { folder, branch: None, computer: Some(aim.computer.clone()), this_mac: facts.this_mac }
+    }
+
+    /// Where the page is aimed: none while it is for this Mac, and for a Thread that is no page.
+    pub(crate) fn page_aim(&self) -> Option<&PageAim> {
+        self.page.as_ref()?.aim.as_ref()
+    }
+
+    /// The page is aimed at a Computer, or (with none) at this Mac again. Nothing moves: the chips say it, the lists under them are that Computer's, and the cells stop saying how an agent
+    /// stands on this Mac (`Tile::as_not_known`). Nothing happens where the Thread is no page.
+    pub(crate) fn aim_page(&mut self, aim: Option<PageAim>, cx: &mut Context<Self>) {
+        let Some(state) = self.page.as_mut() else { return };
+        if state.aim == aim {
+            return;
+        }
+        let aimed = aim.is_some();
+        state.aim = aim;
+        state.page.update(cx, |page, cx| page.set_aimed(aimed, cx));
+        cx.notify();
+    }
+
+    /// What was typed on the page when a cell of the aimed page was chosen, taken: it is for the Thread that starts on the Computer.
+    pub(crate) fn take_page_words(&mut self) -> String {
+        self.page.as_mut().map(|state| std::mem::take(&mut state.words)).unwrap_or_default()
     }
 
     /// What a script reads of the page: see `StartPage::describe`. None where the Thread is no page.
@@ -1100,6 +1171,15 @@ impl ChatView {
     /// A tile was chosen on the page of this Thread. What was typed is in the field before anything else, whichever Thread it ends up in (`replace_pane` carries a draft over).
     /// The agent that this Thread is with already is no change: the page goes, and the keyboard is in the field. Any other choice, and ⌥ for the same one, is the window's.
     fn page_chose(&mut self, id: String, alt: bool, text: String, window: &mut Window, cx: &mut Context<Self>) {
+        // A page that is aimed at a Computer never keeps its own Thread (that Thread is this Mac's, and the work is going elsewhere): every choice is the window's, and what was typed waits
+        // for the Thread that starts there. The Browser is this Mac's whatever the page is aimed at, so its cell goes the way it always went, with the words in the field.
+        if id != agent_list::BROWSER
+            && let Some(state) = self.page.as_mut().filter(|state| state.aim.is_some())
+        {
+            state.words = text;
+            cx.emit(ChatEvent::PagePick { id, alt });
+            return;
+        }
         let lit = self.page.as_ref().and_then(|state| state.page.read(cx).lit_id(cx));
         if !text.is_empty() {
             self.composer.update(cx, |input, cx| input.replace(text, window, cx));
