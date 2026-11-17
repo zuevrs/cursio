@@ -9,6 +9,7 @@
 //! the axis of the words of every row of the Thread (the owner's A933e, pinned in `foot_axis.rs`); Send's disc is 0.225 of the height from the right edge, where Cursor has 0.22.
 
 use super::composer_axis::drawn_in;
+use super::menus_and_slash::point_at;
 use super::*;
 
 type Box4 = (f32, f32, f32, f32);
@@ -16,20 +17,29 @@ type Box4 = (f32, f32, f32, f32);
 /// What a pixel of the test window is, in points: the sizes and places that are read are within it of the numbers.
 const PIXEL: f32 = 0.6;
 
-/// The quad that the window painted exactly where this box is, as its radius (the largest of its four corners, in points) and its fill where it is one colour.
-fn quad_at(window: &Window, at: Box4) -> Option<(f32, Option<gpui_kit::Rgba>)> {
+/// The quads that the window painted exactly where this box is, each as its radius (the largest of its four corners, in points) and its fill where it is one colour.
+fn quads_at(window: &Window, at: Box4) -> Vec<(f32, Option<gpui_kit::Rgba>)> {
     let scale = window.scale_factor();
     let points = |pixels: gpui_kit::ScaledPixels| f64::from(pixels) as f32 / scale;
     let near = |a: f32, b: f32| (a - b).abs() <= 0.5;
-    window.painted_quads().into_iter().find_map(|quad| {
-        let bounds = quad.bounds;
-        let there = near(points(bounds.origin.x), at.0) && near(points(bounds.origin.y), at.1) && near(points(bounds.size.width), at.2) && near(points(bounds.size.height), at.3);
-        there.then(|| {
-            let radii = quad.corner_radii;
-            let radius = [radii.top_left, radii.top_right, radii.bottom_left, radii.bottom_right].into_iter().map(points).fold(0.0, f32::max);
-            (radius, quad.background.as_solid().map(|fill| fill.to_rgb()))
+    window
+        .painted_quads()
+        .into_iter()
+        .filter_map(|quad| {
+            let bounds = quad.bounds;
+            let there = near(points(bounds.origin.x), at.0) && near(points(bounds.origin.y), at.1) && near(points(bounds.size.width), at.2) && near(points(bounds.size.height), at.3);
+            there.then(|| {
+                let radii = quad.corner_radii;
+                let radius = [radii.top_left, radii.top_right, radii.bottom_left, radii.bottom_right].into_iter().map(points).fold(0.0, f32::max);
+                (radius, quad.background.as_solid().map(|fill| fill.to_rgb()))
+            })
         })
-    })
+        .collect()
+}
+
+/// The first quad that the window painted exactly where this box is.
+fn quad_at(window: &Window, at: Box4) -> Option<(f32, Option<gpui_kit::Rgba>)> {
+    quads_at(window, at).into_iter().next()
 }
 
 fn alike(a: gpui_kit::Rgba, b: gpui_kit::Rgba) -> bool {
@@ -165,4 +175,67 @@ fn the_round_controls_are_discs_of_cursors_shares_in_boxes_of_28_at_the_usual_wi
     })
     .unwrap();
     assert!(faults.is_empty(), "the round controls of the row are not what they are said to be:\n{}", faults.join("\n"));
+}
+
+/// Says in `faults` that the quad painted where `at` is has not the fill that `what` is to have.
+fn want(faults: &mut Vec<String>, window: &Window, at: Box4, fill: gpui_kit::Hsla, what: &str) {
+    match quad_at(window, at).and_then(|(_, painted)| painted) {
+        Some(painted) if alike(painted, fill.to_rgb()) => {}
+        other => faults.push(format!("{what}: painted {other:?}, and it is to be {:?}", fill.to_rgb())),
+    }
+}
+
+/// Holds the left button down on the middle of the box that is named `name`, and draws a frame.
+fn press_on(window: &mut Window, cx: &mut App, name: &str) {
+    let (x, y) = crate::probe::centre(name).unwrap_or_else(|| panic!("{name} is drawn"));
+    let position = gpui_kit::point(px(x), px(y));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseDown(gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1, first_mouse: false }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+/// Lets the left button go far from every control, so that what was pressed is not clicked.
+fn let_go_far_away(window: &mut Window, cx: &mut App) {
+    let position = gpui_kit::point(px(1.0), px(1.0));
+    window.dispatch_event(
+        gpui_kit::PlatformInput::MouseUp(gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Left, position, modifiers: gpui_kit::Modifiers::none(), click_count: 1 }),
+        cx,
+    );
+    window.render_frame(cx);
+}
+
+#[gpui_kit::test]
+fn the_discs_take_the_fills_of_the_pointer_from_the_boxes_that_are_clicked(cx: &mut TestAppContext) {
+    // The disc that is seen is not the thing that is pressed: the `+` is the library's button that opens a list, and the microphone in Send's place is the round button of the one stop of
+    // the Tab key, each in its box of 28. The disc takes the fill for a pointer that is on the box (pointed at) from the group that the box is, and the microphone's disc takes the press
+    // from it too. The `+` has no held press to read: the library's popover opens the list on the press itself, and that button says `prevent_default`, which keeps a group behind it from
+    // being pressed. The microphone's press is held and let go far away, so that nothing is clicked: a click on it asks whoever listens for dictation.
+    let (_guard, handle, _terminal, view) = chat_window(cx, true, at_rest());
+    let theme = cx.update_window(handle, |_, _, cx| view.read(cx).theme).unwrap();
+    let mut faults: Vec<String> = Vec::new();
+    cx.update_window(handle, |_, window, cx| {
+        let seen = drawn_in(window, cx, 900.0);
+        let (plus, mic) = (seen["chat-attach-circle"], seen["chat-voice-circle"]);
+        let (plus_fills, mic_fills) = (attach_fills(&theme), send_colours(theme, true, false));
+        want(&mut faults, window, plus, plus_fills.fill, "the `+` at rest");
+        want(&mut faults, window, mic, mic_fills.fill, "the microphone at rest");
+
+        // Pointed at, over the middle of the box that the window names for each.
+        point_at(window, cx, "chat-attach");
+        want(&mut faults, window, plus, plus_fills.hover, "the `+` pointed at");
+        want(&mut faults, window, mic, mic_fills.fill, "the microphone while the pointer is on the `+`");
+        point_at(window, cx, "chat-voice");
+        want(&mut faults, window, mic, mic_fills.hover, "the microphone pointed at");
+        want(&mut faults, window, plus, plus_fills.fill, "the `+` once the pointer has left it");
+
+        // Pressed: the microphone's disc takes it from its box.
+        press_on(window, cx, "chat-voice");
+        want(&mut faults, window, mic, mic_fills.press, "the microphone pressed");
+        let_go_far_away(window, cx);
+        want(&mut faults, window, mic, mic_fills.fill, "the microphone once the press is let go");
+    })
+    .unwrap();
+    assert!(faults.is_empty(), "the discs do not take the pointer's fills as they are said to:\n{}", faults.join("\n"));
 }

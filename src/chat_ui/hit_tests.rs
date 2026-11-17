@@ -28,6 +28,7 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     // Mended with the circles of the field's row (his A964e): the disc that is seen is 0.55 of the row (22.5 across, as Cursor's) in the click box that stays 28, which takes the press.
     ("chat-send-circle", "the disc of the Send button that is seen, inside its click box (chat-send, 28 across), which takes the press"),
     ("chat-stop-circle", "the disc of the Stop button that is seen, inside its click box (chat-stop, 28 across), which takes the press"),
+    ("chat-voice-circle", "the disc of the microphone that stands in Send's place while nothing is written, inside its click box (chat-voice, 28 across), which takes the press"),
     ("chat-edge-time", "the time inside the working pill (chat-edge): text to read"),
     ("chat-retry-line", "the sentence inside the working pill (chat-edge) while omp waits to ask the provider again: text to read, with a tooltip"),
     ("chat-live-*", "the quiet line under the last row of a Thread at work, its verb and its words: text to read, nothing in it is pressed"),

@@ -73,11 +73,12 @@ fn spot() -> Div {
     div().absolute().top(px(-STRIP)).left_0().right_0().h(px(STRIP))
 }
 
-/// The strip over the field: its place, with the field's own ground, round at the top and square at the bottom, and its edge, a line of one point on its top and on its two
+/// The strip over the field: its place, with the field's own fill (`fill`: the field's ground, and the step back that it takes while the agent works, `field::working`, so that the two are
+/// one block of one tone), round at the top and square at the bottom, and its edge, a line of one point on its top and on its two
 /// sides (none at the bottom: the field's own top edge is the line that parts the two), drawn first and so under what the strip holds. What it holds stands 12 points in
 /// from each end, a gap apart, in the middle of what is under the edge. A press on it is its own and not one on the row of the Thread that lies under it, as a press on
 /// the way back to the latest is (a wheel goes on to the list).
-fn line(theme: Theme, edge: gpui_kit::Hsla) -> Div {
+fn line(fill: gpui_kit::Hsla, edge: gpui_kit::Hsla) -> Div {
     spot()
         .pt(px(1.0))
         .px(px(S3))
@@ -85,7 +86,7 @@ fn line(theme: Theme, edge: gpui_kit::Hsla) -> Div {
         .items_center()
         .gap(px(foot_row::GAP))
         .rounded_t(px(design::R_PANEL))
-        .bg(field_ground(theme))
+        .bg(fill)
         .block_mouse_except_scroll()
         .child(div().absolute().top_0().left_0().size_full().rounded_t(px(design::R_PANEL)).border_t_1().border_l_1().border_r_1().border_color(edge))
 }
@@ -218,6 +219,8 @@ impl ChatView {
         let opacity = if held_back { 0.0 } else { 1.0 };
         // The edge of the strip is the one that the field has at rest, so that the two are one block.
         let edge = composer_border_colors(self.active_mode_tone(cx), self.theme).0;
+        // And its fill is the field's, which steps back while the agent works.
+        let fill = field::working::fill_of(self.theme, working);
         // The way out of a turn that failed stands over the field of itself, as the card of a chip does, in the place that a card has. It gives way to what the person asks
         // for: the card that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
@@ -225,7 +228,7 @@ impl ChatView {
             forget_named("chat-foot-");
             acts.forget_unplaced();
             // The working line alone is the strip, in the place that it has with chips: the first thing of it, 12 points in from the field's left side.
-            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(self.theme, edge).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
+            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(fill, edge).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
             let docked = line.is_some() && !held_back;
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
             return Foot { line, card, docked };
@@ -253,7 +256,7 @@ impl ChatView {
         // the field (see `Foot`).
         let card = body.map(|parts| spot().child(self.card_shell(parts, list, cx)).into_any_element());
         let at = self.pills.foot.row_at.clone();
-        let row_el = line(self.theme, edge)
+        let row_el = line(fill, edge)
             .id("chat-foot-row")
             .when(held_back, |row| row.invisible())
             // Where the strip is, so that a press on it is not taken for one away from the card.

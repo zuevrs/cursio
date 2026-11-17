@@ -247,15 +247,19 @@ impl ChatView {
         }
         // The model's chip is the one chip of the card, 28 high as the controls beside it; the chips of the foot line are as high as that line (`field::FOOT_CHIP`).
         self.row.chip_h.set(slots::HEIGHT);
+        // The three inks of the chip are quieter while the agent works, as Cursor's follow-up input draws them (`field::working`); the chevron is the button's own foreground,
+        // which the button reads from the row for as long as this chip is made.
+        let inks = field::working::chip_inks(theme, self.field_working(cx));
+        self.row.caret.set(Some(inks.caret));
         // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
         let id = if control.id.is_empty() { "model" } else { control.id.as_str() };
         let mut parts = vec![widgets::disc(14.0, crate::mark::auto_rgb(&control.mark), agent_face(&control.mark), None, theme).into_any_element()];
         if matches!(form, Chip::Whole | Chip::NoLevel) {
-            let name = chip_words(control.chip.clone()).text_color(theme.text);
+            let name = chip_words(control.chip.clone()).text_color(inks.name);
             parts.push(named(name, || "chat-model-name".to_string()).into_any_element());
         }
         if let Some(level) = level_words(control).filter(|_| matches!(form, Chip::Whole | Chip::Level)) {
-            let level = field::lifted(SharedString::from(level), META).flex_none().text_color(theme.text_dim);
+            let level = field::lifted(SharedString::from(level), META).flex_none().text_color(inks.effort);
             parts.push(named(level, || "chat-model-level".to_string()).into_any_element());
         }
         let mark_only = form == Chip::Mark;
@@ -299,6 +303,7 @@ impl ChatView {
             }
         };
         self.row.chip_h.set(field::FOOT_CHIP);
+        self.row.caret.set(None);
         // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
         // calls its settings.
         let chip = named(chip, || "chat-model-picker".to_string()).into_any_element();
@@ -338,7 +343,8 @@ impl ChatView {
         let look = if bare {
             field::foot_variant(theme, cx)
         } else {
-            ButtonCustomVariant::new(cx).color(fill).foreground(dim(theme)).hover(hover).active(crate::design::press(&theme))
+            // The chevron and whatever has no ink of its own are drawn in the quiet words' ink, or in the one that the model's chip has asked for while it is made (`model_chip`).
+            ButtonCustomVariant::new(cx).color(fill).foreground(self.row.caret.get().unwrap_or_else(|| dim(theme))).hover(hover).active(crate::design::press(&theme))
         };
         let chip = Button::new(("setting", at))
             .custom(look)
