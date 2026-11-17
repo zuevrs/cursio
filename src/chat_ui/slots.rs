@@ -1017,7 +1017,7 @@ impl ChatView {
         }
         let view = cx.entity().downgrade();
         let live = self.card_theme.clone();
-        let ring = cursor::usage_ring(setup.usage.as_ref(), setup.breakdown, live.clone(), &view, can_compact, cx)?;
+        let ring = cursor::usage_ring(setup.usage.as_ref(), setup.breakdown, live.clone(), &view, can_compact, setup.cache.as_ref(), cx)?;
         let usage = setup.usage.clone()?;
         Some(Entry::new(Slot::Ring, ring).listed(cursor::usage_menu(usage, setup.breakdown, live, can_compact, view)))
     }

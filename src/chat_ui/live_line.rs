@@ -513,7 +513,7 @@ fn agent_of(log: &crate::chat::ChatLog, command: Option<&str>) -> &'static str {
 }
 
 /// The card of the agent of a Thread, found the same way.
-fn card_of(log: &crate::chat::ChatLog, command: Option<&str>) -> Option<&'static crate::vendors::VendorSpec> {
+pub(super) fn card_of(log: &crate::chat::ChatLog, command: Option<&str>) -> Option<&'static crate::vendors::VendorSpec> {
     let program: Vec<String> =
         command.and_then(crate::agents::acp_command_of).map(|own| own.split_whitespace().map(str::to_string).collect()).unwrap_or_default();
     crate::vendors::acp_vendor(&program, &log.who, false)

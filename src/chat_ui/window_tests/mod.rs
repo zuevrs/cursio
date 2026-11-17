@@ -548,3 +548,4 @@ mod resume_at_line;
 mod foot_one_size;
 // A Manager whose helpers are at work names them in its live line (his A949a, gap 4): the roster that the window tells the Thread, asked for the panes that work.
 mod live_line_helper;
+mod cache_hint_window;

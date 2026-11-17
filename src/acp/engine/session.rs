@@ -1217,6 +1217,17 @@ impl Engine {
         }
     }
 
+    /// What the answer that ends a turn says of the prompt cache that the turn used, told to the window before the turn's end so that the Thread has it when it sees the turn over
+    /// (`chat_ui::cache_hint`). Only for Claude Code, whose cache the Thread speaks of, and for each of its turns: an answer that says nothing (a turn that failed, an answer with no
+    /// `usage`) tells an empty one, so that the numbers of the turn before are not read as this turn's.
+    pub(super) fn learn_cache(&mut self, result: Option<&Value>, out: &mut Vec<Out>) {
+        if !self.vendor().is_some_and(|card| card.id == crate::vendors::VendorId::Claude) {
+            return;
+        }
+        let used = result.map(chat::CacheUsed::of_answer).unwrap_or_default();
+        self.window(out, chat::Event::Cache { read: used.read, written: used.written, input: used.input, kept_secs: used.kept_secs });
+    }
+
     /// What the agent's own `usage_update` says of the person's allowance (Claude Code's `_meta["_claude/rateLimit"]`, read by its card) is kept in
     /// the file that `cursio statusline` keeps, which the chip over the field reads every minute: a Thread shows the 5-hour window and the week of a
     /// subscriber with no hook installed (`fix185` t3, b742). What a loaded session tells again is the past and is not kept, and a run that has no

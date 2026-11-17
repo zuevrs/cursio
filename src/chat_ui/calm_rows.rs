@@ -23,6 +23,8 @@ pub(super) struct Setup {
     pub(super) plugins: Vec<ComposerAction>,
     /// What the foot line left behind its overflow in the frame before (`calm::Facts::foot_behind`).
     pub(super) foot_behind: Vec<slots::Slot>,
+    /// What the ring's tooltip adds of the prompt cache, for a Claude Thread whose cache can be spoken of (`cache_hint`).
+    pub(super) cache: Option<super::cache_hint::Tip>,
 }
 
 impl Setup {
@@ -86,7 +88,7 @@ impl ChatView {
             None
         };
         let door = if ready && self.is_omp_thread(cx) { self.settings_door(cx) } else { None };
-        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone() }
+        Setup { who, settings, footer, usage, breakdown, left, door, plugins: self.plugin_actions.clone(), foot_behind: self.row.foot_behind.borrow().clone(), cache: self.cache_tip(cx) }
     }
 }
 
