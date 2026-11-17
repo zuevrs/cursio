@@ -13,6 +13,9 @@ use crate::config::InterfaceStyle;
 use crate::theme::{Theme, glass_supported};
 use gpui_kit::{Hsla, linear_color_stop, linear_gradient, relative};
 
+#[cfg(test)]
+mod classic_ground_tests;
+
 /// How big the picture of a card is, in design points: a window a little wider than it is tall.
 pub(crate) const CARD_PICTURE: (f32, f32) = (170.0, 104.0);
 
@@ -131,6 +134,19 @@ fn piece(block: &Block, theme: &Theme) -> Div {
     }
 }
 
+/// What the window of a miniature is filled with. The Glass window is the system's glass tinted with the look, which the desktop shows through; the Classic one is the look's ground, solid
+/// (the grey of Mica only where the window really shows it, which is a material that the environment forces: `classic_look`).
+fn ground_of(theme: &Theme) -> Hsla {
+    if theme.glass {
+        tint_of(theme)
+    } else if theme.backdrop == Backdrop::Mica {
+        let level = f32::from(crate::glass_style::mica_typical(theme.appearance == crate::theme::Appearance::Dark)) / 255.0;
+        gpui_kit::Rgba { r: level, g: level, b: level, a: 1.0 }.into()
+    } else {
+        Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) }
+    }
+}
+
 /// The picture of one card: the backdrop, the window over it in the style's own tokens, and the ring of the style that is in use. `dim` says that
 /// the style cannot be what it shows (Reduce transparency is on).
 fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
@@ -143,15 +159,7 @@ fn picture(theme: &Theme, ring: Option<Hsla>, dim: bool) -> Div {
         .left_0()
         .size_full()
         .bg(linear_gradient(135.0, linear_color_stop(from, 0.0), linear_color_stop(to, 1.0)));
-    // The Glass window is the system's glass tinted with the look, which the desktop shows through; the Classic one is the look's ground, solid.
-    let ground = if theme.glass {
-        tint_of(theme)
-    } else if theme.backdrop == Backdrop::Mica {
-        let level = f32::from(crate::glass_style::mica_typical(theme.appearance == crate::theme::Appearance::Dark)) / 255.0;
-        gpui_kit::Rgba { r: level, g: level, b: level, a: 1.0 }.into()
-    } else {
-        Hsla { a: 1.0, ..design::fill(theme, Tone::Ground) }
-    };
+    let ground = ground_of(theme);
     let window = div()
         .absolute()
         .left(relative(x))
@@ -207,9 +215,17 @@ pub(crate) fn track_width() -> f32 {
 pub(super) fn miniatures(worn: &Theme) -> (Theme, Theme) {
     let scheme = schemes::find(worn.scheme).unwrap_or_else(|| schemes::default_for(worn.appearance));
     let plain = Theme::from_scheme(scheme);
-    // On Windows the cards are drawn on what the window really has behind it: Mica under Classic, the blur of acrylic under Glass (`backdrop::chosen`). Nowhere else is there a material, and a test has none.
+    // On Windows the cards are drawn on what the window really has behind it: the blur of acrylic under Glass (`backdrop::chosen`), and under Classic what the plan asks for, which
+    // the window covers (`classic_look`). Nowhere else is there a material, and a test has none.
     let behind = |style: InterfaceStyle| crate::backdrop::chosen(style).backdrop();
-    (plain.on(behind(InterfaceStyle::Classic)), plain.glassy().on(behind(InterfaceStyle::Glass)))
+    (classic_look(plain, behind(InterfaceStyle::Classic)), plain.glassy().on(behind(InterfaceStyle::Glass)))
+}
+
+/// The Classic look as the card shows it over `behind`: as the window wears it, by the one rule of whether a window sees through (`glass::dressed`). The window lays its own solid ground over
+/// whatever the system draws behind it, Mica included, so the card has the scheme's solid ground and its own words there; only a material that the environment forces, which the window then
+/// shows through, is drawn behind the card.
+fn classic_look(plain: Theme, behind: Backdrop) -> Theme {
+    crate::glass::dressed(plain.on(behind), behind)
 }
 
 impl SettingsView {
