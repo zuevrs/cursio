@@ -6,7 +6,9 @@
 //! an edit is made once. What is there that is not Cursio's is never touched: a folder the person put there, or a
 //! link that goes somewhere else, stays as it is and is said to be in the way. What is Cursio's is told by where
 //! the link goes (into the library, whose copy has a `.cursio-managed` file in it): `remove` takes away those
-//! links and nothing else.
+//! links and nothing else. A link that an earlier Cursio window left (it leads to `<folder>/library/skills/<name>`) and
+//! that leads nowhere now, because that window's folder is gone, is made again to this library's copy without a
+//! question; one whose copy is still there is that Cursio's and is left alone.
 //!
 //! Nothing is done by `skills_plan`: it says what would be, which is what a dry run prints. `apply` does it.
 
@@ -33,6 +35,8 @@ pub enum Step {
     Unlink { skill: String, link: PathBuf },
     Keep { skill: String, why: String },
     Refuse { skill: String, why: String, cause: Refusal },
+    /// A link that led to the library of an earlier window, which is gone, is made again to this library's copy (`earlier_library`).
+    Relink { skill: String, link: PathBuf, target: PathBuf },
 }
 
 /// What would be done for one agent.
@@ -52,7 +56,7 @@ pub struct Plan {
 impl Plan {
     /// Whether anything would change.
     pub fn changes(&self) -> bool {
-        self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. }))
+        self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. } | Step::Relink { .. }))
     }
 
     /// Whether the plan leaves something of the agent's own where a skill would have been put (`Refusal::LeftAlone`): no fault, and nothing is done for that skill. The cause is typed,
@@ -69,7 +73,7 @@ impl Plan {
         }
         for step in &self.steps {
             match step {
-                Step::Link { link, .. } | Step::Unlink { link, .. } => out.push(link.clone()),
+                Step::Link { link, .. } | Step::Unlink { link, .. } | Step::Relink { link, .. } => out.push(link.clone()),
                 _ => {}
             }
         }
@@ -93,6 +97,9 @@ impl Plan {
                     Line::said(format!("{title}: would link {} -> {}", shown(link), shown(target)))
                 }
                 Step::Unlink { link, .. } => Line::said(format!("{title}: would take away the link {}", shown(link))),
+                Step::Relink { link, target, .. } => {
+                    Line::said(format!("{title}: would re-link {} -> {}: the old link led to a library that is gone", shown(link), shown(target)))
+                }
                 Step::Keep { skill, why } => Line::said(format!("{title}: {skill}: {why}")),
                 Step::Refuse { skill, why, .. } => Line::failed(format!("{title}: {skill}: {why}")),
             });
@@ -205,6 +212,35 @@ fn place_skill(
     }
 }
 
+/// How a link of an agent's skills folder that is not one of this library's stands to the library of an earlier Cursio window (a trial window, another copy of the app, a data folder
+/// that was moved). A link of Cursio's own is shaped by where it goes, `<some folder>/library/skills/<name>` (`Library::skills_dir`), whichever Cursio made it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Earlier {
+    /// It leads somewhere that is not shaped so: the link is the person's own.
+    NotShaped,
+    /// It leads to such a place and the copy is still there: it is another Cursio's, which keeps it.
+    There,
+    /// It leads to such a place and nothing is there any more, as after the folder of a window was thrown away: the link gives the agent nothing.
+    Gone,
+}
+
+/// Which of the three a link is. The target is read as the link has it, and whether it is there is asked of the system by following the link itself (a relative target is followed
+/// from the link's folder, as the agent would follow it).
+fn earlier_library(link: &Path, name: &str) -> Earlier {
+    let Ok(target) = std::fs::read_link(link) else { return Earlier::NotShaped };
+    let mut parts = target.components().rev().map(|part| part.as_os_str());
+    let shaped = parts.next().is_some_and(|last| last == name)
+        && parts.next().is_some_and(|skills| skills == "skills")
+        && parts.next().is_some_and(|library| library == "library");
+    if !shaped {
+        return Earlier::NotShaped;
+    }
+    match std::fs::metadata(link) {
+        Err(error) if matches!(error.kind(), std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory) => Earlier::Gone,
+        _ => Earlier::There,
+    }
+}
+
 /// How a skill stands with an agent that has a folder of skills, from what is there.
 pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
     let link = dir.join(name);
@@ -220,7 +256,12 @@ pub fn state_in(library: &Library, dir: &Path, name: &str) -> State {
         return State::Different(format!("{} is a {} of its own, not a link to the library", shown(&link), if meta.is_dir() { "folder" } else { "file" }));
     }
     if !library.is_our_link(&link) {
-        return State::Different(format!("{} is a link to somewhere else", shown(&link)));
+        return match earlier_library(&link, name) {
+            // The library that the link led to went with the window that had it: the agent has nothing from it, and giving the skill again puts the link right (`skills_plan`).
+            Earlier::Gone => State::Not,
+            Earlier::There => State::Different(format!("{} is a link to another Cursio's copy of the skill", shown(&link))),
+            Earlier::NotShaped => State::Different(format!("{} is a link to somewhere else", shown(&link))),
+        };
     }
     match crate::os_fs::canonical(&link) {
         Err(_) => State::Different(format!("{} is a link to a skill that is gone from the library", shown(&link))),
@@ -295,6 +336,7 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         } else {
             match state {
                 State::Installed => Step::Keep { skill, why: "already linked".to_string() },
+                State::Not if earlier_library(&link, name) == Earlier::Gone => Step::Relink { skill, link, target },
                 State::Not => Step::Link { skill, link, target },
                 State::Different(_) if stale_copy => Step::Link { skill, link, target },
                 State::Different(why) => {
@@ -352,6 +394,30 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                     match crate::os_fs::remove_link(link) {
                         Ok(()) => Line::said(format!("{title}: took away the link {}", shown(link))),
                         Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("take away", shown(link), &error))),
+                    }
+                });
+            }
+            Step::Relink { skill, link, target } => {
+                // The old link is taken away only while it still leads to a library that is gone, as a link is taken away only while it is still Cursio's: what a person put there since is theirs.
+                out.push(if earlier_library(link, skill) != Earlier::Gone {
+                    Line::failed(format!("{title}: {skill}: {} does not lead to a library that is gone any more: left alone", shown(link)))
+                } else {
+                    let made = plan
+                        .library
+                        .ensure_builtin_skill(skill)
+                        .map_err(std::io::Error::other)
+                        .and_then(|()| crate::os_fs::remove_link(link))
+                        .and_then(|()| place_skill(target, link, cfg!(windows), &|original, link| crate::os_fs::link_folder(original, link)));
+                    match made {
+                        Ok(Placed::Linked) => {
+                            Line::said(format!("{title}: {skill}: re-linked: the old link led to a library that is gone ({} -> {})", shown(link), shown(target)))
+                        }
+                        Ok(Placed::Copied) => Line::said(format!(
+                            "{title}: {skill}: re-linked: the old link led to a library that is gone (copied {} to {}: no link could be made there)",
+                            shown(target),
+                            shown(link)
+                        )),
+                        Err(error) => Line::failed(format!("{title}: {skill}: {}", crate::io_words::cannot("link", shown(link), &error))),
                     }
                 });
             }
@@ -429,6 +495,9 @@ pub fn prune_disabled_plugin_skills(library: &Library, folders: &Folders) -> Vec
 
 #[cfg(test)]
 mod copy_tests;
+
+#[cfg(test)]
+mod earlier_library_tests;
 
 #[cfg(test)]
 mod tests {
