@@ -672,6 +672,12 @@ impl ModelMenu {
     fn read_values(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.view.upgrade() else { return };
         let Some(live) = live_control(&chat, cx) else { return };
+        // The block was made for levels that go from less to more. Where the agent lists others now (two of them, none, or no order) it has no track to show, and the row that
+        // such levels have is not in this menu: the menu shuts rather than keep a rule over nothing, and the next one is made of what the agent says now.
+        if self.block.is_some() && !effort_card::takes_a_card(&live) {
+            cx.emit(DismissEvent);
+            return;
+        }
         // A list that a hand opens from now on is made of what the agent says now (one that is open shuts itself where that is other lists: `shut_for_other_lists`).
         if *self.control != live {
             self.control = Arc::new(live.clone());

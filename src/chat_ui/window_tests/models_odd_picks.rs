@@ -9,7 +9,7 @@ use super::*;
 use crate::chat_options::{self, fixtures};
 
 /// What a script knows a row of the setting `id` by.
-fn row_name(id: &str, value: &str) -> String {
+pub(super) fn row_name(id: &str, value: &str) -> String {
     format!("chat-setting-{id}-{}", crate::probe::slug(value, || "value".to_string()))
 }
 
