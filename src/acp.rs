@@ -55,6 +55,9 @@ mod write;
 mod unknown_tool;
 #[cfg(any(test, feature = "offscreen"))]
 pub(crate) mod strict;
+// The models of an agent read over a connection of its own, with no Thread (`models_probe`, build322): what the first menu's tab of another agent lists.
+#[cfg(feature = "gui")]
+mod models_read;
 
 use std::collections::{HashMap, VecDeque};
 use std::io::{BufReader, Write};
@@ -97,6 +100,8 @@ pub(crate) use self::wire::file_uri;
 pub use self::transcript::{Detail, Step, StepStatus};
 #[cfg(feature = "gui")]
 pub use self::write::{ModelUsed, write_within_as};
+#[cfg(feature = "gui")]
+pub use self::models_read::read_models_within;
 pub(crate) use self::tools::scope_reads_threads;
 
 use self::ask::*;

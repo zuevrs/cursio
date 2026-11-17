@@ -189,6 +189,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::Tmux),
     air: &[],
+    // `cursor-agent --list-models` lists the models and exits (its own `--help`); a session made over ACP would be a chat in Cursor's own store, so no one-shot is made.
+    // The format (`id - Name`) is from a rival's fixture and not from a run of the agent: a line that is not that is no model.
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::IdDashName },
 };
 
 /// What kind each of Cursor Agent's modes is (`mode_look`): `plan` plans, `ask` only reads (its own Plan and Ask modes are read only, `POWER` below), and `agent` is the mode

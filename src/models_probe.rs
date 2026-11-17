@@ -1,0 +1,472 @@
+//! The models of an agent that no Thread of this window has run (build322). The first menu's tab of ANOTHER agent lists that agent's models at once, and this is where
+//! they are read: the plan of a read as data (`plan`, from the card's slice `model_list`), the readers of what a command prints (`parse`), and the read itself, on a
+//! thread of its own, with a limit, and ended whatever comes of it.
+//!
+//! What is read leaves nothing behind. A command starts no session. A one-shot connection is made only for an agent whose card says that it makes none that stays, and it
+//! lets go of the one it made. Both run in a folder of Cursio's own that is taken away, in a group of processes that is ended, and the one file that is written is the
+//! list itself (`small_jobs::read`, through `atomic_file`). A read is asked once for an agent in a run, only for an agent whose tab is lit, and only where there is no list or
+//! the list is older than a week; a list that is older is shown at once and asked again behind it. A read that cannot be read is no list: the tab keeps its one row that goes on
+//! with the agent (`Continue with`).
+//!
+//! The window is what asks, so the whole module is of the window's build (the session server of a computer far away never reads a list).
+#![cfg(feature = "gui")]
+
+use crate::vendors::VendorSpec;
+use crate::vendors::model_list::{ModelList, Parse};
+use std::collections::BTreeMap;
+use std::io::Read as _;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{Mutex, MutexGuard, mpsc};
+use std::time::{Duration, Instant, SystemTime};
+
+/// How long a command is given to print the models.
+pub(crate) const COMMAND_WITHIN: Duration = Duration::from_secs(10);
+/// How long a one-shot connection is given, all in all: a program that starts an agent cold took 12.5, 10.1 and 7.8 seconds to answer `session/new` where it was recorded.
+pub(crate) const ONE_SHOT_WITHIN: Duration = Duration::from_secs(30);
+/// How old a list may be before it is read again, in the background.
+pub(crate) const STALE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
+/// The most that is read of what a command prints: more is no list of models.
+const MOST_OUTPUT: usize = 4 << 20;
+/// The most that is kept of what a command says on its error output, for the line that tells why a read failed.
+const MOST_ERROR: usize = 8 << 10;
+/// The most models of a list, and the longest id and name that are kept.
+const MOST_MODELS: usize = 1_000;
+const MOST_ID: usize = 200;
+const MOST_NAME: usize = 120;
+
+/// How an agent is asked, as data: what the card says, and where the program that is asked is. Made by `plan`; nothing is run to make it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Plan {
+    /// The agent's own program (`program`, a name looked for in the places programs are) with `argv`, and what it prints read as `parse` says.
+    Command { program: &'static str, argv: &'static [&'static str], parse: Parse, within: Duration },
+    /// The agent is started as a Thread starts it (`command` is its start line, split) and asked over a connection of its own.
+    OneShot { command: Vec<String>, within: Duration },
+    /// No way is known that leaves nothing behind: the card says why.
+    Nothing { why: &'static str },
+}
+
+/// What the card of an agent says about how its models are read, with the line that starts it (empty for an agent that cannot start: it has no row in the tabs either).
+pub(crate) fn plan(card: &VendorSpec, start: &[String]) -> Plan {
+    match card.model_list {
+        ModelList::Command { argv, parse } => Plan::Command { program: card.tui_binary, argv, parse, within: COMMAND_WITHIN },
+        ModelList::OneShot if start.is_empty() => Plan::Nothing { why: "no line is known that starts the agent" },
+        ModelList::OneShot => Plan::OneShot { command: start.to_vec(), within: ONE_SHOT_WITHIN },
+        ModelList::None { why } => Plan::Nothing { why },
+    }
+}
+
+// ---- reading what a command prints ---------------------------------------------------------------
+
+/// What a command printed, as the models of an agent: a value and a title each, in the order it printed them, each value once. A text that is not what the reader of
+/// this format takes gives no model at all, never a part of one: an agent's output that changes makes the tab say `Continue with` and not list something that is not a model.
+pub(crate) fn parse(kind: Parse, said: &str) -> Vec<(String, String)> {
+    let said = plain(said);
+    let rows = match kind {
+        Parse::OmpJson => omp_json(&said),
+        Parse::PiTable => pi_table(&said),
+        Parse::Slugs => slugs(&said),
+        Parse::IdDashName => id_dash_name(&said),
+    };
+    let mut seen = std::collections::HashSet::new();
+    rows.into_iter().filter(|(value, _)| seen.insert(value.clone())).take(MOST_MODELS).collect()
+}
+
+/// The text with no colour or cursor escape and no carriage return: what a program prints where it believes there is a terminal, and what a person's own settings can make it print.
+fn plain(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\u{1b}' => {
+                if chars.peek() == Some(&'[') {
+                    chars.next();
+                    // A sequence ends at a character between `@` and `~`.
+                    for next in chars.by_ref() {
+                        if ('@'..='~').contains(&next) {
+                            break;
+                        }
+                    }
+                } else {
+                    chars.next();
+                }
+            }
+            '\r' => {}
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// Whether a word can be the value of a model: no blank and no control character, no longer than an id is.
+fn is_id(word: &str) -> bool {
+    !word.is_empty() && word.chars().count() <= MOST_ID && !word.chars().any(|ch| ch.is_whitespace() || ch.is_control())
+}
+
+/// A name as one short line: the blanks are one, nothing that acts on the screen is kept.
+fn clean(name: &str) -> String {
+    let line = name.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ");
+    crate::graphemes::head(&line, MOST_NAME).to_string()
+}
+
+/// omp's `models --json`: one line, `{"models":[{"selector":"provider/id","name":"Name",...}]}`. The selector is the value (it is what omp's `--model` takes and what its
+/// session lists); a model with none is no model.
+fn omp_json(said: &str) -> Vec<(String, String)> {
+    let doc = serde_json::from_str::<serde_json::Value>(said.trim()).ok().or_else(|| said.lines().rev().find_map(|line| serde_json::from_str::<serde_json::Value>(line.trim()).ok()));
+    let Some(models) = doc.as_ref().and_then(|doc| doc.get("models")).and_then(|models| models.as_array()) else { return Vec::new() };
+    models
+        .iter()
+        .filter_map(|model| {
+            let value = model.get("selector")?.as_str()?;
+            if !is_id(value) {
+                return None;
+            }
+            let name = model.get("name").and_then(|name| name.as_str()).map(clean).filter(|name| !name.is_empty()).unwrap_or_else(|| value.to_string());
+            Some((value.to_string(), name))
+        })
+        .collect()
+}
+
+/// pi's `--list-models`: a header of six words (`provider model context max-out thinking images`) and a row for each model of as many columns. The value is `provider/model`,
+/// as pi's own `--model` takes it, and the title is the model's name. Nothing is read where the header is not there.
+fn pi_table(said: &str) -> Vec<(String, String)> {
+    let mut lines = said.lines().map(str::trim).filter(|line| !line.is_empty());
+    let Some(header) = lines.next() else { return Vec::new() };
+    let columns: Vec<&str> = header.split_whitespace().collect();
+    if columns.len() < 6 || columns[0] != "provider" || columns[1] != "model" {
+        return Vec::new();
+    }
+    lines
+        .filter_map(|line| {
+            let cells: Vec<&str> = line.split_whitespace().collect();
+            // A row has as many columns as the header, and no more: a word that holds a blank is no row of this table.
+            if cells.len() != columns.len() || !is_id(cells[0]) || !is_id(cells[1]) {
+                return None;
+            }
+            Some((format!("{}/{}", cells[0], cells[1]), cells[1].to_string()))
+        })
+        .collect()
+}
+
+/// OpenCode's `models`: one `provider/model` on each line, and nothing else. A line that is not one word with a slash in it is no model (a table or a sentence is not read).
+fn slugs(said: &str) -> Vec<(String, String)> {
+    said.lines()
+        .map(str::trim)
+        .filter(|line| is_id(line) && line.contains('/') && !line.starts_with('/') && !line.ends_with('/'))
+        .map(|line| (line.to_string(), line.to_string()))
+        .collect()
+}
+
+/// Cursor Agent's `--list-models`: `id - Name` on each line, where the name may end with `(default)` or `(current)`, which is what the agent says about the model and not part of
+/// its name. A line that has no ` - ` between two words, or an id that is not one word, is no model: a heading and a sentence are not read.
+fn id_dash_name(said: &str) -> Vec<(String, String)> {
+    said.lines()
+        .filter_map(|line| {
+            let (id, name) = line.trim().split_once(" - ")?;
+            let id = id.trim();
+            if !is_id(id) {
+                return None;
+            }
+            let mut name = clean(name);
+            for mark in [" (default)", " (current)", " (current, default)", " (default, current)"] {
+                if let Some(bare) = name.strip_suffix(mark) {
+                    name = bare.trim_end().to_string();
+                }
+            }
+            Some((id.to_string(), if name.is_empty() { id.to_string() } else { name }))
+        })
+        .collect()
+}
+
+// ---- running it ------------------------------------------------------------------------------------
+
+/// A folder of Cursio's own that a read runs in and that is taken away when the read is over: the same place where a one-off question runs, so that anything that an agent
+/// writes there for a session is hidden from every list Cursio makes (`sessions::one_off`).
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Result<Folder, String> {
+        crate::atomic_file::fresh_private_folder(&std::env::temp_dir(), crate::sessions::one_off::FOLDER)
+            .map(Folder)
+            .map_err(|error| format!("cannot make a folder to read in: {}", crate::io_words::why(&error)))
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        // A program that has just ended may still hold its folder for a moment on Windows: asked again for a little while.
+        for _ in 0..20 {
+            if std::fs::remove_dir_all(&self.0).is_ok() || !self.0.exists() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
+
+/// How the run of a command ended.
+enum End {
+    Exited,
+    TimedOut,
+    TooLong,
+}
+
+/// Runs `program` with `argv` in `cwd`, with no terminal, in a group of its own that is ended whatever happens, and gives what it printed: no more than `MOST_OUTPUT` bytes, and
+/// only when it ended well within `within`. Where it did not, why, in a line.
+pub(crate) fn run_command(program: &Path, argv: &[&str], cwd: &Path, within: Duration) -> Result<String, String> {
+    let deadline = Instant::now() + within;
+    let mut command = crate::os_exec::command(program);
+    command
+        .args(argv)
+        .current_dir(cwd)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .env("TERM", "dumb")
+        .env("NO_COLOR", "1")
+        .env("PATH", crate::catalogue::path_for_agents())
+        .env_remove("CURSIO_PANE");
+    crate::os_process::lead_session(&mut command);
+    let mut child = crate::catalogue::spawn_until(&mut command, deadline).map_err(|error| format!("cannot run {}: {}", program.display(), crate::io_words::why(&error)))?;
+    let pid = child.id() as crate::os_process::Pid;
+    let (Some(stdout), Some(mut stderr)) = (child.stdout.take(), child.stderr.take()) else {
+        let _ = crate::os_process::kill_hard_group(pid);
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err("it has no output to read".to_string());
+    };
+    let (out_tx, out_rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        // One byte more than is taken says that there was more.
+        let _ = stdout.take(MOST_OUTPUT as u64 + 1).read_to_end(&mut bytes);
+        let _ = out_tx.send(bytes);
+    });
+    let (err_tx, err_rx) = mpsc::channel::<Vec<u8>>();
+    std::thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = (&mut stderr).take(MOST_ERROR as u64).read_to_end(&mut bytes);
+        // What is left is read and dropped, so that a program that says more than is kept is not stopped by a full pipe.
+        let _ = std::io::copy(&mut stderr, &mut std::io::sink());
+        let _ = err_tx.send(bytes);
+    });
+    let mut output: Option<Vec<u8>> = None;
+    let end = loop {
+        if output.is_none() {
+            output = match out_rx.recv_timeout(Duration::from_millis(15)) {
+                Ok(bytes) => Some(bytes),
+                Err(mpsc::RecvTimeoutError::Timeout) => None,
+                Err(mpsc::RecvTimeoutError::Disconnected) => Some(Vec::new()),
+            };
+        } else {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        if output.as_ref().is_some_and(|bytes| bytes.len() > MOST_OUTPUT) {
+            break End::TooLong;
+        }
+        if crate::catalogue::has_exited_unreaped(pid) {
+            break End::Exited;
+        }
+        if Instant::now() >= deadline {
+            break End::TimedOut;
+        }
+    };
+    // `child` has not been waited on yet, so `pid` is still the number of its process group: what the program left running is not left.
+    let _ = crate::os_process::kill_hard_group(pid);
+    if !matches!(end, End::Exited) {
+        let _ = child.kill();
+        let _ = child.wait();
+        return Err(match end {
+            End::TooLong => format!("it printed more than {} MiB", MOST_OUTPUT >> 20),
+            _ => format!("it did not answer in {}", crate::elapsed::span(within.as_secs())),
+        });
+    }
+    let status = child.wait().map_err(|error| format!("cannot wait for it: {}", crate::io_words::why(&error)))?;
+    let drain = Duration::from_secs(2);
+    let printed = match output {
+        Some(bytes) => bytes,
+        None => out_rx.recv_timeout(drain).unwrap_or_default(),
+    };
+    if printed.len() > MOST_OUTPUT {
+        return Err(format!("it printed more than {} MiB", MOST_OUTPUT >> 20));
+    }
+    if !status.success() {
+        let said = err_rx.recv_timeout(drain).unwrap_or_default();
+        let said = String::from_utf8_lossy(&said);
+        let last = said.lines().rev().map(str::trim).find(|line| !line.is_empty()).map(|line| crate::graphemes::head(line, 200).to_string());
+        return Err(match (status.code(), last) {
+            (Some(code), Some(last)) => format!("it ended with code {code}: {last}"),
+            (Some(code), None) => format!("it ended with code {code}"),
+            (None, _) => "it was ended before it printed the models".to_string(),
+        });
+    }
+    Ok(String::from_utf8_lossy(&printed).into_owned())
+}
+
+/// Reads the models by `plan`, where the programs are looked for in `dirs`: a command is run, a one-shot connection is made. The models, or why there are none. The folder
+/// that is run in is made for this and taken away after it.
+pub(crate) fn read_in(plan: &Plan, who: &str, dirs: &[PathBuf]) -> Result<Vec<(String, String)>, String> {
+    let rows = match plan {
+        Plan::Nothing { why } => return Err((*why).to_string()),
+        Plan::Command { program, argv, parse: kind, within } => {
+            let Some(path) = crate::agents::find(program, dirs) else { return Err(format!("{program} was not found where programs are looked for")) };
+            let folder = Folder::new()?;
+            let said = run_command(&path, argv, &folder.0, *within)?;
+            parse(*kind, &said)
+        }
+        Plan::OneShot { command, within } => {
+            // An adapter that is not on this computer yet is fetched by `npx` at its first start: that is a download, and a list of models is no reason for one. Its first Thread puts it
+            // there, and the tab keeps its one row until then.
+            if crate::adapters::adapter_for(command).is_some() && !matches!(crate::adapters::start_of(command), crate::adapters::Start::Direct { .. }) {
+                return Err(format!("{who} is not on this computer yet: its first Thread puts it there"));
+            }
+            let folder = Folder::new()?;
+            crate::acp::read_models_within(command, &folder.0, who, *within)?
+        }
+    };
+    if rows.is_empty() { Err("it listed no model that could be read".to_string()) } else { Ok(rows) }
+}
+
+// ---- what a run knows --------------------------------------------------------------------------------
+
+/// What this run knows of the read of one agent.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Read {
+    /// Asked, and not answered yet.
+    Reading,
+    /// Answered with a list (`small_jobs::read` has it).
+    Done,
+    /// Answered with no list, and why. It is not asked again in this run.
+    Failed(String),
+}
+
+/// The agents that were asked in this run, by the key of the card: an agent is asked once.
+static READS: Mutex<BTreeMap<&'static str, Read>> = Mutex::new(BTreeMap::new());
+
+fn held<T>(slot: &Mutex<T>) -> MutexGuard<'_, T> {
+    slot.lock().unwrap_or_else(|gone| gone.into_inner())
+}
+
+/// Whether the read of this agent is going on: its tab says `Reading the models`.
+pub(crate) fn reading(key: &str) -> bool {
+    held(&READS).get(key) == Some(&Read::Reading)
+}
+
+/// Why the last read of this agent gave no list, where it did not.
+#[cfg(test)]
+pub(crate) fn failed(key: &str) -> Option<String> {
+    match held(&READS).get(key) {
+        Some(Read::Failed(why)) => Some(why.clone()),
+        _ => None,
+    }
+}
+
+/// Whether a read may be asked at all in this process. The window of a person does; a unit test and a scripted run do not unless they say so (a window test that lights a tab
+/// must not start the program of an agent, and a picture must not depend on how long a program takes): a test says it with `allow_in_test`, a script with
+/// `CURSIO_MODEL_READ=1`.
+fn enabled() -> bool {
+    #[cfg(test)]
+    {
+        ALLOWED.with(|allowed| allowed.get())
+    }
+    #[cfg(not(test))]
+    {
+        !cfg!(feature = "offscreen") || std::env::var_os("CURSIO_MODEL_READ").is_some_and(|value| !value.is_empty() && value != "0")
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static ALLOWED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A test lets a read be asked until the guard is dropped, and finds no read of an agent made before it.
+#[cfg(test)]
+pub(crate) struct Allowed;
+
+#[cfg(test)]
+pub(crate) fn allow_in_test() -> Allowed {
+    forget_the_cards();
+    ALLOWED.with(|allowed| allowed.set(true));
+    Allowed
+}
+
+/// What the run knows of the reads of the agents' own cards is let go. The unit tests of this module ask with cards of their own, whose keys are not these, so a window test
+/// that runs beside them does not undo what they have just asked.
+#[cfg(test)]
+fn forget_the_cards() {
+    let mut asked = held(&READS);
+    for vendor in crate::vendors::all() {
+        asked.remove(vendor.spec().key);
+    }
+}
+
+#[cfg(test)]
+impl Drop for Allowed {
+    fn drop(&mut self) {
+        ALLOWED.with(|allowed| allowed.set(false));
+        forget_the_cards();
+    }
+}
+
+/// A read that was asked for and is to be run: `run` is for a thread of its own.
+pub(crate) struct Job {
+    key: &'static str,
+    who: String,
+    plan: Plan,
+    dirs: Vec<PathBuf>,
+}
+
+/// Asks for the read of the agent with this card key, called `who` in the window and started by `start_line`: the job that is to be run, or none where none is to be run. None
+/// where reads are not allowed here, where the agent has no card, where it was asked in this run already, where a list that is no older than a week is known, and where the card
+/// knows no way that leaves nothing behind. Where there is one, the agent is marked as being read now (`reading`), at once.
+pub(crate) fn begin(key: &str, who: &str, start_line: &str, now: SystemTime) -> Option<Job> {
+    if !enabled() {
+        return None;
+    }
+    let spec = crate::vendors::by_key(key)?.spec();
+    ask(spec, who, start_line, crate::small_jobs::age_of(spec.key, now), crate::agents::search_dirs())
+}
+
+/// `begin` for the card `spec`, where how old the list that is known is (`small_jobs::age_of`) and the places programs are looked for are given: the part that needs no window and
+/// no clock, which a test asks with a card of its own.
+pub(crate) fn ask(spec: &'static VendorSpec, who: &str, start_line: &str, age: Option<Duration>, dirs: Vec<PathBuf>) -> Option<Job> {
+    let start = crate::catalogue::split_command_line(start_line).unwrap_or_default();
+    let plan = plan(spec, &start);
+    if matches!(plan, Plan::Nothing { .. }) {
+        return None;
+    }
+    if age.is_some_and(|age| age < STALE_AFTER) {
+        return None;
+    }
+    let mut asked = held(&READS);
+    if asked.contains_key(spec.key) {
+        return None;
+    }
+    asked.insert(spec.key, Read::Reading);
+    Some(Job { key: spec.key, who: who.to_string(), plan, dirs })
+}
+
+impl Job {
+    /// Runs the read and tells the store what it came to. It ends the read in every way, a panic included: an agent is never left marked as being read.
+    pub(crate) fn run(self) {
+        struct Settle(&'static str, Option<Read>);
+        impl Drop for Settle {
+            fn drop(&mut self) {
+                let said = self.1.take().unwrap_or_else(|| Read::Failed("the read was stopped".to_string()));
+                held(&READS).insert(self.0, said);
+            }
+        }
+        let mut settle = Settle(self.key, None);
+        match read_in(&self.plan, &self.who, &self.dirs) {
+            Ok(models) => {
+                crate::small_jobs::read(self.key, models);
+                settle.1 = Some(Read::Done);
+            }
+            Err(why) => settle.1 = Some(Read::Failed(why)),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

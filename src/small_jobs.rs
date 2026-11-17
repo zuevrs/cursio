@@ -13,19 +13,28 @@
 //! The last list of each agent is also kept on disk (`KEPT_FILE`, written whole through `atomic_file`) for the one place that wants it in the run after: the first menu's
 //! tab of ANOTHER agent (`agent_tabs`), which lists what that agent listed when a Thread of it last said, with when (`kept_ago`), where this run has seen none. The Settings
 //! row's claim ("the agent does not list it now") still reads only what THIS run saw (`is_listed`), so a list from an earlier run never says a model is gone.
+//!
+//! A list can also come from a READ with no Thread (`models_probe`, build322: the first menu's tab of an agent that no Thread of this window ran). `read` keeps it in memory for the
+//! run and on disk in the same file as a Thread's list, with the time of the read; `listed` gives a Thread's list first, a read's second and the disk's last, and `age_of` says how
+//! old the list that the tab would show is, so that a list that is a week old is shown at once and asked again. A read says that a model IS listed (`is_listed` is `Some(true)`, which
+//! is what lets the model go along with a switch of the agent) and never that one is not: a command's list and a Thread's list are not always one list.
 
 use crate::acp::ModelUsed;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// The longest a model's name is shown on a chip of the row, in characters (`graphemes::head` cuts it whole).
 pub(crate) const CHIP_CHARS: usize = 28;
 
 /// The value and the name of each model that an agent listed the last time a Thread of it said, by the agent's card key.
 static LISTED: Mutex<BTreeMap<&'static str, Vec<(String, String)>>> = Mutex::new(BTreeMap::new());
+
+/// The value and the name of each model that a READ of the agent gave in this run (`models_probe`), by the agent's card key: the second place a list comes from, after what a Thread
+/// said. It is for the first menu's tab of an agent that no Thread ran, and it never says that a model is gone (`is_listed`).
+static READ: Mutex<BTreeMap<&'static str, Vec<(String, String)>>> = Mutex::new(BTreeMap::new());
 
 /// The model that was asked for and was not used, the last time that happened to an agent (by its card key); an agent whose last try used the
 /// model it was asked for has none.
@@ -85,15 +94,20 @@ fn now_secs() -> u64 {
 /// Puts the list of `agent` on disk with the time `at`, unless the disk has this very list already (a Thread says its list at every draw: only a change is written).
 fn keep(agent: &str, models: &[(String, String)], at: u64) {
     let Some(path) = kept_file() else { return };
-    let mut lists = on_disk(&path);
+    let lists = on_disk(&path);
     if lists.get(agent).is_some_and(|kept| kept.models == models) {
         return;
     }
+    write_list(&path, lists, agent, models, at);
+}
+
+/// Puts the list of `agent` into `lists` with the time `at` and the whole of them on disk at `path`, whether or not the disk had this very list.
+fn write_list(path: &Path, mut lists: BTreeMap<String, OnDisk>, agent: &str, models: &[(String, String)], at: u64) {
     lists.insert(agent.to_string(), OnDisk { at, models: models.to_vec() });
     let Ok(bytes) = serde_json::to_vec(&lists) else { return };
     // The window's own thread asks, so the write does not wait for the disk: what is lost to a power cut is a list that the next Thread of the agent says again.
-    if crate::atomic_file::write_quick(&path, &bytes, crate::atomic_file::PRIVATE).is_ok() {
-        *held(&DISK) = Some((path, lists));
+    if crate::atomic_file::write_quick(path, &bytes, crate::atomic_file::PRIVATE).is_ok() {
+        *held(&DISK) = Some((path.to_path_buf(), lists));
     }
 }
 
@@ -115,11 +129,26 @@ pub(crate) fn seen(agent: &'static str, models: Vec<(String, String)>) {
     }
 }
 
+/// A read of the agent with this key, with no Thread of it (`models_probe`), listed `models`. A list with nothing in it says nothing. The list is kept for this run's tab and on disk
+/// for the next, as a Thread's is, with the time of THIS read even where the disk had the very same list: the tab asks again for a list that is a week old, and a read that found the
+/// same models must move that date, which `seen` (it writes only a change) does not.
+pub(crate) fn read(agent: &'static str, models: Vec<(String, String)>) {
+    if models.is_empty() {
+        return;
+    }
+    if let Some(path) = kept_file() {
+        let lists = on_disk(&path);
+        write_list(&path, lists, agent, &models, now_secs());
+    }
+    held(&READ).insert(agent, models);
+}
+
 /// What was seen of the agent with this key is let go, so that a test starts from an agent no Thread of which has said what it lists (the lists are
 /// the process's, and another test's Thread may have told one).
 #[cfg(test)]
 pub(crate) fn forget(agent: &str) {
     held(&LISTED).remove(agent);
+    held(&READ).remove(agent);
     held(&LEFT_OUT).remove(agent);
 }
 
@@ -137,6 +166,7 @@ type List = Vec<(String, String)>;
 #[cfg(test)]
 pub(crate) struct Kept {
     listed: Vec<(&'static str, Option<List>)>,
+    read: Vec<(&'static str, Option<List>)>,
     left_out: Vec<(&'static str, Option<String>)>,
 }
 
@@ -149,11 +179,15 @@ impl Kept {
             let lists = held(&LISTED);
             keys.iter().map(|&key| (key, lists.get(key).cloned())).collect()
         };
+        let read = {
+            let lists = held(&READ);
+            keys.iter().map(|&key| (key, lists.get(key).cloned())).collect()
+        };
         let left_out = {
             let tries = held(&LEFT_OUT);
             keys.iter().map(|&key| (key, tries.get(key).cloned())).collect()
         };
-        Kept { listed, left_out }
+        Kept { listed, read, left_out }
     }
 }
 
@@ -173,6 +207,18 @@ impl Drop for Kept {
             }
         }
         drop(lists);
+        let mut reads = held(&READ);
+        for (key, was) in self.read.drain(..) {
+            match was {
+                Some(models) => {
+                    reads.insert(key, models);
+                }
+                None => {
+                    reads.remove(key);
+                }
+            }
+        }
+        drop(reads);
         let mut tries = held(&LEFT_OUT);
         for (key, was) in self.left_out.drain(..) {
             match was {
@@ -187,28 +233,47 @@ impl Drop for Kept {
     }
 }
 
-/// Whether the agent lists `value` among its models now, where a Thread of it said what it lists; None where none did.
+/// Whether the agent lists `value` among its models now, where a Thread of it said what it lists; None where none did. A READ of this run (`read`) gives only the one answer that it
+/// can: Some(true) for a model it listed, and None for any other (a command's list is not always a Thread's), so that a model a read listed goes along with a switch of the agent
+/// (`agent_tabs::carries`) and Settings never says "does not list it now" of a list that no Thread said.
 pub(crate) fn is_listed(agent: &str, value: &str) -> Option<bool> {
-    held(&LISTED).get(agent).map(|models| models.iter().any(|(own, _)| own == value))
+    if let Some(models) = held(&LISTED).get(agent) {
+        return Some(models.iter().any(|(own, _)| own == value));
+    }
+    held(&READ).get(agent).filter(|models| models.iter().any(|(own, _)| own == value)).map(|_| true)
 }
 
-/// Every model that the agent with this key listed the last time a Thread of it said (the value and the name, in the agent's order): in this run, else in an earlier one (kept on
-/// disk); none where no Thread of it ever said. The first menu's tab for another agent reads it (`agent_tabs`): it is all the window knows of that agent's models.
+/// Every model that the agent with this key listed the last time a Thread of it said (the value and the name, in the agent's order): in this run, else what a read of this run gave,
+/// else what a Thread or a read left from an earlier run (kept on disk); none where nothing ever said. The first menu's tab for another agent reads it (`agent_tabs`): it is all the
+/// window knows of that agent's models.
 pub(crate) fn listed(agent: &str) -> Vec<(String, String)> {
     if let Some(models) = held(&LISTED).get(agent) {
+        return models.clone();
+    }
+    if let Some(models) = held(&READ).get(agent) {
         return models.clone();
     }
     kept_file().and_then(|path| on_disk(&path).remove(agent)).map(|kept| kept.models).unwrap_or_default()
 }
 
 /// How long before `now` the list that `listed` gives for this agent was seen, in words (`3d ago`), where it is a list of an earlier run; none where a Thread of this run said it
-/// (it is as fresh as the run) and where none ever did.
+/// or a read of this run gave it (it is as fresh as the run) and where none ever did.
 pub(crate) fn kept_ago(agent: &str, now: SystemTime) -> Option<String> {
-    if held(&LISTED).contains_key(agent) {
+    if held(&LISTED).contains_key(agent) || held(&READ).contains_key(agent) {
         return None;
     }
     let kept = on_disk(&kept_file()?).remove(agent)?;
-    Some(crate::elapsed::ago_at(now, UNIX_EPOCH + std::time::Duration::from_secs(kept.at)))
+    Some(crate::elapsed::ago_at(now, UNIX_EPOCH + Duration::from_secs(kept.at)))
+}
+
+/// How old the list that `listed` gives for this agent is at `now`: none where there is none, no time at all where a Thread of this run said it or a read of this run gave it, and
+/// the time since it was seen where it is one of an earlier run. A list that is a week old is shown by the tab at once and asked again (`models_probe::STALE_AFTER`).
+pub(crate) fn age_of(agent: &str, now: SystemTime) -> Option<Duration> {
+    if held(&LISTED).contains_key(agent) || held(&READ).contains_key(agent) {
+        return Some(Duration::ZERO);
+    }
+    let kept = on_disk(&kept_file()?).remove(agent)?;
+    Some(now.duration_since(UNIX_EPOCH + Duration::from_secs(kept.at)).unwrap_or_default())
 }
 
 /// A test keeps the lists in `dir` until the returned guard is dropped, and finds them there as an earlier run would have left them.
@@ -344,6 +409,61 @@ mod tests {
         *held(&DISK) = None;
         assert_eq!(listed("small-jobs-kept-before"), listing(&["a", "b"]), "read back from the file");
         assert_eq!(kept_on_disk("small-jobs-kept-run").map(|(models, _)| models), Some(listing(&["z"])));
+    }
+
+    /// build322: the tab of an agent that no Thread ran lists what a read gave (`models_probe`). The read's list is the run's (no date), it is kept on disk with the time of the read,
+    /// it says that a model IS listed and never that one is not, and a Thread's own list, once it comes, wins and may say a model is gone.
+    #[test]
+    fn a_list_that_a_read_gave_is_the_tabs_list_with_no_date_and_never_says_a_model_is_gone() {
+        let dir = crate::testkit::scratch::dir("small-jobs-read");
+        let _disk = keep_in(&dir);
+        assert!(listed("small-jobs-read-a").is_empty());
+        assert_eq!(age_of("small-jobs-read-a", SystemTime::now()), None, "nothing read and nothing on disk is no age");
+        read("small-jobs-read-a", Vec::new());
+        assert!(listed("small-jobs-read-a").is_empty(), "a read that found nothing leaves nothing");
+        assert_eq!(kept_on_disk("small-jobs-read-a"), None);
+        read("small-jobs-read-a", listing(&["a", "b"]));
+        assert_eq!(listed("small-jobs-read-a"), listing(&["a", "b"]));
+        assert_eq!(is_listed("small-jobs-read-a", "a"), Some(true), "a model that a read listed goes along with a switch of the agent");
+        assert_eq!(is_listed("small-jobs-read-a", "z"), None, "a read never says that a model is gone");
+        assert_eq!(not_used_words("small-jobs-read-a", "Codex", "z"), None, "so Settings does not say it either");
+        assert_eq!(kept_ago("small-jobs-read-a", SystemTime::now()), None, "a list of this run carries no date");
+        assert_eq!(age_of("small-jobs-read-a", SystemTime::now()), Some(Duration::ZERO));
+        let (models, at) = kept_on_disk("small-jobs-read-a").expect("the read is kept for the next run");
+        assert_eq!(models, listing(&["a", "b"]));
+        assert!(at + 10 >= now_secs() && at <= now_secs(), "with the time of the read: {at}");
+        // A Thread's list is the first place once it is said, and it may say that a model is gone.
+        seen("small-jobs-read-a", listing(&["b", "c"]));
+        assert_eq!(listed("small-jobs-read-a"), listing(&["b", "c"]));
+        assert_eq!(is_listed("small-jobs-read-a", "a"), Some(false));
+        assert_eq!(is_listed("small-jobs-read-a", "c"), Some(true));
+    }
+
+    #[test]
+    fn a_read_that_found_the_same_models_moves_the_date_that_a_thread_that_said_them_again_does_not() {
+        let dir = crate::testkit::scratch::dir("small-jobs-read-date");
+        let _disk = keep_in(&dir);
+        let then = 1_700_000_000;
+        keep_for_test("small-jobs-read-date", &listing(&["a"]), then);
+        let week = Duration::from_secs(7 * 86_400);
+        assert!(age_of("small-jobs-read-date", SystemTime::now()).is_some_and(|age| age > week), "a list of an earlier run is as old as it was seen");
+        keep("small-jobs-read-date", &listing(&["a"]), then + 500);
+        assert_eq!(kept_on_disk("small-jobs-read-date").map(|(_, at)| at), Some(then), "a Thread that says the same list again writes nothing");
+        read("small-jobs-read-date", listing(&["a"]));
+        assert!(kept_on_disk("small-jobs-read-date").is_some_and(|(models, at)| models == listing(&["a"]) && at > then + 1_000), "a read of the same models is dated now");
+    }
+
+    #[test]
+    fn the_age_of_a_list_of_an_earlier_run_is_the_time_since_it_was_seen() {
+        let dir = crate::testkit::scratch::dir("small-jobs-age");
+        let _disk = keep_in(&dir);
+        let then = 1_700_000_000;
+        keep_for_test("small-jobs-age-kept", &listing(&["a"]), then);
+        let on = UNIX_EPOCH + Duration::from_secs(then + 3 * 86_400 + 30);
+        assert_eq!(age_of("small-jobs-age-kept", on), Some(Duration::from_secs(3 * 86_400 + 30)));
+        assert_eq!(age_of("small-jobs-age-none", on), None);
+        // A clock that is before the time it was seen is no negative age.
+        assert_eq!(age_of("small-jobs-age-kept", UNIX_EPOCH), Some(Duration::ZERO));
     }
 
     #[test]
