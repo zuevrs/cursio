@@ -1,6 +1,6 @@
-//! The line of a hook, read by the three shells that an agent on Windows hands it to: `cmd`, Windows PowerShell and the bash of Git for Windows. Claude Code runs the `command` of a hook with
-//! a Git Bash where it finds one and with PowerShell where it does not, and other agents run it through `cmd /c` or the shell of the person's terminal, so what is written there is ONE line
-//! that all three read the same, and that runs nothing, says nothing and ends well where no pane of Cursio started the agent: a hook that fails can hold up the tool call it was run for.
+//! The line of a hook, read by the three shells that an agent on Windows hands it to: `cmd` (`/c`), Windows PowerShell (`-Command`) and the bash of Git for Windows (`-c`). An agent runs
+//! the `command` of a hook through the one that it has, and Cursio does not know which, so what is written there is ONE line that all three read the same, and that runs nothing, says
+//! nothing and ends well where no pane of Cursio started the agent: a hook that fails can hold up the tool call it was run for.
 //!
 //! The one form that is quiet in all three is `powershell.exe -NoProfile -NonInteractive -Command "BODY"`. Each of the others was tried by hand in the three shells and is refused, for it fails in
 //! at least one of them: the line of one shell is a syntax error in the others (`if defined CURSIO_BIN ...` for `cmd`, `[ -z "$CURSIO_BIN" ] || ...` for a bash, `if ($env:CURSIO_BIN) { ... }` for
