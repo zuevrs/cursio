@@ -274,6 +274,31 @@ fn with_the_row_of_tabs_the_list_says_the_new_account_s_models_and_asks_only_for
 }
 
 #[gpui_kit::test]
+fn with_the_row_of_tabs_the_keys_choose_only_what_the_new_account_lists_though_a_row_was_lit_far_down_the_old_list(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    tell_agents(cx, &view, two_ready);
+    let first = with_sixty(account("alpha", 3, 0));
+    let second = account("beta", 2, 0);
+    step(cx, handle, close_menu);
+    let before = step(cx, handle, |window, cx| open_menu(window, cx, &terminal, &view, "Claude Code", &first, chip_at("Claude Code", &first)));
+    assert!(before.contains_key("chat-model-tabs") && before.contains_key("chat-model-search"), "the row of tabs and the field: {:?}", names_with(&before, "chat-model-"));
+    // A word that every model of both accounts has is typed and the keys walk down the list: a row far down it is lit when the account is switched.
+    step(cx, handle, |window, cx| view.update(cx, |view, cx| view.type_text("model", window, cx)));
+    for _ in 0..6 {
+        key(cx, handle, "down");
+    }
+    step(cx, handle, |window, cx| tell(window, cx, &terminal, &view, "Claude Code", &second));
+    let after = seen(cx, handle);
+    eprintln!("tabs, account switched under a lit row: {:?}", names_with(&after, "chat-setting-model-"));
+    forget_told();
+    key(cx, handle, "enter");
+    asks_only_what_is_listed("tabs, account switched, the keys", &second);
+    shut(cx, handle);
+    let boxes = seen(cx, handle);
+    assert!(!boxes.contains_key("chat-model-menu") && names_with(&boxes, "chat-setting-model-").is_empty(), "Escape shuts what is open: {:?}", names_with(&boxes, "chat-"));
+}
+
+#[gpui_kit::test]
 fn a_menu_that_is_open_while_the_models_load_has_them_when_they_come_and_the_same_list_twice_changes_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
     let loaded = fixtures::learned(&fixtures::codex_new());
