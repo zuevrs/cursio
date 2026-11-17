@@ -2925,6 +2925,8 @@ pub struct Host {
     peeks_allowed: bool,
     scripted: bool,
     dark: bool,
+    /// The theme as the shell last gave it, before the rail's windows were dressed in it (`glass::for_the_rail`): the dressing is made when this changes and not at each look.
+    source: Theme,
 }
 
 /// The shape of the bubble's glass, in a window of this size: as round as a control is, for it is a small thing.
@@ -3047,7 +3049,9 @@ impl Host {
         scripted: bool,
         cx: &mut App,
     ) -> Host {
-        let state = cx.new(|_| RailState { theme, mono, agents: Vec::new(), card: None, side, tucked: false, peek: None });
+        // The windows of the rail have nothing behind them on Windows, whatever look the window wears: they are drawn in the scheme's solid colours there (`glass::for_the_rail`).
+        let worn = crate::glass::for_the_rail(theme, crate::caption::windows_window());
+        let state = cx.new(|_| RailState { theme: worn, mono, agents: Vec::new(), card: None, side, tucked: false, peek: None });
         Host {
             state,
             pill: None,
@@ -3084,6 +3088,7 @@ impl Host {
             peeks_allowed: peeks_in(scripted, std::env::var_os("CURSIO_RAIL_PEEKS").is_some()),
             scripted,
             dark: theme.appearance == crate::theme::Appearance::Dark,
+            source: theme,
         }
     }
 
@@ -3194,7 +3199,14 @@ impl Host {
     /// The windows have the colours of Cursio's window: when the user switches
     /// between light and dark, or to another scheme, they follow.
     pub fn set_theme(&mut self, theme: Theme, cx: &mut App) {
+        // The shell says it at each look at the rail: what is made of it is made when it changes.
+        if self.source == theme {
+            return;
+        }
+        self.source = theme;
         let dark = theme.appearance == crate::theme::Appearance::Dark;
+        // What the windows of the rail wear is the scheme's solid colours on Windows, where nothing is behind them (`glass::for_the_rail`).
+        let theme = crate::glass::for_the_rail(theme, crate::caption::windows_window());
         // Their colours follow every change of look, one scheme to another of the same family too.
         if self.state.read(cx).theme != theme {
             self.state.update(cx, |state, cx| {
@@ -3980,6 +3992,8 @@ mod tests {
     mod peek_view;
     #[cfg(feature = "offscreen")]
     mod sliver_view;
+    #[cfg(feature = "offscreen")]
+    mod solid_rail;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
