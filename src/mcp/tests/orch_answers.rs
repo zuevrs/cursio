@@ -28,6 +28,13 @@ fn wait_tools_answer_without_is_error_on_waiting_stalled_exited_and_timeout_and_
                 answer["result"]["isError"], false,
                 "{tool} with exit {code} must be an answer, not an error: {answer}"
             );
+            // Mended to the new fact (his A984d): a start that made a pane, its number the first line, says after its words where more work for that helper goes;
+            // the other two tools say what they said, and so does a start whose words do not begin with a pane's number.
+            let expected = if tool == "agent_start" && out.starts_with("1048577") {
+                format!("{expected}\nMore work for it: agent_prompt {{pane: 1048577, prompt}}; a new agent_start only for separate work that has to run beside it.")
+            } else {
+                expected.to_string()
+            };
             assert_eq!(text_of(&answer), expected, "{tool} with exit {code}");
         }
 

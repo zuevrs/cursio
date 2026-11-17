@@ -105,6 +105,25 @@ fn the_blocks_called_now_are_the_skill_as_this_build_writes_it() {
 }
 
 #[test]
+fn the_text_that_praised_a_start_as_the_way_with_no_second_call_is_an_older_text_and_a_copy_of_it_is_brought_up_to_today() {
+    // His A984d: "the fastest way to give work, no second call" is out of today's skill, because a Manager read it as the reason to start a helper again for the next task
+    // instead of giving the one that was there its next work. The text that Cursio wrote until then (the last one, with the note on Claude's sandbox) is one of the older
+    // texts now, with and without the line that asks for a name, and a copy of it that Cursio made is rewritten to today's.
+    let said: Vec<Block> = older().into_iter().filter(|block| block.text.contains("no second call") && block.text.contains("sandbox.excludedCommands")).collect();
+    assert_eq!(said.len(), 2, "the last text of the old claim is listed under its commit, in both forms: {:?}", said.iter().map(|block| block.label.as_str()).collect::<Vec<_>>());
+    assert_eq!(said.iter().filter(|block| block.named).count(), 1, "one of them has the line that asks for a name");
+    for block in &said {
+        let (library, dir) = library("claim");
+        left_there(&library, &block.text, true);
+        library.ensure_builtin_skill(BUILTIN_CURSIO_SKILL_NAME).unwrap();
+        let now = written(&library);
+        assert_eq!(now, builtin_cursio_skill_md_with(block.named), "the copy of {} was left as it was", block.label);
+        assert!(!now.contains("no second call") && !now.contains("fastest way"), "{now}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
 fn every_older_text_is_a_whole_skill_file_that_is_not_today_s_and_none_is_listed_twice() {
     let (off, on) = (builtin_cursio_skill_md_with(false), builtin_cursio_skill_md_with(true));
     let older = older();

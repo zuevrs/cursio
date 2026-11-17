@@ -10,6 +10,10 @@ fn made(pane: u32) -> Outcome {
     outcome(0, &format!("{pane}\n"), "")
 }
 
+/// What a call that started helpers says after its rows (his A984d): where more work for one of them goes. The three answers below that were the rows alone are
+/// mended to the new fact and say so; a call where no helper started, or where a hold stopped one, has no such line.
+const NEXT: &str = "More work for a helper: agent_prompt {pane: N, prompt}, N from its row; a new agent_start only for separate work that has to run beside it.";
+
 /// What the command says when the server refused the start (exit 5, the server's own words after `cursio:`).
 const REFUSAL: &str = "refused: pane 3 already started 6 agents that are still at work (starting, working or waiting for you); wait for one to finish, do the work yourself, or tell the person.";
 
@@ -49,7 +53,7 @@ fn one_call_starts_each_helper_with_a_command_of_its_own_and_answers_with_a_row_
         ]
     );
     assert!(!is_error(&answer));
-    assert_eq!(text_of(&answer), "Started 2 helpers:\n1. builder: pane 11\n2. reviewer: pane 12");
+    assert_eq!(text_of(&answer), format!("Started 2 helpers:\n1. builder: pane 11\n2. reviewer: pane 12\n{NEXT}"));
     // Each is given the time that a Thread takes to come up, as a start with a prompt always was.
     assert!(fake.calls().iter().all(|call| call.limit == Duration::from_secs(COMING_UP + 15)));
 }
@@ -66,7 +70,7 @@ fn the_rows_are_in_the_order_of_the_list_and_a_helper_with_no_name_is_called_by_
         }
     });
     let answer = helpers(&fake, json!({ "helpers": [{ "command": "claude" }, { "command": "codex --model x" }] }));
-    assert_eq!(text_of(&answer), "Started 2 helpers:\n1. claude: pane 21\n2. codex: pane 22");
+    assert_eq!(text_of(&answer), format!("Started 2 helpers:\n1. claude: pane 21\n2. codex: pane 22\n{NEXT}"));
 }
 
 #[test]
@@ -95,7 +99,7 @@ fn a_helper_that_is_refused_has_the_servers_words_in_its_row_and_the_others_stil
     let fake = Fake::giving(|call| if call.argv.iter().any(|word| word == "second") { outcome(5, "", &format!("cursio: {REFUSAL}")) } else { made(11) });
     let answer = helpers(&fake, json!({ "helpers": [{ "command": "claude", "name": "first" }, { "command": "claude", "name": "second" }] }));
     assert!(!is_error(&answer), "one pane was made: the call is not a failure");
-    assert_eq!(text_of(&answer), format!("Started 1 of 2 helpers; the others did not start:\n1. first: pane 11\n2. second: {REFUSAL}"));
+    assert_eq!(text_of(&answer), format!("Started 1 of 2 helpers; the others did not start:\n1. first: pane 11\n2. second: {REFUSAL}\n{NEXT}"));
 }
 
 #[test]
