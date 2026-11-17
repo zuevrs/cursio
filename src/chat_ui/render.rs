@@ -282,6 +282,7 @@ impl ChatView {
         forget_named("chat-latest");
         forget_named("chat-said-");
         forget_named("chat-edit-");
+        forget_named("chat-changed-");
         forget_named("chat-edits-more-");
         forget_named("offer-");
         forget_named("omp-");

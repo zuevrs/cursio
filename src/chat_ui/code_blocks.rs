@@ -1803,6 +1803,8 @@ impl CopyButton {
             .focus_visible(move |style| style.shadow(crate::design::focus_ring(&theme)))
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
             .on_click(move |_: &ClickEvent, _, cx| {
+                // The press is the button's own: it does not open or shut the row it stands in.
+                cx.stop_propagation();
                 cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
                 state.update(cx, |since, cx| {
                     *since = Some(widgets::now());
