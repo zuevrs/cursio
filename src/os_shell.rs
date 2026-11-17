@@ -374,8 +374,10 @@ pub fn hook_line_outside(agent: &str, bin: &str, socket: &str) -> Option<String>
 
 /// Whether a place can be written in the line of a hook as it is: a drive and `\` between the names, spaces and accents as they come, and none of the letters that a
 /// shell reads by its own rules. In `cmd` they are `%` and `^` and `&` and the brackets of a group; in PowerShell the quote that the place is in, and the backtick, `$`,
-/// the brackets of a wildcard and the call operator's friends; in a Git Bash a `\\` (which a double quote reads as one `\`), the quote, `$`, the backtick and `!`. A place that has
-/// a letter of these in it is not written, and no part of it is quoted for each shell: the line goes without it (`hook_line_outside`).
+/// the brackets of a wildcard and the call operator's friends, and also the curly quotes (`‘ ’ ‚ ‛` are a single quote to it and `“ ” „` a double one: a folder with a curly
+/// apostrophe in its name ends the quoted place early, and the line is a parse error in all three shells that run it, since each hands it to PowerShell); in a Git Bash a `\\`
+/// (which a double quote reads as one `\`), the quote, `$`, the backtick and `!`. A place that has a letter of these in it is not written, and no part of it is quoted for each
+/// shell: the line goes without it (`hook_line_outside`).
 #[cfg(any(windows, test))]
 fn plain_place(place: &str) -> bool {
     let mut letters = place.chars();
@@ -384,7 +386,11 @@ fn plain_place(place: &str) -> bool {
         && place.len() > 3
         && !place.ends_with('\\')
         && !place.contains("\\\\")
-        && !place.chars().any(|letter| letter.is_control() || matches!(letter, '\'' | '"' | '`' | '$' | '%' | '&' | '^' | ';' | '|' | '<' | '>' | '(' | ')' | '!' | '[' | ']' | '/' | '*' | '?'))
+        && !place.chars().any(|letter| {
+            letter.is_control()
+                || matches!(letter, '\'' | '"' | '`' | '$' | '%' | '&' | '^' | ';' | '|' | '<' | '>' | '(' | ')' | '!' | '[' | ']' | '/' | '*' | '?')
+                || matches!(letter, '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}' | '\u{201c}' | '\u{201d}' | '\u{201e}')
+        })
 }
 /// How many bytes at the start of `rest`, which begins with a quote, are the words in it: up to and with the closing quote, and all of it where there is none.
 /// A `\` keeps the `"` after it inside a double quote.
@@ -704,6 +710,9 @@ mod shim_tests;
 /// The line that starts an agent in a Git Bash, where the agent's only file is a `.cmd` (b1551).
 #[cfg(test)]
 mod git_bash_cmd_tests;
+/// The line of a hook run by `cmd`, PowerShell and a Git Bash: the same line, quiet outside a pane.
+#[cfg(test)]
+mod hook_shells_tests;
 /// The line of more than one command typed into PowerShell (b1552).
 #[cfg(test)]
 mod joiner_tests;
