@@ -301,9 +301,11 @@ fn body_of<'a>(source: &'a str, head: &str) -> &'a str {
 }
 
 #[test]
-fn the_panel_sign_is_the_hide_button_and_the_clock_is_a_line_of_the_menu_and_no_button() {
-    // The Sessions button is gone from the bar, the corner and the drawer (`build311_horizontal_project_chip`, his A912a and A914c): the clock is the sign of a line of the menu only.
-    assert!(!include_str!("bar.rs").contains("fn sessions_toggle"), "the bar has no Sessions button any more");
+fn the_panel_sign_is_the_hide_button_and_the_sessions_button_wears_the_clock() {
+    // The Sessions button was gone from the bar, the corner and the drawer (`build311_horizontal_project_chip`, his A912a and A914c): the clock was the sign of a line of the menu only.
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the strip's bar has the button again, and it wears the clock; the corner and the drawer still have none.
+    let sessions = body_of(include_str!("bar.rs"), "pub(super) fn sessions_toggle");
+    assert!(sessions.contains("assets::HISTORY") && !sessions.contains("assets::PANEL_LEFT"), "{sessions}");
     // A list at the right (`tabs_side`, build187) wears the panel at ITS edge: the two buttons ask `panel_sign`, which holds both signs, the left edge's panel for a list at the
     // left (the one a window draws for its sidebar, as it always was) and the right edge's for a list at the right.
     let sign = body_of(include_str!("sidebar_hide.rs"), "pub(super) fn panel_sign");

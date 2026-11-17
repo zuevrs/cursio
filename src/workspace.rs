@@ -907,6 +907,9 @@ mod leaving_switch_window_tests;
 // `Resume at 18:40` on the limit line goes on by itself at the reset (b2064): the window's side.
 #[cfg(all(test, feature = "offscreen"))]
 mod limit_resume_hand_window_tests;
+// The clock is back in the strip: the button that opens the Sessions panel, first after the lights, and its line in the menu where a person hid it (`build_horizontal_sessions_door`, his A983b).
+#[cfg(all(test, feature = "offscreen"))]
+mod sessions_clock_window_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};

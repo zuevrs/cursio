@@ -71,3 +71,7 @@ Show less	Показать меньше
 
 # The Tools page: the one line behind the row of pi, where pi is here (b2086)
 pi-acp keeps the tools that a Thread gives pi and does not hand them to pi, so pi says it has none.	pi-acp хранит инструменты, которые Thread даёт pi, но не передаёт их pi, поэтому pi говорит, что у него их нет.
+
+# The clock at the left of the strip along the top: the tooltip of the button that opens and puts away the Sessions panel (src/workspace/bar.rs, sessions_toggle)
+Show Sessions	Показать Sessions
+Hide Sessions	Скрыть Sessions

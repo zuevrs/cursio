@@ -900,8 +900,9 @@ pub fn again_button(
 /// tabs and its right side to lay out in one row, and `bar_keeps` takes the right side's buttons away by the room without counting the
 /// chips, so the words are the part that gives way (the way the pane's head gives its chip way): under this width the chip keeps its dot
 /// (`warn` while a computer does not answer or is being reached again, `danger` for one that is lost), and the words are in the head of its
-/// pane and on the Computers page.
-pub const WORDS_FROM: f32 = 940.0;
+/// pane and on the Computers page. The clock of the Sessions stands at the left of the strip again (a button and its gap, 36 points of the same row), so the width moved by as much,
+/// from 940: at 940 the right side ended 7 points past the window's edge while a computer was being reached again.
+pub const WORDS_FROM: f32 = 976.0;
 
 /// The machines as chips, each with its words (`chips_in`): what the shell's own bar draws, which has the room.
 pub fn chips(machines: &Entity<Machines>, theme: Theme, this_mac: &str, cx: &App) -> impl IntoElement + use<> {

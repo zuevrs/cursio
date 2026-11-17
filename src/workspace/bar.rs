@@ -187,6 +187,14 @@ impl Workspace {
         chrome_buttons::Column::of(self.vertical(), listed, self.list_put_away(window_width) || self.list_hides(window_width))
     }
 
+    /// What the clock of the Sessions takes at the left of the strip's bar in a window this wide: the button and the gap after it where the plan gives it to the bar (the tabs are along
+    /// the top and the person did not hide it), nothing elsewhere. The chip of the scope stands that far from the lights, and the menu that hangs from it begins there.
+    pub(super) fn sessions_clock_room(&self, window_width: f32) -> f32 {
+        let hidden = self.config.bar_buttons();
+        let doors = chrome_buttons::plan(chrome_buttons::Facts { column: self.door_column(window_width), hidden: &hidden, update: false, waits: false });
+        if doors.sessions == chrome_buttons::Home::Bar { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+    }
+
     /// The picture of a tab that was closed a moment ago, narrowing to nothing where its chip was; the tabs after it come to
     /// the gap as it goes. It is a picture and nothing else: it takes no click.
     pub(super) fn chip_leaving(&self, ghost: &tab_ops::Leaving) -> gpui_kit::AnyElement {
@@ -303,8 +311,27 @@ impl Workspace {
         probe::named(chip, move || format!("tab-folded-{first}")).into_any_element()
     }
 
-    // The clock that opened the Sessions panel is not drawn in the bar any more (`build311_horizontal_project_chip`, his A912a): the older sessions are the chip's menu line
-    // `Earlier sessions…` (`strip_scope.rs`), ⌥⌘S, ⇧⌘S, the palette, a line of the `...` menu and the list's group `Earlier`. The panel at the left stays.
+    /// The clock that opens the Sessions panel: the first button of the strip's bar after the traffic lights, before the chip of the scope (`build_horizontal_sessions_door`, his A983b and
+    /// A983c: the older sessions live in the panel at the left of the panes, and with the tabs along the top this is its door; `build311_horizontal_project_chip` had taken it out and left
+    /// the panel with a line of a menu only). It is lit while the panel is open, a press opens the panel and a second press puts it away (`toggle_sessions`), and a right press offers to
+    /// hide it. The tip says what a press does now, with the keys that open the panel (the key opens it and gives it the keyboard; the second press is the button's). The chip's menu line
+    /// `Earlier sessions…` (`strip_scope.rs`), ⇧⌘S, the palette and a line of the `...` menu are the other ways to the sessions.
+    pub(super) fn sessions_toggle(&self, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        let open = self.files.sessions.open;
+        probe::named(
+            controls::bar_button("sessions", assets::HISTORY, self.theme)
+                .selected(open)
+                .tooltip(widgets::tip(
+                    if open { tr!("Hide Sessions") } else { tr!("Show Sessions") },
+                    None,
+                    tip_keys("focus-sessions", "\u{2325}\u{2318}S"),
+                    self.theme,
+                ))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_sessions(window, cx)))
+                .on_mouse_down(MouseButton::Right, self.hide_on_right_press("sessions", cx)),
+            || "sessions".to_string(),
+        )
+    }
 
     /// The new tab's plus in the capsule beside the traffic lights, where the Sessions button stood (`build311_horizontal_project_chip`, his A914c): the strip's plus without the drag
     /// and drop of the strip, with the same name for a script, the same words and the same way back (a right press lists the tabs that were closed). A new tab opens a Thread or
@@ -836,8 +863,11 @@ impl Workspace {
             waits: alerts.total() > 0,
         });
         let carried = doors.more == chrome_buttons::Home::Foot;
-        // The Sessions button is no button of the bar any more (`build311_horizontal_project_chip`, his A912a): the older sessions are a line of the chip's menu, ⌥⌘S, ⇧⌘S, the palette,
-        // a line of the `...` menu and the list's own group, so the plan has no place for it in the bar (`chrome_buttons::plan`).
+        // The clock of the Sessions panel is the strip's button (`build_horizontal_sessions_door`, his A983c): the plan gives it to the bar where the tabs are along the top, first after the
+        // traffic lights, unless the person hid it (then it is a line of the one menu, `away` below). A window whose list is away has the plus and the way back in its capsule instead
+        // (his A914c), and the list's own group `Earlier` is the door while the list stands in the layout, so the plan gives the bar none there.
+        let sessions_drawn = doors.sessions == chrome_buttons::Home::Bar;
+        let sessions_button = sessions_drawn.then(|| self.sessions_toggle(cx));
         // The mark of a newer Cursio or agent stands in the foot of the list while the list is in the layout (`update_notice::foot_dot`, `side_column`): the bar has none then and
         // keeps no room for it.
         let mark_in_the_foot = doors.update == Some(chrome_buttons::Home::Foot);
@@ -858,14 +888,15 @@ impl Workspace {
         let mark_dot = self.update_mark_is_dot(window_width, edges.list(), left, caption, merged);
         let mark_room = if mark_in_the_foot { 0.0 } else { update_notice::mark_room_of(self.update_mark_count(), mark_dot) };
         // What stands to the left of the right side and does not give way: the traffic lights' room, the button that brings the list back (and the new tab's plus that stands after
-        // it, `capsule_plus`), the scope's chip, the least of the tabs (the list of them and the plus), and the gap that the free space between
-        // them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
+        // it, `capsule_plus`), the clock of the Sessions where the strip has it (a button and the gap after it), the scope's chip, the least of the tabs (the list of them and the
+        // plus), and the gap that the free space between them and the right side has on its far side (it has none of its own when there is no room, but the bar's gap is there on both
         // sides of it); the right side then keeps what the rest is wide enough for.
         let taken = pad_left
             + if put_away { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if capsule_plus { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if hides { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if files_at_left.is_some() { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
+            + if sessions_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
             + if draw_strip { self.scope_room(window_width) } else { 0.0 }
             + if draw_strip { tabs::ALL_TABS_ROOM } else { 0.0 }
             + if new_tab_drawn { design::rhythm::CONTROL + design::rhythm::BETWEEN_THINGS } else { 0.0 }
@@ -911,7 +942,8 @@ impl Workspace {
                 if *id == "side-eye" {
                     return super::sidebar::funnel_has_a_line(hides, put_away);
                 }
-                // The Sessions button is drawn nowhere in a window with no column, so its line is in the menu there, whether the person's file hid the old button or not.
+                // The clock of the Sessions is the bar's button in the strip, so its line is in the menu where the person hid it, and in a window whose list is away, where the
+                // capsule has no clock (`chrome_buttons::plan`); the list's own group `Earlier` is the door where the column is shown, and there is no line.
                 if *id == "sessions" {
                     return doors.sessions == chrome_buttons::Home::Menu;
                 }
@@ -969,8 +1001,10 @@ impl Workspace {
             .children(list_toggle)
             // Where the panel of the files and changes is at the left of the panes the button that opens it is the next after the lights (and the capsule): it stands at its panel's edge.
             .children(files_at_left)
+            // The clock that opens the Sessions panel is the first button of the strip's bar after the lights, before the chip of the scope (`sessions_toggle`).
+            .children(sessions_button)
             // The chip that names the strip's project (`strip_scope.rs`) is the first thing of the strip, before the machines: its menu is where a person picks the project whose tabs
-            // the strip shows, and what the Sessions button was (the older sessions) is a line of it.
+            // the strip shows, and the older sessions are a line of it as well (`Earlier sessions…`).
             .children(scope_chip)
             // The machines, only when there is more than one to tell apart.
             .when(draw_strip, |this| {

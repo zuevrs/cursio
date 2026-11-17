@@ -352,7 +352,8 @@ impl Workspace {
     }
 
     /// The way back for the list and the new tab's plus (unless the person hid it): what the corner holds, and what the second capsule of the pill holds. The Sessions button was the
-    /// second one until `build311_horizontal_project_chip` (his A914c): the older sessions are ⇧⌘S, the palette, a line of the `...` menu and the list's group `Earlier`.
+    /// second one until `build311_horizontal_project_chip` (his A914c) and is not any more: the clock is the button of the strip along the top (`build_horizontal_sessions_door`, his
+    /// A983c) and a list that is put away keeps its plus and its way back as they are, with the older sessions at ⇧⌘S, the palette and a line of the `...` menu.
     pub(super) fn pill_buttons(&self, cx: &mut Context<Self>) -> Vec<gpui_kit::AnyElement> {
         let mut buttons = vec![self.show_toggle(true, cx).into_any_element()];
         if !self.config.bar_buttons().has("new-tab") {
@@ -378,7 +379,8 @@ impl Workspace {
         let hidden = self.config.bar_buttons();
         chrome_buttons::buttons(chrome_buttons::Place::Bar)
             .map(|button| button.id)
-            // The Sessions button is in no corner or pill any more, so its line is always here (`chrome_buttons::plan`).
+            // The Sessions button is in no corner or pill (the clock is the strip's, `build_horizontal_sessions_door`), so its line is always here (`chrome_buttons::plan` gives a window whose
+            // list is away a line of the one menu).
             .filter(|id| match *id {
                 "side-eye" => super::sidebar::funnel_has_a_line(false, true),
                 "sessions" => true,

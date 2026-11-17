@@ -145,6 +145,14 @@ fn gap_to_the_cross(boxes: &std::collections::BTreeMap<String, [f32; 4]>, ix: us
 fn the_cross_of_the_x_is_six_points_from_the_last_letter_of_a_title_long_or_short(cx: &mut TestAppContext) {
     let long = "A title that is far too long for any tab of the strip to hold";
     let (_guard, handle, _view, _clock) = open_named(cx, &[long, "Claude Code", "zsh", "~"]);
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes 36 points of the strip's row at the left, so the window is 36 points wider than the 1000
+    // of `open_named` and the tabs have the room that this pin was measured in (a tab that is cut has its cross at its edge, and the pin is about the tabs that are not).
+    cx.update_window(handle, |_, window, cx| {
+        window.resize(gpui_kit::size(gpui_kit::px(1036.0), gpui_kit::px(700.0)));
+        window.bounds_changed(cx);
+        window.render_frame(cx);
+    })
+    .expect("the window is open");
     let boxes = spots(cx, handle, "tab");
     let gaps: Vec<f32> = (0..4).map(|ix| gap_to_the_cross(&boxes, ix)).collect();
     for (ix, gap) in gaps.iter().enumerate() {

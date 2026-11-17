@@ -241,7 +241,8 @@ pub(super) fn lines(level: Level, facts: &Facts) -> Vec<Line> {
             let place = if level == Level::TabButtons { Place::Bar } else { Place::Pane };
             let hidden = if place == Place::Bar { &facts.bar } else { &facts.pane };
             // The vertical layout has no row for the Sessions and the Projects: the list of tabs holds both doors, there is no button to hide
-            // (`build297_sessions_in_the_list`, his A857). What a person hid of them stays in the file, and hides what it hid when the tabs go along the top.
+            // (`build297_sessions_in_the_list`, his A857). The strip has a row for the clock of the Sessions (`build_horizontal_sessions_door`, his A983c) and none for the Projects:
+            // its chip is the scope's, nobody's to hide (`build311_horizontal_project_chip`). What a person hid of the Sessions stays in the file, and hides the clock when the tabs go along the top.
             let vertical = facts.tabs == TabsLayout::Vertical;
             let mut lines = vec![back(), Line::said("customize-title", level.words())];
             for button in chrome_buttons::offered(place, vertical) {
@@ -649,18 +650,19 @@ mod tests {
         // Mended to the new fact (design36, his A735, rule 8): the eye of the list that `build149` made a line here (`side-eye`, after the layout button) is a funnel that
         // is drawn whenever the list is, no choice, so it has no line; the calm bar hides the board, which is a line that is not ticked. Mended again by fix417 (his A852,
         // rule 8): the layout button and a new task are no buttons, so they have no line. Mended again by `build311_horizontal_project_chip` (his A912a and A914c, rule 8): the strip
-        // draws no clock and its chip names the scope and is no button to hide, so the strip's list has the four rows that the list's has.
+        // draws no clock and its chip names the scope and is no button to hide, so the strip's list had the four rows that the list's has. MENDED again to the new fact
+        // (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again and the person's to hide, so its row stands first; the chip still has none.
         assert_eq!(
             toggles,
-            ["customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files"]
+            ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files"]
         );
         assert_eq!(
             ticked(&list),
-            ["customize-button-new-tab", "customize-button-palette", "customize-button-files"],
+            ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-files"],
             "the calm bar hides the board"
         );
         let none = Facts { bar: Hidden::default(), ..facts() };
-        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 4);
+        assert_eq!(ticked(&lines(Level::TabButtons, &none)).len(), 5);
         let pane = lines(Level::PaneButtons, &facts());
         assert_eq!(ticked(&pane), ["customize-button-chat-find-open"], "the calm head keeps its find and hides what arranges panes");
     }
@@ -778,7 +780,8 @@ mod tests {
 
     /// R10 (`build297_sessions_in_the_list`, his A857, the study `research95`): the Tab buttons list of the vertical layout has no row for the Sessions and the Projects, which moved
     /// into the list of tabs (their buttons are drawn only where the bar holds them: the strip, a list put away). The new tab, the search, the Board and the files stay, with
-    /// their ticks as they were; the horizontal layout has the same four since `build311_horizontal_project_chip` (the test above), and the pane's list is the same in both.
+    /// their ticks as they were; the horizontal layout has the same four since `build311_horizontal_project_chip` and the clock's row besides since `build_horizontal_sessions_door`
+    /// (the test above), and the pane's list is the same in both.
     #[test]
     fn the_vertical_layouts_tab_buttons_have_no_row_for_what_moved_into_the_list() {
         let list = lines(Level::TabButtons, &vertical());
@@ -797,30 +800,32 @@ mod tests {
     }
 
     /// What the first list says is hidden is what the list beneath it offers: a hidden Sessions or Projects of the saved file is no row in the vertical layout and is not
-    /// counted there, and (since `build311_horizontal_project_chip`) not where the tabs go along the top either: the words stay in the file and are counted nowhere.
+    /// counted there, and (since `build311_horizontal_project_chip`) the Projects are counted nowhere: the word stays in the file. MENDED to the new fact
+    /// (`build_horizontal_sessions_door`, his A983c, rule 8): a hidden Sessions is counted where the tabs go along the top, for the clock has its row there.
     #[test]
     fn the_first_list_counts_only_the_buttons_that_its_list_offers() {
         let saved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string(), "bar-board".to_string()]);
         let note = |layout| lines(Level::Top, &Facts { tabs: layout, bar: saved.clone(), ..facts() })[5].note.clone();
-        assert_eq!(note(TabsLayout::Horizontal).as_deref(), Some("1 hidden"), "only the Board has a row to turn it back on, along the top too");
+        assert_eq!(note(TabsLayout::Horizontal).as_deref(), Some("2 hidden"), "the clock and the Board have a row to turn them back on along the top, the old chip has none");
         assert_eq!(note(TabsLayout::Vertical).as_deref(), Some("1 hidden"), "only the Board has a row to turn it back on");
         let moved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string()]);
         assert_eq!(lines(Level::Top, &Facts { tabs: TabsLayout::Vertical, bar: moved.clone(), ..facts() })[5].note, None, "nothing that is offered is hidden");
     }
 
-    /// A window whose file hides only what moved (or what the strip gave up) is `Everything shown` for the list it has in either layout, and a person who goes back to the strip
-    /// finds no row for them (`build311_horizontal_project_chip`: they were two unticked rows there before).
+    /// A vertical window whose file hides only what moved is `Everything shown` for the list it has, and a person who goes back to the strip finds the clock unticked there
+    /// (`build311_horizontal_project_chip` took both rows out of the strip; MENDED to the new fact by `build_horizontal_sessions_door`, his A983c, rule 8: the clock has its row
+    /// again, and the old chip, which is the scope's now, has none).
     #[test]
-    fn a_layout_with_only_what_moved_hidden_says_everything_shown_and_the_strip_has_no_row_for_them() {
+    fn a_vertical_list_with_only_what_moved_hidden_says_everything_shown_and_the_strip_has_the_clock_unticked() {
         let moved = Hidden::saved(&["sessions".to_string(), "projects-chip".to_string()]);
         let note = |layout| {
             let list = lines(Level::TabButtons, &Facts { tabs: layout, bar: moved.clone(), ..facts() });
             list.into_iter().find(|line| line.key == "customize-reset-bar").expect("Reset").note
         };
         assert_eq!(note(TabsLayout::Vertical).as_deref(), Some("Everything shown"));
-        assert_eq!(note(TabsLayout::Horizontal).as_deref(), Some("Everything shown"), "the two have no row along the top either");
+        assert_eq!(note(TabsLayout::Horizontal), None, "the clock is hidden in the strip, which has its row");
         let strip = lines(Level::TabButtons, &Facts { bar: moved, ..facts() });
         let unticked: Vec<&str> = strip.iter().filter(|line| line.tick == Some(false)).map(|line| line.key.as_str()).collect();
-        assert!(unticked.is_empty(), "no row of the strip is a hidden Sessions or Projects: {unticked:?}");
+        assert_eq!(unticked, ["customize-button-sessions"], "the clock is the one row that the old words turn off along the top");
     }
 }
