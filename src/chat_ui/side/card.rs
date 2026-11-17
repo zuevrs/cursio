@@ -462,7 +462,7 @@ impl SideCard {
                 let colours = send_colours(theme, false, true);
                 // From the press until the answer is over the square is the quieter ink, with no wash under the pointer, no hand and no press: a stop that
                 // takes seconds must look as if it had been heard.
-                let ink = if stopping { dim(theme) } else { colours.text };
+                let ink = if stopping { stopping_ink(&colours) } else { colours.text };
                 let mark = if stopping { "side-stopping-mark" } else { "side-stop-mark" };
                 let base = round(if stopping { "chat-side-stopping" } else { "chat-side-stop" }, colours.fill)
                     .child(named(div().flex_none().child(controls::stop_mark(ink)), || mark.to_string()));
