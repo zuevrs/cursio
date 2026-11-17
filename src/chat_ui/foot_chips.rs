@@ -175,8 +175,6 @@ impl ChatView {
             changes: acts.changes.as_ref().map(|(words, _)| words.clone()),
             ports: acts.ports.as_ref().map(|(words, _)| words.clone()),
             running: self.running_count(cx),
-            // The agent's cache of the history has run out (b2069): one amber chip at the end of the row, which tells and holds nothing back.
-            cold: self.cold_words(cx),
             asking,
         };
         // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the strip
@@ -215,9 +213,6 @@ impl ChatView {
         if open != Some(Slot::Chip(Kind::Running)) {
             forget_named("chat-running-");
         }
-        if open != Some(Slot::Chip(Kind::Cold)) {
-            forget_named("chat-cold-");
-        }
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let opacity = if held_back { 0.0 } else { 1.0 };
@@ -248,8 +243,6 @@ impl ChatView {
             Some(Slot::More) => Some(vec![self.more_card(&row, &mut acts, cx)]),
             // What the agent left running lists its programs, each with its Stop (`running_card.rs`).
             Some(Slot::Chip(Kind::Running)) => Some(vec![self.running_card(cx)]),
-            // The cold cache has two choices, `Compact first` and `Keep full history`, and sends nothing by itself (`cold_chip.rs`).
-            Some(Slot::Chip(Kind::Cold)) => Some(vec![self.cold_card(cx)]),
             // The three that say how the folder stands have no card of their own: their press is what their pill did.
             Some(Slot::Chip(_)) | None => None,
         };
@@ -280,8 +273,6 @@ impl ChatView {
         let kind = chip.kind;
         match kind {
             Kind::Plan | Kind::Agents | Kind::Queue | Kind::Files | Kind::Running => self.count_chip(chip, open, cx),
-            // The same chip in the warm ink on a tint of it: what is said is a cost that is coming, not a count.
-            Kind::Cold => self.cold_chip(chip, open, cx),
             Kind::Changes => named(piece(acts.changes.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
             Kind::Ports => named(piece(acts.ports.take().map(|(_, element)| element)), move || kind.probe().to_string()).into_any_element(),
         }
