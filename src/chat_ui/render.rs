@@ -259,7 +259,16 @@ impl ChatView {
             let facts = term
                 .chat()
                 .and_then(|log| live_line::facts_for_frame(log, term.reconnecting || term.lost, covered, term.chat_command()))
-                .map(|facts| facts.began_ago(term.start_age()).not_stopped(unheard).stopped(stopped).carried(term.chat().is_some_and(|log| self.row_tells_the_work(log))));
+                .map(|facts| {
+                    // Helpers of this chat that are at work are named where the line would only say `Working` (`Facts::helped_by`): the window knows its panes, and
+                    // asks for the roster only then.
+                    facts
+                        .began_ago(term.start_age())
+                        .not_stopped(unheard)
+                        .stopped(stopped)
+                        .carried(term.chat().is_some_and(|log| self.row_tells_the_work(log)))
+                        .helped_by(|| self.family_working(cx))
+                });
             // A turn that failed and is sent again by itself says so in the line (`build53_retry_after_failure`).
             let tries = term.chat().and_then(|log| log.retrying);
             self.live.lay_with(facts.as_ref(), tries, live_line::clock(), widgets::moves())

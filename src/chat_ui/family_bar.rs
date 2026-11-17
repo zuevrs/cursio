@@ -136,6 +136,14 @@ impl ChatView {
         FamilyCounts { running, asking, refused: bar.refused.is_some(), open: bar.kids.len() }
     }
 
+    /// What each of the panes that this chat started is called while it is at work, in the words of its row (`Kin::name`: the name of its tab, else what the agent is): what the
+    /// line of the Thread names where it would only say `Working` (`live_line::helper_words`). A pane that asks the person something is not at work, and no pane is named where
+    /// the window has said nothing of its panes.
+    pub(super) fn family_working(&self, cx: &App) -> Vec<String> {
+        let bar = self.family.source.as_ref().map(|source| source(cx)).unwrap_or_default();
+        bar.kids.iter().filter(|kin| kin.look == Look::Working).map(|kin| kin.name.clone()).collect()
+    }
+
     /// The pane `pane` as the roster has it, while this chat still has it among the panes that it started: what a report of that helper in the Thread
     /// (`Item::Report`) asks before its name is a button that opens the pane (the roster's own `Open` is the same door) and before it wears the pane's mark.
     /// None for a helper whose pane was closed, and for a chat that is given no roster.
