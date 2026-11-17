@@ -78,19 +78,22 @@ impl Workspace {
         }
     }
 
-    /// What the limit line of the stop at `row` of `thread`, in the pane `pane`, may show (see `ResumeState`).
-    pub(in crate::workspace) fn resume_state_of(&self, pane: PaneId, thread: &str, row: usize, cx: &gpui_kit::App) -> ResumeState {
+    /// What the limit line of the stop at `row` of `thread`, in the pane `pane`, may show (see `ResumeState`). What only the Thread knows (its Stops, its field) is `said`: the
+    /// line is asked for while the Thread is drawn, and the Thread cannot be read then.
+    pub(in crate::workspace) fn resume_state_of(&self, pane: PaneId, thread: &str, row: usize, said: crate::chat_ui::Said, cx: &gpui_kit::App) -> ResumeState {
         if self.config.limit_go_on {
             return ResumeState::Unavailable;
         }
         let Some(held) = self.panes.get(&pane) else { return ResumeState::Unavailable };
-        let Some(chat) = held.chat.as_ref() else { return ResumeState::Unavailable };
+        if held.chat.is_none() {
+            return ResumeState::Unavailable;
+        }
         let terminal = held.terminal.read(cx);
         let Some(log) = terminal.chat() else { return ResumeState::Unavailable };
         if !limit_resume::stands_at(log, Some(row)) {
             return ResumeState::Unavailable;
         }
-        let (level, account, stops) = (level_of(terminal.chat_command(), Some(log)), account_of(&log.who), chat.read(cx).stops_pressed());
+        let (level, account, stops) = (level_of(terminal.chat_command(), Some(log)), account_of(&log.who), said.stops);
         let goings_today = self.limit_waits.go_on.goings_peek(thread, crate::limits::now());
         // What would hold the Thread if it were asked for this very moment: only what the person cannot undo by a press counts (its power, its account, the day's count), not
         // a draft or a Stop that came after.
@@ -109,7 +112,7 @@ impl Workspace {
         }
         let Some(at) = self.limit_waits.go_on.armed_at(thread, row) else { return ResumeState::Free };
         facts.plan = self.limit_waits.go_on.plans.get(thread).cloned();
-        facts.drafting = !chat.read(cx).draft(cx).trim().is_empty();
+        facts.drafting = said.drafting;
         if verdict(&facts).is_ok() { ResumeState::Armed(at) } else { ResumeState::Free }
     }
 }

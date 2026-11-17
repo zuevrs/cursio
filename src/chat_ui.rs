@@ -335,7 +335,7 @@ mod leaving;
 mod cold_chip;
 // `Resume at 18:40` on the limit line and what the line shows while it waits (b2064); the window's side is `workspace/limit_go_on/hand.rs`.
 mod resume_at;
-pub use resume_at::ResumeState;
+pub use resume_at::{ResumeState, Said};
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in
