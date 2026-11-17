@@ -2117,7 +2117,7 @@ pub(super) mod record;
 mod key_hints;
 pub(super) mod plan_ready;
 pub(super) use plan_body::said_above as plan_said_above;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use plan_body::fold_height as plan_fold;
 #[cfg(test)]
 mod hostile_tests;

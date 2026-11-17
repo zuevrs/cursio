@@ -1740,8 +1740,8 @@ mod codex_ask;
 // The window's cards ask and say; the headless server has no card.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use codex_ask::{Ask, ask_now, ask_state, can_ask};
-#[cfg(test)]
-#[cfg_attr(not(feature = "gui"), allow(unused_imports))]
+// What a window test of the Thread's limit line answers with (`chat_ui/window_tests/left_card.rs`).
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use codex_ask::{Failure, answer_in_test};
 
 #[cfg(test)]

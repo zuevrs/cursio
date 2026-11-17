@@ -122,7 +122,7 @@ pub(crate) use agent_sheet::Door as AgentDoor;
 mod omp_settings;
 // The sheet of omp's settings over the screen of omp that a pane shows (`workspace::omp_door`), held by the pane.
 pub(crate) use omp_settings::Door as OmpDoor;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use omp_settings::stand_in_for_omp;
 // The windows that omp opens on its own screen (its sessions to go back to, its models), drawn over the Thread as ONE sheet (`build66_omp_overlays`).
 mod omp_sheets;
@@ -189,7 +189,7 @@ mod foot_row;
 mod foot_chips;
 mod running_card;
 mod tray;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tray::ChipBack;
 mod tray_view;
 mod view_swap;

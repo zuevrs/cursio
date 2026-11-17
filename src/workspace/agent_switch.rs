@@ -953,6 +953,7 @@ pub(super) fn model_goes_along(entry: &catalogue::Entry, model: &str) -> bool {
 mod tests {
     use super::*;
     use crate::catalogue::State as Standing;
+    #[cfg(feature = "offscreen")]
     use gpui_kit::TestAppContext;
 
     fn entry(id: &str, kind: EntryKind) -> catalogue::Entry {
@@ -1207,6 +1208,7 @@ mod tests {
     }
 
     // His A916a: the card that asks to sign in offers every agent that is ready and not the first alone, and a Thread with none is told an empty list, not nothing.
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn the_window_tells_every_agent_that_is_ready_with_the_one_used_last_first(cx: &mut TestAppContext) {
         use super::super::limit_continue_window_tests::{at_its_limit, no_accounts, PANE};
@@ -1223,6 +1225,7 @@ mod tests {
         assert_eq!(ids(cx), Some(vec![pair("gemini-cli", "Gemini CLI"), pair("codex", "Codex")]), "the one used last is first");
     }
 
+    #[cfg(feature = "offscreen")]
     #[gpui_kit::test]
     fn where_no_agent_is_ready_the_window_tells_an_empty_list_and_not_nothing(cx: &mut TestAppContext) {
         use super::super::limit_continue_window_tests::{at_its_limit, no_accounts, NOT_HERE, PANE};

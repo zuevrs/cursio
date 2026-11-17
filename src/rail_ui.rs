@@ -46,7 +46,7 @@ mod keycaps;
 mod runs;
 #[cfg(test)]
 mod word_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod reduce_motion_tests;
 
 /// How round the card's corners are: a panel's (`design::R_PANEL`).

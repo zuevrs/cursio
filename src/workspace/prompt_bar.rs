@@ -808,5 +808,5 @@ mod tests {
 #[cfg(test)]
 mod text_folding_tests;
 
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod revived_draft_tests;

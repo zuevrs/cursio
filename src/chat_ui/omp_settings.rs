@@ -19,7 +19,7 @@ mod sheet;
 
 pub(in crate::chat_ui) use sheet::Open;
 pub(crate) use sheet::Door;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use sheet::stand_in_for_omp;
 
 /// omp's tabs in the order its own screen lists them, each with the name that is shown. `internal` is not one of them: omp's screen
