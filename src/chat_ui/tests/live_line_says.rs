@@ -153,3 +153,117 @@ fn a_helper_pane_that_works_is_named_where_the_line_knows_nothing_better() {
     let start = Facts { start: true, ..nothing() };
     assert_eq!(start.helped_by(|| names(&["reviewer"])).said(), None);
 }
+
+// ---- 5. calls that had no words, by the agent that sends them ------------------------------------------------------------------------
+//
+// What each agent sends, and how sure that is: `[wire]` is seen in a recorded wire (`src/vendors/traces`, the pins of `acp::tests`), `[code]` is a name that our own code
+// already keys on (`activity::Verb::of_tool`, `acp::dialect`, `acp::child`, `vendors::cursor`), `[docs]` is the agent's own list of tools and has not been seen on our wire.
+// A name that never reaches the Thread as a call is not in the table of a verb (Cursor Agent's `cursor/ask_question`, `cursor/create_plan` and `cursor/update_todos` are
+// requests that become a card, a plan and the to-dos, `vendors::cursor`; a to-do update that is titled `Update todos` is kept out of the Thread's items, `ChatLog::hushes`).
+
+#[test]
+fn claude_code_calls_have_the_verb_of_the_step() {
+    // `ExitPlanMode` is told as the call that asks to approve the plan [code], `AskUserQuestion`, `EnterPlanMode`, `TaskCreate` and `TaskUpdate` by their names [code, docs],
+    // `Task` as a helper whose title is its description, which says what it was sent to do and is kept.
+    assert_eq!(call_says("switch_mode", "Approve Plan"), "Switching mode");
+    assert_eq!(call_says("other", "AskUserQuestion"), "Asking questions");
+    assert_eq!(call_says("other", "EnterPlanMode"), "Planning");
+    assert_eq!(call_says("other", "ExitPlanMode"), "Switching mode");
+    assert_eq!(call_says("other", "TodoWrite"), "Updating todos");
+    assert_eq!(call_says("other", "TaskCreate"), "Updating todos");
+    assert_eq!(call_says("other", "TaskUpdate"), "Updating todos");
+    assert_eq!(call_says("other", "SendMessage"), "Messaging agent");
+    assert_eq!(says(call("subagent", "Task", Some("Explore"))).as_deref(), Some("Helper: Explore"));
+    assert_eq!(says(call("subagent", "Map the loaders", Some("Explore"))).as_deref(), Some("Map the loaders"));
+    // A tool of a server says `Calling` and its two names, as the row does, and not the whole raw name as a verb [wire]; Cursio's own question tool is a question.
+    assert_eq!(call_says("other", "mcp__github__search_issues"), "Calling github search_issues");
+    assert_eq!(call_says("other", &format!("mcp__{}__{}", crate::mcp_setup::NAME, crate::mcp::ask::NAME)), "Asking questions");
+    // A fetch that says which page keeps it [wire]; one that says only what tool it is is the fetch of a page.
+    assert_eq!(call_says("fetch", "Fetch https://docs.rs/serde/latest/serde/#derive"), "Fetching https://docs.rs/serde/latest/serde/#derive");
+    assert_eq!(call_says("fetch", "WebFetch"), "Fetching page");
+    // What had a verb already is as it was.
+    assert_eq!(call_says("read", "Read src/main.rs"), "Reading src/main.rs");
+}
+
+#[test]
+fn codex_calls_have_the_verb_of_the_step() {
+    // The tools that the adapter titles by their names, `update_plan` and `request_user_input` [code] and the two calls of a child that are no stage of it, `sendInput` and
+    // `wait` [docs: `CollabAgentTool`].
+    assert_eq!(call_says("other", "update_plan"), "Updating todos");
+    assert_eq!(call_says("other", "request_user_input"), "Asking questions");
+    assert_eq!(call_says("other", "sendInput"), "Messaging agent");
+    assert_eq!(call_says("other", "wait"), "Waiting");
+    assert_eq!(call_says("other", "Update todos"), "Updating todos", "the title that the real wire gives it [wire], which the log keeps out of the Thread before it gets here");
+    assert_eq!(call_says("other", "Tool: github/search_issues"), "Calling github search_issues");
+    // The adapter tells a helper's life as calls of the helper's kind [code]: a message to it is a message, the start of one is the helper and the end of one keeps its words.
+    assert_eq!(call_says("subagent", "Interact with subagent Ada"), "Messaging agent Ada");
+    assert_eq!(call_says("subagent", "Start subagent Ada"), "Helper: Ada");
+    assert_eq!(call_says("subagent", "Complete subagent Ada"), "Complete subagent Ada");
+    assert_eq!(call_says("subagent", "Interrupt subagent Ada"), "Interrupt subagent Ada");
+    // A patch is an edit and says so already.
+    assert_eq!(call_says("edit", "Edit src/main.rs"), "Editing src/main.rs");
+}
+
+#[test]
+fn opencode_calls_have_the_verb_of_the_step() {
+    // `todowrite` [code] and `Update todos` [wire]; `question`, `plan_enter`, `plan_exit` and `task` are in the agent's own list of tools [docs]; `webfetch` is a kind of fetch
+    // that the row's verbs know by that name [code].
+    assert_eq!(call_says("other", "todowrite"), "Updating todos");
+    assert_eq!(call_says("other", "question"), "Asking questions");
+    assert_eq!(call_says("other", "plan_enter"), "Planning");
+    assert_eq!(call_says("other", "plan_exit"), "Switching mode");
+    assert_eq!(says(call("subagent", "task", Some("explore"))).as_deref(), Some("Helper: explore"));
+    assert_eq!(call_says("fetch", "webfetch"), "Fetching page");
+    assert_eq!(call_says("fetch", "webfetch https://example.com/a"), "Fetching https://example.com/a");
+}
+
+#[test]
+fn cursor_agent_calls_have_the_verb_of_the_step() {
+    // What Cursor Agent asks, plans, lists as to-dos or hands to a helper comes as `cursor/*` requests, which are a card, a plan, the to-dos and a helper's row and no call of
+    // the Thread's items [code]: only its `Update todos` [wire] and its plan switch could be one, and the helper that the wire titles `Task: ...` says what it was sent to do.
+    assert_eq!(call_says("other", "Update todos"), "Updating todos");
+    assert_eq!(call_says("switch_mode", "Switch mode"), "Switching mode");
+    assert_eq!(says(call("subagent", "Task: Count files in current folder", Some("Task"))).as_deref(), Some("Task: Count files in current folder"));
+}
+
+#[test]
+fn omp_calls_have_the_verb_of_the_step() {
+    // `ask` is the name the agent's own events give its question tool [code in its source], `todo_write` the one our dialect reads [code], `await` is in its list of tools [docs].
+    assert_eq!(call_says("other", "ask"), "Asking questions");
+    assert_eq!(call_says("other", "todo_write"), "Updating todos");
+    assert_eq!(call_says("other", "await"), "Waiting");
+    // A batch of tasks names the kind and how many, which is more than the kind alone [wire]; a call of `task` that says none is the helper.
+    assert_eq!(says(call("subagent", "Task (explore): 2 tasks", Some("explore"))).as_deref(), Some("Task (explore): 2 tasks"));
+    assert_eq!(says(call("subagent", "Task (explore)", Some("explore"))).as_deref(), Some("Helper: explore"));
+    assert_eq!(says(call("subagent", "Inspect tsp.rs types", Some("explore"))).as_deref(), Some("Inspect tsp.rs types"));
+}
+
+#[test]
+fn pi_calls_have_the_verb_of_the_step() {
+    // pi's adapter titles the call of a helper `tool call` and tells the kind of the helper under it [wire]; its to-dos are `Update todos` [wire].
+    assert_eq!(says(call("subagent", "tool call", Some("explore"))).as_deref(), Some("Helper: explore"));
+    assert_eq!(says(call("subagent", "tool call", None)).as_deref(), Some("Helper"));
+    assert_eq!(call_says("other", "Update todos"), "Updating todos");
+}
+
+#[test]
+fn a_call_that_has_words_or_a_name_that_is_not_in_the_table_is_said_as_it_was() {
+    for (kind, title, said) in [
+        ("other", "Skill", "Calling Skill"),
+        ("other", "KillShell", "Calling KillShell"),
+        ("execute", "cargo test --release", "Running cargo test --release"),
+        ("read", "Read src/main.rs", "Reading src/main.rs"),
+        // A command is a command whatever its name says: `wait` is no wait of the agent's when it is a program that it runs.
+        ("execute", "wait", "Running wait"),
+        ("execute", "ask", "Running ask"),
+    ] {
+        assert_eq!(call_says(kind, title), said, "{kind} {title}");
+    }
+    // The rows of the Thread say these calls as they always did: `chat_tools::said` is not what changed.
+    let row = |kind: &str, title: &str| match call(kind, title, None) {
+        Item::Tool(tool) => crate::chat_tools::words(&tool, ToolState::Running),
+        _ => unreachable!(),
+    };
+    assert_eq!(row("other", "AskUserQuestion"), ("Calling".to_string(), "AskUserQuestion".to_string()));
+    assert_eq!(row("fetch", "WebFetch"), ("Fetching".to_string(), "WebFetch".to_string()));
+}

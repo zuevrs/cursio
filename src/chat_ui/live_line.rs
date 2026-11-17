@@ -337,8 +337,9 @@ pub(super) fn call_words(items: &[Item]) -> Option<String> {
     if same == 1
         && let Some(tool) = running_call(items)
     {
-        // A helper's call that says nothing of what it was sent to do says what helper it is (`helper_call_words`); the rows of the Thread keep `said` as it was.
-        if let Some(words) = helper_call_words(tool) {
+        // A call that had no words of its own says what Cursor's line says of that step (`chat_tools::step_words`), and a helper's call that says nothing of
+        // what it was sent to do says what helper it is (`helper_call_words`); the rows of the Thread keep `said` as it was.
+        if let Some(words) = helper_call_words(tool).or_else(|| crate::chat_tools::step_words(tool)) {
             return Some(words);
         }
         let (verb, said) = crate::chat_tools::words(tool, tool.state);
