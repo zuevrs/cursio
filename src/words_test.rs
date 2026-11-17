@@ -1460,8 +1460,10 @@ mod translations {
     /// `fix459_head_menus_one_meaning` (his A949c) took the line `Keep with project` out of the menu of a tab (`src/workspace/sidebar.rs`): Workspace goes from 2639 to 2638.
     /// `build328_live_line_says_what_it_knows` (his A949a) took the bare `"Thinking"` of the live line's words out of `live_line.rs` (the line now says the words of the thought's own
     /// row, and the one text that stays there is a `tr_const!`): Thread goes from 1300 to 1299 (the scanner of this file said so).
+    /// `design62_blocks_cards_look` (his A949e) made the foot of the update list one faint line, `Looked 3 min ago`, written through `tr_f!`; the three bare texts it was made of
+    /// (`New models often need the latest version.`, `Looked ... .` and `Settings, About turns the look off.`) are gone: Workspace goes from 2638 to 2635.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2638),
+        ("Workspace", 2635),
         ("Settings", 1915),
         ("Thread", 1299),
         ("Other window files", 941),

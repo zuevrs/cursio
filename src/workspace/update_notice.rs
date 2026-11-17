@@ -52,23 +52,24 @@ const MOST_MARKS: usize = 3;
 const MORE_ROOM: f32 = 16.0;
 /// What the chip has at each end, so that its arrow stands as the picture of a button of the bar does (a button is 28 across and its picture 16).
 pub(super) const CHIP_PAD: f32 = (crate::design::rhythm::CONTROL - controls::ICON) / 2.0;
-/// The most letters of `2.1.295 → 2.1.322` that stand in mono beside the button of a row: two alpha versions are wider than a row of a narrow window has, and are the quiet
-/// line under the name instead.
-const VERSIONS_BESIDE: usize = 17;
-/// The most letters of a name that leave the versions their place beside it: the list at its full width has 288 points for the name, the versions (17 letters at 11.5 in mono, 117), the
-/// button (68) and the two gaps, which leaves about 87 for the name, and `Claude Code` takes 80. A longer name (`Cursor Agent`) has the versions under it, and it is never cut.
-const NAME_BESIDE: usize = 11;
-
-/// Whether the versions of a row stand beside its name, before the button: the list is at its full width, the name leaves them their place and they are short. Anything else has them
-/// as the quiet line under the name, so that a name is never cut to make room for them.
-fn versions_beside(wide: f32, name: &str, versions: &str) -> bool {
-    wide >= LIST_WIDTH && name.chars().count() <= NAME_BESIDE && versions.chars().count() <= VERSIONS_BESIDE
+/// Which act of the list is its one filled action (his A949e, the block's rule 1 and 4): `Update all` where two agents have a line to type, else the one button that there is, else none
+/// (two things to press and no way to say which is THE one: every button of the rows is a quiet word).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Filled {
+    All,
+    Lone,
+    Nothing,
 }
 
-/// A word with its first letter in capitals: the word of a download (`downloaded`) as the quiet line of a row says it.
-fn capitalised(word: &str) -> String {
-    let mut letters = word.chars();
-    letters.next().map(|first| first.to_uppercase().chain(letters).collect()).unwrap_or_default()
+/// The filled act of a list that has `typed` agents with a line to type and `buttons` buttons in all (Cursio's own row has its button too).
+fn filled_act(typed: usize, buttons: usize) -> Filled {
+    if typed >= 2 {
+        Filled::All
+    } else if buttons == 1 {
+        Filled::Lone
+    } else {
+        Filled::Nothing
+    }
 }
 
 /// The names of what the notice draws are known to a script only while they are drawn: each frame of the window says so first (a name
@@ -972,17 +973,28 @@ impl Workspace {
                 return None;
             }
             let focus = self.update.focus.clone()?;
-            let mono = SharedString::from(self.config.font.family.clone());
-            // `Update all`: from two agents that have an update line to type (Cursio's own row has its button in its row and is not one of them).
-            let typed: Vec<usize> = rows
+            // What each row's button says, and whether it has one: an agent whose card has no verified line is told and has none. The row of the update from the window has the word of its step.
+            let labels: Vec<_> = rows
                 .iter()
-                .enumerate()
-                .filter(|(_, row)| matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(row.action.key()))
-                .map(|(at, _)| at)
+                .map(|row| {
+                    let label = match self.update_choice(row) {
+                        Some(choice) => choice.list_label(),
+                        None => row.action.label(),
+                    };
+                    label.filter(|_| self.agent_update_button(row.action.key()))
+                })
                 .collect();
-            let all = (typed.len() >= 2).then(|| {
+            // `Update all`: from two agents that have an update line to type (Cursio's own row has its button in its row and is not one of them).
+            let typed = rows
+                .iter()
+                .filter(|row| matches!(row.action, Action::TypeLine { .. }) && self.agent_update_button(row.action.key()))
+                .count();
+            // ONE filled action in the whole list (his A949e): `Update all` where two agents are to be updated, else the one button that there is. The buttons of the rows are quiet words: a list that
+            // has the same act in every row offers it once above them.
+            let filled = filled_act(typed, labels.iter().flatten().count());
+            let all = (filled == Filled::All).then(|| {
                 probe::named(
-                    widgets::button("update-list-all", "Update all", widgets::Kind::Quiet, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                    card_kit::row_button("update-list-all", "Update all", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.update_all(window, cx);
                     })),
@@ -995,7 +1007,8 @@ impl Workspace {
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_update_list(window, cx))),
                 || "update-list-close".to_string(),
             );
-            // The head: the title, and at the right `Update all` and the sign that puts the card away; a hairline under it as under every row.
+            // The head is ONE line: the title, and at the right the filled action where there is one (`Update all`) and the sign that puts the list away. No line runs under it: the room of the rows
+            // does that.
             let head = div()
                 .w_full()
                 .h(px(controls::ICON_BUTTON + 2.0 * design::SM))
@@ -1024,26 +1037,18 @@ impl Workspace {
                 // What is inside is not "anywhere else".
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-                .child(probe::named(head, || "update-list-head".to_string()))
-                .child(card_kit::hairline(&theme, Tone::Floating));
+                .child(probe::named(head, || "update-list-head".to_string()));
+            let mut drawn: Vec<gpui_kit::AnyElement> = Vec::with_capacity(rows.len());
             for (at, row) in rows.iter().enumerate() {
-                if at > 0 {
-                    list = list.child(card_kit::hairline(&theme, Tone::Floating));
-                }
                 let key = row.action.key();
-                // The button of a row that has one: an agent whose card has no verified line is told and has none. The row of the update from the window has the word of its step.
-                let label = match self.update_choice(row) {
-                    Some(choice) => choice.list_label(),
-                    None => row.action.label(),
-                };
-                let press = label.filter(|_| self.agent_update_button(key)).map(|label| {
+                // The act of a row is a quiet word (a ghost, a box only when it is pointed at), unless the row's is the one thing that the list is for.
+                let press = labels[at].map(|label| {
+                    let kind = if filled == Filled::Lone { widgets::Kind::Primary } else { widgets::Kind::Quiet };
                     probe::named(
-                        card_kit::row_button(("update-list-update", at), label, theme).on_click(cx.listener(
-                            move |this, _: &ClickEvent, window, cx| {
-                                cx.stop_propagation();
-                                this.update_press(at, window, cx);
-                            },
-                        )),
+                        card_kit::row_button(("update-list-update", at), label, kind, theme).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.update_press(at, window, cx);
+                        })),
                         move || format!("update-list-update-{key}"),
                     )
                 });
@@ -1052,62 +1057,37 @@ impl Workspace {
                     Some(_) => card_kit::Lead::Mark(crate::welcome_ui::agent_tile(theme, &row.name, card_kit::TILE, None).into_any_element()),
                     None => card_kit::Lead::Tile(assets::ARROW_DOWN, theme.text_dim),
                 };
-                // The words of an update that is followed (`The version could not be read: it ended with an error`) are all that the person is to read, the reason after the
-                // colon too: they are the quiet line under the name and wrap, and the versions are not said beside them. Cursio's own row says the one word of its download there.
+                // Mark, name, and under the name what it is behind: `2.1.295 → 2.1.322` as tabular figures in the faint ink, at every width, so that the name carries the weight of the row and is never
+                // cut to make room for the versions. The words of an update that is followed (`The version could not be read: it ended with an error`) are all that the person is to read, the reason
+                // after the colon too: they stand there instead, in the ink of words, and wrap. Cursio's own row says the one word of its download after its versions.
                 let said = row.action.agent().is_some_and(|key| self.agent_update_sentence(key).is_some());
-                let versions = row.versions();
-                let word = match row.action.agent() {
-                    None => self.update_inside_word(row).or_else(|| self.update_download_word()),
-                    Some(_) => None,
+                let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}")).note(self.update_versions_line(row));
+                let kit = if said { kit } else { kit.note_ink(theme.text_faint).note_tabular() };
+                let kit = match press {
+                    Some(press) => kit.tail(press),
+                    None => kit,
                 };
-                // `2.1.295 → 2.1.322` stands in mono beside the name, before the button, where the row has the room for the name and for it (a list at its full width, a name of at
-                // most `NAME_BESIDE` letters: "Claude Code" with room, never "Claude C..."). Two alpha versions are too wide for any row, and a row that has no room, are the quiet line
-                // under the name instead; in mono where the list is at its full width (29 letters take 200 of the 212 that the words have there), else in the face of the words.
-                let wide_versions = versions.chars().count() > VERSIONS_BESIDE;
-                let is_beside = !said && versions_beside(wide, &row.name, &versions);
-                let kit = card_kit::Row::new(lead, row.name.clone()).parts(format!("update-list-{key}"));
-                let kit = if said || (wide_versions && wide < LIST_WIDTH) {
-                    kit.note(self.update_versions_line(row))
-                } else if !is_beside {
-                    kit.note_mono(self.update_versions_line(row), mono.clone())
-                } else if let Some(word) = word {
-                    kit.note(capitalised(word))
-                } else {
-                    kit
-                };
-                let beside = is_beside.then(|| {
-                    div()
-                        .flex_none()
-                        .text_size(px(card_kit::NOTE))
-                        .font_family(mono.clone())
-                        .text_color(theme.text_dim)
-                        .whitespace_nowrap()
-                        .child(SharedString::from(versions.clone()))
-                });
-                let tail = div().flex().items_center().gap(px(design::SM)).children(beside).children(press);
-                list = list.child(probe::named(
-                    div().w_full().px(px(anatomy::PAD)).child(kit.tail(tail).build(&theme)),
-                    move || format!("update-list-row-{key}"),
-                ));
+                drawn.push(
+                    probe::named(div().w_full().px(px(anatomy::PAD)).child(kit.build(&theme)), move || format!("update-list-row-{key}")).into_any_element(),
+                );
             }
-            // The foot, quiet: what a newer agent is for (only where an agent is in the list), when it was looked, in the words the app has for an age, and where the look is turned off.
-            let looked = self
-                .update
-                .looked
-                .map_or_else(String::new, |at| format!("Looked {}. ", crate::elapsed::ago(update_check::now().saturating_sub(at))));
-            let foot = div()
-                .w_full()
-                .px(px(anatomy::PAD))
-                .py(px(design::SM))
-                .flex()
-                .flex_col()
-                .gap(px(design::XS))
-                .text_size(px(card_kit::NOTE))
-                .line_height(px(card_kit::NOTE_LINE))
-                .text_color(theme.text_faint)
-                .when(rows.iter().any(|row| row.action.agent().is_some()), |this| this.child("New models often need the latest version."))
-                .child(SharedString::from(format!("{looked}Settings, About turns the look off.")));
-            list = list.child(card_kit::hairline(&theme, Tone::Floating)).child(probe::named(foot, || "update-list-foot".to_string()));
+            // A hairline of the quiet rim tone between two rows, inset to the room of the card's words, and none under the head or after the last row.
+            list = list.children(card_kit::between(drawn, |at| {
+                let key = rows[at].action.key();
+                probe::named(card_kit::hairline(&theme, Tone::Floating, anatomy::PAD), move || format!("update-list-rule-{key}")).into_any_element()
+            }));
+            // The foot is ONE faint line: when the look was made, in the words the app has for an age. What is asked of whom, and how to turn the look off, is said where that is set (Settings, About).
+            if let Some(at) = self.update.looked {
+                let foot = div()
+                    .w_full()
+                    .px(px(anatomy::PAD))
+                    .py(px(design::SM))
+                    .text_size(px(card_kit::NOTE))
+                    .line_height(px(card_kit::NOTE_LINE))
+                    .text_color(theme.text_faint)
+                    .child(SharedString::from(tr_f!("Looked {ago}", ago = crate::elapsed::ago(update_check::now().saturating_sub(at)))));
+                list = list.child(probe::named(foot, || "update-list-foot".to_string()));
+            }
             let close = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             let close_again = cx.listener(|this, _: &MouseDownEvent, window, cx| this.close_update_list(window, cx));
             return Some(
@@ -1157,11 +1137,12 @@ impl Workspace {
             })),
             || "update-card-later".to_string(),
         );
-        // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list.
+        // One thing has its own button (an agent whose card has no line has none), several have `Review`, which opens the list. It is the one filled action of the card (his A949e): `Later`
+        // is a quiet word beside it.
         let rows = self.update_rows();
         let second = match card.as_slice() {
             [_] if choice == Some(super::update_window::Choice::EndPanes) => Some(probe::named(
-                widgets::button("update-card-update", "Update and end the panes", widgets::Kind::Secondary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                widgets::button("update-card-update", "Update and end the panes", widgets::Kind::Primary, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                     cx.stop_propagation();
                     this.update_inside_leave(true, cx);
                 })),
@@ -1170,7 +1151,7 @@ impl Workspace {
             [one] => choice.map_or_else(|| one.action.label(), |choice| choice.label()).map(|label| {
                 let at = rows.iter().position(|row| row == one).unwrap_or(0);
                 probe::named(
-                    widgets::button("update-card-update", label, widgets::Kind::Secondary, theme).on_click(cx.listener(
+                    widgets::button("update-card-update", label, widgets::Kind::Primary, theme).on_click(cx.listener(
                         move |this, _: &ClickEvent, window, cx| {
                             cx.stop_propagation();
                             this.update_press(at, window, cx);
@@ -1180,7 +1161,7 @@ impl Workspace {
                 )
             }),
             _ => Some(probe::named(
-                widgets::button("update-card-review", "Review", widgets::Kind::Secondary, theme).on_click(cx.listener(
+                widgets::button("update-card-review", "Review", widgets::Kind::Primary, theme).on_click(cx.listener(
                     |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.toggle_update_list(window, cx);
@@ -1225,19 +1206,25 @@ impl Workspace {
     }
 }
 
+/// The list and the card in the one language of a block (his A949e): one filled action, inset hairlines, the versions under the name, one line of foot.
+#[cfg(all(test, feature = "offscreen"))]
+mod language_tests;
+
 #[cfg(test)]
 mod room_tests {
     use super::*;
 
-    /// A name is never cut to make room for the versions of its row (the first picture of the updates card had `Claude C...` at 420 points).
+    /// MENDED to the new fact (design62_blocks_cards_look, his A949e): the versions no longer stand beside a short name in a full list (`versions_beside` is gone: they stand under the
+    /// name at every width, so a name is never cut for them either, which is what the old pin was for); what is pinned here instead is the other half of the block's rule, that the list
+    /// has ONE filled action and says which. The rows are pinned in `update_notice/language_tests.rs`.
     #[test]
-    fn the_versions_stand_beside_a_short_name_in_a_full_list_and_under_it_everywhere_else() {
-        let short = "2.1.295 \u{2192} 2.1.322";
-        assert!(versions_beside(LIST_WIDTH, "Claude Code", short), "the list at its full width has the room for the longest name that stands beside");
-        assert!(!versions_beside(LIST_WIDTH - 10.0, "Claude Code", short), "a pane of 300 points gives the list 334, and the name is not cut");
-        assert!(!versions_beside(LIST_WIDTH, "Cursor Agent", short), "a name of twelve letters has the versions under it");
-        assert!(!versions_beside(LIST_WIDTH, "Cursio", "0.1.0-alpha.4 \u{2192} 0.1.0-alpha.5"), "two alpha versions are wider than any row has");
-        assert!(NAME_BESIDE >= "Claude Code".chars().count(), "the card of the agent that people have most keeps its versions beside the name");
+    fn the_list_fills_one_act_update_all_for_two_agents_the_one_button_for_one_and_none_for_the_rest() {
+        assert_eq!(filled_act(2, 2), Filled::All, "two agents to update: the act is once, above the rows");
+        assert_eq!(filled_act(3, 4), Filled::All, "Cursio's own row has its button in its row and is not one of them");
+        assert_eq!(filled_act(1, 1), Filled::Lone, "one agent and nothing else: its button is the one thing the list is for");
+        assert_eq!(filled_act(0, 1), Filled::Lone, "Cursio's own row alone: its button is the one thing the list is for");
+        assert_eq!(filled_act(1, 2), Filled::Nothing, "an agent and Cursio: two buttons and no `Update all`, so all of them are quiet words");
+        assert_eq!(filled_act(0, 0), Filled::Nothing, "rows that are told and have nothing to press have no filled act");
     }
 
     /// fix390, A791: the word of the mark gives way to the dot where the room that is left for the bar's right side with the word would not hold the menu's button, which is over the head
