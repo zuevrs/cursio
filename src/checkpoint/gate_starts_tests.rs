@@ -124,8 +124,9 @@ fn the_start_and_the_end_of_a_turn_ask_for_the_refs_once_and_number_as_the_old_q
     assert_eq!(said(&folder.dir, &["rev-parse", &format!("{}^", start.commit)]), said(&folder.dir, &["rev-parse", "HEAD"]), "HEAD is its parent");
     assert_eq!(said(&folder.dir, &["rev-parse", &format!("{NAMESPACE}pane-7/9001")]), start.commit, "and the ref is the one it said");
     assert_eq!(count(&asked, "for-each-ref"), 1, "one question of the refs serves both numbers: {asked:?}");
-    assert_eq!(count(&asked, "rev-parse"), 2, "the folder's top (open) and HEAD: {asked:?}");
-    assert_eq!(asked.len(), 8, "open, the refs, ls-files, add, write-tree, HEAD, commit-tree, update-ref (it was nine): {asked:?}");
+    // Moved from 2 and 8 on purpose (G09): HEAD comes with the folder's top, so the one `rev-parse` is the open.
+    assert_eq!(count(&asked, "rev-parse"), 1, "the folder's top, with HEAD in the same question (open): {asked:?}");
+    assert_eq!(asked.len(), 7, "open, the refs, ls-files, add, write-tree, commit-tree, update-ref (it was nine): {asked:?}");
     assert_eq!(folder.count_refs(), 2004, "one ref more and nothing else touched");
 
     // The end of a turn, in a scope of its own (a scope of a thousand turns is pruned as its turn ends, which is another gate's work and is not counted here).
@@ -145,7 +146,8 @@ fn the_start_and_the_end_of_a_turn_ask_for_the_refs_once_and_number_as_the_old_q
     assert_eq!(end.tree, tree_after);
     assert_eq!(said(&folder.dir, &["rev-parse", &format!("{}^", end.commit)]), said(&folder.dir, &["rev-parse", "HEAD"]));
     assert_eq!(count(&asked, "for-each-ref"), 1, "{asked:?}");
-    assert_eq!(asked.len(), 8, "{asked:?}");
+    // Moved from 8 on purpose (G09): the end no longer asks for HEAD apart.
+    assert_eq!(asked.len(), 7, "{asked:?}");
     // Nothing of the person's moved: their branch, their index and their file.
     assert_eq!(said(&folder.dir, &["status", "--porcelain"]), " M a.txt");
     assert_eq!(said(&folder.dir, &["rev-list", "--count", "HEAD"]), "1");

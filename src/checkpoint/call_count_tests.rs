@@ -174,9 +174,12 @@ fn a_number_that_another_took_makes_the_next_start_read_the_list_of_the_scope() 
     let other = said(&folder.dir, None, &["commit-tree", &end.tree, "-m", "cursio checkpoint s 2-start"]);
     said(&folder.dir, None, &["update-ref", "refs/cursio/checkpoints/s/3", &other, ""]);
 
+    // The list is asked on a thread of its own beside the folder (a start that has no number of its own to go on from), which `counted` does not hear: `starts` hears all of them.
+    super::starts::take(&folder.dir);
     let (third, calls) = counted(|| on_turn_start("s", &folder.dir).unwrap().expect("the third start"));
+    let asked = super::starts::take(&folder.dir);
     assert_eq!((third.turn, third.n), (Some(3), 4), "the turn and the number are those of the list: {calls:#?}");
-    assert!(commands(&calls).contains(&"for-each-ref"), "the list was read: {calls:#?}");
+    assert!(asked.iter().any(|word| word == "for-each-ref"), "the list was read: {asked:?}");
     let all = list(&folder.dir, "s").unwrap();
     assert_eq!(all.iter().map(|one| one.n).collect::<Vec<_>>(), [1, 2, 3, 4]);
 }

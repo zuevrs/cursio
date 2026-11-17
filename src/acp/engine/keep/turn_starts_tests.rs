@@ -4,8 +4,9 @@
 //! folder), so the numbers are the same on every machine, which a clock is not.
 //!
 //! A turn in a repository and a turn in a folder that is none (it has a store of Cursio's own: no HEAD, and it has to be told what it ignores) are counted in the second turn that the
-//! folder has, the one that finds everything made. They ask git as often as each other, at the start and at the end. Real git runs, in folders of their own; the tests are skipped
-//! where there is none.
+//! folder has, the one that finds everything made. The store's turn asks git once more than the repository's, at the start and at the end: what the store ignores. Real git runs, in
+//! folders of their own; the tests are skipped where there is none. The counts were (8, 9) for both before the open asked for HEAD with the folder's top and a later start went on from
+//! the number and the tree that this process kept (G09).
 
 use super::*;
 use crate::checkpoint::starts;
@@ -87,45 +88,49 @@ fn count(asked: &[String], word: &str) -> usize {
 }
 
 #[test]
-fn a_turn_in_a_repository_starts_git_eight_times_at_its_start_and_nine_at_its_end() {
+fn a_turn_in_a_repository_starts_git_four_times_at_its_start_and_eight_at_its_end() {
     let Some(folder) = Folder::of("turn-starts-repo", true) else {
         println!("SKIPPED: git is not here");
         return;
     };
-    // The first turn is not counted: the second is a turn of a Thread that has been going.
+    // The first turn is not counted: the second is a turn of a Thread that has been going. Its files are older than the 100 ms in which a write can still look like another.
     turn_in(&folder, edits(1));
+    std::thread::sleep(std::time::Duration::from_millis(250));
     let turn = turn_in(&folder, edits(2));
     assert_eq!(turn.changed, 2, "the file that was changed and the one that was made");
     println!("a turn in a repository asked git {} times at its start and {} at its end: {:?}, then {:?}", turn.at_start.len(), turn.at_end.len(), turn.at_start, turn.at_end);
+    // Moved from (8, 9) on purpose (G09): HEAD comes with the folder's top, and the start of a later turn has the number from the checkpoint made last and the tree of a folder that looks as it did.
     assert_eq!(
         (turn.at_start.len(), turn.at_end.len()),
-        (8, 9),
-        "the start: the folder's top (open), the refs of the scope, the list of the files, add, write-tree, HEAD, commit-tree, update-ref; the end: the same eight, and the one diff-tree that tells what the \
-         turn changed (it was eleven: the folder was opened again for it, and the diff was read twice): {:?}, then {:?}",
+        (4, 8),
+        "the start: the folder's top with HEAD (open), the list of the files, commit-tree, update-ref (the number and the tree are those that this process made last); the end: the folder's top, the refs of \
+         the scope (which turn is open), the list of the files, add, write-tree (the turn changed files), commit-tree, update-ref, and the one diff-tree that tells what the turn changed: {:?}, then {:?}",
         turn.at_start,
         turn.at_end
     );
-    assert_eq!(count(&turn.at_end, "rev-parse"), 2, "the folder's top and HEAD, once each: {:?}", turn.at_end);
+    assert_eq!(count(&turn.at_end, "rev-parse"), 1, "the folder's top, with HEAD in the same question: {:?}", turn.at_end);
     assert_eq!(count(&turn.at_end, "diff-tree"), 1, "{:?}", turn.at_end);
     assert_eq!(count(&turn.at_end, "for-each-ref"), 1, "{:?}", turn.at_end);
 }
 
 #[test]
-fn a_turn_in_a_folder_that_is_no_repository_starts_git_as_often_as_one_in_a_repository() {
+fn a_turn_in_a_folder_that_is_no_repository_starts_git_once_more_than_one_in_a_repository() {
     let Some(folder) = Folder::of("turn-starts-store", false) else {
         println!("SKIPPED: git is not here");
         return;
     };
-    // The first turn makes the folder's store, and is not counted.
+    // The first turn makes the folder's store, and is not counted. Its files are older than the 100 ms in which a write can still look like another.
     turn_in(&folder, edits(1));
+    std::thread::sleep(std::time::Duration::from_millis(250));
     let turn = turn_in(&folder, edits(2));
     assert_eq!(turn.changed, 2, "the file that was changed and the one that was made");
     println!("a turn in a folder with no git asked git {} times at its start and {} at its end: {:?}, then {:?}", turn.at_start.len(), turn.at_end.len(), turn.at_start, turn.at_end);
+    // Moved from (8, 9) on purpose (G09): the start of a later turn has the number from the checkpoint made last and the tree of a folder that looks as it did.
     assert_eq!(
         (turn.at_start.len(), turn.at_end.len()),
-        (8, 9),
-        "the start: open (which finds no repository), the refs of the scope, the files that the store ignores, the files, add, write-tree, commit-tree, update-ref (it was nine: the store was asked what \
-         it ignores twice); the end: the same eight, and the one diff-tree (it was twelve: the store was asked what it ignores twice, was opened again for the diff, and the diff was read twice): {:?}, then {:?}",
+        (5, 9),
+        "the start: open (which finds no repository), the files that the store ignores, the files, commit-tree, update-ref (the number and the tree are those that this process made last); the end: open, \
+         the refs of the scope (which turn is open), the files that the store ignores, the files, add, write-tree, commit-tree, update-ref, and the one diff-tree: {:?}, then {:?}",
         turn.at_start,
         turn.at_end
     );
