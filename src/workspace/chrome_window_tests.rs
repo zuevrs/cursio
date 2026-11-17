@@ -429,9 +429,7 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
         assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
     }
     // build311_horizontal_project_chip (his A912a): the bar's own project chip is not drawn in the strip (the scope's chip is nobody's to hide), so Customize View has no row for it.
-    for line in ["customize-button-projects-chip"] {
-        assert!(!bar.contains(&line.to_string()), "{line} is no button of the strip now: {bar:?}");
-    }
+    assert!(!bar.contains(&"customize-button-projects-chip".to_string()), "customize-button-projects-chip is no button of the strip now: {bar:?}");
     // fix417 (his A852, rule 8): a new task and the layout button are no buttons, so the list has no line for them.
     for line in ["customize-button-bar-new-task", "customize-button-tabs-layout"] {
         assert!(!bar.contains(&line.to_string()), "{line} is no button now: {bar:?}");
