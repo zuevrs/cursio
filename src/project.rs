@@ -169,10 +169,29 @@ pub fn files_of(root: &Path) -> Vec<String> {
             names.map(|name| String::from_utf8_lossy(name).into_owned()).collect::<Vec<String>>()
         });
     let mut files = from_git.unwrap_or_else(|| crate::disk::index(root));
-    files.retain(|path| !path.ends_with('/') && !left_out(path) && std::fs::symlink_metadata(root.join(path)).is_ok());
+    let mut folders = std::collections::HashMap::new();
+    files.retain(|path| !path.ends_with('/') && !left_out(path) && std::fs::symlink_metadata(root.join(path)).is_ok() && !behind_a_link(root, path, &mut folders));
     files.sort_unstable();
     files.dedup();
     files
+}
+
+/// Whether a folder on the way to `path` (from the root, `/` between the names) is a link. Git for Windows walks into a junction as into a folder, so what it lists behind one is
+/// the files of another place, or the files of the project again and again where the junction leads back up: files that `inside` refuses as outside the project. `known` has
+/// what was asked of the disk, each folder once. Where git lists a link to a folder as one entry, as it does elsewhere, no path is behind one.
+fn behind_a_link(root: &Path, path: &str, known: &mut std::collections::HashMap<String, bool>) -> bool {
+    if !cfg!(windows) {
+        return false;
+    }
+    path.match_indices('/').any(|(at, _)| {
+        let folder = &path[..at];
+        if let Some(&is_a_link) = known.get(folder) {
+            return is_a_link;
+        }
+        let is_a_link = std::fs::symlink_metadata(root.join(folder)).is_ok_and(|meta| meta.file_type().is_symlink());
+        known.insert(folder.to_string(), is_a_link);
+        is_a_link
+    })
 }
 
 /// One entry of a folder.
@@ -1181,6 +1200,8 @@ pub fn command(rest: &[String]) -> i32 {
 mod windows_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(all(test, windows))]
+mod junction_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
