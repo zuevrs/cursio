@@ -208,6 +208,54 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     Said { verb: if going { now } else { then }.to_string(), object, looks: None, raw }
 }
 
+/// What the live line says of a call that goes on, where `said` has no words for it and the line said the raw name of the tool in the place of a verb
+/// (`mcp__github__search_issues`, `AskUserQuestion`, `Approve Plan` cut at its first word): the verb that Cursor's line gives the same step, as its table of what a
+/// step is called has it (`Asking questions`, `Switching mode`, `Waiting`, `Messaging agent`, `Fetching page`...). The kind of the call and the name that the agent
+/// gave the tool decide it, with the case, the underscores and the spaces of the name put aside (`AskUserQuestion`, `ask_user_question` and `Ask user question` are one
+/// name). None for a call that has words already, and for a name that is not in the table: the line then says what the row says (`words`). `said` is the Thread's rows
+/// and is not asked again here, so no row says anything new.
+pub fn step_words(tool: &Tool) -> Option<String> {
+    if tool.state != ToolState::Running || tool.parent.is_some() {
+        return None;
+    }
+    let title = tool.title.trim();
+    // The name without its case, its underscores and its spaces.
+    let key = || -> String { title.chars().filter(|c| c.is_alphanumeric()).flat_map(char::to_lowercase).collect() };
+    match tool.kind.as_str() {
+        "switch_mode" => return Some(tr!("Switching mode").to_string()),
+        // A fetch whose title says nothing of the page (only the name of the tool) is the fetch of a page, as Cursor says it.
+        "fetch" => return matches!(key().as_str(), "fetch" | "fetching" | "fetched" | "webfetch").then(|| tr!("Fetching page").to_string()),
+        // What Codex's adapter says of a helper that it was told to talk to (`Interact with subagent Ada`) is a message to it.
+        SUBAGENT => {
+            let (crate::acp::Stage::Interacted, name) = crate::acp::stage_of(title)? else { return None };
+            return Some(format!("{} {name}", tr!("Messaging agent")));
+        }
+        "other" | "think" | "call" | "" => {}
+        _ => return None,
+    }
+    // The tool of a server: the row says `Calling` and the two names, and so does the line, in the place of the whole name as a verb; Cursio's own question tool is a
+    // question put to the person, as the row says it.
+    if let Some((server, name)) = server_of(title) {
+        if server == crate::mcp_setup::NAME && name == crate::mcp::ask::NAME {
+            return Some(tr!("Asking questions").to_string());
+        }
+        return Some(format!("{} {server} {name}", tr!("Calling")));
+    }
+    // By the name that each agent gives the tool (the table of them is in `chat_ui::tests::live_line_says`): Claude Code's `TodoWrite`, `TaskCreate`, `AskUserQuestion`,
+    // `EnterPlanMode`, `ExitPlanMode` and `SendMessage`; Codex's `update_plan`, `request_user_input`, `sendInput` and `wait` (its calls of a child); OpenCode's `todowrite`,
+    // `question`, `plan_enter` and `plan_exit`; omp's `todo_write`, `ask` and `await`; and the `Update todos` that Codex, Cursor Agent, OpenCode and pi word alike.
+    let verb = match key().as_str() {
+        "todowrite" | "updatetodos" | "updateplan" | "taskcreate" | "taskupdate" => tr!("Updating todos"),
+        "askuserquestion" | "requestuserinput" | "question" | "ask" => tr!("Asking questions"),
+        "enterplanmode" | "planenter" => tr!("Planning"),
+        "exitplanmode" | "planexit" => tr!("Switching mode"),
+        "wait" | "await" | "waitagent" => tr!("Waiting"),
+        "sendinput" | "sendmessage" => tr!("Messaging agent"),
+        _ => return None,
+    };
+    Some(verb.to_string())
+}
+
 /// When an `execute` tool's title is a natural-language description that already begins with a capitalised verb or
 /// participle (`Reading opencode's latest full answer`, `Checking git status`), split that leading word out as the row's
 /// verb so we do not prepend `Running` or `Ran` in front of it.
