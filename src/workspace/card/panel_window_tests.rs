@@ -196,3 +196,55 @@ fn the_well_of_the_field_has_a_ring_only_while_the_keyboard_is_in_it() {
     assert!(search_well(&theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
     assert!(search_well(&theme, true).style().box_shadow.as_ref().is_some_and(|shadows| !shadows.is_empty()), "the ring while it has the keyboard");
 }
+
+// ---- the tree (design65 item 3) ----------------------------------------------------------------------------------------------------------------------
+
+/// What a script is told of the Files view of the panel (`card_describe`): the line of the root row and, for a folder with nothing in it, its state.
+fn told(cx: &mut TestAppContext, view: &Entity<Workspace>) -> String {
+    view.read_with(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.card_describe(View::Files, &mut out, cx);
+        out
+    })
+}
+
+/// The tree has a root row: the folder and, faint after it, its branch, one row tall like every row, the first thing under the head. It folds the whole tree into itself (no row is drawn
+/// under it, and a script is told so) and opens it again; the rows under it are one row tall each and begin where it begins.
+#[gpui_kit::test]
+fn the_tree_has_a_root_row_that_says_the_folder_and_folds_the_tree_and_every_row_is_one_row_tall(cx: &mut TestAppContext) {
+    let project = Project::make("root");
+    let row_height = crate::scale::row_height(crate::scale::Row::File);
+    let folder = crate::projects::name_of(&project.0);
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        let (_guard, handle, view) = files_window(cx, style, false, 280.0, &project);
+        let seen = spots(cx, handle, "");
+        let dock = dock_of(cx, &view);
+        let root = seen.get("files-root").copied().unwrap_or_else(|| panic!("{name}: the root row is drawn: {:?}", seen.keys().collect::<Vec<_>>()));
+        assert!((root[3] - row_height).abs() <= SAME, "{name}: the root row is one row tall: {root:?} of {row_height}");
+        assert!(root[1] >= dock.y + DOCK_HEAD - SAME && root[1] <= dock.y + DOCK_HEAD + 12.0, "{name}: it is the first thing under the head: {root:?} in {dock:?}");
+        // It says the folder and the branch, and that the tree is open.
+        let said = told(cx, &view);
+        assert!(said.contains(&format!("files root: {folder} main (open)\n")), "{name}: the root row says the folder, the branch and that it is open: {said}");
+        // The rows: the two folders and the two files, each one row tall and under the root row, from where the root row begins.
+        for file in ["file-src", "file-docs", "file-readme-md", "file-cargo-toml"] {
+            let row = seen.get(file).copied().unwrap_or_else(|| panic!("{name}: {file} is a row: {:?}", seen.keys().collect::<Vec<_>>()));
+            assert!((row[3] - row_height).abs() <= SAME, "{name}: {file} is one row tall: {row:?} of {row_height}");
+            assert!(row[1] >= root[1] + root[3] - SAME, "{name}: {file} is under the root row: {row:?} {root:?}");
+            assert!((row[0] - root[0]).abs() <= 1.0, "{name}: {file} begins where the root row does: {row:?} {root:?}");
+        }
+        // A click on the root row folds the tree into it: no row is left under it, and a script is told so. A second click opens the tree again.
+        click(cx, handle, "files-", "files-root");
+        let folded = spots(cx, handle, "");
+        assert!(folded.contains_key("files-root"), "{name}: the root row stays where the tree is folded: {:?}", folded.keys().collect::<Vec<_>>());
+        assert!(!folded.keys().any(|key| key.starts_with("file-")), "{name}: no row of the tree is drawn where it is folded: {:?}", folded.keys().collect::<Vec<_>>());
+        assert!(told(cx, &view).contains(&format!("files root: {folder} main (folded)\n")), "{name}: a script is told that the tree is folded");
+        click(cx, handle, "files-", "files-root");
+        let opened = spots(cx, handle, "");
+        assert!(opened.contains_key("file-src") && opened.contains_key("file-cargo-toml"), "{name}: the rows are back: {:?}", opened.keys().collect::<Vec<_>>());
+        assert!(told(cx, &view).contains(&format!("files root: {folder} main (open)\n")), "{name}: and the root row says it is open");
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}

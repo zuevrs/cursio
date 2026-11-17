@@ -217,6 +217,8 @@ pub(super) struct Card {
     limiting: Option<Task<()>>,
     /// The list of the changes is folded to its header line (the button there, "Collapse all").
     pub(super) changes_folded: bool,
+    /// The tree of the Files view is folded to its root row (the arrow of that row, `files_view::root_row`).
+    pub(super) tree_folded: bool,
     /// Which scope of changes is listed in the Changes panel (`Uncommitted`, `Branch vs Base`, `Staged Only`).
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
@@ -2696,7 +2698,10 @@ impl Workspace {
                 self.ship_describe(out, cx);
                 self.review_ask_describe(out);
             }
-            View::Files => self.choice_describe(out),
+            View::Files => {
+                self.choice_describe(out);
+                self.root_describe(out, cx);
+            }
             View::Plugin => self.plugin_panel_describe(out, cx),
         }
         if view == View::Sessions {
