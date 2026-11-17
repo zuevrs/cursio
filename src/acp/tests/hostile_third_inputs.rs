@@ -100,8 +100,9 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
         let found = failure_since(facts(), std::slice::from_ref(&folder), "s1", since);
         need(found.is_none(), || format!("a folder or a link was read as a log: {found:?}"))
     });
-    // More files than the listing looks at: the time is the bound's and not the folder's.
-    matrix.cell("a folder of 6,000 files named like logs", 6_000 * 100, || {
+    // More files than the listing looks at: the time is the bound's and not the folder's. The cell judges the CPU of the listing alone, below: making the 6,000 files is its
+    // setup, and where a scanner looks at every file that is made it costs the thread several times what it costs a quiet machine, which is no cost of the reader.
+    matrix.cell_counted("a folder of 6,000 files named like logs", 6_000 * 100, 3, || {
         let folder = scratch("many");
         for n in 0..6_000 {
             std::fs::write(folder.join(format!("opencode-{n}.log")), "x\n").unwrap();
