@@ -15,6 +15,35 @@ fn opens_the_plan(pc: bool, keys: &Keystroke) -> bool {
         && !(pc && keys.key_char.is_some())
 }
 
+/// Whether a press opens the first menu of the model from the field (the owner's A959, P4; Cursor's key): the secondary key of the system and the slash, and no other modifier:
+/// Command-/ on a Mac and Control-/ on a PC. The table binds neither, and nothing in the Thread read them before.
+fn opens_the_models(pc: bool, keys: &Keystroke) -> bool {
+    keys.key == "/" && crate::keymap::windows::secondary_alone_as(pc, &keys.modifiers)
+}
+
+/// What the key of dictation says, in the words a tip says keys in (`⌃⌥V`; `Ctrl+Alt+V` on a PC), as the settings give it: none where dictation is off or the key is no key that the
+/// window can read. The settings are read from the file at most once in `DICTATION_KEY_KEEP`, never at each frame (a tip is asked for at every draw of the Thread).
+fn dictation_key_words() -> Option<String> {
+    thread_local! {
+        static KEPT: RefCell<Option<(Instant, Option<String>)>> = const { RefCell::new(None) };
+    }
+    KEPT.with(|kept| {
+        let mut kept = kept.borrow_mut();
+        if let Some((at, words)) = kept.as_ref()
+            && at.elapsed() < DICTATION_KEY_KEEP
+        {
+            return words.clone();
+        }
+        let config = config_of_the_thread();
+        let words = config.voice.enabled.then(|| crate::hotkey::parse(&config.voice.key).ok().map(|key| key.describe())).flatten();
+        *kept = Some((Instant::now(), words.clone()));
+        words
+    })
+}
+
+/// How long what the settings said of the dictation key is kept (`dictation_key_words`): a key that was changed in the settings is in the tip within a few seconds.
+const DICTATION_KEY_KEEP: Duration = Duration::from_secs(3);
+
 /// What the pill over the field says that the agent is doing, in the two parts it is set in: the first word, which is the verb
 /// (`Reading`, `Searching`, `Editing`) and shimmers while motion is wanted, and the rest of it.
 pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
@@ -479,6 +508,9 @@ impl ChatView {
                     .mb(px(S2 + pill_reach.get()))
                     .text_size(px(META))
                     .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() });
+                // The way to the end says what it is and the key that goes there (the table's own words and its key: `thread-end`).
+                let mut button = button;
+                widgets::Anchor::default().hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));
                 if scrolled_up {
                     named(named(button, || "chat-latest".to_string()), move || format!("chat-latest-{unread}"))
                 } else {
@@ -510,7 +542,8 @@ impl ChatView {
             named(
                 round_button("chat-voice", assets::MIC, theme, slots::HEIGHT)
                     .stop("chat-voice")
-                    .tooltip(widgets::tip("Dictate", None, None, theme))
+                    // The key of dictation is in its tip, as the settings give it (`dictation_key_words`).
+                    .tooltip(widgets::tip("Dictate", None, dictation_key_words(), theme))
                     .on_click(|_: &ClickEvent, _, _| crate::summon::send(crate::summon::Command::Dictate)),
                 || "chat-voice".to_string(),
             )
@@ -1066,6 +1099,11 @@ impl ChatView {
                         this.toggle_strip(cx);
                         cx.stop_propagation();
                     }
+                    // Command-/ (Control-/ on a PC) opens the first menu of the model from the field, as Cursor's key does, and the tip of the model's chip says so.
+                    if opens_the_models(crate::keymap::windows::windows_keys(), keys) {
+                        this.ask_model_menu_by_key(cx);
+                        cx.stop_propagation();
+                    }
                     // Control-1..9 (or Option-1..9) picks a row of the question that waits without leaving the field.
                     if (keys.modifiers.control || keys.modifiers.alt)
                         && !keys.modifiers.platform
@@ -1139,7 +1177,31 @@ impl ChatView {
 
 #[cfg(test)]
 mod plan_key_tests {
-    use super::opens_the_plan;
+    use super::{dictation_key_words, opens_the_models, opens_the_plan};
+
+    #[test]
+    fn the_models_open_with_the_secondary_key_and_the_slash_and_with_no_other_modifier() {
+        let opens = |pc: bool, text: &str| opens_the_models(pc, &crate::testkit::keys::parse(text).expect("a key"));
+        // A Mac: Command and the slash, and nothing else held with them.
+        assert!(opens(false, "cmd-/"), "Command-/ opens them on a Mac");
+        for key in ["/", "ctrl-/", "cmd-shift-/", "alt-cmd-/", "ctrl-cmd-/", "cmd-."] {
+            assert!(!opens(false, key), "{key} does not open them on a Mac");
+        }
+        // A PC: Control, which is its secondary key; the Windows key is the system's own.
+        assert!(opens(true, "ctrl-/"), "Control-/ opens them on a PC");
+        for key in ["/", "cmd-/", "ctrl-shift-/", "ctrl-alt-/", "ctrl-cmd-/", "ctrl-."] {
+            assert!(!opens(true, key), "{key} does not open them on a PC");
+        }
+    }
+
+    #[test]
+    fn the_tip_of_dictation_says_the_key_the_settings_give_it_in_the_words_of_the_window() {
+        // The settings of a test are the defaults: dictation is on, and its key is Control-Option-V (`⌃⌥V`; a PC says `Ctrl+Alt+V`).
+        let said = dictation_key_words().expect("dictation is on in the defaults and has a key");
+        assert_eq!(said, if crate::keymap::windows::windows_keys() { "Ctrl+Alt+V" } else { "\u{2303}\u{2325}V" });
+        // Said again at once, it is what was read (the file is not read at every draw): the same words.
+        assert_eq!(dictation_key_words(), Some(said));
+    }
 
     #[test]
     fn the_plan_opens_with_option_and_command_on_a_mac_and_with_control_and_alt_on_a_pc_and_with_no_other_modifier() {
