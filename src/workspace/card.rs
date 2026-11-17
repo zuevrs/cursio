@@ -709,8 +709,10 @@ fn middle(path: &str, most: usize) -> String {
 // the head is laid out in.
 /// The room kept at each edge of the head, and between the switch, the chip and the way to put the panel away.
 const HEAD_EDGE: f32 = 8.0;
-/// The switch with no count beside Changes (its two words, set as they are), and the way to put the panel away.
-const HEAD_SWITCH: f32 = 133.0;
+/// The switch with no count beside Changes (its two words, set as they are, and the gap between them: no track round them since design65, which took the track's
+/// two points off the 133 it had: the Glass's own face sets the two words 131 wide, the widest of the looks, and `panel_window_tests` measures it), and the way to
+/// put the panel away.
+const HEAD_SWITCH: f32 = 132.0;
 const HEAD_CLOSE: f32 = 22.0;
 /// The count of the changed files beside Changes: a gap, and the room of each digit.
 const HEAD_COUNT_GAP: f32 = 4.0;
@@ -747,6 +749,51 @@ pub(super) fn head_fit_with(width: f32, digits: usize, chip: bool, extra: f32) -
     let count_room = if digits > 0 { HEAD_COUNT_GAP + HEAD_DIGIT * digits as f32 } else { 0.0 };
     let count = digits > 0 && width >= bare + count_room + if chip { chip_room } else { 0.0 };
     HeadFit { count, chip: chip && width >= bare + chip_room }
+}
+
+/// What one tool of the head takes: an icon button of the window, 24 points (`controls::ICON_BUTTON`).
+pub(super) const HEAD_TOOL: f32 = controls::ICON_BUTTON;
+
+/// The tools that the head of the files has, in the order they are kept in: find a file, a new file, a new folder. The last goes first.
+pub(super) const HEAD_TOOLS: usize = 3;
+
+/// What `tools` of them take of the head: a box each, with no gap between the switch and the first (the last word of the switch has its own room
+/// round it, and so has the glyph of a tool in its box). None take nothing.
+pub(super) fn head_tools_room(tools: usize) -> f32 {
+    tools as f32 * HEAD_TOOL
+}
+
+/// How many of the `wanted` tools of the head there is room for at `width` (`extra` is what the tabs of plugins take of the switch, `close` whether the way
+/// to put the panel away is drawn in the head). They are kept before the count and the chip, which are words that the Changes view says as well, and after the
+/// switch and the way to put the panel away, which are never given up for them. The head is laid out with what is left (`head_fit_with`).
+pub(super) fn head_tools(width: f32, extra: f32, wanted: usize, close: bool) -> usize {
+    // The room of the way to put the panel away is kept only where it is drawn: where the bar's Files button lies over the head (`close` is false) that button is it.
+    let bare = 2.0 * HEAD_EDGE + HEAD_SWITCH + extra + if close { HEAD_EDGE + HEAD_CLOSE } else { 0.0 };
+    (0..=wanted).rev().find(|&tools| bare + head_tools_room(tools) <= width).unwrap_or(0)
+}
+
+/// A word of the switch of the head: plain words on the card, with no track and no line round them (design65, his A949j). The one that is open is
+/// in the text's own ink on the card's own tone taken a step (`design::selected`), with the corner of a control as tall as it is (`controls::RADIUS`,
+/// design60: what is up to 26 points tall); the others are in the quiet ink and take the one wash of the window while the pointer is on them. What a
+/// click does is for the caller to add.
+pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<SharedString>, open: bool, theme: Theme) -> gpui_kit::Stateful<gpui_kit::Div> {
+    div()
+        .id(id)
+        .h(px(controls::ICON_BUTTON))
+        .px(px(10.0))
+        .flex()
+        .items_center()
+        .justify_center()
+        .gap(px(design::XS))
+        .rounded(px(controls::RADIUS))
+        .cursor_pointer()
+        .text_size(px(12.0))
+        .font_weight(gpui_kit::FontWeight::MEDIUM)
+        .when(open, |word| word.text_color(controls::ink(controls::State::Active, &theme)).selected_tone(&theme, Tone::Panel))
+        .when(!open, |word| {
+            word.text_color(controls::ink(controls::State::Rest, &theme)).hover_tone(&theme, Tone::Panel).pressed_tone(&theme, Tone::Panel)
+        })
+        .child(label.into())
 }
 
 /// How high the words over a group of rows are, with the space over them that sets the group apart (no line does).
@@ -2465,31 +2512,36 @@ impl Workspace {
         let theme = self.theme;
         let current = self.files.card.view;
         let badge = self.changes_badge();
-        controls::segmented(theme).children(View::RIGHT.into_iter().map(|view| {
-            let count = badge.clone().filter(|_| view == View::Changes && counted);
-            let stop_name = format!("card-{}", view.slug());
-            // The choice of the pane between Chat and Terminal, made to fit a head.
-            let seg = probe::named(
-                controls::segment(("card-view", view as usize), view.label(), view == current, theme)
-                    .px(px(10.0))
-                    .justify_center()
-                    .gap(px(design::XS))
-                    .text_size(px(12.0))
-                    .when_some(count, |segment, count| segment.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count)))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
-                move || format!("card-{}", view.slug()),
-            );
-            self.card_stop(
-                &stop_name,
-                seg,
-                controls::RADIUS,
-                window,
-                cx,
-                move |this, window, cx| this.card_show(view, window, cx),
-            )
-        }))
-        // The panels that plugins draw follow the two, as many as there is room for, and the rest are behind an ellipsis.
-        .children(self.plugin_segments(shown, cx))
+        // Two plain words on the card (`head_word`), and no track and no line round the pair: the head is one row and has one line logic (design65). The row is as tall as
+        // its words, which a test holds (`card-switch`).
+        probe::named(
+            div()
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(design::XS))
+                .children(View::RIGHT.into_iter().map(|view| {
+                    let count = badge.clone().filter(|_| view == View::Changes && counted);
+                    let stop_name = format!("card-{}", view.slug());
+                    let word = probe::named(
+                        head_word(("card-view", view as usize), view.label(), view == current, theme)
+                            .when_some(count, |word, count| word.child(div().text_size(px(10.5)).text_color(theme.text_faint).child(count)))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.card_show(view, window, cx))),
+                        move || format!("card-{}", view.slug()),
+                    );
+                    self.card_stop(
+                        &stop_name,
+                        word,
+                        controls::RADIUS,
+                        window,
+                        cx,
+                        move |this, window, cx| this.card_show(view, window, cx),
+                    )
+                }))
+                // The panels that plugins draw follow the two, as many as there is room for, and the rest are behind an ellipsis.
+                .children(self.plugin_segments(shown, cx)),
+            || "card-switch".to_string(),
+        )
     }
 
     // ---- for the scripted runs ---------------------------------------------
@@ -2924,4 +2976,7 @@ mod viewed_tests;
 #[cfg(test)]
 #[path = "card/panel_table_tests.rs"]
 mod panel_table_tests;
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "card/panel_window_tests.rs"]
+mod panel_window_tests;
 

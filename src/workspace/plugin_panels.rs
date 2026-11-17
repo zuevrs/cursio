@@ -266,10 +266,7 @@ impl Workspace {
             let (plugin, panel, name) = (tab.plugin.clone(), tab.panel.clone(), tab.probe());
             out.push(
                 probe::named(
-                    controls::segment(("card-plugin", at), SharedString::from(tab.shown()), on, theme)
-                        .px(px(10.0))
-                        .justify_center()
-                        .text_size(px(12.0))
+                    card::head_word(("card-plugin", at), SharedString::from(tab.shown()), on, theme)
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.plugin_panel_open(&plugin, &panel, window, cx))),
                     move || name,
                 )
@@ -281,10 +278,7 @@ impl Workspace {
             let on = behind.iter().any(|tab| current == Some((tab.plugin.as_str(), tab.panel.as_str())));
             out.push(
                 probe::named(
-                    controls::segment("card-plugin-more", "\u{2026}", on, theme)
-                        .px(px(10.0))
-                        .justify_center()
-                        .text_size(px(12.0))
+                    card::head_word("card-plugin-more", "\u{2026}", on, theme)
                         .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| this.plugin_tabs_menu(&behind, event.position(), window, cx))),
                     || "card-plugin-more".to_string(),
                 )

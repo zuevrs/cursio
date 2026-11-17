@@ -210,7 +210,7 @@ fn top_controls(seen: &BTreeMap<String, [f32; 4]>) -> Vec<(String, [f32; 4])> {
         })
         .collect();
     names.extend(
-        ["projects-chip", "palette", "bar-board", "files", "bar-more", "card-files", "card-changes", "files-close", "side-hide", "side-search", "side-show", "tab-strip"]
+        ["projects-chip", "palette", "bar-board", "files", "bar-more", "card-files", "card-changes", "files-search", "files-new-file", "files-new-folder", "files-close", "side-hide", "side-search", "side-show", "tab-strip"]
             .iter()
             .map(|name| name.to_string()),
     );

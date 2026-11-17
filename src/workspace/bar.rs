@@ -1226,9 +1226,11 @@ impl Workspace {
         } else {
             tr!("Show Files and Changes")
         };
+        // Over the head of the open panel it is the panel's own toggle and stands there as a plain icon, with no plate lit round it: the head says the panel is open (design65, his A949j).
+        let over_the_head = !at_left && self.head_under_the_buttons().is_some();
         probe::named(
             controls::bar_button("files", files_sign(at_left), theme)
-                .selected(open)
+                .selected(open && !over_the_head)
                 // Over a head it comes with that head while the panel is closed and is drawn whenever the panel is open (`reveal_over_the_head`, his A949f); at the left end it lies over none.
                 .when_some(self.reveal_over_the_head().filter(|_| !at_left), |btn, group| btn.shown_with(group))
                 .tooltip(widgets::tip(tip, None, tip_keys("toggle-files", "\u{2318}B"), theme))
