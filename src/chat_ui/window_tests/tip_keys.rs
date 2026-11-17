@@ -29,7 +29,9 @@ fn the_key_of_the_models_opens_their_first_menu_from_the_field_also_where_words_
     assert!(open.contains_key("chat-model-menu"), "the key opened the first menu with words in the field: {:?}", names_with(&open, "chat-model"));
     assert_eq!(view.read_with(cx, |view, cx| view.draft(cx)), "fix the tests", "a chord types nothing into the words");
     // Dismissed, it is shut, and it is not wished open again at the next draw (the wish was served once).
-    let shut = press(cx, handle, "escape");
+    // (The menu says it is dismissed when the update of the key is over, so what is drawn after that is read.)
+    press(cx, handle, "escape");
+    let shut = seen(cx, handle);
     assert!(!shut.contains_key("chat-model-menu"), "Escape shuts it: {:?}", names_with(&shut, "chat-model"));
     let later = seen(cx, handle);
     assert!(!later.contains_key("chat-model-menu"), "it stays shut: {:?}", names_with(&later, "chat-model"));

@@ -5,6 +5,7 @@
 use super::composer_axis::{drawn_in, his_thread};
 use super::menus_and_slash::{drawn_again, slash_window};
 use super::mentions_and_drafts::click_on;
+use super::message_time::settle;
 use super::*;
 
 const ROWS: [&str; 3] = ["chat-attach-files", "chat-attach-mention", "chat-attach-commands"];
@@ -37,49 +38,58 @@ fn the_plus_is_still_the_round_button_of_28_and_a_press_opens_three_rows_upward_
     .unwrap();
 }
 
+/// A press on the `+` and then on one row of its list, each in an update of its own: what a press changes reaches the Thread, the list and the field when the update that made it is over.
+fn press_row(cx: &mut TestAppContext, handle: AnyWindowHandle, row: &str) {
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, "chat-attach")).unwrap();
+    settle(cx, handle);
+    cx.update_window(handle, |_, window, cx| click_on(window, cx, row)).unwrap();
+    settle(cx, handle);
+}
+
+/// The field has these words in it now (the Thread knows it when the update is over).
+fn write(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView>, words: &str) {
+    cx.update_window(handle, |_, window, cx| view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(words, window, cx)))).unwrap();
+    settle(cx, handle);
+}
+
 #[gpui_kit::test]
 fn mention_a_file_types_an_at_where_the_words_end_and_the_keyboard_is_in_the_field(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
+    cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    press_row(cx, handle, "chat-attach-mention");
     cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 900.0);
-        let _ = open_the_list(window, cx);
-        click_on(window, cx, "chat-attach-mention");
         assert_eq!(view.read(cx).draft(cx), "@", "an `@` in an empty field");
         assert!(gpui_kit::Focusable::focus_handle(&view.read(cx).composer, cx).is_focused(window), "and the keyboard is in the field, to write the first letters of a name");
-        // Where words are written the `@` begins a new word: after a space, since one in the middle of a word is no mention.
-        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("fix the build", window, cx)));
-        let _ = open_the_list(window, cx);
-        click_on(window, cx, "chat-attach-mention");
-        assert_eq!(view.read(cx).draft(cx), "fix the build @", "after what is written, with a space between");
     })
     .unwrap();
+    // Where words are written the `@` begins a new word: after a space, since one in the middle of a word is no mention.
+    write(cx, handle, &view, "fix the build");
+    press_row(cx, handle, "chat-attach-mention");
+    cx.update_window(handle, |_, _, cx| assert_eq!(view.read(cx).draft(cx), "fix the build @", "after what is written, with a space between")).unwrap();
 }
 
 #[gpui_kit::test]
 fn commands_types_a_slash_as_the_first_word_and_does_nothing_where_words_are_written(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
-    cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 900.0);
-        let _ = open_the_list(window, cx);
-        click_on(window, cx, "chat-attach-commands");
+    cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    press_row(cx, handle, "chat-attach-commands");
+    cx.update_window(handle, |_, _, cx| {
         assert_eq!(view.read(cx).draft(cx), "/", "a `/` in an empty field");
         assert!(view.read(cx).offers().is_some_and(|(rows, _)| !rows.is_empty()), "which opens the list of the agent's commands: {:?}", view.read(cx).offers());
-        // With words written a `/` would be a path in the middle of them: the row is dimmed and a press on it changes nothing.
-        view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value("fix the build", window, cx)));
-        let _ = open_the_list(window, cx);
-        click_on(window, cx, "chat-attach-commands");
-        assert_eq!(view.read(cx).draft(cx), "fix the build", "nothing was typed into words");
     })
     .unwrap();
+    // With words written a `/` would be a path in the middle of them: the row is dimmed and a press on it changes nothing.
+    write(cx, handle, &view, "fix the build");
+    press_row(cx, handle, "chat-attach-commands");
+    cx.update_window(handle, |_, _, cx| assert_eq!(view.read(cx).draft(cx), "fix the build", "nothing was typed into words")).unwrap();
 }
 
 #[gpui_kit::test]
 fn attach_files_asks_for_files_and_types_nothing(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
+    cx.update_window(handle, |_, window, cx| drawn_in(window, cx, 900.0)).unwrap();
+    press_row(cx, handle, "chat-attach-files");
     cx.update_window(handle, |_, window, cx| {
-        drawn_in(window, cx, 900.0);
-        let _ = open_the_list(window, cx);
-        click_on(window, cx, "chat-attach-files");
         let after = drawn_again(window, cx);
         assert_eq!(view.read(cx).draft(cx), "", "the row types nothing: it opens the prompt of files");
         assert!(ROWS.iter().all(|row| !after.contains_key(*row)), "and the list is shut after it: {:?}", names_with(&after, "chat-attach"));
