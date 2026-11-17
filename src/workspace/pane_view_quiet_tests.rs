@@ -103,7 +103,9 @@ fn a_computers_chip_in_the_bar_is_as_wide_as_what_is_in_it(cx: &mut TestAppConte
     });
     cx.run_until_parked();
     // Once while it does not answer, and once while it is being reached again, whose words are the longest the chip has.
-    for (reconnecting, width) in [(false, 1000.0), (false, 940.0), (false, 700.0), (true, 940.0), (true, 700.0)] {
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the sample is the width from which the chip has its words, which moved by the 36 points of the clock
+    // (940 before it: at 940 the words of a computer being reached again ended 7 points past the window's edge), not a number of its own.
+    for (reconnecting, width) in [(false, 1000.0), (false, crate::machines::WORDS_FROM), (false, 700.0), (true, crate::machines::WORDS_FROM), (true, 700.0)] {
         cx.update(|cx| {
             workspace.update(cx, |workspace, cx| {
                 workspace.machines.update(cx, |machines, cx| {

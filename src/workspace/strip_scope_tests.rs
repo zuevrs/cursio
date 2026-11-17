@@ -477,22 +477,23 @@ fn the_chip_is_the_strips_and_the_list_has_none(cx: &mut TestAppContext) {
     }
 }
 
-/// The chip has its words from 540 points and the folder and the dot alone under it, so that the right group of the bar (the update chip of five agents, the search, the menu) stands
-/// inside a window of 480 (`update_chip_tests`: it was 25 points over the edge when the chip had its words there).
+/// The chip has its words from 576 points and the folder and the dot alone under it, so that the right group of the bar (the update chip of five agents, the search, the menu) stands
+/// inside a window of 480 (`update_chip_tests`: it was 25 points over the edge when the chip had its words there). MENDED to the new fact (`build_horizontal_sessions_door`, his A983c,
+/// rule 8): it was 540 while the strip had no clock; the clock takes 36 points of the same row at the left, so the width moved by as much (at 540 the right group stood a point past the edge).
 #[gpui_kit::test]
-fn the_chip_gives_its_words_up_in_a_window_under_540_points(cx: &mut TestAppContext) {
+fn the_chip_gives_its_words_up_in_a_window_under_576_points(cx: &mut TestAppContext) {
     let places = Places::new("compact");
     let mut at = Vec::new();
-    for width in [480.0_f32, 520.0, 539.0, 540.0, 700.0] {
+    for width in [480.0_f32, 540.0, 575.0, 576.0, 700.0] {
         let (_guard, handle, _view) = open(cx, width, TabsLayout::Horizontal, &places);
         let seen = spots(cx, handle, "");
         at.push((width, seen["strip-scope-chip"][2]));
     }
     for (width, chip) in &at {
-        if *width < 540.0 {
-            assert!(*chip <= 56.5, "{width}: under 540 points the chip is the folder and the dot alone, at most 56 points wide: {at:?}");
+        if *width < 576.0 {
+            assert!(*chip <= 56.5, "{width}: under 576 points the chip is the folder and the dot alone, at most 56 points wide: {at:?}");
         } else {
-            assert!(*chip > 80.0, "{width}: from 540 points the chip has its words: {at:?}");
+            assert!(*chip > 80.0, "{width}: from 576 points the chip has its words: {at:?}");
         }
     }
 }
@@ -516,6 +517,8 @@ fn there_is_one_plus_on_the_screen_whatever_the_layout(cx: &mut TestAppContext) 
         assert!(seen.contains_key("new-tab"), "{name}: a plus is drawn: {:?}", seen.keys().collect::<Vec<_>>());
         let twice = crate::probe::names_at_two_places();
         assert!(twice.iter().all(|line| !line.starts_with("new-tab ")), "{name}: and it is the only one: {twice:?}");
-        assert!(!seen.contains_key("sessions"), "{name}: the clock is drawn nowhere: {:?}", seen.keys().collect::<Vec<_>>());
+        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again (it is no plus, so the count above is as it was), and the list and the
+        // capsule of a list put away draw none.
+        assert_eq!(seen.contains_key("sessions"), name == "the strip", "{name}: the clock is the strip's alone: {:?}", seen.keys().collect::<Vec<_>>());
     }
 }

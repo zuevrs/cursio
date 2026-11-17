@@ -20,9 +20,10 @@ pub(super) const LAYER: &str = "strip-scope-menu";
 const CHIP_MOST: f32 = 240.0;
 /// A window narrower than this gives the chip no words: the folder and the quiet dot only. It was 480, where the project's chip gave its words up, and 540 is the least width at which
 /// the chip with its words and the update chip of five agents (103 points) stand in one bar: at 480 the right group ended 25 points past the window's edge (`bar-more` over it), and
-/// the compact chip, 64 points with its gap against about 149, gives back the 85 that a window from 480 to 539 needs. The scope is in force all the same, and its name is in the menu
-/// (its row is checked) and in the describe.
-const COMPACT_UNDER: f32 = 540.0;
+/// the compact chip, 64 points with its gap against about 149, gives back the 85 that a window from 480 to 539 needs. The clock of the Sessions stands before the chip again (a button and
+/// its gap, 36 points of the same row), so the width moved by as much, to 576: at 540 the right group ended a point past the edge. The scope is in force all the same, and its name is
+/// in the menu (its row is checked) and in the describe.
+const COMPACT_UNDER: f32 = 576.0;
 /// How wide that chip is: the picture, the dot that an out-of-sight tab may add, and the room round them.
 const CHIP_LEAST: f32 = 56.0;
 /// What the chip is besides its words: the room round them, the picture, the chevron and the gaps between (`controls::chip`), and the mark or the dot that a project or an
@@ -449,7 +450,7 @@ impl Workspace {
         mark::Status::most_pressing(self.badges_told_by_program(&leaves, agents, cx).iter().map(|badge| badge.status()))
     }
 
-    /// How much of the bar's room the chip takes with the gap after it: its words as wide as they are, up to the most a chip is; in a window under 540 points (`COMPACT_UNDER`) the folder and the dot only.
+    /// How much of the bar's room the chip takes with the gap after it: its words as wide as they are, up to the most a chip is; in a window under 576 points (`COMPACT_UNDER`) the folder and the dot only.
     pub(super) fn scope_room(&self, window_width: f32) -> f32 {
         if window_width < COMPACT_UNDER {
             return CHIP_LEAST + design::rhythm::BETWEEN_THINGS;
@@ -460,7 +461,7 @@ impl Workspace {
 
     /// The chip at the left of the tabs: a folder and the name of the scope (`All projects` for none), a chevron that says it opens a list, the project's colour and lock, and one
     /// quiet dot for how the tabs that are out of the strip stand. A press opens the menu; a right press opens the project's own menu (its lock and its colour), for the scope or,
-    /// with none, for the project of the tab in front. In a window under 540 points (`COMPACT_UNDER`) it is the folder and the dot, with no words, no chevron, no lock and no colour.
+    /// with none, for the project of the tab in front. In a window under 576 points (`COMPACT_UNDER`) it is the folder and the dot, with no words, no chevron, no lock and no colour.
     pub(super) fn scope_chip(&self, window_width: f32, agents: &[rail::Agent], cx: &mut Context<Self>) -> gpui_kit::AnyElement {
         let theme = self.theme;
         let scope = self.strip_scope.clone();
@@ -509,9 +510,12 @@ impl Workspace {
         }
     }
 
-    /// The menu, hung from the chip: its left edge is where the chip's is (the bar's first thing, after the room for the window's lights) and it begins under the bar's buttons' row.
+    /// The menu, hung from the chip: its left edge is where the chip's is (after the room for the window's lights and the clock of the Sessions, when the bar has it:
+    /// `sessions_clock_room`) and it begins under the bar's buttons' row.
     pub(super) fn open_scope_menu(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let at = gpui_kit::point(gpui_kit::px(left_room(window.is_fullscreen(), crate::scale::factor())), gpui_kit::px(self.bar_menu_top()));
+        let width = f32::from(crate::scale::viewport(window).width);
+        let left = left_room(window.is_fullscreen(), crate::scale::factor()) + self.sessions_clock_room(width);
+        let at = gpui_kit::point(gpui_kit::px(left), gpui_kit::px(self.bar_menu_top()));
         let (popup, field) = self.scope_popup(window, cx);
         self.show_tab_menu(LAYER, None, at, popup, window, cx);
         if let Some(menu) = self.sidebar.menu.as_mut() {

@@ -2,8 +2,9 @@
 //! list, and its last group is where the Sessions open. Closed it is one row (the word and how many sessions there are); open it is the BODY of the Sessions panel in place, the
 //! filter and its funnel (the two places and the switch `Show archived` are the funnel's, `design61_sessions_one_column`, his A904, way C: no row `All folders` and no
 //! `Archived (N)`), the rows and `Show N more`, and the list scrolls as one. No panel stands at the left beside a list that is on the screen, and a layout that has no list (the
-//! strip, a list that is put away, a window too narrow for it) keeps the panel it always had, opened by the line of the `...` menu and the keys (the clock button is gone since
-//! `build311_horizontal_project_chip`, his A912a). What way C adds is pinned in `session_group_tests`.
+//! strip, a list that is put away, a window too narrow for it) keeps the panel it always had, opened by the clock of the strip's bar (a list that is put away has none, his A914c:
+//! the keys and the line of the `...` menu open it there; `build311_horizontal_project_chip` had taken the clock out of the strip too, `build_horizontal_sessions_door`, his A983c,
+//! brought it back). What way C adds is pinned in `session_group_tests`.
 
 use super::session_archive_tests::{described as panel_says, key, past, settle, ROOT};
 use super::*;
@@ -499,26 +500,19 @@ fn the_keys_walk_from_the_last_tab_to_the_word_and_down_into_the_body_and_return
 
 // ---- the layouts that have no list ---------------------------------------------------------------------------------------------------------
 
-/// The Sessions button of the bar, the clock, is drawn nowhere (his A912a, `build311_horizontal_project_chip`): its place in the layouts that have no list is the line of the
-/// bar's `...` menu, and the keys, the palette and the chip's `Earlier sessions…` open the same panel. A press on that line, as a hand makes it.
-fn open_the_sessions_from_the_menu(cx: &mut TestAppContext, handle: AnyWindowHandle) {
-    click(cx, handle, "", "bar-more");
-    settle(cx, handle);
-    click(cx, handle, "", "sessions");
-    settle(cx, handle);
-}
-
-/// The strip keeps its panel at the left of the panes and has no group; the clock is gone, and the menu's line opens the panel.
+/// The strip keeps its panel at the left of the panes and has no group. MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock of the bar opens the panel
+/// again (`build311_horizontal_project_chip` had taken the button out and left the panel the menu's line and the keys), and a second press of it puts the panel away.
 #[gpui_kit::test]
-fn the_horizontal_layout_keeps_its_panel_opens_it_from_the_menus_line_and_has_no_clock_and_no_group(cx: &mut TestAppContext) {
+fn the_horizontal_layout_keeps_its_sessions_button_and_its_panel_and_has_no_group(cx: &mut TestAppContext) {
     let (_guard, handle, view) = window_of(cx, TabsLayout::Horizontal, false, 3, sessions_of("strip", 8));
     settle(cx, handle);
     let all = spots(cx, handle, "");
-    assert!(!all.contains_key("sessions"), "the bar has no Sessions button now: {:?}", all.keys().collect::<Vec<_>>());
+    assert!(all.contains_key("sessions"), "the bar has its Sessions button: {:?}", all.keys().collect::<Vec<_>>());
     assert!(!all.contains_key("side-earlier-head") && !all.contains_key("side-list"), "no list and no group");
-    open_the_sessions_from_the_menu(cx, handle);
+    click(cx, handle, "", "sessions");
+    settle(cx, handle);
     let all = spots(cx, handle, "");
-    assert!(sessions_open(cx, &view), "the menu's line opens the Sessions");
+    assert!(sessions_open(cx, &view), "the button opens the Sessions");
     assert!(all.contains_key("sessions-project") && all.contains_key("session-earlier-0"), "as a panel beside the panes: {:?}", all.keys().collect::<Vec<_>>());
     assert!(!all.contains_key("side-earlier-head"), "and not as a group");
     let panels = view.read_with(cx, |ws, _| ws.describe_panels());
@@ -526,17 +520,17 @@ fn the_horizontal_layout_keeps_its_panel_opens_it_from_the_menus_line_and_has_no
     assert!(!panels.contains("in the list"), "{panels}");
 }
 
-/// A list that is put away, or a window under 480 points, has no column in the layout: the Sessions are the panel, opened by the menu's line (a window of 470 points has the line,
-/// and the panel that it opens has no room beside 320 points of panes, as ever) or, where the corner has no `...` (the list that is put away), by the key's command; the clock
-/// is not drawn in either.
+/// A list that is put away, or a window under 480 points, has no column in the layout: the Sessions are the panel. MENDED to the new fact (`build_horizontal_sessions_door`, his A983c,
+/// rule 8): a window under 480 points has the strip, so the clock opens the panel (which has no room beside 320 points of panes in a window of 470, as ever), and the corner of a
+/// list that is put away has no clock (his A914c: the plus and the way back are all it has), so the key's command opens it there.
 #[gpui_kit::test]
-fn a_list_that_is_put_away_and_a_window_under_480_points_keep_the_panel_and_open_it_from_the_menus_line(cx: &mut TestAppContext) {
+fn a_list_that_is_put_away_keeps_the_panel_and_a_window_under_480_points_keeps_it_and_its_button(cx: &mut TestAppContext) {
     for (name, away, width) in [("put away", true, 1280.0), ("narrow", false, 470.0)] {
         let (_guard, handle, view) = window_at(cx, width, TabsLayout::Vertical, false, 3, sessions_of("away", 8));
         cx.update(|cx| view.update(cx, |ws, cx| { ws.sidebar.away = away; cx.notify(); }));
         settle(cx, handle);
         let all = spots(cx, handle, "");
-        assert!(!all.contains_key("sessions"), "{name}: the clock is drawn nowhere: {:?}", all.keys().collect::<Vec<_>>());
+        assert_eq!(all.contains_key("sessions"), !away, "{name}: the clock is the strip's and no corner's: {:?}", all.keys().collect::<Vec<_>>());
         assert!(!all.contains_key("side-earlier-head"), "{name}: no group");
         if away {
             // The corner of a list that is put away draws the list's way back and the plus and no `...`: the panel's doors there are the key (⌥⌘S, the command), the palette and the
@@ -544,11 +538,12 @@ fn a_list_that_is_put_away_and_a_window_under_480_points_keep_the_panel_and_open
             cx.update_window(handle, |_, window, cx| view.update(cx, |ws, cx| ws.run_command(crate::palette::Command::Sessions, window, cx))).expect("the window is open");
             settle(cx, handle);
         } else {
-            open_the_sessions_from_the_menu(cx, handle);
+            click(cx, handle, "", "sessions");
+            settle(cx, handle);
         }
         let all = spots(cx, handle, "");
         let panels = view.read_with(cx, |ws, _| ws.describe_panels());
-        assert!(sessions_open(cx, &view) && !panels.contains("in the list"), "{name}: the menu's line opened the panel and not a group: {panels}");
+        assert!(sessions_open(cx, &view) && !panels.contains("in the list"), "{name}: the door opened the panel and not a group: {panels}");
         assert!(!all.contains_key("side-earlier-head"), "{name}: no group: {:?}", all.keys().collect::<Vec<_>>());
         if away {
             assert!(all.contains_key("sessions-project") && panels.contains(" wide"), "{name}: the panel is drawn beside the panes: {panels} {:?}", all.keys().collect::<Vec<_>>());

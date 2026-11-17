@@ -120,12 +120,13 @@ fn the_bar_and_a_head_wear_the_rest_ink_and_no_other_button_of_the_window_does(c
     }
 }
 
-/// The names that a window of 1100 points with the tabs in the strip must have told, each at rest: the bar's (the new tab, the search, Files and the `...`; the clock is no button of
-/// a strip's bar since `build311_horizontal_project_chip`, his A912a) and a head's (the `...` and the close button, which a head always draws).
+/// The names that a window of 1100 points with the tabs in the strip must have told, each at rest: the bar's (the sessions, the new tab, the search, Files and the `...`; the clock was
+/// no button of a strip's bar from `build311_horizontal_project_chip`, his A912a, to `build_horizontal_sessions_door`, his A983c, which draws it again) and a head's (the `...` and the
+/// close button, which a head always draws).
 #[gpui_kit::test]
 fn the_buttons_that_every_window_draws_are_among_them(cx: &mut TestAppContext) {
     let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, false);
-    for name in ["new-tab", "palette", "files", "bar-more", "pane-move-91", "pane-close-91"] {
+    for name in ["sessions", "new-tab", "palette", "files", "bar-more", "pane-move-91", "pane-close-91"] {
         assert_eq!(told.get(name).copied(), Some(at_rest(&theme)), "{name}: {:?}", told.keys().collect::<Vec<_>>());
     }
 }
@@ -134,7 +135,9 @@ fn the_buttons_that_every_window_draws_are_among_them(cx: &mut TestAppContext) {
 #[gpui_kit::test]
 fn a_picked_button_of_the_bar_is_the_text_colour_as_it_was(cx: &mut TestAppContext) {
     let (told, theme) = pictures(cx, 1100.0, TabsLayout::Horizontal, true);
-    // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the Sessions panel has no button in the bar to stay lit, its doors are lines of menus.
-    assert_eq!(told.get("files").copied(), Some((theme.text, None)), "files: its panel is open: {:?}", told.get("files"));
-    assert!(!told.contains_key("sessions"), "the clock is no button of the bar: {:?}", told.keys().collect::<Vec<_>>());
+    // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the Sessions panel had no button in the bar to stay lit, its doors were lines of menus. MENDED
+    // again to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again and is lit while its panel is open, as Files is.
+    for name in ["files", "sessions"] {
+        assert_eq!(told.get(name).copied(), Some((theme.text, None)), "{name}: its panel is open: {:?}", told.get(name));
+    }
 }

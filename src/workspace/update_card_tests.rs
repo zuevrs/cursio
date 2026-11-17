@@ -275,7 +275,9 @@ fn click_beside(cx: &mut TestAppContext, handle: AnyWindowHandle, x: f32, y: f32
 fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_kept(cx: &mut TestAppContext) {
     // The first window has no mark (a version that has had its card and the switch of the settings is not what is tested here): the buttons
     // the bar keeps at each width are what the second one must keep too, with the mark in front of them.
-    let widths = [700.0_f32, 640.0, 600.0, 560.0, 520.0, 480.0, 479.0, 460.0, 444.0, 420.0, 360.0, 330.0];
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): 330 is gone from the sample. The clock stands at the left of the strip again and takes 36 points of the row,
+    // so the search and the one menu, which never give way, need a window of 360 with the dot in front of them (the app opens none under 560).
+    let widths = [700.0_f32, 640.0, 600.0, 560.0, 520.0, 480.0, 479.0, 460.0, 444.0, 420.0, 360.0];
     let mut without = Vec::new();
     {
         let (_guard, handle, workspace, _path) = open(cx, 700.0, "bare", true);
@@ -293,6 +295,10 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         }
     }
     let (_guard, handle, _workspace, _path) = open(cx, 700.0, "marked", true);
+    // What the dot costs the bar at each width of the sample, read after the loop (a window of 479 points tells nothing about one of 460, so the whole table is in the message).
+    let mut costs: Vec<(f32, Vec<String>)> = Vec::new();
+    // What the bar keeps at the width before (the sample is in falling order): a narrower window never keeps a button that the wider one took away, while the mark is the dot alone.
+    let mut wider: Option<(f32, Vec<String>)> = None;
     for (&width, kept) in widths.iter().zip(&without) {
         resize_to(cx, handle, width);
         let all = boxes(cx, handle);
@@ -307,7 +313,7 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         assert!(more[0] + more[2] <= width && search[0] + search[2] <= more[0], "{width}: {search:?} {more:?}");
         assert!(mark[0] + mark[2] <= search[0], "{width}: the mark is before the search: {mark:?} {search:?}");
         assert!(mark[0] >= 0.0, "{width}: {mark:?}");
-        // What the bar kept without the mark it keeps with it. (The strip's chip is not one of these buttons: under 540 points it gives its words up, `strip_scope::COMPACT_UNDER`.)
+        // What the bar kept without the mark it keeps with it. (The strip's chip is not one of these buttons: under 576 points it gives its words up, `strip_scope::COMPACT_UNDER`.)
         let now: Vec<String> = all.keys().filter(|name| ["palette", "files", "bar-more", "bar-board"].contains(&name.as_str())).cloned().collect();
         let before: Vec<String> = kept.clone();
         let lost: Vec<&String> = before.iter().filter(|name| !now.contains(name)).collect();
@@ -322,13 +328,21 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the strip's chip at the left (the folder and its dot under 480 points, 64 points with its gap)
         // takes more of the row than the clock did (36), so from 412 to 443 the dot costs the bar the board (seen at 420); the range that is pinned begins at 444, the lowest width of
         // the sample at which the bar keeps all of what it kept.
-        if (444.0..480.0).contains(&width) {
-            assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: lost {lost:?}");
+        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes the 36 points that the range of 444 to 479 was, so no width of the sample under 480 is
+        // known to keep all of what it kept; what is pinned below is the order in which the bar takes buttons away, which the clock does not change.
+        costs.push((width, lost.iter().map(|name| name.to_string()).collect()));
+        if let Some((wider_width, wider_kept)) = wider.as_ref().filter(|(wider_width, _)| width < 480.0 && *wider_width < 480.0) {
+            assert!(now.iter().all(|name| wider_kept.contains(name)), "{width} keeps {now:?}, which {wider_width}, a wider window, does not: {wider_kept:?}");
         }
+        wider = Some((width, now.clone()));
         // A tab strip is drawn from the narrowest window to the widest: the mark never lies over what stands before it.
         if let Some(tabs_end) = all.get("tab-strip").map(|strip| strip[0] + strip[2]) {
             assert!(tabs_end <= mark[0] + 0.5, "{width}: the tabs end at {tabs_end}, the mark begins at {}", mark[0]);
         }
+    }
+    // The door goes before the files (`chrome_buttons::BAR_ORDER`): the bar never keeps the board's button where it took the files' away.
+    for (width, lost) in &costs {
+        assert!(!lost.iter().any(|name| name == "files") || lost.iter().any(|name| name == "bar-board"), "{width}: the board goes before the files: {costs:?}");
     }
 }
 

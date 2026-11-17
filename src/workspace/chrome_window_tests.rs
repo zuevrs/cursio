@@ -362,17 +362,20 @@ fn the_board_comes_back_while_something_waits_and_goes_again() {
 /// the calm set; and each width draws what the old rule drew (the board down to a window of 376, the files down to 328; the new task and the layout button are no buttons since fix417).
 #[gpui_kit::test]
 fn the_buttons_of_the_bar_never_overlap_at_any_width(cx: &mut TestAppContext) {
-    const NAMES: [&str; 7] = ["strip-scope-chip", "tabs-all", "new-tab", "palette", "files", "bar-board", "bar-more"];
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is a button of the strip's bar again, and it stands before the scope's chip at every width.
+    const NAMES: [&str; 8] = ["sessions", "strip-scope-chip", "tabs-all", "new-tab", "palette", "files", "bar-board", "bar-more"];
     let calm = Hidden::calm(Place::Bar);
     let calm: Vec<&str> = calm.written().iter().map(String::as_str).collect();
     for (set, hidden) in [("nothing hidden", Some(&[][..])), ("the calm set", Some(&calm[..]))] {
-        for width in [300.0, 360.0, 410.0, 520.0, 700.0, 1100.0] {
+        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes 36 points of the strip's row, so the narrowest window of the sample is 330 (at 300 the left
+        // group ended past the search, which the app never shows, for it opens no window under 560) and the board's button needs 36 points more than the 376 it needed: 412.
+        for width in [330.0, 360.0, 396.0, 450.0, 520.0, 700.0, 1100.0] {
             let (_guard, handle, _workspace) = scene(cx, width, &[1], hidden, None);
             let boxes = spots(cx, handle, "");
             let there: Vec<(&str, [f32; 4])> = NAMES.iter().filter_map(|name| boxes.get(*name).map(|at| (*name, *at))).collect();
             let has = |name: &str| there.iter().any(|(there, _)| *there == name);
             assert!(has("palette") && has("bar-more"), "{set} at {width}: the search and the one menu are never taken away: {there:?}");
-            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= 376.0, "{set} at {width}: {there:?}");
+            assert_eq!(has("bar-board"), set == "nothing hidden" && width >= 412.0, "{set} at {width}: {there:?}");
             assert!(!boxes.contains_key("bar-new-task") && !boxes.contains_key("tabs-layout"), "{set} at {width}: a new task and the layout button are no buttons of the bar: {:?}", boxes.keys().collect::<Vec<_>>());
             for (n, (name, at)) in there.iter().enumerate() {
                 assert!(at[0] >= -0.5 && at[0] + at[2] <= width + 0.5, "{set} at {width}: {name} {at:?} is outside the window");
@@ -421,11 +424,12 @@ fn customize_view_opens_its_six_lists_and_the_list_of_buttons_has_a_line_for_eac
     }
     click(cx, handle, "customize-", "customize-tab-buttons");
     let bar = drawn(cx, handle, "customize-");
-    for line in ["customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files", "customize-reset-bar"] {
+    // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock is the strip's button again, so its row is the first of the list.
+    for line in ["customize-button-sessions", "customize-button-new-tab", "customize-button-palette", "customize-button-bar-board", "customize-button-files", "customize-reset-bar"] {
         assert!(bar.contains(&line.to_string()), "{line}: {bar:?}");
     }
-    // build311_horizontal_project_chip (his A912a): the clock and the bar's own project chip are not drawn in the strip, so Customize View has no row for them (no button to hide).
-    for line in ["customize-button-sessions", "customize-button-projects-chip"] {
+    // build311_horizontal_project_chip (his A912a): the bar's own project chip is not drawn in the strip (the scope's chip is nobody's to hide), so Customize View has no row for it.
+    for line in ["customize-button-projects-chip"] {
         assert!(!bar.contains(&line.to_string()), "{line} is no button of the strip now: {bar:?}");
     }
     // fix417 (his A852, rule 8): a new task and the layout button are no buttons, so the list has no line for them.
@@ -475,8 +479,9 @@ fn a_check_in_tab_buttons_or_pane_buttons_keeps_customize_view_open_press_after_
     let (heard, _listening) = listen(cx, &workspace);
     open_customize(cx, handle, &workspace);
     click(cx, handle, "customize-", "customize-tab-buttons");
-    // Mended to the new fact by build311_horizontal_project_chip (his A912a, rule 8): the clock has no line here any more, the plus stands in its place.
-    for line in ["customize-button-bar-board", "customize-button-files", "customize-button-new-tab", "customize-button-bar-board"] {
+    // Mended to the new fact by build311_horizontal_project_chip (his A912a, rule 8): the clock had no line here, the plus stood in its place. MENDED again to the new fact
+    // (`build_horizontal_sessions_door`, his A983c, rule 8): the clock has its line again, and it is one of the presses.
+    for line in ["customize-button-bar-board", "customize-button-files", "customize-button-sessions", "customize-button-bar-board"] {
         click(cx, handle, "customize-", line);
         assert!(drawn(cx, handle, "customize-").contains(&"customize-reset-bar".to_string()), "the list of the bar is still open after {line}");
     }

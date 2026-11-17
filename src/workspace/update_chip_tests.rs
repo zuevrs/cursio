@@ -147,10 +147,34 @@ fn under_480_points_the_chip_is_the_green_dot_alone_and_has_no_marks_in_it(cx: &
         assert!(near(update_notice::mark_room_of(6, true), CONTROL + crate::controls::SM), "and it takes the room it always took");
     }
     // A window of 480 points has the chip, in the room that the bar gives it. (The room is there because the strip's chip, at the left of the tabs, is the folder and its dot alone under
-    // 540 points, `strip_scope::COMPACT_UNDER`: with its words it took 85 points more and `bar-more` stood 25 points over the edge of a window of 480.)
+    // 576 points, `strip_scope::COMPACT_UNDER`, which was 540 before the clock stood at the left of the strip again: with its words the chip took 85 points more and `bar-more` stood 25 points
+    // over the edge of a window of 480.)
     let (_guard, handle, _, _) = open(cx, 480.0, "chip-480", record(NEWEST, five()), true);
     let all = boxes(cx, handle);
     assert!(near(all["update-mark"][2], update_notice::chip_width(6)) && drawn(&all, "update-mark-app"), "{:?}", all.keys().collect::<Vec<_>>());
     let (chip, search, more) = (all["update-mark"], all["palette"], all["bar-more"]);
     assert!(chip[0] + chip[2] <= search[0] && search[0] + search[2] <= more[0] && more[0] + more[2] <= 480.0, "{chip:?} {search:?} {more:?}");
+}
+
+/// The chip of Cursio and five agents stands inside every window from 480 points up, beside the clock, the strip's chip, the search and the menu, and no part of the bar's row lies over
+/// another (`build_horizontal_sessions_door`, his A983c: the clock takes 36 points at the left of the strip again, and `strip_scope::COMPACT_UNDER` was set when it was not there: at 540
+/// the right group stood a point past the edge, so the width is 576 now). The widths are where the room of the row runs out: the edge of the compact chip (575 and 576, 539 and 540
+/// where it was before the clock) and the rest.
+#[gpui_kit::test]
+fn the_chip_of_five_agents_stands_inside_a_window_from_480_points_with_the_clock_and_the_strips_chip(cx: &mut TestAppContext) {
+    let mut over = Vec::new();
+    for width in [480.0_f32, 500.0, 520.0, 539.0, 540.0, 541.0, 560.0, 575.0, 576.0, 577.0, 600.0, 700.0, 1000.0] {
+        let (_guard, handle, _, _) = open(cx, width, &format!("chip-at-{width}"), record(NEWEST, five()), true);
+        let all = boxes(cx, handle);
+        let row: Vec<(&str, [f32; 4])> = ["sessions", "strip-scope-chip", "update-mark", "palette", "bar-more"]
+            .into_iter()
+            .map(|name| (name, all.get(name).copied().unwrap_or_else(|| panic!("{width}: the bar draws {name}: {:?}", all.keys().collect::<Vec<_>>()))))
+            .collect();
+        let end = row.iter().map(|(_, spot)| spot[0] + spot[2]).fold(0.0_f32, f32::max);
+        let lies_over: Vec<String> = row.windows(2).filter(|pair| pair[0].1[0] + pair[0].1[2] > pair[1].1[0] + 0.5).map(|pair| format!("{} over {}", pair[0].0, pair[1].0)).collect();
+        if end > width + 0.5 || !lies_over.is_empty() {
+            over.push(format!("{width}: the row ends at {end:.1}, {lies_over:?}, {row:?}"));
+        }
+    }
+    assert!(over.is_empty(), "{over:#?}");
 }
