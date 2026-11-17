@@ -78,6 +78,10 @@ use crate::wire::AgentState;
 
 pub use self::child::{Stage, stage_of};
 pub use self::cli::command;
+pub(crate) use self::cli::exit_words;
+// The band of a Thread reads the code back from the note that the engine made of it.
+#[cfg(feature = "gui")]
+pub(crate) use self::cli::exit_code_of;
 // The server's tests ask whether a saved session would draw a report of a helper as a message of the person (`server::wake_words_tests`).
 #[cfg(test)]
 pub(crate) use self::transcript::is_subagent_wake_prompt;

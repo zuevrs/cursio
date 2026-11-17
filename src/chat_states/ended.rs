@@ -50,7 +50,7 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
         Why::NotInstalled => format!("{agent} is not installed"),
         Why::TimedOut => did_not_start_line(agent),
         Why::Stopped => match code.filter(|code| *code != 0) {
-            Some(code) => format!("{agent} stopped (exit code {code})"),
+            Some(code) => format!("{agent} stopped (exit code {})", crate::acp::exit_words(code)),
             None => format!("{agent} stopped"),
         },
     }
@@ -161,7 +161,7 @@ pub fn exit_code_in(log: &ChatLog) -> Option<i32> {
     log.items.iter().rev().find_map(|item| match item {
         Item::Note { text, bad: true } => {
             let rest = text.trim().strip_prefix(ENDED_WITH)?;
-            rest.split(')').next()?.trim().parse().ok()
+            crate::acp::exit_code_of(rest)
         }
         _ => None,
     })
@@ -575,6 +575,21 @@ mod tests {
         assert_eq!(exit_code_in(&log(vec![Item::Said("the agent ended (exit code 9)".to_string())])), None, "what the agent said is not the engine's");
         // The last one counts: a thread that was resumed and ended again.
         assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 3)", true), said("the agent ended (exit code 4)", true)])), Some(4));
+    }
+
+    #[test]
+    fn a_status_that_windows_ended_the_agent_with_is_in_the_band_in_words_and_is_read_back_from_the_note_of_the_engine() {
+        let said = |text: &str| Item::Note { text: text.to_string(), bad: true };
+        let log = |items: Vec<Item>| ChatLog { items, ..ChatLog::default() };
+        // Windows says the status in hex and in words, and the band has the code back from them and says them again; elsewhere there is no such status and a code is a number.
+        let code = 0xC000_0135_u32 as i32;
+        let note = format!("the agent ended (exit code {})", crate::acp::exit_words(code));
+        assert_eq!(exit_code_in(&log(vec![said(&note)])), Some(code), "{note}");
+        let line = ended_line("Claude Code", Some(code), Why::Stopped);
+        assert_eq!(line, format!("Claude Code stopped (exit code {})", crate::acp::exit_words(code)));
+        assert_eq!(line.contains("0xC0000135, a library it needs was not found"), cfg!(windows), "{line}");
+        // The words of Windows are read the same wherever they are met.
+        assert_eq!(exit_code_in(&log(vec![said("the agent ended (exit code 0xC0000005, access violation); the first it printed was: x")])), Some(0xC000_0005_u32 as i32));
     }
 
     /// A conversation as the engine tells it.
