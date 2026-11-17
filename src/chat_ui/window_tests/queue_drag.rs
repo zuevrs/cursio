@@ -171,7 +171,9 @@ fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_who
     let boxes = cx
         .update_window(handle, |_, window, cx| {
             window.render_frame(cx);
-            for words in ["one", "two", "three"] {
+            // MENDED to the new fact of the first words: the first message said before the agent is up stands in the Thread as a row of its own (`show_first_words`) and the
+            // strip lists the rest, so a fourth line is said for the strip to have three, as it had when it listed all that waited.
+            for words in ["one", "two", "three", "four"] {
                 view.update(cx, |view, cx| {
                     view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
                     view.empty = false;
@@ -184,7 +186,7 @@ fn the_lines_that_wait_for_the_agent_to_come_up_are_carried_among_themselves_who
     let (end, over) = carry_to(cx, handle, &boxes, "chat-queued-row-2", "chat-queued-row-0");
     assert!(over.contains_key("chat-queue-landing"), "the blue line shows here too: {:?}", names_with(&over, "chat-queue"));
     release(cx, handle, end);
-    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["three", "one", "two"], "the line that waits for the agent went to the first place, whole");
+    assert_eq!(cx.update(|cx| view.read(cx).held_words()), ["one", "four", "two", "three"], "the line that waits for the agent went to the first place of the strip, whole, and the message that is a row of the Thread stayed before them");
     assert!(moves_told().is_empty(), "the program has none of them: it is not up");
 }
 

@@ -32,6 +32,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("work-still-*", "a mark that tells work, as one dot that stands still (`work_motion::dots`: the pill's, a tab's, a head's), 12 across: a picture to look at, and what it stands in takes the press"),
     ("work-turning-*", "a mark that tells work, as the grid of dots that turns (`work_motion::dots`), the box of the dot that stands still: a picture to look at"),
     ("chat-head-*", "the mark and name of the agent over its turn (`chat-head-ROW-AGENT`, 20 high): words to read, so that a script can tell who said a turn"),
+    // Added with the lines that wait being taken by hand (build316 item 7, b2065): the sign is a drawing, the whole line (`queue-line-N`) is what the hand takes.
+    ("chat-queue-grip-*", "the sign at the head of a line that waits (the arrow, and the grip in its place while the pointer is on the line), 16 across: a picture of what the line is, and the whole line takes the drag"),
 ];
 
 /// A press and a let-go at a point of the window.

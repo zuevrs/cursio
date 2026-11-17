@@ -119,6 +119,7 @@ impl ChatView {
 }
 
 /// An action of the line that is words and no box, as `more` is: the quiet ink, the ink of the text under the pointer, a Tab stop with its ring, and its own name.
+/// The line is drawn while the Thread is drawn, so the Tab stop is asked of `this` and never of the Thread through its handle, which cannot be read then.
 #[allow(clippy::too_many_arguments)]
 fn quiet_action(
     id: &'static str,
@@ -126,11 +127,12 @@ fn quiet_action(
     label: String,
     ink: gpui_kit::Hsla,
     theme: Theme,
+    this: &ChatView,
     view: &WeakEntity<ChatView>,
     press: impl Fn(&mut ChatView, &mut Context<ChatView>) + 'static,
     cx: &App,
 ) -> AnyElement {
-    let handle = view.read_with(cx, |this, cx| this.stop_handle(&format!("{id}-{ix}"), cx)).unwrap_or_else(|_| cx.focus_handle());
+    let handle = this.stop_handle(&format!("{id}-{ix}"), cx);
     let view = view.clone();
     let action = div()
         .id((id, ix))
@@ -152,14 +154,14 @@ fn quiet_action(
 }
 
 /// The second action of a limit line: `Resume at 18:40`.
-pub(super) fn offer_button(ix: usize, at: &str, resets_at: i64, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
-    quiet_action("chat-limit-resume", ix, offer_words(at), theme.text, theme, view, move |this, cx| this.resume_press(ix, resets_at, cx), cx)
+pub(super) fn offer_button(ix: usize, at: &str, resets_at: i64, theme: Theme, this: &ChatView, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+    quiet_action("chat-limit-resume", ix, offer_words(at), theme.text, theme, this, view, move |this, cx| this.resume_press(ix, resets_at, cx), cx)
 }
 
 /// What the line says while it waits: `Resuming at 18:40 · Cancel`. The words are the line's own ink, the rest is quiet.
-pub(super) fn armed_line(ix: usize, at: &str, theme: Theme, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
+pub(super) fn armed_line(ix: usize, at: &str, theme: Theme, this: &ChatView, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let words = named(div().flex_none().text_color(theme.text).child(SharedString::from(armed_words(at))), || "chat-limit-resuming".to_string());
-    let cancel = quiet_action("chat-limit-resume-cancel", ix, tr!(CANCEL).to_string(), dim(theme), theme, view, |this, cx| this.resume_cancel(cx), cx);
+    let cancel = quiet_action("chat-limit-resume-cancel", ix, tr!(CANCEL).to_string(), dim(theme), theme, this, view, |this, cx| this.resume_cancel(cx), cx);
     div()
         .flex_none()
         .flex()
