@@ -25,10 +25,10 @@ fn tell_bar(view: &Entity<ChatView>, cx: &mut App, bar: Bar) {
 }
 
 /// What the line says (the names of its probe after `chat-live-says-`) once it has had the time to change its words: it holds the words that it shows for 300 ms after a frame first sees
-/// new ones, so the first frame is drawn at once and the second a hold later.
+/// new ones, so the first frame is drawn at once and the second a hold later (400 ms, a margin over the 300).
 fn says_after(window: &mut Window, cx: &mut App) -> Vec<String> {
     let mut boxes: Drawn = Drawn::new();
-    for ms in [0, 300] {
+    for ms in [0, 400] {
         widgets::advance_clock(Duration::from_millis(ms));
         boxes = frames_of(window, cx);
     }
