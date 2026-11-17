@@ -1268,7 +1268,11 @@ impl Workspace {
             cx.notify();
             return;
         }
-        if self.files.list_rows > 0 {
+        if self.files.card.tree_folded && self.files.tree.is_some() {
+            // A tree folded into its root row has no row to put the keyboard on: it goes to the root row, which Enter and Space open again.
+            let focus = self.card_stop_handle("files-root", cx);
+            window.focus(&focus, cx);
+        } else if self.files.list_rows > 0 {
             let list = self.files_list(cx);
             let focus = self.card_stop_handle("files-tree", cx);
             list.update(cx, |list, cx| {

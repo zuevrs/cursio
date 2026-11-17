@@ -291,7 +291,16 @@ const BOX_SIDE: f32 = 6.0;
 const ROOM_MARGIN: f32 = 4.0;
 
 /// How big the letters of a name are, in design points.
-const NAME_SIZE: f32 = 13.0;
+pub const NAME_SIZE: f32 = 13.0;
+
+/// How far each level of folders stands in from the one over it, in design points: the middle of a folder's arrow is where the guide of the level under it is drawn.
+pub const INDENT: f32 = 14.0;
+
+/// Where the guides of a row that is `level` folders deep stand, in design points from the row's left edge: one for each folder over it (the root row of the tree is the first), under the
+/// middle of that folder's arrow, so that each is a hairline of one point and the rows one over another make one line down the tree (design65, his A949j).
+pub fn guide_xs(level: usize) -> Vec<f32> {
+    (0..level).map(|folder| design::SM + folder as f32 * INDENT + crate::controls::ICON_SMALL / 2.0).collect()
+}
 
 /// How wide the name of a changed file may be in the list of the changes before its folders (the name's own `max_w` in `row`).
 const LISTED_NAME_MOST: f32 = 150.0;
@@ -300,7 +309,7 @@ const LISTED_NAME_MOST: f32 = 150.0;
 /// points stand after the name (git's letter or its dot, and the gap before it): what is left of the width when the box of the tree, the
 /// row's own padding, the arrow, the icon and their gaps have taken theirs. In design points, as the panel's width is.
 fn name_room(panel: f32, depth: usize, after: f32) -> f32 {
-    let before = design::SM + depth as f32 * 14.0 + crate::controls::ICON_SMALL + design::XS + crate::controls::ICON + design::XS;
+    let before = design::SM + depth as f32 * INDENT + crate::controls::ICON_SMALL + design::XS + crate::controls::ICON + design::XS;
     (panel - 2.0 * BOX_SIDE - before - design::SM - after - ROOM_MARGIN).max(0.0)
 }
 
@@ -372,22 +381,36 @@ pub fn row_height() -> f32 {
 fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown, window: &Window) -> ListItem {
     let theme = shown.theme;
     let id = entry.item().id.clone();
-    let indent = design::SM + entry.depth() as f32 * 14.0;
+    // The root row (`files_view::root_row`) is the level 0 and the first row of the tree the level 1: every row stands one level in under it.
+    let level = entry.depth() + 1;
+    let indent = design::SM + level as f32 * INDENT;
+    // A row of 26 points has the corner of a small thing (design60: 6 up to 26 points tall, 10 from 28), and the room before its words is the content's own, so that the guides, which are
+    // drawn in the content from its left edge, stand where the row's edge is.
     let line = ListItem::new(("file", ix))
         .h(px(row_height()))
         .py(px(0.0))
-        .pl(px(indent))
+        .pl(px(0.0))
         .pr(px(design::SM))
-        .rounded(px(design::R_CONTROL))
+        .rounded(px(design::R_SMALL))
         .when(pressed && !picked, |line| line.bg(design::selected(&theme, Tone::Raised)))
         .when(picked && shown.focused, |line| line.shadow(crate::controls::focus_ring(&theme)));
+    // The hairlines of the levels, one point wide at 6 per cent of the ink (`design::line`), over the whole height of the row.
+    let guides = |theme: &Theme| {
+        guide_xs(level).into_iter().map(|x| div().absolute().top_0().left(px(x)).w(px(1.0)).h_full().bg(design::line(theme, Tone::Panel))).collect::<Vec<_>>()
+    };
     // What stands where a row would be: it says so, and is not a thing to click.
     if !is_path(&id) {
         return line.child(
             div()
-                .pl(px(15.0))
+                .relative()
+                .w_full()
+                .h(px(row_height()))
+                .pl(px(indent + 15.0))
+                .flex()
+                .items_center()
                 .text_size(px(11.5))
                 .text_color(theme.text_faint)
+                .children(guides(&theme))
                 .child(entry.item().label.clone()),
         );
     }
@@ -421,16 +444,18 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
     let icon_ink = icon_ink(shown.icons, &label, dir, &theme);
     // A name that is wider than its row has its middle taken out, so that its extension is seen and the end of it is not clipped.
     let whole = name.clone();
-    let name = row_name(window, name, shown.width, listed, entry.depth(), mark.is_some(), below);
+    let name = row_name(window, name, shown.width, listed, level, mark.is_some(), below);
     // The name that was cut says all of it when it is rested on, sooner than the other tips (`widgets::tip_of`), and not while a menu is open.
     let cut_tip = name_tip(&whole, &name).filter(|_| !shown.menu_open);
     let content = div()
         .relative()
         .w_full()
         .h(px(row_height()))
+        .pl(px(indent))
         .flex()
         .items_center()
         .gap(px(design::XS))
+        .children(guides(&theme))
         .child(if dir {
             glyph(if open { assets::CHEVRON_DOWN } else { assets::CHEVRON_RIGHT }, crate::controls::ICON_SMALL, theme.text_faint).into_any_element()
         } else {
@@ -458,12 +483,11 @@ fn row(ix: usize, entry: &TreeEntry, picked: bool, pressed: bool, shown: &Shown,
                 .when(listed, |this| this.flex_none().max_w(px(LISTED_NAME_MOST)))
                 .when(!listed, |this| this.flex_1())
                 .text_color(match tint {
-                    // A changed file is told by its letter (and, in the Changes view, by its place in the list); its name is only
-                    // brighter than the others' and is no longer orange or green as well: three colours in a narrow list were noise.
+                    // A changed file is told by its letter (and, in the Changes view, by its place in the list); its name is no longer orange or green as well: three colours in a narrow list
+                    // were noise. The names of folders and of files are one ink (design65, his A949j: the icon tells which is which), and only a name that begins with a dot is quieter.
                     Some(_) => theme.text,
                     None if label.starts_with('.') => theme.text_faint,
-                    None if dir => theme.text,
-                    None => theme.text_dim,
+                    None => theme.text,
                 })
                 .child(SharedString::from(name)),
         )
@@ -771,5 +795,24 @@ mod tests {
             *clicks.borrow(),
             [(PathBuf::from("/p/a.rs"), Click::Read), (PathBuf::from("/p/b.rs"), Click::Pick), (PathBuf::from("/p/c.rs"), Click::Range)]
         );
+    }
+
+    /// The guides (design65, his A949j): a row has one for each folder over it, the root row of the tree counted as the first, each under the middle of that folder's arrow, so that the rows
+    /// one over another make one hairline down the tree, and a level is as far from the next as a name is (`INDENT`).
+    #[test]
+    fn the_guides_of_a_row_stand_under_the_arrows_of_the_folders_over_it_one_level_apart() {
+        assert!(guide_xs(0).is_empty(), "the root row has no folder over it");
+        assert_eq!(guide_xs(1), [design::SM + crate::controls::ICON_SMALL / 2.0], "a row of the first level has the guide of the root row's arrow");
+        let three = guide_xs(3);
+        assert_eq!(three.len(), 3);
+        for pair in three.windows(2) {
+            assert_eq!(pair[1] - pair[0], INDENT, "one level apart, as the names are: {three:?}");
+        }
+        for level in 0..4usize {
+            let arrow_begins = design::SM + level as f32 * INDENT;
+            assert_eq!(guide_xs(level + 1)[level], arrow_begins + crate::controls::ICON_SMALL / 2.0, "the guide of level {level} is under the middle of its arrow");
+        }
+        // The names of the next level begin one level in: the room before a name is the row's own padding, the arrows of the levels, the arrow, the icon and the two gaps.
+        assert_eq!(name_room(260.0, 1, 0.0) - name_room(260.0, 2, 0.0), INDENT);
     }
 }

@@ -150,6 +150,53 @@ impl Workspace {
         self.card_stop("files-search", button, controls::RADIUS, window, cx, |this, window, cx| this.find_file(window, cx)).into_any_element()
     }
 
+    /// The row over the tree: the folder and, faint after it, its branch. It is the first level of the tree (a folder, as its folders are), 26 points tall as every row is, and it folds the
+    /// whole tree into itself and opens it again (a click, the arrow, Enter and Space on it). The name of the folder is the tree's own here: the bar, the head of the pane and the panel at the
+    /// left say it for the project.
+    fn root_row(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let tree = self.files.tree.as_ref()?;
+        let theme = self.theme;
+        let folded = self.files.card.tree_folded;
+        let name = SharedString::from(self.project_name(""));
+        let branch = tree.branch().map(|branch| SharedString::from(branch.to_string()));
+        let ink = files_list::icon_ink(self.config.file_icons, &name, true, &theme);
+        let row = div()
+            .id("files-root")
+            .h(px(files_list::row_height()))
+            .flex_none()
+            .mx(px(6.0))
+            .px(px(design::SM))
+            .flex()
+            .items_center()
+            .gap(px(design::XS))
+            .rounded(px(controls::RADIUS))
+            .cursor_pointer()
+            .hover_tone(&theme, Tone::Panel)
+            .pressed_tone(&theme, Tone::Panel)
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.fold_tree(cx)))
+            .child(glyph(if folded { assets::CHEVRON_RIGHT } else { assets::CHEVRON_DOWN }, controls::ICON_SMALL, theme.text_faint))
+            .child(glyph(if folded { assets::FOLDER } else { assets::FOLDER_OPEN }, controls::ICON, ink))
+            .child(div().min_w_0().flex_shrink(1.0).truncate().text_size(px(files_list::NAME_SIZE)).text_color(theme.text).child(name))
+            .children(branch.map(|branch| {
+                div().min_w_0().flex_shrink(1.0).truncate().ml(px(design::XS)).text_size(px(11.5)).text_color(theme.text_faint).child(branch)
+            }));
+        let row = probe::named(row, || "files-root".to_string());
+        Some(self.card_stop("files-root", row, controls::RADIUS, window, cx, |this, _, cx| this.fold_tree(cx)).flex_none().into_any_element())
+    }
+
+    /// The root row folds the tree into itself, or opens it again.
+    pub(super) fn fold_tree(&mut self, cx: &mut Context<Self>) {
+        self.files.card.tree_folded = !self.files.card.tree_folded;
+        cx.notify();
+    }
+
+    /// What a script is told of the root row: the folder, its branch where it is known, and whether the tree is open.
+    pub(super) fn root_describe(&self, out: &mut String, _cx: &gpui_kit::App) {
+        let Some(tree) = self.files.tree.as_ref() else { return };
+        let branch = tree.branch().map(|branch| format!(" {branch}")).unwrap_or_default();
+        out.push_str(&format!("files root: {}{branch} ({})\n", self.project_name(""), if self.files.card.tree_folded { "folded" } else { "open" }));
+    }
+
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
     /// project, which is where the others are gone to from, with the way to a new session; and under it the one field of the list with
     /// its funnel (`sessions_head`). The branch is for the pane's header to say, and the bar's button puts the panel away.
@@ -507,9 +554,11 @@ impl Workspace {
                         .flex()
                         .flex_col()
                         .children(trouble)
-                        // The line that a new file or folder is named in stands under the head, where the buttons that ask for it are (they are in the head, and the foot is gone).
+                        // The root row is the first level of the tree; the line that a new file or folder is named in stands under it, near the buttons that ask for it (they are in the head,
+                        // and the foot is gone). A tree folded into its root row has no body.
+                        .children(self.root_row(window, cx))
                         .children(self.new_row(window, cx))
-                        .child(tree_box)
+                        .children((!self.files.card.tree_folded).then_some(tree_box))
                         .children(self.choice_bar(cx))
                         .into_any_element()
                 }
