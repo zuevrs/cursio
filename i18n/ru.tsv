@@ -28,6 +28,12 @@ Once a day Cursio asks GitHub, npm and your agents' download pages which version
 {names} tells Cursio by itself: only the note at the start of a session is written for it.	{names} сам сообщает Cursio о себе: для него записывается только заметка в начале сессии.
 {names} tells Cursio by itself: only its skill and the note at the start of a session are written for it.	{names} сам сообщает Cursio о себе: для него записываются только навык и заметка в начале сессии.
 
+# The line under the marks: who is ready (one word for one agent and one for many), who has to sign in, and the `and` of a list of names (src/welcome/plan.rs, src/firstrun.rs)
+{name} is ready	{name} готов
+{names} are ready	{names} готовы
+{name} needs sign-in	{name}: нужно войти
+{first} and {last}	{first} и {last}
+
 # Node.js, where a Thread needs it
 Node.js was not found, and the Thread of {names} needs it: get it at {url}, then start Cursio again.	Node.js не найден, а Thread для {names} без него не работает: скачайте его на {url} и снова запустите Cursio.
 Node.js was not found, and the Threads of {names} need it: get it at {url}, then start Cursio again.	Node.js не найден, а Threads для {names} без него не работают: скачайте его на {url} и снова запустите Cursio.

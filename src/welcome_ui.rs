@@ -467,6 +467,12 @@ impl WelcomeView {
         cx.notify();
     }
 
+    /// The agents that are ready and for which setting up did not fail: the line that says who is ready names these and no others, so that no red line stands under
+    /// a word that says an agent is ready.
+    fn ready_and_not_failed(&self, readiness: &plan::Readiness) -> Vec<Agent> {
+        readiness.ready.iter().copied().filter(|agent| !self.failed.iter().any(|(failed, _)| failed == agent)).collect()
+    }
+
     /// What the welcome says, for tests and scripts: each agent and how it stands, the line under the marks, the switch, and what
     /// "What exactly?" shows when it is open.
     pub fn describe(&self) -> String {
@@ -509,7 +515,7 @@ impl WelcomeView {
                     }
                 }
             }
-        } else if let Some(line) = plan::ready_line(&readiness.ready) {
+        } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
             out.push_str(&format!("  line: {line}\n"));
         }
         for agent in &readiness.needs_sign_in {
@@ -1016,7 +1022,7 @@ impl Render for WelcomeView {
             parts.push(self.line(tr!(LOOKING)).text_color(theme.text_dim).into_any_element());
         } else if none {
             parts.push(self.line(plan::none_found()).into_any_element());
-        } else if let Some(line) = plan::ready_line(&readiness.ready) {
+        } else if let Some(line) = plan::ready_line(&self.ready_and_not_failed(&readiness)) {
             parts.push(self.line(line).into_any_element());
         }
         if settled {

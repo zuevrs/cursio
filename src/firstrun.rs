@@ -335,12 +335,12 @@ pub const SHOW_HOW_TO_INSTALL: &str = "Show how to install";
 /// script is `agent-install-terminal-ID` in all three places, and it is drawn only where the agent's card has a line.
 pub const INSTALL_IN_A_TERMINAL: &str = "Install in a terminal";
 
-/// Names in a sentence: `A`, `A and B`, `A, B and C`.
+/// Names in a sentence: `A`, `A and B`, `A, B and C`, with the `and` of the window's language (`A и B`).
 pub fn and_list(names: &[&str]) -> String {
     match names {
         [] => String::new(),
         [only] => (*only).to_string(),
-        [first @ .., last] => format!("{} and {last}", first.join(", ")),
+        [first @ .., last] => tr_f!("{first} and {last}", first = first.join(", "), last = last),
     }
 }
 
