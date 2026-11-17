@@ -236,6 +236,9 @@ pub(crate) struct Spec {
     pub way_on: WayOn,
     /// The agent asked this and does not wait for the answer (`Shape::later`): the foot says that it can keep working.
     pub later: bool,
+    /// The card is the approval of a plan that is answered in the field (`plan_ready`): the row of the Thread that holds the plan, which the list beside `Implement` reads for
+    /// `Implement in a new Thread` and `Copy plan`. `spec_of` leaves it empty; the Thread's dock fills it (`ChatView::ask_spec`).
+    pub plan_at: Option<usize>,
 }
 
 /// What a card that asks to sign in says of going on with another agent (his A916a: «А почему продолжить в Клауд коде. А если нет его. А если вообще больше ничего нет»).
@@ -249,9 +252,6 @@ pub(crate) enum WayOn {
     /// Agents are ready: the quiet button `label` (`Continue with NAME`, the first of `list`) beside `Sign in`, and where `list` has more than one agent a chevron at its
     /// right edge that opens them all as the agent chip's list does (`agent_list::fill_menu`), the one used last first.
     Agents { label: String, list: super::agent_list::AgentList },
-    /// The card is the approval of a plan that is answered in the field (`plan_ready`): the row of the Thread that holds the plan, which the list beside `Implement` reads for
-    /// `Implement in a new Thread` and `Copy plan`. `spec_of` leaves it empty; the Thread's dock fills it (`ChatView::ask_spec`).
-    pub plan_at: Option<usize>,
 }
 
 impl Spec {
