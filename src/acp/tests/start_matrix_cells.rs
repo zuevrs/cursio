@@ -127,6 +127,21 @@ fn a_model_the_agent_does_not_know_is_told_in_the_agents_own_words_for_every_age
 }
 
 #[test]
+fn a_model_that_the_session_holds_and_the_list_of_the_agent_does_not_name_is_the_model_the_thread_says_for_every_agent() {
+    for id in AGENTS {
+        let who = name_of(id);
+        let mut talk = talk_of(id, None);
+        talk.up_saying(json!({"models": {"currentModelId": "my-own-model", "availableModels": [{"modelId": "a", "name": "A"}, {"modelId": "b", "name": "B"}]}}));
+        assert!(talk.chat.iter().any(|event| matches!(event, chat::Event::Hello { ready: true, .. })), "{who}: the Thread is up: {:?}", talk.chat);
+        assert!(red(&talk.chat).is_empty() && overs(&talk.chat) == 0 && talk.exit.is_none(), "{who}: a model that nobody listed is no failure: {:?}", talk.chat);
+        let settings = settings_told(&talk.chat);
+        let model = settings.iter().find(|setting| setting.id == "model").unwrap_or_else(|| panic!("{who}: a model setting in {settings:?}"));
+        assert_eq!(model.current, "my-own-model", "{who}: the Thread says the model that the session holds, listed or not");
+        assert_eq!(model.choices.iter().map(|choice| choice.value.as_str()).collect::<Vec<_>>(), ["a", "b"], "{who}: the choices are the agent's own");
+    }
+}
+
+#[test]
 fn a_flag_the_agent_dropped_is_told_with_what_it_printed_and_its_code_for_every_agent() {
     for id in AGENTS {
         // The usage may come on its output or on its error: the engine is told both as what the program printed.
