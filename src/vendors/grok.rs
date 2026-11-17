@@ -136,7 +136,7 @@ pub const SPEC: VendorSpec = VendorSpec {
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another Grok CLI on it" },
     air: &[],
     #[cfg(feature = "gui")]
-    model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no wire of it is recorded to leave no session behind" },
+    model_list: super::model_list::ModelList::None { why: "no saved help of its program names a command that lists the models, and no recorded session of it shows one that leaves nothing behind" },
 };
 
 impl VendorHooks for GrokHooks {

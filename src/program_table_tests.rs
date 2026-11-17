@@ -82,6 +82,8 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/limits/codex_ask.rs", 1, "find", "`run` starts the `codex` that `agents::on_path` names with `app-server`, once, when a person presses the refresh sign on Codex's plan card, to ask `account/rateLimits/read`, and ends it with what it started (a build for a test starts none)"),
     ("src/mcp.rs", 1, "own+named", "`Spawner::run` runs this program (`Spawner::here` is `current_exe`), or the command of a tool server entry whose arguments say `mcp` (`Spawner::of`, from omp's list, as a way that `agents::way_to` found)"),
     ("src/mcp_setup.rs", 1, "find", "`run` runs an agent's program that `agents::find` found, to add Cursio's tool server to it or take it off"),
+    // build322 (a new row, the table is mended to the new fact): the first menu's tab of an agent that no Thread has run reads its models with the card's own command.
+    ("src/models_probe.rs", 1, "find", "`run_command` runs the program of an agent's card (`tui_binary`) that `agents::find` found in the folders of `agents::search_dirs`, with the words that the card names (`models`, `--list-models`), in a folder of its own, with no terminal and no input, to print the models of an agent that no Thread has run; it is ended at its limit"),
     ("src/omp_config.rs", 1, "named+find", "`resolve_program` takes the program of the handle, else what the person's `BIN_ENV` names, else `agents::find(\"omp\", ..)`"),
     // b798 (a new row, the table is mended to the new fact): the command of the client terminal is held to the engine that began it. One `/bin/sh` that joined the
     // command's group reads a pipe and ends the group when the pipe closes, which is what a kill of the engine does to it; nothing of the agent is on its line.
