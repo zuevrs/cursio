@@ -487,23 +487,29 @@ impl Workspace {
     }
 
     /// What a scripted run reads of the pill (`describe`): None where the key says always (nothing to tell), else whether the buttons are away at rest now and whether the pill
-    /// is up, how far in, and how clear the window's own buttons are.
+    /// is up, how far in, and how clear the window's own buttons are (a Windows window's: how much room the pill takes).
     pub(super) fn describe_chrome(&self) -> Option<String> {
         if self.config.chrome_when_list_away() != ChromeWhenListAway::Hover {
             return None;
         }
         let chrome = &self.sidebar.chrome;
         let windows = crate::caption::windows_window();
+        // The lines of a Windows window are written as the lines of a dump are, with the newline that ends them, which `dump_line` takes off for the caller that ends them: a person never reads them.
         Some(match (chrome.applies, windows) {
-            (true, true) => format!(
-                "chrome: on hover, the caption buttons: pill {} ({:.2}), room {:.0}",
+            (true, true) => dump_line(format!(
+                "chrome: on hover, the caption buttons: pill {} ({:.2}), room {:.0}\n",
                 if chrome.pill.is_up() { "up" } else { "down" },
                 chrome.shown,
                 if chrome.shown > 0.0 { crate::caption::pill::ROOM } else { 0.0 }
-            ),
+            )),
             (true, false) => format!("chrome: on hover, pill {} ({:.2}), lights {:.2}", if chrome.pill.is_up() { "up" } else { "down" }, chrome.shown, chrome.lights),
-            (false, true) => "chrome: on hover, the caption buttons are shown (the window is narrow, maximized or full screen)".to_string(),
+            (false, true) => dump_line("chrome: on hover, the caption buttons are shown (the window is narrow, maximized or full screen)\n".to_string()),
             (false, false) => "chrome: on hover, the buttons are shown (the list is shown, or the window is narrow or full screen)".to_string(),
         })
     }
+}
+
+/// A line of what a script reads, without the newline that its text ends with: the caller of `describe_chrome` ends the line itself.
+fn dump_line(line: String) -> String {
+    line.trim_end().to_string()
 }
