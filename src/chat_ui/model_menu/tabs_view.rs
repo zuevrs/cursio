@@ -142,7 +142,8 @@ impl AgentTabs {
             chat.read(cx).stars.list(vendor.spec().key).values()
         };
         let when = |key: &str| crate::small_jobs::kept_ago(key, std::time::SystemTime::now());
-        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when })
+        let reading = |key: &str| crate::models_probe::reading(key);
+        agent_tabs::entries(&self.tabs, self.at, &self.query, &Facts { own: &self.control, seen: &seen, starred: &starred, when: &when, reading: &reading })
     }
 
     /// The words in the field are different: the list is the one for the new words, and with words typed the first row that is left is lit, so that Return takes it.
@@ -173,8 +174,38 @@ impl AgentTabs {
             if was_own != self.lit_is_own() {
                 cx.emit(TabsEvent::Lit { own: self.lit_is_own() });
             }
+            self.read_lit(cx);
             cx.notify();
         }
+    }
+
+    /// The key of the card of the lit tab's agent, where the lit tab is an agent's.
+    fn lit_agent(&self) -> Option<&'static str> {
+        match self.tabs.items.get(self.at) {
+            Some(Tab::Agent(who)) => who.key,
+            _ => None,
+        }
+    }
+
+    /// The lit tab is another agent's and the window knows no models of it, or models that are a week old: asks for the read of them (`models_probe::begin`: once for an agent in a run, and
+    /// only where reading is allowed), on a thread of its own, and draws the list again when it is done. While it goes on the tab says so (`Entry::Reading`); a read that gave nothing leaves the
+    /// row that goes on with the agent. The result is kept (`small_jobs::read`) whether or not the menu is still open.
+    fn read_lit(&mut self, cx: &mut Context<Self>) {
+        let Some(Tab::Agent(who)) = self.tabs.items.get(self.at) else { return };
+        let (Some(key), false) = (who.key, who.own) else { return };
+        let Some(job) = crate::models_probe::begin(key, &who.name, &who.command, std::time::SystemTime::now()) else { return };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().spawn(async move { job.run() }).await;
+            let _ = this.update(cx, |this, cx| {
+                // A row that was lit while the line stood in its place is not what is in that place now: nobody takes a model they did not point at. With words typed the
+                // first row that is left is lit, as it is whenever the words change.
+                if this.lit_agent() == Some(key) {
+                    this.lit = if this.query.trim().is_empty() { None } else { this.plan(cx).iter().position(Entry::is_row) };
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// Left and Right: the next tab, coming round at the ends. Only the field's keys are taken, and only while nothing is typed: with words in the field the keys are
@@ -431,6 +462,12 @@ impl AgentTabs {
                 Entry::Quiet(words) => {
                     let label = quiet_label_element(words, "chat-model-quiet".to_string(), self.live.clone())(window, cx);
                     lines.push(div().w_full().px(px(8.0)).py(px(S1)).child(label).into_any_element());
+                    continue;
+                }
+                Entry::Reading => {
+                    let label = quiet_label_element(tr!("Reading the models"), "chat-model-reading".to_string(), self.live.clone())(window, cx);
+                    let spin = widgets::spinner(crate::controls::ICON_SMALL, theme.text_faint, "chat-model-reading-spin");
+                    lines.push(div().w_full().px(px(8.0)).py(px(S1)).flex().items_center().gap(px(S2)).child(spin).child(div().flex_1().min_w_0().child(label)).into_any_element());
                     continue;
                 }
                 Entry::Said { words, probe } => {

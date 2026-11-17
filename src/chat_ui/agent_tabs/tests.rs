@@ -5,7 +5,7 @@
 use super::*;
 use crate::chat_options::{self, fixtures};
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 fn agent(id: &str, name: &str, word: &str, in_use: bool) -> AgentRow {
     AgentRow { id: id.into(), name: name.into(), word: word.into(), command: String::new(), note: String::new(), lacks: String::new(), in_use, open: 0 }
@@ -39,6 +39,8 @@ struct World {
     stars: BTreeMap<&'static str, Vec<String>>,
     /// The agents whose list is from an earlier run, with how long ago it was seen.
     ago: BTreeMap<&'static str, String>,
+    /// The agents whose models are being read now.
+    reading: BTreeSet<&'static str>,
 }
 
 impl World {
@@ -58,11 +60,18 @@ impl World {
         self
     }
 
+    /// The models of `agent` are being read.
+    fn reads(mut self, agent: &str) -> World {
+        self.reading.insert(key_of(agent));
+        self
+    }
+
     fn entries(&self, tabs: &Tabs, at: usize, query: &str, own: &ModelControl) -> Vec<Entry> {
         let seen = |key: &str| self.seen.get(key).cloned().unwrap_or_default();
         let starred = |key: &str| self.stars.get(key).cloned().unwrap_or_default();
         let when = |key: &str| self.ago.get(key).cloned();
-        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when })
+        let reading = |key: &str| self.reading.contains(key);
+        entries(tabs, at, query, &Facts { own, seen: &seen, starred: &starred, when: &when, reading: &reading })
     }
 }
 
@@ -78,6 +87,7 @@ fn words(lines: &[Entry], with_agent: bool) -> Vec<String> {
             Entry::Model(pick) if with_agent => format!("{}/{}", pick.who.name, pick.title),
             Entry::Model(pick) => pick.title.clone(),
             Entry::Continue(who) => format!("continue:{}", who.name),
+            Entry::Reading => "reading".to_string(),
             Entry::Door(door) => format!("door:{}", door.id()),
             Entry::Said { words, probe } => format!("{probe}:{words}"),
             Entry::Nothing => "<none>".to_string(),
@@ -395,4 +405,63 @@ fn a_tab_of_another_agent_says_when_a_list_of_an_earlier_run_was_seen_and_says_n
     let fresh = World::default().lists("Codex", &[("gpt-5", "GPT-5")]);
     assert_eq!(words(&fresh.entries(&tabs, at, "", &control), false), ["GPT-5"], "a list of this run is as new as the run and carries no date");
     assert_eq!(words(&World::default().entries(&tabs, at, "", &control), false), ["continue:Codex"], "an agent that never listed has the one row that goes on with it");
+}
+
+#[test]
+fn an_agent_that_is_not_ready_has_no_tab_and_so_no_read_is_ever_asked_of_it() {
+    let agents = list(vec![agent("claude-code", "Claude Code", "", true), agent("codex", "Codex", "Sign in", false), agent("gemini-cli", "Gemini CLI", "", false)], "Claude Code");
+    let tabs = tabs(&agents).unwrap();
+    assert_eq!(told(&tabs), ["*", "!Claude Code", "Gemini CLI", "+"], "an agent that waits for a sign-in is a row of the plus tab, and a tab is the only place that lights a read");
+    assert_eq!(tabs.more.waiting.len(), 1);
+}
+
+fn position_of(tabs: &Tabs, name: &str) -> usize {
+    tabs.items.iter().position(|tab| matches!(tab, Tab::Agent(who) if who.name == name)).unwrap_or_else(|| panic!("{name} has a tab"))
+}
+
+#[test]
+fn a_tab_whose_models_are_being_read_says_so_and_keeps_the_row_that_goes_on_with_the_agent() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let (codex, gemini) = (position_of(&tabs, "Codex"), position_of(&tabs, "Gemini CLI"));
+    let reading = World::default().reads("Codex");
+    assert_eq!(words(&reading.entries(&tabs, codex, "", &control), false), ["reading", "continue:Codex"]);
+    // The field waits: a word changes nothing while there is nothing to search.
+    assert_eq!(reading.entries(&tabs, codex, "gpt", &control), reading.entries(&tabs, codex, "", &control));
+    // The line is no row, so the one thing that a press does there is the row that goes on, and the arrows never rest on the line.
+    let lines = reading.entries(&tabs, codex, "", &control);
+    assert!(!lines[0].is_row() && lines[1].is_row(), "{lines:?}");
+    // Another agent's tab has no part in it, and an agent whose read is not going on (never asked, failed, or ended with nothing) has only the row.
+    assert_eq!(words(&reading.entries(&tabs, gemini, "", &control), false), ["continue:Gemini CLI"]);
+    assert_eq!(words(&World::default().entries(&tabs, codex, "", &control), false), ["continue:Codex"]);
+}
+
+#[test]
+fn a_list_that_is_known_is_shown_at_once_while_it_is_asked_again_and_the_other_tabs_never_say_reading() {
+    let control = model_of("Claude Code", &fixtures::claude_code());
+    let tabs = tabs(&with_others("Claude Code", &["Codex", "Gemini CLI"])).unwrap();
+    let codex = position_of(&tabs, "Codex");
+    // A list that is a week old is on the screen and is asked again behind it: no line says so, the rows and the date are what a list of an earlier run has.
+    let stale = World::default().lists("Codex", &[("gpt-5", "GPT-5")]).seen_before("Codex", "9d ago").reads("Codex");
+    assert_eq!(words(&stale.entries(&tabs, codex, "", &control), false), ["chat-model-dated:As Codex listed them 9d ago", "GPT-5"]);
+    // The Thread's own agent, the star and the plus tab are never the ones that wait for a read, whatever is asked.
+    let all = World::default().reads("Claude Code").reads("Codex").reads("Gemini CLI");
+    for at in [0, tabs.own, tabs.items.len() - 1] {
+        assert!(!words(&all.entries(&tabs, at, "", &control), false).contains(&"reading".to_string()), "tab {at}");
+    }
+}
+
+#[test]
+fn a_tab_knows_the_line_that_starts_its_agent_and_the_thread_s_own_agent_that_is_no_row_has_none() {
+    let mut codex = agent("codex", "Codex", "", false);
+    codex.command = "codex-acp --flag".to_string();
+    let with = list(vec![agent("claude-code", "Claude Code", "", true), codex], "Claude Code");
+    let listed = tabs(&with).unwrap();
+    let Tab::Agent(who) = &listed.items[position_of(&listed, "Codex")] else { panic!("an agent") };
+    assert_eq!(who.command, "codex-acp --flag", "what the row says starts it");
+    // The agent that a program of a person's own config names is no row of the list: it is the Thread's, and no read is asked of it.
+    let own_not_listed = list(vec![agent("codex", "Codex", "", false), agent("gemini-cli", "Gemini CLI", "", false)], "Claude Code");
+    let unlisted = tabs(&own_not_listed).unwrap();
+    let Tab::Agent(own) = &unlisted.items[unlisted.own] else { panic!("an agent") };
+    assert!(own.own && own.command.is_empty(), "{own:?}");
 }
