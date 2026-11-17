@@ -1,7 +1,7 @@
 //! `chrome_when_list_away` (design40): whether the window's top buttons stay drawn while the list of the vertical tabs is put away (`always`) or come only under
 //! the pointer (`hover`). The two words and no others (a word that is not one is a mistake of the file with its line, and the rest of the file is kept); one key when
-//! the setting writes it; what a window does until the file says a word (`always`: in a person's own window by the owner's word of 2026-11-16 12:55, and in a window that a script drives and a unit test as it
-//! always was); the template names it at the word a window has; and the reference says what it does and what it does not do.
+//! the setting writes it; what a window does until the file says a word (`hover` in a person's own window by the owner's word of 2026-11-17 10:58, and `always` in a window that a script drives and a
+//! unit test as it always was); the template names it at the word a window has; and the reference says what it does and what it does not do.
 
 use super::*;
 use crate::config_edit::{Pick, apply};
@@ -46,12 +46,13 @@ fn a_file_that_says_nothing_leaves_a_window_that_a_script_drives_and_a_unit_test
     assert_eq!(Config::default().chrome_when_list_away(), expected);
 }
 
-// His word of 2026-11-16 12:55 (A932a): `chrome_when_list_away = "always"` is the better default, so a person's own window keeps the traffic lights and the two top buttons drawn while the
-// list of the vertical tabs is put away until he chooses `On hover` in Settings or by the palette line. The line that sets it is `ChromeWhenListAway::UNTIL_SAID`; this pin is the other
-// half, so that a change of that word is a deliberate edit of this line too and not a quiet one that the template and the reference follow.
+// His word of 2026-11-17 10:58 (A960, «я не говорил всегда его показывать»): a person's own window does not draw the traffic lights and the two top buttons while the list of the vertical
+// tabs is put away; they come under the pointer until he chooses `Always` in Settings or by the palette line. His line of 2026-11-16 12:55 (A932a, `chrome_when_list_away = "always"`) had
+// been read as the other way and made `always` the default for a day. The line that sets it is `ChromeWhenListAway::UNTIL_SAID`; this pin is the other half, so that a change of that word
+// is a deliberate edit of this line too and not a quiet one that the template and the reference follow.
 #[test]
-fn a_persons_own_window_keeps_the_top_buttons_drawn_until_he_chooses_on_hover() {
-    assert_eq!(ChromeWhenListAway::UNTIL_SAID, ChromeWhenListAway::Always, "the word of 2026-11-16 12:55: the buttons stay drawn until `hover` is chosen");
+fn a_persons_own_window_hides_the_top_buttons_until_he_chooses_always() {
+    assert_eq!(ChromeWhenListAway::UNTIL_SAID, ChromeWhenListAway::Hover, "the word of 2026-11-17 10:58: the buttons come under the pointer until `always` is chosen");
 }
 
 #[test]
