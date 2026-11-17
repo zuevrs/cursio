@@ -191,6 +191,31 @@ fn the_table_has_the_real_shapes_of_many_providers_and_each_is_told_as_its_cause
     }
 }
 
+/// The two ways that a model is said not to be there that no provider writes: the agent's own (`Model 'x' not found`) and the engine's, which it writes of the model that a start asked
+/// for once the agent's list of models was read (`acp::engine`), with that list after the words. Each is the cause that a model is not there, with the button that opens the models, and
+/// the same sentence of a mode or of an effort that is not offered is no model's.
+#[test]
+fn a_model_that_is_not_there_is_told_so_in_the_agents_own_sentence_and_in_the_engines_and_the_button_is_the_models() {
+    let said = [
+        "Model 'claude-opus-9' not found",
+        "model `claude-opus-9` is not offered by Claude Code (offered: default, sonnet, opus, haiku)",
+        "model `llm-router/no-such-model` is not offered by omp (offered: llm-router/glm-5.3, llm-router/glm-5.3-flash)",
+        "model `gpt-99` is not offered by Codex (no models offered)",
+    ];
+    for said in said {
+        assert_eq!(cause_of(&parts_of(said)), Cause::NoModel, "{said}");
+        let plain = told(said);
+        assert_eq!((plain.line.as_str(), plain.action.clone()), ("This model is not available", Some(Action::SwitchModel)), "{said}");
+    }
+    for neighbour in [
+        "mode `bypassPermissions` is not offered by Claude Code (offered: default, plan, acceptEdits)",
+        "effort `max` is not offered by Claude Code (offered: low, medium, high)",
+        "effort `high` is not offered by Claude Code (it offers no effort)",
+    ] {
+        assert_ne!(cause_of(&parts_of(neighbour)), Cause::NoModel, "{neighbour}");
+    }
+}
+
 #[test]
 fn the_id_of_a_request_is_found_in_every_shape_that_has_one_and_is_never_in_the_line() {
     let mut with_id = 0;
