@@ -597,7 +597,9 @@ fn worth(expr: &str, file: &str, at: usize, all: &Reading, depth: usize) -> Opti
         return None;
     }
     let cleaned = expr.replace(" as f32", "").replace(" as f64", "").replace(" as usize", "");
+    // A path that starts at the crate's root names the same thing as the one that starts at its module: `crate::design::inner_radius(..)` is read as `design::inner_radius(..)`.
     let e = cleaned.trim();
+    let e = e.strip_prefix("crate::").unwrap_or(e);
     for open in ["gpui_kit::px(", "px(", "("] {
         if e.starts_with(open) && wraps(e, open.len() - 1) {
             return worth(&e[open.len()..e.len() - 1], file, at, all, depth + 1);
@@ -835,6 +837,12 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     assert_eq!(in_part("px(SOMETHING_UNKNOWN)", 0), None);
     assert_eq!(in_part("px(widgets::tile_corner(size))", 0), Some(vec![6.0, 10.0]), "the mark's rule is worth its two rungs");
     assert_eq!(in_part("px(tile_corner(size))", 0), Some(vec![6.0, 10.0]), "named from inside widgets.rs");
+    assert_eq!(
+        in_part("px(crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM))", 0),
+        Some(vec![6.0, 10.0, 14.0]),
+        "a path from the crate's root is the module's name (the caption's pill button takes its corner so)"
+    );
+    assert_eq!(in_part("px(crate::widgets::tile_corner(TILE))", 0), Some(vec![6.0, 10.0]), "and so is the mark's rule");
     assert_eq!(in_part("px(step.radius)", 0), Some(vec![6.0, 10.0, 14.0]), "the corner of a step of what floats (`Surface::elevated`) is one of the three rungs");
     assert_eq!(in_part("px(not_tile_corner(size))", 0), None, "and only that one function");
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
