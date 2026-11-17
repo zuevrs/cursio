@@ -399,6 +399,8 @@ pub struct Pruned {
 /// What one run of git said.
 struct Said {
     code: i32,
+    /// The signal that ended it, where one did: it has no code then and `code` is -1, and what it said is often nothing.
+    signal: Option<i32>,
     out: Vec<u8>,
     err: String,
 }
@@ -406,7 +408,31 @@ struct Said {
 /// How a run of git that was read as it printed ended, when its reader did not end it (`Git::listing`): what it printed went to the reader.
 struct Listed {
     code: i32,
+    /// The signal that ended it, where one did (see `Said`).
+    signal: Option<i32>,
     err: String,
+}
+
+/// The words of a run of git that failed, for the line of an error: what git said. Where it said nothing (a signal ended it, or it ended with a code and no word) how it ended and what it was
+/// asked, so that a failure is never an empty line that nobody can look into (an engine test once ended with `for-each-ref: ` and no more, and the person's "Undo off" says the first line).
+fn failure_words(args: &[&str], code: i32, signal: Option<i32>, said: &str) -> String {
+    if !said.is_empty() {
+        return said.to_string();
+    }
+    let how = match signal {
+        // The same words as every other program that a signal ended before it spoke (`gitops::Ran::said`).
+        Some(signal) => crate::gitops::Ran { code: None, signal: Some(signal), stdout: Vec::new(), stderr: Vec::new(), cut: false }.said(),
+        None => format!("it ended with exit code {code} and said nothing"),
+    };
+    // An argument that is empty or has a space in it is quoted, so that the call reads as it was made (`update-ref NAME COMMIT ""` asks for a ref that is not there yet).
+    let asked = args.iter().map(|arg| if arg.is_empty() || arg.contains(char::is_whitespace) { format!("{arg:?}") } else { (*arg).to_string() }).collect::<Vec<_>>().join(" ");
+    let shown = crate::graphemes::head(&asked, 160);
+    format!("{how}; the call was git {shown}{}", if shown.len() < asked.len() { "\u{2026}" } else { "" })
+}
+
+/// The error of a run of git that failed: the call that failed, and its words (`failure_words`).
+fn failure(args: &[&str], code: i32, signal: Option<i32>, said: &str) -> Error {
+    Error::Git(format!("{}: {}", args.first().unwrap_or(&""), failure_words(args, code, signal, said)))
 }
 
 /// What git was asked, for the tests that pin how many times a turn's checkpoint asks it: the word that names each call (`for-each-ref`, `add`), in the
@@ -575,6 +601,7 @@ impl Git {
         let (out, err) = (out.take(until), err.take(until));
         Ok(Said {
             code: status.code().unwrap_or(-1),
+            signal: crate::os_process::signal_of(&status),
             out: out.bytes,
             err: String::from_utf8_lossy(&err.bytes).trim().to_string(),
         })
@@ -648,7 +675,7 @@ impl Git {
                         if ended.is_none() {
                             crate::gitops::end_group(&mut child);
                         }
-                        return Ok(Listed { code: 0, err: String::new() });
+                        return Ok(Listed { code: 0, signal: None, err: String::new() });
                     }
                 }
                 Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => open = false,
@@ -656,7 +683,7 @@ impl Git {
             }
         };
         let err = err.take(Instant::now() + crate::gitops::GRACE);
-        Ok(Listed { code: status.code().unwrap_or(-1), err: String::from_utf8_lossy(&err.bytes).trim().to_string() })
+        Ok(Listed { code: status.code().unwrap_or(-1), signal: crate::os_process::signal_of(&status), err: String::from_utf8_lossy(&err.bytes).trim().to_string() })
     }
 
     /// What git printed, when it succeeded; its own words when it did not.
@@ -667,7 +694,7 @@ impl Git {
     fn ask_with(&self, args: &[&str], input: Option<Vec<u8>>) -> Result<Vec<u8>> {
         let said = self.say(args, input)?;
         if said.code != 0 {
-            return Err(Error::Git(format!("{}: {}", args.first().unwrap_or(&""), said.err)));
+            return Err(failure(args, said.code, said.signal, &said.err));
         }
         Ok(said.out)
     }
@@ -696,7 +723,8 @@ impl Repo {
         }
         // Where HEAD is at is asked in the same call: a call of git is a third of a second to half a second on a PC, a snapshot is to be ready in `HOOK_WAIT`, and
         // `--verify --quiet` ends with 1 and says nothing when HEAD has no commit yet, which leaves the two lines of the other answers and is no failure.
-        let said = Git::new(root, limits.timeout).say(&["rev-parse", "--show-toplevel", "--absolute-git-dir", "--verify", "--quiet", "HEAD^{commit}"], None)?;
+        let asked = ["rev-parse", "--show-toplevel", "--absolute-git-dir", "--verify", "--quiet", "HEAD^{commit}"];
+        let said = Git::new(root, limits.timeout).say(&asked, None)?;
         let text = String::from_utf8_lossy(&said.out);
         let mut lines = text.lines();
         let (top, git_dir, head) = (lines.next(), lines.next(), lines.next());
@@ -707,7 +735,8 @@ impl Repo {
             } else if said.err.contains("not a git repository") {
                 Error::NotARepo(format!("{} is not in a git repository", root.display()))
             } else {
-                Error::Git(said.err)
+                // Git's own words as they are; where it said none, how it ended and what it was asked.
+                Error::Git(failure_words(&asked, said.code, said.signal, &said.err))
             });
         }
         match (top, git_dir) {
@@ -1084,13 +1113,14 @@ fn survey(repo: &Repo) -> Result<Survey> {
     let mut now_ignored: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     now_ignored.sort_unstable();
     let mut tally = Tally::new(limits.max_files, &own, &now_ignored);
-    let ran = repo.git().listing(&["ls-files", "-z", "--cached", "--others", "--exclude-standard"], |piece| tally.take(piece))?;
+    let asked = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
+    let ran = repo.git().listing(&asked, |piece| tally.take(piece))?;
     // Git was ended at the first name past the limit, and what it had still to say is not asked for.
     if let Some(files) = tally.over() {
         return Err(Error::TooBig { what: too_many_files(limits), files, bytes: 0 });
     }
     if ran.code != 0 {
-        return Err(Error::Git(format!("ls-files: {}", ran.err)));
+        return Err(failure(&asked, ran.code, ran.signal, &ran.err));
     }
     let listed = tally.into_bytes();
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
@@ -1203,8 +1233,10 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
     // An agent's own folder is not added either. It is not told as left out (it is not the person's and is nothing to look for), and a tracked
     // file in it stays as the index has it, the same at the start and at the end of a turn, so that a turn never has it among its changes.
     let own = agents_own(repo);
-    let said = if seen.left_out.is_empty() && own.is_empty() {
-        git.say(&["add", "-A", "--ignore-errors"], None)?
+    let plain = seen.left_out.is_empty() && own.is_empty();
+    let asked: &[&str] = if plain { &["add", "-A", "--ignore-errors"] } else { &["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"] };
+    let said = if plain {
+        git.say(asked, None)?
     } else {
         // What is left out is taken out of the index too (it may be a tracked file), and kept out of what is added.
         let mut names = Vec::new();
@@ -1227,7 +1259,7 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
             specs.extend_from_slice(&git_spelling(place));
             specs.push(0);
         }
-        git.say(&["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"], Some(specs))?
+        git.say(asked, Some(specs))?
     };
     if said.code != 0 {
         // `--ignore-errors` adds what it can and still fails: the files it could not read are not in the tree, and are
@@ -1238,7 +1270,7 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
             .filter(|line| line.contains("unable to index") || line.contains("Permission denied") || line.contains("No such file"))
             .collect();
         if unread.is_empty() && !said.err.contains("adding files failed") {
-            return Err(Error::Git(format!("add: {}", said.err)));
+            return Err(failure(asked, said.code, said.signal, &said.err));
         }
         for line in unread {
             notes.push(format!("not read: {}", line.trim_start_matches("error: ")));
@@ -1319,7 +1351,8 @@ fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Str
         };
         let name = format!("{NAMESPACE}{scope}/{n}");
         // An empty old value is "there is no such ref": two makers at once do not take one number.
-        let said = git.say(&["update-ref", &name, &commit, ""], None)?;
+        let asked = ["update-ref", name.as_str(), commit.as_str(), ""];
+        let said = git.say(&asked, None)?;
         if said.code == 0 {
             let (turn, kind) = label_parts(label);
             let made = Checkpoint {
@@ -1338,7 +1371,7 @@ fn numbered(repo: &Repo, scope: &str, label: &str, tree: &Tree, head: Option<Str
             return Ok(Some(made));
         }
         if !said.err.contains("exists") && !said.err.contains("lock") {
-            return Err(Error::Git(format!("update-ref: {}", said.err)));
+            return Err(failure(&asked, said.code, said.signal, &said.err));
         }
         if matches!(number, Number::Only(_)) {
             return Ok(None);
@@ -3171,6 +3204,8 @@ fn run_command(sub: &str, cli: &Cli, root: &Path) -> Result<i32> {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod silent_git_tests;
 #[cfg(test)]
 mod warm_turn_calls_tests;
 #[cfg(test)]
