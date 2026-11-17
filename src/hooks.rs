@@ -1259,6 +1259,8 @@ mod stdin_tests;
 /// The path of a file that a hook names, from the folder of the work, with the separators of the system.
 #[cfg(test)]
 mod windows_paths_tests;
+#[cfg(all(test, windows))]
+mod odd_names_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
