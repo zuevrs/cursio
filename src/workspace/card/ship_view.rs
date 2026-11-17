@@ -48,6 +48,21 @@ fn writing_line(theme: Theme) -> gpui_kit::Div {
     )
 }
 
+/// The well that the message of a commit is typed in, laid in the same tones as the field of the head (`files_view::search_well`, design65, his A949j: the foot of the panel is in the
+/// one language of its head): the field's own sunk fill and no line round it at rest; the ring of the keyboard is the one line, drawn only while the keyboard is in the well.
+pub(super) fn message_well(theme: Theme, focused: bool) -> gpui_kit::Div {
+    div()
+        .flex_none()
+        .flex()
+        .items_start()
+        .min_h(px(controls::CONTROL + design::LG))
+        .px(px(design::MD))
+        .py(px(design::SM))
+        .rounded(px(controls::RADIUS_CARD))
+        .tone(&theme, Tone::Well)
+        .when(focused, |well| well.shadow(design::focus_ring(&theme)))
+}
+
 /// The box that a file is ticked in: a quiet tone, and the accent with a tick when it is in the next commit. No line round it. It is drawn
 /// 16 and found in 24 (`controls::hit_box`): the handlers the caller gives are of the whole box, and it takes the room of the drawn one.
 pub(super) fn tick_box(id: impl Into<ElementId>, on: bool, locked: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -998,18 +1013,8 @@ impl Workspace {
         let write_button = (write != Offer::Hidden)
             .then(|| div().flex_none().mt(px(design::SM)).child(self.ship_write_button(Aim::Commit, write, window, cx)).into_any_element());
         let field = probe::named(
-            div()
+            message_well(theme, focused)
                 .id("ship-message")
-                .flex_none()
-                .flex()
-                .items_start()
-                .min_h(px(controls::CONTROL + design::LG))
-                .px(px(design::MD))
-                .py(px(design::SM))
-                .rounded(px(controls::RADIUS_CARD))
-                .tone(&theme, Tone::Sunken)
-                .edge(&theme, Tone::Sunken)
-                .when(focused, |well| well.shadow(design::focus_ring(&theme)))
                 .child(
                     div()
                         .flex_1()
