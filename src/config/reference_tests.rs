@@ -49,6 +49,7 @@ fn every_key_of_the_small_things_has_its_line_in_the_reference() {
 
 #[test]
 fn the_defaults_that_the_reference_gives_are_the_ones_of_an_empty_file() {
+    let _script = OwnWindow::scripted();
     let config = Config::parse("").unwrap();
     assert_eq!(config.reduce_motion, ReduceMotion::Auto);
     assert!(row("| `reduce_motion` |").contains("| `\"auto\"` |"), "the default of `reduce_motion` is written in its row");
@@ -58,5 +59,10 @@ fn the_defaults_that_the_reference_gives_are_the_ones_of_an_empty_file() {
     assert!(!config.terminal.overscroll, "and so is the pull past the ends (`build82_terminal_feel`)");
     assert!(row("| `[terminal]` |").contains("`overscroll` (off unless asked for"), "the reference says that it is off");
     assert!(config.terminal.remote_echo, "the echo at once on a pane of another computer is on until it is turned off (`build82_terminal_feel`)");
-    assert!(!config.glass, "glass is off, and the row says what else turns it off");
+    // MENDED to the new fact (A979c): glass is off in the window of a script and of a unit test, which is what `config` is here; the row's default column is the word of a person's own window,
+    // which has it on until the file says (`InterfaceStyle::UNTIL_SAID`), and the row still says what else turns it off.
+    assert!(!config.glass, "glass is off in a unit test's window, and the row says what else turns it off");
+    let _own = OwnWindow::now();
+    assert!(Config::parse("").unwrap().glass, "and on in a person's own window");
+    assert!(row("| `glass` |").contains("| `true` |"), "the default of `glass` that is written in its row is the one of a person's own window");
 }

@@ -13,13 +13,25 @@ fn keys(text: &str, key: &str) -> usize {
     text.lines().filter(|line| line.trim_start().starts_with(key) && line.contains('=')).count()
 }
 
+// MENDED to the new fact (A979c, his «стиль интерфейса по умолчанию глас»): this pin said that a fresh install is Classic, for every window. What a file that says nothing gives is Glass in a
+// person's own window and Classic in a window that a script drives and in a unit test, as `tabs` and `chrome_when_list_away` have it (`persons_own_window`). The Classic half is held as it
+// was, for the window of a script; the Glass half is new, and the keys are equal in both.
 #[test]
-fn a_fresh_install_is_classic_and_both_keys_say_so() {
-    for config in [Config::default(), Config::parse("").unwrap(), Config::parse("theme = \"dark\"\n").unwrap()] {
-        assert_eq!(config.interface_style, InterfaceStyle::Classic);
-        assert!(!config.glass);
+fn a_fresh_install_is_glass_in_a_persons_own_window_and_classic_where_a_script_drives_and_both_keys_say_so() {
+    let configs = || [Config::default(), Config::parse("").unwrap(), Config::parse("theme = \"dark\"\n").unwrap()];
+    {
+        let _script = OwnWindow::scripted();
+        for config in configs() {
+            assert_eq!(config.interface_style, InterfaceStyle::Classic);
+            assert!(!config.glass);
+        }
     }
-    assert_eq!(InterfaceStyle::default(), InterfaceStyle::Classic);
+    let _own = OwnWindow::now();
+    for config in configs() {
+        assert_eq!(config.interface_style, InterfaceStyle::Glass);
+        assert!(config.glass);
+    }
+    assert_eq!(InterfaceStyle::default(), InterfaceStyle::Classic, "what the enum is by itself is the look it always had");
 }
 
 #[test]
@@ -123,5 +135,6 @@ fn the_reference_and_the_template_say_the_key() {
     for word in ["`classic`", "`glass`", "Reduce transparency", "Increase contrast", "equal"] {
         assert!(row.contains(word), "the row of interface_style does not say {word}: {row}");
     }
-    assert!(TEMPLATE.contains("# interface_style = \"classic\""), "the template has the key, commented out, with today's word");
+    // MENDED to the new fact (A979c): the template names the word a person's own window wears until the file says, which is `glass` now (it named `classic`, "today's word").
+    assert!(TEMPLATE.contains(&format!("# interface_style = \"{}\"", InterfaceStyle::UNTIL_SAID.word())), "the template has the key, commented out, with the word a window has");
 }
