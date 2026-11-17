@@ -1122,7 +1122,7 @@ fn sign_in_here(command: &[String], program: Option<&str>, cwd: &Path, args: &[S
 /// The program, as it is run: with the terminal of this one, and an answer that is how it ended. It is waited for while there are
 /// signs of the person at the terminal, and given up on after `SIGN_IN_WITHIN` of none (a sign-in in a browser is as long as a
 /// person is, but not for ever).
-fn run_login(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
+pub(super) fn run_login(command: &[String], program: Option<&str>, cwd: &Path, args: &[String], env: &[(String, String)]) -> Result<(), String> {
     run_login_within(command, program, cwd, args, env, SIGN_IN_WITHIN, &mut || typed_ago(0))
 }
 
