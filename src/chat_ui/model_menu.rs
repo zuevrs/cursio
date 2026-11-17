@@ -405,12 +405,15 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
     }
 }
 
-/// What the agent says of the model now, as the Thread's footer makes of it: what the first menu that is open is read against.
+/// What the agent says of the model now, as the Thread's footer makes of it: what the first menu that is open is read against. It holds what the agent says its last turn ran at
+/// too (`footer_ran`, as `ChatView::setup` makes the footer): a control made without it is another one than the menu was opened with, so the menu would take it for a change, put it in
+/// the place of its own and lose the line that says which level ran (`chat-effort-ran`).
 fn live_control(chat: &Entity<ChatView>, cx: &App) -> Option<chat_options::ModelControl> {
     let terminal = chat.read(cx).terminal.clone();
-    let log = terminal.read(cx).chat()?;
+    let terminal = terminal.read(cx);
+    let log = terminal.chat()?;
     let here = chat.read(cx).agent_is_here();
-    let mut footer = chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(here).as_deref());
+    let mut footer = chat_options::footer_ran(&log.who, &log.settings, log.folder_text_here(here).as_deref(), terminal.ran());
     footer.recommend(&log.recommended);
     footer.model
 }
