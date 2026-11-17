@@ -2733,6 +2733,8 @@ mod carry_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod install_terminal_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod start_matrix_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod start_timeout_tests;
 #[cfg(test)]
 mod cold_window_tests;
