@@ -156,10 +156,10 @@ fn the_keys_walk_the_narrowed_list_and_the_drawer_of_a_hiding_list_has_every_tab
     pick(cx, handle, &view, Target::Project(places.beta.clone()));
     spots(cx, handle, "");
     assert_eq!(order(cx), Some(vec![1, 4]), "with beta chosen the list has two tabs and the keys count those");
-    // ⌘2 is the second row of the list, which is not the second tab of the window; the arrow after the last row goes round to the first.
-    with(cx, handle, &view, |ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(2), window, cx));
+    // ⌘2 is the second row of the list (`SelectTab` counts from 0), which is not the second tab of the window; the arrow after the last row goes round to the first.
+    with(cx, handle, &view, |ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(1), window, cx));
     assert_eq!(cx.update(|cx| view.read(cx).active), 4, "⌘2 goes to the second tab of the narrowed list");
-    with(cx, handle, &view, |ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(3), window, cx));
+    with(cx, handle, &view, |ws, window, cx| ws.on_select_tab(&crate::actions::SelectTab(2), window, cx));
     assert_eq!(cx.update(|cx| view.read(cx).active), 4, "⌘3 has no row: nothing moves, and a tab that is not listed is not gone to");
     with(cx, handle, &view, |ws, window, cx| ws.step_tab(1, window, cx));
     assert_eq!(cx.update(|cx| view.read(cx).active), 1, "the next tab after the last row of the list is its first, and never a tab of another project");
