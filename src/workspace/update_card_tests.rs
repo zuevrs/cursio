@@ -328,9 +328,11 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
         // Mended to the new fact by `build311_horizontal_project_chip` (his A912a, rule 8): the strip's chip at the left (the folder and its dot under 480 points, 64 points with its gap)
         // takes more of the row than the clock did (36), so from 412 to 443 the dot costs the bar the board (seen at 420); the range that is pinned begins at 444, the lowest width of
         // the sample at which the bar keeps all of what it kept.
-        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes the 36 points that the range of 444 to 479 was, so no width of the sample under 480 is
-        // known to keep all of what it kept; what is pinned below is the order in which the bar takes buttons away, which the clock does not change.
+        // MENDED to the new fact (`build_horizontal_sessions_door`, his A983c, rule 8): the clock takes 36 of the points that the range of 444 to 479 was, so what the dot costs begins 36 points
+        // higher: of the sample only 479 keeps all of what it kept, 460 and 444 lose the board (pinned after the loop), and the order in which the bar takes buttons away stands (pinned in it).
         costs.push((width, lost.iter().map(|name| name.to_string()).collect()));
+        // The board goes before the files (`chrome_buttons::BAR_ORDER`): the bar never keeps the board's button where it took the files' away.
+        assert!(!now.iter().any(|name| name == "bar-board") || now.iter().any(|name| name == "files"), "{width}: the board is kept and the files are not: {now:?}, the costs so far {costs:?}");
         if let Some((wider_width, wider_kept)) = wider.as_ref().filter(|(wider_width, _)| width < 480.0 && *wider_width < 480.0) {
             assert!(now.iter().all(|name| wider_kept.contains(name)), "{width} keeps {now:?}, which {wider_width}, a wider window, does not: {wider_kept:?}");
         }
@@ -340,9 +342,13 @@ fn under_480_points_the_mark_is_the_dot_alone_and_the_bar_keeps_every_button_it_
             assert!(tabs_end <= mark[0] + 0.5, "{width}: the tabs end at {tabs_end}, the mark begins at {}", mark[0]);
         }
     }
-    // The door goes before the files (`chrome_buttons::BAR_ORDER`): the bar never keeps the board's button where it took the files' away.
     for (width, lost) in &costs {
-        assert!(!lost.iter().any(|name| name == "files") || lost.iter().any(|name| name == "bar-board"), "{width}: the board goes before the files: {costs:?}");
+        if *width == 479.0 {
+            assert!(lost.is_empty(), "{width}: the dot alone takes none of the buttons the bar kept: {costs:?}");
+        }
+        if *width == 460.0 || *width == 444.0 {
+            assert!(!lost.is_empty() && lost.iter().all(|name| name == "bar-board"), "{width}: the dot costs the board and nothing else: {costs:?}");
+        }
     }
 }
 
