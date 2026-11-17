@@ -16,13 +16,23 @@ use std::path::{Path, PathBuf};
 use crate::install::shown;
 use crate::library::{Agent, Folders, Library, Line, MARKER, State};
 
+/// Why a plan does not do what was asked for a skill.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// What stands where the link would go is not a link of this library's: a folder, a file or a link of the agent's own. It stays as it is and nothing is wrong with it, so a caller that
+    /// wants the skill given only where nothing is in the way (the first screen) goes on; the command line still says it as a line that is `bad`.
+    LeftAlone,
+    /// Something is wrong: a name that no skill can have, a skill that the library does not have, or a link of this library's own that does not lead to the skill.
+    Fault,
+}
+
 /// One thing a plan does, or leaves, for one skill.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Step {
     Link { skill: String, link: PathBuf, target: PathBuf },
     Unlink { skill: String, link: PathBuf },
     Keep { skill: String, why: String },
-    Refuse { skill: String, why: String },
+    Refuse { skill: String, why: String, cause: Refusal },
 }
 
 /// What would be done for one agent.
@@ -43,6 +53,12 @@ impl Plan {
     /// Whether anything would change.
     pub fn changes(&self) -> bool {
         self.steps.iter().any(|step| matches!(step, Step::Link { .. } | Step::Unlink { .. }))
+    }
+
+    /// Whether the plan leaves something of the agent's own where a skill would have been put (`Refusal::LeftAlone`): no fault, and nothing is done for that skill. The cause is typed,
+    /// so that a caller never reads it from the words of the line.
+    pub fn left_alone(&self) -> bool {
+        self.steps.iter().any(|step| matches!(step, Step::Refuse { cause: Refusal::LeftAlone, .. }))
     }
 
     /// What would be made or taken away, as paths: the files a dry run lists.
@@ -78,7 +94,7 @@ impl Plan {
                 }
                 Step::Unlink { link, .. } => Line::said(format!("{title}: would take away the link {}", shown(link))),
                 Step::Keep { skill, why } => Line::said(format!("{title}: {skill}: {why}")),
-                Step::Refuse { skill, why } => Line::failed(format!("{title}: {skill}: {why}")),
+                Step::Refuse { skill, why, .. } => Line::failed(format!("{title}: {skill}: {why}")),
             });
         }
         out
@@ -258,7 +274,7 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
         let skill = name.clone();
         let link = dir.join(name);
         if let Err(why) = crate::library::check_name(name) {
-            plan.steps.push(Step::Refuse { skill, why });
+            plan.steps.push(Step::Refuse { skill, why, cause: Refusal::Fault });
             continue;
         }
         let state = state_in(library, &dir, name);
@@ -269,17 +285,23 @@ pub fn skills_plan(library: &Library, agent: Agent, folders: &Folders, names: &[
             match state {
                 State::Not => Step::Keep { skill, why: "not there".to_string() },
                 _ if library.is_our_link(&link) || stale_copy => Step::Unlink { skill, link },
-                State::Different(_) => Step::Refuse { skill, why: format!("{} is not a link of Cursio's: left alone", shown(&link)) },
+                State::Different(_) => {
+                    Step::Refuse { skill, why: format!("{} is not a link of Cursio's: left alone", shown(&link)), cause: Refusal::LeftAlone }
+                }
                 State::Installed => Step::Unlink { skill, link },
             }
         } else if library.skill(name).is_err() {
-            Step::Refuse { skill, why: "there is no such skill in the library".to_string() }
+            Step::Refuse { skill, why: "there is no such skill in the library".to_string(), cause: Refusal::Fault }
         } else {
             match state {
                 State::Installed => Step::Keep { skill, why: "already linked".to_string() },
                 State::Not => Step::Link { skill, link, target },
                 State::Different(_) if stale_copy => Step::Link { skill, link, target },
-                State::Different(why) => Step::Refuse { skill, why: format!("{why}: left alone") },
+                State::Different(why) => {
+                    // What is not a link of this library's is the agent's own, and is left as it is with no fault in it; a link of this library's own that does not lead to the skill is a fault.
+                    let cause = if library.is_our_link(&link) { Refusal::Fault } else { Refusal::LeftAlone };
+                    Step::Refuse { skill, why: format!("{why}: left alone"), cause }
+                }
             }
         };
         plan.steps.push(step);
@@ -334,7 +356,7 @@ pub fn apply(plan: &Plan) -> Vec<Line> {
                 });
             }
             Step::Keep { skill, why } => out.push(Line::said(format!("{title}: {skill}: {why}"))),
-            Step::Refuse { skill, why } => out.push(Line::failed(format!("{title}: {skill}: {why}"))),
+            Step::Refuse { skill, why, .. } => out.push(Line::failed(format!("{title}: {skill}: {why}"))),
         }
     }
     out

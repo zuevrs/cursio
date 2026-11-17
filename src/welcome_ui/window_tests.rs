@@ -123,6 +123,7 @@ mod update_line;
 mod folders;
 mod moved_keys;
 mod language;
+mod left_alone;
 
 /// What the window was asked for, in the order it was asked.
 #[derive(Debug, PartialEq)]

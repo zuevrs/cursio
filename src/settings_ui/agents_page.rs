@@ -350,7 +350,9 @@ impl Before {
 /// What Set up does for one agent, or what taking Cursio out of it does (`remove`): the skill is linked or unlinked, and the hooks are put
 /// in or taken out, each only as far as they are Cursio's. What went wrong, a line each; what went well is read from the files afterwards.
 /// A Set up goes skill first and puts the hooks in only when the skill is in, and one that fails takes back what it wrote (`Before`) and
-/// says so in a last line, so that it leaves an agent as it found it and not set up by half.
+/// says so in a last line, so that it leaves an agent as it found it and not set up by half. What the agent has of its own where the skill would go
+/// (a folder, a file or a link to somewhere else) is left as it is and is no failure: the hooks go in all the same, and the row of Settings, Agents says
+/// that the skill was left alone (`setup_of`).
 pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Vec<String> {
     let mut trouble: Vec<String> = Vec::new();
     let before = (!remove).then(|| Before::of(places, agent));
@@ -359,7 +361,12 @@ pub(crate) fn change(places: &Places, agent: welcome::Agent, remove: bool) -> Ve
         if !remove {
             let _ = std::fs::create_dir_all(places.folders.folder(who));
         }
-        trouble.extend(teach_apply(&places.library, &places.folders, remove, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line));
+        // The plan says by its typed cause, and not by the words of its line, that the place is the agent's own: nothing is asked of `teach_apply` then, which would say it as a
+        // line that is `bad` for the command line's sake, and which leaves the note at the start of a session out beside a skill that is not Cursio's.
+        let own = !remove && library_skills::skills_plan(&places.library, who, &places.folders, &[SKILL.to_string()], false).left_alone();
+        if !own {
+            trouble.extend(teach_apply(&places.library, &places.folders, remove, &[who]).into_iter().filter(|(_, bad)| *bad).map(|(line, _)| line));
+        }
     }
     if can_of(agent).hooks && (remove || trouble.is_empty()) {
         let (_, problem) = places.change_hooks(agent, remove);

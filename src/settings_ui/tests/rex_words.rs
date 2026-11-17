@@ -114,15 +114,16 @@ fn what_a_failed_change_leaves_under_the_row_starts_with_the_title_and_the_lines
     let home = crate::testkit::scratch::fresh("rex-words-setup");
     let places = Places::under(&home);
     places.library.ensure_builtin_skill("cursio").expect("the built-in skill");
-    // A folder of the person's own where the link would go: Set up leaves it alone and says so.
+    // MENDED to the new fact: a folder of the person's own where the link would go is left alone and is no failure any more, so it cannot be the failure that this test needs. A file
+    // where the folder of skills must be is one on every system: nothing can be put in it, and the person's file is left as it is.
     let skills = places.folders.skills_dir(crate::library::Agent::Claude).unwrap();
-    std::fs::create_dir_all(skills.join("cursio")).unwrap();
-    std::fs::write(skills.join("cursio/SKILL.md"), "mine").unwrap();
+    std::fs::create_dir_all(skills.parent().unwrap()).unwrap();
+    std::fs::write(&skills, "mine").unwrap();
     let lines = agents_page::failed_lines(A::Claude, false, agents_page::change(&places, A::Claude, false));
     assert_eq!(lines.first().map(String::as_str), Some("Cursio could not be set up for Claude Code"), "{lines:?}");
     let named = format!("{}: ", A::Claude.title());
-    assert!(lines.iter().skip(1).any(|line| line.starts_with(&named) && line.contains("folder of its own")), "{lines:?}");
-    assert_eq!(std::fs::read_to_string(skills.join("cursio/SKILL.md")).unwrap(), "mine", "the person's folder is left as it is");
+    assert!(lines.iter().skip(1).any(|line| line.starts_with(&named) && line.contains("cursio")), "{lines:?}");
+    assert_eq!(std::fs::read_to_string(&skills).unwrap(), "mine", "the person's file is left as it is");
     // Nothing failed, nothing is said: there is no title over no lines.
     assert!(agents_page::failed_lines(A::Claude, false, Vec::new()).is_empty());
     let _ = std::fs::remove_dir_all(&home);
