@@ -356,3 +356,137 @@ fn a_short_tree_leaves_the_room_under_its_rows_blank(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, _| window.remove_window()).ok();
     }
 }
+
+// ---- the Changes half (design65 item 5) ---------------------------------------------------------------------------------------------------------------
+
+use crate::disk::Change;
+use crate::gitops::{Branch, File, Kind, Status};
+use crate::workspace::door_tests::{quiet_workspace, tab_of};
+use crate::workspace::popover_kit::window;
+
+/// A window whose Changes view lists seven files in three groups, Staged over Changes over Untracked, as git was read and not asked: one staged file, five changed ones and a new one. The
+/// rows are numbered in the order they are drawn: the staged file is 0, the five changed ones 1 to 5 and the new one 6.
+fn groups(window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+    let mut ws = quiet_workspace(window, cx);
+    tab_of(&mut ws, &[1], "main", window, cx);
+    ws.files.following = ws.current_directory(cx);
+    let root = PathBuf::from("/tmp/panel-groups-window");
+    let changes: Vec<Change> = (0..5).map(|ix| Change { path: format!("src/mod_{ix}.rs"), mark: files::Mark::Modified }).collect();
+    let mut tree = files::Tree::far(root.clone());
+    tree.set_changes(changes.clone());
+    ws.files.tree = Some(tree);
+    ws.files.open = true;
+    ws.files.card.view = View::Changes;
+    let mut status_files: Vec<File> = changes
+        .iter()
+        .map(|change| File { path: change.path.clone(), from: None, index: None, worktree: Some(Kind::Modified), conflict: None, untracked: false })
+        .collect();
+    status_files.push(File { path: "src/staged.rs".to_string(), from: None, index: Some(Kind::Modified), worktree: None, conflict: None, untracked: false });
+    status_files.push(File { path: "notes.md".to_string(), from: None, index: None, worktree: None, conflict: None, untracked: true });
+    let branch = Branch { name: Some("main".to_string()), oid: Some("0123456789abcdef".to_string()), upstream: None, ahead: 0, behind: 0 };
+    ws.files.card.ship.read = Some(ship::Read {
+        root,
+        status: Status { branch, files: status_files, more: 0 },
+        branch_changes: None,
+        // A read is believed for six seconds of the wall clock and then git is asked again (`viewed_window_tests::five`): dated ahead, it is fresh for as long as the test runs.
+        at: Instant::now() + std::time::Duration::from_secs(3600),
+        of: changes,
+        settled: Vec::new(),
+    });
+    // Nothing is asked of git in a unit test.
+    ws.files.card.ship.reading = None;
+    ws
+}
+
+/// A repository with nothing changed in it, as the window has read it: the folder is the test's own (it has a `.git`), its branch is `main`, and git is not asked.
+fn clean(root: &std::path::Path, window: &mut Window, cx: &mut Context<Workspace>) -> Workspace {
+    let mut ws = quiet_workspace(window, cx);
+    tab_of(&mut ws, &[1], "main", window, cx);
+    ws.files.following = ws.current_directory(cx);
+    let mut tree = files::Tree::new(root.to_path_buf());
+    tree.set_branch(Some("main".to_string()));
+    ws.files.tree = Some(tree);
+    ws.files.open = true;
+    ws.files.card.view = View::Changes;
+    let branch = Branch { name: Some("main".to_string()), oid: Some("0123456789abcdef".to_string()), upstream: None, ahead: 0, behind: 0 };
+    ws.files.card.ship.read = Some(ship::Read {
+        root: root.to_path_buf(),
+        status: Status { branch, files: Vec::new(), more: 0 },
+        branch_changes: None,
+        at: Instant::now() + std::time::Duration::from_secs(3600),
+        of: Vec::new(),
+        settled: Vec::new(),
+    });
+    ws.files.card.ship.reading = None;
+    ws
+}
+
+/// The rows of the Changes list that are drawn, by their number, with where each is.
+fn change_rows(seen: &std::collections::BTreeMap<String, [f32; 4]>) -> Vec<(usize, [f32; 4])> {
+    seen.iter()
+        .filter_map(|(key, spot)| {
+            let ix = key.strip_prefix("change-")?.parse::<usize>().ok()?;
+            Some((ix, *spot))
+        })
+        .collect()
+}
+
+/// The head of a group of the Changes list is a row of `GROUP_HEAD` with the space of `GROUP_GAP` over it (a group is told from the one above by that space alone, and the two make the
+/// `GROUP` the scroll's reckoning is made of); every row is one row tall; a press on a head folds the group's files into it, the other groups stay as they were and the keys walk only what
+/// is drawn; a second press lists them again.
+#[gpui_kit::test]
+fn the_head_of_a_group_is_a_row_that_folds_its_files_into_itself_and_every_row_is_one_row_tall(cx: &mut TestAppContext) {
+    const { assert!(GROUP_HEAD + GROUP_GAP == GROUP) };
+    let (_guard, handle, view) = window(cx, groups);
+    let row_height = crate::scale::row_height(crate::scale::Row::Change);
+    let seen = spots(cx, handle, "");
+    let at = |seen: &std::collections::BTreeMap<String, [f32; 4]>, key: &str| {
+        seen.get(key).copied().unwrap_or_else(|| panic!("{key} is drawn: {:?}", seen.keys().collect::<Vec<_>>()))
+    };
+    let (staged, changes, untracked) = (at(&seen, "ship-group-staged"), at(&seen, "ship-group-changes"), at(&seen, "ship-group-untracked"));
+    for (group, head) in [("Staged", staged), ("Changes", changes), ("Untracked", untracked)] {
+        assert!((head[3] - GROUP_HEAD).abs() <= SAME, "the head of {group} is a row of {GROUP_HEAD}: {head:?}");
+    }
+    let listed = change_rows(&seen);
+    assert_eq!(listed.iter().map(|(ix, _)| *ix).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 6], "the staged file, the five changed ones and the new one are rows: {:?}", seen.keys().collect::<Vec<_>>());
+    for (ix, row) in &listed {
+        assert!((row[3] - row_height).abs() <= SAME, "row {ix} is one row tall: {row:?} of {row_height}");
+    }
+    // The space over a head: the last row of the group over it ends the space before the head begins.
+    let (last_staged, last_changed) = (at(&seen, "change-0"), at(&seen, "change-5"));
+    assert!((changes[1] - (last_staged[1] + last_staged[3]) - GROUP_GAP).abs() <= SAME, "Changes stands {GROUP_GAP} under the last row of Staged: {changes:?} {last_staged:?}");
+    assert!((untracked[1] - (last_changed[1] + last_changed[3]) - GROUP_GAP).abs() <= SAME, "Untracked stands {GROUP_GAP} under the last row of Changes: {untracked:?} {last_changed:?}");
+    assert_eq!(view.read_with(cx, |ws, _| ws.ship_visual_rows().len()), 7, "the keys walk the seven rows");
+    // A press on the head of Changes folds its five files into it: the two other groups are as they were, the head of the next follows at the same space, and the keys walk two rows.
+    click(cx, handle, "ship-group", "ship-group-changes");
+    let seen = spots(cx, handle, "");
+    assert_eq!(change_rows(&seen).iter().map(|(ix, _)| *ix).collect::<Vec<_>>(), [0, 6], "only the other groups list their files: {:?}", seen.keys().collect::<Vec<_>>());
+    let (changes, untracked) = (at(&seen, "ship-group-changes"), at(&seen, "ship-group-untracked"));
+    assert!((untracked[1] - (changes[1] + changes[3]) - GROUP_GAP).abs() <= SAME, "the next group follows the folded head at the same space: {changes:?} {untracked:?}");
+    assert_eq!(view.read_with(cx, |ws, _| ws.ship_visual_rows().len()), 2, "the keys walk only what is drawn");
+    // A second press lists them again.
+    click(cx, handle, "ship-group", "ship-group-changes");
+    let seen = spots(cx, handle, "");
+    assert_eq!(change_rows(&seen).len(), 7, "the five files are back: {:?}", seen.keys().collect::<Vec<_>>());
+    assert_eq!(view.read_with(cx, |ws, _| ws.ship_visual_rows().len()), 7);
+    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+}
+
+/// A repository with nothing changed says `No changes` and, under it, which branch it is: the state is drawn, and a script is told both lines.
+#[gpui_kit::test]
+fn a_clean_branch_says_no_changes_and_which_branch_it_is_under_it(cx: &mut TestAppContext) {
+    let project = Project::make("clean");
+    std::fs::create_dir(project.0.join(".git")).expect("the folder of git is made");
+    let root = project.0.clone();
+    let (_guard, handle, view) = window(cx, move |window, cx| clean(&root, window, cx));
+    let seen = spots(cx, handle, "state-changes");
+    assert!(seen.contains_key("state-changes-empty"), "the empty state of the list is drawn: {:?}", seen.keys().collect::<Vec<_>>());
+    let said = view.read_with(cx, |ws, cx| {
+        let mut out = String::new();
+        ws.card_describe(View::Changes, &mut out, cx);
+        out
+    });
+    assert!(said.contains("changes state: No changes\n"), "the title is two words: {said}");
+    assert!(said.contains("changes state line: On branch main\n"), "and the line under it is the branch: {said}");
+    cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+}

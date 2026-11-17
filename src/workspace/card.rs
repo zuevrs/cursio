@@ -219,6 +219,8 @@ pub(super) struct Card {
     pub(super) changes_folded: bool,
     /// The tree of the Files view is folded to its root row (the arrow of that row, `files_view::root_row`).
     pub(super) tree_folded: bool,
+    /// The groups of the Changes list that are folded to their head (the arrow of the head, `ship_view::ship_group_head`); the others list their files.
+    pub(super) groups_folded: Vec<turn_group::Section>,
     /// Which scope of changes is listed in the Changes panel (`Uncommitted`, `Branch vs Base`, `Staged Only`).
     pub(super) changes_scope: ReviewScope,
     /// What the Changes view keeps beyond what git says: the commit box, what is asked a second time, the pull request.
@@ -801,6 +803,11 @@ pub(super) fn head_word(id: impl Into<gpui_kit::ElementId>, label: impl Into<Sha
 /// How high the words over a group of rows are, with the space over them that sets the group apart (no line does).
 const GROUP: f32 = 34.0;
 
+/// How tall the head of a group of the Changes list is (a row of the list is as tall, `scale::ROWS`) and the space over it that sets the group apart: the two make `GROUP`, so that the
+/// reckoning of where a row stands (`ship_list`) is the one it was.
+pub(super) const GROUP_HEAD: f32 = 26.0;
+pub(super) const GROUP_GAP: f32 = GROUP - GROUP_HEAD;
+
 /// The words over a group of rows: a quiet caption, level with the tiles of the rows under it.
 pub(super) fn heading(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
     div()
@@ -845,7 +852,7 @@ pub(super) fn computer_gone(machine: &str, what: &str, name: &'static str, theme
 /// nothing has changed, or, in a folder that is in no git repository, that it is in none (the line under it says what that leaves).
 fn nothing_changed(in_repository: bool) -> &'static str {
     if in_repository {
-        "Nothing has changed since the last commit"
+        "No changes"
     } else {
         "Not in a git repository"
     }
@@ -858,6 +865,15 @@ fn nothing_changed_hint(in_repository: bool) -> &'static str {
         "What you change shows here, to review and commit"
     } else {
         "Undo works without it. Run git init in this folder to start one"
+    }
+}
+
+/// What the line under `No changes` says (design65, his A949j): which branch it is, where the folder is in a repository and the branch is known; else the line of what the list is for
+/// (`nothing_changed_hint`).
+fn nothing_changed_line(in_repository: bool, branch: Option<&str>) -> String {
+    match branch.filter(|_| in_repository) {
+        Some(branch) => tr_f!("On branch {name}", name = branch),
+        None => nothing_changed_hint(in_repository).to_string(),
     }
 }
 
@@ -2692,7 +2708,9 @@ impl Workspace {
                         told.join(", ")
                     ));
                     if tree.changed() == 0 {
-                        out.push_str(&format!("changes state: {}\n", nothing_changed(self.in_repository(tree))));
+                        let in_repository = self.in_repository(tree);
+                        out.push_str(&format!("changes state: {}\n", nothing_changed(in_repository)));
+                        out.push_str(&format!("changes state line: {}\n", nothing_changed_line(in_repository, tree.branch())));
                     }
                 }
                 self.ship_describe(out, cx);
@@ -2884,7 +2902,8 @@ mod tests {
 
     #[test]
     fn a_folder_with_no_git_says_so_and_one_with_nothing_changed_says_that_in_one_line_each() {
-        assert_eq!(nothing_changed(true), "Nothing has changed since the last commit");
+        // Mended to the new fact (design65, his A949j, rule 8): the title of a clean branch is two words and the line under it says the branch (`ship_view::empty_changes`).
+        assert_eq!(nothing_changed(true), "No changes");
         let title = nothing_changed(false);
         assert_eq!(title, "Not in a git repository");
         assert!(!title.contains('!') && !title.contains('\n') && !title.ends_with('.'), "a title is one sentence with no full stop");
@@ -2898,6 +2917,17 @@ mod tests {
             let line = nothing_changed_hint(in_repository);
             assert!(!line.ends_with('.') && !line.contains('\n'), "{line}");
         }
+    }
+
+    #[test]
+    fn a_clean_branch_says_which_branch_it_is_and_every_other_empty_list_says_what_it_is_for() {
+        // design65, his A949j: the line under `No changes` is the branch.
+        assert_eq!(nothing_changed_line(true, Some("main")), "On branch main");
+        assert_eq!(nothing_changed_line(true, Some("feature/right panel")), "On branch feature/right panel");
+        // A branch that is not known, and a folder with no git (which has no branch to speak of), keep the line of what the list is for.
+        assert_eq!(nothing_changed_line(true, None), nothing_changed_hint(true));
+        assert_eq!(nothing_changed_line(false, Some("main")), nothing_changed_hint(false));
+        assert_eq!(nothing_changed_line(false, None), nothing_changed_hint(false));
     }
 
     #[test]
