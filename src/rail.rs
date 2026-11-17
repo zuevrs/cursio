@@ -2106,6 +2106,37 @@ pub fn options_height(options: usize) -> f64 {
     options as f64 * OPTION + options.saturating_sub(1) as f64 * OPTION_GAP
 }
 
+/// Words of the Thread (the end of a reply, the last words of a helper) as the card says them: the marks they were written in are off, the way Copy
+/// takes them off (`chat_msgs::plain_of`: a pair of stars, a quote's `>`, a heading's `#`; a mark that nothing answers, a star in a sum and the
+/// underscores of a name stay what they are), and what is left is the lines that have words. A text that was nothing but marks is nothing. It runs
+/// ONCE, on the words as the agent said them, and before they are cut to rows: a pair torn across two rows is no pair, and the cut of a text
+/// made of its words is made at its words.
+pub fn plain_words(text: &str) -> String {
+    let plain = crate::chat_msgs::plain_of(text);
+    plain.lines().map(str::trim).filter(|line| !line.is_empty()).collect::<Vec<_>>().join("\n")
+}
+
+/// What the agent's last reply says, in the words of `plain_words`: the lines the rail kept of it, marks off.
+pub fn reply_words(agent: &Agent) -> String {
+    plain_words(&agent.last_reply_lines().join("\n"))
+}
+
+/// The one line of a text, whole words with a single space between them.
+fn one_line(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// What a helper's row says under its name: what it did last, else (while it works) what it was asked, in the words of `plain_words` and in one line.
+/// The words `done` and `starting` are the state's, and the row says them in its word.
+pub fn helper_says(sub: &Subagent) -> Option<String> {
+    let words = |text: &Option<String>| text.as_deref().map(|text| one_line(&plain_words(text))).filter(|line| !line.is_empty());
+    match (sub.done, words(&sub.activity), words(&sub.task)) {
+        (_, Some(step), _) => Some(step),
+        (false, None, Some(task)) => Some(task),
+        _ => None,
+    }
+}
+
 /// What the agent said, as the card gives it: prose. The state's own words come first when they are what has to be read
 /// (what it asks, what failed); else the end of its last reply; else the state's words. Nothing when it has said nothing,
 /// or only what the question over the answers says already (it is shown once).
@@ -2114,7 +2145,7 @@ pub fn said_of(card: &Card) -> Option<String> {
     let question = card.menu.as_ref().and_then(|menu| menu.question.as_deref());
     let repeats = |words: &str| question.is_some_and(|question| crate::menu::says_the_question(words, question));
     let message = message_of(card);
-    let reply = agent.last_reply_lines().join("\n");
+    let reply = reply_words(agent);
     let reply = Some(reply).filter(|reply| !reply.is_empty() && !repeats(reply));
     match (message, reply) {
         // An ask to run a command is said by its lead (`Wants to run`): the command has the block under it (`command_of`).
@@ -5312,3 +5343,5 @@ mod pull_tests;
 mod peek_tests;
 #[cfg(test)]
 mod hand_over_tests;
+#[cfg(test)]
+mod card_marks_tests;
