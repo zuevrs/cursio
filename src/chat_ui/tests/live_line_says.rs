@@ -80,3 +80,25 @@ fn a_thought_that_waits_for_the_person_keeps_thinking_alone_for_the_notice_of_th
     assert!(!other.waits);
     assert_eq!(other.doing.as_deref(), Some("Thinking \u{b7} Waiting for your response"));
 }
+
+// ---- 3. `Wrapping up` ------------------------------------------------------------------------------------------------------------
+
+#[test]
+fn nothing_says_wrapping_up_because_no_engine_says_that_the_agent_is_done_before_its_turn_ends() {
+    // An engine tells that a turn is over once: the stop reason of the prompt (`turn_ended` of the ACP engine), `agent_end` of omp's RPC and `turn/completed` of Codex's bridge, and each of
+    // them is the `Done` that takes the line away in the very frame in which it comes. There is no moment in which the agent has said that it is done and the Thread still waits for
+    // its words, so the last row being the result of a call (what a guess would take for the end) is `Planning next moves`, and no word is made up for the rest.
+    let finished = [user(), match call("execute", "cargo test", None) {
+        Item::Tool(tool) => Item::Tool(Tool { state: ToolState::Done, ..tool }),
+        other => other,
+    }];
+    assert_eq!(doing_of(&finished).as_deref(), Some("Planning next moves"));
+    for state in [ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+        let items = [user(), match call("edit", "Edit src/main.rs", None) {
+            Item::Tool(tool) => Item::Tool(Tool { state, ..tool }),
+            other => other,
+        }];
+        let said = doing_of(&items);
+        assert_ne!(said.as_deref(), Some("Wrapping up"), "{state:?}");
+    }
+}
