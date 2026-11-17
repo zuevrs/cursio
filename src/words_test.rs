@@ -1457,8 +1457,9 @@ mod translations {
     /// from the start, and the row `All folders` of the group's foot went with the funnel's two places. It stood at 2583 on its own tree; at the merge it takes that one off the 2640 that r289 and r290 left, so the row reads 2639.
     /// `build314_files_panel_opposite_edge` (his A914e) wrote the sentence of the row `Tab list side` through `tr!` (it now says where Files and Changes go) and lowered Settings by one.
     /// It stood at 1918 on its own tree; at the merge it takes that one off the 1916 that r289 and fix434 left, so the row reads 1915.
+    /// `fix459_head_menus_one_meaning` (his A949c) took the line `Keep with project` out of the menu of a tab (`src/workspace/sidebar.rs`): Workspace goes from 2639 to 2638.
     const BARE_ENGLISH: [(&str, usize); 7] = [
-        ("Workspace", 2639),
+        ("Workspace", 2638),
         ("Settings", 1915),
         ("Thread", 1300),
         ("Other window files", 941),

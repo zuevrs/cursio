@@ -135,8 +135,8 @@ pub(super) enum TabDo {
     Pin,
     Unpin,
     Close,
-    /// Keep it with the project it is grouped under, or let go of that.
-    Keep,
+    /// Let go of the project a tab was kept with. The menu only takes that link away from a tab that has one (his A949c: its line that set the link was not understood and is gone);
+    /// the palette's `Keep tab with project` and carrying a tab among another project's tabs (`drop_tab_on`) are the ways that set it.
     LetGo,
     CloseOthers,
     CloseAfter,
@@ -356,7 +356,7 @@ fn tab_menu_icon(what: TabDo) -> &'static str {
         TabDo::Rename => assets::PENCIL,
         TabDo::Mark => assets::BOT,
         TabDo::Pin | TabDo::Unpin => assets::PIN,
-        TabDo::Keep | TabDo::LetGo | TabDo::Fold => assets::FOLDER,
+        TabDo::LetGo | TabDo::Fold => assets::FOLDER,
         TabDo::Close | TabDo::CloseOthers | TabDo::CloseAfter => assets::CLOSE,
         TabDo::Hook => assets::CROWN,
         TabDo::Mute | TabDo::Unmute => assets::BELL_OFF,
@@ -442,15 +442,13 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
 }
 
 /// The lines of the menu of a tab. `pinned` is a tab pinned to the start of the row; `kept` one that is kept with a
-/// project (which it can be let go of even when its shell is in none); `in_project` one that has a project to be
-/// kept with; `vertical` says which way "after" goes.
+/// project (which it can be let go of even when its shell is in none); `in_project` one that has a project, which the strip can fold into one chip;
+/// `vertical` says which way "after" goes. No line sets the link to a project: a tab that is not kept has none about it (his A949c).
 pub(super) fn tab_menu_items(pinned: bool, kept: bool, in_project: bool, vertical: bool) -> Vec<(&'static str, &'static str, TabDo)> {
     let mut items = vec![("Rename tab", "rename", TabDo::Rename), ("Mark agent\u{2026}", "mark", TabDo::Mark)];
     items.push(if pinned { ("Unpin tab", "unpin", TabDo::Unpin) } else { ("Pin tab", "pin", TabDo::Pin) });
     if kept {
         items.push(("Let go of project", "let-go", TabDo::LetGo));
-    } else if in_project {
-        items.push(("Keep with project", "keep", TabDo::Keep));
     }
     // The strip folds the tabs of a project into one chip; the pill on every tab's label that did it is gone, and it is here and in the palette.
     if in_project && !vertical {
@@ -2609,11 +2607,6 @@ impl Workspace {
             TabDo::Unpin => self.set_pinned(tab, false, cx),
             TabDo::Mute => self.set_tab_muted(tab, true, cx),
             TabDo::Unmute => self.set_tab_muted(tab, false, cx),
-            TabDo::Keep => {
-                if let Some(root) = self.tab_root_at(ix) {
-                    self.set_kept_with(tab, Some(root), cx);
-                }
-            }
             TabDo::LetGo => self.set_kept_with(tab, None, cx),
             TabDo::Fold => {
                 if let Some(root) = self.tab_root_at(ix) {
@@ -2779,8 +2772,8 @@ mod tests {
         // after them is gone (the View menu and the palette open it).
         let tail = ["close", "close-others", "close-after"];
         let with = |head: &[&'static str]| -> Vec<&'static str> { head.iter().chain(tail.iter()).copied().collect() };
-        // A tab can be pinned, and kept with the project it is in.
-        assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "keep", "fold"]));
+        // A tab can be pinned. Mended to the new fact (his A949c, rule 8): the line `Keep with project` is gone from the menu, so a tab of a project has the pin and the fold.
+        assert_eq!(keys(false, false, true), with(&["rename", "mark", "pin", "fold"]));
         // Pinned, it can be unpinned; kept with a project, let go of it, even when its shell is in none.
         assert_eq!(keys(true, true, true), with(&["rename", "mark", "unpin", "let-go", "fold"]));
         assert_eq!(keys(false, true, false), with(&["rename", "mark", "pin", "let-go"]));
@@ -2795,6 +2788,18 @@ mod tests {
         assert!(!words(false, false).iter().any(|label| label.starts_with("Customize")));
         assert!(words(true, false).contains(&"Close pinned tab\u{2026}"));
         assert!(words(false, false).contains(&"Close tab"));
+    }
+
+    /// His A949c («не понял что за кнопка keep with project»): a tab of a project has no line in its menu that sets the link to the project, whichever way the list stands and
+    /// whether the tab is pinned; a tab that is already kept keeps the line that lets it go.
+    #[test]
+    fn a_tab_of_a_project_has_no_line_that_sets_the_link_and_a_kept_one_can_be_let_go() {
+        for (pinned, vertical) in [(false, false), (false, true), (true, false), (true, true)] {
+            let lines = tab_menu_items(pinned, false, true, vertical);
+            assert!(lines.iter().all(|(label, key, _)| *key != "keep" && !label.starts_with("Keep")), "{lines:?}");
+            let kept = tab_menu_items(pinned, true, true, vertical);
+            assert!(kept.iter().any(|(label, key, what)| (*label, *key, *what) == ("Let go of project", "let-go", TabDo::LetGo)), "{kept:?}");
+        }
     }
 
     #[test]
