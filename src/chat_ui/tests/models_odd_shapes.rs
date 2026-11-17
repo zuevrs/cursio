@@ -119,9 +119,12 @@ fn holds(case: &str, who: &str, settings: &[chat::Setting]) -> ModelControl {
         Opens::List(part) => panic!("{case}: a list of {part:?} is not one of these"),
         Opens::Menu => assert!(rows.len() >= 2, "{case}: a menu of one row"),
     }
-    // What the chip says after the name is a word of the agent's, never a raw id with a dash or a colon in it.
+    // What the chip says after the name is a word, and where a level is in use that the agent names otherwise than it asks for it, the name and not the id.
     if let Some(words) = level_words(&control) {
         assert!(!words.trim().is_empty(), "{case}: the chip has an empty word of how much it thinks");
+        for level in control.levels.iter().filter(|level| level.current && !level.value.is_empty() && !level.label.eq_ignore_ascii_case(&level.value)) {
+            assert!(!words.eq_ignore_ascii_case(&level.value), "{case}: the chip says the id {:?} of a level that the agent names {:?}", level.value, level.label);
+        }
     }
     control
 }
@@ -448,6 +451,28 @@ fn a_model_that_has_no_effort_after_one_that_had_loses_the_word_the_row_and_the_
     assert_eq!((effort_of(&reasons), effort_of(&does_not)), (Effort::Dial(6), Effort::List(2)));
     assert_eq!((level_words(&reasons).as_deref(), level_words(&does_not)), (Some("High"), None));
     assert_eq!(does_not.levels_note.as_deref(), Some("This model has no thinking levels"));
+}
+
+/// Every level of every dialect in use in turn: the chip says the name that the agent gave it (or `Thinking on` and `Thinking off`, or nothing for the agent's own choice), and
+/// never the id that a pick asks for where the agent named it otherwise (`xhigh` is `Extra High`).
+#[test]
+fn the_chip_says_the_agents_name_of_each_level_in_use_and_never_its_id() {
+    let mut cells = 0;
+    for (label, who, said) in dialects() {
+        let base = settings_of(&said);
+        for level in control_of(who, &base).levels {
+            let mut settings = base.clone();
+            for effort in settings.iter_mut().filter(|setting| is_effort(setting)) {
+                effort.current.clone_from(&level.value);
+            }
+            let control = holds(&format!("{label} / {} in use", level.value), who, &settings);
+            let words = level_words(&control);
+            let named = words.as_deref().is_none_or(|words| words.eq_ignore_ascii_case(&level.label) || words.starts_with("Thinking "));
+            assert!(named, "{label}: with `{}` in use the chip says {words:?} and the agent names it {:?}", level.value, level.label);
+            cells += 1;
+        }
+    }
+    assert!(cells >= 30, "levels were put in use ({cells})");
 }
 
 #[test]

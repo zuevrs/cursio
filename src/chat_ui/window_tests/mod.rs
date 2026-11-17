@@ -287,6 +287,7 @@ mod effort_menu_looks;
 mod effort_menu_reset;
 mod model_menu_narrow_lists;
 mod model_menu_under_300;
+mod models_odd_accounts;
 mod models_odd_levels;
 mod models_odd_menu;
 mod models_odd_narrow;
