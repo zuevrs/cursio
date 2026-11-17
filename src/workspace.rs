@@ -866,6 +866,9 @@ mod pane_focus_field_tests;
 mod chrome_pill;
 #[cfg(all(test, feature = "offscreen"))]
 mod chrome_pill_tests;
+// The name of the first head while the tab list goes away and comes back: never under the window's buttons, and no jump between two frames (`fix461`, his A979h).
+#[cfg(all(test, feature = "offscreen"))]
+mod head_row_while_list_moves_tests;
 // The picked tab's shadow is not cut at the pill's own edge: the strip's box reaches past its first and its last chip, and the layout reads the room as it did (`fix406`).
 #[cfg(all(test, feature = "offscreen"))]
 mod strip_shadow_room_tests;
