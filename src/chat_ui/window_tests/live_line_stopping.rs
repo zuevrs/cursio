@@ -42,9 +42,26 @@ fn counted(boxes: &Boxes) -> Option<&str> {
     boxes.keys().find_map(|name| name.strip_prefix("chat-live-time-"))
 }
 
+/// The end of a call, well.
+fn ended(id: &str, title: &str) -> Event {
+    Event::ToolEnded { id: id.into(), title: title.into(), ok: true, details: Vec::new(), stopped: false }
+}
+
 /// The Thread opened over `told`, drawn until its line has come with the words of what the agent does.
 fn at_work(cx: &mut TestAppContext, told: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
     let (guard, handle, terminal, view) = chat_window(cx, true, told);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    drawn(cx, handle, &view, 860.0, 900.0);
+    pass(300);
+    (guard, handle, terminal, view)
+}
+
+/// The same where the work is set as a person's Thread has it (`Calls::Grouped`): a run of two or more rows of work is one closed line that says how many and not which. MENDED to
+/// the new fact of b2032 (say it once): a call or a helper that has a row of its own says the work by that row's shimmer and the line keeps quiet (`say_it_once.rs`), so the words of
+/// the line are pinned where no row can say them, as `live_line.rs` pins the words of a call.
+fn at_work_in_runs(cx: &mut TestAppContext, told: Vec<Event>) -> (WindowGuard, AnyWindowHandle, Entity<Terminal>, Entity<ChatView>) {
+    let (guard, handle, terminal, view) = grouped_window(cx, true, told);
     drawn(cx, handle, &view, 860.0, 900.0);
     pass(300);
     drawn(cx, handle, &view, 860.0, 900.0);
@@ -65,8 +82,10 @@ fn stop(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<ChatView
 fn a_stop_is_said_by_the_line_in_the_frame_of_the_press_and_the_old_words_are_gone(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let mut told = at_send();
+    told.push(call("t0", "Read src/lib.rs", "read"));
+    told.push(ended("t0", "Read src/lib.rs"));
     told.push(call("t1", "Read src/main.rs", "read"));
-    let (_guard, handle, _terminal, view) = at_work(cx, told);
+    let (_guard, handle, _terminal, view) = at_work_in_runs(cx, told);
     assert_eq!(says(&drawn(cx, handle, &view, 860.0, 900.0)).as_deref(), Some("reading-src-main-rs"), "before the Stop the line says what the agent does");
     stop(cx, handle, &view);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
@@ -113,7 +132,7 @@ fn a_turn_that_waits_on_helpers_says_what_it_waits_on(cx: &mut TestAppContext) {
     let mut told = at_send();
     told.push(helper("h1", "Read the parser"));
     told.push(helper("h2", "Write the tests"));
-    let (_guard, handle, _terminal, view) = at_work(cx, told);
+    let (_guard, handle, _terminal, view) = at_work_in_runs(cx, told);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert_eq!(says(&boxes).as_deref(), Some("waiting-on-2-subagents-read-the-parser-write-the-tests"), "the helpers are named: {:?}", line_names(&boxes));
 }
@@ -122,8 +141,10 @@ fn a_turn_that_waits_on_helpers_says_what_it_waits_on(cx: &mut TestAppContext) {
 fn one_helper_is_no_wait_on_helpers_and_keeps_its_own_words(cx: &mut TestAppContext) {
     let _clock = crate::widgets::step_clock_in_test();
     let mut told = at_send();
+    told.push(call("t0", "Read src/lib.rs", "read"));
+    told.push(ended("t0", "Read src/lib.rs"));
     told.push(helper("h1", "Read the parser"));
-    let (_guard, handle, _terminal, view) = at_work(cx, told);
+    let (_guard, handle, _terminal, view) = at_work_in_runs(cx, told);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert!(says(&boxes).is_some_and(|words| !words.starts_with("waiting-on")), "one helper is a call like another: {:?}", line_names(&boxes));
 }
@@ -135,7 +156,7 @@ fn helpers_beside_a_call_of_the_agent_say_the_call_that_it_makes(cx: &mut TestAp
     told.push(helper("h1", "Read the parser"));
     told.push(helper("h2", "Write the tests"));
     told.push(call("t3", "Read src/main.rs", "read"));
-    let (_guard, handle, _terminal, view) = at_work(cx, told);
+    let (_guard, handle, _terminal, view) = at_work_in_runs(cx, told);
     let boxes = drawn(cx, handle, &view, 860.0, 900.0);
     assert_eq!(says(&boxes).as_deref(), Some("reading-src-main-rs"), "the agent has a call of its own at work, and that is what it does: {:?}", line_names(&boxes));
 }
