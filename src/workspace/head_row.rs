@@ -44,6 +44,10 @@ pub(super) fn dock_close_drawn(card_width: f32, under_group: f32, extra: f32, fi
     (under_group == 0.0 || files_away) && dock_close_fits(card_width, under_group, extra)
 }
 
+/// A group that no element carries. A bar button that lies over a head is `shown_with` it while the pointer is not on that head: nothing holds the group, so the button's picture is
+/// clear (`controls::IconButton::shown_with`: a group that nothing carries is never hovered), and while the pointer is on the head the button is given no group at all and is drawn (his A949f).
+pub(super) const CLEAR: &str = "bar-over-head-clear";
+
 /// What one frame decided about the heads in the bar's row (`Workspace::note_head_row`): written when the window is laid out, read by what draws the heads, the bar and
 /// the menus that hang from a head. None while every head is inside its card and no bar's buttons stand over one.
 #[derive(Clone, Debug, PartialEq)]
@@ -235,6 +239,61 @@ impl Workspace {
         .w(px(0.0))
         .h_full()
         .into_any_element()
+    }
+
+    /// The pane whose head the bar's buttons lie over, with the strip of that head in design points: the card's width, from the card's top line down to the foot of the head, which is
+    /// the head and the room beside it that the buttons lie over. None where no head has them over it: the buttons lie over the head of the card of Files and Changes while that is
+    /// drawn (a head that no pane's is), and in any frame that has a row.
+    pub(super) fn head_under_the_buttons(&self) -> Option<(PaneId, Rect)> {
+        let frame = self.sidebar.one_row.head_row.borrow();
+        let row = frame.as_ref().filter(|row| row.over && row.dock.is_none())?;
+        let group_left = self.sidebar.one_row.group_left.get();
+        let (id, card) = row.top.iter().find(|(_, card)| taken_by_the_group(card.x, card.right(), group_left, 0.0) > 0.0)?;
+        Some((*id, Rect::new(card.x, card.y, card.w, one_row::PANE_EDGE + design::pane_head().height)))
+    }
+
+    /// Whether the pointer is on the strip of this pane's head (`head_sensor`): the head's own band, or the room beside it that the bar's buttons lie over. Then the whole of the head is drawn,
+    /// its own parts and those buttons, as one thing (his A949f): the pointer that goes from the head's `...` to the Files button does not pass a place where the one goes and the other stays.
+    pub(super) fn head_pointed_at(&self, id: PaneId) -> bool {
+        self.sidebar.one_row.head_pointed.get() && self.head_under_the_buttons().is_some_and(|(pane, _)| pane == id)
+    }
+
+    /// What a bar button that lies over a head is `shown_with` (his A949f): the head's own buttons come with the pointer on the head (`render_pane`), and so do these, because they stand at
+    /// the right end of that head and are part of it to the eye. A group that nothing carries (`CLEAR`) keeps the picture clear; none draws it. The picture is drawn while the pointer is on the
+    /// strip of the head (`head_sensor`), while a menu or a card hangs from that head or from one of these buttons (the pointer is on that), and while the card of Files and Changes is open: the
+    /// button is the one way to put it away there (his A899e), so it is never clear then.
+    pub(super) fn reveal_over_the_head(&self) -> Option<&'static str> {
+        let (id, _) = self.head_under_the_buttons()?;
+        // The one menu that hangs from these buttons is the line `Hide this button` that a right press brings up (`customize_view`); the bar's own menu is the foot's while they lie over a head.
+        let own_menu = self.sidebar.menu.as_ref().is_some_and(|menu| menu.layer == "customize-menu");
+        let shown = self.files.open || self.head_pointed_at(id) || own_menu || self.head_held_open(id);
+        (!shown).then_some(CLEAR)
+    }
+
+    /// A box over the strip of the head that the bar's buttons lie over, clear and under the buttons, which says whether the pointer is on that strip (`head_pointed`): `row_left` and
+    /// `row_top` are where the bar's row begins in design points, and the box is laid in the row's own measures. The strip is the head and the room beside it that the buttons take, so
+    /// that the buttons come with the head and stay while the pointer is on one of them. None where no head has the buttons over it, which also puts the answer back to "not on it": a
+    /// box that comes again after the card of Files was drawn is asked afresh, and a pointer that left meanwhile would otherwise leave the buttons drawn.
+    pub(super) fn head_sensor(&self, row_left: f32, row_top: f32, cx: &mut Context<Self>) -> Option<gpui_kit::AnyElement> {
+        let Some((_, strip)) = self.head_under_the_buttons() else {
+            self.sidebar.one_row.head_pointed.set(false);
+            return None;
+        };
+        Some(
+            div()
+                .id("bar-head-sensor")
+                .absolute()
+                .left(px(strip.x - row_left))
+                .top(px(strip.y - row_top))
+                .w(px(strip.w))
+                .h(px(strip.h))
+                .on_hover(cx.listener(|this, pointed: &bool, _, cx| {
+                    if this.sidebar.one_row.head_pointed.replace(*pointed) != *pointed {
+                        cx.notify();
+                    }
+                }))
+                .into_any_element(),
+        )
     }
 }
 
