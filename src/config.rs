@@ -9077,3 +9077,7 @@ mod side_card_state_tests;
 // The order of the Computers (`machine_order`): read forgivingly, written as one key, and the tables of the file never moved.
 #[cfg(test)]
 mod machine_order_tests;
+
+// A home with Cyrillic letters, an apostrophe, an ampersand and a space in its name: the settings, the layout, the log and the socket of the server in it (Windows).
+#[cfg(all(test, windows))]
+mod odd_home_tests;
