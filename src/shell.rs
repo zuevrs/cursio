@@ -98,12 +98,15 @@ mod tab_mute_tests;
 mod far_tabs;
 #[cfg(all(test, feature = "offscreen"))]
 mod far_tabs_tests;
+// A cell of the new tab's page that was aimed at a Computer starts there (`start_on`, the owner's A979i).
+#[cfg(all(test, feature = "offscreen"))]
+mod start_on_tests;
 // The sheet that edits a colour scheme, and the window as its preview (`build185_rex_theme_editor`).
 mod theme_editor;
 #[cfg(all(test, feature = "offscreen"))]
 mod theme_editor_tests;
 use point_words::{picture_added_to, picture_on_the_line};
-use watching::{FarJob, Watching};
+use watching::{FarJob, PageStart, Watching};
 
 /// The frames of a slide of the window: `summon::slide`'s, or the one it ends on where motion is not wanted (Reduce motion, `widgets::moves`), so that
 /// the window is placed in one step, as the rest of the window's moves are.
@@ -772,8 +775,12 @@ impl Shell {
                     .update(cx, |machines, cx| machines.set_status(name, Status::Ready, cx));
                 // Its tabs are known now: the list of the window in front has them under the computer's heading.
                 self.publish_far_tabs(Some(ix), cx);
-                // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
-                if let Some(pane) = self.far.take_reveal(name) {
+                // A choice of a new tab's page that was aimed at this computer while it was being reached (`start_on`): the computer comes to the front and the tab is made in its window.
+                if let Some(start) = self.far.take_start(name) {
+                    self.select(ix, window, cx);
+                    workspace.update(cx, |workspace, cx| workspace.start_choice(&start.id, start.folder, &start.words, window, cx));
+                } else if let Some(pane) = self.far.take_reveal(name) {
+                    // A pane that was asked for while the computer was being reached (a click on its agent on the rail).
                     self.select(ix, window, cx);
                     workspace.update(cx, |workspace, cx| workspace.reveal(pane, window, cx));
                 } else if self.restore_front.as_deref() == Some(name) {
@@ -783,6 +790,8 @@ impl Shell {
                 }
             }
             Err(error) => {
+                // A choice that waited for this computer is not started in another place: the computer is shown as it is.
+                let _ = self.far.take_start(name);
                 self.list[ix].slot = Slot::Failed(error.to_string());
                 self.machines
                     .update(cx, |machines, cx| machines.set_status(name, Status::Failed, cx));
@@ -1156,6 +1165,9 @@ impl Shell {
                     let said = said.clone();
                     settings.update(cx, |settings, cx| settings.agent_updates(said, cx));
                 }
+            }
+            WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
+                self.start_on(computer, PageStart { id: id.clone(), folder: folder.clone(), words: words.clone() }, window, cx)
             }
         }
     }

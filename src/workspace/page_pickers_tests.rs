@@ -10,10 +10,12 @@ use super::agent_switch_tests::own_catalogue;
 use super::door_tests::{quiet_workspace, tab_of};
 use super::page_pickers::{FolderLine, PlaceLine, Picker};
 use super::popover_kit::{arrived, click, drawn, spots, window};
+use super::sidebar::computers_tests::{add, told};
 use super::*;
 use crate::agent_sheet::test_home::TestHome;
-use crate::machines::Known;
+use crate::machines::{Known, Status};
 use crate::palette::Command;
+use crate::rail::Look;
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::cell::RefCell;
@@ -138,13 +140,17 @@ fn stop(cx: &mut TestAppContext, handle: AnyWindowHandle) -> String {
     cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap().unwrap_or_default()
 }
 
-/// What the window told while a test ran: `open NAME` for a place that was gone to, `add` for the way to add a Computer, `tell WORDS` for its own line.
+/// What the window told while a test ran: `open NAME` for a place that was gone to, `start NAME CELL FOLDER` for a cell of a page that was started on a Computer, `add` for the way to
+/// add a Computer, `tell WORDS` for its own line.
 fn watch(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> (Rc<RefCell<Vec<String>>>, gpui_kit::Subscription) {
     let seen = Rc::new(RefCell::new(Vec::new()));
     let kept = seen.clone();
     let listening = cx.update(|cx| {
         cx.subscribe(ws, move |_, event: &WorkspaceEvent, _| match event {
             WorkspaceEvent::OpenMachine(name) => kept.borrow_mut().push(format!("open {name}")),
+            WorkspaceEvent::StartOnComputer { computer, id, folder, words } => {
+                kept.borrow_mut().push(format!("start {computer} {id} {}{}", folder.as_deref().map(|dir| dir.display().to_string()).unwrap_or_default(), if words.is_empty() { String::new() } else { format!(" said {words}") }))
+            }
             WorkspaceEvent::AddComputer => kept.borrow_mut().push("add".to_string()),
             WorkspaceEvent::Tell(words) => kept.borrow_mut().push(format!("tell {words}")),
             _ => {}
@@ -353,7 +359,7 @@ fn the_chip_of_the_place_lists_this_mac_the_computers_and_the_way_to_add_one_and
         "This Mac, the two Computers and the way to add one"
     );
     // As data: This Mac first and ticked (the work runs here), then each Computer the person has, a hairline and the way to add one.
-    let lines = cx.update(|cx| ws.read(cx).place_plan(cx));
+    let lines = cx.update(|cx| ws.read(cx).place_plan(Some(page), cx));
     let places: Vec<(String, bool, bool)> = lines
         .iter()
         .filter_map(|line| match line {
@@ -368,19 +374,18 @@ fn the_chip_of_the_place_lists_this_mac_the_computers_and_the_way_to_add_one_and
     computers.sort();
     assert_eq!(computers, ["build-box", "studio"]);
     assert_eq!(&lines[3..], [PlaceLine::Rule, PlaceLine::Add]);
-    // A Computer is gone to as the palette's `Switch to` goes to it, and the tab that was made for nothing yet goes with it: no empty tab is left behind.
+    // MENDED to the new fact (the owner's A979i: a press on a Computer sent him into its tmux tab at once): on a PAGE a Computer is only AIMED at. The window is not asked to go anywhere
+    // (it used to be: `open build-box`, and the page's tab went), the page stays a page in its tab, and the chip says that Computer. What starts from the page is what goes there: the test
+    // `a_computer_pressed_on_the_page_only_aims_it_...` below follows that through.
     let target = places.iter().position(|(name, ..)| name == "build-box").expect("the Computer is in the list");
     click(cx, handle, "chat-new-where", &format!("chat-new-where-row-{target}"));
     cx.run_until_parked();
     frames(cx, handle);
-    assert_eq!(*seen.borrow(), ["open build-box"], "the window is asked to go to that Computer");
-    assert_eq!(tabs(cx, &ws), 1, "the page that nobody answered is gone");
-    assert!(cx.update(|cx| !ws.read(cx).panes.contains_key(&page)), "with its pane");
-    assert_eq!(drawn(cx, handle, "chat-new-where"), Vec::<String>::new(), "and the list with it");
-    // Where the work runs already is nothing to go to; the way to add a Computer is the page of Settings, and the tab stays.
-    seen.borrow_mut().clear();
-    let page = new_tab(cx, handle, &ws);
-    frames(cx, handle);
+    assert!(seen.borrow().is_empty(), "no place is gone to: {:?}", seen.borrow());
+    assert_eq!(tabs(cx, &ws), 2, "the page is still in its own tab");
+    assert!(is_page(cx, &ws, page), "and is still a page");
+    assert_eq!(drawn(cx, handle, "chat-new-where"), ["chat-new-where"], "the list is put away, and the chip stands alone");
+    // Where the work runs is This Mac again with a press on This Mac (nothing is gone to either); the way to add a Computer is the page of Settings, and the tab stays.
     click(cx, handle, "chat-new-", "chat-new-where");
     click(cx, handle, "chat-new-where", "chat-new-where-row-0");
     cx.run_until_parked();
@@ -391,6 +396,75 @@ fn the_chip_of_the_place_lists_this_mac_the_computers_and_the_way_to_add_one_and
     cx.run_until_parked();
     assert_eq!(*seen.borrow(), ["add"], "the way to add one asks for the Computers page of Settings");
     assert!(is_page(cx, &ws, page) && tabs(cx, &ws) == 2, "and no tab is closed for it");
+}
+
+/// What the page of the Thread in `pane` says of where it will run, as it draws its two chips.
+fn chips_of(cx: &mut TestAppContext, ws: &Entity<Workspace>, pane: PaneId) -> crate::chat_ui::start_page::Chips {
+    cx.update(|cx| ws.read(cx).panes[&pane].chat.as_ref().expect("the page is a Thread").read(cx).page_chips(cx))
+}
+
+#[gpui_kit::test]
+fn a_computer_pressed_on_the_page_only_aims_it_and_what_is_started_from_it_goes_to_that_computer_and_takes_the_page_away(cx: &mut TestAppContext) {
+    let home = TestHome::new("pickers-aim");
+    let (_guard, handle, ws) = opened(cx, &home, &[]);
+    // A Computer that is open, as the list of tabs has it from its window: two tabs, in two folders of its own.
+    add(
+        cx,
+        &ws,
+        "build-box",
+        Status::Ready,
+        vec![told("build-box", 1, "api", Look::Idle, Some("/srv/api")), told("build-box", 2, "web", Look::Idle, Some("/srv/web"))],
+    );
+    let page = new_tab(cx, handle, &ws);
+    frames(cx, handle);
+    let (seen, _listening) = watch(cx, &ws);
+    let before = tabs(cx, &ws);
+    assert!(drawn(cx, handle, "chat-start-dot-").contains(&"chat-start-dot-alpha".to_string()), "while the page is for this Mac a ready agent has its dot");
+    assert_eq!(chips_of(cx, &ws, page).computer, None, "and the chip says this Mac");
+
+    // A press on the Computer in the list of places AIMS the page: nothing opens or goes, and the window is not asked to go anywhere.
+    click(cx, handle, "chat-new-", "chat-new-where");
+    arrived(cx, handle, "chat-new-where");
+    let lines = cx.update(|cx| ws.read(cx).place_plan(Some(page), cx));
+    let machine_of = |line: &PlaceLine| match line {
+        PlaceLine::Machine { name, .. } => Some(name.clone()),
+        _ => None,
+    };
+    let target = lines.iter().filter_map(machine_of).position(|name| name == "build-box").expect("the Computer is listed");
+    click(cx, handle, "chat-new-where", &format!("chat-new-where-row-{target}"));
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert!(seen.borrow().is_empty(), "the window stays where it is: {:?}", seen.borrow());
+    assert_eq!((front(cx, &ws), tabs(cx, &ws)), (page, before), "the page is the pane in front and no tab came or went");
+    assert!(is_page(cx, &ws, page), "and it is still a page");
+    // The chip says that Computer, the list of places ticks it, and the cells of agents stop saying how an agent stands on THIS Mac.
+    assert_eq!(chips_of(cx, &ws, page).computer.as_deref(), Some("build-box"));
+    let lines = cx.update(|cx| ws.read(cx).place_plan(Some(page), cx));
+    let ticked: Vec<String> = lines.iter().filter(|line| matches!(line, PlaceLine::Machine { ticked: true, .. })).filter_map(machine_of).collect();
+    assert_eq!(ticked, ["build-box"], "where the work will run is the one that is ticked: {lines:?}");
+    assert!(drawn(cx, handle, "chat-start-dot-").is_empty(), "no agent has a dot: nothing is known of how it stands there");
+
+    // The folders are that Computer's own (what its tabs are in), with no chooser of this Mac's.
+    let lines = cx.update(|cx| ws.read(cx).folder_plan(Some(page), cx));
+    assert_eq!(folders_of(&lines), [(PathBuf::from("/srv/api"), false), (PathBuf::from("/srv/web"), false)], "{lines:?}");
+    assert!(!lines.contains(&FolderLine::Choose), "{lines:?}");
+    click(cx, handle, "chat-new-", "chat-new-folder");
+    arrived(cx, handle, "chat-new-folder");
+    let names = drawn(cx, handle, "chat-new-folder");
+    assert!(names.contains(&"chat-new-folder-row-1".to_string()) && !names.contains(&"chat-new-folder-choose".to_string()), "the list on the screen is the Computer's: {names:?}");
+    click(cx, handle, "chat-new-folder", "chat-new-folder-row-1");
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert_eq!(chips_of(cx, &ws, page).folder, "web", "the folder chip says the folder that was chosen there");
+    assert_eq!((front(cx, &ws), tabs(cx, &ws)), (page, before), "a folder of the Computer does not start the Thread under the page again");
+
+    // The Terminal, started from the page, goes to that Computer, in that folder; the page's tab goes, so that no page is left behind.
+    click(cx, handle, "chat-start-", "chat-start-tile-terminal");
+    cx.run_until_parked();
+    frames(cx, handle);
+    assert_eq!(*seen.borrow(), ["start build-box terminal /srv/web"]);
+    assert_eq!(tabs(cx, &ws), before - 1, "the tab of the page is gone");
+    assert!(cx.update(|cx| ws.read(cx).panes.values().all(|held| !held.page)), "and no page is left behind");
 }
 
 // ---- the keys -----------------------------------------------------------------------------------------------------------------------------

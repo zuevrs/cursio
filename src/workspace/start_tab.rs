@@ -174,6 +174,10 @@ impl Workspace {
     /// same pane (`pick_agent`, which notes the choice as the agent last used in the folder, and keeps what was typed as the draft of the Thread that follows); with ⌥ a new tab
     /// is made for it in the folder of this one and the page stays as it is.
     pub(super) fn page_pick(&mut self, pane: PaneId, id: &str, alt: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A page that is aimed at a Computer starts there, whatever the tile (`page_starts_on_computer`).
+        if self.page_starts_on_computer(pane, id, alt, window, cx) {
+            return;
+        }
         if !alt {
             self.pick_agent(pane, id, false, window, cx);
             return;
@@ -243,7 +247,13 @@ impl Workspace {
     /// A tile was chosen on the page of the window with no tab: the tab it names is made, in the start folder, and what was typed is in the field of its Thread. A tab that
     /// cannot be made says so in the window's own line.
     fn empty_chose(&mut self, id: &str, _alt: bool, text: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(pane) = self.open_choice(id, super::start_directory(), window, cx) else {
+        self.start_choice(id, super::start_directory(), text, window, cx);
+    }
+
+    /// The tab that tile `id` names is made in `cwd`, and what was typed is in the field of its Thread: the way of the window with no tab, and of a page of this Mac that was aimed at this
+    /// Computer, whose choice the shell brings here (`Shell::start_on`). A tab that cannot be made says so in the window's own line.
+    pub(crate) fn start_choice(&mut self, id: &str, cwd: Option<PathBuf>, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(pane) = self.open_choice(id, cwd, window, cx) else {
             self.say_here("That agent cannot be started now".to_string(), true, cx);
             return;
         };
