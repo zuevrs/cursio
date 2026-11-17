@@ -9,8 +9,14 @@
 //! and with the swipe; it goes 400 ms after the pointer has left it, at once on Escape or a press in a pane, and never while a menu of a tab,
 //! a rename, a tab that is carried or the card of a tab is open.
 //!
+//! A list that a hand put away (`sidebar.away`: its own button, the palette, the View menu or the swipe) has this drawer at the left edge too (his A964b: the list
+//! comes out by itself when the pointer goes to the edge, for as long as it stays there). That is a SECOND REASON FOR THE DRAWER (`drawer_on`) and not a second
+//! state: what put the list away is still `away`, so the panes stay where they are, the list's own button, its key and the swipe still bring it back into the layout, and
+//! `tabs_hide` is not touched. The window has the one `Hiding` and the one branch of the frame, so a window never has two drawers; the mark of a tab that waits
+//! (`render_hide_mark`) and the keys that count the list as it is drawn (`list_hides`) are still the hiding list's only.
+//!
 //! The ears are one layer of the frame that paints nothing and hears the pointer in the capture phase, as the swipe's ear hears the wheel, so
-//! no pane and no card that occludes can hide the pointer from it; it stops nothing. With the setting off there is no layer at all.
+//! no pane and no card that occludes can hide the pointer from it; it stops nothing. With no drawer in the window there is no layer at all.
 
 use super::*;
 use crate::config::TabsHide;
@@ -137,13 +143,32 @@ impl Workspace {
         self.tabs_hide_on() && self.list_room(window_width) > 0.0
     }
 
-    /// How wide the list is on the screen, in the layout or as the drawer: nothing while it is hidden and the drawer is not up.
+    /// Whether this window's list has a drawer at the left edge at all: it hides itself (`tabs_hide_on`), or a hand put it away (`sidebar.away`) and the tabs are still in the
+    /// list. The two do not meet in a real window (`put_the_list_away` refuses while the list hides, and `tabs_hide_changed` lets go of what a hand put away); a window that had both
+    /// would still have the one drawer, since the state and the frame's branch are one.
+    pub(super) fn drawer_on(&self) -> bool {
+        self.tabs_hide_on() || (self.vertical() && self.sidebar.away)
+    }
+
+    /// Whether the list has its drawer in a window this wide: it has one, and the list would have room (a window under 480 points has the strip and no list, so no edge to bring it from).
+    pub(super) fn list_has_drawer(&self, window_width: f32) -> bool {
+        self.drawer_on() && self.list_room(window_width) > 0.0
+    }
+
+    /// How wide the list is on the screen, in the layout or as the drawer: nothing while it has a drawer (it hides, or a hand put it away) and the drawer is not up.
     pub(super) fn list_width(&self, window_width: f32) -> f32 {
-        if self.list_hides(window_width) {
+        if self.list_has_drawer(window_width) {
             if self.sidebar.hiding.drawer.is_up() { self.list_room(window_width) } else { 0.0 }
         } else {
             self.side_width(window_width)
         }
+    }
+
+    /// How far down the edge begins, in design points: under the window's top row, where the traffic lights and the buttons of the corner stand. In a window that shows those buttons
+    /// only under the pointer (`chrome_pill.rs`) it is under the strip that brings them, which in the compact look and over the Sessions panel reaches lower than the row does: the
+    /// corner is the pill's, and a pointer on its way down the edge is the list's only once it has left the strip. A list at the right has no such corner: its edge begins at the row.
+    fn edge_top(&self) -> f32 {
+        if self.sidebar.chrome.applies() && !self.list_at_right() { self.chrome_zone().height.max(bar_row()) } else { bar_row() }
     }
 
     /// Whether something covers the window so that the drawer neither comes nor stays: the palette, the overview, a sheet, a viewer. The menu of a tab and the menu of the
@@ -178,7 +203,7 @@ impl Workspace {
         let hiding = &self.sidebar.hiding;
         Moment {
             width: self.list_room(hiding.view.width),
-            top: bar_row(),
+            top: self.edge_top(),
             free: hiding.free && hiding.view.active,
             pressed: hiding.pressed,
             held: self.drawer_is_held(cx),
@@ -191,7 +216,7 @@ impl Workspace {
     /// The ear of the drawer for the frame that is drawn: a layer that paints nothing and puts up three listeners in the capture phase (the
     /// pointer moves, a button goes down, the pointer leaves the window), and none at all where there is nothing to hear.
     pub(super) fn hide_ears(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.tabs_hide_on() {
+        if !self.drawer_on() {
             return None;
         }
         let this = cx.weak_entity();
@@ -232,7 +257,7 @@ impl Workspace {
 
     /// The pointer moved, or left the window (`None`).
     fn hear_pointer(&mut self, at: Option<Point<Pixels>>, pressed: bool, view: View, cx: &mut Context<Self>) {
-        if !self.tabs_hide_on() {
+        if !self.drawer_on() {
             self.sidebar.hiding.forget();
             return;
         }
@@ -242,7 +267,7 @@ impl Workspace {
         // The edge is the window's own margin (the gutter of 8 on a Mac, the rim of `INSET` on Windows; both are wider than `hide::EDGE`), which no pane covers; a program that has the mouse is asked all the same, for a
         // layout in which a pane would reach it.
         let free = match at {
-            Some(at) if hide::at_edge(place, bar_row()) => !self.program_has_the_mouse(at, cx),
+            Some(at) if hide::at_edge(place, self.edge_top()) => !self.program_has_the_mouse(at, cx),
             _ => true,
         };
         let hiding = &mut self.sidebar.hiding;
@@ -255,7 +280,7 @@ impl Workspace {
 
     /// A button went down: a press anywhere but in the drawer puts it away at once. The press goes on to what is under it.
     fn hear_press(&mut self, at: Point<Pixels>, view: View, cx: &mut Context<Self>) {
-        if !self.tabs_hide_on() {
+        if !self.drawer_on() {
             return;
         }
         let side = self.tabs_side();
@@ -368,7 +393,7 @@ impl Workspace {
         let width = f32::from(crate::scale::viewport(window).width);
         let active = crate::notify::window_active(window);
         self.sidebar.hiding.view = View { width, active };
-        if !self.list_hides(width) {
+        if !self.list_has_drawer(width) {
             self.sidebar.hiding.forget();
             return None;
         }
@@ -548,12 +573,12 @@ impl Workspace {
     }
 
     /// The card of a tab, counted while it is open (the pointer goes onto it, over the panes, and the drawer stays): the builder of the card
-    /// is wrapped, and a window that does not hide its list builds the card as it was.
+    /// is wrapped, and a window whose list has no drawer builds the card as it was.
     pub(super) fn counted_card(
         &self,
         build: impl Fn(&mut Window, &mut gpui_kit::App) -> AnyView + 'static,
     ) -> impl Fn(&mut Window, &mut gpui_kit::App) -> AnyView + 'static {
-        let counting = self.tabs_hide_on().then(|| self.sidebar.hiding.cards.clone());
+        let counting = self.drawer_on().then(|| self.sidebar.hiding.cards.clone());
         move |window, cx| {
             let card = build(window, cx);
             match &counting {
