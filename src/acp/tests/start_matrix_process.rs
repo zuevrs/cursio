@@ -33,7 +33,7 @@ fn heard_in_time(command: &[&str]) -> (Vec<Ev>, Duration) {
         }
     }
     // What is said after its end is not heard, and its end is told once.
-    while let Ok(ev) = rx.recv_timeout(Duration::from_millis(600)) {
+    while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_millis(600))) {
         assert!(!matches!(ev, Ev::Gone(_)), "the end is told once: {heard:?}");
     }
     drop(agent);
