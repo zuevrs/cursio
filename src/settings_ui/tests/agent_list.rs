@@ -273,8 +273,10 @@ fn a_skill_that_is_somebody_elses_is_left_alone_and_the_switch_says_why() {
     let skills = places.folders.skills_dir(Who::Claude).unwrap();
     std::fs::create_dir_all(skills.join("cursio")).unwrap();
     std::fs::write(skills.join("cursio/SKILL.md"), "mine").unwrap();
+    // MENDED to the new fact: what the agent has of its own where the link would go is left alone and is no failure, so a Set up has no line to report (it reported one, and the
+    // first screen stayed on it for an agent that was in no trouble). The row below still says that it was left alone, and why.
     let trouble = change(&places, welcome::Agent::Claude, false);
-    assert!(trouble.iter().any(|line| line.contains("folder of its own")), "{trouble:?}");
+    assert!(trouble.is_empty(), "{trouble:?}");
     assert_eq!(std::fs::read_to_string(skills.join("cursio/SKILL.md")).unwrap(), "mine", "the person's folder is left as it is");
     match setup_of(&places.look(welcome::Agent::Claude)) {
         Setup::Left(why) => assert!(why.contains("folder of its own"), "{why}"),
