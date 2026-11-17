@@ -35,7 +35,8 @@ fn the_ring_is_drawn_over_the_edge_of_the_field_only_while_the_keyboard_has_it_a
         let ring = typed.get("chat-ring").copied().expect("the keyboard has the field: its ring is drawn");
         assert!((ring.0 - (card.0 + 1.0)).abs() <= 0.5 && (ring.1 - (card.1 + 1.0)).abs() <= 0.5, "the ring is at the edge of the card: {ring:?} in {card:?}");
         assert!((ring.2 - (card.2 - 2.0)).abs() <= 0.5 && (ring.3 - (card.3 - 2.0)).abs() <= 0.5, "the ring is the card's size, less its own line: {ring:?} in {card:?}");
-        for name in ["chat-field", "chat-input", "chat-send"] {
+        // (Mended to the new fact, the owner's A959, P2: nothing is written, so the round button in Send's place is the microphone.)
+        for name in ["chat-field", "chat-input", "chat-voice"] {
             assert!(same_box(rest[name], typed[name]), "{name} moved for the ring: {:?} then {:?}", rest[name], typed[name]);
         }
 

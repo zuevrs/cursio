@@ -27,7 +27,9 @@ fn the_field_says_the_words_of_the_width_of_its_thread(cx: &mut TestAppContext) 
             // what a pane of 520 leaves either (372 less the chip), which is what the test read as a fact before the words shared the row: the widest pane (900: the column is 780, the bar 764) is
             // where they come. Under a pane of about 268 the card is the STACKED one (`field::shape`), whose words have the card's whole width and are the pane's class as they were
             // (`hint_class` leaves the class alone there): 260 points says the middle words again, as the pass of an agent with no commands saw.
-            for (width, words) in [(900.0f32, wide), (300.0, "Ask anything"), (260.0, files), (250.0, "Ask anything"), (200.0, "Ask anything"), (260.0, files), (900.0, wide)] {
+            // Mended to the new fact (the owner's A959, P2: with nothing written the bare microphone is not in the row, the one in Send's place is, so the row has 32 points more for the words and
+            // stands down to a pane of about 236): the card at rest is still the ROW at 260, and the words are the longest that fit its room, the short ones, as at 300.
+            for (width, words) in [(900.0f32, wide), (300.0, "Ask anything"), (260.0, "Ask anything"), (250.0, "Ask anything"), (200.0, "Ask anything"), (260.0, "Ask anything"), (900.0, wide)] {
                 window.resize(gpui_kit::size(px(width), px(600.0)));
                 window.bounds_changed(cx);
                 // The width is read from the frame before, and the words follow it a frame later.

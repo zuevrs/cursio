@@ -277,7 +277,8 @@ fn the_card_with_an_answer_stays_inside_its_pane_from_300_to_1200_points(cx: &mu
         assert!(answer.1 + answer.3 <= field.1 + 0.5, "{width}: the rows end where the field begins");
         // The Thread's own field and its send button stay in view under the card, however long the answer is: under the sheet of a narrow pane too, which is
         // held above them as a card is (`layout::sheet_foot`).
-        let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the Thread's send at {width}: {:?}", names(&boxes)));
+        // (The round button in Send's place is the microphone while nothing is written, the owner's A959, P2.)
+        let send = boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the Thread's send at {width}: {:?}", names(&boxes)));
         assert!(card.1 + card.3 <= send.1 + 0.5, "{width}: the card {card:?} ends above the Thread's own send button {send:?}");
     }
 }

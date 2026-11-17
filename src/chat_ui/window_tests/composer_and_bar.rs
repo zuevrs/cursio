@@ -155,8 +155,9 @@ fn the_buttons_of_what_the_user_said_are_in_the_corner_of_its_box_with_its_time_
         }
         // Mended to the new fact (his A933g): the corner of the message that began the last turn is not shown for good either; that it comes with the pointer on every message
         // is pinned in `user_unframed.rs`.
-        let send = boxes["chat-send"];
-        assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the box of Send does not move while the button inside it grows, got {send:?}");
+        // Mended to the new fact (the owner's A959, P2): nothing is written here, so the round button in Send's place is the microphone, of the same box.
+        let send = boxes["chat-voice"];
+        assert!((send.2 - SEND).abs() <= 1.0 && (send.3 - SEND).abs() <= 1.0, "the box of the round button in Send's place does not move while the button inside it grows, got {send:?}");
         // What was said by the agent has no pill: its buttons are a row of their own, and its time is a line.
         assert!(!all.contains("msg-time-1:") || boxes["msg-time-1"].3 <= STRIP + 2.0, "the time of an answer is a line, not a pill");
     })
@@ -428,7 +429,9 @@ pub(super) fn assert_the_bar(boxes: &Boxes, when: &str) -> Vec<String> {
         }
     }
     assert!((field.0 + field.2 - field::SIDE_CONTROLS - (last.0 + last.2)).abs() <= 0.5, "the card's row ends 8 from the card's edge {when}: {last:?} {field:?}");
-    assert!(matches!(card.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send ends the card's row {when}: {card:?}");
+    // Mended to the new fact (the owner's A959, P2): while nothing is written and dictation is on, the round button that ends the row is the microphone in Send's place.
+    let mic_in_place = card.last().unwrap().0.as_str() == "chat-voice" && !card.iter().any(|(name, _)| name.as_str() == "chat-send");
+    assert!(mic_in_place || matches!(card.last().unwrap().0.as_str(), "chat-send" | "chat-stop"), "the send, or the microphone in its place, ends the card's row {when}: {card:?}");
     let place = |row: &[Placed], name: &str| row.iter().position(|(known, _)| known.as_str() == name);
     for (row, pair) in [(&card[..], ("chat-setting-model", "chat-voice")), (&card[..], ("chat-voice", "chat-send"))] {
         if let (Some(a), Some(b)) = (place(row, pair.0), place(row, pair.1)) {
@@ -543,8 +546,9 @@ fn the_bar_under_the_field_keeps_each_chip_as_wide_as_its_words_and_puts_the_one
                 assert_eq!(kept, KEEPING[..kept.len()].to_vec(), "what is kept comes first in the order of keeping {when}: {bar:?}");
                 // Mended with build305 (the owner's A910, way C): the model's chip is in the card now, and the foot line keeps the access first, so that is what is always there.
                 assert!(!kept.is_empty(), "the foot line keeps the access at every width {when}: {bar:?}");
-                for card in ["chat-attach", "chat-voice", "chat-send"] {
-                    assert!(boxes.contains_key(card), "the card's row keeps its three controls at every width {when}: {bar:?}");
+                // (Mended to the new fact, the owner's A959, P2: the round button in Send's place is the microphone while nothing is written, and there is no send.)
+                for card in ["chat-attach", "chat-voice"] {
+                    assert!(boxes.contains_key(card), "the card's row keeps its controls at every width {when}: {bar:?}");
                 }
                 assert_eq!(boxes.contains_key("chat-more"), kept.len() < KEEPING.len(), "the overflow stands where something is behind it, and only there {when}: {bar:?}");
                 // The chip of the model is in the card's row, so it is not the one that has "all of what is left of the foot row" any more (build305): it says less before the words of the
@@ -680,7 +684,8 @@ fn the_overflow_is_there_only_while_something_is_behind_it_and_a_control_that_fi
         let boxes = drawn_at(window, cx, 860.0);
         let bar = assert_the_bar(&boxes, "at 860px");
         // Mended with build305 (the owner's A910, way C): the model's chip is in the card's row, between the `+` and the voice, and the foot line has the access and the ring.
-        assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"], "all of it: the card's row, then the foot line");
+        // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone is in Send's place, and there is no send.)
+        assert_eq!(bar, ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"], "all of it: the card's row, then the foot line");
         assert!(!boxes.contains_key("chat-more"), "nothing is behind the overflow, so there is none: {bar:?}");
         // The ring is a button with the ring in it, as high as the bar, and ends the foot row under the card. Mended for the ring that is always there: it is in the bar at every
         // fill and says no number (`cursor::usage_ring`; the figure is in its tip), so it is round, as wide as the bar is high.
@@ -751,7 +756,8 @@ fn a_button_that_a_plugin_put_in_the_footer_is_a_row_of_the_models_menu_not_a_co
     // (it stands from the first per cent), the voice and the send. Mended for the chip and the ring that are always there: the mode that is the usual and the context that is 42 per cent
     // full used to be left out of the bar.
     // (Mended with build305: the card's row is the `+`, the model, the voice and the send, and the foot line is the access and the ring.)
-    let at_rest = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
+    // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone stands in Send's place, so the bar has no `chat-send`.)
+    let at_rest = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
     cx.update_window(handle, |_, window, cx| {
         let plain = drawn_at(window, cx, 860.0);
         assert_eq!(names_with(&plain, "composer-plugin-"), Vec::<String>::new(), "no plugin, no button: {:?}", names_with(&plain, "chat-"));
@@ -839,15 +845,13 @@ fn a_narrow_pane_keeps_the_model_in_the_card_and_the_foot_line_is_one_line_of_24
     cx.update_window(handle, |_, window, cx| {
         let one = drawn_at(window, cx, 300.0);
         let bar = assert_the_bar(&one, "at 300px");
-        assert_eq!(bar[..4], ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"], "the card's row keeps its four controls at 300 points: {bar:?}");
+        // (Mended to the new fact, the owner's A959, P2: the card's row ends with the microphone in Send's place.)
+        assert_eq!(bar[..3], ["chat-attach", "chat-setting-model", "chat-voice"], "the card's row keeps its three controls at 300 points: {bar:?}");
         assert!((one["chat-field"].3 - field::ONE_ROW).abs() <= 0.5, "the card at 300 points is the row of {}: {:?}", field::ONE_ROW, one["chat-field"]);
         let two = drawn_at(window, cx, 180.0);
-        let (field, plus, model, voice, send) = (two["chat-field"], two["chat-attach"], two["chat-setting-model"], two["chat-voice"], two["chat-send"]);
+        let (field, plus, model, voice) = (two["chat-field"], two["chat-attach"], two["chat-setting-model"], two["chat-voice"]);
         assert!(field.3 > field::ONE_ROW + 20.0, "a pane of 180 points has the stacked card: {field:?}");
-        assert!(
-            plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
-            "the four stand in one row, in this order: {plus:?} {model:?} {voice:?} {send:?}"
-        );
+        assert!(plus.0 + plus.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5, "the three stand in one row, in this order: {plus:?} {model:?} {voice:?}");
         assert!(model.1 >= field.1 && model.1 + model.3 <= field.1 + field.3 + 0.5, "the model is in the card's bottom row and never under the card: {model:?} {field:?}");
         let foot = two["chat-foot-line"];
         assert!((foot.3 - field::FOOT_ROW).abs() <= 0.5 && foot.1 >= field.1 + field.3 - 0.5, "the foot line is one line of 24 under the card: {foot:?} {field:?}");
@@ -890,7 +894,8 @@ fn a_control_that_goes_behind_the_overflow_is_not_found_where_it_was(cx: &mut Te
                 assert!(!after.contains_key(other), "{other} is not in a pane of 180 points, and is still known at {:?}", after.get(other));
             }
         }
-        assert!(after.contains_key("chat-more") && after.contains_key("chat-send") && after.contains_key("chat-setting-model"), "what is kept is known: {:?}", bar_names(&after));
+        // (Mended to the new fact, the owner's A959, P2: with nothing written the microphone stands in Send's place.)
+        assert!(after.contains_key("chat-more") && after.contains_key("chat-voice") && after.contains_key("chat-setting-model"), "what is kept is known: {:?}", bar_names(&after));
     })
     .unwrap();
 }
@@ -983,9 +988,10 @@ fn the_chips_of_a_session_are_not_squeezed_in_a_narrow_pane_and_no_row_of_work_l
             // the attach, the two chips, the voice and the send.
             let bar = assert_the_bar(&boxes, &format!("at {width}px"));
             let kept = bar.iter().filter(|name| name.as_str() != "chat-more").count();
-            assert_eq!(boxes.contains_key("chat-more"), kept < 5, "the overflow is there where something is behind it, at {width}px: {bar:?}");
+            // (Mended to the new fact, the owner's A959, P2: with nothing written the bar is the attach, two chips and the microphone in Send's place: four.)
+            assert_eq!(boxes.contains_key("chat-more"), kept < 4, "the overflow is there where something is behind it, at {width}px: {bar:?}");
             if width >= 900.0 {
-                assert_eq!(bar.len(), 5, "the attach, two chips, the voice and the send at {width}px: {bar:?}");
+                assert_eq!(bar.len(), 4, "the attach, two chips and the voice at {width}px: {bar:?}");
             }
             for name in chips {
                 // A chip that is not in the bar is behind the overflow, and the widest pane has them all.
@@ -1408,7 +1414,12 @@ pub(super) fn written(rows: usize) -> String {
 /// The boxes the window draws with `text` in the field. The field takes its height from what is written when the text is laid out, a
 /// frame after it was set: the window is drawn twice before the boxes are forgotten, and once after.
 pub(super) fn drawn_with(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) -> std::collections::BTreeMap<String, (f32, f32, f32, f32)> {
-    view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        // Mended to the new fact (the owner's A959, P2): the field's own flag of being empty, as its change would set it, decides whether the round button in Send's place is the
+        // microphone or the arrow, so a test that writes words says so (`set_value` makes no change that the view hears).
+        view.empty = text.trim().is_empty();
+    });
     // The card goes from the one row to the stacked card over a glide (`field_row`): the clock goes past it before the boxes are read.
     super::field_glide::settle(window, cx);
     crate::probe::forget();

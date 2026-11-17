@@ -180,9 +180,12 @@ fn the_row_and_the_stacked_card_have_one_axis_for_the_plus_the_words_the_model_t
                 let when = format!("in the {shape} at {width} points");
                 let plus = boxes["chat-attach"];
                 let axis = raw_middle(&boxes, "chat-attach");
-                let mut names = vec!["chat-setting-model", "chat-voice", "chat-send"];
+                // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone, so the row has no `chat-send`.)
+                let mut names = vec!["chat-setting-model", "chat-voice"];
                 if shape == "row" {
                     names.push("chat-words-line");
+                } else {
+                    names.push("chat-send");
                 }
                 for name in ["chat-model-name", "chat-model-level"] {
                     if boxes.contains_key(name) {
@@ -193,11 +196,15 @@ fn the_row_and_the_stacked_card_have_one_axis_for_the_plus_the_words_the_model_t
                     let at = boxes[name];
                     assert!((raw_middle(&boxes, name) - axis).abs() <= 0.25, "{name} is {} points off the axis of the `+` {when}: {at:?} against {plus:?}", raw_middle(&boxes, name) - axis);
                 }
-                let (field, send) = (boxes["chat-field"], boxes["chat-send"]);
+                let (field, send) = (boxes["chat-field"], boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).copied().expect("the round button ends the row"));
                 let inner = (field.0 + field::SIDE_CONTROLS - 0.5, field.0 + field.2 - field::SIDE_CONTROLS + 0.5);
                 assert!(plus.0 >= inner.0 && send.0 + send.2 <= inner.1, "nothing is outside the card's inner edge {when}: {plus:?} {send:?} {field:?}");
                 let mut row: Vec<Named<'_>> =
-                    ["chat-attach", "chat-input", "chat-setting-model", "chat-voice", "chat-send"].iter().filter(|name| shape == "row" || **name != "chat-input").map(|name| (*name, boxes[*name])).collect();
+                    ["chat-attach", "chat-input", "chat-setting-model", "chat-voice", "chat-send"]
+                        .iter()
+                        .filter(|name| (shape == "row" || **name != "chat-input") && (shape == "stacked" || **name != "chat-send"))
+                        .map(|name| (*name, boxes[*name]))
+                        .collect();
                 row.sort_by(|a, b| a.1.0.total_cmp(&b.1.0));
                 for pair in row.windows(2) {
                     let space = pair[1].1.0 - (pair[0].1.0 + pair[0].1.2);

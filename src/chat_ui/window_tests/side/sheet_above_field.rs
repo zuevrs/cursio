@@ -28,7 +28,8 @@ fn the_sheet_of_a_narrow_pane_ends_above_the_threads_field_and_its_send_button(c
             assert!(boxes.contains_key("chat-side-sheet"), "{height} {state}: a pane of 400 points has a sheet: {:?}", names(&boxes));
             let sheet = boxes["chat-side-card"];
             let field = boxes.get("chat-field").copied().unwrap_or_else(|| panic!("{height} {state}: the Thread's field: {:?}", boxes.keys().collect::<Vec<_>>()));
-            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("{height} {state}: the Thread's send: {:?}", boxes.keys().collect::<Vec<_>>()));
+            // (The round button in Send's place is the microphone while nothing is written, the owner's A959, P2.)
+            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("{height} {state}: the Thread's send: {:?}", boxes.keys().collect::<Vec<_>>()));
             assert!(sheet.1 + sheet.3 <= field.1 + 0.5, "{height} {state}: the sheet {sheet:?} ends above the top of the Thread's field {field:?}");
             assert!(!overlap(sheet, send), "{height} {state}: the Thread's send button {send:?} is not under the sheet {sheet:?}");
             // Still a sheet and not a new look: the width of the pane less its margins, over its lower part, never off the top of the pane.

@@ -117,13 +117,13 @@ fn a_press_on_the_margin_of_a_thread_beside_a_thread_gives_it_the_keyboard(cx: &
     the_margins_give_their_pane_the_keyboard(cx, &[FIRST, SECOND]);
 }
 
-/// What is inside the pane and takes the press itself is left alone: Send says `prevent_default` and keeps the keyboard where it was, so a press on it
-/// in the pane beside moves nothing.
+/// What is inside the pane and takes the press itself is left alone: the round button of the field says `prevent_default` and keeps the keyboard where it was, so a press on it
+/// in the pane beside moves nothing. (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
 #[gpui_kit::test]
 fn a_press_on_a_button_inside_a_thread_still_leaves_the_keyboard_where_it_was(cx: &mut TestAppContext) {
     let (_guard, handle, workspace) = two_panes(cx, &[FIRST, SECOND]);
-    let send = spots(cx, handle, "chat-send");
-    assert!(!send.is_empty(), "the Thread draws its Send button");
+    let send = spots(cx, handle, "chat-voice");
+    assert!(!send.is_empty(), "the Thread draws the round button in Send's place");
     // Two Threads draw the same names and the box that is read is the one painted last: the second.
     let at = send.values().next().copied().expect("a box");
     assert_eq!(focused_pane(cx, &workspace), FIRST);

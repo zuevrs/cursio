@@ -396,16 +396,17 @@ fn stop_is_the_round_button_of_send_with_the_square_and_no_word_and_stopping_is_
 /// pushed chips behind the overflow when a turn began, and the bar was drawn again).
 #[gpui_kit::test]
 fn send_and_stop_are_one_button_in_one_place_and_the_bar_is_the_same_with_each(cx: &mut TestAppContext) {
-    // What the bar holds, with the one button named for what it is now: `chat-stop` is `chat-send` in the lists that are compared.
+    // What the bar holds, with the one button named for what it is now: `chat-stop` is `chat-voice` in the lists that are compared. (Mended to the new fact, the owner's A959, P2: with nothing
+    // written the round button that is Send's, and then Stop's, is the microphone, and the bare microphone is not drawn beside Stop either, so that the bar is the same with each.)
     let bar = |boxes: &Drawn| -> Drawn {
         let names = bar_names(boxes);
-        boxes.iter().filter(|(name, _)| names.contains(name)).map(|(name, at)| (name.replace("chat-stop", "chat-send"), *at)).collect()
+        boxes.iter().filter(|(name, _)| names.contains(name)).map(|(name, at)| (name.replace("chat-stop", "chat-voice"), *at)).collect()
     };
     for width in [860.0f32, 360.0] {
         let (_guard, handle, terminal, _view) = chat_window(cx, true, a_turn());
         cx.update_window(handle, |_, window, cx| {
             let idle = drawn_at_width(window, cx, width);
-            let send = idle["chat-send"];
+            let send = idle["chat-voice"];
             let begins = [Event::User { text: "again".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }];
             terminal.update(cx, |terminal, cx| terminal.hears(&begins, cx));
             let running = frames_of(window, cx);
@@ -419,7 +420,7 @@ fn send_and_stop_are_one_button_in_one_place_and_the_bar_is_the_same_with_each(c
             let over = [Event::Done { how: How::Fine, words: "done".into(), secs: 3 }];
             terminal.update(cx, |terminal, cx| terminal.hears(&over, cx));
             let after = frames_of(window, cx);
-            assert!(same_box(after["chat-send"], send), "at {width}: and Send is back in the same place when it is over: {send:?} then {:?}", after["chat-send"]);
+            assert!(same_box(after["chat-voice"], send), "at {width}: and the round button is back in the same place when it is over: {send:?} then {:?}", after["chat-voice"]);
         })
         .unwrap();
     }
@@ -466,10 +467,10 @@ fn a_second_press_on_stopping_sends_nothing_and_the_next_turn_has_its_stop_again
         assert_eq!(said_so(), vec![crate::chat::Input::Cancel], "three presses are one stop");
         // Mended with the Stop that lost its word: Stopping is told by the name of the square (`chat-stopping-mark`), not by a word.
         assert!(frames_of(window, cx).contains_key("chat-stopping-mark"));
-        // The turn is over: Send is back (the field is empty, so it is the quiet one), and nothing says Stopping.
+        // The turn is over: the round button is back (the field is empty, so it is the microphone in Send's place, the owner's A959, P2), and nothing says Stopping.
         terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Done { how: How::Stopped, words: "stopped".into(), secs: 4 }], cx));
         let over = frames_of(window, cx);
-        assert!(over.contains_key("chat-send") && !over.contains_key("chat-stop") && !over.contains_key("chat-stopping-mark"), "{:?}", over.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
+        assert!(over.contains_key("chat-voice") && !over.contains_key("chat-stop") && !over.contains_key("chat-stopping-mark"), "{:?}", over.keys().filter(|name| name.starts_with("chat-s")).collect::<Vec<_>>());
         // The next turn is not one that is being stopped: its button is Stop (the square of Stop, and not the one of Stopping).
         terminal.update(cx, |terminal, cx| {
             terminal.hears(&[Event::User { text: "again".into(), queued: false, files: Vec::new() }, Event::Started, Event::Working { doing: Some("thinking".into()), secs: 1 }], cx)

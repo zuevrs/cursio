@@ -73,11 +73,17 @@ fn assert_the_row(boxes: &Boxes, when: &str) {
     assert!((field.3 - field::ONE_ROW).abs() <= 0.5, "the card is the row of {} {when}, not {} high", field::ONE_ROW, field.3);
     let bar = assert_the_bar(boxes, when);
     let at = |name: &str| *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn {when}: {bar:?}"));
-    let (plus, input, model, voice) = (at("chat-attach"), at("chat-input"), at("chat-setting-model"), at("chat-voice"));
-    let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the send or the stop is drawn {when}: {bar:?}"));
+    let (plus, input, model) = (at("chat-attach"), at("chat-input"), at("chat-setting-model"));
+    // Mended to the new fact (the owner's A959, P2): where nothing is written the voice IS the round button in Send's place and there is no send; where words are written the bare voice
+    // stands before the send; while the agent works the Stop is alone in the place, and the bare voice stays away so that the model's chip does not move.
+    let (voice, round) = (boxes.get("chat-voice").copied(), boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied());
+    let send = round.or(voice).unwrap_or_else(|| panic!("the voice, the send or the stop is drawn {when}: {bar:?}"));
     assert!(
-        plus.0 + plus.2 <= input.0 + 0.5 && input.0 + input.2 <= model.0 + 0.5 && model.0 + model.2 <= voice.0 + 0.5 && voice.0 + voice.2 <= send.0 + 0.5,
-        "in the order +, text, model, mic, send {when}: {plus:?} {input:?} {model:?} {voice:?} {send:?}"
+        plus.0 + plus.2 <= input.0 + 0.5
+            && input.0 + input.2 <= model.0 + 0.5
+            && model.0 + model.2 <= voice.unwrap_or(send).0 + 0.5
+            && voice.zip(round).is_none_or(|(voice, round)| voice.0 + voice.2 <= round.0 + 0.5),
+        "in the order +, text, model, mic (and the send, where words are written) {when}: {plus:?} {input:?} {model:?} {voice:?} {send:?}"
     );
     assert!(model.1 >= field.1 - 0.5 && model.1 + model.3 <= field.1 + field.3 + 0.5, "the model's chip is inside the card {when}: {model:?} {field:?}");
     if let Some(foot) = boxes.get("chat-foot-line") {
@@ -116,8 +122,10 @@ fn assert_the_stack(boxes: &Boxes, rows: usize, when: &str) {
 fn at_rest_the_card_is_one_row_of_44_with_the_model_in_it_from_a_pane_of_300_up_and_the_stacked_card_only_where_even_the_mark_leaves_the_words_too_little(cx: &mut TestAppContext) {
     // (width of the pane, name of the model's chip, whether the card is the row). The row needs the words to have `field::TEXT_FLOOR` between the `+` and the model's chip, with
     // the chip as short as its mark (the owner's A910: it says less before the words have less than their 160, and the card is never the stacked one for one line): that is from
-    // a pane of 300 points up, for a long chip and a short one; nothing has it in 240 (the stacked card, with the model in its bottom row).
-    for (width, model, row) in [(900.0f32, LONG, true), (700.0, LONG, true), (520.0, LONG, true), (410.0, SHORT, true), (410.0, LONG, true), (360.0, LONG, true), (300.0, LONG, true), (300.0, SHORT, true), (240.0, SHORT, false), (240.0, LONG, false)] {
+    // a pane of 300 points up, for a long chip and a short one; nothing has it in 200 (the stacked card, with the model in its bottom row). Mended to the new fact (the owner's A959,
+    // P2): with nothing written the round button in Send's place is the one microphone and the bare one is not in the row, so the row now stands down to about 236 points, and the
+    // pane of 240 that was stacked is the row; the stacked card is the pane of 200.
+    for (width, model, row) in [(900.0f32, LONG, true), (700.0, LONG, true), (520.0, LONG, true), (410.0, SHORT, true), (410.0, LONG, true), (360.0, LONG, true), (300.0, LONG, true), (300.0, SHORT, true), (240.0, SHORT, true), (240.0, LONG, true), (200.0, SHORT, false), (200.0, LONG, false)] {
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, a_thread_with(model, Vec::new(), false));
         cx.update_window(handle, |_, window, cx| {
             let boxes = drawn_at(window, cx, width);
@@ -190,7 +198,7 @@ fn two_lines_make_the_stacked_card_and_clearing_them_makes_the_row_again(cx: &mu
             // The text cleared (or sent): the row again, with its 44 and the same boxes as at rest.
             let cleared = drawn_with(&view, "", window, cx);
             assert_the_row(&cleared, &format!("after the text is cleared at {width} points"));
-            for name in ["chat-field", "chat-attach", "chat-input", "chat-setting-model", "chat-voice", "chat-send"] {
+            for name in ["chat-field", "chat-attach", "chat-input", "chat-setting-model", "chat-voice"] {
                 assert!(super::composer_and_bar::same_box(at_rest[name], cleared[name]), "{name} is where it was at rest, at {width} points: {:?} then {:?}", at_rest[name], cleared[name]);
             }
         })
@@ -219,7 +227,10 @@ fn a_chip_that_differs_and_the_ring_stand_beside_the_model_chip_at_the_right_of_
             assert!(model.1 + model.3 <= field.1 + field.3 + 0.5, "the model's chip is in the card, over the foot line {when}: {model:?} {field:?}");
             assert!(mode.0 + mode.2 <= ring.0 + 0.5, "the access first, and the ring ends the foot line {when}: {mode:?} {ring:?}");
             assert_eq!(boxes.contains_key("chat-stop"), working, "the stop takes the send's place while the agent works, and only then {when}");
-            assert_eq!(boxes.contains_key("chat-send"), !working, "the send is there when it does not {when}");
+            // Mended to the new fact (the owner's A959, P2): with nothing written the round button in Send's place is the microphone, and the Stop takes the place while the agent works (the
+            // bare microphone stays away then, so that the model's chip does not move).
+            assert_eq!(boxes.contains_key("chat-voice"), !working, "the microphone is in Send's place when nothing works {when}");
+            assert!(!boxes.contains_key("chat-send"), "and there is no arrow while nothing is written {when}");
         })
         .unwrap();
     }
@@ -261,7 +272,8 @@ fn the_plus_of_the_row_stands_at_the_left_where_the_words_of_every_row_begin_and
             assert!(plus.0 < input.0, "the `+` is left of the text {when}: {plus:?} {input:?}");
             assert!(plus.0 + plus.2 <= input.0 + 0.5, "the text begins after the `+` {when}: {plus:?} {input:?}");
             assert!((plus.0 - (field.0 + field::SIDE)).abs() <= 0.5, "the `+` stands {} in from the card's edge {when}: {plus:?} {field:?}", field::SIDE);
-            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the send is drawn {when}"));
+            // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
+            let send = boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).or_else(|| boxes.get("chat-stop")).copied().unwrap_or_else(|| panic!("the send is drawn {when}"));
             let right = vec![("chat-voice", boxes["chat-voice"]), ("the send", send)];
             if let Some(model) = boxes.get("chat-setting-model") {
                 assert!(model.0 >= input.0 + input.2 - 0.5, "the model's chip stays at the right of the text {when}: {model:?} {input:?}");

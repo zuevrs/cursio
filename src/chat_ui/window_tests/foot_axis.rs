@@ -32,7 +32,8 @@ fn the_first_chip_of_the_foot_line_shows_what_it_shows_on_the_axis_of_the_plus_a
                     assert!((plus.0 - axis).abs() <= 0.5, "the circle of the `+` and what the foot line shows are on one axis {when}: {} against {axis}", plus.0);
                 }
                 // The right end: the ring ends where the send does, as its press box ends where the send's circle does.
-                let (ring, send) = (boxes["chat-usage"], boxes["chat-send"]);
+                // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
+                let (ring, send) = (boxes["chat-usage"], boxes.get("chat-send").or_else(|| boxes.get("chat-voice")).copied().unwrap_or_else(|| panic!("the round button ends the row {when}: {:?}", names_with(&boxes, "chat-"))));
                 assert!((ring.0 + ring.2 - (send.0 + send.2)).abs() <= 0.5, "the foot line ends where the send ends {when}: {ring:?} {send:?}");
                 assert!((ring.3 - field::FOOT_CHIP).abs() <= 0.5 && (chip.3 - field::FOOT_CHIP).abs() <= 0.5, "the chips keep their press box of {} high {when}: {ring:?} {chip:?}", field::FOOT_CHIP);
             }

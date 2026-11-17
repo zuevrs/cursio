@@ -32,7 +32,7 @@ fn the_chip_after_the_chain_says_this_mac_and_is_24_high_4_from_the_chain_with_n
         let raw_middle = |name: &str, at: Box4| crate::probe::centre(name).map_or(at.1 + at.3 / 2.0, |(_, y)| y);
         assert!((raw_middle("chat-place", place) - raw_middle("chat-where", chain)).abs() <= 0.25, "on the axis of the line with the chain: {chain:?} {place:?}");
         assert!(fills_in(window, place).is_empty(), "no fill at rest: {:?}", fills_in(window, place));
-        // The words are inside the chip, after the picture of the laptop and before the caret: three things in a row, not one on another.
+        // The words are inside the chip, after the picture of the computer and before the caret: three things in a row, not one on another.
         let words = box_of(&boxes, "chat-place-words");
         assert!(words.0 >= place.0 + crate::controls::ICON_SMALL && words.0 + words.2 <= place.0 + place.2 - crate::controls::ICON_SMALL + 0.5, "the words stand between the picture and the caret: {place:?} {words:?}");
         let field = box_of(&boxes, "chat-field");
@@ -59,7 +59,7 @@ fn on_another_computer_the_chip_says_that_computer_with_a_server_and_the_chain_k
     .unwrap();
     assert_eq!(view.update(cx, |view, _| view.place_words()), (assets::SERVER, "build-box".to_string()), "the Computer's own name and the picture of a machine");
     view.update(cx, |view, cx| view.set_machine(None, cx));
-    assert_eq!(view.update(cx, |view, _| view.place_words()).0, assets::LAPTOP, "back on this Mac it is the laptop again");
+    assert_eq!(view.update(cx, |view, _| view.place_words()).0, assets::LAPTOP, "back on this Mac it is the icon of this Mac again");
 }
 
 #[gpui_kit::test]
