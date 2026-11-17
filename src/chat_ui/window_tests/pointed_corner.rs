@@ -3,7 +3,7 @@
 //! is the opacity that the window recorded for a button (`probe::drawn_of`), with both clocks that the window lives by stepped by hand, as `strip_fade` reads the buttons of an
 //! answer. A run that asks for no motion has them there or not in the frame that the pointer comes or goes.
 
-use super::mascot::{pass as step, without_motion};
+use super::glyph_field::{pass as step, without_motion};
 use super::message_time::{at, boxes, middle, move_to, said, settle, size_to, tell, user};
 use super::*;
 use crate::chat::{Event, How};
