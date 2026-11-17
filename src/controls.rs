@@ -420,6 +420,8 @@ pub struct IconButton {
     reveal: Option<SharedString>,
     /// It stands on the window's own frame (`chrome`): its picture rests in `Theme::chrome_rest`.
     chrome: bool,
+    /// The picture is drawn in this colour and not in the ink of the button's state (`ink`: the green check of a copy that was done).
+    own_ink: Option<Hsla>,
 }
 
 /// An icon button with this picture (a path of the assets).
@@ -452,6 +454,7 @@ pub fn icon_button(id: impl Into<ElementId>, icon: &'static str, theme: Theme) -
         list: None,
         reveal: None,
         chrome: false,
+        own_ink: None,
     }
 }
 
@@ -563,6 +566,13 @@ impl IconButton {
         self.chrome = true;
         self
     }
+
+    /// The picture is drawn in `colour` in every state (a copy that was done is a check in the green of a change that was made): the button's own ink is for a button that says nothing of
+    /// its own.
+    pub fn ink(mut self, colour: Hsla) -> Self {
+        self.own_ink = Some(colour);
+        self
+    }
 }
 
 /// What the picture of an icon button is drawn in, as `(now, pointed_at)`. A button of the frame at rest (`IconButton::chrome`) is drawn in
@@ -635,7 +645,10 @@ impl RenderOnce for IconButton {
         } else {
             State::Rest
         };
-        let (colour, pointed) = picture_inks(state, self.chrome, &theme);
+        let (colour, pointed) = match self.own_ink {
+            Some(own) => (own, None),
+            None => picture_inks(state, self.chrome, &theme),
+        };
         #[cfg(test)]
         PICTURES.with(|list| list.borrow_mut().insert(self.id.to_string(), (colour, pointed)));
         // The box's own group, which `lit_face` names the same way: it is how the picture is told that the pointer is on the button, on any point of its

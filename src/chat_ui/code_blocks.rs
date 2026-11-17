@@ -1,5 +1,8 @@
 use super::*;
 use gpui_kit::component::text::TextViewMotion;
+use gpui_kit::RenderOnce;
+#[cfg(test)]
+use gpui_kit::TestSupportExt as _;
 
 /// How much more light the lighter of two colours has than the darker, as the web counts contrast: 1 for none, 21 for black on
 /// white. What is written in `ink` is laid over `ground` first when it lets some through.
@@ -1691,7 +1694,8 @@ pub(super) fn code_inside(lang: &str, code: &str, id: usize, theme: Theme, mono:
     CodeInside { lines, foot, ground: plan.palette.ground, total: plan.total }
 }
 
-/// A block of code: a head with the language on the left and the way to copy on the right, then the lines (see `code_inside`).
+/// A block of code: a head with the language on the left (and after it how long the block is), and at the right `Run` and the copy, which come with the pointer on the block or the keyboard on
+/// them (`CodeButtons`); then the lines (see `code_inside`). A block with no language, nothing to run and no length to say has no head: the card is its lines, with the copy in its corner.
 pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let dim = dim(theme);
     let row = row_of_part(id);
@@ -1700,39 +1704,48 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
     if length.is_none() {
         forget_named(&format!("chat-block-length-{id}"));
     }
-    let copy = Clipboard::new(SharedString::from(format!("copy-block-{id}")))
-        .with_size(Size::Small)
-        .value(SharedString::from(code.to_string()))
-        .tooltip("Copy the code");
-    // A block of shell that has something to run has the way to run it, before the way to copy it: the window types it into a new Terminal tab (`run_block`). It is as high as a
-    // control is that a pointer finds (`controls::HIT`), and it is named by its block as the lines are, for two blocks of one answer are one row and would share a name by the row.
-    let run = (run_block::is_shell(lang) && run_block::typed_lines(code).is_some()).then(|| {
-        let asked = view.clone();
-        let code = code.to_string();
-        let control = div()
-            .id(("code-run", id))
-            .flex_none()
-            .h(px(crate::controls::HIT))
-            .flex()
-            .items_center()
-            .px(px(S2))
-            .rounded(px(crate::design::R_SMALL))
-            .cursor_pointer()
-            .text_color(dim)
-            .hover(|style| style.bg(theme.pill_hover))
-            .tooltip(widgets::tip("Run in a new Terminal tab", None, None, theme))
-            .child("Run")
-            .on_click(move |_: &ClickEvent, _, cx| {
-                let code = code.clone();
-                asked.update(cx, |this, cx| this.run_block(&code, cx)).ok();
-            });
-        named(control, move || format!("chat-block-run-{id}"))
-    });
-    if run.is_none() {
+    // The head's buttons (`CodeButtons`): `Run` for a block of shell that has something to run, and the copy. They come with the pointer on the block and with the keyboard on them.
+    let runs = run_block::is_shell(lang) && run_block::typed_lines(code).is_some();
+    if !runs {
         forget_named(&format!("chat-block-run-{id}"));
     }
+    // A block that has nothing to say in a head (no language, nothing to run, and not long) has none: the card is its lines, and the copy stands in its corner.
+    let headless = lang.is_empty() && !runs && length.is_none();
+    let group = SharedString::from(format!("chat-code-card-{id}"));
+    let buttons = CodeButtons { id, row, code: code.to_string(), run: runs, group: group.clone(), theme, view: view.clone() };
+    let (head, corner) = if headless {
+        (None, Some(div().absolute().top(px(S1)).right(px(S1)).child(buttons)))
+    } else {
+        let head = div()
+            .w_full()
+            .h(px(28.0))
+            .px(px(S3))
+            .flex()
+            .items_center()
+            .border_b_1()
+            .border_color(theme.card_border)
+            .text_size(px(META))
+            .text_color(dim)
+            // The language, and after it how long the block is: a narrow head cuts the language and keeps the length.
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .gap(px(S2))
+                    .when(!lang.is_empty(), |cell| cell.child(div().min_w_0().truncate().child(SharedString::from(lang.to_string()))))
+                    .children(length.map(|words| {
+                        named(div().flex_none().whitespace_nowrap().child(SharedString::from(words)), move || format!("chat-block-length-{id}"))
+                    })),
+            )
+            .child(buttons);
+        (Some(head), None)
+    };
     let card = div()
         .w_full()
+        .relative()
+        .group(group)
         .flex()
         .flex_col()
         .rounded(px(CARD))
@@ -1740,37 +1753,129 @@ pub(super) fn code_view(lang: &str, code: &str, id: usize, theme: Theme, mono: &
         .border_1()
         .border_color(theme.outline_of(inside.ground))
         .overflow_hidden()
-        .child(
-            div()
-                .w_full()
-                .h(px(28.0))
-                .px(px(S3))
-                .flex()
-                .items_center()
-                .border_b_1()
-                .border_color(theme.card_border)
-                .text_size(px(META))
-                .text_color(dim)
-                // The language, and after it how long the block is: a narrow head cuts the language and keeps the length.
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .items_center()
-                        .gap(px(S2))
-                        .when(!lang.is_empty(), |cell| cell.child(div().min_w_0().truncate().child(SharedString::from(lang.to_string()))))
-                        .children(length.map(|words| {
-                            named(div().flex_none().whitespace_nowrap().child(SharedString::from(words)), move || format!("chat-block-length-{id}"))
-                        })),
-                )
-                .children(run)
-                .child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}"))),
-        )
+        .children(head)
         .child(inside.lines)
-        .children(inside.foot);
+        .children(inside.foot)
+        .children(corner);
     // A script finds the block, to look at its colours, by this name.
     named(card, move || format!("chat-code-{id}")).into_any_element()
+}
+
+/// Whether a copy that was done lately still shows its check: `copied` is when it was done (`CopyButton`), and the check stays for `COPIED`.
+pub(super) fn copy_is_up(copied: &Entity<Option<std::time::Instant>>, cx: &App) -> bool {
+    copied.read(cx).is_some_and(|since| widgets::now().saturating_duration_since(since) < super::cards::COPIED)
+}
+
+/// The group to give `IconButton::shown_with` for buttons that come with the pointer on what they belong to (his A959: the copy and `Run` of a block of code, the two buttons of a changed
+/// file): `group` while their pictures wait for the pointer, and none (`controls::NO_GROUP`: the pictures stay) while the keyboard is on one of `stops` or while `keep` says so (a copy
+/// that was done keeps its check in sight for its few seconds). A control that is not drawn is no stop of the keyboard, so the buttons keep their boxes and their places in the Tab order
+/// all the time, and only their pictures wait.
+pub(super) fn come_with(group: &SharedString, stops: &[&FocusHandle], keep: bool, window: &Window) -> SharedString {
+    if keep || stops.iter().any(|stop| stop.is_focused(window)) { SharedString::from(crate::controls::NO_GROUP) } else { group.clone() }
+}
+
+/// The copy button of a block of code and of a changed file: an icon button of 24 points whose picture is the copy until it is pressed and a check in the green of a change that was made for
+/// `COPIED` after it (the text is on the clipboard, and there is no word to say it). It is a stop of the Tab key like the buttons of a row; a press of the pointer does not take the keyboard
+/// from the field.
+pub(super) struct CopyButton {
+    /// The control's own id and the name of its stop: one for each block or file, so that two of them in one row do not share a handle.
+    pub id: gpui_kit::ElementId,
+    pub name: String,
+    pub tip: &'static str,
+    pub text: String,
+    /// What the check is drawn in: the green of the ground it stands on.
+    pub ink: gpui_kit::Hsla,
+}
+
+impl CopyButton {
+    /// The button. `stop` keeps the keyboard on it from one frame to the next, `shown` is what `come_with` said, and `copied` is the state that says when a copy was done last.
+    pub(super) fn element(self, stop: &FocusHandle, shown: SharedString, copied: &Entity<Option<std::time::Instant>>, theme: Theme, cx: &App) -> crate::controls::IconButton {
+        let CopyButton { id, name, tip, text, ink } = self;
+        let done = copy_is_up(copied, cx);
+        let state = copied.clone();
+        crate::controls::icon_button(id, if done { assets::CHECK } else { assets::COPY }, theme)
+            .tip(tip, None)
+            .shown_with(shown)
+            .when(done, |button| button.ink(ink))
+            .track_focus(stop)
+            .tab_stop(true)
+            .key_context(crate::controls::stop_context(name))
+            .focus_visible(move |style| style.shadow(crate::design::focus_ring(&theme)))
+            .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .on_click(move |_: &ClickEvent, _, cx| {
+                cx.write_to_clipboard(ClipboardItem::new_string(text.clone()));
+                state.update(cx, |since, cx| {
+                    *since = Some(widgets::now());
+                    cx.notify();
+                });
+                // The check goes when its time is up: the frame that follows it is asked for, and it reads the clock.
+                let state = state.clone();
+                cx.spawn(async move |cx| {
+                    cx.background_executor().timer(super::cards::COPIED).await;
+                    state.update(cx, |_, cx| cx.notify());
+                })
+                .detach();
+            })
+    }
+}
+
+/// The buttons of the head of a block of code: `Run`, for a block of shell that has something to run, and the copy; or the copy alone, in the corner of a block that has no head. They are in
+/// the layout and in the Tab order all the time, and their pictures (the word `Run`, the glyph of the copy) are drawn while the pointer is on the block or the keyboard is on one of them, and
+/// while a copy that was done shows its check (`come_with`). A script knows `Run` as `chat-block-run-ID` and the copy as `chat-code-copy-ROW`.
+#[derive(IntoElement)]
+struct CodeButtons {
+    id: usize,
+    row: usize,
+    code: String,
+    run: bool,
+    group: SharedString,
+    theme: Theme,
+    view: WeakEntity<ChatView>,
+}
+
+impl RenderOnce for CodeButtons {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let CodeButtons { id, row, code, run, group, theme, view } = self;
+        let stop_of = |name: String, cx: &App| view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+        let run_stop = run.then(|| stop_of(format!("code-run-{id}"), cx));
+        let copy_stop = stop_of(format!("code-copy-{id}"), cx);
+        let copied = window.use_keyed_state(("chat-code-copied", id), cx, |_, _| None::<std::time::Instant>);
+        let done = copy_is_up(&copied, cx);
+        let shown = {
+            let stops: Vec<&FocusHandle> = run_stop.iter().chain([&copy_stop]).collect();
+            come_with(&group, &stops, done, window)
+        };
+        // A block of shell that has something to run has the way to run it, before the way to copy it: the window types it into a new Terminal tab (`run_block`). It is as high as a control
+        // is that a pointer finds (`controls::HIT`); only its word waits for the pointer, so the control stays a stop of the keyboard.
+        let run_button = run_stop.as_ref().map(|stop| {
+            let asked = view.clone();
+            let code = code.clone();
+            let word = div().when(!shown.is_empty(), |word| word.invisible().group_hover(shown.clone(), |style| style.visible())).child("Run");
+            #[cfg(test)]
+            let word = word.id(("code-run-word", id)).test_support();
+            let control = div()
+                .id(("code-run", id))
+                .flex_none()
+                .h(px(crate::controls::HIT))
+                .flex()
+                .items_center()
+                .px(px(S2))
+                .rounded(px(crate::design::R_SMALL))
+                .cursor_pointer()
+                .text_color(dim(theme))
+                .hover(|style| style.bg(theme.pill_hover))
+                .tooltip(widgets::tip("Run in a new Terminal tab", None, None, theme))
+                .child(word)
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    let code = code.clone();
+                    asked.update(cx, |this, cx| this.run_block(&code, cx)).ok();
+                });
+            let control = crate::controls::key_stop(control, stop, format!("code-run-{id}"), &theme);
+            named(control, move || format!("chat-block-run-{id}"))
+        });
+        let copy = CopyButton { id: ("code-copy", id).into(), name: format!("code-copy-{id}"), tip: tr!("Copy the code"), text: code, ink: green(theme) }.element(&copy_stop, shown, &copied, theme, cx);
+        div().flex_none().flex().items_center().gap(px(S1)).children(run_button).child(named(div().flex_none().child(copy), move || format!("chat-code-copy-{row}")))
+    }
 }
 
 /// A call that a model printed as words and did not make (`printed_call`): a quiet block that is shut, with a head that says what it is, and that
