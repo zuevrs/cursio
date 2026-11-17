@@ -1220,7 +1220,7 @@ pub fn key_cap(text: impl Into<SharedString>, theme: &Theme) -> Div {
 
 /// A key cap in the colours it is given, for where it stands on a fill of its own (the chosen row of the palette).
 pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div {
-    div()
+    let cap = div()
         .h(px(CAP))
         .min_w(px(CAP))
         .px(px(XS))
@@ -1233,7 +1233,8 @@ pub fn key_cap_over(text: impl Into<SharedString>, ink: Hsla, fill: Hsla) -> Div
         .text_size(px(11.0))
         .font_weight(FontWeight::MEDIUM)
         .text_color(ink)
-        .child(chord(&text.into(), ink, CAP_MARK))
+        .child(chord(&text.into(), ink, CAP_MARK));
+    design::keys_line::key_signs(cap)
 }
 
 /// The keys of a shortcut as key caps, side by side. Caps are for a tooltip and for the footer of the palette, where a key is the

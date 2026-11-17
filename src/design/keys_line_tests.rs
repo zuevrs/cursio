@@ -42,6 +42,20 @@ fn the_line_is_eleven_on_fourteen_with_six_over_and_under_and_twelve_at_the_side
     assert_eq!(HEIGHT, 1.0 + 6.0 + 14.0 + 6.0, "the hairline and the words with their room");
 }
 
+#[test]
+fn a_sign_that_the_words_family_lacks_is_looked_for_in_the_family_a_machine_names() {
+    use crate::os_fonts::{Target, key_sign_families};
+    // Windows falls to Segoe UI Symbol for Enter and Tab, whose signs are a speck four points wide in a cap: it names the family that draws them at the size of the words.
+    // A Mac and the rest name none, so what they draw is what they drew.
+    assert_eq!(key_sign_families(Target::Windows), ["Lucida Sans Unicode"]);
+    assert!(key_sign_families(Target::Mac).is_empty() && key_sign_families(Target::Other).is_empty());
+    let mut windows = key_signs_from(div(), key_sign_families(Target::Windows));
+    let list = windows.text_style().font_fallbacks.as_ref().map(|list| list.fallback_list().to_vec());
+    assert_eq!(list, Some(vec!["Lucida Sans Unicode".to_string()]), "a cap on Windows looks for the sign in that family first");
+    let mut mac = key_signs_from(div(), key_sign_families(Target::Mac));
+    assert!(mac.text_style().font_fallbacks.is_none(), "a cap on a Mac is given no list: it is drawn as it was");
+}
+
 /// The places that say keys at the foot of a list, and the name of the table that each takes its words from.
 const PLACES: [(&str, &str); 5] = [
     ("src/view.rs", "keys_line::COMPLETIONS"),
