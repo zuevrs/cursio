@@ -126,3 +126,40 @@ fn a_card_that_is_open_when_the_agent_lists_two_levels_or_none_leaves_no_rule_ov
     eprintln!("a card with two levels or none under it: {seen:#?}");
     assert!(broken.is_empty(), "{broken:#?}");
 }
+
+#[gpui_kit::test]
+fn a_menu_that_is_open_when_the_levels_go_or_come_has_a_row_or_a_card_for_them_only_while_the_agent_lists_them(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let (mut seen, mut broken) = (Vec::new(), Vec::new());
+    without_motion(cx, |cx| {
+        for (label, who, said) in dialects() {
+            let full = fixtures::learned(&said);
+            let Some(control) = chat_options::footer(who, &full).model else { continue };
+            let Some(id) = control.levels_id.clone() else { continue };
+            let without: Vec<chat::Setting> = full.iter().filter(|setting| setting.id != id).cloned().collect();
+            for (shape, from, to, has_levels_after) in [("levels go", &full, &without, false), ("levels come", &without, &full, true)] {
+                step(cx, handle, close_menu);
+                let opened = step(cx, handle, |window, cx| {
+                    window.resize(gpui_kit::size(px(860.0), px(760.0)));
+                    window.bounds_changed(cx);
+                    first_menu(window, cx, &terminal, &view, who, from)
+                });
+                // A chip that opens one list or none has no first menu to keep rows of what was.
+                if !opened.is_some_and(|boxes| boxes.contains_key("chat-model-menu")) {
+                    continue;
+                }
+                step(cx, handle, |window, cx| tell(window, cx, &terminal, &view, who, to));
+                let after = step(cx, handle, drawn_again);
+                let (menu, levels) = (after.contains_key("chat-model-menu"), after.contains_key("chat-model-row-effort") || after.contains_key("chat-effort-card"));
+                seen.push(format!("{label}, {shape}: the menu is {} and has {} for the levels", if menu { "open" } else { "shut" }, if levels { "a place" } else { "none" }));
+                // A menu that is shut has nothing to be wrong about; one that stays open has a place for the levels where the agent lists them, and has none where it does not.
+                if menu && levels != has_levels_after {
+                    broken.push(format!("{label}, {shape}: the menu is open and has {} for the levels: {:?}", if levels { "a place" } else { "none" }, names_with(&after, "chat-")));
+                }
+            }
+        }
+        step(cx, handle, close_menu);
+    });
+    eprintln!("a menu that is open when the levels go or come: {seen:#?}");
+    assert!(broken.is_empty(), "{broken:#?}");
+}
