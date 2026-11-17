@@ -1,25 +1,28 @@
-//! The line over the field, drawn (build125, `foot_stack_calm`; the rule of the row is `foot_row.rs`; one place for the pill and the chips since fix206, the
-//! owner's way A of 2026-11-05). What stood over the card as strips and pills, one above the other, is ONE line on the card's top edge, half over it: the
-//! working line first (the pill, where the agent works), then the chips in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the three that say
-//! how the folder stands (the changes, the branch, the server). A press on a chip of the first four opens its card over it, which holds what its strip held (the plan, the
-//! roster of the agents and the panes the Thread started, the queued lines, the offered files); the other three keep the action that their pill had, and the
-//! last chip, where there is one, is what the agent left running (`Running 2`), whose press opens the list of its programs. `Undo off` has no chip (fix227, the owner's A612):
-//! nothing stands for it over the field or under it. One card
-//! is open at a time, a press away from it or Escape shuts it, and it stands over the line and over the Thread without taking any room from either.
+//! The strip over the field, drawn (build125, `foot_stack_calm`; the rule of the row is `foot_row.rs`; one place for the pill and the chips since fix206, the owner's
+//! way A of 2026-11-05; docked on the field since build326, his A948e of 2026-11-17: the chip `Files 1` lay across the field's border, over the arc of its corner and
+//! against the circle of the `+`). What stood over the card as strips and pills, one above the other, is ONE strip that stands on the field's top edge, as Cursor docks the
+//! bar of its changed files on the input: as wide as the field, its bottom edge the field's top edge, with no gap between them and nothing of it drawn over the field's
+//! border. It holds the working line first (the pill, where the agent works), then the chips in the order of the row: `Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`, then the
+//! three that say how the folder stands (the changes, the branch, the server). A press on a chip of the first four opens its card over it, which holds what its strip held
+//! (the plan, the roster of the agents and the panes the Thread started, the queued lines, the offered files); the other three keep the action that their pill had, and the
+//! last chip, where there is one, is what the agent left running (`Running 2`), whose press opens the list of its programs. `Undo off` has no chip (fix227, the owner's
+//! A612): nothing stands for it over the field or under it. One card is open at a time, a press away from it or Escape shuts it, and it stands over the strip and over the
+//! Thread without taking any room from either.
 //!
-//! The pill and the chips stand in ONE place whatever the line holds: the line is absolute on the card's top edge and is as wide as the card with 12 points kept
-//! at each end, centred on the edge, and the pill is its first thing, so the pill stands where it stood when a chip comes (it was a lip on the edge while no chip
-//! was there, and then jumped into a row of its own above the card, with air under it and a different left side). The line has no height of its own and no air:
-//! the Thread above it never rises for it (the live line's own room, `live_line::ROOM`, is the one that a Thread keeps under its end). The pill has the card's
-//! tone and no stroke (a lip on the edge); a chip keeps its own fill, which is opaque and is laid over the card's outline, so the edge does not run through its
-//! words. The Thread asks something (`ask_dock`): nothing stands on the edge then, and while a list of what can be named is up (`held_back`) the line is not
-//! drawn but keeps its room, as it did. The line is drawn after the field and the card that a chip opens before it (`Foot`), so that the keyboard goes through
-//! the card's stops before it reaches the field, as it did when the row stood over the card in the tree.
+//! The pill and the chips stand in ONE place whatever the strip holds: it is absolute on the field's top edge, as wide as the field with 12 points kept at each end, and the
+//! pill is its first thing, so the pill stands where it stood when a chip comes (it was a lip on the edge while no chip was there, and then jumped into a row of its own
+//! above the card, with air under it and a different left side). The strip is `STRIP` high: a chip with the same air over it and under it, between the strip's own line
+//! and the field's. It has the field's own ground, round corners at the top and square ones at the bottom, and a line of one point on its top and on its two sides, none at
+//! the bottom, for the field's own top edge is the line that parts the two. The field's corners at the top are square while the strip is drawn (`Foot::docked`), so that
+//! they are ONE block with no notch where they meet. A chip keeps its own fill, laid on the strip's ground. The Thread asks something (`ask_dock`): nothing stands on the
+//! edge then, and while a list of what can be named is up (`held_back`) the strip is not drawn but keeps its room, as it did. The strip is drawn after the field and the card
+//! that a chip opens before it (`Foot`), so that the keyboard goes through the card's stops before it reaches the field, as it did when the row stood over the card in the tree.
 //!
-//! The line has no motion of its own and no height, so the box of the list keeps its height and the room under the end of the Thread is never asked to give
-//! anything up (`rest.rs`, `Room::give_up`): a chip that comes or goes moves no row, in a pane with room and in one without. (When the row was in the flow it
-//! took its height from the box of the list in the frame in which its first chip came and gave it back in the frame in which its last went, and a pane
-//! without room rose by that height in a glide.)
+//! The strip has no motion of its own and no height in the flow, so the box of the list keeps its height and the room under the end of the Thread is never asked to give
+//! anything up (`rest.rs`, `Room::give_up`): a chip that comes or goes moves no row, in a pane with room and in one without. It lies over the last points of the Thread's
+//! own room under its end (`S5`, 24, and `STRIP` is 28), and the strips that stand over the field in the flow (the tray of what runs, the notice of another branch, the line
+//! that goes on after a restart) are given `STRIP` more under them while it is there (`lift`). (When the row was in the flow it took its height from the box of the list in
+//! the frame in which its first chip came and gave it back in the frame in which its last went, and a pane without room rose by that height in a glide.)
 
 use super::cursor::Acts;
 use super::foot_row::{self, Chip, Dot, Facts, Hold, Kind, PlanFacts, Row, Slot};
@@ -47,25 +50,44 @@ pub(super) struct PlanLook {
     pub card: Option<AnyElement>,
 }
 
-/// What the foot gives back to the composer: two pieces of the tree, because they stand in two places of it. The line is drawn AFTER the field, so that its lower half
-/// lies over the card; the card that a chip has open is drawn BEFORE it, as the row was, so that the stops of the Tab key in it (the offered files) stay what
-/// Shift+Tab reaches first from the field (the order of the screen: they are over it). They stand in the same box (`spot`), so the card is over the line all the same.
+/// What the foot gives back to the composer: two pieces of the tree, because they stand in two places of it. The strip is drawn AFTER the field; the card that a chip
+/// has open is drawn BEFORE it, as the row was, so that the stops of the Tab key in it (the offered files) stay what Shift+Tab reaches first from the field (the order of
+/// the screen: they are over it). They stand in the same box (`spot`), so the card is over the strip all the same.
 pub(super) struct Foot {
-    /// The line on the card's top edge: none where there is neither the working line nor a chip.
+    /// The strip on the field's top edge: none where there is neither the working line nor a chip.
     pub line: Option<AnyElement>,
-    /// The card that a chip has open, over the line: none where no card is open.
+    /// The card that a chip has open, over the strip: none where no card is open.
     pub card: Option<AnyElement>,
+    /// Whether the strip is drawn on the field (it is not where a list of names holds it back): the corners at the top of the field, and of the band that stands in its place
+    /// where the program ended, are square then, for the strip has the round ones.
+    pub docked: bool,
 }
 
-/// The place of the line: ONE box on the card's top edge, as wide as the card and as tall as the working line, centred on the edge. It is absolute, so it takes no
-/// room from the card or from the Thread.
+/// How tall the strip is: the box of the working line (`CHIP`) and the point of the strip's own edge. A chip (`PILL`) stands in the middle of what is under that edge, with the
+/// same air over it and under it, between the strip's line and the field's. The Thread keeps `S5` clear under its end, so the strip lies over the last 4 points of that air.
+pub(super) const STRIP: f32 = CHIP + 2.0;
+
+/// The place of the strip: ONE box that stands on the field's top edge, as wide as the field and `STRIP` high, so that its bottom edge is the field's top edge. It is
+/// absolute, so it takes no room from the field or from the Thread.
 fn spot() -> Div {
-    div().absolute().top(px(-CHIP / 2.0)).left_0().right_0().h(px(CHIP))
+    div().absolute().top(px(-STRIP)).left_0().right_0().h(px(STRIP))
 }
 
-/// The line over the field: what it holds stands 12 points in from each end of its place, a gap apart.
-fn line() -> Div {
-    spot().px(px(S3)).flex().items_center().gap(px(foot_row::GAP))
+/// The strip over the field: its place, with the field's own ground, round at the top and square at the bottom, and its edge, a line of one point on its top and on its two
+/// sides (none at the bottom: the field's own top edge is the line that parts the two), drawn first and so under what the strip holds. What it holds stands 12 points in
+/// from each end, a gap apart, in the middle of what is under the edge. A press on it is its own and not one on the row of the Thread that lies under it, as a press on
+/// the way back to the latest is (a wheel goes on to the list).
+fn line(theme: Theme, edge: gpui_kit::Hsla) -> Div {
+    spot()
+        .pt(px(1.0))
+        .px(px(S3))
+        .flex()
+        .items_center()
+        .gap(px(foot_row::GAP))
+        .rounded_t(px(design::R_PANEL))
+        .bg(field_ground(theme))
+        .block_mouse_except_scroll()
+        .child(div().absolute().top_0().left_0().size_full().rounded_t(px(design::R_PANEL)).border_t_1().border_l_1().border_r_1().border_color(edge))
 }
 
 /// The working line in its place in the line: the first thing of it, which gives way to the chips (they never shrink) and is cut by its own `overflow_hidden`.
@@ -123,7 +145,7 @@ impl ChatView {
         self.queue_moves.borrow_mut().look(&summaries, widgets::now(), widgets::moves());
     }
 
-    /// The line over the field for this frame: the working line and the chips of the row after it, on the card's top edge, or none where there is neither, and the
+    /// The strip over the field for this frame: the working line and the chips of the row after it, on the field's top edge, or none where there is neither, and the
     /// card that a chip has open. `asking` is whether the Thread asks the person something in a card of its own (nothing else stands over the field then),
     /// `working` whether the agent is at work, `field_is_there` whether there is a field to add to (a Thread that ended has a band in its place), `pill` the
     /// working line.
@@ -157,8 +179,8 @@ impl ChatView {
             cold: self.cold_words(cx),
             asking,
         };
-        // The room is the line's: the card's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the line
-        // keeps at each end, where the card's corner turns.
+        // The room is the strip's: the field's width (the pane without the sides of the composer, and no wider than the column) less the 12 points that the strip
+        // keeps at each end.
         let (pane, list) = self.rail.read(cx).room().unwrap_or((COLUMN, 480.0));
         let room = pane.min(COLUMN) - 2.0 * self.column_margin() - 2.0 * S3;
         let row = foot_row::plan(&facts, room, pill.is_some().then_some(foot_row::PILL_LEAST));
@@ -199,16 +221,19 @@ impl ChatView {
         // A hidden box is measured all the same, so the probe is told that it is drawn at nothing: that is how a test and a script see that it is not
         // there to be pressed.
         let opacity = if held_back { 0.0 } else { 1.0 };
+        // The edge of the strip is the one that the field has at rest, so that the two are one block.
+        let edge = composer_border_colors(self.active_mode_tone(cx), self.theme).0;
         // The way out of a turn that failed stands over the field of itself, as the card of a chip does, in the place that a card has. It gives way to what the person asks
         // for: the card that a chip opens, the Thread's own question and the list of names; it is there again when they are gone (`error_card`).
         let error_card = if asking || held_back { None } else { self.error_card(cx) };
         if row.is_empty() {
             forget_named("chat-foot-");
             acts.forget_unplaced();
-            // The working line alone is the line, in the place that it has with chips: the first thing of it, 12 points in from the card's left side.
-            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line().when(held_back, |line| line.invisible()).child(pill_slot(pill))));
+            // The working line alone is the strip, in the place that it has with chips: the first thing of it, 12 points in from the field's left side.
+            let line = pill.map(|pill| crate::probe::with_opacity(opacity, (0.0, 0.0), line(self.theme, edge).when(held_back, |line| line.invisible()).child(pill_slot(pill))));
+            let docked = line.is_some() && !held_back;
             let card = error_card.map(|card| spot().child(self.card_shell(vec![card], list, cx)).into_any_element());
-            return Foot { line, card };
+            return Foot { line, card, docked };
         }
         let chips: Vec<AnyElement> = row.chips.iter().map(|chip| self.chip_element(chip, open == Some(Slot::Chip(chip.kind)), &mut acts, cx)).collect();
         let more = row.more.map(|more| self.more_chip(more, open == Some(Slot::More), cx));
@@ -231,21 +256,21 @@ impl ChatView {
         // A piece that the row did not take, and the card of `+N` did not either, was not drawn: the names inside it are not to be believed (b708).
         acts.forget_unplaced();
         let body = body.or_else(|| error_card.map(|card| vec![card]));
-        // The card is in a box that is the line's place, so that it stands over the line as it stood over the row; it is no part of the line, which is drawn after
+        // The card is in a box that is the strip's place, so that it stands over the strip as it stood over the row; it is no part of the strip, which is drawn after
         // the field (see `Foot`).
         let card = body.map(|parts| spot().child(self.card_shell(parts, list, cx)).into_any_element());
         let at = self.pills.foot.row_at.clone();
-        let row_el = line()
+        let row_el = line(self.theme, edge)
             .id("chat-foot-row")
             .when(held_back, |row| row.invisible())
-            // Where the line is, so that a press on it is not taken for one away from the card.
+            // Where the strip is, so that a press on it is not taken for one away from the card.
             .child(gpui_kit::canvas(move |bounds, _, _| at.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
             // The working line is the first thing of it, and gives way before a chip is folded, down to what it can still say.
             .children(pill.map(pill_slot))
             .children(chips)
             .children(more);
         let row_el = named(row_el, || "chat-foot-row".to_string());
-        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card }
+        Foot { line: Some(crate::probe::with_opacity(opacity, (0.0, 0.0), row_el)), card, docked: !held_back }
     }
 
     /// One chip of the row: a count that opens its card (`Plan 3/7`, `Agents 2`, `Queue 2`, `Files 3`), or the pill that says how the folder stands, which

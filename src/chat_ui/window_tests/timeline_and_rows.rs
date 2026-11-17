@@ -981,7 +981,8 @@ fn the_card_of_a_turn_has_its_places_and_names_and_the_commit_is_over_the_field_
             // The pill over the field is found in 24 points (T12 read the 22 of a dump, which names the inside of a 1 pt border, as under 24).
             assert!(commit.3 >= 24.0, "the commit over the field is found in 24 points at {width}px: {commit:?}");
             // Mended by fix206 (the owner's way A): the chips are ONE line on the card's top edge, half over it, so the commit's middle is on the edge.
-            assert!((commit.1 + commit.3 / 2.0 - field.1).abs() <= 1.0, "the commit is on the field's top edge at {width}px: {commit:?} {field:?}");
+            // Mended to the newest fact (build326, his A948e of 2026-11-17): the commit is in the strip that stands ON the field's top edge, in the middle of it.
+            assert!((commit.1 + commit.3 / 2.0 - super::files_strip_docked::strip_middle(field)).abs() <= 1.0, "the commit is in the strip on the field's top edge at {width}px: {commit:?} {field:?}");
             assert!(commit.0 >= field.0 - 1.0 && commit.0 + commit.2 <= field.0 + field.2 + 1.0, "it is inside the width of the field at {width}px");
             // Since build125 the commit is a chip of the row (the chip of the changes holds it): the row begins at the left of the field, and what is
             // before the commit in the row, the files that are offered, takes the room from its left edge.

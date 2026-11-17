@@ -394,9 +394,10 @@ fn rows_went_down(before: &Boxes, after: &Boxes) -> Option<f32> {
 fn a_bar_comes_and_no_row_moves(frames: &[Boxes; 4], bar: &str) {
     let [before, first, second, settled] = frames;
     assert!(first.contains_key(bar), "{bar} is drawn in the first frame: {:?}", first.keys().filter(|name| name.starts_with("chat-") || name.starts_with("plan")).collect::<Vec<_>>());
-    // The bar is a chip on the card's top edge, half over it.
+    // The bar is a chip on the card's top edge, half over it. Mended to the newest fact (build326, his A948e of 2026-11-17): it is a chip in the strip that stands ON the card's
+    // top edge, in the middle of it.
     let (chip, card) = (settled[bar], settled["chat-field"]);
-    assert!((chip.1 + chip.3 / 2.0 - card.1).abs() <= 1.0, "{bar} stands on the card's top edge: {chip:?} on {card:?}");
+    assert!((chip.1 + chip.3 / 2.0 - super::files_strip_docked::strip_middle(card)).abs() <= 1.0, "{bar} stands in the strip on the card's top edge: {chip:?} on {card:?}");
     assert_eq!(before["chat-transcript"], settled["chat-transcript"], "the bar took room from the list: {:?} then {:?}", before["chat-transcript"], settled["chat-transcript"]);
     assert_eq!(moved(before, first), Vec::<String>::new(), "a row moved in the frame in which {bar} came");
     assert_eq!(moved(first, second), Vec::<String>::new(), "a row moved in the frame after the one in which {bar} came");

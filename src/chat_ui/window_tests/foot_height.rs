@@ -2,8 +2,9 @@
 //! offers, agents, plans and the rest"). Everything that can stand between the last row of the Thread and the card of the field is measured by the
 //! boxes it is drawn in, on the busiest feet that a Thread can have, at three widths in a pane 600 points high: it was ONE row (40 points) from 700
 //! points up, and two rows (80) under it. Since fix206 (the owner's way A of 2026-11-05) the working line and the chips are ONE line on the card's top edge, half
-//! over it, so what stands over the card is half the line, `CHIP / 2` (13 points), at every width and whatever it holds: the bound is that, and the row has no
-//! height of its own.
+//! over it, so what stood over the card was half the line, `CHIP / 2` (13 points). Mended to the new fact (build326, his A948e of 2026-11-17): the line is ONE strip that
+//! stands on the field's top edge, with none of it across the edge, so what stands over the card is the strip, `STRIP` (28 points), at every width and whatever it holds:
+//! the bound is that, and the strip has no height of its own in the flow.
 //!
 //! The foot of a Thread that is at work and the foot of one that is at rest are not the same thing (the pills over the field of a Thread at rest
 //! are not drawn while it works, and the plan, the roster and the queued lines are for its turn), so the busiest of each is drawn: each has what the
@@ -17,8 +18,7 @@ use crate::chat_ui::branch_chip::{BranchChip, BranchTone};
 use std::rc::Rc;
 
 /// The names of everything that can be drawn over the card of the field, as a script knows each: the names of the strips and pills of today and of
-/// the row that takes their place. A piece counts when its top is over the card's top (the working line, which stands half over the edge, counts
-/// by the part that is over it).
+/// the row that takes their place. A piece counts when its top is over the card's top (the strip, which stands on the edge, counts by its whole height).
 const OVER_THE_CARD: [&str; 14] = [
     "chat-subagents-card",
     "chat-subagents-pill",
@@ -37,11 +37,13 @@ const OVER_THE_CARD: [&str; 14] = [
 ];
 
 /// The widths at which the foot is looked at, and how tall everything over the card may be at each (the pane is 600 high). Mended to the new fact (fix206): it was
-/// 80 points at 410 and 40 from 700; the line stands half over the card, so it is half of the line (`MOST`) at every width.
+/// 80 points at 410 and 40 from 700; the line stood half over the card, so it was half of the line at every width. Mended again (build326, his A948e): the strip stands on
+/// the card, so it is the strip's height (`MOST`) at every width.
 pub(super) const WIDTHS: [(f32, f32); 3] = [(410.0, MOST), (700.0, MOST), (1100.0, MOST)];
 
-/// How far over the card the line of the working line and the chips reaches: half of it, and half a point for the rounding of a box.
-const MOST: f32 = CHIP / 2.0 + 0.5;
+/// How far over the card the strip of the working line and the chips reaches: its height, for it stands on the card's top edge and none of it is over the card, and half a
+/// point for the rounding of a box. Mended to the new fact (build326, his A948e): it was half of the line, `CHIP / 2`, while the line lay across the edge.
+const MOST: f32 = super::files_strip_docked::STRIP + 0.5;
 
 /// The window `width` wide and `height` high, drawn until it settles, and the boxes of what is named in it.
 pub(super) fn drawn_in(window: &mut Window, cx: &mut App, width: f32, height: f32) -> Boxes {
@@ -210,7 +212,7 @@ fn measured(cx: &mut TestAppContext) -> Vec<(&'static str, f32, f32, f32)> {
 fn foot_height_is_bounded(cx: &mut TestAppContext) {
     let measured = measured(cx);
     let too_tall: Vec<String> = measured.iter().filter(|(_, _, height, most)| height > most).map(|(state, width, height, most)| format!("{state} at {width}: {height:.0} > {most}")).collect();
-    assert!(too_tall.is_empty(), "the foot reaches further over the card than half of the one line that it is: {too_tall:?}");
+    assert!(too_tall.is_empty(), "the foot reaches further over the card than the one strip that it is is high: {too_tall:?}");
 }
 
 /// A small generator for the table of states: the same seed gives the same state on every run and on every machine (three shifts, no multiplication, no
@@ -365,7 +367,8 @@ fn foot_height_never_exceeds_one_row(cx: &mut TestAppContext) {
         cx.update_window(handle, |_, window, cx| {
             let boxes = drawn_in(window, cx, state.width, 600.0);
             let height = height_over_the_card(&boxes);
-            // Mended to the new fact (fix206): it was 40 points from 700 and 80 under it; the line is half over the card at every width.
+            // Mended to the new fact (fix206): it was 40 points from 700 and 80 under it; the line was half over the card at every width. Mended again (build326, his
+            // A948e): the strip is `STRIP` over the card at every width.
             let most = MOST;
             if height > most {
                 too_tall.push(format!("state {}: {height:.0} > {most} {state:?}", number + 1));
@@ -380,7 +383,7 @@ fn foot_height_never_exceeds_one_row(cx: &mut TestAppContext) {
         })
         .unwrap();
     }
-    assert!(too_tall.is_empty(), "the foot reaches further over the card than half of the one line that it is: {too_tall:#?}");
+    assert!(too_tall.is_empty(), "the foot reaches further over the card than the one strip that it is is high: {too_tall:#?}");
     assert!(strips.is_empty(), "a strip of today is drawn over the card: {strips:#?}");
     assert!(rows >= 5, "the table has feet that are a row, or it proves nothing: {rows} of 15");
 }
@@ -430,7 +433,7 @@ fn the_chips_that_do_not_fit_stand_behind_a_chip_that_says_how_many_and_its_card
         }
         let (row, more) = (narrow["chat-foot-row"], narrow["chat-foot-chip-more"]);
         assert!(more.0 >= row.0 - 0.5 && more.0 + more.2 <= row.0 + row.2 + 0.5, "`+N` is inside the row: {more:?} in {row:?}");
-        assert!(height_over_the_card(&narrow) <= MOST, "the line is half over the card at 360 points as at any width: {} over the card", height_over_the_card(&narrow));
+        assert!(height_over_the_card(&narrow) <= MOST, "the strip is as high over the card at 360 points as at any width: {} over the card", height_over_the_card(&narrow));
         // A press on `+N` opens its card, and the chips that were folded are in it as the chips they are.
         let listed = drawn_with_card(window, cx, &view, "chat-foot-chip-more", 360.0);
         assert_eq!(view.read(cx).foot_open(), Some("chat-foot-chip-more"), "the card of `+N` is open");

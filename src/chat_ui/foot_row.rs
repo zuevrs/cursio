@@ -177,7 +177,7 @@ pub(super) struct Row {
 }
 
 impl Row {
-    /// Whether the row has nothing to draw: no chip. (The row has no height of its own: it stands on the card's top edge, in one line with the working line.)
+    /// Whether the row has nothing to draw: no chip. (The row has no height of its own: it is in the strip that stands on the field's top edge, in one line with the working line.)
     pub(super) fn is_empty(&self) -> bool {
         self.chips.is_empty() && self.more.is_none()
     }
@@ -544,9 +544,9 @@ mod tests {
 
     #[test]
     fn at_300_410_700_and_1100_points_the_row_is_one_row_that_fits() {
-        // The room is the line's (fix206, as `foot_chips` takes it): the card's width, which is the pane without the 16 points at each of its sides and no more
-        // than the column (780), less the 12 points that the line keeps at each end. It was the card's whole width while the row stood over the card, flush
-        // with its sides; the row is on the card's top edge now, where the corner turns, so 24 points less.
+        // The room is the strip's (fix206, as `foot_chips` takes it): the card's width, which is the pane without the 16 points at each of its sides and no more
+        // than the column (780), less the 12 points that the strip keeps at each end. It was the card's whole width while the row stood over the card, flush
+        // with its sides; the row is in the strip on the field's top edge now, which keeps 12 points at each end, so 24 points less.
         for (pane, show_all) in [(300.0f32, false), (410.0, false), (700.0, true), (1100.0, true)] {
             let room = pane.min(780.0) - 32.0 - 24.0;
             for pill in [None, Some(PILL_LEAST)] {

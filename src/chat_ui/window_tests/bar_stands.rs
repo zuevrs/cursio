@@ -67,7 +67,8 @@ fn no_row_moves(cx: &mut TestAppContext, name: &str, bar: Vec<Event>) {
     assert!(first.contains_key(name), "{name} is drawn in the first frame");
     // The chip is on the card's top edge, half over it, and not over the card as a row of its own.
     let (chip, card) = (later[later.len() - 1][name], later[later.len() - 1]["chat-field"]);
-    assert!((chip.1 + chip.3 / 2.0 - card.1).abs() <= 1.0, "{name} stands on the card's top edge: {chip:?} on {card:?}");
+    // Mended to the newest fact (build326, his A948e of 2026-11-17): the chip is in the strip that stands ON the card's top edge, in the middle of it.
+    assert!((chip.1 + chip.3 / 2.0 - super::files_strip_docked::strip_middle(card)).abs() <= 1.0, "{name} stands in the strip on the card's top edge: {chip:?} on {card:?}");
     assert_eq!(moved(&before, &first), Vec::<String>::new(), "the rows stand in the frame in which {name} came");
     for (at, boxes) in later.iter().enumerate() {
         assert_eq!(moved(&before, boxes), Vec::<String>::new(), "a row moved {at} frames after {name} came, in a pane that has no room to rest in");

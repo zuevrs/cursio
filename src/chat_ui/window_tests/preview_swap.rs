@@ -197,7 +197,8 @@ fn what_is_typed_while_the_rows_stand_is_kept_and_not_sent_and_the_way_back_come
     // Mended by fix206 (the owner's way A): the row is no row over the card but the ONE line on its top edge, so the pill stands in it, centred on the edge, as it does
     // without a chip.
     let (row, chip) = (seen.get("chat-foot-row").copied().expect("the row over the card is there"), seen.get("chat-foot-chip-queue").copied().expect("the message that waits is the chip of the queue"));
-    assert!(pill.1 >= row.1 - 0.5 && pill.1 + pill.3 <= row.1 + row.3 + 0.5 && (row.1 + row.3 / 2.0 - card.1).abs() <= 0.5, "the pill stands in the line on the card's top edge: {pill:?} in {row:?} (card {card:?})");
+    // Mended to the newest fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the card's top edge, so its bottom is the card's top.
+    assert!(pill.1 >= row.1 - 0.5 && pill.1 + pill.3 <= row.1 + row.3 + 0.5 && (row.1 + row.3 - card.1).abs() <= 0.5, "the pill stands in the strip on the card's top edge: {pill:?} in {row:?} (card {card:?})");
     assert!(pill.0 + pill.2 <= chip.0 + 0.5, "and the chip of the queue is after it: {pill:?} {chip:?}");
     assert!(word.0 >= pill.0 - 0.5 && word.1 >= pill.1 - 0.5 && word.0 + word.2 <= pill.0 + pill.2 + 0.5 && word.1 + word.3 <= pill.1 + pill.3 + 0.5, "the word is inside the pill: {word:?} in {pill:?}");
     cx.update_window(handle, |_, window, cx| {
