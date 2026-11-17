@@ -56,6 +56,13 @@ pub fn ended_line(agent: &str, code: Option<i32>, why: Why) -> String {
     }
 }
 
+/// The first line of the band of a Thread whose folder is gone (`States::folder_gone`): the folder's name, in place of the agent's `stopped (exit code 2)`, which a person cannot
+/// act on. A folder without a name of its own (a drive's root) is told whole.
+pub fn folder_gone_line(folder: &std::path::Path) -> String {
+    let shown = folder.file_name().map_or_else(|| folder.display().to_string(), |name| name.to_string_lossy().into_owned());
+    tr_f!("Its folder is gone: {name}", name = shown)
+}
+
 /// The reason that the card of a Thread whose program is not there gives: `ended_line` for the program of the agent, and, where what is not there is the launcher of an npm
 /// adapter (`npx`: Claude Code, Codex and pi go through one), the sentence of the first screen about Node.js (`plan::node_words`), for it is Node.js that is missing and the
 /// agent may well be installed. `command` is what the pane was started with.
@@ -393,6 +400,20 @@ pub fn install_probe_of(who: &str, command: Option<&str>) -> Option<String> {
 const FIELD_PROBES: [&str; 4] = ["chat-field", "chat-input", "chat-ring", "chat-edge"];
 
 impl States {
+    /// The folder of this Thread when it is gone: the folder its agent said it works in, on this computer, that is no folder of the disk any more while the pane stands somewhere
+    /// else. A pane whose folder is not there is started where the server is (`pty::spawn` leaves it out), so the agent that is asked for its session there stops at once with a
+    /// code and a line that only the screen of the pane has, and the band told `stopped (exit code 2)` and no more (b2246). A pane whose place is not known says nothing: it may
+    /// stand in the folder that is said, and a folder that a script names need not be one.
+    pub(super) fn folder_gone(&self, cx: &App) -> Option<std::path::PathBuf> {
+        if !self.local {
+            return None;
+        }
+        let terminal = self.terminal.read(cx);
+        let folder = terminal.chat().and_then(ChatLog::folder)?;
+        let elsewhere = terminal.cwd.as_ref().is_some_and(|shell| *shell != folder);
+        (elsewhere && !folder.is_dir()).then_some(folder)
+    }
+
     /// The band that stands where the field was, when the Thread's program has ended: the line, and the way on. The window draws it in
     /// the field's place (`chat_ui`), as wide as the field is and no lower than `room` (the field at rest), with whatever is round the
     /// field staying round it, so that the list above does not move. `docked` is whether a strip stands on it (the plan, the queued
@@ -416,7 +437,10 @@ impl States {
         let command = terminal.chat_command().map(str::to_string);
         let details = terminal.chat().map(ended_details_in).unwrap_or_default();
         let Look { theme, red, dim, .. } = self.look;
-        let line = ended_line(&who, ended.code, ended.why);
+        let line = match self.folder_gone(cx).filter(|_| ended.why == Why::Stopped) {
+            Some(folder) => folder_gone_line(&folder),
+            None => ended_line(&who, ended.code, ended.why),
+        };
         let alarming = ended.code.is_some_and(|code| code != 0) || ended.why == Why::TimedOut;
         let missing = command.as_deref().is_some_and(program_missing);
         let mut buttons: Vec<AnyElement> = Vec::new();

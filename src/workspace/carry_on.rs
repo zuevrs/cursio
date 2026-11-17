@@ -380,6 +380,16 @@ pub(crate) fn fork_in_place_line(chat_command: Option<&str>, who: &str, session:
 }
 
 impl Workspace {
+    /// The folder that a Thread begun again in the place of the one in the pane `id` is started in (`Resume Thread`, `Try again`, `Continue in a copy`): the folder the Thread
+    /// worked in, as its agent said it (`ChatLog::folder`), and else the one the pane's shell was last seen in. The shell's is where the pane's program stood, and a pane whose
+    /// folder is gone stands where the server is (`pty::spawn` leaves a folder that is no directory out), which is no place for an agent to look for its session: the request
+    /// carried that folder and the agent stopped at once (b2246). A Thread of another computer says a folder of that one's disk, which `folder` would read under the home
+    /// of this one: its shell's is the only folder that means anything there.
+    pub(super) fn begun_again_in(&self, id: PaneId, cx: &gpui_kit::App) -> Option<PathBuf> {
+        let terminal = self.panes.get(&id)?.terminal.read(cx);
+        terminal.chat().and_then(crate::chat::ChatLog::folder).filter(|_| self.machine.is_none()).or_else(|| terminal.cwd.clone())
+    }
+
     /// `Resume thread` in the band of a Thread whose program ended: the same agent is started again in the same place (the same tab,
     /// room, neighbours and mark, as the Thread | Terminal switch does it), going back to the session the Thread was in (`session`, as the
     /// band knew it; the pane's own where the band had none), and the loading state shows while it opens. The old pane goes with its
@@ -389,14 +399,14 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        let (refusal, command, who, known, cwd, died) = {
+        let cwd = self.begun_again_in(id, cx);
+        let (refusal, command, who, known, died) = {
             let terminal = terminal.read(cx);
             (
                 terminal.resume_refusal(),
                 terminal.chat_command().map(str::to_string),
                 terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
                 terminal.session().map(str::to_string),
-                terminal.cwd.clone(),
                 terminal.chat().is_some_and(crate::chat_ui::continue_where::died_in_a_turn),
             )
         };
@@ -425,14 +435,14 @@ impl Workspace {
         let Some(terminal) = self.panes.get(&id).map(|pane| pane.terminal.clone()) else {
             return;
         };
-        let (refusal, command, who, known, cwd) = {
+        let cwd = self.begun_again_in(id, cx);
+        let (refusal, command, who, known) = {
             let terminal = terminal.read(cx);
             (
                 terminal.resume_refusal(),
                 terminal.chat_command().map(str::to_string),
                 terminal.chat().map(|log| log.who.clone()).unwrap_or_default(),
                 terminal.session().map(str::to_string),
-                terminal.cwd.clone(),
             )
         };
         let session = session.or(known);
