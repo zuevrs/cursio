@@ -28,6 +28,10 @@ impl Project {
         for file in ["README.md", "Cargo.toml"] {
             std::fs::write(root.join(file), "x\n").expect("the file is written");
         }
+        // A clone on `main`, as far as the window reads one (`disk::branch_of` reads the HEAD file): the window asks the folder for its branch as it settles and takes the one that
+        // `set_branch` gave it away if the folder says none. The listing never shows `.git`.
+        std::fs::create_dir_all(root.join(".git")).expect("the folder is made");
+        std::fs::write(root.join(".git").join("HEAD"), "ref: refs/heads/main\n").expect("HEAD is written");
         Project(root)
     }
 
@@ -237,12 +241,23 @@ fn the_tree_has_a_root_row_that_says_the_folder_and_folds_the_tree_and_every_row
         let said = told(cx, &view);
         assert!(said.contains(&format!("files root: {folder} main (open)\n")), "{name}: the root row says the folder, the branch and that it is open: {said}");
         // The rows: the two folders and the two files, each one row tall and under the root row, from where the root row begins.
+        let mut off = Vec::new();
         for file in ["file-src", "file-docs", "file-readme-md", "file-cargo-toml"] {
-            let row = seen.get(file).copied().unwrap_or_else(|| panic!("{name}: {file} is a row: {:?}", seen.keys().collect::<Vec<_>>()));
-            assert!((row[3] - row_height).abs() <= SAME, "{name}: {file} is one row tall: {row:?} of {row_height}");
-            assert!(row[1] >= root[1] + root[3] - SAME, "{name}: {file} is under the root row: {row:?} {root:?}");
-            assert!((row[0] - root[0]).abs() <= 1.0, "{name}: {file} begins where the root row does: {row:?} {root:?}");
+            let Some(row) = seen.get(file).copied() else {
+                off.push(format!("{file} is not a row"));
+                continue;
+            };
+            if (row[3] - row_height).abs() > SAME {
+                off.push(format!("{file} is not one row tall: {row:?} of {row_height}"));
+            }
+            if row[1] < root[1] + root[3] - SAME {
+                off.push(format!("{file} is not under the root row: {row:?}"));
+            }
+            if (row[0] - root[0]).abs() > 1.0 {
+                off.push(format!("{file} does not begin where the root row does: {row:?}"));
+            }
         }
+        assert!(off.is_empty(), "{name}: {off:#?} (the root row is {root:?}; every box: {seen:?})");
         // A click on the root row folds the tree into it: no row is left under it, and a script is told so. A second click opens the tree again.
         click(cx, handle, "files-", "files-root");
         let folded = spots(cx, handle, "");

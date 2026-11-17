@@ -39,9 +39,10 @@ fn the_tools_of_the_head_give_way_last_first_and_never_take_the_room_of_the_swit
     // Without the cross (the bar's button is over the head) its room and its gap are the tools'.
     assert_eq!(head_tools(HEAD_BARE - HEAD_EDGE - HEAD_CLOSE + 3.0 * HEAD_TOOL, 0.0, HEAD_TOOLS, false), 3);
     assert_eq!(head_tools(HEAD_BARE - HEAD_EDGE - HEAD_CLOSE + 3.0 * HEAD_TOOL - 0.5, 0.0, HEAD_TOOLS, false), 2);
-    // The panel as it begins (280) has room for all three where the cross is drawn and where it is not; the least it is made (240), for three too.
-    for width in [280.0, 240.0] {
-        assert_eq!(head_tools(width, 0.0, HEAD_TOOLS, true), 3, "{width}");
+    // The panel as it begins (280) has room for all three where the cross is drawn. The least Changes is made (240) has room for two: the switch is 132 wide (the Glass sets its two words
+    // 131), so the new folder is the one that gives way, and the find icon and the new file stay. (A first form of this pin said three at 240: it was written before the switch was measured.)
+    for (width, tools) in [(280.0, 3), (240.0, 2)] {
+        assert_eq!(head_tools(width, 0.0, HEAD_TOOLS, true), tools, "{width}");
     }
     // Narrowing a point at a time takes them last first and never brings one back.
     let mut before = HEAD_TOOLS;
