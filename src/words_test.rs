@@ -1458,10 +1458,12 @@ mod translations {
     /// `build314_files_panel_opposite_edge` (his A914e) wrote the sentence of the row `Tab list side` through `tr!` (it now says where Files and Changes go) and lowered Settings by one.
     /// It stood at 1918 on its own tree; at the merge it takes that one off the 1916 that r289 and fix434 left, so the row reads 1915.
     /// `fix459_head_menus_one_meaning` (his A949c) took the line `Keep with project` out of the menu of a tab (`src/workspace/sidebar.rs`): Workspace goes from 2639 to 2638.
+    /// `build328_live_line_says_what_it_knows` (his A949a) took the bare `"Thinking"` of the live line's words out of `live_line.rs` (the line now says the words of the thought's own
+    /// row, and the one text that stays there is a `tr_const!`): Thread goes from 1300 to 1299 (the scanner of this file said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2638),
         ("Settings", 1915),
-        ("Thread", 1300),
+        ("Thread", 1299),
         ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
