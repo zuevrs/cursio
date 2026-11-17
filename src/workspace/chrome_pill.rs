@@ -12,6 +12,14 @@
 //! The window's own buttons are the system's views (GPUI moves them and does not hide them): `macos::set_lights_alpha` makes them as clear as the pill is, and hides them when it is
 //! away, so that they take no press either. A window that is not a Mac's has none, and its pill is the one capsule.
 //!
+//! A window of Windows does the same at the other corner, with the same rule (his A979b of 2026-11-17: «светофор с другой стороны и его бы тоже как-то прятать»): the three buttons of its
+//! caption (minimize, maximize, close) are drawn by the app (`caption.rs`), so there are none to hide at rest and they come as ONE pill at the top RIGHT corner (`caption::pill`), while the
+//! pointer is there. The key means those three buttons there, whatever the tabs are (a list at the side or the strip along the top: the head's own buttons stand at the right edge in
+//! either), and the window that keeps them drawn is the one the key says `always` for, one under `reveal::NARROW`, one that is maximized, and one in full screen, which has none. At rest the
+//! bar and the heads keep no room for them, so the head's own buttons stand at the edge; while the pill is shown they keep clear of it (`caption::room`: the pill's room, which the window
+//! says to the shell in each frame, `caption::pill::tell`). The strip that brings the pill is the free band along the top edge above the head's buttons (they are where the pointer
+//! goes for them, and must not give way when it only comes near); the strip that holds it is the pill and a margin round it. The pointer is measured from the right corner.
+//!
 //! The ears are one layer of the frame that paints nothing and hears the pointer in the capture phase, as the drawer's do (`sidebar_hide.rs`): no pane and no card that occludes
 //! can hide the pointer from it, and it stops nothing. With the key off there is no layer at all.
 
@@ -36,6 +44,8 @@ pub(super) fn head_padding(pill_right: f32, scale: f32, own: f32, margin: f32, e
 pub(super) struct View {
     /// The window is in front.
     active: bool,
+    /// How wide the window is, in design points: a Windows window measures the pointer from its right corner.
+    width: f32,
 }
 
 /// What one frame decided about the pill, for what draws it: how far in it is, and whether the rule has it up (it takes the presses of its place then).
@@ -129,20 +139,38 @@ impl Chrome {
 /// What the window says of itself to the ear. Whether it is in front is what `notify::window_active` says, which a script's `active yes` can turn on: a window of an
 /// offscreen run is never in front by itself.
 fn view_of(window: &Window) -> View {
-    View { active: crate::notify::window_active(window) }
+    View { active: crate::notify::window_active(window), width: f32::from(crate::scale::viewport(window).width) }
+}
+
+/// Whether a window hides its top buttons at rest and brings them as a pill: the key says `hover`, the window is `window_width` design points wide (not under `reveal::NARROW`) and not in full
+/// screen, and then a Mac's is the window in one row (`one_row`: the list put away), while a Windows window (`windows`) hides its three buttons whatever the tabs are, unless it is maximized (a
+/// maximized window keeps them in the corner, where the system's own are).
+pub(super) fn hides_at_rest(key: ChromeWhenListAway, windows: bool, window_width: f32, fullscreen: bool, maximized: bool, one_row: bool) -> bool {
+    if key != ChromeWhenListAway::Hover || fullscreen || window_width < reveal::NARROW {
+        return false;
+    }
+    if windows { !maximized } else { one_row }
+}
+
+/// Where the pointer is for the rule, in design points from the corner that the pill is at: the window's top left one on a Mac, its top right one on Windows.
+fn chrome_place(at: Point<Pixels>, view: View) -> (f32, f32) {
+    let (x, y) = (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)));
+    if crate::caption::windows_window() { (view.width - x, y) } else { (x, y) }
 }
 
 impl Workspace {
-    /// Whether the window draws its top buttons only under the pointer now: the key says so, the list is put away (one row) in a window that is wide enough and not in full screen.
-    /// Everything else, a window under `reveal::NARROW` points, the window in full screen and every window with the list shown, keeps them drawn as they always were.
-    pub(super) fn chrome_hovers(&self, window_width: f32, fullscreen: bool) -> bool {
-        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && !fullscreen && window_width >= reveal::NARROW && self.one_row(window_width)
+    /// Whether the window draws its top buttons only under the pointer now: the key says so, in a window that is wide enough and not in full screen. A Mac's is the window with the list put away
+    /// (one row); a Windows window hides its three buttons whatever the tabs are, unless it is maximized. Everything else, a window under `reveal::NARROW` points, the window in full screen,
+    /// a maximized window of Windows and (on a Mac) every window with the list shown, keeps them drawn as they always were.
+    pub(super) fn chrome_hovers(&self, window_width: f32, fullscreen: bool, maximized: bool) -> bool {
+        hides_at_rest(self.config.chrome_when_list_away(), crate::caption::windows_window(), window_width, fullscreen, maximized, self.one_row(window_width))
     }
 
-    /// Whether the window listens for the pointer in the strip: the key says hover and the tabs are in a list, in a window that has a one row at all (a Mac's). It listens before the
-    /// list is put away too, so that a list put away with the pointer in the strip has the pill up from its first frame, as it was in the strip.
+    /// Whether the window listens for the pointer in the strip: the key says hover and, on a Mac, the tabs are in a list, in a window that has a one row at all. It listens before the
+    /// list is put away too, so that a list put away with the pointer in the strip has the pill up from its first frame, as it was in the strip. A Windows window listens whenever the key says hover.
     fn chrome_listens(&self) -> bool {
-        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && self.vertical() && super::one_row::one_row_allowed(crate::caption::windows_window())
+        let windows = crate::caption::windows_window();
+        self.config.chrome_when_list_away() == ChromeWhenListAway::Hover && (windows || (self.vertical() && super::one_row::one_row_allowed(false)))
     }
 
     /// How many buttons the pill's second capsule holds: the way back for the list, and the new tab's plus unless the person hid it (`pill_buttons`).
@@ -160,12 +188,31 @@ impl Workspace {
     /// The strip that brings the pill: the row of the window's buttons, as far to the right as the pill goes and a margin, and down to the foot of the capsules if they stand lower than
     /// the row, so that a pointer on the lowest edge of a capsule is still in the strip that holds it.
     pub(super) fn chrome_zone(&self) -> Zone {
+        if crate::caption::windows_window() {
+            return self.caption_zone(self.sidebar.chrome.pill.is_up());
+        }
         let foot = self.chrome_middle() + reveal::CAPSULE / 2.0;
         Zone::of(self.chrome_shape().right, bar_row().max(foot))
     }
 
-    /// How far from the window's top edge the middle of the row is that the pill stands in: the middle of the head of the first card, where the window's buttons are put.
+    /// The strip of a Windows window, measured from its top right corner (`chrome_place`): while the pill is away, the free band along the top edge above the buttons of the row, so that the
+    /// head's own buttons, which stand at the right edge at rest, are not covered when the pointer only comes near them; while it is up, the pill and a margin round it, down to its foot
+    /// and at least the row, so that a pointer on any edge of the capsule is still in the strip that holds it.
+    pub(super) fn caption_zone(&self, up: bool) -> Zone {
+        let middle = self.chrome_middle();
+        if up {
+            Zone::of(crate::caption::pill::ROOM, bar_row().max(middle + reveal::CAPSULE / 2.0))
+        } else {
+            Zone::of(crate::caption::pill::ROOM, middle - design::rhythm::CONTROL / 2.0)
+        }
+    }
+
+    /// How far from the window's top edge the middle of the row is that the pill stands in: the middle of the head of the first card, where the window's buttons are put (a Mac's); on Windows
+    /// the middle of the row that the head's own buttons stand in, which is the heads' where the bar's buttons stand over them and the bar's own everywhere else (`note_one_row`).
     pub(super) fn chrome_middle(&self) -> f32 {
+        if crate::caption::windows_window() {
+            return if self.bar_over_the_heads() { super::one_surface::head_middle() } else { bar_row() / 2.0 };
+        }
         let sessions = self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.sessions);
         design::GLASS_GUTTER + if sessions { HEADER_HEIGHT } else { design::pane_head().height } / 2.0
     }
@@ -234,7 +281,7 @@ impl Workspace {
 
     /// The pointer moved, or left the window (`None`).
     fn hear_chrome_pointer(&mut self, at: Option<Point<Pixels>>, pressed: bool, view: View, cx: &mut Context<Self>) {
-        let place = at.map(|at| (crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y))));
+        let place = at.map(|at| chrome_place(at, view));
         let chrome = &mut self.sidebar.chrome;
         chrome.view = view;
         chrome.pressed = pressed;
@@ -246,7 +293,7 @@ impl Workspace {
     fn hear_chrome_press(&mut self, at: Point<Pixels>, view: View, cx: &mut Context<Self>) {
         let chrome = &mut self.sidebar.chrome;
         chrome.view = view;
-        chrome.pill.point(Some((crate::scale::design(f32::from(at.x)), crate::scale::design(f32::from(at.y)))));
+        chrome.pill.point(Some(chrome_place(at, view)));
         if !self.sidebar.chrome.applies {
             return;
         }
@@ -305,20 +352,27 @@ impl Workspace {
 
     /// Looked at in each frame before the cards are laid out: whether the window hides its buttons at rest (`one_row.rs` asks), what the rule says for this frame, the glide of the
     /// pill and how clear the window's own buttons are. It gives what draws the pill; None where the buttons are not hidden. The system's own size of those buttons is read here first
-    /// (once), because the pill's width, which the head of the first card keeps clear of, is made for it.
+    /// (once), because the pill's width, which the head of the first card keeps clear of, is made for it. A Windows window has no such buttons to make clear: it tells the shell instead
+    /// (`caption::pill::tell`) that its three are away and how much room the pill takes, which the bar, the heads and the shell's own buttons read later in the same frame.
     pub(super) fn chrome_frame(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Frame> {
         self.sidebar.one_row.read_the_lights(window);
         let width = f32::from(crate::scale::viewport(window).width);
         let active = crate::notify::window_active(window);
-        self.sidebar.chrome.view = View { active };
+        let windows = crate::caption::windows_window();
+        self.sidebar.chrome.view = View { active, width };
         if !self.chrome_listens() {
             // Nobody hears the pointer now (the key says always, or the tabs are along the top): where it was last heard is no longer where it is.
             self.sidebar.chrome.pill.point(None);
         }
-        if !self.chrome_hovers(width, window.is_fullscreen()) {
+        if !self.chrome_hovers(width, window.is_fullscreen(), window.is_maximized()) {
             // The buttons are where they always were: whatever the pill had is let go, and the window's own buttons are as clear as they are.
             self.sidebar.chrome.let_go();
-            self.show_the_lights(1.0, window);
+            if windows {
+                // The three buttons of the caption are drawn as the window's own, and the bar and the heads keep their room (`caption::room`).
+                crate::caption::pill::tell(window, None);
+            } else {
+                self.show_the_lights(1.0, window);
+            }
             return None;
         }
         if !active {
@@ -356,7 +410,13 @@ impl Workspace {
         };
         chrome.shown = reveal;
         self.arm_the_pill_timer(cx);
-        self.show_the_lights(reveal, window);
+        if windows {
+            // The buttons are not drawn at rest and the bar keeps no room for them; while the pill is shown (and while it fades) it keeps the room of the pill. Said before the bar and the
+            // heads are made, which read it in this frame.
+            crate::caption::pill::tell(window, Some(if reveal > 0.0 { crate::caption::pill::ROOM } else { 0.0 }));
+        } else {
+            self.show_the_lights(reveal, window);
+        }
         Some(Frame { reveal, up })
     }
 
@@ -374,14 +434,18 @@ impl Workspace {
     /// The pill over the panes: the window's own buttons stand in the first capsule (the system draws them; the capsule is the ground they stand on) and the way back for the list
     /// and Sessions in the second, on the floating tone with the edge and the shadow of what floats. It fades with `reveal`. Its capsules hold what is under them (`occlude`) only while
     /// the rule has it up: one that is going has no hold on the pane, though a button that can still be seen can still be pressed. Nothing is drawn while it is away, so that a click on
-    /// its place falls on the pane.
+    /// its place falls on the pane. A Windows window's pill is the one capsule of the caption's three buttons at the top right (`caption::pill::pill`).
     pub(super) fn render_chrome_pill(&self, frame: Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         if frame.reveal <= 0.0 {
             return None;
         }
         let theme = self.theme;
-        let shape = self.chrome_shape();
         let top = self.chrome_middle() - reveal::CAPSULE / 2.0;
+        if crate::caption::windows_window() {
+            // The three buttons of the caption in one capsule at the top right, on the middle of the row of the head's own buttons.
+            return Some(crate::caption::pill::pill(theme, self.sidebar.chrome.view.active, top, frame.reveal, frame.up));
+        }
+        let shape = self.chrome_shape();
         let up = frame.up;
         let capsule = |name: &'static str, (left, width): (f32, f32)| {
             div()
@@ -429,10 +493,17 @@ impl Workspace {
             return None;
         }
         let chrome = &self.sidebar.chrome;
-        Some(if chrome.applies {
-            format!("chrome: on hover, pill {} ({:.2}), lights {:.2}", if chrome.pill.is_up() { "up" } else { "down" }, chrome.shown, chrome.lights)
-        } else {
-            "chrome: on hover, the buttons are shown (the list is shown, or the window is narrow or full screen)".to_string()
+        let windows = crate::caption::windows_window();
+        Some(match (chrome.applies, windows) {
+            (true, true) => format!(
+                "chrome: on hover, the caption buttons: pill {} ({:.2}), room {:.0}",
+                if chrome.pill.is_up() { "up" } else { "down" },
+                chrome.shown,
+                if chrome.shown > 0.0 { crate::caption::pill::ROOM } else { 0.0 }
+            ),
+            (true, false) => format!("chrome: on hover, pill {} ({:.2}), lights {:.2}", if chrome.pill.is_up() { "up" } else { "down" }, chrome.shown, chrome.lights),
+            (false, true) => "chrome: on hover, the caption buttons are shown (the window is narrow, maximized or full screen)".to_string(),
+            (false, false) => "chrome: on hover, the buttons are shown (the list is shown, or the window is narrow or full screen)".to_string(),
         })
     }
 }

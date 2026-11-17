@@ -7,7 +7,7 @@
 
 use crate::design;
 use crate::theme::Theme;
-use gpui_kit::Hsla;
+use gpui_kit::{Hsla, WindowControlArea};
 
 /// How wide one button is, in points: the width of the system's own.
 pub(crate) const BUTTON_WIDTH: f32 = 46.0;
@@ -43,6 +43,16 @@ impl Button {
             Button::Minimize => "caption-minimize",
             Button::Maximize => "caption-maximize",
             Button::Close => "caption-close",
+        }
+    }
+
+    /// What the platform's hit test answers over the button (`window_control_area`): `HTMINBUTTON`, `HTMAXBUTTON` (and with it the snap layouts of Windows 11, which open from the
+    /// maximize button) and `HTCLOSE`. The buttons of the bar and the buttons of the pill (`pill.rs`) say it through here, so that the pill is the same buttons in another place.
+    pub(crate) fn area(self) -> WindowControlArea {
+        match self {
+            Button::Minimize => WindowControlArea::Min,
+            Button::Maximize => WindowControlArea::Max,
+            Button::Close => WindowControlArea::Close,
         }
     }
 
@@ -122,6 +132,17 @@ mod tests {
         ids.sort_unstable();
         ids.dedup();
         assert_eq!(ids.len(), 3, "no two buttons share a name");
+    }
+
+    #[test]
+    fn each_button_says_the_place_of_the_system_it_stands_for_so_that_the_snap_layouts_open_from_the_maximize_button_wherever_it_is_drawn() {
+        // HTMINBUTTON, HTMAXBUTTON (the snap layouts of Windows 11 open over it) and HTCLOSE: one place of the system each, in the bar and in the pill alike.
+        assert_eq!(Button::Minimize.area(), WindowControlArea::Min);
+        assert_eq!(Button::Maximize.area(), WindowControlArea::Max);
+        assert_eq!(Button::Close.area(), WindowControlArea::Close);
+        let places: Vec<WindowControlArea> = Button::ALL.iter().map(|button| button.area()).collect();
+        assert_eq!(places.len(), 3, "a place for each button");
+        assert!(!places.contains(&WindowControlArea::Drag), "no button is a place that moves the window");
     }
 
     #[test]

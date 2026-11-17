@@ -16,9 +16,14 @@
 //! system does the move itself once the hit test has said `HTCAPTION`.
 //!
 //! A Mac and a Linux get no buttons and nothing under the content: `wrap` gives back what it was given. A Windows window has what the system draws behind it (`backdrop`) or
-//! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where there is nothing, no fill at all where the system draws a material
-//! (`under`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
+//! nothing, and `wrap` lays under everything (full screen too) what goes with it: the look's solid ground where the window does not see through, no fill at all where it does
+//! (`under`, `glass::sees_through`). What the buttons are made of, with no window, is in `rules`; what lies under the picture is read in `ground_tests`, and where the buttons stand in `buttons_tests`.
+//!
+//! A window that is asked to hide its buttons at rest (`chrome_when_list_away = "hover"`, the person's own window) draws none of them in the bar: they come as one pill at the top right
+//! while the pointer is there (`pill`, drawn by the workspace).
 
+mod late;
+pub(crate) mod pill;
 mod rules;
 #[cfg(all(test, feature = "offscreen"))]
 mod buttons_tests;
@@ -28,6 +33,7 @@ mod ground_tests;
 use crate::scale::px;
 use crate::theme::Theme;
 use gpui_kit::{AnyElement, InteractiveElement, IntoElement, MouseButton, ParentElement as _, StatefulInteractiveElement as _, StyleRefinement, Styled as _, Window, WindowControlArea, div};
+use late::Late;
 use rules::{BUTTON_WIDTH, Button, COVER_HEIGHT, Look, Pointer};
 
 /// Whether the window is drawn as a Windows one: in the program on Windows. The tests of the window itself are the Mac's on every system (the gate reads a Mac's numbers, and a
@@ -56,6 +62,8 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
     if !windows {
         return content.into_any_element();
     }
+    // One more frame of this window: what the workspace says about its buttons is for the frame it says it in (`pill`).
+    pill::next_frame(window);
     // A Mac puts a glass behind everything the app draws, so the bar is clear and a card keeps three quarters of its colour; a Windows window has nothing behind it unless the
     // system draws a material there, and what has an alpha lets the desktop through (the first Windows look of 2026-11-08: the bar not to be seen, the cards see-through). So the
     // ground is the solid tone of the window, unless there is a material to show. Where the material is the acrylic of the Glass, the window lays its ground over it ONCE, as a Mac's
@@ -66,7 +74,10 @@ pub(crate) fn wrap_as(windows: bool, content: impl IntoElement, theme: Theme, co
         return ground.into_any_element();
     }
     let ground = if covered { ground.child(cover_strip(room)) } else { ground };
-    ground.child(buttons(theme, window.is_maximized(), crate::notify::window_active(window))).into_any_element()
+    let (maximized, active) = (window.is_maximized(), crate::notify::window_active(window));
+    // The buttons are drawn unless the workspace has said, in this frame, that it hides them and has the pill for them (`late.rs`: it is asked when the layout reaches it, after the workspace).
+    // Under a sheet of the shell the pill is not drawn, so they are.
+    ground.child(Late::new(move |window: &Window| (covered || pill::taken(window).is_none()).then(|| buttons(theme, maximized, active).into_any_element()))).into_any_element()
 }
 
 /// How much of the right end of the top row the three buttons take in this window, in design points: nothing where the window is not a Windows one or is in full screen.
@@ -138,27 +149,32 @@ fn buttons(theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
         .h(px(crate::design::top_row().bar))
         .flex()
         .occlude()
-        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active)))
+        .children(Button::ALL.into_iter().map(|button| button_of(button, theme, maximized, active, Seat::Bar)))
+}
+
+/// Where a button stands, which is what its shape is: in the bar, as tall as the bar and square at its corners as the system's own; in the pill, as tall as a control, with the
+/// corner that goes round the capsule's (`inner_radius`: the washes of the first and the last follow its ends).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Seat {
+    Bar,
+    Pill,
 }
 
 /// One button: the system's picture in the system's width, with the wash that a button of the window has when it is pointed at (the close button's is the red of
 /// what ends something), the press that it has while the pointer is down on it, and a quieter picture while the window is not the one in front. What each of them is
-/// lies in `Button::look`, so that one table says it and a test reads it.
-fn button_of(button: Button, theme: Theme, maximized: bool, active: bool) -> impl IntoElement {
+/// lies in `Button::look`, so that one table says it and a test reads it. The same button stands in the pill (`Seat::Pill`) with the same name, picture, washes and place of the system.
+fn button_of(button: Button, theme: Theme, maximized: bool, active: bool, seat: Seat) -> impl IntoElement {
     let look = move |pointer| button.look(&theme, pointer, active);
     let (rest, over, down) = (look(Pointer::Away), look(Pointer::Over), look(Pointer::Down));
-    let element = div()
-        .id(button.id())
-        .flex()
-        .items_center()
-        .justify_center()
-        .w(px(BUTTON_WIDTH))
-        .h_full()
-        .window_control_area(match button {
-            Button::Minimize => WindowControlArea::Min,
-            Button::Maximize => WindowControlArea::Max,
-            Button::Close => WindowControlArea::Close,
-        })
+    let element = div().id(button.id()).flex().items_center().justify_center().w(px(BUTTON_WIDTH)).flex_none();
+    let element = match seat {
+        Seat::Bar => element.h_full(),
+        Seat::Pill => element
+            .h(px(crate::design::rhythm::CONTROL))
+            .rounded(px(crate::design::inner_radius(crate::design::capsule_corner(crate::design::rhythm::PLATE), crate::design::rhythm::PLATE_ROOM))),
+    };
+    let element = element
+        .window_control_area(button.area())
         .font_family("Segoe MDL2 Assets")
         .text_size(px(10.0))
         .text_color(rest.ink)

@@ -806,3 +806,6 @@ fn the_pill_is_made_for_the_size_the_system_draws_the_windows_buttons(cx: &mut T
         assert!(usual.lights.is_none() && drawn.lights.is_none(), "a window that is not a Mac's has no buttons of its own to make a capsule for");
     }
 }
+
+// The same pill in a window of Windows, at the top RIGHT corner, for the three buttons of its caption (`caption/pill.rs`): read in its own file.
+mod right_pill;
