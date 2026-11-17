@@ -9,17 +9,26 @@ use std::sync::Arc;
 /// What a start hears of a program that was run, until it is gone: what it said on its output and on its error, and its end.
 #[cfg(windows)]
 fn heard_of(command: &[&str]) -> Vec<Ev> {
+    heard_in_time(command).0
+}
+
+/// The same, and how long it was from the start of the program to the telling of its end.
+#[cfg(windows)]
+fn heard_in_time(command: &[&str]) -> (Vec<Ev>, Duration) {
     let command: Vec<String> = command.iter().map(|word| word.to_string()).collect();
     let (tx, rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
+    let began = std::time::Instant::now();
     let Ok(agent) = cli::start_agent(&command, &std::env::temp_dir(), &tx, &backlog) else {
         panic!("a program of this computer was not run");
     };
     let mut heard = Vec::new();
+    let mut told_at = Duration::ZERO;
     while let Ok(ev) = rx.recv_timeout(crate::testkit::slack_for(Duration::from_secs(20))) {
         let gone = matches!(ev, Ev::Gone(_));
         heard.push(ev);
         if gone {
+            told_at = began.elapsed();
             break;
         }
     }
@@ -28,7 +37,7 @@ fn heard_of(command: &[&str]) -> Vec<Ev> {
         assert!(!matches!(ev, Ev::Gone(_)), "the end is told once: {heard:?}");
     }
     drop(agent);
-    heard
+    (heard, told_at)
 }
 
 /// The Thread of an agent that is told what a start heard, after its own start.
@@ -64,6 +73,16 @@ fn a_program_that_prints_its_usage_and_ends_is_told_with_the_first_it_printed_an
     assert_eq!(red_words(&talk), ["the agent ended (exit code 2); the first it printed was: error: unknown option"], "{:?}", talk.chat);
     assert_eq!(ends(&talk), 1, "{:?}", talk.chat);
     assert_eq!(talk.restarts, 0);
+}
+
+/// A program that ends while a child of it still holds its pipes (a launcher that leaves what it started behind) is told gone with the end it had, and the Thread does
+/// not wait for the child to let go.
+#[cfg(windows)]
+#[test]
+fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its_code_and_does_not_wait_for_the_child() {
+    let (heard, told_at) = heard_in_time(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 & exit /b 3"]);
+    assert!(matches!(heard.last(), Some(Ev::Gone(Some(3)))), "{heard:?}");
+    assert!(told_at < crate::testkit::slack_for(Duration::from_secs(4)), "the end was told after {told_at:?}, and the child held the pipes for about eight seconds: {heard:?}");
 }
 
 /// A script of the kind that npm leaves on Windows for an agent: a `.cmd` file, which the system runs through its command interpreter.
