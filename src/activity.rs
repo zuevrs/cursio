@@ -934,17 +934,22 @@ pub fn is_todo_update(title: &str, kind: &str) -> bool {
     matches!(kind, "other" | "") && title.trim().get(..HEAD.len()).is_some_and(|head| head.eq_ignore_ascii_case(HEAD))
 }
 
+/// Whether a call is work of its turn, a tool that ran. This is the ONE rule that the words of a fold and the rows that the list folds go by: `count_tool` counts the calls that pass it,
+/// and `chat_ui::list_slots::works_with` takes in the items that pass it, so that a fold has no row that its words leave out and no run is a line with nothing to say. A call that never ran
+/// is not one: the abort of the run came before it, and the agent says so in its result (`is_never_ran_details`, of the call or of the whole that it was made from). The reply to a slash
+/// command is not one either. Each of them is the card that it is, on its own.
+pub fn is_tool_that_ran(tool: &Tool) -> bool {
+    tool.kind != SLASH && !crate::acp::omp_rpc::is_never_ran_details(&tool.details) && !crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
+}
+
 /// One more call of a tool of a chat in a tally: an edit by the files it changed and by how much, any other by its kind. The chat's
 /// fold line and what a window says of the whole turn count a call in this one way.
 ///
 /// A command that only looks (`cat`, `ls`, `rg`, through the shell or not) is counted as what its row says it is, a file read or a search (`looks_as`), and not as a run: a
-/// turn whose rows say `Read`, `Listed` and `Searched` does not say `ran 7 commands` of them. A slash command's reply is no tool that ran: it is not counted at all.
+/// turn whose rows say `Read`, `Listed` and `Searched` does not say `ran 7 commands` of them. A call that is no tool that ran (`is_tool_that_ran`: a slash command's reply, a call that
+/// never ran) is not counted at all, and nor is an update of the to-do list, which the plan card draws.
 pub fn count_tool(tally: &mut Tally, tool: &Tool) {
-    if crate::acp::omp_rpc::is_never_ran_details(&tool.details)
-        || crate::acp::omp_rpc::is_never_ran_details(&tool.whole)
-        || is_todo_update(&tool.title, &tool.kind)
-        || tool.kind == SLASH
-    {
+    if !is_tool_that_ran(tool) || is_todo_update(&tool.title, &tool.kind) {
         return;
     }
     match Verb::of_kind(&tool.kind) {
