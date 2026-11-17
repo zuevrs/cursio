@@ -1289,11 +1289,7 @@ impl Workspace {
         let Some(read) = ship.read.as_ref() else { return };
         let push = ship::push_row(&read.status.branch);
         let named = read.status.branch.name.is_some() && read.status.branch.oid.is_some();
-        let pull_request = match ship.pr() {
-            Some(pr) => PullRequest::Made(pr.number.to_string()),
-            None if named => PullRequest::None,
-            None => PullRequest::Cannot,
-        };
+        let pull_request = PullRequest::of(ship.pr(), named, read.status.branch.oid.as_deref());
         let mut lines = review_lines((self.viewed_can_mark(), self.viewed_can_clear()));
         lines.extend(ship_lines(&push, ship.busy.is_none(), ship.amend, ship.recent_open, pull_request));
         // What reaches beside the commit comes before the one line that asks twice.
@@ -2062,6 +2058,29 @@ enum PullRequest {
     Cannot,
     /// It has one: its number.
     Made(String),
+    /// It had one that is over, merged or closed (its number and which), and the branch has a commit that pull request did not hold: another can
+    /// be made, and the old one stays beside it as history.
+    Ended(String, gitops::PrState),
+}
+
+impl PullRequest {
+    /// What the menu says of the branch: `pr` is the pull request of the branch in whatever state it is in, `named` that the branch has a name
+    /// and a commit, and `tip` the commit it is at.
+    fn of(pr: Option<&gitops::Pr>, named: bool, tip: Option<&str>) -> PullRequest {
+        match pr {
+            Some(pr) if has_gone_on(pr, tip) => PullRequest::Ended(pr.number.to_string(), pr.state),
+            Some(pr) => PullRequest::Made(pr.number.to_string()),
+            None if named => PullRequest::None,
+            None => PullRequest::Cannot,
+        }
+    }
+}
+
+/// Whether the pull request is over (merged, or closed with no merge) and the branch is at a commit that it did not hold: `headRefOid`, which is what
+/// the branch stood at on GitHub when the pull request was read, is not the commit the branch is at. Where either is not known (a reading that has no
+/// `headRefOid`, a branch with no commit) the branch is not taken to have gone on.
+fn has_gone_on(pr: &gitops::Pr, tip: Option<&str>) -> bool {
+    pr.state != gitops::PrState::Open && !pr.head_sha.is_empty() && tip.is_some_and(|tip| !tip.is_empty() && !tip.eq_ignore_ascii_case(&pr.head_sha))
 }
 
 /// One line of that menu: the words, the name the scripts know it by, whether it can be chosen, a tick when what it switches is on,
@@ -2103,12 +2122,17 @@ fn ship_lines(push: &ship::PushRow, idle: bool, amend: bool, recent: bool, pull_
         let tip = Some(("Bring in what the remote has", Some("Only as a fast-forward: it never makes a merge")));
         lines.push(line(ShipDo::Pull, "Pull (fast-forward)", "ship-pull", idle, false, Some(format!("\u{2193}{}", push.behind)), tip));
     }
+    let create = line(ShipDo::Pr, "Create pull request\u{2026}", "ship-pr", idle, false, None, Some(("Make a pull request", Some("Of this branch, on GitHub"))));
+    let chip = |number: &str, meta: Option<String>| line(ShipDo::Chip, &format!("Pull request #{number}"), "ship-pr-chip", true, false, meta, None);
     match pull_request {
-        PullRequest::None => {
-            let tip = Some(("Make a pull request", Some("Of this branch, on GitHub")));
-            lines.push(line(ShipDo::Pr, "Create pull request\u{2026}", "ship-pr", idle, false, None, tip));
+        PullRequest::None => lines.push(create),
+        PullRequest::Made(number) => lines.push(chip(&number, None)),
+        // The old one is history: it stays, with how it ended at the end of its line, and the new one is made beside it.
+        PullRequest::Ended(number, state) => {
+            let ended = if state == gitops::PrState::Merged { tr!("merged") } else { tr!("closed") };
+            lines.push(create);
+            lines.push(chip(&number, Some(ended.to_string())));
         }
-        PullRequest::Made(number) => lines.push(line(ShipDo::Chip, &format!("Pull request #{number}"), "ship-pr-chip", true, false, None, None)),
         PullRequest::Cannot => {}
     }
     lines.push(line(ShipDo::Recent, "Recent commits", "ship-recent-toggle", true, recent, None, None));
@@ -2306,6 +2330,61 @@ mod tests {
         // No commit, or no name: there is nothing to make a pull request of.
         let bare = ship_lines(&standing(None, 0, 0), true, false, false, PullRequest::Cannot);
         assert_eq!(names(&bare), ["ship-amend", "ship-push", "ship-recent-toggle", "ship-force"]);
+    }
+
+    #[test]
+    fn a_pull_request_that_is_over_leaves_the_way_to_make_another_when_the_branch_has_a_commit_it_did_not_hold() {
+        use crate::gitops::{Checks, Mergeable, Pr, PrState};
+        // What the pull request held when it was read (`headRefOid`), and a commit that it did not.
+        const HELD: &str = "1111111111111111111111111111111111111111";
+        const NEW: &str = "2222222222222222222222222222222222222222";
+        let pull = |state, head_sha: &str| Pr {
+            number: 12,
+            state,
+            url: "https://example.invalid/p/12".to_string(),
+            title: "A change".to_string(),
+            draft: false,
+            mergeable: Mergeable::Yes,
+            review: None,
+            head: "feature".to_string(),
+            base: "main".to_string(),
+            head_sha: head_sha.to_string(),
+            checks: Checks::of(Vec::new()),
+        };
+        let menu = |pr: Option<Pr>, tip: Option<&str>| {
+            let lines = ship_lines(&standing(Some("origin/main"), 1, 0), true, false, false, PullRequest::of(pr.as_ref(), true, tip));
+            (names(&lines), lines)
+        };
+        let only_the_old = ["ship-amend", "ship-push", "ship-pr-chip", "ship-recent-toggle", "ship-force"];
+        let both = ["ship-amend", "ship-push", "ship-pr", "ship-pr-chip", "ship-recent-toggle", "ship-force"];
+        // An open one is the one to look at, whatever the branch is at: there is no second to make beside it.
+        assert_eq!(menu(Some(pull(PrState::Open, HELD)), Some(NEW)).0, only_the_old);
+        // One that is over, and a branch that is where it left it: nothing new to make a pull request of, so the old one is all there is, as it was.
+        for state in [PrState::Merged, PrState::Closed] {
+            assert_eq!(menu(Some(pull(state, HELD)), Some(HELD)).0, only_the_old, "{state:?}, nothing new on the branch");
+        }
+        // One that is over, and a branch with a commit that it did not hold: Create is there beside the old one, whichever way it ended.
+        for state in [PrState::Merged, PrState::Closed] {
+            assert_eq!(menu(Some(pull(state, HELD)), Some(NEW)).0, both, "{state:?}, and the branch went on");
+        }
+        // What is not known is not guessed: no commit that it held (a reading with none), or no commit of the branch.
+        assert_eq!(menu(Some(pull(PrState::Merged, "")), Some(NEW)).0, only_the_old);
+        assert_eq!(menu(Some(pull(PrState::Merged, HELD)), None).0, only_the_old);
+        // The old one is shown as what it was, with how it ended at the end of its line; the new one can be chosen when nothing is going on.
+        for (state, word) in [(PrState::Merged, "merged"), (PrState::Closed, "closed")] {
+            let (_, lines) = menu(Some(pull(state, HELD)), Some(NEW));
+            let old = lines.iter().find(|line| line.act == ShipDo::Chip).unwrap();
+            assert_eq!((old.label.as_str(), old.meta.as_deref(), old.enabled), ("Pull request #12", Some(word), true));
+            let create = lines.iter().find(|line| line.act == ShipDo::Pr).unwrap();
+            assert!(create.enabled && create.label.starts_with("Create pull request") && create.meta.is_none());
+        }
+        // While git is at work the new one waits, as it does on a branch that has none.
+        let busy = ship_lines(&standing(Some("origin/main"), 1, 0), false, false, false, PullRequest::of(Some(&pull(PrState::Closed, HELD)), true, Some(NEW)));
+        assert!(!busy.iter().find(|line| line.act == ShipDo::Pr).unwrap().enabled);
+        // And it is the same menu as before for the rest: a branch with no pull request, or none that can be made.
+        assert_eq!(PullRequest::of(None, true, Some(NEW)), PullRequest::None);
+        assert_eq!(PullRequest::of(None, false, None), PullRequest::Cannot);
+        assert_eq!(PullRequest::of(Some(&pull(PrState::Open, HELD)), true, Some(NEW)), PullRequest::Made("12".to_string()));
     }
 
     #[test]
