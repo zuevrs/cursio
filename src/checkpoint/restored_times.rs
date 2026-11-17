@@ -115,14 +115,12 @@ struct Looked {
 
 /// `FILE_BASIC_INFO`: four times of 100 ns since 1601 and the attributes (with the four bytes that make the whole eight-aligned). The system fills all of it, and the change time is read.
 #[repr(C)]
-// dead-allow: the system fills every field of this record and only the change time is read
-#[allow(dead_code)]
 struct BasicInfo {
-    created: i64,
-    accessed: i64,
-    written: i64,
+    _created: i64,
+    _accessed: i64,
+    _written: i64,
     changed: i64,
-    attributes: u32,
+    _attributes: u32,
 }
 
 #[link(name = "kernel32")]
@@ -150,7 +148,7 @@ fn from_ticks(ticks: i64) -> Option<SystemTime> {
 
 /// The change time of an open file.
 fn changed_at(file: &std::fs::File) -> Option<SystemTime> {
-    let mut info = BasicInfo { created: 0, accessed: 0, written: 0, changed: 0, attributes: 0 };
+    let mut info = BasicInfo { _created: 0, _accessed: 0, _written: 0, changed: 0, _attributes: 0 };
     // SAFETY: `info` is as large as the class `FileBasicInfo` is and can be written, and the handle is open for as long as `file` is.
     let done = unsafe { GetFileInformationByHandleEx(file.as_raw_handle(), FILE_BASIC_INFO, (&mut info as *mut BasicInfo).cast(), size_of::<BasicInfo>() as u32) };
     if done == 0 {
