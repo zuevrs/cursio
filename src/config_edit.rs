@@ -487,8 +487,6 @@ pub enum Pick {
     ExtendedPalette(bool),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
     AppLinks(config::AppLinks),
-    /// When a swipe of two fingers puts the list of the vertical tabs away and brings it back (`sidebar_swipe`).
-    SidebarSwipe(config::SidebarSwipe),
     /// Whether the list of what goes on also keeps a tab with a program that is no agent running in it, and one whose program ended
     /// until it is seen (`activity_idle`: off unless the file says on).
     ActivityIdle(bool),
@@ -511,7 +509,8 @@ pub enum Pick {
     /// Which of the two looks the window wears (`interface_style`): written with `glass` beside it, equal, so that a build that knows only
     /// the older key reads the same look and the two keys never disagree (build119).
     InterfaceStyle(config::InterfaceStyle),
-    /// Whether the list of the vertical tabs hides until the pointer is at the left edge (`tabs_hide`).
+    /// Whether the list of the vertical tabs hides until the pointer is at the left edge (`tabs_hide`): the two choices of the row `Tab list`. A swipe of two fingers brings a hidden list, and the key
+    /// `sidebar_swipe` that was a setting of its own is only read from the file (his A980b), so there is no pick for it.
     TabsHide(config::TabsHide),
     /// How the list of what goes on (the eye of the vertical tabs) is put in order (`eye_group`, build129 t4): by session, or what needs the
     /// person first.
@@ -896,7 +895,6 @@ impl Pick {
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
-            Pick::SidebarSwipe(mode) => one("", "sidebar_swipe", Setting::Text(mode.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
             Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),
             Pick::TabIconColour(colour) => one("", "tab_icon_colour", Setting::Text(colour.word().to_string())),

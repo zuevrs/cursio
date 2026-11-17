@@ -39,14 +39,15 @@ fn the_line_for_a_script_says_that_there_is_no_list_to_put_away_with_the_tabs_al
     assert!(line.contains("chrome when list away: hover (the tabs are along the top: no list to put away)"), "{line}");
 }
 
-/// The row stands in the group of the list, after `Auto-hide the tab list` and before `Model under Threads`: no row above it moves.
+/// The row stands in the group of the list, after `Tab list` and before `Model under Threads`: no row above it moves.
 #[gpui_kit::test]
 fn the_row_stands_after_the_hiding_and_before_the_model_row(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let boxes = into_view(cx, handle, &view, "chrome-when-list-away-on-hover");
-    let (hide, bar, model) = (boxes.at("settings-row-auto-hide-the-tab-list"), boxes.at("settings-row-bar-when-the-list-is-away"), boxes.at("settings-row-model-under-threads"));
-    assert!(bar.y > hide.bottom() - 1.0, "the row is under Auto-hide the tab list: {hide:?} {bar:?}");
+    // MENDED to the new fact (his A980b): the row that was `Auto-hide the tab list` is the one row `Tab list` (title box `settings-row-tab-list`).
+    let (hide, bar, model) = (boxes.at("settings-row-tab-list"), boxes.at("settings-row-bar-when-the-list-is-away"), boxes.at("settings-row-model-under-threads"));
+    assert!(bar.y > hide.bottom() - 1.0, "the row is under Tab list: {hide:?} {bar:?}");
     assert!(bar.bottom() < model.y + 1.0, "and before Model under Threads: {bar:?} {model:?}");
 }
 

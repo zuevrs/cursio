@@ -79,8 +79,10 @@ fn the_reference_says_what_the_hiding_does_and_does_not_do() {
         "`tabs` is not changed",
         "nothing with the tabs along the top",
         "under 480 points",
-        // Mended to the new fact: the row of Settings, Appearance is named `Auto-hide the tab list` (it was `Hide the tab list`), and the manual says the name that the page shows.
-        "`Auto-hide the tab list`",
+        // MENDED to the new fact (his A980b): the row of Settings, Appearance is `Tab list` (it was `Auto-hide the tab list`, and before that `Hide the tab list`), with the choices `Always shown` and `Hidden at
+        // the edge`, and the manual says the names that the page shows.
+        "`Tab list`",
+        "`Hidden at the edge`",
     ] {
         assert!(row.contains(word), "the row of tabs_hide in REFERENCE.md does not say {word}");
     }

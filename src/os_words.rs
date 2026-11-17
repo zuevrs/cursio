@@ -98,17 +98,10 @@ pub(crate) fn system_words_as(windows: bool, words: &str) -> &str {
             "Everything in Panes and browser. They can also commit, push and open pull requests. Seeing and working other windows is not available on Windows."
         }
         (true, "For example: an agent that tests a desktop app by clicking through it.") => "For example: an agent that opens a pull request when the tests pass.",
-        // The wheel of a mouse with the key that makes it five times faster, and the name of that key on the choice of the sidebar swipe (`build205`, k7): the keys are one and the
-        // PC's is Alt, as `modifiers.alt` is on every system.
+        // The wheel of a mouse with the key that makes it five times faster: the keys are one and the PC's is Alt, as `modifiers.alt` is on every system.
+        // MENDED to the new fact (his A980b): the arms for `Option` (the name of that key on the choice of the sidebar swipe, `build205`, k7) and for the two sentences that said the Dock (the row `Auto-hide the tab list`,
+        // fix434) went with the two rows, which the one row `Tab list` replaced; its sentence names no Mac thing, so it is the same on a PC.
         (true, "Multiplies wheel and trackpad; Option on a wheel is five times faster") => "Multiplies wheel and trackpad; Alt on a wheel is five times faster",
-        (true, "Option") => "Alt",
-        // The row `Auto-hide the tab list` says that the list hides as the Dock does; a PC has a taskbar that hides itself the same way (fix434), one sentence for each edge.
-        (true, "Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front") => {
-            tr_const!("Hidden until the pointer touches the left edge, like a taskbar that hides itself. The bar then names only the tab in front")
-        }
-        (true, "Hidden until the pointer touches the right edge, like the Dock. The bar then names only the tab in front") => {
-            tr_const!("Hidden until the pointer touches the right edge, like a taskbar that hides itself. The bar then names only the tab in front")
-        }
         _ => words,
     }
 }
@@ -196,7 +189,7 @@ mod tests {
     }
 
     /// The lines that go through `system_words`, as a Mac says them and as Windows does.
-    const SETTINGS_LINES: [(&str, &str); 21] = [
+    const SETTINGS_LINES: [(&str, &str); 18] = [
         ("Option as Meta", "Alt as Meta"),
         ("tmux and vim over ssh copy to this Mac, only while you are in their pane", "tmux and vim over ssh copy to this computer, only while you are in their pane"),
         (
@@ -224,20 +217,12 @@ mod tests {
         ("Name this Mac", "Name this PC"),
         ("Empty: it is called This Mac.", "Empty: it is called This PC."),
         ("Multiplies wheel and trackpad; Option on a wheel is five times faster", "Multiplies wheel and trackpad; Alt on a wheel is five times faster"),
-        ("Option", "Alt"),
         // The words of the computer in a sentence that has more in it (the Needs line of the catalogue), and the line of the Rail page for the agents started outside Cursio.
         ("your Mac", "your PC"),
         ("In iTerm or an editor’s terminal, once set up", "In another terminal or an editor’s terminal, once set up"),
         ("Other programs on this Mac cannot read what you type in Cursio", "Other programs on this PC cannot read what you type in Cursio"),
-        // The row `Auto-hide the tab list` (fix434): the Dock is a Mac's, and a PC's list hides like a taskbar that hides itself.
-        (
-            "Hidden until the pointer touches the left edge, like the Dock. The bar then names only the tab in front",
-            "Hidden until the pointer touches the left edge, like a taskbar that hides itself. The bar then names only the tab in front",
-        ),
-        (
-            "Hidden until the pointer touches the right edge, like the Dock. The bar then names only the tab in front",
-            "Hidden until the pointer touches the right edge, like a taskbar that hides itself. The bar then names only the tab in front",
-        ),
+        // MENDED to the new fact (his A980b): `Option` (the choice of the sidebar swipe) and the two sentences that said the Dock (the row `Auto-hide the tab list`, fix434) left this table with the two rows; the test
+        // below asks that every line here is said by a page, so a line that no page says would fail it. The row `Tab list` that replaced them says nothing of a Mac.
     ];
 
     /// The two sentences of the third level of what agents may do (`settings_ui::tools_page::LEVELS`), which the page keeps as constants and asks for here when it draws them: the page is

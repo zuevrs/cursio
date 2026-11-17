@@ -31,7 +31,7 @@ fn the_appearance_page_has_a_row_for_the_model_and_a_press_turns_it_on_and_off(c
     assert_eq!(*picked.borrow(), [Pick::ListRows(ListRows::Title)], "a press on a switch that is on turns it off");
 }
 
-/// The row stands in the group of the tabs, after `Auto-hide the tab list` and before the tall rows of the window's style: a row nearer the top pushes Density down
+/// The row stands in the group of the tabs, after `Tab list` (and `Bar when the list is away`) and before the tall rows of the window's style: a row nearer the top pushes Density down
 /// past the 543 points that the scripts of the suite click without scrolling (`pages.rs` pins that).
 #[gpui_kit::test]
 fn the_row_stands_after_the_tab_list_row_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
@@ -40,7 +40,8 @@ fn the_row_stands_after_the_tab_list_row_and_moves_no_row_that_a_script_clicks(c
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "model-under-threads");
-    let (hide, model, import) = (boxes.at("settings-row-auto-hide-the-tab-list"), boxes.at("settings-row-model-under-threads"), boxes.at("import-terminal"));
+    // MENDED to the new fact (his A980b): the row that was `Auto-hide the tab list` is the one row `Tab list` (title box `settings-row-tab-list`).
+    let (hide, model, import) = (boxes.at("settings-row-tab-list"), boxes.at("settings-row-model-under-threads"), boxes.at("import-terminal"));
     assert!(model.y > hide.bottom() - 1.0, "the row is under the other row about the list: {hide:?} {model:?}");
     assert!(model.bottom() < import.y, "and before the import, which is last on the page: {model:?} {import:?}");
 }

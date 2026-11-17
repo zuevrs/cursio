@@ -1422,9 +1422,11 @@ mod translations {
     /// the tools are in the head, and an empty folder says `Nothing here yet`) and, with the Changes half of the pack (the head of a group is a row of its own, a clean branch says `No changes`
     /// and its name), three more texts that were bare: on its own tree Workspace goes from 2638 to 2632 (the scanner of this file said so); at the rebase onto the landing of
     /// `design62_blocks_cards_look` it takes those six off the 2635 that that one left, so the row reads 2629.
+    /// `build_tab_list_one_row_setting` (his A980b) took the rows `Sidebar swipe` and `Auto-hide the tab list` off the Appearance page and put ONE row, `Tab list`, in their place, its title and its sentences
+    /// written through `tr!` from the start: the two bare titles and the texts of the old rows are gone, Settings goes from 1915 to 1909 (the code of this file's scanner, run over the tree, said so).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2629),
-        ("Settings", 1915),
+        ("Settings", 1909),
         ("Thread", 1295),
         ("Other window files", 941),
         ("Palette", 24),

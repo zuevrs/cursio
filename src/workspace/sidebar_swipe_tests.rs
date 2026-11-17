@@ -655,3 +655,50 @@ fn a_gesture_that_the_system_takes_away_is_not_told(cx: &mut TestAppContext) {
     event(cx, handle, TouchPhase::Ended, (0.0, 0.0), OVER_THE_LIST, false, true);
     assert_eq!(last_heard(), None, "a gesture that was cancelled came to nothing, and the lift that follows it has no gesture to end");
 }
+
+// New with his A980b (the row `Tab list` of Settings, Appearance has the choice `Hidden at the edge` and no setting of the gesture): a list that hides itself is brought by the swipe
+// whatever `sidebar_swipe` says, and with the list always shown the key is what it was.
+
+/// The config is told `tabs_hide`, as `apply_config` is when the shell has saved the pick of the row `Tab list`.
+fn set_hide(cx: &mut TestAppContext, workspace: &Entity<Workspace>, hide: crate::config::TabsHide) {
+    cx.update(|cx| {
+        workspace.update(cx, |ws, cx| {
+            let config = Config { tabs_hide: hide, ..ws.config.clone() };
+            ws.apply_config(&config, cx);
+        });
+    });
+    settle(cx);
+}
+
+/// Whether the drawer of a list that hides itself is out over the panes.
+fn drawer_up(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+    cx.update(|cx| workspace.read(cx).sidebar.hiding.drawer.is_up())
+}
+
+#[gpui_kit::test]
+fn a_list_that_is_hidden_at_the_edge_is_swiped_in_and_out_whatever_the_gesture_key_says(cx: &mut TestAppContext) {
+    use crate::config::TabsHide;
+    // The key of the gesture is off, as it is for everyone who never set it; the page has no row for it any more.
+    let (_guard, handle, workspace) = open(cx, 860.0, TabsLayout::Vertical, SidebarSwipe::Off);
+    // The press of `Hidden at the edge` writes the word of the file, and the shell hands the window the config that file makes.
+    let written = crate::config_edit::apply("", &Pick::TabsHide(TabsHide::Auto).changes()).unwrap();
+    assert_eq!(Config::parse(&written).unwrap().tabs_hide, TabsHide::Auto, "{written}");
+    set_hide(cx, &workspace, TabsHide::Auto);
+    assert_eq!(cx.update(|cx| workspace.read(cx).config.sidebar_swipe), SidebarSwipe::Off, "the key still says off");
+    assert!(cx.update(|cx| workspace.update(cx, |ws, cx| ws.swipe_ears(cx).is_some())), "a list that is hidden at the edge has the listener, for the key is not asked");
+    assert!(!drawer_up(cx, &workspace), "the list is out of the way");
+    swipe(cx, handle, AT_THE_EDGE, 150.0, false);
+    assert!(drawer_up(cx, &workspace), "two fingers going right from the left edge show the list");
+    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+    assert!(!drawer_up(cx, &workspace), "and going left over it put it away");
+    // The key that asks for Option does not ask it of a list that hides itself: the choice is the one setting.
+    set_swipe(cx, &workspace, SidebarSwipe::WithOption);
+    swipe(cx, handle, AT_THE_EDGE, 150.0, false);
+    assert!(drawer_up(cx, &workspace), "with option in the file and no key held the list comes all the same");
+    // Back to `Always shown`: the key is what the file says again, and with it off nothing listens.
+    set_swipe(cx, &workspace, SidebarSwipe::Off);
+    set_hide(cx, &workspace, TabsHide::Never);
+    assert!(cx.update(|cx| workspace.update(cx, |ws, cx| ws.swipe_ears(cx).is_none())), "a list that is always shown with the key off has nothing to listen to");
+    swipe(cx, handle, OVER_THE_LIST, -150.0, false);
+    assert!(!away(cx, &workspace) && !drawer_up(cx, &workspace), "and the same swipe does nothing");
+}
