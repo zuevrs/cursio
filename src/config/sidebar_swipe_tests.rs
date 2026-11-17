@@ -1,9 +1,9 @@
 //! `sidebar_swipe` (build118 t4): off unless the file says a word, the three words and no others (a word that is not one is a mistake of the file with its
-//! line, and the rest of the file is kept), one key at the top of the file when the setting writes it, the template names it at its default, and the
-//! reference says what it does and what it does not do.
+//! line, and the rest of the file is kept), the template names it at its default, and the reference says what it does, what it does not do and that Settings has
+//! no row for it. Since his A980b nothing in the window writes the key (the row `Tab list` writes `tabs_hide`, and a list that is hidden at the edge is swiped
+//! whatever this says: `workspace::sidebar_swipe_tests`), so the key is only read.
 
 use super::*;
-use crate::config_edit::{Pick, apply};
 
 const REFERENCE: &str = include_str!("../../docs/REFERENCE.md");
 
@@ -14,7 +14,7 @@ fn it_is_off_unless_the_file_says_a_word_and_each_word_reads_back() {
     for (word, mode) in [("off", SidebarSwipe::Off), ("option", SidebarSwipe::WithOption), ("always", SidebarSwipe::Always)] {
         let read = Config::parse(&format!("sidebar_swipe = \"{word}\"\n")).unwrap().sidebar_swipe;
         assert_eq!(read, mode, "{word}");
-        assert_eq!(read.word(), word, "the word that is written is the word that was read");
+        // MENDED to the new fact (his A980b): `SidebarSwipe::word` and its pin (the word that is written is the word that was read) went with the one writer of the key, `Pick::SidebarSwipe`; the file is only read.
     }
     assert_eq!(Config::parse("tabs = \"vertical\"\n").unwrap().sidebar_swipe, SidebarSwipe::Off, "the layout of the tabs does not turn it on");
 }
@@ -34,29 +34,8 @@ fn a_word_that_is_not_one_of_the_three_is_a_mistake_of_the_file_and_the_rest_is_
     assert!(left_out[0].key.contains("sidebar_swipe"), "{left_out:?}");
 }
 
-/// How many lines of the file are the key itself (a line of the template that is commented out is not).
-fn keys(text: &str) -> usize {
-    text.lines().filter(|line| line.trim_start().starts_with("sidebar_swipe")).count()
-}
-
-#[test]
-fn the_setting_writes_one_key_at_the_top_and_nothing_else_moves() {
-    for start in [TEMPLATE, "theme = \"dark\"\ntabs = \"vertical\"\n\n[terminal]\nscrollback = 5000\n"] {
-        let before = Config::parse(start).unwrap();
-        let text = apply(start, &Pick::SidebarSwipe(SidebarSwipe::Always).changes()).unwrap();
-        let config = Config::parse(&text).unwrap();
-        assert_eq!(config.sidebar_swipe, SidebarSwipe::Always);
-        assert_eq!(config.tabs, before.tabs, "the layout of the tabs is not what the gesture writes");
-        assert_eq!(config.terminal.scrollback, before.terminal.scrollback, "so is the rest of the file");
-        assert_eq!(keys(&text), 1, "one key is written, never two:\n{text}");
-        let option = apply(&text, &Pick::SidebarSwipe(SidebarSwipe::WithOption).changes()).unwrap();
-        assert!(option.contains("sidebar_swipe = \"option\""), "the word of the file for ⌥ is option:\n{option}");
-        assert_eq!(keys(&option), 1, "the same key is changed in place");
-        let back = apply(&option, &Pick::SidebarSwipe(SidebarSwipe::Off).changes()).unwrap();
-        assert_eq!(Config::parse(&back).unwrap().sidebar_swipe, SidebarSwipe::Off);
-        assert_eq!(keys(&back), 1);
-    }
-}
+// MENDED to the new fact (his A980b): `the_setting_writes_one_key_at_the_top_and_nothing_else_moves` is gone with `Pick::SidebarSwipe`: the page has no row for this key any more (the one row `Tab list` writes
+// `tabs_hide`, pinned in `tabs_hide_tests` and `settings_ui::window_tests::tab_list_row`), so no pick writes it. What stays pinned is what the file may say: the three words, the mistakes, the template and the manual.
 
 #[test]
 fn the_template_names_the_key_at_its_default_among_the_keys_at_the_top() {
@@ -80,7 +59,10 @@ fn the_reference_says_what_the_gesture_does_and_does_not_do() {
         "under 480 points",
         "`tabs` is not changed",
         "the width it was dragged to is kept",
-        "`Sidebar swipe`",
+        // MENDED to the new fact (his A980b): the page has no row `Sidebar swipe` any more; the manual says in one sentence that the row `Tab list` writes `tabs_hide` and that the swipe is on whatever this key says
+        // while that is `auto`.
+        "`Tab list`",
+        "whatever this key says",
     ] {
         assert!(row.contains(word), "the row of sidebar_swipe in REFERENCE.md does not say {word}");
     }

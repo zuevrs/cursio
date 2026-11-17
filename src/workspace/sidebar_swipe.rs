@@ -18,7 +18,7 @@
 //!
 //! Two things are the window's here and not the reader's (fix434): the fingers' way, which the system turns with its scroll direction and which is
 //! asked once for each gesture (`scroll_direction::natural`, `swipe::fingers_dx`), and the record of the last gesture that went sideways and what
-//! became of it (`last_heard`), which the row `Sidebar swipe` of the Settings shows so that a person who swipes can see whether the swipe was heard.
+//! became of it (`last_heard`), which the row `Tab list` of the Settings shows (while the list is hidden at the edge) so that a person who swipes can see whether the swipe was heard.
 //! The record is plain data in one `static` behind a lock, never a handle of a window or an entity, and it is stamped with the motion clock where the
 //! gesture ends: the reader reads no clock.
 
@@ -32,10 +32,20 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Instant;
 
 impl Workspace {
+    /// The mode the swipe is read in, and the ONE place that says it (the ear and the reader of a gesture ask this and never the key): a list that is hidden at the edge (`tabs_hide = "auto"`, the choice `Hidden at the
+    /// edge` of the row `Tab list`, his A980b) is brought out and put away by two fingers whatever `sidebar_swipe` says, so that the choice has no second setting to find; while the list is always shown the key is what the
+    /// file says (off unless it says a word), as it has always been. The key stays in the file and is not shown on the page.
+    fn swipe_mode(&self) -> SidebarSwipe {
+        match self.config.tabs_hide {
+            crate::config::TabsHide::Auto => SidebarSwipe::Always,
+            crate::config::TabsHide::Never => self.config.sidebar_swipe,
+        }
+    }
+
     /// The ear of the swipe for the frame that is drawn: a layer that paints nothing and puts up one listener of the wheel, and no layer
     /// at all where there is nothing to hear (the gesture is off, or the tabs are along the top), so the setting off costs a window nothing.
     pub(super) fn swipe_ears(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if self.config.sidebar_swipe == SidebarSwipe::Off || !self.vertical() {
+        if self.swipe_mode() == SidebarSwipe::Off || !self.vertical() {
             return None;
         }
         let this = cx.weak_entity();
@@ -62,7 +72,7 @@ impl Workspace {
 
     /// One scroll event of the window: the reader hears it with what the window knows now, and the list goes or comes when it says so.
     fn hear_swipe(&mut self, event: &ScrollEvent, window_width: f32, cx: &mut Context<Self>) {
-        let mode = self.config.sidebar_swipe;
+        let mode = self.swipe_mode();
         if mode == SidebarSwipe::Off || !self.vertical() {
             self.sidebar.swipe.forget();
             return;
@@ -212,7 +222,7 @@ pub(crate) enum Verdict {
     Wheel,
 }
 
-/// The last gesture of the trackpad that went sideways, and what became of it: what the row `Sidebar swipe` of the Settings tells under its title.
+/// The last gesture of the trackpad that went sideways, and what became of it: what the row `Tab list` of the Settings tells under its sentence while the list is hidden at the edge.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Heard {
     /// The motion clock (`widgets::now`) where the fingers lifted.

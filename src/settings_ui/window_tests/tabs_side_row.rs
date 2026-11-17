@@ -1,7 +1,7 @@
 //! The row `Tab list side` on the Appearance page (`tabs_side`, build187, b673): two choices (Left, Right) that write the word of the file and nothing else, the
-//! sentence under the title (and what it says while the tabs are along the top), the line `describe` gives a script, the place of the row (after `Sidebar swipe`
-//! and before `Auto-hide the tab list`, moving no row that a script clicks) and a search that finds it by the words a person has. The two rows about the list that
-//! name an edge say the edge the list stands at.
+//! sentence under the title (and what it says while the tabs are along the top), the line `describe` gives a script, the place of the row (after `Tab details`
+//! and before `Tab list`, moving no row that a script clicks) and a search that finds it by the words a person has. The two rows about the list that
+//! name an edge say the edge the list stands at: `Tab list side` and `Tab list` (MENDED to the new fact, his A980b: the second is the one row that took the place of `Sidebar swipe` and `Auto-hide the tab list`).
 
 use super::cursor_rows::into_view;
 use super::*;
@@ -40,25 +40,26 @@ fn the_line_for_a_script_says_that_there_is_no_list_to_put_on_a_side_with_the_ta
     assert!(line.contains("tabs side: right (the tabs are along the top: no list to put on a side)"), "{line}");
 }
 
-/// The row stands in the group of the list, after the gesture and before the hiding, and not straight under the `Tabs` pictures: a row there pushes Density
+/// The row stands in the group of the list, after `Tab details` and before `Tab list`, and not straight under the `Tabs` pictures: a row there pushes Density
 /// past the 543 points that the scripts of the suite click without scrolling (`tabs_hide_row.rs` pins the same for its row).
 #[gpui_kit::test]
-fn the_row_stands_between_the_swipe_and_the_hiding_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
+fn the_row_stands_between_the_details_and_the_list_and_moves_no_row_that_a_script_clicks(cx: &mut TestAppContext) {
     let config = Config::parse("tabs = \"vertical\"\n").unwrap();
     let (_guard, handle, view) = settings_window(cx, Page::Appearance, &config);
     let first = drawn(cx, handle);
     let (body, density) = (first.at("settings-body"), first.at("density-compact"));
     assert!(density.bottom() - body.y <= 543.0, "Density is where `scale_gui.sh` clicks it, in a page of 543: {density:?} in {body:?}");
     let boxes = into_view(cx, handle, &view, "tabs-side-right");
-    // Mended to the new fact (fix434): the row that was `Hide the tab list` is `Auto-hide the tab list`, so its title box is `settings-row-auto-hide-the-tab-list`.
-    let (swipe, side, hide) = (boxes.at("settings-row-sidebar-swipe"), boxes.at("settings-row-tab-list-side"), boxes.at("settings-row-auto-hide-the-tab-list"));
-    assert!(side.y > swipe.bottom() - 1.0, "the row is under Sidebar swipe: {swipe:?} {side:?}");
-    assert!(side.y < hide.y && hide.y > side.bottom() - 1.0, "and before Auto-hide the tab list: {side:?} {hide:?}");
+    // MENDED to the new fact (his A980b): `Sidebar swipe` is not a row of the page any more, so the side follows `Tab details` with nothing between, and the row that was `Auto-hide the tab list` is the one row
+    // `Tab list`, so its title box is `settings-row-tab-list`.
+    let (details, side, list) = (boxes.at("settings-row-tab-details"), boxes.at("settings-row-tab-list-side"), boxes.at("settings-row-tab-list"));
+    assert!(side.y > details.bottom() - 1.0, "the row is under Tab details: {details:?} {side:?}");
+    assert!(side.y < list.y && list.y > side.bottom() - 1.0, "and before Tab list: {side:?} {list:?}");
 }
 
 #[gpui_kit::test]
 fn the_sentences_are_short_lines_in_the_words_of_the_page_and_name_the_edge_the_list_stands_at(cx: &mut TestAppContext) {
-    use super::super::terminal_page::{sidebar_swipe_words, sidebar_swipe_words_for, tabs_hide_words, tabs_hide_words_on, tabs_side_words};
+    use super::super::terminal_page::{tab_list_words, tabs_side_words};
     let _ = cx;
     let (with_list, without) = (tabs_side_words(true), tabs_side_words(false));
     for sentence in [with_list, without] {
@@ -68,22 +69,14 @@ fn the_sentences_are_short_lines_in_the_words_of_the_page_and_name_the_edge_the_
     assert!(without.contains("Horizontal") && without.contains("no list"), "the row says why it does nothing: {without:?}");
     assert_ne!(with_list, without);
     // The two rows that name an edge: at the left they are the sentences they are, at the right they say the right edge.
-    // Mended to the new fact (fix434): the swipe's sentence names the FINGERS' way (swipe right at the left edge, so swipe LEFT at the right one), so the right edge's sentence
-    // does say `left` and the old pin that it does not is turned into the pin that it says `swipe left` and not `left edge`; and both sentences are two now (what the row does and
-    // how, then what does not), so they wrap in the page and the 72 characters of one line are no longer asked of them. No full stop at the end is.
-    let always = crate::config::SidebarSwipe::Always;
-    assert_eq!(sidebar_swipe_words_for(true, TabsSide::Left, always), sidebar_swipe_words(true));
-    assert_eq!(tabs_hide_words_on(true, TabsSide::Left), tabs_hide_words(true));
-    let (left, right) = (sidebar_swipe_words_for(true, TabsSide::Left, always), sidebar_swipe_words_for(true, TabsSide::Right, always));
+    // MENDED to the new fact (his A980b): the swipe's sentence went with its row, and the one sentence of `Tab list` names the pointer's edge AND the fingers' way (swipe right at the left edge, so swipe LEFT at the
+    // right one): at the left it says `left edge` and `swipe right` and never `right edge`, at the right the mirror. It is long, so it wraps in the page as the two it replaced did; no full stop at the end is.
+    let (left, right) = (tab_list_words(true, TabsSide::Left), tab_list_words(true, TabsSide::Right));
     assert!(left.contains("left edge") && left.contains("swipe right") && !left.contains("right edge"), "{left:?}");
     assert!(right.contains("right edge") && right.contains("swipe left") && !right.contains("left edge"), "{right:?}");
-    assert!(tabs_hide_words_on(true, TabsSide::Right).contains("right edge") && !tabs_hide_words_on(true, TabsSide::Right).contains("left"));
     for side in [TabsSide::Left, TabsSide::Right] {
-        assert_eq!(sidebar_swipe_words_for(false, side, always), sidebar_swipe_words(false), "with the tabs along the top the sentence is the same at either side");
-        assert_eq!(tabs_hide_words_on(false, side), tabs_hide_words(false));
-        for sentence in [sidebar_swipe_words_for(true, side, always).as_str(), tabs_hide_words_on(true, side)] {
-            assert!(!sentence.ends_with('.'), "{sentence:?}");
-        }
+        assert_eq!(tab_list_words(false, side), "Does nothing while Tabs is Horizontal: there is no list", "with the tabs along the top the sentence is the same at either side");
+        assert!(!tab_list_words(true, side).ends_with('.'), "{side:?}");
     }
 }
 

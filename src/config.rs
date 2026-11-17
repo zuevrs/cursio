@@ -1899,7 +1899,8 @@ impl PaneStyle {
 
 /// When a swipe of two fingers across the trackpad puts the list of the vertical tabs away and brings it back, as `sidebar_swipe` says it (build118,
 /// t4): never (what the window has always done), only while ⌥ is held from the first touch to the lift, or always. `WithOption` is `option` in the file:
-/// the name of the key on a Mac is a word of the file, and a variant that is called Option would be read as the standard library's.
+/// the name of the key on a Mac is a word of the file, and a variant that is called Option would be read as the standard library's. A list that is hidden at the edge
+/// (`tabs_hide = "auto"`) is swiped whatever the key says (`Workspace::swipe_mode`, his A980b), and Settings has no row for the key.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 pub enum SidebarSwipe {
     #[default]
@@ -1909,17 +1910,6 @@ pub enum SidebarSwipe {
     WithOption,
     #[serde(rename = "always")]
     Always,
-}
-
-impl SidebarSwipe {
-    /// The word the file has for it.
-    pub fn word(self) -> &'static str {
-        match self {
-            SidebarSwipe::Off => "off",
-            SidebarSwipe::WithOption => "option",
-            SidebarSwipe::Always => "always",
-        }
-    }
 }
 
 /// Which of the two looks of the window is worn (`interface_style`, build119): `classic`, the look Cursio always had with solid panels and
@@ -3745,7 +3735,8 @@ pub struct Config {
     /// Whether a pane gets the keyboard when the pointer moves over it, without a click (`focus_follows_mouse`: off unless the file says on).
     pub focus_follows_mouse: bool,
     /// `off`, `option` or `always`: whether a swipe of two fingers on the trackpad puts the list of the vertical tabs away and brings it back
-    /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise.
+    /// (`workspace/sidebar_swipe.rs`). Off until the file says otherwise. Settings has no row for it since his A980b: while `tabs_hide` is `auto` the swipe is on
+    /// whatever this says (`Workspace::swipe_mode`), and with `never` the file's word is read as it always was.
     pub sidebar_swipe: SidebarSwipe,
     /// Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no agent has the front of
     /// the shell, while it runs, and one whose program ended until the person has seen the tab (`build117`, t1; `workspace/idle_tabs.rs`).
@@ -4591,7 +4582,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # away (across the list, to the left) and brings it back (from the left edge of the window, to the right).
 # With "option" it counts only while Option is held from the first touch to the lift. It never begins over a
 # program that has the mouse or while a sheet or a menu is open, and it does nothing with the tabs along the
-# top. It does not change `tabs`: the list that was put away is back when Cursio opens again.
+# top. It does not change `tabs`: the list that was put away is back when Cursio opens again. Settings has no row for
+# this key: while `tabs_hide` is "auto" the swipe is on whatever this says, and with "never" it is what it has always been.
 # sidebar_swipe = "off"
 
 # Whether the list of what goes on (the funnel at the foot of the vertical tabs) also keeps a tab where a program that is no
@@ -4651,8 +4643,9 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 
 # "never" or "auto": with "auto" the list of the vertical tabs is not drawn beside the panes. It comes over the
 # panes, as a drawer, when the pointer is at the left edge of the window, and goes when the pointer has left it.
-# A key, the tab button and the swipe above still bring it and put it away. It does nothing with the tabs along
-# the top, and it does not change `tabs`.
+# A key, the tab button and a swipe still bring it and put it away; with "auto" the swipe is on by itself. It does
+# nothing with the tabs along the top, and it does not change `tabs`. Settings, Appearance, `Tab list` writes it
+# ("Always shown" is "never", "Hidden at the edge" is "auto").
 # tabs_hide = "never"
 
 # "left" or "right": which side of the window the list of the vertical tabs stands on. "right" puts the list, its drawer, its swipe and its

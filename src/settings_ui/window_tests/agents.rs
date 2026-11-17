@@ -78,7 +78,8 @@ pub(super) const NOT_PRESSED: &[(&str, &str)] = &[
     ("settings-browser-panel-*", "a segment: the pill of a tab whose root is 24 high"),
     ("dock-badge-counts-*", "a segment: the pill of a tab whose root is 24 high (build105, t3: the two words of what the Dock number counts)"),
     ("settings-new-tab-*", "a segment: the pill of a tab whose root is 24 high (build115, t4: the two words of what a new tab opens; a press just over or under one picks it, `new_tab_row.rs`)"),
-    ("sidebar-swipe-*", "a segment: the pill of a tab whose root is 24 high (build118, t4: Off, Option and Always of the swipe of the tab list)"),
+    // MENDED to the new fact (his A980b): `sidebar-swipe-*` (Off, Option and Always of the swipe of the tab list, build118 t4) went with its row; `tabs-hide-*` are the two segments of the row `Tab list`.
+    ("tabs-hide-*", "a segment: the pill of a tab whose root is 24 high (his A980b: Always shown and Hidden at the edge, whether the tab list hides until the pointer touches its edge)"),
     ("tabs-side-*", "a segment: the pill of a tab whose root is 24 high (build187, b673: Left and Right, the edge of the window that the tab list stands at)"),
     ("helpers-open-*", "a segment: the pill of a tab whose root is 24 high (In tabs and Beside the Manager: where a helper opens, `helpers_open`)"),
     ("chrome-when-list-away-*", "a segment: the pill of a tab whose root is 24 high (design40: Always and On hover, what the window's top buttons do while the tab list is away)"),
