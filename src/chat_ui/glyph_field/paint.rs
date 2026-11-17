@@ -409,7 +409,7 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, middle: bool, window: &mut
     // less motion and a scripted run show the ground a moving window shows, and nothing in it is of the clock); it comes and goes with the field where there is one.
     let ground = match shown {
         Some(shown) => Some(shown.fade),
-        None => None,
+        None => (on && setting).then_some(1.0),
     };
     let Some(ground) = ground else {
         surface::forget();

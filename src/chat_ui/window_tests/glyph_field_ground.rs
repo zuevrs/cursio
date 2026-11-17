@@ -130,6 +130,51 @@ fn with_the_setting_off_there_is_no_ground_no_lift_no_rim_no_glow_and_no_letters
 }
 
 #[gpui_kit::test]
+fn a_resting_field_and_a_window_that_may_not_move_stand_on_the_same_ground_a_moving_one_does(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    widgets::set_agent_icons(AgentIcons::Plain);
+    let wanted = |view: &Entity<ChatView>, cx: &mut TestAppContext| {
+        let theme = cx.update(|cx| view.read(cx).theme);
+        surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), Stand::Middle, 1.0)
+    };
+    // Moving, a second after it came: the arrival is over, and the ground is whole.
+    key_to_the_field(cx, handle, &view);
+    cx.update_window(handle, |_, window, cx| assert!(sized(&view, window, cx, 1024.0, 700.0).is_some())).unwrap();
+    pass(cx, Duration::from_secs(1));
+    let moving = cx.update_window(handle, |_, window, cx| redraw(&view, window, cx)).unwrap();
+    assert_eq!(moving, Some(wanted(&view, cx)), "the ground that a moving field stands on is the plan of the look");
+    // Twenty-one seconds of nobody: the field rests, and the ground does not breathe or change with it.
+    let (asked, _watching) = asked_for_frames(cx, &view);
+    let mut at = Duration::ZERO;
+    let frames = live(cx, handle, &asked, &mut at, Duration::from_secs_f32(REST_AFTER + 1.0));
+    assert!(frames.len() > 100, "{} frames while it moved", frames.len());
+    let rest = cx.update_window(handle, |_, window, cx| redraw(&view, window, cx)).unwrap();
+    assert_eq!(rest, moving, "the ground of the rest is the ground of the motion");
+}
+
+#[gpui_kit::test]
+fn where_no_motion_is_wanted_the_ground_stands_all_the_same_with_no_letters_and_no_frame_asked_for(cx: &mut TestAppContext) {
+    let _clock = widgets::step_clock_in_test();
+    let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
+    widgets::set_agent_icons(AgentIcons::Plain);
+    let theme = cx.update(|cx| view.read(cx).theme);
+    let wanted = surface::plan(&Inks::of(&theme, None), (1024.0, 700.0), Stand::Middle, 1.0);
+    without_motion(cx, |cx| {
+        key_to_the_field(cx, handle, &view);
+        let (letters, plan) = cx.update_window(handle, |_, window, cx| (sized(&view, window, cx, 1024.0, 700.0).is_some(), ground())).unwrap();
+        assert!(!letters, "no motion: no letters, not even still ones");
+        assert_eq!(plan, Some(wanted), "and the ground is the one that a window that moves has");
+        let (asked, _watching) = asked_for_frames(cx, &view);
+        let (mut at, before) = (Duration::ZERO, field_asks());
+        let frames = live(cx, handle, &asked, &mut at, Duration::from_secs(60));
+        assert_eq!(field_asks(), before, "a minute goes by and the field asks for no frame");
+        assert!(frames.is_empty(), "and nothing else does either: the ground asks for none ({} frames)", frames.len());
+        assert_eq!(cx.update_window(handle, |_, window, cx| redraw(&view, window, cx)).unwrap(), Some(wanted), "a frame drawn for another reason is the same ground");
+    });
+}
+
+#[gpui_kit::test]
 fn the_ground_goes_with_the_field_at_the_first_message_and_is_not_made_for_a_pane_under_three_hundred_points(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, terminal, view) = slash_window(cx, Vec::new());
