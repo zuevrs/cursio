@@ -443,6 +443,8 @@ mod about_server_row;
 mod general_first;
 // The row `Bar when the list is away` of Appearance: Always or On hover, in the group of the list (`chrome_when_list_away`, design40).
 mod chrome_away_row;
+// What Appearance says in a person's own window over a config with no word of the bar, the tabs or the look (his A960, A979c and A979e), and in a window that a script drives.
+mod own_window_defaults;
 // The lead under the title of each page as the window draws it, the strip of a narrow window, and the compact card with none (`design51`, his A835).
 mod page_leads;
 // The one line that pi's row has when pi is here: its tools are kept by pi-acp and not handed to pi (b2086).
