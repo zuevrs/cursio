@@ -9,7 +9,9 @@
 
 use super::{Error, Ran, run, trouble};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex};
 use std::time::Duration;
 
 /// How long `gh` has to say what a pull request is, and to make one. What it has to say what a pull request is also bounds
@@ -733,6 +735,11 @@ pub fn github_repo_of(address: &str) -> Option<(String, String)> {
         let rest = rest.rsplit_once('@').filter(|(before, _)| !before.contains('/')).map_or(rest, |(_, after)| after);
         rest.strip_prefix("github.com/")?
     };
+    repo_in_path(path)
+}
+
+/// The `(owner, name)` that the path of a repository on GitHub, `owner/name(.git)(/)`, is, in lower case: none for what is not two plain names.
+fn repo_in_path(path: &str) -> Option<(String, String)> {
     let path = path.trim_end_matches('/');
     let path = path.strip_suffix(".git").unwrap_or(path);
     let (owner, repo) = path.split_once('/')?;
@@ -740,20 +747,122 @@ pub fn github_repo_of(address: &str) -> Option<(String, String)> {
     (clean(owner) && clean(repo)).then(|| (owner.to_ascii_lowercase(), repo.to_ascii_lowercase()))
 }
 
-/// The GitHub repositories that the remotes of a folder are, once each (`github_repo_of`): what a link to an issue or a pull request has to
-/// be of to be the project's own. No remote, no git and a folder that is not a repository say none.
+/// The GitHub repositories that the remotes of a folder are, once each (`github_repo_of`, and for a remote that names a host of the ssh
+/// configuration, `github_repo_behind_a_name`): what a link to an issue or a pull request has to be of to be the project's own. No remote, no git
+/// and a folder that is not a repository say none.
 pub fn github_repos(root: &Path) -> Vec<(String, String)> {
     let Ok(ran) = super::git(root, &["config", "--get-regexp", r"^remote\..*\.url$"], super::QUICK, true, None) else { return Vec::new() };
     let mut found: Vec<(String, String)> = Vec::new();
     for line in ran.out().lines() {
         let Some((_, address)) = line.split_once(' ') else { continue };
-        if let Some(repo) = github_repo_of(address)
+        if let Some(repo) = github_repo_of(address).or_else(|| github_repo_behind_a_name(root, address))
             && !found.contains(&repo)
         {
             found.push(repo);
         }
     }
     found
+}
+
+// ---- a remote that is the name of a host of the ssh configuration ---------------------------------
+
+/// What came of asking `ssh -G` which host a name stands for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Asked {
+    /// It printed the settings it would connect with (the text; see `hostname_of`).
+    Printed(String),
+    /// It ran and refused the name.
+    Refused,
+    /// It could not be started, or did not answer in time: nothing is known, and it is asked again the next time.
+    Failed,
+}
+
+/// The host that what `ssh -G NAME` printed says the name stands for, in lower case: the value of its `hostname` line (`ssh` prints a key in lower
+/// case, then a blank, then its value; a name that the configuration has no entry for stands for itself). None where there is no such line, as in
+/// the usage that `ssh` prints when it refuses.
+fn hostname_of(printed: &str) -> Option<String> {
+    printed.lines().find_map(|line| {
+        let (key, value) = line.trim().split_once(char::is_whitespace)?;
+        key.eq_ignore_ascii_case("hostname").then(|| value.trim().to_ascii_lowercase())
+    })
+}
+
+/// Whether `host` is a name that `ssh` can be asked about: letters, digits, dots, hyphens and underscores, more than one of them (git takes `c:` for
+/// a drive), and not beginning with a hyphen (`ssh` would take it for an option) or a dot.
+fn is_a_name_for_ssh(host: &str) -> bool {
+    host.len() > 1 && host.len() <= 253 && !host.starts_with(['-', '.']) && host.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-'))
+}
+
+/// The name of an ssh host and the path after it, in the address of a remote that is written for ssh with a name and not a literal host:
+/// `git@work:org/repo.git` and `ssh://git@work/org/repo.git`. None for any other address, and for a name that `ssh` is not to be asked about.
+fn ssh_host_and_path(address: &str) -> Option<(&str, &str)> {
+    let address = address.trim();
+    let (host, path) = if let Some(rest) = address.strip_prefix("ssh://") {
+        // `ssh://[user@]host[:port]/path`
+        let (authority, path) = rest.split_once('/')?;
+        let host = authority.rsplit_once('@').map_or(authority, |(_, after)| after);
+        (host.split_once(':').map_or(host, |(name, _)| name), path)
+    } else if address.contains("://") {
+        return None;
+    } else {
+        // `[user@]host:path`: git takes it for ssh when no slash comes before the colon (with one it is a path of the folder).
+        let (before, path) = address.split_once(':')?;
+        if before.contains('/') {
+            return None;
+        }
+        (before.rsplit_once('@').map_or(before, |(_, after)| after), path)
+    };
+    (is_a_name_for_ssh(host) && !path.is_empty()).then_some((host, path))
+}
+
+/// What `ssh -G` said of each name in each project, kept for as long as the program runs: the configuration is read once for a project. What is
+/// kept is what `ssh` said, a refusal too (none); that it could not be asked is not kept (`Asked::Failed`).
+type Kept = Mutex<HashMap<(PathBuf, String), Option<String>>>;
+
+/// The host that the ssh configuration makes of `name`, as the project at `root` asks it.
+fn host_of_name(root: &Path, name: &str) -> Option<String> {
+    static KEPT: LazyLock<Kept> = LazyLock::new(Kept::default);
+    let key = (root.to_path_buf(), name.to_string());
+    if let Some(kept) = KEPT.lock().ok()?.get(&key) {
+        return kept.clone();
+    }
+    let host = match ssh_settings(root, name) {
+        Asked::Printed(printed) => hostname_of(&printed),
+        Asked::Refused => None,
+        Asked::Failed => return None,
+    };
+    KEPT.lock().ok()?.insert(key, host.clone());
+    host
+}
+
+/// The GitHub repository of a remote that is written with the name of a host of the ssh configuration that is github.com there
+/// (`git@work:org/repo.git`): none where the name is another host, or `ssh` cannot say. A host that is written out is `github_repo_of`'s.
+fn github_repo_behind_a_name(root: &Path, address: &str) -> Option<(String, String)> {
+    let (name, path) = ssh_host_and_path(address)?;
+    if name.eq_ignore_ascii_case("github.com") || host_of_name(root, name)? != "github.com" {
+        return None;
+    }
+    repo_in_path(path)
+}
+
+/// What `ssh -G NAME` says, asked from the folder of the project (a `Match` of the configuration may depend on it). A test builds no `ssh`: it is
+/// given what its thread said (`ssh_alias_tests`).
+fn ssh_settings(root: &Path, alias: &str) -> Asked {
+    #[cfg(test)]
+    {
+        let _ = root;
+        ssh_alias_tests::printed(alias)
+    }
+    #[cfg(not(test))]
+    {
+        // `-T`: no terminal is wanted of it, and the ssh of Windows waits for input on a pipe without that. `--` ends the options: a name is never one.
+        let program = crate::remote::program();
+        match run(Path::new(&program), root, &["-T", "-G", "--", alias], &[], None, super::QUICK) {
+            Ok(ran) if ran.ok() => Asked::Printed(ran.out()),
+            Ok(_) => Asked::Refused,
+            Err(_) => Asked::Failed,
+        }
+    }
 }
 
 /// One issue or pull request, by what `named` made of what the person said. The arguments are a list and the one that is the address
@@ -788,6 +897,9 @@ pub fn pull_view(root: &Path, named: &Named) -> Result<Item, Error> {
 
 #[cfg(test)]
 mod hostile_tests;
+
+#[cfg(test)]
+mod ssh_alias_tests;
 
 #[cfg(test)]
 mod tests {
