@@ -22,6 +22,8 @@ use std::path::{Path, PathBuf};
 pub mod apps;
 #[cfg(test)]
 mod apps_tests;
+#[cfg(test)]
+mod ends_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;
@@ -78,28 +80,62 @@ fn in_address(ch: char) -> bool {
     !ch.is_whitespace()
         && !ch.is_control()
         && !matches!(ch, '<' | '>' | '"' | '\'' | '`' | '\\' | '^' | '{' | '}' | '|')
+        && !ends_a_clause(ch)
 }
 
-/// Drops what follows an address in a sentence: its full stop, and a bracket
-/// that closes something outside it.
+/// The marks that end a sentence or a clause in Chinese and Japanese text, in the width of an ideograph or of half of one: the ideographic full stop
+/// and comma, and the full width forms of the marks of ASCII. No address has one, and the text goes on right behind it with no blank, so the address
+/// ends before it, wherever it stands.
+fn ends_a_clause(ch: char) -> bool {
+    matches!(
+        ch,
+        '\u{3002}' | '\u{ff0e}' | '\u{ff61}' | '\u{ff0c}' | '\u{3001}' | '\u{ff64}' | '\u{ff1b}' | '\u{ff1a}' | '\u{ff01}' | '\u{ff1f}'
+    )
+}
+
+/// Whether the full stop at `at` is the dot of a name: a Chinese or a Japanese input method types `。` for the dot, so a name is written with it, and a
+/// browser reads it as a dot. Between two letters or digits of ASCII it is that; anywhere else it ends the sentence.
+fn is_a_dot_of_a_name(text: &[char], at: usize) -> bool {
+    matches!(text[at], '\u{3002}' | '\u{ff0e}' | '\u{ff61}')
+        && at > 0
+        && text[at - 1].is_ascii_alphanumeric()
+        && text.get(at + 1).is_some_and(|next| next.is_ascii_alphanumeric())
+}
+
+/// The marks that are cut from the end of an address in a sentence, however many and in whatever order: the full stop, the comma and their kin of
+/// ASCII, the ellipsis, the Arabic comma, semicolon, question mark and full stop, and the marks of `ends_a_clause`.
+fn is_a_mark_of_the_sentence(ch: char) -> bool {
+    matches!(ch, '.' | ',' | ';' | ':' | '!' | '?' | '\u{2026}' | '\u{60c}' | '\u{61b}' | '\u{61f}' | '\u{6d4}') || ends_a_clause(ch)
+}
+
+/// The brackets that come in pairs: a closing one with no opening one before it in the address closes something outside it. The guillemets are
+/// counted as the round and the square brackets are, each pair on its own.
+const PAIRS: [(char, char); 4] = [('(', ')'), ('[', ']'), ('\u{ab}', '\u{bb}'), ('\u{2039}', '\u{203a}')];
+
+/// Drops what follows an address in a sentence: its marks (`is_a_mark_of_the_sentence`), and a closing bracket or guillemet that closes something
+/// outside it.
 fn trim_end(text: &[char], start: usize, mut end: usize) -> usize {
     // The brackets of the address are counted once and kept as the end is cut back, and not counted again for every one that is cut:
     // a line of tens of thousands of closing brackets is cut in a blink.
-    let count = |ch: char| text[start..end].iter().filter(|c| **c == ch).count();
-    let (round_open, mut round_shut, square_open, mut square_shut) = (count('('), count(')'), count('['), count(']'));
+    let (mut open, mut shut) = ([0usize; PAIRS.len()], [0usize; PAIRS.len()]);
+    for ch in &text[start..end] {
+        if let Some(at) = PAIRS.iter().position(|(opening, _)| opening == ch) {
+            open[at] += 1;
+        } else if let Some(at) = PAIRS.iter().position(|(_, closing)| closing == ch) {
+            shut[at] += 1;
+        }
+    }
     while end > start {
-        match text[end - 1] {
-            '.' | ',' | ';' | ':' | '!' | '?' => end -= 1,
-            // A closing bracket with no opening one before it in the address closes something outside it.
-            ')' if round_shut > round_open => {
-                round_shut -= 1;
-                end -= 1;
-            }
-            ']' if square_shut > square_open => {
-                square_shut -= 1;
-                end -= 1;
-            }
-            _ => break,
+        let last = text[end - 1];
+        if is_a_mark_of_the_sentence(last) {
+            end -= 1;
+        } else if let Some(at) = PAIRS.iter().position(|(_, closing)| *closing == last)
+            && shut[at] > open[at]
+        {
+            shut[at] -= 1;
+            end -= 1;
+        } else {
+            break;
         }
     }
     end
@@ -114,7 +150,7 @@ pub fn find_addresses(text: &[char]) -> Vec<Range<usize>> {
         if starts_word
             && let Some(length) = scheme_at(text, at) {
                 let mut end = at + length;
-                while end < text.len() && in_address(text[end]) {
+                while end < text.len() && (in_address(text[end]) || is_a_dot_of_a_name(text, end)) {
                     end += 1;
                 }
                 let end = trim_end(text, at, end);
