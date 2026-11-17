@@ -8,7 +8,7 @@
 //! `STRIDE` of their variants unless `CURSIO_HOSTILE_ALL=1`.
 
 use super::hostile_third::{need, next_goes, ok, own_folder, refused, Window};
-use super::own_log::{facts, line_at, now, scratch, write};
+use super::own_log::{facts, hole, line_at, now, scratch, write};
 use super::tools_door::{dsh, takes_an_address};
 use super::*;
 use crate::acp::cli::event_of;
@@ -56,8 +56,7 @@ fn an_agents_own_log_that_is_huge_or_is_not_a_file_or_is_a_wall_of_one_line_is_r
         let path = folder.join("opencode.log");
         {
             use std::io::{Seek, SeekFrom, Write};
-            let mut file = std::fs::File::create(&path).unwrap();
-            file.set_len(2 << 30).unwrap();
+            let Some(mut file) = hole(&path, 2 << 30) else { return Ok(()) };
             file.seek(SeekFrom::End(0)).unwrap();
             writeln!(file, "\n{}", failure_line()).unwrap();
         }
