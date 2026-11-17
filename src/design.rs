@@ -566,13 +566,6 @@ pub fn popover_edge(popover: Hsla, popover_foreground: Hsla) -> Hsla {
     ring_of(popover, popover_foreground, EDGE_POP, crate::access::increase_contrast())
 }
 
-/// The hairline of a panel of the Glass, the sidebar and the panels beside the panes: the edge of the design (`edge_on`, 7 per cent of the text
-/// mixed into the panel's own colour taken solid, 30 per cent where the system asks for Increase contrast), so a LIGHT line on a dark look and a
-/// DARK one on a light look, and one point wide (`edge_ring`).
-pub fn panel_edge(theme: &Theme, fill: Hsla) -> Hsla {
-    edge_on(theme, fill)
-}
-
 // ---- the steps of what floats -----------------------------------------------------------------------------------------
 
 // What comes over the rest has three steps and a frame takes everything from one of them (`build165`, from the study of surfaces `research39`; the numbers and

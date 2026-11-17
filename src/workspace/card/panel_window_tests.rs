@@ -30,6 +30,14 @@ impl Project {
         }
         Project(root)
     }
+
+    /// A folder with nothing in it.
+    fn empty(name: &str) -> Project {
+        let root = std::env::temp_dir().join(format!("cursio-panel-window-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).expect("the folder is made");
+        Project(root)
+    }
 }
 
 impl Drop for Project {
@@ -245,6 +253,106 @@ fn the_tree_has_a_root_row_that_says_the_folder_and_folds_the_tree_and_every_row
         let opened = spots(cx, handle, "");
         assert!(opened.contains_key("file-src") && opened.contains_key("file-cargo-toml"), "{name}: the rows are back: {:?}", opened.keys().collect::<Vec<_>>());
         assert!(told(cx, &view).contains(&format!("files root: {folder} main (open)\n")), "{name}: and the root row says it is open");
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}
+
+// ---- the empty and the short, and the rim (design65 item 4) -------------------------------------------------------------------------------------------
+
+/// What of the window is drawn inside `dock` from `below` down, by name: the rest of a panel that is meant to be blank. The line along the panel's edge that the keyboard moves it by is
+/// no part of what it holds.
+fn drawn_under(seen: &std::collections::BTreeMap<String, [f32; 4]>, dock: &crate::layout::Rect, below: f32) -> Vec<String> {
+    seen.iter()
+        .filter(|(key, spot)| {
+            spot[1] >= below - SAME
+                && spot[1] < dock.y + dock.h
+                && spot[0] >= dock.x - SAME
+                && spot[0] + spot[2] <= dock.x + dock.w + SAME
+                && !key.contains("edge")
+        })
+        .map(|(key, _)| key.clone())
+        .collect()
+}
+
+/// The line round a panel is the design's one rim (`design::edge`: one point inside the box, no border), the same for both panels and in both looks, wherever a card has a line at all
+/// (`card_has_outline`: the Glass in Light has none).
+#[gpui_kit::test]
+fn both_panels_have_the_one_rim_of_the_design_where_a_card_has_a_line(cx: &mut TestAppContext) {
+    use gpui_kit::Styled as _;
+    let project = Project::make("rim");
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        for light in [false, true] {
+            let (_guard, handle, view) = files_window(cx, style, light, 280.0, &project);
+            let dock = dock_of(cx, &view);
+            for id in ["files", "sessions"] {
+                let (shadows, outlined, theme) = view.read_with(cx, |ws, _| {
+                    let mut card = ws.dock_card(id, dock);
+                    (card.style().box_shadow.clone().unwrap_or_default(), ws.card_has_outline(), ws.theme)
+                });
+                let ring = crate::design::edge_ring(crate::design::edge(&theme, crate::design::Tone::Panel));
+                let look = format!("{name} {}", if light { "light" } else { "dark" });
+                assert_eq!(shadows.contains(&ring), outlined, "{look}: {id} has the design's rim exactly where a card has a line: {shadows:?} against {ring:?}");
+            }
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
+}
+
+/// A folder with nothing in it says `Nothing here yet` in one faint line under the root row, with the one quiet action `New file`; the rest of the panel is blank (no picture, no box, no
+/// second sentence). The action makes a file: it opens the line a name is typed in.
+#[gpui_kit::test]
+fn an_empty_folder_says_nothing_here_yet_under_the_root_row_with_one_quiet_action(cx: &mut TestAppContext) {
+    let empty = Project::empty("empty");
+    let row_height = crate::scale::row_height(crate::scale::Row::File);
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        let (_guard, handle, view) = files_window(cx, style, false, 280.0, &empty);
+        let seen = spots(cx, handle, "");
+        let dock = dock_of(cx, &view);
+        let at = |key: &str| seen.get(key).copied().unwrap_or_else(|| panic!("{name}: {key} is drawn: {:?}", seen.keys().collect::<Vec<_>>()));
+        let (root, state, action) = (at("files-root"), at("state-files-empty"), at("files-empty-new-file"));
+        assert!(state[1] >= root[1] + root[3] - SAME, "{name}: the line is under the root row: {state:?} {root:?}");
+        assert!(action[1] >= state[1] - SAME && action[1] + action[3] <= state[1] + state[3] + SAME, "{name}: the action is in that block: {action:?} {state:?}");
+        assert!((action[3] - crate::controls::ICON_BUTTON).abs() <= SAME, "{name}: the action is a chip of 24: {action:?}");
+        assert!(state[3] <= row_height + crate::controls::ICON_BUTTON + SAME, "{name}: the block is its line and its action, no more: {state:?}");
+        let under = drawn_under(&seen, &dock, state[1] + state[3]);
+        assert!(under.is_empty(), "{name}: the rest of the panel is blank: {under:?}");
+        let said = told(cx, &view);
+        assert!(said.contains("files state: Nothing here yet\n"), "{name}: a script is told what the panel says: {said}");
+        // The action makes a file: the line that a name is typed in opens under the root row.
+        click(cx, handle, "files-", "files-empty-new-file");
+        let seen = spots(cx, handle, "files-");
+        assert!(seen.contains_key("files-new-name"), "{name}: the action opens the line a name is typed in: {:?}", seen.keys().collect::<Vec<_>>());
+        cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+    }
+}
+
+/// A short tree leaves the room under its rows blank and quiet: nothing of the panel is drawn under the last row (no foot, no hint, no box of its own).
+#[gpui_kit::test]
+fn a_short_tree_leaves_the_room_under_its_rows_blank(cx: &mut TestAppContext) {
+    let project = Project::make("short");
+    for (name, style) in LOOKS {
+        if !readable(style) {
+            continue;
+        }
+        let (_guard, handle, view) = files_window(cx, style, false, 280.0, &project);
+        let seen = spots(cx, handle, "");
+        let dock = dock_of(cx, &view);
+        let last = ["file-src", "file-docs", "file-readme-md", "file-cargo-toml"]
+            .iter()
+            .map(|key| {
+                let row = seen.get(*key).copied().unwrap_or_else(|| panic!("{name}: {key} is a row: {:?}", seen.keys().collect::<Vec<_>>()));
+                row[1] + row[3]
+            })
+            .fold(0.0_f32, f32::max);
+        assert!(dock.y + dock.h - last > 300.0, "{name}: four rows leave most of the panel blank: the rows end at {last}, the panel is {dock:?}");
+        let under = drawn_under(&seen, &dock, last);
+        assert!(under.is_empty(), "{name}: nothing of the panel is drawn under the rows: {under:?}");
         cx.update_window(handle, |_, window, _| window.remove_window()).ok();
     }
 }
