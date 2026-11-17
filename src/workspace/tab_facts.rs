@@ -21,6 +21,8 @@ use crate::design::card as anatomy;
 use crate::facts::{self, Facts, Last};
 use std::time::{SystemTime, UNIX_EPOCH};
 
+mod fit;
+
 /// What a row of the card's list of programs wears at its start: the colour and the picture of the tile the pane has in its tab.
 type Mark = (widgets::Tint, widgets::Face);
 
@@ -583,12 +585,53 @@ const PROGRAM_MARK: f32 = agent_row::MARK;
 const ROOM: f32 = WIDTH - 2.0 * anatomy::PAD - PROGRAM_MARK - 16.0;
 /// How large the plain glyph of a pane in the card of panes is: a point under the box of its mark, so that the picture has air round it.
 const PANE_GLYPH: f32 = crate::controls::ICON;
+/// What is kept free of the line under a name when its facts are fitted: the measure of a line is not the box's to the last hair, and a text that fills its box to the pixel is cut by the next frame.
+const SLACK: f32 = 4.0;
+
+#[cfg(test)]
+thread_local! {
+    /// The line under the name of each row as the frames since the last clear fitted it (tests only): what a window test measures against the box that drew it.
+    static FITTED: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The row of an agent's panel for a program of this card, with the facts under its name fitted to the room that line has (`fit::fit`): never cut in the middle of a fact (his A949e), the
+/// path gives way from its left and the model stays. `memory` is what stands at the right of a row that has no word.
+fn fitted_row(row: &facts::ProgramRow<Mark>, status: Option<mark::Status>, memory: Option<&str>, window: &Window) -> agent_row::Row {
+    let mut said = agent_row::Row::of_program(row, status);
+    let room = place_room(&said, memory, window);
+    let place = fit::fit(fit::Place { folder: said.folder.take(), branch: said.branch.take(), how: said.how.take() }, |text| {
+        fit::measure(window, text, agent_row::PLACE_SIZE, false) <= room
+    });
+    #[cfg(test)]
+    FITTED.with(|fitted| fitted.borrow_mut().push(place.joined()));
+    said.folder = place.folder;
+    said.branch = place.branch;
+    said.how = place.how;
+    said
+}
+
+/// What the line under a row's name has: the room of the words (`ROOM`, which already holds the gap before what stands at their right) less that piece, the state word with its age (the word
+/// is measured in medium, the weight it has where it is loud) or what a program holds in memory, and less the step in of a program that another one began.
+fn place_room(said: &agent_row::Row, memory: Option<&str>, window: &Window) -> f32 {
+    let lines = agent_row::lines(said, ROOM);
+    let end = match lines.word {
+        Some(word) => {
+            let age = lines.age.map_or(0.0, |age| 5.0 + fit::measure(window, &age, agent_row::END_SIZE, false));
+            fit::measure(window, &word, agent_row::END_SIZE, true) + age
+        }
+        None => memory.map_or(0.0, |memory| fit::measure(window, memory, agent_row::END_SIZE, false)),
+    };
+    let kid = if said.kid { agent_row::KID + crate::controls::ICON_SMALL + 8.0 } else { 0.0 };
+    (ROOM - end - kid - SLACK).max(0.0)
+}
 
 impl Render for FactsCard {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self.gone {
             return div().into_any_element();
         }
+        // What is measured below (the facts of a row, fitted to the room they have) is measured in this window's own text.
+        let window = &*window;
         // The card is made once, when the pointer comes to rest on the tab, and it stays while the pointer rests: the look that the window has NOW is
         // the card's, so a look chosen in that time (the palette, a key) reaches it and the card is not left in the look it was made in (b508).
         if let Ok(now) = self.workspace.read_with(&*cx, |workspace, _| workspace.theme) {
@@ -678,7 +721,7 @@ impl Render for FactsCard {
                 // `anatomy::ROW` high at the least and grows with its lines: a row with a sentence has three, and its mark and its word stay
                 // in the middle of them.
                 let line = agent_row::draw(
-                    &agent_row::Row::of_program(row, None),
+                    &fitted_row(row, None, None, window),
                     ROOM,
                     theme,
                     agent_row::Parts {
@@ -771,7 +814,7 @@ impl Render for FactsCard {
                 });
                 // The same row as the list of programs has (`agent_row`), with Rex's plain glyph of the pane for its mark.
                 let line = agent_row::draw(
-                    &agent_row::Row::of_program(row, entry.status),
+                    &fitted_row(row, entry.status, entry.memory.as_deref().filter(|_| row.word.is_none()), window),
                     ROOM,
                     theme,
                     agent_row::Parts {
@@ -1270,3 +1313,11 @@ mod card_doors_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "tab_facts/pane_rows_tests.rs"]
 mod pane_rows_tests;
+
+#[cfg(test)]
+#[path = "tab_facts/fit_unit_tests.rs"]
+mod fit_unit_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "tab_facts/fit_tests.rs"]
+mod fit_tests;
