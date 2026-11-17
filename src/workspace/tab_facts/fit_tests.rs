@@ -77,7 +77,7 @@ fn the_facts_under_a_name_are_fitted_to_their_box_the_path_gives_way_and_the_mod
     .unwrap();
     // One line for each row, as the last frame that made the card fitted them and in the order of the rows (a frame that finds the card as it was does not make it again).
     let all: Vec<String> = FITTED.with(|fitted| fitted.borrow().clone());
-    assert!(all.len() >= 3 && all.len() % 3 == 0, "three rows, each fitted once for each frame that made the card: {all:?}");
+    assert!(all.len() >= 3 && all.len().is_multiple_of(3), "three rows, each fitted once for each frame that made the card: {all:?}");
     let said = &all[all.len() - 3..];
     for (at, line) in said.iter().enumerate() {
         let (_, _, wide, _) = exact(&format!("tab-card-row-place-{TAB}-{at}"));
