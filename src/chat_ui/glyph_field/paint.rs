@@ -12,9 +12,16 @@
 //! the strongest alpha is the one under which the dim and the faint words of the Thread still read what the look lint asks of them on the pane with the ink
 //! under them at the TOP of the breath (`Inks::of`; `FAINT_LEAST`). The light takes the agent's own colour where
 //! `agent_icons` is `colour`, and, where it is `plain` (the default), the text's colour at a higher alpha, a brighter neutral with no hue.
+//!
+//! THE FLOOR AND THE GROUND (design63, the owner's A949h: the background was "simple"). A glyph that stands whole reads at least `FLOOR_LEVELS` of the screen over the
+//! pane (`Inks::floor`: `ink` never gives a cell less, so the quiet middle is quiet and not a ghost), and the room has a ground under its letters (`surface`: a lift,
+//! a rim and a glow, in the pane's own ink). All of it is ink under the words, so it draws on one budget: the words keep what the look asks of them under the ground
+//! and the strongest glyph together (`Inks::under_words`), and a scheme whose words bear little has less, in this order of keeping: the floor, the ground, the
+//! strongest glyph.
 
 use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
 use super::rhythm::{self, Heard, Shown};
+use super::surface::{self, Stand};
 use crate::chat_ui::{ChatView, pane};
 use crate::config::AgentIcons;
 use crate::probe;
@@ -51,6 +58,15 @@ const LIT_COLOUR: f32 = 0.45;
 /// brightness, from the first of the band; the same numbers drawn with the hue and the brightness on one curve gave a grey that warmed only at the core.
 const TINT_FULL: f32 = 0.5;
 
+/// What a glyph at rest reads over the pane at the very least, in levels of the screen (the luma of an 8-bit pixel, which is what a still picture of the room is
+/// measured in): the owner's desk read +2 to +3 in the lower third of the room and asked for four, and the half level over it is for the pixel that is rounded.
+const FLOOR_LEVELS: f32 = 0.0;
+
+/// The glow's alpha at its middle, four to six per cent: where the light is the text's own ink (`plain`) and where it is an agent's colour (dimmer than the text,
+/// so it takes more), each in a dark look and in a light one.
+const GLOW_PLAIN: (f32, f32) = (0.0, 0.0);
+const GLOW_COLOUR: (f32, f32) = (0.0, 0.0);
+
 /// The inks of the field for a theme and a look of the agents' marks.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Inks {
@@ -63,11 +79,20 @@ pub struct Inks {
     pub neutral_alpha: (f32, f32),
     /// The alpha at the most light.
     pub lit_alpha: f32,
+    /// The least alpha of a cell of the neutral layer that stands whole: the one at which the text's ink reads `FLOOR_LEVELS` over the pane (`ink` gives no cell
+    /// less, whatever its depth).
+    pub floor: f32,
+    /// The ground's lift (`surface`): the alpha of the neutral ink at the top of the room and at its foot.
+    pub lift: (f32, f32),
+    /// The ground's rim: its ink, with the alpha it has along the top edge.
+    pub rim: Hsla,
+    /// The ground's glow: its ink, which is the light's (the agent's colour or the text's), with the alpha it has at its middle.
+    pub glow: Hsla,
 }
 
 /// Whether the words of the Thread keep what they read on the pane when a glyph of the text's colour at `alpha` is under them: the dim and the faint
 /// ones, each at `FAINT_LEAST` or at what it read on the bare pane, whichever is less (a word that is under it already is never made to read less).
-fn words_hold(theme: &Theme, alpha: f32) -> bool {
+pub(super) fn words_hold(theme: &Theme, alpha: f32) -> bool {
     let ground = pane(*theme);
     let under = over(Hsla { a: alpha, ..Hsla { a: 1.0, ..theme.text } }, ground);
     [theme.text_dim, theme.text_faint].into_iter().all(|word| {
@@ -76,30 +101,77 @@ fn words_hold(theme: &Theme, alpha: f32) -> bool {
     })
 }
 
+/// What two inks of one colour come to as one, the first laid on the pane and the second on that: alpha on alpha.
+pub fn stack(first: f32, second: f32) -> f32 {
+    1.0 - (1.0 - first) * (1.0 - second)
+}
+
+/// The luma of a colour in levels of an 8-bit screen, the weights of Rec. 601, which is what the owner's desk reads a picture by.
+pub fn luma(colour: Hsla) -> f32 {
+    let colour = colour.to_rgb();
+    (0.299 * colour.r + 0.587 * colour.g + 0.114 * colour.b) * 255.0
+}
+
+/// What lies under the words at the worst of their places, as one alpha of the text's ink: the lift (its stronger end) and the share of the glow that the words nearest
+/// to the composer stand under (`surface::WORDS_GLOW`).
+fn under_the_words(lift: f32, glow: f32) -> f32 {
+    stack(lift, surface::WORDS_GLOW * glow)
+}
+
 impl Inks {
     /// The inks for `theme`, with the light in the agent's colour `agent` (the number `mark::auto_rgb` gives) where the look of the marks is colour, and in
     /// the text's own where it is none.
     pub fn of(theme: &Theme, agent: Option<u32>) -> Inks {
         let dark = theme.appearance == Appearance::Dark;
         let (low, high) = if dark { NEUTRAL_DARK } else { NEUTRAL_LIGHT };
-        // The strongest alpha that the words bear at the top of the breath, found by taking the wanted one down a twentieth at a time; the faintest keeps
-        // its share of it. (The room's middle, where the words stand, wears `GAIN_MIDDLE` of the ink, but a narrow pane's words stand at its rim too.)
-        let held = (0..=20).map(|step| high * (1.0 - step as f32 * 0.05)).find(|alpha| words_hold(theme, *alpha * (1.0 + BREATH))).unwrap_or(0.0);
         let neutral = Hsla { a: 1.0, ..theme.text };
         let (lit, lit_alpha) = match agent {
             Some(number) => (Hsla::from(rgb(number)), LIT_COLOUR),
             None => (neutral, LIT_PLAIN),
         };
-        Inks { neutral, lit, neutral_alpha: (low * held / high, held), lit_alpha }
+        // The floor: the alpha at which the text's ink steps `FLOOR_LEVELS` of luma away from the pane.
+        let floor = FLOOR_LEVELS / (luma(neutral) - luma(pane(*theme))).abs().max(1.0);
+        let glow_wanted = match (agent.is_some(), dark) {
+            (false, true) => GLOW_PLAIN.0,
+            (false, false) => GLOW_PLAIN.1,
+            (true, true) => GLOW_COLOUR.0,
+            (true, false) => GLOW_COLOUR.1,
+        };
+        // The words stand under the ground and the glyphs together, and are asked in turn. The faintest glyph that the floor allows (with the breath on it) keeps
+        // its room first; the ground takes what it wants of the rest, a share of it that is taken down a twentieth at a time; and the strongest glyph has what is
+        // left of that, found the same way, and never less than the floor. (The room's middle, where the words stand, wears `GAIN_MIDDLE` of the glyphs' ink, but a
+        // narrow pane's words stand at its rim too.)
+        let holds = |share: f32, glyph: f32| words_hold(theme, stack(under_the_words(surface::LIFT * share, glow_wanted * share), glyph));
+        let share = (0..=20).map(|step| 1.0 - step as f32 * 0.05).find(|share| holds(*share, floor * (1.0 + BREATH))).unwrap_or(0.0);
+        let held = (0..=20).map(|step| high * (1.0 - step as f32 * 0.05)).find(|alpha| holds(share, *alpha * (1.0 + BREATH))).unwrap_or(0.0).max(floor);
+        let lift = surface::LIFT * share;
+        let rim = if dark { Hsla { a: surface::RIM_DARK, ..neutral } } else { Hsla { a: surface::RIM_LIGHT, ..Hsla::from(rgb(0xFFFFFF)) } };
+        Inks {
+            neutral,
+            lit,
+            neutral_alpha: (low * held / high, held),
+            lit_alpha,
+            floor,
+            lift: if dark { (lift, 0.0) } else { (0.0, lift) },
+            rim,
+            glow: Hsla { a: glow_wanted * share, ..lit },
+        }
+    }
+
+    /// What lies under the words of the room at the worst of their places, as one alpha of the text's ink (the glyphs come over it).
+    #[cfg(test)]
+    pub fn under_words(&self) -> f32 {
+        under_the_words(self.lift.0.max(self.lift.1), self.glow.a)
     }
 }
 
 /// The ink of a cell of `weight` (0 to 1) whose neutral alpha is `gain` of its range (the room's depth and breath), that is lit `light` (0 to 1), as much of it
 /// as `share` shows (the soft edge a cell stands by, a letter's going out and its successor's coming in, the arrival and the departure of the field). The
 /// light comes in along a smooth curve, so a ring is a swell of ink that eases in at its front and out behind it and has no step in it; its hue comes in along
-/// another that is whole at `TINT_FULL` of the light, ahead of its brightness.
+/// another that is whole at `TINT_FULL` of the light, ahead of its brightness. The neutral alpha is never under the floor (`Inks::floor`), whatever the cell's depth
+/// or the breath's ebb, so a letter that stands whole is read in every frame, resting or moving; a `share` of it is what a cell that is not whole shows.
 pub fn ink(inks: &Inks, weight: f32, gain: f32, light: f32, share: f32) -> Hsla {
-    let alpha = (inks.neutral_alpha.0 + (inks.neutral_alpha.1 - inks.neutral_alpha.0) * weight) * gain;
+    let alpha = ((inks.neutral_alpha.0 + (inks.neutral_alpha.1 - inks.neutral_alpha.0) * weight) * gain).max(inks.floor);
     if light <= 0.0 {
         return Hsla { a: alpha * share, ..inks.neutral };
     }
@@ -318,12 +390,13 @@ fn layer(shown: Shown, inks: Inks, seed: u64, family: SharedString, cache: Rc<Re
 }
 
 /// What the Thread's frame gives the room's background: the moment to draw is worked out (and the one task that asks for the next frame is set,
-/// `rhythm::Glyphs::frame`) and the layer is made. `on` is whether this frame is a room that has the field: a plain empty Thread whose agent is up. Where
-/// it is not, the layer is not made at all (but for the 400 ms in which a field that was on dissolves), so no mark is put in the tree.
-pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &mut Context<ChatView>) -> Option<AnyElement> {
+/// `rhythm::Glyphs::frame`) and the layers are made: the ground (`surface`) and over it the field. `on` is whether this frame is a room that has the field: a plain
+/// empty Thread whose agent is up. `middle` is whether its composer stands in the middle of the pane, which is where the glow is behind it. Where the room is not
+/// one, no layer is made at all (but for the 400 ms in which a field that was on dissolves, and the ground with it), so no mark is put in the tree.
+pub fn room(view: &mut ChatView, on: bool, who: &str, middle: bool, window: &mut Window, cx: &mut Context<ChatView>) -> Vec<AnyElement> {
     let setting = super::background() == crate::config::ThreadBackground::Glyphs;
     let moves = crate::widgets::moves();
-    // A run that may not move draws nothing, and so does the setting `off`: the field is simply gone, with no dissolving.
+    // A run that may not move draws no letters, and the setting `off` draws nothing: the field is simply gone, with no dissolving.
     let shown = if on && setting && moves {
         // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front.
         let keyed = crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
@@ -332,15 +405,34 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &
         // Every Thread asks this in every frame, so a Thread that has no field spends nothing on it: no focus is looked at and no pane id read.
         view.glyphs.frame(false, setting && moves, false, cx)
     };
-    let Some(shown) = shown else {
+    // The ground is the room's whenever the setting is Glyphs, whether the letters move, rest or may not be drawn at all (design63: a window that asked for
+    // less motion and a scripted run show the ground a moving window shows, and nothing in it is of the clock); it comes and goes with the field where there is one.
+    let ground = match shown {
+        Some(shown) => Some(shown.fade),
+        None => None,
+    };
+    let Some(ground) = ground else {
+        surface::forget();
         probe::forget_exact(MARK);
         #[cfg(test)]
         LAST.with(|last| *last.borrow_mut() = None);
-        return None;
+        return Vec::new();
     };
-    let seed = u64::from(view.terminal.read(cx).pane_id());
     let inks = Inks::of(&view.theme, light_of(who, crate::widgets::agent_icons()));
-    Some(layer(shown, inks, seed, view.mono.clone(), view.glyphs.cache(), view.glyphs.heard(), cx.entity().downgrade()))
+    let stand = if middle { Stand::Middle } else { Stand::Foot(view.field_room()) };
+    let mut layers = vec![surface::layer(inks, stand, ground)];
+    match shown {
+        Some(shown) => {
+            let seed = u64::from(view.terminal.read(cx).pane_id());
+            layers.push(layer(shown, inks, seed, view.mono.clone(), view.glyphs.cache(), view.glyphs.heard(), cx.entity().downgrade()));
+        }
+        None => {
+            probe::forget_exact(MARK);
+            #[cfg(test)]
+            LAST.with(|last| *last.borrow_mut() = None);
+        }
+    }
+    layers
 }
 
 #[cfg(test)]
@@ -408,7 +500,8 @@ mod tests {
         // the light comes in along a smooth curve, not a straight line.
         let rest = ink(&inks, 0.0, 1.0, 0.0, 1.0);
         assert_eq!((rest.h, rest.s, rest.l), (inks.neutral.h, inks.neutral.s, inks.neutral.l));
-        assert!((rest.a - inks.neutral_alpha.0).abs() < 1e-6);
+        // design63: the faintest cell at the rim is the range's low end, and no cell is under the floor.
+        assert!((rest.a - inks.neutral_alpha.0.max(inks.floor)).abs() < 1e-6);
         assert!((ink(&inks, 1.0, 1.0, 0.0, 1.0).a - inks.neutral_alpha.1).abs() < 1e-6);
         let lit = ink(&inks, 0.5, 1.0, 1.0, 1.0);
         assert!((lit.a - inks.lit_alpha).abs() < 1e-5, "fully lit is the lit ink's alpha: {}", lit.a);
@@ -421,7 +514,8 @@ mod tests {
         }
         assert_eq!(ink(&inks, 0.7, 1.0, 0.6, 0.0).a, 0.0, "a field that is gone has no ink");
         assert!((ink(&inks, 0.7, 1.0, 0.6, 0.5).a * 2.0 - ink(&inks, 0.7, 1.0, 0.6, 1.0).a).abs() < 1e-6, "the share is a share of the alpha");
-        assert!((ink(&inks, 0.5, 0.5, 0.0, 1.0).a * 2.0 - ink(&inks, 0.5, 1.0, 0.0, 1.0).a).abs() < 1e-6, "the gain is a share of the neutral alpha");
+        // (design63: the gain is a share of the neutral alpha while the alpha is over the floor, which the strongest cell of the rim is by its breath and without it.)
+        assert!((ink(&inks, 1.0, 1.3, 0.0, 1.0).a - 1.3 * ink(&inks, 1.0, 1.0, 0.0, 1.0).a).abs() < 1e-6, "the gain is a share of the neutral alpha");
         // The light eases in and out: a quarter of it gives under a quarter of the way to the lit ink, and three quarters give over three quarters.
         let (from, to) = (ink(&inks, 0.5, 1.0, 0.0, 1.0).a, inks.lit_alpha);
         assert!(ink(&inks, 0.5, 1.0, 0.25, 1.0).a - from < 0.25 * (to - from), "the front of a ring eases in");
