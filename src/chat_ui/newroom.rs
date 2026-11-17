@@ -639,7 +639,8 @@ impl ChatView {
     }
 
     /// Where the menu of the model's chip `at` that fits neither over its chip nor under it opens instead (`menu_clamp`), and how tall it is let be there: the menu of every other chip
-    /// is as it was. A menu that has a place is not touched.
+    /// is as it was. A menu that has a place is not touched. The model's chip has two menus, the first menu (`model_chip`) and, where the agent has nothing else to show, its one list
+    /// (`setting_chip_as`, held to the room by `model_menu::chip_list_menu`), and both are asked here (the owner's A984a: the list was left out and brought the field down).
     pub(super) fn menu_clamped(&self, at: usize, way: MenuPlace, tall: f32) -> (MenuPlace, Option<f32>) {
         if way != MenuPlace::Glide || self.placing.model_at.get() != Some(at) {
             return (way, None);

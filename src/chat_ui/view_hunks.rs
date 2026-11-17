@@ -270,7 +270,7 @@ impl ChatView {
             // (to go on with another agent is the door at its name in the head).
             model_menu::Opens::Nothing => self.badge_chip(cx, at, id, parts, mark_only),
             model_menu::Opens::List(part) => {
-                self.setting_chip_as(cx, at, id, parts, bare, theme.pill_hover, newroom::menus::list(part, control), model_menu::list_menu(part, control, live.clone(), view), mark_only)
+                self.setting_chip_as(cx, at, id, parts, bare, theme.pill_hover, newroom::menus::list(part, control), model_menu::chip_list_menu(part, control, live.clone(), view), mark_only)
             }
             model_menu::Opens::Menu => {
                 let button = self.chip_button_as(cx, at, id, parts, bare, theme.pill_hover, mark_only);
@@ -399,11 +399,12 @@ impl ChatView {
         let button = self.chip_button_as(cx, at, id, parts, fill, hover, mark_only);
         // The field of an empty Thread stands in the middle of the pane, and an open menu is told to it (`newroom`): `tall` is how tall the menu is
         // by its plan (`newroom::menus`), and where it opens is what `menu_way` says of the room over the chip and under it. A menu that has a
-        // place leaves the field where it is; one that has none brings it down, as a list of offers does.
+        // place leaves the field where it is; one that has none brings it down, as a list of offers does. The model's chip is the exception, as it is for its first menu (`menu_clamped`): its
+        // one list, which is this menu where the agent has nothing else to show, is held to the room there is and scrolls, and the chips of the foot line are told no room (the owner's A984a).
         let view = cx.entity().downgrade();
-        let way = self.menu_way(at, tall);
+        let (way, limit) = self.menu_clamped(at, self.menu_way(at, tall), tall);
         let chip = button.dropdown_menu_with_anchor(way.anchor(), menu).on_open_change(move |open, _, cx| {
-            view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, None, cx)).ok();
+            view.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, None, limit, cx)).ok();
         });
         self.chip_frame(id, chip)
     }
