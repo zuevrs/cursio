@@ -20,6 +20,18 @@ pub(super) const EVERY_TAB_CLOSED: &str = "Every tab closed.";
 pub(super) const REOPEN: &str = "Reopen closed tab";
 
 impl Workspace {
+    /// The window's three buttons in the window with no tab, the rule of the window with tabs (`chrome_pill.rs`): while the key says `hover` they are away at rest and come as one pill at
+    /// the top right under the pointer, so the bar keeps no room for them at rest and the room of the pill while it is there (`caption::room`). It is said before the bar is made, which reads
+    /// the room, and it gives what draws the pill and its ears. None on a Mac, whose buttons are the system's at the left end of the bar and stay where they are, and where the buttons are not hidden.
+    pub(super) fn empty_chrome(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<chrome_pill::Frame> {
+        if !crate::caption::windows_window() {
+            return None;
+        }
+        // No head of a pane stands in this window's row, whatever the last frame with tabs wrote of them: the pill is on the middle of the bar's own row.
+        self.note_head_row(false, false, &[], None, 0.0);
+        self.chrome_frame(window, cx)
+    }
+
     /// The bar of the window with no tab, `bar_h` high, from the traffic lights to the right edge: Sessions, the plus, the free part to take the window by, and the
     /// search. It is the same row that the bar of a window with tabs has (`render_bar`: its room at the left, its gap, its buttons), with the buttons that have a door
     /// here, and a button that the person hid (`chrome_buttons`) is hidden here too.
