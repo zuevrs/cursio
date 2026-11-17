@@ -19,7 +19,8 @@ const NO_LINE_IN_THE_NEW_FILE: &[&str] = &[
     "agent_icons",
     "resume_agents",
     "tab_facts",
-    "tabs",
+    // MENDED to the new fact (his A979e, 2026-11-17): `tabs` left this list, as the list says a key that is given its line does. The new file has `# tabs = "vertical"` now, the word that a
+    // person's own window has until the file says (`TabsLayout::UNTIL_SAID`), and the reference gives the same word (`config::default_look_tests` pins the three together).
     // Not set until a person chooses a prefix key on the Keyboard page (a key added after this audit's base): there is no value to comment out.
     "keymap_prefix",
     // Written by Settings, Computers when a person lets one computer's line go on another's: there is no order to comment out until one is made.
