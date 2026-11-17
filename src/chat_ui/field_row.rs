@@ -121,14 +121,15 @@ impl ChatView {
 
     /// Which class the words of an empty field are chosen by (`hint_words`): the pane's, and no wider than the room that the row leaves them lets the words be whole: the longest
     /// are about 300 points and the middle ones 190, and a card whose chip of the model has the room round it gives the words less than the pane's class said (the owner's A910:
-    /// the model is in the row), so the words are the longest of the class that fit, and never end in the middle of a letter at the chip.
-    pub(super) fn hint_class(&self, window: &Window, commands: bool) -> narrow::Class {
+    /// the model is in the row), so the words are the longest of the class that fit, and never end in the middle of a letter at the chip. `words` says what the field
+    /// says in a class (`hint_words` for a first message, `field_words` by what the Thread is doing).
+    pub(super) fn hint_class(&self, window: &Window, words: impl Fn(narrow::Class) -> String) -> narrow::Class {
         let class = self.narrow_class();
         let (field::Shape::OneRow, Some(room)) = (self.row.rest, self.row_room()) else { return class };
         [narrow::Class::Wide, narrow::Class::Medium]
             .into_iter()
             .filter(|candidate| *candidate <= class)
-            .find(|&candidate| field::fits_one_line(&hint_words(commands, self.local, candidate), room, |text| width_of(window, text)))
+            .find(|&candidate| field::fits_one_line(&words(candidate), room, |text| width_of(window, text)))
             .unwrap_or(narrow::Class::Small)
     }
 

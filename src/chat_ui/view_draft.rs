@@ -76,7 +76,15 @@ impl ChatView {
                 // What the agent says that the person writes next stands in the empty field in the grey of its words (`suggest.rs`), where it has any to say.
                 match self.suggestion_now(cx) {
                     Some((_, text)) => suggest::shown_words(&text),
-                    None => hint_words(has_commands, self.local, self.hint_class(window, has_commands)),
+                    None => {
+                        // After the first message the empty field says how the next one goes (`field_words`): a follow-up, or a steer into the turn at work.
+                        let history = self.terminal.read(cx).chat().is_some_and(|log| log.items.iter().any(|item| matches!(item, Item::User { .. })));
+                        let facts = self.send_facts(cx);
+                        let (working, steers) = (facts.working, send_ways::ways(facts).command == send_ways::SendAs::Steer);
+                        let local = self.local;
+                        let words = |class| field_words(history, working, steers, has_commands, local, class);
+                        words(self.hint_class(window, words))
+                    }
                 }
             }
         } else if let Some(log) = self.terminal.read(cx).chat().filter(|log| !log.over && !log.login) {

@@ -157,7 +157,9 @@ fn the_rows_of_the_old_conversation_stand_in_place_of_the_card_and_the_field_has
     assert!(seen.contains_key("chat-transcript"), "the list is drawn: {seen:?}");
     assert!(!seen.contains_key("chat-edge"), "the pill of the start is not said over rows that say who it is: {seen:?}");
     assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 16, "eight exchanges, a row for each thing said");
-    assert_eq!(says(&view, cx), "Ask anything, @ for files", "build81 b2: the grey words are the ordinary ones under the rows (they said `Connecting to omp`)");
+    // Mended to the new fact (his A964d): the conversation has messages in it, so the grey words are the follow-up's and no longer what the field is for. What build81 b2
+    // said stands: they are the field's own words under the rows and not `Connecting to omp`.
+    assert_eq!(says(&view, cx), "Send follow-up", "build81 b2: the grey words are the field's own under the rows (they said `Connecting to omp`)");
 }
 
 #[gpui_kit::test]
@@ -237,7 +239,8 @@ fn the_session_takes_the_place_of_the_rows_whole_and_the_end_of_the_list_stays_w
     assert_eq!(cx.update(|cx| view.read(cx).rows.len()), 40, "the list is made of the rows that the agent told");
     let after = row_of(&view, 39, cx).expect("the last row is drawn");
     assert!((after.0 - before.0).abs() < 0.5 && (after.1 - before.1).abs() < 0.5, "the end of the list did not move: {before:?} then {after:?}");
-    assert_eq!(says(&view, cx), "Ask anything, @ for files");
+    // Mended to the new fact (his A964d): the twenty exchanges are in the Thread, so the empty field says how the next message goes.
+    assert_eq!(says(&view, cx), "Send follow-up");
     assert!(!a_state_is_drawn(&boxes(cx, handle)));
 }
 
