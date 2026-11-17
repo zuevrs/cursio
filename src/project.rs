@@ -1180,6 +1180,8 @@ pub fn command(rest: &[String]) -> i32 {
 #[cfg(test)]
 mod windows_tests;
 #[cfg(test)]
+mod odd_names_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use std::process::Command;
