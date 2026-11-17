@@ -8,8 +8,8 @@ use gpui_kit::WeakEntity;
 // ---- the menu of a pane ------------------------------------------------------------------------------------------------------
 
 /// Which menu of a pane it is. The right button on the pane's screen brings up the short one: what is done with the text, and where the pane
-/// goes. The right button on its head brings up all of it, and so does the head's `...` where that head carries nothing of the window; the `...` of the first head of a
-/// window in one row opens the window's menu instead (`open_head_more_menu`), and not one line is in both.
+/// goes. The right button on its head brings up all of it, and so does the `...` of every head, the first head of a window in one row too (his A949k); the window's own lines
+/// are another menu with a door of its own (`open_window_menu`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum PaneMenuKind {
     Screen,
@@ -37,7 +37,7 @@ pub(super) enum LineDo {
     Tabs,
     /// A question beside the Thread, in a fork of it that only reads: its card opens over the pane (`chat_ui/side`).
     Side,
-    /// A line of the bar's one menu, carried by the `...` of the first head of a window in one row, which has no bar to have it: a line of the window's menu of that head, which has no
+    /// A line of the bar's one menu, carried by the `bar-more` of the first head of a window in one row, which has no bar to have it: a line of the window's menu of that head, which has no
     /// line of the pane's (`one_row.rs`).
     Bar(super::bar_menu::MoreDo),
 }
@@ -220,8 +220,8 @@ fn scrollback_line(listed: bool) -> MenuLine {
 /// Paste, Select all) | the pane (Split right, Split down, Picture in picture or Return to split, Zoom, Move to) | the screen of a
 /// Terminal (Find, Open scrollback in editor, Clear screen, Restart shell) | Close pane at the very end. The menu of the head has all of that, and
 /// between the screen's lines and Close what the head alone has: Break pane out, what its head had no room for, what carries its session
-/// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it. None of the window's lines is in it: where a
-/// head carries them (`Workspace::window_groups_of`), its `...` opens them as a menu of their own.
+/// on and what is said to managers. Nothing is only in the right button's menu, and a Thread keeps the lines that apply to it. None of the bar's lines is in it: where a
+/// head carries them (`Workspace::window_groups_of`), its `bar-more` opens them as a menu of their own.
 pub(super) fn pane_menu_lines(kind: PaneMenuKind, facts: PaneFacts) -> PaneMenuLines {
     let PaneFacts { shows_chat, selected, taker, zoom, float, tabs, break_out, head, carry, managers, scrollback, close, restart } = facts;
     let move_to = || (!tabs.is_empty()).then(|| MenuLine::new("Move to\u{2026}", "move", "", LineDo::Tabs).with_icon(assets::SWAP));
@@ -321,18 +321,16 @@ impl Workspace {
         self.open_menu_of_pane(id, at, PaneMenuKind::Screen, window, cx);
     }
 
-    /// The whole menu of a pane, which the right button on its head brings up (and the head's `...` where the head carries nothing of the window, `open_head_more_menu`).
+    /// The whole menu of a pane, which the right button on its head brings up, and the `...` of every head.
     pub(super) fn open_head_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         self.open_menu_of_pane(id, at, PaneMenuKind::Head, window, cx);
     }
 
-    /// What the `...` of a head opens. Where the head carries the window's lines (`carries_window_lines`: the first head of a window in one row, which has no bar to have them) it is the
-    /// window's menu, the bar's lines and the list of notices, and not one line of the pane's; where it carries none it is the pane's menu, so that no head has a `...` that opens
-    /// nothing and the dot that the `...` wears for a notice has a line to go with it.
-    pub(super) fn open_head_more_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+    /// The window's menu, which the `bar-more` of the head that carries the window's lines opens (`carries_window_lines`: the first head of a window in one row, which has no bar to
+    /// have them): the bar's lines and the list of notices, and not one line of the pane's. A head that carries none has no such button, and nothing is opened for it.
+    pub(super) fn open_window_menu(&mut self, id: PaneId, at: gpui_kit::Point<gpui_kit::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
         let groups = self.window_groups_of(id, cx);
         if groups.is_empty() {
-            self.open_head_menu(id, at, window, cx);
             return;
         }
         self.note_focus(id, cx);

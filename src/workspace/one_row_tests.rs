@@ -1,6 +1,6 @@
 //! A list that is put away leaves one row (`build149_one_row_chrome`, t2, his A570 «в рексе если табы вертикальные - есть кнопка скрыть и тогда шапки вообще нет»): the
 //! bar is not drawn, the heads of the panes are the one row at the top, the cards begin the gutter below the window's top edge (`fix211b`, design34), and the head of the pane at the top left wears the room of the
-//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the `...` of that head. Tabs along the top and a window under 480 points
+//! window's buttons, the way back for the list and Sessions. The lines of the bar's one menu are lines of the menu of that head's `bar-more` (his A949k; its `...` is the pane's menu, as every head's is). Tabs along the top and a window under 480 points
 //! keep the bar's row over the cards; a list that is shown has no row of the bar over them on a Mac, in either style (design34: its buttons stand over the heads), so
 //! the cards' top is the same with the list shown and away. The windows are GPUI's test platform, a Mac's.
 //!
@@ -114,7 +114,7 @@ const THE_BAR: [&str; 5] = ["palette", "files", "bar-more", "tab-strip", "strip-
 #[path = "one_row_least_tests.rs"]
 mod least;
 
-/// The `...` of the first head is the window's menu and the right button on a head is the pane's (design59).
+/// The `bar-more` of the first head is the window's menu, and the `...` and the right button on any head are the pane's (design59, his A949k).
 #[path = "one_row_menu_tests.rs"]
 mod menu;
 
@@ -134,9 +134,13 @@ fn a_list_that_is_put_away_leaves_one_row_and_the_card_stays_the_gutter_below_th
     assert_eq!(after.y, GUTTER, "the first card is the gutter below the window's top edge");
     assert_eq!(after.h, before.h, "the card is as tall as it was: only the list's width went, and the card took it as room: {before:?} {after:?}");
     assert_eq!(gone["pane-head-100"][1], GUTTER + PANE_EDGE, "the head is the row, inside the pane's border of one point: {:?}", gone["pane-head-100"]);
-    for name in THE_BAR {
-        assert!(!gone.contains_key(name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
+    // Mended to the new fact (his A949k, rule 8): `bar-more` is a name of the first head now. It has a button of its own for the window's menu, in its right group, and the bar's own
+    // button of that name is not drawn, as the rest of the bar is not.
+    for name in THE_BAR.iter().filter(|name| **name != "bar-more") {
+        assert!(!gone.contains_key(*name), "{name} is the bar's and the bar is not drawn: {:?}", names(&gone));
     }
+    let (head, door) = (gone["pane-head-100"], *gone.get("bar-more").unwrap_or_else(|| panic!("the first head has the door to the window's menu: {:?}", names(&gone))));
+    assert!(door[0] >= head[0] && door[0] + door[2] <= head[0] + head[2] && door[1] >= head[1] && door[1] + door[3] <= head[1] + head[3], "and it is inside the head: {door:?} {head:?}");
     // What the bar named is the head's: the tab in front is the pane's name, and the list that brings the other tabs is a button away.
     assert!(gone.contains_key("side-show") && gone.contains_key("new-tab") && !gone.contains_key("sessions"), "{:?}", names(&gone));
     // The Files panel at the right is a card of the row too, so its head is in the row (the gutter and the head's height down) and not 44 points down.

@@ -6,8 +6,9 @@
 //! at the top left wears what the bar had first: the room of the window's buttons, the way back for the list (`side-show`) and Sessions. What else the bar held
 //! stays reachable: the search, a new tab and the files have their keys and lines in the menus, the folder and the branch are in the head's words, and the lines of
 //! the bar's one menu (Sessions, the automations, the usage and limits, the computers, the settings, and the buttons that the calm set or the person hid) and the list of
-//! notices are the menu of the `...` of that first head, and no line of the pane's is in it: the pane's menu is the right button's on the head (design59, his A886, «иначе дикий
-//! перегруз»), and the other heads, which carry nothing of the window, keep their `...` opening the pane's menu. Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
+//! notices are the menu of a button of its own in that first head, `bar-more` (`Window menu`, before the head's own buttons), and no line of the pane's is in it: the `...` of every
+//! head is the pane's menu, the first one too (his A949k: one sign, one menu), and the right button on a head opens the same (design59, his A886, «иначе дикий
+//! перегруз»). Tabs along the top and a window under 480 points (which has no list to put away) keep the bar's row over the cards; a list
 //! that is shown has no row of the bar on a Mac (its buttons stand over the heads, `head_row.rs`), so the cards' top does not move when the list goes.
 
 use super::bar_menu::{MoreLine, more_lines};
@@ -21,7 +22,7 @@ use crate::{chrome_buttons, design};
 /// the first one. None while the bar is drawn.
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct OneRow {
-    /// The pane whose head is first in the row, the one at the top left: its `...` is the menu of the bar's lines and of the list of notices.
+    /// The pane whose head is first in the row, the one at the top left: its `bar-more` is the door to the menu of the bar's lines and of the list of notices.
     pub first: Option<PaneId>,
     /// The panel of the sessions is open at the left, so that it is the first card of the row and wears the corner, and the first head does not.
     pub sessions: bool,
@@ -137,12 +138,15 @@ pub(super) fn corner_room(pad: f32, head_left: f32, buttons: usize, gap: f32) ->
     (pad - head_left).max(0.0) + buttons as f32 * (design::rhythm::CONTROL + gap)
 }
 
+/// What the button of the window's menu takes from the right group of the head that carries it (`pane_view`: `bar-more`): the button and the gap after it.
+pub(super) const DOOR_ROOM: f32 = controls::ICON_BUTTON + design::rhythm::BETWEEN_BUTTONS;
+
 /// How wide the card of the first head must be for that head to hold what it cannot do without: the corner's room (`corner_room`), the head's own least
-/// (`pane_view::head_least`: the tile, the `...` and the close button) and the card's border at each side. A card narrower than this has the close button of its
-/// head standing outside it (the layout hunt's R04), so the panels beside the panes leave the first card this much (`files_panel::Least`).
+/// (`pane_view::head_least`: the tile, the `...` and the close button), the window's menu's button (`DOOR_ROOM`) and the card's border at each side. A card narrower than this has the
+/// close button of its head standing outside it (the layout hunt's R04), so the panels beside the panes leave the first card this much (`files_panel::Least`).
 pub(super) fn corner_head_least(pad: f32, buttons: usize) -> f32 {
     let head = design::pane_head();
-    corner_room(pad, head.left, buttons, head.gap) + super::pane_view::head_least() + 2.0 * PANE_EDGE
+    corner_room(pad, head.left, buttons, head.gap) + super::pane_view::head_least() + DOOR_ROOM + 2.0 * PANE_EDGE
 }
 
 /// The line of the bar's one menu as a line of a pane's menu: the same words, picture and keys. Every line of that menu can be used in any window since fix417 (a new task
@@ -155,7 +159,7 @@ fn window_line(line: MoreLine) -> MenuLine {
     }
 }
 
-/// The list of notices as a line of the window's menu: the words and the picture that the pane's menu gives it where its head carries nothing of the window
+/// The list of notices as a line of the window's menu: the words and the picture that the pane's menu gives it
 /// (`pane_view::header_menu_rows`), with the count of the problems that nobody has looked at.
 fn notices_line(unseen: usize) -> MenuLine {
     pictured(MenuLine::new(notices_list::menu_words(unseen), "notices", "", LineDo::Head(HeaderMenuDo::Notices)))
@@ -284,7 +288,7 @@ impl Workspace {
             self.put_the_lights(middle, window);
             return;
         }
-        // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `new-tab` after this).
+        // The bar's controls are not drawn: a script that looks for one by its name finds nothing (the corner draws its own `new-tab` after this, and the first head its own `bar-more`).
         for name in ["sessions", "palette", "new-tab", "files", "bar-more", "bar-board", "bar-board-badge", "tab-strip", "strip-free"] {
             probe::forget_exact(name);
         }
@@ -337,14 +341,14 @@ impl Workspace {
         let _ = window;
     }
 
-    /// Whether the head of this pane carries the window's lines in its `...`: only the first head of a window in one row, since it has no bar to have them.
+    /// Whether the head of this pane carries the window's lines, with a button of its own for them (`bar-more`): only the first head of a window in one row, since it has no bar to have them.
     pub(super) fn carries_window_lines(&self, id: PaneId) -> bool {
         self.sidebar.one_row.frame.borrow().as_ref().is_some_and(|row| row.first == Some(id))
     }
 
-    /// The menu that the `...` of the head of this pane opens where the head carries the window's lines (`carries_window_lines`): the lines of the bar's one menu and the list of
-    /// notices, in groups, and not one line of the pane's (the right button on the head brings that menu up, `open_head_menu`, and not one of these is in it). No groups where the head
-    /// carries nothing of the window: its `...` opens the pane's menu (`open_head_more_menu`).
+    /// The menu that the `bar-more` of the head of this pane opens where the head carries the window's lines (`carries_window_lines`): the lines of the bar's one menu and the list of
+    /// notices, in groups, and not one line of the pane's (the `...` and the right button on the head bring that menu up, `open_head_menu`; the list of notices is a line of both, for
+    /// the dot that a `...` wears for a notice). No groups where the head carries nothing of the window: it has no such button (`open_window_menu`).
     pub(super) fn window_groups_of(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<Vec<MenuLine>> {
         if !self.carries_window_lines(id) {
             return Vec::new();
