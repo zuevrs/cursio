@@ -137,7 +137,7 @@ pub(super) fn plus_base() -> Button {
         .size(px(slots::HEIGHT))
         .p_0()
         .cursor_pointer()
-        // No fill at rest (and none under the pointer or pressed, `plus_button`): the disc that is behind the button is what is seen, and what changes.
+        // No fill at rest (and none under the pointer, `plus_button`): the disc that is behind the button is what is seen, and what changes.
         .bg(gpui_kit::transparent_black())
         .tab_stop(true)
         .key_context(crate::controls::stop_context("chat-attach"))
@@ -164,18 +164,20 @@ fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut
     }
 }
 
-/// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` in the ink of the field's bar, with the tip that
-/// it has always had, which is not drawn over the list (`widgets::list_button`). It draws nothing under the pointer and nothing pressed: the fills of both (`attach_fills`) are the disc's,
-/// which stands behind it and takes them from the box that the pointer is on (`attach_circle`). The names are the old ones, so nothing that finds the button moves: a script presses
+/// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` with its picture in `ink` (the quiet words' ink at
+/// rest, a quieter one while the agent works: `field::working::signs`), with the tip that it has always had, which is not drawn over the list (`widgets::list_button`). It draws nothing at
+/// rest and nothing under the pointer: those two fills (`attach_fills`) are the disc's, which stands behind it and takes the second from the box that the pointer is on (`attach_circle`).
+/// Its pressed fill (`attach_fills`) is the button's own, as it was before the disc: the library's button says `prevent_default` at the press, which keeps a group that stands behind it
+/// from being pressed through it, and the library's popover opens the list on the press itself. The names are the old ones, so nothing that finds the button moves: a script presses
 /// `chat-attach` and then the row it wants.
-fn plus_button(theme: Theme, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
+fn plus_button(theme: Theme, ink: gpui_kit::Hsla, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
     let none = gpui_kit::transparent_black();
-    let look = ButtonCustomVariant::new(cx).color(none).foreground(theme.text_dim).hover(none).active(none);
+    let look = ButtonCustomVariant::new(cx).color(none).foreground(ink).hover(none).active(attach_fills(&theme).pressed);
     widgets::list_button("chat-attach-list", plus_base().custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip("Attach files", None, None, theme))
 }
 
-/// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest, and the two it has when it is pointed at and
-/// pressed (`attach_fills`), which it takes from the `group` that the box is, because the button above it is the one that the pointer is on.
+/// The disc of the `+` that is seen: `field::PLUS_CIRCLE` across, in the middle of the button's box, in the fill that the `+` has at rest and the one it has when it is pointed at
+/// (`attach_fills`), which it takes from the `group` that the box is, because the button above it is the one that the pointer is on.
 pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoElement {
     let fills = attach_fills(&theme);
     let room = (slots::HEIGHT - field::PLUS_CIRCLE) / 2.0;
@@ -188,8 +190,7 @@ pub(super) fn attach_circle(theme: Theme, group: &'static str) -> impl IntoEleme
             .size(px(field::PLUS_CIRCLE))
             .rounded_full()
             .bg(fills.fill)
-            .group_hover(group, move |style| style.bg(fills.hover))
-            .group_active(group, move |style| style.bg(fills.pressed)),
+            .group_hover(group, move |style| style.bg(fills.hover)),
         || "chat-attach-circle".to_string(),
     )
 }
@@ -625,11 +626,13 @@ impl ChatView {
         if !busy {
             self.stop_asked = false;
         }
+        // The pictures of the `+` and of the voice are quieter while the agent works (`field::working`: Cursor's follow-up input draws them at 0.70 and 0.74 of the ink).
+        let signs = field::working::signs(theme, working);
         let clip = (self.local && usable).then(|| {
             // The box that is clicked is `slots::HEIGHT` as it was, and it is the library's button that opens the list of the `+` (`plus_button`); the disc that is seen in it is
             // `field::PLUS_CIRCLE` and stands behind the button's picture, in the box that the pointer is on (`attach_circle`).
             let group = "chat-attach-group";
-            let button = plus_button(theme, cx.entity().downgrade(), cx);
+            let button = plus_button(theme, signs.0, cx.entity().downgrade(), cx);
             named(div().group(group).relative().flex_none().size(px(slots::HEIGHT)).child(attach_circle(theme, group)).child(button), || "chat-attach".to_string())
         });
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
@@ -642,7 +645,7 @@ impl ChatView {
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
         let voice = (usable && !mic_here && !stop_in_place).then(|| {
             named(
-                round_button("chat-voice", assets::MIC, theme, slots::HEIGHT)
+                round_button("chat-voice", assets::MIC, Theme { text_dim: signs.1, ..theme }, slots::HEIGHT)
                     .stop("chat-voice")
                     // The key of dictation is in its tip, as the settings give it (`dictation_key_words`).
                     .tooltip(widgets::tip(tr!("Dictate"), None, dictation_key_words(), theme))
@@ -686,21 +689,18 @@ impl ChatView {
                 // same disc for the arrow and for the microphone that stands in its place. The box is the group and the disc takes the fills of the pointer from it; a button that changed
                 // fades, and it is the disc that fades and grows to its size.
                 let circle_id = if mic_here { "chat-voice-circle" } else { "chat-send-circle" };
-                let circle = named(
-                    div()
-                        .id(circle_id)
-                        .flex_none()
-                        .size(px(field::SEND_CIRCLE))
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .rounded_full()
-                        .bg(colours.fill)
-                        .group_hover(group, move |style| style.bg(colours.hover))
-                        .group_active(group, move |style| style.bg(colours.press))
-                        .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text)),
-                    move || circle_id.to_string(),
-                );
+                let circle = div()
+                    .id(circle_id)
+                    .flex_none()
+                    .size(px(field::SEND_CIRCLE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .rounded_full()
+                    .bg(colours.fill)
+                    .group_hover(group, move |style| style.bg(colours.hover))
+                    .group_active(group, move |style| style.bg(colours.press))
+                    .child(glyph(if mic_here { assets::MIC } else { assets::SEND }, crate::controls::ICON, colours.text));
                 let from = colours_of(self.morph.from_lit, false);
                 let circle = if epoch == 0 {
                     circle.into_any_element()
@@ -709,6 +709,9 @@ impl ChatView {
                         circle.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(field::SEND_CIRCLE, SEND_FROM, time)))
                     })
                 };
+                // What is named is the place that the disc ends in, `field::SEND_CIRCLE` across, and not the disc: a box that is named is read as it stands in this frame, and the disc is
+                // smaller than that while it grows to its size, so nothing that eases is named (the box that is clicked is the fixed one, as it was).
+                let circle = named(div().flex_none().size(px(field::SEND_CIRCLE)).flex().items_center().justify_center().child(circle), move || circle_id.to_string());
                 let button = div()
                     .id(id)
                     .group(group)
@@ -982,7 +985,7 @@ impl ChatView {
             .flex_col()
             .rounded(px(design::R_FIELD))
             .when(docked, |field| field.rounded_t(px(0.0)))
-            .bg(field_ground(theme))
+            // The fill is not on the card but under it (`field_filled`), where it can step back while the agent works and ease from one fill to the other.
             .when(self.local, |this| {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
                 // (`ask_dock`); the edge stays what it is, and nothing moves. It is no outline of the accent's colour any more, and no thicker line.
@@ -996,6 +999,7 @@ impl ChatView {
         let field = named(field, || "chat-field".to_string());
         // A change of shape that what is written made (`settle_shape`) is a move of the card's height and not a jump of it by 36 points.
         let field = self.field_glide(field);
+        let field = self.field_filled(field, working, docked);
         // The field is what had the keyboard, and it is not drawn while the band stands in its place: a window with nothing focused hears no
         // Tab (the root hears it from a focus that is inside), so the keyboard goes to the band, and back to the field when it returns.
         let band_focus = self.states.read(cx).band_focus();

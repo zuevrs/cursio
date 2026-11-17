@@ -63,10 +63,32 @@ fn while_the_agent_works_and_a_message_would_only_wait_the_field_says_send_follo
     assert_eq!(says_at(cx, at_work("Claude", false), 900.0), "Send follow-up");
 }
 
+/// Dictation is off in the settings for as long as this is held, whether the test ends well or not (the flag is the thread's own: `render::dictation_off_in_test`).
+struct DictationOff;
+
+impl DictationOff {
+    fn held() -> Self {
+        render::dictation_off_in_test(true);
+        DictationOff
+    }
+}
+
+impl Drop for DictationOff {
+    fn drop(&mut self) {
+        render::dictation_off_in_test(false);
+    }
+}
+
 #[gpui_kit::test]
 fn a_row_with_no_room_for_the_whole_words_says_steer_and_follow_up(cx: &mut TestAppContext) {
-    // 300 points is the row with the model's mark alone and about 94 points of words: the whole words do not fit, and the short ones are whole.
+    // 300 points is the row with the model's mark alone. With nothing written and dictation on, the round button in Send's place is the microphone, or the Stop while the agent works,
+    // and the bare microphone is not drawn (the owner's A959, P2): its room and the space after it are the words', so the whole `Steer without interrupting` does not fit and the
+    // short `Steer` is whole, and the whole `Send follow-up` fits. (Mended to the new fact: the row had about 94 points of words before, and `Follow up` was said at rest here.)
     assert_eq!(says_at(cx, at_work("Codex", false), 300.0), "Steer");
+    assert_eq!(says_at(cx, at_rest(), 300.0), "Send follow-up");
+    // Where dictation is off the bare microphone stands beside Send as it did and keeps its room: the row has about 94 points of words, the whole `Send follow-up` does not fit, and the
+    // short `Follow up` is whole.
+    let _off = DictationOff::held();
     assert_eq!(says_at(cx, at_rest(), 300.0), "Follow up");
 }
 

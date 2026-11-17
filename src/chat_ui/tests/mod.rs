@@ -105,6 +105,7 @@ mod narrow_rules;
 mod field_words;
 mod stop_look;
 mod field_corner;
+mod field_working;
 mod roster_row;
 mod agent_open_count;
 mod strip_ticks;

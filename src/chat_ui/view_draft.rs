@@ -1481,7 +1481,6 @@ impl ChatView {
         } else {
             disc.group_hover(group, move |style| style.bg(colours.hover)).group_active(group, move |style| style.bg(colours.press))
         };
-        let disc = named(disc, || "chat-stop-circle".to_string());
         let disc = if epoch == 0 {
             disc.into_any_element()
         } else {
@@ -1489,6 +1488,9 @@ impl ChatView {
                 disc.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(field::SEND_CIRCLE, SEND_FROM, time)))
             })
         };
+        // What is named is the place that the disc ends in, `field::SEND_CIRCLE` across, and not the disc: a box that is named is read as it stands in this frame, and the disc is smaller
+        // than that while it grows to its size, so nothing that eases is named (the box that is clicked is the fixed one, as it was).
+        let disc = named(div().flex_none().size(px(field::SEND_CIRCLE)).flex().items_center().justify_center().child(disc), || "chat-stop-circle".to_string());
         let button = div()
             .id(id)
             .group(group)

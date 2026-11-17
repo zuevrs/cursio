@@ -293,6 +293,7 @@ mod first_words_window;
 mod field_words_window;
 mod field_corner_window;
 mod circle_places;
+mod field_working_window;
 mod follow_and_line;
 mod line_clear_of_row;
 mod find_strip;
