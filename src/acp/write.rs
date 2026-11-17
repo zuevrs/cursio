@@ -387,7 +387,7 @@ impl Scribe {
             return;
         }
         let mut why = match code {
-            Some(code) => format!("the agent ended (exit code {code}) before it answered"),
+            Some(code) => format!("the agent ended (exit code {}) before it answered", crate::acp::exit_words(code)),
             None => "the agent ended before it answered".to_string(),
         };
         if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {

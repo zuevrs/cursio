@@ -950,7 +950,7 @@ pub fn state_after(reply: &Reply, signed_here: bool) -> State {
         Reply::Silent => State::Failed(format!("it did not answer in {}", crate::elapsed::span(HANDSHAKE_WITHIN.as_secs()))),
         Reply::Ended { code, printed } => {
             let how = match code {
-                Some(code) => format!("it ended with exit code {code}"),
+                Some(code) => format!("it ended with exit code {}", crate::acp::exit_words(*code)),
                 None => "it ended".to_string(),
             };
             State::Failed(if printed.is_empty() { how } else { format!("{how}; it printed: {printed}") })

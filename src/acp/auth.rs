@@ -201,7 +201,7 @@ pub(super) fn no_sign_of_it(within: Duration) -> String {
 /// is one).
 pub(super) fn how_it_ended(code: Option<i32>, signal: Option<i32>) -> String {
     match (code, signal) {
-        (Some(code), _) => format!("it ended with exit code {code}"),
+        (Some(code), _) => format!("it ended with exit code {}", crate::acp::exit_words(code)),
         (None, Some(signal)) => {
             let name = match signal {
                 1 => " (hangup)",

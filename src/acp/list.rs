@@ -356,7 +356,7 @@ impl Lister {
             return;
         }
         let mut why = match code {
-            Some(code) => format!("the agent ended (exit code {code}) before it said which sessions it has"),
+            Some(code) => format!("the agent ended (exit code {}) before it said which sessions it has", crate::acp::exit_words(code)),
             None => "the agent ended before it said which sessions it has".to_string(),
         };
         if let Some(last) = log.iter().rev().find(|line| !line.trim().is_empty()) {

@@ -1,7 +1,6 @@
 //! What the tests of the words of a start share: a program of this computer that is really run, and what a Thread is told of it by a start. No agent is run: the programs are
 //! what Windows has (`cmd`, a script), and the words they print are put in files by the test, so that they do not depend on the language of the computer.
 
-#[cfg(windows)]
 use super::*;
 #[cfg(windows)]
 use std::sync::Arc;
@@ -28,7 +27,6 @@ pub(super) fn heard_of(command: &[&str]) -> Vec<Ev> {
 }
 
 /// The Thread of an agent that is told what a start heard, after its own start.
-#[cfg(windows)]
 pub(super) fn told_by(heard: Vec<Ev>) -> Talk {
     let mut talk = Talk::new(Options { command: vec!["agentprog".into(), "acp".into()], name: Some("Agent".into()), ..chatty() });
     talk.ev(Ev::Start);
@@ -39,7 +37,6 @@ pub(super) fn told_by(heard: Vec<Ev>) -> Talk {
 }
 
 /// The red words of a Thread, in the order they came.
-#[cfg(windows)]
 pub(super) fn red_words(talk: &Talk) -> Vec<String> {
     talk.chat.iter().filter_map(|event| if let chat::Event::Note { text, bad: true } = event { Some(text.clone()) } else { None }).collect()
 }

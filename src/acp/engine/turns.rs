@@ -1322,7 +1322,7 @@ impl Engine {
             return;
         }
         let words = match code {
-            Some(code) => format!("the agent ended (exit code {code})"),
+            Some(code) => format!("the agent ended (exit code {})", crate::acp::exit_words(code)),
             None => "the agent ended".to_string(),
         };
         let words = self.with_first_printed(words);
