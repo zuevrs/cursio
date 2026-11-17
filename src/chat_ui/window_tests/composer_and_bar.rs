@@ -1288,7 +1288,8 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                 }
                 // What stands over `chat-field` is ONE row of chips (build125: the plan and the queued lines are two of them, and their cards are not
                 // drawn while they are shut): the row has the card's left edge and its width, and (fix206, the owner's way A) it is ONE line on the card's
-                // top edge, centred on it, with no air of its own. (A queued line's end is read in `edit_and_revert`, where the card of the queue is open.)
+                // top edge, centred on it, with no air of its own. (A queued line's end is read in `edit_and_revert`, where the card of the queue is open.) Mended to the new
+                // fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the card's top edge, so its bottom is the card's top.
                 let when = format!("at {width}px, {appearance:?}");
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
                 // The line keeps 12 points at each end and 116 of its width for the working line, so at 360 points the plan stands in the row and what
@@ -1303,7 +1304,7 @@ fn composer_and_timeline_layout_holds_at_360_520_and_860_in_dark_and_light(cx: &
                     assert!(!boxes.contains_key(shut), "{shut} is not drawn while its card is shut {when}");
                 }
                 let row = boxes["chat-foot-row"];
-                assert!((row.1 + row.3 / 2.0 - field_box.1).abs() < 0.5, "the row is centred on the card's top edge {when}: {boxes:?}");
+                assert!((row.1 + row.3 - field_box.1).abs() < 0.5, "the strip stands on the card's top edge, its bottom is the card's top {when}: {boxes:?}");
                 // The empty card is a line of text over a row of controls, as `field.rs` counts them: the controls do not wrap in a narrow
                 // pane, what does not fit is behind the overflow. What is suggested or attached stands above the text, inside the card; it
                 // is whatever room lies between the top and the text.

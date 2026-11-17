@@ -1,3 +1,4 @@
+use super::files_strip_docked::{strip_middle, strip_top};
 use super::*;
 
 /// A press and a let-go at the middle of the control that a script knows by `name`. The elements of this window are not registered with the
@@ -838,7 +839,8 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
     // (the roster, the working line, the plan, the queued lines ending in a line on the card), is ONE row of chips; what each strip held is the card of its chip.
     // And to the newer fact (fix206, the owner's way A of 2026-11-05): the row is no row over the card but ONE line on its top edge, half over it, with the working
     // line first, and it has no height and no air of its own. (The working line is the pill, which is drawn where the line under the last row does not say the work, A933a: while
-    // the agent waits for its provider, which this Thread is told last.)
+    // the agent waits for its provider, which this Thread is told last.) And to the newest fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the field's
+    // top edge, so its bottom is the card's top, and the working line and the chips are in it.
     let (_guard, handle, _terminal, view) = chat_window(cx, true, super::pill_goes::with_the_pill(at_work_with_everything_over_the_card()));
     let cards = [("chat-foot-chip-plan", "plan-strip"), ("chat-foot-chip-agents", "chat-subagents-card"), ("chat-foot-chip-queue", "chat-queued-strip")];
     for appearance in [Appearance::Dark, Appearance::Light] {
@@ -852,10 +854,10 @@ fn the_plan_the_agents_and_the_queue_are_chips_of_one_row_at_the_cards_edge_and_
                 });
                 let boxes = drawn_at(window, cx, width);
                 let card = boxes["chat-field"];
-                // One line, as wide as the card, centred on its top edge: the working line at its left end and the chips after it in the order of the row.
+                // One strip, as wide as the card, standing on its top edge: the working line at its left end and the chips after it in the order of the row.
                 as_wide_as_the_card(&boxes, "chat-foot-row", &when);
                 let (row, edge) = (boxes["chat-foot-row"], boxes["chat-edge"]);
-                assert!((row.1 + row.3 / 2.0 - card.1).abs() < 0.5, "the line is {} from the card's top edge {when}", row.1 + row.3 / 2.0 - card.1);
+                assert!((row.1 + row.3 - card.1).abs() < 0.5, "the strip's bottom is {} from the card's top edge {when}", row.1 + row.3 - card.1);
                 let chips: Vec<(f32, f32, f32, f32)> = cards.iter().map(|(chip, _)| boxes[*chip]).collect();
                 let mut after = edge.0 + edge.2;
                 for (at, (chip, _)) in chips.iter().zip(cards) {
@@ -944,8 +946,9 @@ fn the_plan_is_over_the_field_only_while_its_card_is_out_of_sight_and_is_gone_wh
         let looked = |window: &mut Window, cx: &mut App| drawn_at(window, cx, 860.0);
         let boxes = looked(window, cx);
         let chip = *boxes.get("chat-foot-chip-plan").unwrap_or_else(|| panic!("the plan is a chip with the card of the plan out of sight: {:?}", names_with(&boxes, "chat-foot")));
-        // Pinned to the new fact (fix206): the chip stands on the card's top edge, half over it, and no longer wholly over it.
-        assert!((chip.1 + chip.3 / 2.0 - boxes["chat-field"].1).abs() <= 1.0, "the plan is on the field's top edge: {chip:?} on {:?}", boxes["chat-field"]);
+        // Pinned to the new fact (fix206): the chip stands on the card's top edge, half over it, and no longer wholly over it. Mended to the newest fact (build326, his A948e of
+        // 2026-11-17): the chip is in the strip that stands on the edge, in the middle of it, and none of it is across the edge.
+        assert!((chip.1 + chip.3 / 2.0 - strip_middle(boxes["chat-field"])).abs() <= 1.0, "the plan is in the strip on the field's top edge: {chip:?} on {:?}", boxes["chat-field"]);
         // Back at the card, the chip is gone.
         view.update(cx, |view, cx| view.list.update(cx, |list, cx| list.scroll_to_item(at, cx)));
         let boxes = looked(window, cx);
@@ -1020,12 +1023,13 @@ fn the_offers_are_as_wide_as_the_card_and_8_points_over_the_working_line_that_is
             cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
             with_the_offers_open(cx, handle, &view, width, |boxes| {
                 as_wide_as_the_card(boxes, "chat-offers", &when);
-                // The highest of what stands on the card is the working line (over the plan, over the queue): the list does not run into it.
-                let (list, edge) = (boxes["chat-offers"], boxes["chat-edge"]);
+                // The highest of what stands on the card is the strip (the working line, the plan and the queue are in it): the list does not run into it. Mended to the newest fact
+                // (build326, his A948e of 2026-11-17): the list ends 8 points over the strip, which stands on the card and is `STRIP` high, and not 8 over the working line that stood half over it.
+                let (list, field) = (boxes["chat-offers"], boxes["chat-field"]);
                 assert!(
-                    (edge.1 - (list.1 + list.3) - S2).abs() < 0.5,
-                    "the offers end {} over the working line, the highest of what stands on the card, and should end {S2} {when}",
-                    edge.1 - (list.1 + list.3)
+                    (strip_top(field) - (list.1 + list.3) - S2).abs() < 0.5,
+                    "the offers end {} over the strip, the highest of what stands on the card, and should end {S2} {when}",
+                    strip_top(field) - (list.1 + list.3)
                 );
             });
         }
@@ -1053,8 +1057,9 @@ fn the_working_line_sits_on_the_cards_top_edge_as_far_in_as_the_cards_own_words(
                 let boxes = drawn_at(window, cx, width);
                 let (card, edge) = (boxes["chat-field"], boxes["chat-edge"]);
                 assert!(!boxes.contains_key("plan-strip") && !boxes.contains_key("chat-queued-strip"), "nothing docks to the card {when}");
-                // Its middle is on the card's top edge, and it starts as far in as the card's own words.
-                assert!((edge.1 + edge.3 / 2.0 - card.1).abs() < 0.75, "the working line's middle is {} under the card's top {when}", edge.1 + edge.3 / 2.0 - card.1);
+                // Its middle is the middle of the strip that stands on the card's top edge (mended to the newest fact, build326, his A948e of 2026-11-17: it was on the edge), and it
+                // starts as far in as the card's own words.
+                assert!((edge.1 + edge.3 / 2.0 - strip_middle(card)).abs() < 0.75, "the working line's middle is {} from the middle of the strip {when}", edge.1 + edge.3 / 2.0 - strip_middle(card));
                 assert!((edge.0 - (card.0 + S3)).abs() < 0.5, "the working line is {} in from the card's edge {when}", edge.0 - card.0);
             })
             .unwrap();
@@ -1071,12 +1076,13 @@ fn the_offers_stand_8_points_over_the_working_line_that_is_half_over_the_card(cx
             cx.update_window(handle, |_, _, cx| view.update(cx, |view, cx| view.set_theme(Theme::new(appearance), cx))).unwrap();
             with_the_offers_open(cx, handle, &view, width, |boxes| {
                 as_wide_as_the_card(boxes, "chat-offers", &when);
-                // The line is half over the card, so the list stands 8 points over the line and not over the card: it does not run into it.
-                let (list, edge) = (boxes["chat-offers"], boxes["chat-edge"]);
+                // The strip stands on the card, so the list stands 8 points over the strip and not over the card: it does not run into it. Mended to the newest fact (build326, his A948e
+                // of 2026-11-17): it was 8 over the line that stood half over the card.
+                let (list, field) = (boxes["chat-offers"], boxes["chat-field"]);
                 assert!(
-                    (edge.1 - (list.1 + list.3) - S2).abs() < 0.5,
-                    "the offers end {} over the working line and should end {S2} {when}",
-                    edge.1 - (list.1 + list.3)
+                    (strip_top(field) - (list.1 + list.3) - S2).abs() < 0.5,
+                    "the offers end {} over the strip and should end {S2} {when}",
+                    strip_top(field) - (list.1 + list.3)
                 );
             });
         }

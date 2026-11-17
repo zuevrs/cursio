@@ -835,7 +835,8 @@ fn a_suggested_file_stands_between_the_row_and_the_card_and_covers_neither_and_i
         // Pinned to the new fact (fix206): the chip stands ON the card's top edge, half over it, in a line that takes no room, so the row of the room keeps
         // its 8 points clear of the line (`room_row`) and the chip is under the row, with the card as far under its middle as the line's half height.
         assert!(bottom(row) + S2 <= chip.1 + 0.5, "the chip is under the row, 8 points clear of it: {row:?} {chip:?}");
-        assert!((chip.1 + chip.3 / 2.0 - card.1).abs() <= 1.0, "and on the card's top edge: {chip:?} {card:?}");
+        // Mended to the newest fact (build326, his A948e of 2026-11-17): the chip is in the strip that stands ON the card's top edge, in the middle of it.
+        assert!((chip.1 + chip.3 / 2.0 - super::files_strip_docked::strip_middle(card)).abs() <= 1.0, "and in the strip on the card's top edge: {chip:?} {card:?}");
         assert!(chip.3 >= crate::controls::HIT - 0.5, "a hit tall: {chip:?}");
         let (old_room, room) = (at(&rest, "chat-state-room"), at(&now, "chat-state-room"));
         assert!(((old_room.1 + old_room.3 / 2.0) - (room.1 + room.3 / 2.0)).abs() <= 1.5, "the block stays centred with the chip in it: {old_room:?} then {room:?}");

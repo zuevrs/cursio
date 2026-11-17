@@ -2,12 +2,15 @@
 //! above it at another", and his way A of the same day): on the card's top edge, half over it, in ONE line, the pill first and the chips after it. The line is
 //! no row of the foot and takes no height, so nothing moves when a chip comes or goes. Before this the pill was a lip on the edge while no chip was there and
 //! jumped into a row of its own above the card, with air under it, as soon as one came, and a pane that had no room for the row lifted the Thread by its height.
+//! Mended to the new fact (build326, his A948e of 2026-11-17): the line is ONE strip that stands ON the field's top edge (its bottom edge is the field's top edge, which
+//! `files_strip_docked` pins), and the pill and the chips are centred in it, half way between its own line and the field's top edge, not on the edge itself.
 //!
 //! No agent runs: the Thread is told by hand.
 
 use super::edit_and_revert::Boxes;
 use super::follow_and_line::{hear, thread_at_work};
 use super::follow_idle::{moment, moved};
+use super::files_strip_docked::{strip_middle, STRIP};
 use super::foot_height::drawn_in;
 use super::*;
 use crate::chat::{Quiet, QuietKey};
@@ -117,8 +120,8 @@ fn the_pill_and_the_card_do_not_move_by_a_point_when_a_chip_comes_and_the_line_t
     }
 }
 
-/// The pill, the chips and the line that holds them are centred on the card's top edge, the pill is first and the chips follow in the order of the row, a gap
-/// apart, all inside the card's width: one line, whatever it holds.
+/// The pill and the chips are centred in the strip that stands on the card's top edge (mended to the new fact, build326: they were centred on the edge), the pill is first
+/// and the chips follow in the order of the row, a gap apart, all inside the card's width: one line, whatever it holds.
 #[gpui_kit::test]
 fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_first(cx: &mut TestAppContext) {
     for width in WIDTHS {
@@ -127,18 +130,20 @@ fn the_pill_and_every_chip_stand_on_the_cards_top_edge_in_one_line_the_pill_firs
         for (what, boxes, has_chips) in [("the pill alone", &alone, false), ("Undo off said, no chip", &with_undo, false), ("a plan, after Undo off", &with_plan, true)] {
             let when = format!("{width} wide, with {what}");
             let (card, pill) = (boxes["chat-field"], boxes["chat-edge"]);
-            assert!((middle(pill) - card.1).abs() < 0.5, "{when}: the pill's middle is {} from the card's top edge: {pill:?} on {card:?}", middle(pill) - card.1);
+            // To three quarters of a point and not to a half (build326): what the strip holds stands in 27 points under the strip's own line, and layout puts a box on a whole point,
+            // so a pill of 26 or a chip of 24 is half a point from the middle that the 27 have.
+            assert!((middle(pill) - strip_middle(card)).abs() <= 0.75, "{when}: the pill's middle is {} from the middle of the strip: {pill:?} on {card:?}", middle(pill) - strip_middle(card));
             assert!((pill.0 - (card.0 + S3)).abs() < 0.5, "{when}: the line is S3 in from the card's left side, and the pill is its first thing: {pill:?} on {card:?}");
             let chips: Vec<(String, (f32, f32, f32, f32))> =
                 boxes.iter().filter(|(name, _)| name.starts_with("chat-foot-chip-")).map(|(name, at)| (name.clone(), *at)).collect();
             assert_eq!(chips.is_empty(), !has_chips, "{when}: the chips are there where they were told and not before: {chips:?}");
             for (name, at) in &chips {
-                assert!((middle(*at) - card.1).abs() < 0.5, "{when}: {name} is centred {} from the card's top edge: {at:?} on {card:?}", middle(*at) - card.1);
+                assert!((middle(*at) - strip_middle(card)).abs() <= 0.75, "{when}: {name} is centred {} from the middle of the strip: {at:?} on {card:?}", middle(*at) - strip_middle(card));
                 assert!(pill.0 + pill.2 + 8.0 <= at.0 + 0.5, "{when}: {name} comes after the pill, a gap apart: {pill:?} {at:?}");
                 assert!(at.0 + at.2 <= card.0 + card.2 - S3 + 0.5, "{when}: {name} ends S3 before the card's right side: {at:?} on {card:?}");
             }
             if let Some(row) = boxes.get("chat-foot-row") {
-                assert!((middle(*row) - card.1).abs() < 0.5, "{when}: the line is centred on the card's top edge: {row:?} on {card:?}");
+                assert!((row.1 + row.3 - card.1).abs() < 0.5 && (row.3 - STRIP).abs() < 0.5, "{when}: the strip stands on the card's top edge, its bottom is the card's top and it is {STRIP} high: {row:?} on {card:?}");
                 assert!(same((row.0, 0.0, row.2, 0.0), (card.0, 0.0, card.2, 0.0)), "{when}: the line is as wide as the card: {row:?} on {card:?}");
             }
         }

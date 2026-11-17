@@ -294,7 +294,11 @@ impl ChatView {
         let margin = self.column_margin();
         // Where the foot of what sticks to the top is drawn in this frame, for the rows to be cut at where the pane is see-through (`cursor::below_stand`).
         let foot = cursor::Foot::default();
+        // How far the strip on the field's top edge lifts the way back to the latest over where it stands without one: told below, once the strip is known, and read when the
+        // pill is drawn, which is after this.
+        let strip_reach: std::rc::Rc<std::cell::Cell<f32>> = Default::default();
         let rows = {
+            let pill_reach = strip_reach.clone();
             let (terminal, view, mono) = (terminal.clone(), view.clone(), mono.clone());
             let unread = self.unread;
             let scrolled_up = self.list.read(cx).is_scrolled_up();
@@ -398,8 +402,9 @@ impl ChatView {
                     .rounded_full()
                     .h(px(PILL + 2.0))
                     .px(px(S3))
-                    // Clear of the pills that stand on the top edge of the field, which reach up into the list by half their height.
-                    .mb(px(S2))
+                    // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
+                    // no strip as far over the foot as the scroller lifts it (one rem) and S2 more.
+                    .mb(px(S2 + pill_reach.get()))
                     .text_size(px(META))
                     .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() });
                 if scrolled_up {
@@ -655,12 +660,17 @@ impl ChatView {
         let band = self.states.update(cx, |states, cx| states.band(false, band_height, cx));
         // The foot row under the card (`slots::Bar::new` with `foot`): the same in an empty Thread and in one with messages, and none where a band stands in the card's place.
         let foot_row = if band.is_none() { self.foot_row(agent_up && !working, &frame, cx) } else { None };
-        // The working line and the chips of the row are ONE line on the card's top edge, half over it, the working line first (`foot_chips`): it is no part of
-        // the flow, so nothing moves when a chip comes or goes, and it stands in the same place whatever it holds.
+        // The working line and the chips of the row are ONE strip that stands on the field's top edge, the working line first (`foot_chips`): as wide as the field, its
+        // bottom edge the field's top edge, with nothing of it over the field's border. It is no part of the flow, so nothing moves when a chip comes or goes, and it
+        // stands in the same place whatever it holds.
         let over = self.foot(asking.is_some(), working, band.is_none(), status, window, cx);
-        // The list of what can be named stands 8 points over what is highest over the card, which is the line: half of it is over the card, so the list
-        // clears that half and not only the card.
-        let lift = if over.line.is_some() { CHIP / 2.0 } else { 0.0 };
+        // Where the program ended a band stands in the field's place: a strip that stands on it squares the band's top as it squares the field's, for the two are one block.
+        let band = if over.docked && band.is_some() { self.states.update(cx, |states, cx| states.band(true, band_height, cx)) } else { band };
+        // The list of what can be named stands 8 points over what is highest over the card, which is the strip: all of it is over the card, so the list clears the
+        // strip and not only the card, and so do the strips that stand over the field in the flow (below).
+        let lift = if over.line.is_some() { foot_chips::STRIP } else { 0.0 };
+        // The way back to the latest stands S2 over the strip: the scroller lifts it one rem (16) and its renderer adds the rest.
+        strip_reach.set((lift - 16.0).max(0.0));
         // Where the field stands: in the middle of the pane, or at the foot, where a list of offers that would reach over the head puts it.
         let middle = self.field_stands(wants_middle, lift) == newroom::Stand::Middle;
         let offers = self.offers_list(lift, cx);
@@ -699,15 +709,18 @@ impl ChatView {
                     )
                 })
         });
-        // The card is a panel (14): all four of its corners are round, for nothing docks to its top any more (the plan, the queued lines and the roster
-        // of the agents are cards over the row of chips).
+        // The card is a panel (14): all four of its corners are round (the plan, the queued lines and the roster of the agents are cards over the row of chips), but
+        // where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square there, and the two are one block with no notch
+        // where they meet.
         let radius = design::R_PANEL;
+        let docked = over.docked;
         let outline = div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
             .rounded(px(radius))
+            .when(docked, |outline| outline.rounded_t(px(0.0)))
             .border_1()
             .border_color(to);
         // Known by name while it is drawn, so that a script can see that the keyboard has the field.
@@ -732,6 +745,7 @@ impl ChatView {
             .flex()
             .flex_col()
             .rounded(px(radius))
+            .when(docked, |field| field.rounded_t(px(0.0)))
             .bg(field_ground(theme))
             .when(self.local, |this| {
                 // A file that is dragged over the field lifts its fill by the design's one wash (6 per cent of the text), as the card of a question that takes files does
@@ -758,31 +772,34 @@ impl ChatView {
             Some(band) => band,
             None => field,
         };
+        // What stands over the field in the flow clears the strip that stands on it (`lift`), as the tray of what runs does: the strip lies over the last points of what is
+        // under them and would cover their words. Where there is no strip nothing is added, and they stand as they stood.
+        let clear = move |piece: AnyElement| if lift > 0.0 { div().w_full().min_w_0().pb(px(lift)).child(piece).into_any_element() } else { piece };
         // An omp that died in the middle of a turn and was opened again: one quiet strip over the field with the way to go on (`continue_where.rs`, D5).
-        let continuing = self.continue_strip(asking.is_some(), cx);
+        let continuing = self.continue_strip(asking.is_some(), cx).map(clear);
         // What a switch of agent would end, asked once over the field where the agent left programs running (`leaving.rs`, b2080): it lists the same programs as the tray and
-        // stands in its place.
-        let leaving = self.leaving_strip(asking.is_some(), cx);
+        // stands in its place, so it clears the strip as the tray does.
+        let leaving = self.leaving_strip(asking.is_some(), cx).map(clear);
         // What the agent left running, in the open over the field with a Stop each, only while there is one (`tray.rs`, b1422).
         let tray = self.tray_strip(asking.is_some() || leaving.is_some(), lift, cx);
         // The one line that says the folder is on another branch than the Thread, only while it is (`branch_notice.rs`): told, never acted on.
-        let notice = self.notice_strip(asking.is_some(), cx);
+        let notice = self.notice_strip(asking.is_some(), cx).map(clear);
         // The words of an answer that a question took with it when it went, given back in one line with a way to put them in the field (`ask_dock/lost_answer.rs`, b2079).
-        let lost = self.lost_strip(asking.is_some(), cx);
+        let lost = self.lost_strip(asking.is_some(), cx).map(clear);
         let composer = in_column(
             div()
                 .flex()
                 .flex_col()
-                .children(asking)
+                .children(asking.map(clear))
                 .children(continuing)
                 .children(leaving)
                 .children(tray)
                 .children(notice)
                 .children(lost)
-                // What stands on the card: the line of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
+                // What stands on the card: the strip of the working line and the chips, which hold what the strips held, on its top edge and out of the flow, and the
                 // list of offers, which is as wide as the card and ends 8 points over the top of what is highest over it. The glide of the field
                 // (`newroom::slide`) takes the place of the field from this box. The card that a chip has open is before the field in the tree, so that its stops of
-                // the Tab key stay before the field's, as the row's were; the line is after it, so that its lower half lies over the card.
+                // the Tab key stay before the field's, as the row's were; the strip is after it.
                 .child(
                     self.card_known(
                         div()

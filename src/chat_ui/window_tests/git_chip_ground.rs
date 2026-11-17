@@ -1,6 +1,10 @@
-//! The line over the field that says where the git work stands (`Not committed` and its button) is a chip that stands half over the card's top edge, and a chip keeps an
-//! opaque fill there (`foot_chips`): on the see-through `theme.chip` the card's border ran through its words (b2017). The proof is the pixels of the border's row: what is
+//! The line over the field that says where the git work stands (`Not committed` and its button) was a chip that stood half over the card's top edge, and a chip kept an
+//! opaque fill there (`foot_chips`): on the see-through `theme.chip` the card's border ran through its words (b2017). The proof was the pixels of the border's row: what is
 //! painted last over it, inside the line, is a fill that nothing shows through.
+//!
+//! Mended to the new fact (build326, his A948e of 2026-11-17): the line is a chip in the strip that stands ON the card's top edge, so none of it is across the edge and the
+//! border cannot run through its words, whatever it is filled with. The proof is the box, which ends where the card begins, and the pixels of the border's row at the line:
+//! the border is drawn there whole, and nothing opaque is painted over it.
 
 use super::composer_and_bar::frames_of;
 use super::*;
@@ -32,7 +36,7 @@ fn the_card_border_does_not_run_through_the_words_of_the_git_line_over_the_field
         let boxes = frames_of(window, cx);
         let line = *boxes.get("chat-git-bar").unwrap_or_else(|| panic!("the line is over the field: {:?}", names_with(&boxes, "chat-")));
         let card = *boxes.get("chat-field").expect("the card of the field is drawn");
-        assert!(line.1 < card.1 && line.1 + line.3 > card.1, "the line stands half over the card's top edge: line {line:?}, card {card:?}");
+        assert!(line.1 + line.3 <= card.1 + 0.5, "the line stands wholly over the card's top edge, in the strip: line {line:?}, card {card:?}");
 
         // The row of pixels that the card's border is drawn in, a few points into the words of the line (not on its button).
         let scale = window.scale_factor();
@@ -59,8 +63,8 @@ fn the_card_border_does_not_run_through_the_words_of_the_git_line_over_the_field
             .unwrap_or_else(|| panic!("the card's border is drawn in this row ({x}, {y}): {} quads cover it", over_the_point.len()));
         let after: Vec<f32> = over_the_point[border + 1..].iter().map(|quad| quad.background.as_solid().map_or(0.0, |fill| fill.a)).collect();
         assert!(
-            after.iter().any(|alpha| *alpha >= 0.999),
-            "after the card's border (the {border}th painted here) nothing opaque is painted in the line's own box, so the border shows through its words: {after:?}"
+            after.iter().all(|alpha| *alpha < 0.999),
+            "after the card's border (the {border}th painted here) something opaque is painted over it at the line, which should stand over the edge and not across it: {after:?}"
         );
     })
     .unwrap();
