@@ -668,7 +668,7 @@ impl ModelMenu {
 
     /// Says what is on now in each row again, from the agent's settings as they are at this draw: a choice that is made on the block of the
     /// levels leaves the menu open (so that the choice and the show of the top stop are seen), and a choice in a list of the agent's own can
-    /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open.
+    /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open (where the agent lists other parts the menu shuts).
     fn read_values(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.view.upgrade() else { return };
         let Some(live) = live_control(&chat, cx) else { return };
@@ -700,6 +700,11 @@ impl ModelMenu {
         }
         if fresh.len() == self.rows.len() && fresh.iter().zip(&self.rows).all(|(now, was)| now.part == was.part) {
             self.rows = fresh;
+        } else {
+            // The agent lists other parts now (levels that went or came, a choice of the window that went or came): a row that is left would open a list that the agent no longer has,
+            // and a part that has no row cannot be reached from this menu. The menu shuts, and the next one is made of what the agent says now.
+            cx.emit(DismissEvent);
+            return;
         }
         // The head's own list says what the agent says now, too.
         if let Some(head) = self.head.clone() {
