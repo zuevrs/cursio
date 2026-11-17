@@ -6,6 +6,7 @@
 use super::mentions_and_drafts::click_on;
 use super::menus_and_slash::{close_menu, drawn_again, levels_of, menu_boxes, models_of, names_with, open_menu};
 use super::model_agent_tabs::{tell as tell_agents, window_of};
+use super::models_odd_picks::row_name;
 use super::*;
 use crate::chat_options::{self, fixtures};
 use crate::chat_ui::agent_list::{AgentList, AgentRow};
@@ -162,6 +163,8 @@ fn with_sixty_models_every_dialect_has_a_field_and_a_press_asks_for_the_row_that
         let boxes = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_at(who, &items));
         assert!(boxes.contains_key("chat-model-search"), "{label}: sixty models have a field to search in: {:?}", names_with(&boxes, "chat-"));
         opened += 1;
+        // The list opens scrolled to the model in use (`presses_to_in_use`), which the frames after the one that opened it draw.
+        let boxes = seen(cx, handle);
         // Where the model in use stands: in the list's frame (`chat-model-side` beside a menu, the window where the agent has the one list) or out of it.
         let in_use = format!("chat-setting-{id}-vendor-model-45");
         let (top, bottom) = boxes.get("chat-model-side").map_or((0.0, 760.0), |frame| (frame.1, frame.1 + frame.3));
@@ -170,12 +173,13 @@ fn with_sixty_models_every_dialect_has_a_field_and_a_press_asks_for_the_row_that
             Some(row) if !in_sight(row, top, bottom) => out_of_sight.push(format!("{label}: at {row:?} of a list from {top} to {bottom}")),
             Some(_) => {}
         }
-        // A press on a row asks for the model of that row, and no other.
-        let wanted = format!("chat-setting-{id}-vendor-model-3");
+        // A press on a row asks for the model of that row, and no other. MENDED for the list that opens at the model in use: the first rows are above the sight of the list now, so
+        // the row that is pressed is the one that stands just above the model in use (it is in sight with it).
+        let wanted = format!("chat-setting-{id}-vendor-model-44");
         if boxes.contains_key(&wanted) {
             forget_told();
             click(cx, handle, &wanted);
-            assert_eq!(asked(), [(id.clone(), "vendor/model-3".to_string())], "{label}: the row that was pressed is the model that is asked for");
+            assert_eq!(asked(), [(id.clone(), "vendor/model-44".to_string())], "{label}: the row that was pressed is the model that is asked for");
         }
         shut(cx, handle);
     }
@@ -205,6 +209,139 @@ fn with_the_row_of_tabs_sixty_models_are_found_by_a_word_and_a_press_asks_for_th
     forget_told();
     click(cx, handle, &in_use);
     assert_eq!(asked(), [(id, "vendor/model-45".to_string())], "a press asks for the model of the row");
+}
+
+/// The agent's settings with sixty models and no others, the last of them in use: a list that opens at its top has the model in use out of its sight.
+fn sixty_with_the_last_in_use(items: Vec<chat::Setting>) -> Vec<chat::Setting> {
+    items
+        .into_iter()
+        .map(|mut setting| {
+            if setting.id == "model" || setting.category == "model" {
+                setting.choices = (0..60).map(|at| chat::Choose { value: format!("vendor/model-{at}"), name: format!("Model {at}"), note: String::new(), group: String::new() }).collect();
+                setting.current = "vendor/model-59".into();
+            }
+            setting
+        })
+        .collect()
+}
+
+/// The window's list when `who` is the Thread's agent and another is ready too: the first menu has the row of tabs.
+fn ready_with(who: &'static str) -> AgentList {
+    let other = if who == "Codex" { "Claude Code" } else { "Codex" };
+    AgentList { rows: vec![ready(who, true), ready(other, false)], current: who.into(), ..AgentList::default() }
+}
+
+/// The box that the open list shows its rows in: the list under the row of tabs where there is one, else the menu that stands over the column `x` (the narrowest box of a menu that
+/// reaches across it, so that the first menu beside the list is not taken for it). A row that is out of the box is over or under it, and is in its column still.
+fn list_frame(window: &Window, boxes: &Boxes, x: f32) -> Option<(f32, f32, f32, f32)> {
+    if let Some(frame) = boxes.get("chat-model-inline-list") {
+        return Some(*frame);
+    }
+    gpui_kit::base::test_support::snapshots(window)
+        .iter()
+        .filter(|snapshot| snapshot.role() == Some(gpui_kit::Role::Menu))
+        .map(|snapshot| snapshot.bounds())
+        .map(|frame| (f32::from(frame.origin.x), f32::from(frame.origin.y), f32::from(frame.size.width), f32::from(frame.size.height)))
+        .filter(|frame| frame.0 <= x && x <= frame.0 + frame.2)
+        .min_by(|a, b| (a.2 * a.3).total_cmp(&(b.2 * b.3)))
+}
+
+/// Whether the middle of `row` is inside the box `on` (the row that the arrows are on holds the row that the probe names).
+fn within_box(row: (f32, f32, f32, f32), on: (f32, f32, f32, f32)) -> bool {
+    let middle = row.1 + row.3 / 2.0;
+    on.1 <= middle && middle <= on.1 + on.3
+}
+
+/// The box of the row of the library's list that the arrows are on, where one is.
+fn lit_box(window: &Window) -> Option<(f32, f32, f32, f32)> {
+    let lit: Vec<(f32, f32, f32, f32)> = gpui_kit::base::test_support::snapshots(window)
+        .iter()
+        .filter(|row| row.role() == Some(gpui_kit::Role::MenuItem) && row.selected() == Some(true))
+        .map(|row| row.bounds())
+        .map(|frame| (f32::from(frame.origin.x), f32::from(frame.origin.y), f32::from(frame.size.width), f32::from(frame.size.height)))
+        .collect();
+    assert!(lit.len() <= 1, "one row is lit at a time: {lit:?}");
+    lit.first().copied()
+}
+
+/// A list of sixty models with the last in use opens with that row in sight, in the first frame after it opens: in the list beside the first menu, in the one list that a chip opens
+/// at once, and under the row of tabs, in each dialect (a lit row in the first screenful changes nothing, and this one is far past it).
+#[gpui_kit::test]
+fn a_list_of_sixty_opens_with_the_model_in_use_in_sight_in_every_dialect_with_and_without_the_row_of_tabs(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view, _clock) = window_of(cx);
+    let (mut opened, mut under_tabs, mut out_of_sight) = (0, 0, Vec::new());
+    for tabbed in [false, true] {
+        for (label, who, said) in dialects() {
+            // omp's row of the models opens omp's own window of models (`omp_model_sheet`), which is no list of the menu.
+            if who == "omp" {
+                continue;
+            }
+            let items = sixty_with_the_last_in_use(fixtures::learned(&said));
+            let (id, at) = (model_id(who, &items), chip_at(who, &items));
+            let cell = format!("{label}{}", if tabbed { " under the row of tabs" } else { "" });
+            step(cx, handle, close_menu);
+            let boxes = if tabbed {
+                view.update(cx, |view, _| view.set_agents_source(std::rc::Rc::new(move |_: &gpui_kit::App| Some(ready_with(who)))));
+                step(cx, handle, |window, cx| {
+                    window.resize(gpui_kit::size(px(860.0), px(760.0)));
+                    window.bounds_changed(cx);
+                    open_menu(window, cx, &terminal, &view, who, &items, at)
+                })
+            } else {
+                menu_boxes(cx, handle, &terminal, &view, who, &items, at)
+            };
+            if !boxes.contains_key("chat-model-search") {
+                out_of_sight.push(format!("{cell}: no list with a field opened: {:?}", names_with(&boxes, "chat-")));
+                continue;
+            }
+            // The row of tabs is there where the window can switch the agent and the chip opens the first menu (an agent that has only the models to choose opens that list at once).
+            let has_tabs = boxes.contains_key("chat-model-tabs");
+            assert!(tabbed || !has_tabs, "{cell}: a row of tabs where the window does not switch the agent");
+            under_tabs += usize::from(has_tabs);
+            opened += 1;
+            // The list is beside a row of the first menu where that has the row of the models (an agent that has only the models opens that list at once, as the menu of the chip).
+            let beside = boxes.contains_key("chat-model-row-model");
+            // The frames after the one that opened it: what is done once that frame is over (the menu's walk to the row) is done by now. The list under the row of tabs is laid out a few
+            // draws after the menu opens, and the draw that finds it laid out scrolls it: it is given two frames more.
+            let mut boxes = seen(cx, handle);
+            if tabbed {
+                boxes = seen(cx, handle);
+            }
+            let row = boxes.get(&row_name(&id, "vendor/model-59")).copied();
+            let frame = step(cx, handle, |window, _| list_frame(window, &boxes, row.map_or(0.0, |row| row.0 + row.2 / 2.0)));
+            match (row, frame) {
+                (Some(row), Some(frame)) if in_sight(row, frame.1, frame.1 + frame.3) => {}
+                (row, frame) => out_of_sight.push(format!("{cell}: the model in use is at {row:?} of a list at {frame:?}")),
+            }
+            // In the list of the library the arrows are on that row (Return takes it, and the first press of the arrow down goes on from it), and not on the one before or after it.
+            if !tabbed {
+                let on = step(cx, handle, |window, _| lit_box(window));
+                match (row, on) {
+                    (Some(row), Some(on)) if within_box(row, on) => {}
+                    (row, on) => out_of_sight.push(format!("{cell}: the arrows are on {on:?} and the model in use is at {row:?}")),
+                }
+            }
+            // The list that the keys open is the same (Escape shuts the list and the menu stays, and Right opens the list of the row that is lit, with the keyboard in it): the first
+            // frames draw it, and the walk that follows them is drawn by the next.
+            if !tabbed && beside {
+                key(cx, handle, "escape");
+                key(cx, handle, "right");
+                seen(cx, handle);
+                let again = seen(cx, handle);
+                let row = again.get(&row_name(&id, "vendor/model-59")).copied();
+                let frame = step(cx, handle, |window, _| list_frame(window, &again, row.map_or(0.0, |row| row.0 + row.2 / 2.0)));
+                let on = step(cx, handle, |window, _| lit_box(window));
+                match (row, frame, on) {
+                    (Some(row), Some(frame), Some(on)) if in_sight(row, frame.1, frame.1 + frame.3) && within_box(row, on) => {}
+                    (row, frame, on) => out_of_sight.push(format!("{cell}, by the keys: the model in use is at {row:?} of a list at {frame:?} and the arrows are on {on:?}")),
+                }
+            }
+        }
+        step(cx, handle, close_menu);
+    }
+    eprintln!("sixty models, the last in use: {opened} lists, the model in use out of sight in {out_of_sight:#?}");
+    assert!(opened >= 16 && under_tabs >= 6, "the lists were opened ({opened}, {under_tabs} under the row of tabs): {out_of_sight:#?}");
+    assert!(out_of_sight.is_empty(), "{out_of_sight:#?}");
 }
 
 // ---- the agent says another list under an open menu ---------------------------------------------------------------------------------------

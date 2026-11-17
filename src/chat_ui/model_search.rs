@@ -9,13 +9,18 @@
 //! the frame are the menu of the mode's and of every other setting's, and Escape closes it as it closes every menu, where a `Command`
 //! has rows, a check at the other end and a frame of its own, and clears its query before it closes. The price is that the field scrolls
 //! with the rows (a menu has no head that stays) and that a menu cannot be told which row to light: `highlight` says how that is done
-//! without.
+//! without, and a list that opens with the model in use far down it is walked to that row the same way (`presses_to_in_use`).
 
 use super::*;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// How high the well of the field is. Its corners are the small ones of the ladder, as every field inside a menu's own corner of 10.
 pub(super) const FIELD: f32 = 28.0;
+
+/// How many rows of a list that opens at its top are surely in sight, whatever stands between them (a label of a group, the field): a model in use among them is seen as the list opens,
+/// and nothing needs to move for it.
+const FIRST_SCREEN: usize = 6;
 
 /// One line of a list of the menu of the model, in the order it is drawn.
 #[derive(Debug, PartialEq, Eq)]
@@ -82,6 +87,21 @@ pub(super) fn plan<'a>(control: &'a chat_options::ModelControl, query: &str) -> 
     out
 }
 
+/// How many presses of the arrow down light the model in use in a list that opens with no row lit and the model in use out of the first rows (`FIRST_SCREEN`): the first press goes to the
+/// field, which a menu begins at, and then one for each row that can be chosen up to the model (a model, Fast mode), and one more to light it. A label of a group or a rule is passed by, and
+/// the field is the one row that is not in `lines`. None where no model is in use, or it is among the first rows: the list opens at its top and there is nothing to walk to.
+pub(super) fn presses_to_in_use(lines: &[Line<'_>]) -> Option<usize> {
+    let mut before = 0;
+    for line in lines {
+        match line {
+            Line::Model(row) if row.current => return (before >= FIRST_SCREEN).then_some(before + 2),
+            Line::Model(_) | Line::Fast(_) => before += 1,
+            _ => {}
+        }
+    }
+    None
+}
+
 /// What the list of `Effort` lists: the levels the agent has for how much the model thinks, in its own order, and under them in small
 /// print what the agent says of them where it says something (omp, of a model that has no levels of its own to choose).
 pub(super) fn levels_plan(control: &chat_options::ModelControl) -> Vec<Line<'_>> {
@@ -96,21 +116,26 @@ pub(super) fn context_plan(control: &chat_options::ModelControl) -> Vec<Line<'_>
 /// A menu that begins with a field to search in. `fill` puts the rest of the menu in for what is typed so far (nothing, when it opens);
 /// it is the same for every query, so that the menu has one shape and the field is all that is added. When the words change the menu is
 /// made again, with the field the same one, and the first row that is left is the one that is lit: Enter takes it. `view` is the chat,
-/// which is told where the field is once the keyboard is in it, for a script's `type` to say its words there.
+/// which is told where the field is once the keyboard is in it, for a script's `type` to say its words there. `walk` is how many presses of the arrow down
+/// light the model in use where it is far down the list (`presses_to_in_use`): the menu is walked to it as it is first drawn, so that it opens with that row
+/// in sight, and the keyboard is on that row and not on the field.
 pub(super) fn with_field(
     menu: PopupMenu,
     window: &mut Window,
     cx: &mut Context<PopupMenu>,
     live: LiveTheme,
     view: WeakEntity<ChatView>,
+    walk: Option<usize>,
     fill: impl Fn(PopupMenu, &str) -> PopupMenu + 'static,
 ) -> PopupMenu {
     let field = cx.new(|cx| Field::new("Search models", live.get(), 12.5, window, cx));
     let focus = field.read(cx).focus.clone();
     let known = field.downgrade();
+    // The walk is made once, by the first draw of the field's row: it is the first time that the menu is on the screen to take the presses.
+    let (walks, walk) = (walk.is_some(), Rc::new(Cell::new(walk)));
     // The field is given to what makes the menu each time, not kept by it: what the field's listener holds lives as long as the field, and
     // a field that held itself would never be let go of when its menu is shut.
-    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, live.clone())), query));
+    let build = Rc::new(move |menu: PopupMenu, query: &str, field: &Entity<Field>| fill(menu.item(field_item(field, live.clone(), walk.clone())), query));
     {
         let build = build.clone();
         cx.subscribe_in(&field, window, move |menu: &mut PopupMenu, field, _: &FieldEvent, window, cx| {
@@ -124,7 +149,10 @@ pub(super) fn with_field(
     // is searched for, and the first press of the arrow down begins at the first row.
     window.defer(cx, move |window, cx| {
         focus.focus(window, cx);
-        press_down(1, window, cx);
+        // A menu that is walked to the model in use (`walk`) is walked from where it begins, with no row lit.
+        if !walks {
+            press_down(1, window, cx);
+        }
         view.update(cx, |chat, _| chat.model_search = Some(known)).ok();
     });
     build(menu, "", &field)
@@ -146,9 +174,13 @@ fn press_down(times: usize, window: &mut Window, cx: &mut App) {
 
 /// The row of the field: a well that the words go into, with the magnifier before them. It cannot be chosen and is not lit when it is
 /// pointed at; it is `chat-model-search` to a script.
-fn field_item(field: &Entity<Field>, live: LiveTheme) -> PopupMenuItem {
+fn field_item(field: &Entity<Field>, live: LiveTheme, walk: Rc<Cell<Option<usize>>>) -> PopupMenuItem {
     let field = field.clone();
-    PopupMenuItem::element(move |_, _| {
+    PopupMenuItem::element(move |window, cx| {
+        // An action reaches only what has been drawn: the arrows are pressed when this draw is over, and the menu scrolls to the row that the last of them lights.
+        if let Some(presses) = walk.take() {
+            window.defer(cx, move |window, cx| press_down(presses, window, cx));
+        }
         let theme = live.get();
         let well = div()
             .w_full()
@@ -337,6 +369,29 @@ mod tests {
     fn an_agent_with_nothing_to_choose_has_an_empty_plan() {
         assert!(plan(&control(Vec::new(), Vec::new(), None), "").is_empty(), "no models and no Fast mode: nothing is listed");
         assert_eq!(told(&plan(&control(Vec::new(), levels(&["low"], 0), None), "low")), ["<none>"], "levels are not searched");
+    }
+
+    /// Sixty models with the one at `at` in use (none where `at` is past the list), in groups of ten under labels where `grouped` says so.
+    fn sixty(at: usize, grouped: bool) -> ModelControl {
+        let rows = (0..60).map(|place| ModelRow { current: place == at, ..row(&format!("m{place}"), &format!("Model {place}"), if grouped { ["Ten", "Twenty", "Thirty"][place / 20] } else { "" }) }).collect();
+        control(rows, Vec::new(), None)
+    }
+
+    #[test]
+    fn a_list_with_the_model_in_use_far_down_it_is_walked_to_that_row_and_one_with_it_among_the_first_rows_is_not() {
+        // From a menu with no row lit: a press for the field, one for each row that can be chosen on the way, and one that lights the model.
+        assert_eq!(presses_to_in_use(&plan(&sixty(59, false), "")), Some(61));
+        assert_eq!(presses_to_in_use(&plan(&sixty(6, false), "")), Some(8));
+        // Among the first rows the list opens in sight of it, and nothing is walked.
+        assert_eq!(presses_to_in_use(&plan(&sixty(5, false), "")), None);
+        assert_eq!(presses_to_in_use(&plan(&sixty(0, false), "")), None);
+        assert_eq!(presses_to_in_use(&plan(&sixty(60, false), "")), None, "no model in use, nothing to walk to");
+        // A label of a group is no row that can be chosen, so it is not pressed on the way.
+        assert_eq!(presses_to_in_use(&plan(&sixty(30, true), "")), Some(32));
+        // Fast mode is a row that can be chosen, and the rule under it is not.
+        let fast = with_fast(sixty(5, false));
+        assert_eq!(told(&plan(&fast, ""))[..3], ["(fast)", "-", "Model 0"]);
+        assert_eq!(presses_to_in_use(&plan(&fast, "")), Some(8), "Fast mode and the five rows before the model are six rows");
     }
 
     #[test]
