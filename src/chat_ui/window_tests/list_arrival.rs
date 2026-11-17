@@ -4,10 +4,18 @@
 //! strength of the fills that the list paints (the ground of a code block, one quad of wide size, has its colour's alpha scaled by the opacity of the list; a past message of
 //! his has no box since build306, so it paints no fill to read), with the clock stepped by hand.
 
-use super::mascot::{inside, pass, without_motion};
+use super::glyph_field::{pass, without_motion};
 use super::scroll_scan::{done, finished, said, user};
 use super::*;
 use std::time::Duration;
+
+/// Whether a quad of the painted scene lies in a box of points (to the third of a point that the device pixels snap an edge by).
+fn inside(bounds: gpui_kit::Bounds<gpui_kit::ScaledPixels>, scale: f32, (x, y, w, h): (f32, f32, f32, f32)) -> bool {
+    let points = |value: gpui_kit::ScaledPixels| f64::from(value) as f32 / scale;
+    let (left, top) = (points(bounds.origin.x), points(bounds.origin.y));
+    let (right, bottom) = (points(bounds.origin.x + bounds.size.width), points(bounds.origin.y + bounds.size.height));
+    left >= x - 0.34 && top >= y - 0.34 && right <= x + w + 0.34 && bottom <= y + h + 0.34
+}
 
 /// What a pane that was asked for a session hears while it reads it.
 fn loading() -> Vec<Event> {
@@ -61,9 +69,7 @@ fn strength(cx: &mut TestAppContext, handle: AnyWindowHandle, view: &Entity<Chat
 #[gpui_kit::test]
 fn a_saved_thread_that_has_just_loaded_comes_in_over_150_ms_whole_and_not_in_one_frame(cx: &mut TestAppContext) {
     let _clock = widgets::step_clock_in_test();
-    // A pane that already has something said in it, as one that is asked for another session has: an EMPTY Thread draws the creature of its room in the window's first frame,
-    // and the creature goes out over 150 ms when the card of the wait comes (F06), so its picture would be painted over the place of the list in the frames below and be
-    // read as strong as a list that is whole.
+    // A pane that already has something said in it, as one that is asked for another session has.
     let (_guard, handle, terminal, view) = chat_window(cx, true, finished(1));
     hears(cx, &terminal, loading());
     strength(cx, handle, &view);

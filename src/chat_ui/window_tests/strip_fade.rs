@@ -3,7 +3,7 @@
 //! by hand: the motion clock, and the executor's, which the kit's value transitions read. The last answer of a turn that is over has them with the pointer too, as every other
 //! answer has (his A933g: they stood under it all the time before), and a run that asks for no motion has them there or not in the frame that the pointer comes or goes.
 
-use super::mascot::{pass as step, without_motion};
+use super::glyph_field::{pass as step, without_motion};
 use super::message_time::{at, boxes, middle, move_to, said, settle, size_to, tell, user};
 use super::*;
 use crate::chat::{Event, How};
