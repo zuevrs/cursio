@@ -898,17 +898,16 @@ impl ChatView {
                     )
                 })
         });
-        // The card is a panel (14): all four of its corners are round (the plan, the queued lines and the roster of the agents are cards over the row of chips), but
-        // where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square there, and the two are one block with no notch
-        // where they meet.
-        let radius = design::R_PANEL;
+        // The card has the corner of the field (`design::R_FIELD`, 20: nearly a capsule at its one row, as Cursor's input is; the panels that stand over it keep the 14 of
+        // a panel): all four of its corners are round, but where the strip stands on it (`foot_chips`), which has the round corners at the top: the card's are square
+        // there, and the two are one block with no notch where they meet. It is the same corner whether the card is one row or stacked and however far it grows.
         let docked = over.docked;
         let outline = div()
             .absolute()
             .top_0()
             .left_0()
             .size_full()
-            .rounded(px(radius))
+            .rounded(px(design::R_FIELD))
             .when(docked, |outline| outline.rounded_t(px(0.0)))
             .border_1()
             .border_color(to);
@@ -933,7 +932,7 @@ impl ChatView {
             .relative()
             .flex()
             .flex_col()
-            .rounded(px(radius))
+            .rounded(px(design::R_FIELD))
             .when(docked, |field| field.rounded_t(px(0.0)))
             .bg(field_ground(theme))
             .when(self.local, |this| {

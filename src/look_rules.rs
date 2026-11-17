@@ -13,8 +13,9 @@
 //!
 //! The same reading holds the other two ladders. A list's row is the height `scale::ROWS` tells (32 points for a line, 36 for two,
 //! 4 less in Compact), and no list works one out for itself. A corner is `design::R_SMALL` (6), `R_CONTROL` (10), `R_PANEL` (14) or a
-//! pill (`rounded_full()`): every `.rounded(px(..))` is worked out from the names and numbers it is written with (a `const` is read
-//! where it is defined, a `let` before the call in its own function) and fails when it is worth another number.
+//! pill (`rounded_full()`), and the writing field's own `design::R_FIELD` (20) where the call names it so: every `.rounded(px(..))` is worked out
+//! from the names and numbers it is written with (a `const` is read where it is defined, a `let` before the call in its own function) and fails
+//! when it is worth another number.
 //!
 //! The fourth is the edge of a card. A card of the calm way (`design::card`) has the frame's 7 per cent ring and what its tone casts, so a
 //! file of a card that is in `CARD_FILES` may not draw a `border_1` or a shadow of its own: a new one fails, and a row that says more than
@@ -364,7 +365,7 @@ fn every_exception_of_the_icon_table_has_a_reason_in_words_and_is_there_once() {
         }
         for (at, radius) in corners_of(text) {
             if let Some(values) = worth(&radius, file, at, &reading, 0)
-                && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
+                && !on_the_ladder(&values, &radius)
                 && let Some(m) = pardoned_by_look_allow(&lines, line_of(text, at))
             {
                 used_markers.insert(m);
@@ -447,6 +448,15 @@ fn the_unit_tests_of_a_file_are_not_its_program_wherever_they_stand() {
 /// `design::R_FULL` is).
 const CORNERS: &[f32] = &[0.0, 6.0, 10.0, 14.0];
 const PILL: f32 = 99.0;
+/// The one corner outside the ladder, the writing field's own (`design::R_FIELD`, his A964e: nearly a capsule at the field's one row, as Cursor's input is, where a
+/// panel's 14 read 0.19 of the height and Cursor's field 0.30). It is known as that number only where the call names it by its own name, so a bare 20 anywhere else is
+/// still off the ladder, and the table of exceptions did not grow. `chat_ui::tests::field_corner` pins it to the design's number.
+pub(crate) const FIELD_CORNER: f32 = 20.0;
+
+/// Whether every value of a corner is a corner there may be: a rung of the ladder, a pill, or the field's own where the call says `R_FIELD`.
+fn on_the_ladder(values: &[f32], radius: &str) -> bool {
+    values.iter().all(|value| CORNERS.contains(value) || *value >= PILL || (*value == FIELD_CORNER && radius.contains("R_FIELD")))
+}
 
 /// Every corner a program asks for: (where the call is, the radius as it is written). `.rounded(..)` and the one-sided
 /// `.rounded_t|b|l|r(..)`; `.rounded_full()` is a pill and has no number to read.
@@ -708,7 +718,7 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
                 handed.push(format!("{file}:{line}: {radius}"));
                 continue;
             };
-            if values.iter().all(|value| CORNERS.contains(value) || *value >= PILL) {
+            if on_the_ladder(&values, &radius) {
                 continue;
             }
             if pardoned_by_look_allow(&lines, line).is_some() {
@@ -732,8 +742,9 @@ fn a_corner_is_6_10_14_or_a_pill_and_the_table_of_exceptions_only_gets_shorter()
     if !off.is_empty() {
         wrong.push(format!(
             "a corner is 6 (design::R_SMALL: a chip, a key, a tile, what sits inside a card or a menu), 10 (R_CONTROL: a button, a field, a card, a menu), 14 \
-             (R_PANEL: a panel, a tray, a sheet) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points on its smaller side); a corner inside a box \
-             is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` on or above the line:\n{}",
+             (R_PANEL: a panel, a tray, a sheet), the writing field's own 20 (`design::R_FIELD`, named as that) or a pill (`rounded_full()`: a bar, a dot, anything under 8 points \
+             on its smaller side); a corner inside a box is the box's corner minus the padding, taken down to the ladder. Write one of those, or add `// look-allow: <reason>` \
+             on or above the line:\n{}",
             off.join("\n")
         ));
     }
@@ -789,7 +800,7 @@ fn every_exception_of_the_corner_table_has_a_reason_in_words_and_is_there_once()
     let single = Reading::of(&single);
     for (at, radius) in corners_of(&text) {
         if let Some(values) = worth(&radius, "src/tmp.rs", at, &single, 0)
-            && !values.iter().all(|value| CORNERS.contains(value) || *value >= PILL)
+            && !on_the_ladder(&values, &radius)
         {
             if let Some(m) = pardoned_by_look_allow(&file_lines, line_of(&text, at)) {
                 used.insert(m);
@@ -848,6 +859,18 @@ fn the_grep_for_corners_works_out_a_radius_through_names_sums_ifs_and_lets_and_l
     let text = "a.rounded(px(4.0)).rounded_full().rounded_t(px(R))\n// .rounded(px(3.0))\n.rounded_lg()\n.rounded(\n    px(6.0),\n)";
     let read: Vec<String> = corners_of(text).into_iter().map(|(_, radius)| radius).collect();
     assert_eq!(read, ["px(4.0)", "px(R)", "px(6.0)"], "the pill, a comment and a name that goes on are not corners");
+}
+
+#[test]
+fn the_fields_own_corner_is_known_only_by_the_name_it_goes_by_and_the_ladder_is_what_it_was() {
+    assert!(on_the_ladder(&[6.0, 10.0, 14.0, 0.0, 999.0], "px(r)"), "the rungs, the square corner and the pill are as they were");
+    assert!(on_the_ladder(&[FIELD_CORNER], "px(design::R_FIELD)"), "the field's corner named as itself");
+    assert!(on_the_ladder(&[FIELD_CORNER], "px(R_FIELD)"));
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(20.0)"), "a bare 20 is off the ladder, wherever it stands");
+    assert!(!on_the_ladder(&[FIELD_CORNER], "px(radius)"), "and so is a 20 that goes by another name");
+    assert!(!on_the_ladder(&[14.0, 18.0], "px(design::R_FIELD)"), "the name does not pardon a number that is not the field's");
+    assert!(!on_the_ladder(&[12.0], "px(R_FIELD - 8.0)"), "nor a sum that only has the name in it");
+    assert!(!CORNERS.contains(&FIELD_CORNER), "the ladder itself did not grow a fifth rung");
 }
 
 // ---- the cards ----------------------------------------------------------------------------------------------------------------------

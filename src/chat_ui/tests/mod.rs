@@ -104,6 +104,7 @@ mod ask_letter_ink;
 mod narrow_rules;
 mod field_words;
 mod stop_look;
+mod field_corner;
 mod roster_row;
 mod agent_open_count;
 mod strip_ticks;

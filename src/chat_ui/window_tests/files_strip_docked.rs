@@ -149,8 +149,9 @@ fn read(window: &Window, seen: &Seen, theme: Theme, when: &str) -> Vec<String> {
     if field_quads.is_empty() {
         faults.push(format!("{when}: nothing is painted where the field is: {field:?}"));
     }
+    // Mended to the new fact (his A964e): the field has its own corner, `R_FIELD`; the strip that stands on it keeps the panel's.
     for quad in field_quads {
-        if quad.top > 0.5 || (quad.bottom - design::R_PANEL).abs() > 0.5 {
+        if quad.top > 0.5 || (quad.bottom - design::R_FIELD).abs() > 0.5 {
             faults.push(format!("{when}: a quad of the field is round at the top ({}) or not round at the bottom ({}), under a strip: {field:?}", quad.top, quad.bottom));
         }
     }
@@ -199,8 +200,9 @@ fn where_the_row_has_nothing_to_say_there_is_no_strip_and_the_field_is_round_at_
                 if field_quads.is_empty() {
                     faults.push(format!("{when}: nothing is painted where the field is: {field:?}"));
                 }
+                // Mended to the new fact (his A964e): the field's own corner, `R_FIELD`, at the top and at the bottom.
                 for quad in field_quads {
-                    if (quad.top - design::R_PANEL).abs() > 0.5 || (quad.bottom - design::R_PANEL).abs() > 0.5 {
+                    if (quad.top - design::R_FIELD).abs() > 0.5 || (quad.bottom - design::R_FIELD).abs() > 0.5 {
                         faults.push(format!("{when}: the field has no strip on it and is round at the top ({}) and at the bottom ({}) as it was: {field:?}", quad.top, quad.bottom));
                     }
                 }
