@@ -63,6 +63,8 @@ pub(super) struct OneRowState {
     pub(super) measured: std::rc::Rc<Cell<f32>>,
     /// The place that the heads of this frame were laid to: the measured one, or until there is one the estimate of the bar's slots.
     pub(super) group_left: Cell<f32>,
+    /// The pointer is on the strip of the head that the bar's buttons lie over (`head_row::Workspace::head_sensor`): those buttons come with that head, as the head's own do (his A949f).
+    pub(super) head_pointed: Cell<bool>,
 }
 
 impl OneRowState {
@@ -110,6 +112,7 @@ impl Default for OneRowState {
             head_row: Default::default(),
             measured: Default::default(),
             group_left: Default::default(),
+            head_pointed: Default::default(),
         }
     }
 }

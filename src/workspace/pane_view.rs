@@ -821,6 +821,12 @@ const MANAGER_FULL: f32 = 78.0;
 const MANAGER_ICON: f32 = 26.0;
 
 impl Workspace {
+    /// Whether a menu or a card of this pane hangs from its head now: the pointer is on that and not on the head, so the head stays as it is meanwhile and what comes with the pointer
+    /// on the head (its buttons, and the bar's that lie over it) is held drawn.
+    pub(super) fn head_held_open(&self, id: PaneId) -> bool {
+        self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id) || panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id))
+    }
+
     /// The lines the pane's menu gets: what the header does not carry (the services of the project, what runs in the pane), and the
     /// chips of the header that had no room in a narrow pane.
     pub(super) fn header_menu_rows(&self, id: PaneId, cx: &gpui_kit::App) -> Vec<(String, String, HeaderMenuDo, bool)> {
@@ -1394,9 +1400,9 @@ impl Workspace {
         // While a menu of this pane is open (its hand-off door or its head's menu) its tips would stand over the menu.
         let menu_open = self.pane_menu.as_ref().is_some_and(|menu| menu.pane == id);
         // The card of its programs or of its services hangs from the head too. With a menu or a card open the pointer is on that and not on the head,
-        // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group.
-        let card_open = panes::pane_hud_popover().is_some_and(|open| *open.key() == self.hud_key(id));
-        let held_open = menu_open || card_open;
+        // which stays as it is meanwhile (`AtRest`), and its buttons wait for no group. The same holds while the pointer is on the room beside the head that the bar's buttons lie
+        // over (`head_pointed_at`): that is the head to the eye, and the bar's buttons are drawn then.
+        let held_open = self.head_held_open(id) || self.head_pointed_at(id);
         let buttons = if held_open { SharedString::from(controls::NO_GROUP) } else { head_group.clone() };
         // The problems in the list of the notices that this pane's `...` wears a dot for (`notices_list.rs`).
         let unseen_notices = self.notices_unseen_at(id);

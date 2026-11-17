@@ -4,10 +4,12 @@
 //! nothing moves when the pointer comes. `AtRest::of` is the table of what asks; the window is GPUI's test platform, and GPUI's own account of whether a
 //! part is drawn (`test_support`) is what the window test reads, for the pointer's place is the only thing that decides it.
 use super::{Asks, AtRest, Stand};
+use crate::config::InterfaceStyle;
 use crate::mark::Status;
 use crate::notices::Notice;
 use crate::wire::{AgentState, PaneStatus};
 use crate::workspace::chrome_window_tests::scene;
+use crate::workspace::glass_edges_window_tests::{open_scene, LOOKS, SCENES};
 use crate::workspace::popover_kit::spots;
 use crate::workspace::*;
 use gpui_kit::test::TestWindowExt as _;
@@ -207,4 +209,53 @@ fn a_pane_with_a_problem_in_its_notices_keeps_its_head_and_the_dot_of_its_menu_a
     assert_eq!(more.1, None, "its `...` is drawn without a pointer, with the dot that says it");
     assert!(buttons.iter().filter(|(button, _)| *button != "pane-move").all(|(_, picture)| *picture == Some(false)), "and the other buttons are the pointer's: {buttons:?}");
     assert_eq!(shape(head(cx, handle, 92)), GONE, "while a pane with none is clear");
+}
+
+/// What GPUI says of the picture of a button of the bar, which has one name and no pane: `Some(drawn)`, or none where the button has no group to wait for.
+fn bar_picture(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &'static str) -> Option<bool> {
+    let id = ElementId::NamedChild(Arc::new(ElementId::from(name)), "picture".into());
+    cx.update_window(handle, |_, window, _| window.try_find(id).map(|part| part.visible())).expect("the window is open")
+}
+
+/// His A949f: the bar's Files button lies over the right end of the head of the card at the window's right edge, and it comes and goes with that head as the head's own `...` and `x` do.
+/// With the pointer in the body of the pane none of the three is drawn; on the head's band, or on the room beside it that the buttons lie over, all three are; and with the panel of
+/// files open the button is drawn wherever the pointer is, for it is the way to put the panel away (his A899e). Where the pointer is the only thing that decides it.
+#[gpui_kit::test]
+fn the_bars_files_button_comes_with_the_head_it_lies_over_and_stays_while_the_panel_is_open(cx: &mut TestAppContext) {
+    let size = (1180.0, 760.0);
+    let scene_of = |name: &str| *SCENES.iter().find(|scene| scene.name == name).expect("the scene is in the table");
+    for (look, style) in LOOKS {
+        if style == InterfaceStyle::Glass && !crate::theme::glass_supported() {
+            continue;
+        }
+        {
+            let (_guard, handle, workspace) = open_scene(cx, scene_of("one pane, list at left"), style, false, size);
+            assert!(cx.update(|cx| workspace.read(cx).bar_over_the_heads()), "{look}: the bar's buttons lie over the head of the card");
+            let three = |cx: &mut TestAppContext| [picture(cx, handle, "pane-move", 1), picture(cx, handle, "pane-close", 1), bar_picture(cx, handle, "files")];
+
+            let away = in_the_body_of(cx, &workspace, 1);
+            point_at(cx, handle, away);
+            assert_eq!(three(cx), [Some(false); 3], "{look}: the pointer is in the body of the pane: the `...`, the `x` and the Files button are not drawn");
+
+            let on = on_the_head_of(cx, handle, 1);
+            point_at(cx, handle, on);
+            assert!(three(cx).iter().all(|part| *part != Some(false)), "{look}: the pointer is on the head: all three are drawn: {:?}", three(cx));
+
+            point_at(cx, handle, away);
+            assert_eq!(three(cx), [Some(false); 3], "{look}: it leaves, and they go together");
+
+            // The room beside the head, where the Files button is, is the head to the eye: the pointer there keeps the head's own buttons drawn too.
+            let files = spots(cx, handle, "files")["files"];
+            point_at(cx, handle, (files[0] + files[2] / 2.0, files[1] + files[3] / 2.0));
+            assert!(three(cx).iter().all(|part| *part != Some(false)), "{look}: the pointer is on the Files button itself: all three stay: {:?}", three(cx));
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+        {
+            let (_guard, handle, workspace) = open_scene(cx, scene_of("one pane, Files dock at right"), style, false, size);
+            let away = in_the_body_of(cx, &workspace, 1);
+            point_at(cx, handle, away);
+            assert_ne!(bar_picture(cx, handle, "files"), Some(false), "{look}: the panel is open: the Files button is drawn with the pointer off the card");
+            cx.update_window(handle, |_, window, _| window.remove_window()).ok();
+        }
+    }
 }

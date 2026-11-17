@@ -954,6 +954,8 @@ impl Workspace {
             .when(over && row_top > 0.0, |this| {
                 this.child(crate::caption::drags_the_window(div().absolute().top(px(-row_top)).left_0().right_0().h(px(row_top))))
             })
+            // The buttons that lie over a head come with that head while the panel of files is closed (his A949f): this box over the head's strip says whether the pointer is on it.
+            .when_some(if over { self.head_sensor(left + seen.margins.left, row_top, cx) } else { None }, |this, sensor| this.child(sensor))
             // The window has no title bar of its own to drag it by, so the
             // empty parts of this one do the job. (With a sidebar, the traffic lights are on that.)
             .when(left == 0.0 && !window.is_fullscreen(), |this| {
@@ -1198,6 +1200,8 @@ impl Workspace {
     pub(super) fn search_button(&self, name: &'static str, cx: &mut Context<Self>) -> impl IntoElement + use<> {
         probe::named(
             controls::bar_button(name, assets::SEARCH, self.theme)
+                // Where the bar's own search lies over a head it comes with that head, as the Files button does (`reveal_over_the_head`); the list's `side-search` never lies over one.
+                .when_some(self.reveal_over_the_head().filter(|_| name == "palette"), |btn, group| btn.shown_with(group))
                 .tooltip(widgets::tip("Search", None, tip_keys("command-palette", "\u{2318}P"), self.theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                     this.toggle_palette(window, cx);
@@ -1223,6 +1227,8 @@ impl Workspace {
         probe::named(
             controls::bar_button("files", files_sign(at_left), theme)
                 .selected(open)
+                // Over a head it comes with that head while the panel is closed and is drawn whenever the panel is open (`reveal_over_the_head`, his A949f); at the left end it lies over none.
+                .when_some(self.reveal_over_the_head().filter(|_| !at_left), |btn, group| btn.shown_with(group))
                 .tooltip(widgets::tip(tip, None, tip_keys("toggle-files", "\u{2318}B"), theme))
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.toggle_files(window, cx)))
                 .on_mouse_down(MouseButton::Right, self.hide_on_right_press("files", cx)),
