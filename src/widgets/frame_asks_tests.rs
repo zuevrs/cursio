@@ -218,6 +218,15 @@ const ROWS: &[Row] = &[
         rate: Rate::Refresh,
         reason: "`Reflow::see` says yes while a box is on its way to the height of its row (a tenth of a second, a little more where it is more than a line) and once for a change of more than a screenful that is to be drawn whole; it says no at rest, none begins where motion is not wanted or the window is not in front, and a stepped clock asks for nothing",
     },
+    // Added with the model list that opens at the model in use (b2259): one call, in the list's own draw, and it asks only while the list waits to be laid out.
+    Row {
+        file: "src/chat_ui/model_menu/tabs_view.rs",
+        calls: 1,
+        what: "the list of a model menu waits for its own layout, to be scrolled to the model in use (`AgentTabs::to_in_use`)",
+        when: When::Moving,
+        rate: Rate::Refresh,
+        reason: "`to_in_use` counts down from `DRAWS_TO_IN_USE` (12) at each draw that finds the list not laid out, and is zero once the list is scrolled, once words are typed, and for a list that has no model in use; a menu at rest asks nothing",
+    },
     Row {
         file: "src/chat_ui/history_rail.rs",
         calls: 2,
