@@ -89,8 +89,11 @@ fn a_program_that_ends_while_a_child_of_it_holds_its_pipes_is_told_gone_with_its
 #[cfg(windows)]
 #[test]
 fn a_script_of_the_kind_that_npm_leaves_for_an_agent_is_told_when_it_prints_its_usage_and_ends_like_any_program() {
+    // In a folder whose name has a space and a parenthesis in it, as the folder of a person with a name of two words has (`C:\Users\Some Person\AppData\Roaming\npm`).
     let scratch = crate::testkit::scratch::Scratch::new("start-matrix-shim");
-    let file = scratch.create().join("agent.cmd");
+    let folder = scratch.create().join("Some Person (work)");
+    std::fs::create_dir_all(&folder).expect("a folder");
+    let file = folder.join("agent.cmd");
     std::fs::write(&file, "@echo error: unknown option 1>&2\r\n@exit /b 2\r\n").expect("a script");
     let program = file.to_string_lossy().into_owned();
     let heard = heard_of(&[program.as_str()]);
