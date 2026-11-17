@@ -96,7 +96,8 @@ pub(super) fn rows(control: &chat_options::ModelControl) -> Vec<Row> {
         rows.push(Row { part: Part::Context, value });
     }
     if !control.levels.is_empty() {
-        let value = control.levels.iter().find(|level| level.current).map(|level| level.label.clone()).unwrap_or_default();
+        // Where no level of the list is the one in use (a word that the agent never listed), the row says what the chip says: the agent's word for its default.
+        let value = control.levels.iter().find(|level| level.current).map(|level| level.label.clone()).or_else(|| super::cards::level_words(control)).unwrap_or_default();
         rows.push(Row { part: Part::Effort, value });
     }
     if !control.rows.is_empty() || control.fast.is_some() {

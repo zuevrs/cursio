@@ -293,6 +293,7 @@ mod models_odd_levels;
 mod models_odd_menu;
 mod models_odd_narrow;
 mod models_odd_picks;
+mod models_odd_unnamed;
 mod field_while_looked_up;
 mod recall_files;
 mod queue_files;
