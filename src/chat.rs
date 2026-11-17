@@ -1781,6 +1781,9 @@ pub struct ChatLog {
     /// The ids of the calls that update the to-do list (`activity::is_todo_update`), which the plan card draws and which are no row and no tool used:
     /// the call that begins is told of and not kept (`hushes`), and what comes of it is dropped by its id. At most `MOST_HUSHED`.
     pub(crate) hushed: std::collections::HashSet<String>,
+    /// The ids of those calls that are at work (`hushes`): a call that updates the to-do list is no item, so the live line cannot find it among them, and asks the log
+    /// (`updating_todos`) to say Cursor's `Updating todos` while one goes on. An id goes with its call's end, and all of them with the end of the turn.
+    pub(crate) hushed_running: std::collections::HashSet<String>,
     /// Whether a call that is no row (`hushes`) began since the last words or thought: what the agent says next is a message of its own, as it was when a row
     /// of that call stood between the two. An agent that does not name its messages says that the words after a call go on, and with no row they were glued to the
     /// end of the words before it.
@@ -2411,6 +2414,8 @@ impl ChatLog {
             }
             Event::User { text, queued: false, files } => {
                 self.dropped_queue = None;
+                // A turn begins: a call that updated the to-do list and never said its end (a session that was replayed from a file that stops there) is not at work in it.
+                self.hushed_running.clear();
                 // A replay that comes to a message of the person has the notes that stood before it first.
                 self.put_carried_back();
                 let text = crate::chat_restart::displayed_user_text(&text).to_string();
@@ -2641,6 +2646,7 @@ impl ChatLog {
             Event::Done { how, words, secs } => {
                 self.working = None;
                 self.purposes.clear();
+                self.hushed_running.clear();
                 // The bridge takes the questions that it did not wait for back when the turn ends: the capsule goes with it.
                 self.later.clear();
                 self.early_words = None;
@@ -2685,6 +2691,7 @@ impl ChatLog {
                 self.over = true;
                 self.working = None;
                 self.purposes.clear();
+                self.hushed_running.clear();
                 self.login = false;
                 self.waking = false;
                 // A question that waits when the program ends has nobody left to hear the answer: it stays as a stopped turn leaves it, and no
@@ -3338,15 +3345,26 @@ impl ChatLog {
                 }
                 if crate::activity::is_todo_update(title, kind) && self.hushed.len() < MOST_HUSHED && self.tool_at(id).is_none() {
                     self.hushed.insert(id.clone());
+                    // It is at work until its end: the live line says so (`updating_todos`), as no row can. A telling again is dropped above and is no new work.
+                    self.hushed_running.insert(id.clone());
                     // The call is where the message before it ended (told again, it is not: only the first telling is the place).
                     self.after_hushed = true;
                     return true;
                 }
                 false
             }
-            Event::ToolEnded { id, .. } | Event::Output { id, .. } => self.hushed.contains(id),
+            Event::ToolEnded { id, .. } => {
+                self.hushed_running.remove(id);
+                self.hushed.contains(id)
+            }
+            Event::Output { id, .. } => self.hushed.contains(id),
             _ => false,
         }
+    }
+
+    /// Whether a call that updates the to-do list is at work (`hushes` keeps it out of the items, so the items cannot say it): the live line says `Updating todos`.
+    pub fn updating_todos(&self) -> bool {
+        !self.hushed_running.is_empty()
     }
 
     /// What the command `id` says it is for, while it is at work (b2311): the words of the agent, one line; none for a command that said nothing or is over. Only the live

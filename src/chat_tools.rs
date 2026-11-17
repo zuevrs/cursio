@@ -248,7 +248,7 @@ pub fn step_words(tool: &Tool) -> Option<String> {
     // `EnterPlanMode`, `ExitPlanMode` and `SendMessage`; Codex's `update_plan`, `request_user_input`, `sendInput` and `wait` (its calls of a child); OpenCode's `todowrite`,
     // `question`, `plan_enter` and `plan_exit`; omp's `todo_write`, `ask` and `await`; and the `Update todos` that Codex, Cursor Agent, OpenCode and pi word alike.
     let verb = match key().as_str() {
-        "todowrite" | "updatetodos" | "updateplan" | "taskcreate" | "taskupdate" => tr!("Updating todos"),
+        "todowrite" | "updatetodos" | "updateplan" | "taskcreate" | "taskupdate" => updating_todos(),
         "askuserquestion" | "requestuserinput" | "question" | "ask" => tr!("Asking questions"),
         "enterplanmode" | "planenter" => tr!("Planning"),
         "exitplanmode" | "planexit" => tr!("Switching mode"),
@@ -257,6 +257,12 @@ pub fn step_words(tool: &Tool) -> Option<String> {
         _ => return None,
     };
     Some(verb.to_string())
+}
+
+/// Cursor's word for the step in which the agent updates its list of to-dos: `step_words` says it for a call that is an item, and the live line for one that the log keeps
+/// out of the items (`ChatLog::updating_todos`), so that the two cannot word it apart.
+pub fn updating_todos() -> &'static str {
+    tr!("Updating todos")
 }
 
 /// The programs whose command line says what they run and nothing of what that does: a script or a piece of text that they are given. A program is known by its name without

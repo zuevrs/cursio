@@ -287,9 +287,12 @@ pub(super) fn doing_of(items: &[Item]) -> Option<String> {
     doing_in(items, None)
 }
 
-/// `doing_of`, and what only the log knows: what a command that goes on says it is for (`call_words_in`). `facts` asks this one; the pill over the field asks `call_words`.
+/// `doing_of`, and what only the log knows: what a command that goes on says it is for (`call_words_in`), and the call that updates the to-do list, which the log keeps out of
+/// the items (`ChatLog::hushes`): where no call of the items goes on, the line says Cursor's `Updating todos`, before the thought, the text and the wait between steps that
+/// come before that call in the items, for the agent has gone on from them to it. `facts` asks this one; the pill over the field asks `call_words`.
 pub(super) fn doing_in(items: &[Item], log: Option<&crate::chat::ChatLog>) -> Option<String> {
     call_words_in(items, log)
+        .or_else(|| log.filter(|log| log.updating_todos()).map(|_| crate::chat_tools::updating_todos().to_string()))
         .or_else(|| thinking_words(items))
         .or_else(|| between_steps(items).map(str::to_string))
 }
