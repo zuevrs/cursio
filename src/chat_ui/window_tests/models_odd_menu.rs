@@ -36,7 +36,7 @@ pub(super) fn chip_at(who: &str, items: &[chat::Setting]) -> usize {
 }
 
 /// The id of the setting that lists the models.
-fn model_id(who: &str, items: &[chat::Setting]) -> String {
+pub(super) fn model_id(who: &str, items: &[chat::Setting]) -> String {
     chat_options::footer(who, items).model.map(|control| control.id).unwrap_or_default()
 }
 
@@ -70,11 +70,11 @@ pub(super) fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: im
     cx.update_window(handle, |_, window, cx| what(window, cx)).unwrap()
 }
 
-fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     step(cx, handle, drawn_again)
 }
 
-fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn key(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     step(cx, handle, |window, cx| window.press(name, cx));
 }
 
@@ -82,12 +82,12 @@ pub(super) fn click(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str
     step(cx, handle, |window, cx| click_on(window, cx, name));
 }
 
-fn shut(cx: &mut TestAppContext, handle: AnyWindowHandle) {
+pub(super) fn shut(cx: &mut TestAppContext, handle: AnyWindowHandle) {
     step(cx, handle, close_menu);
 }
 
 /// The values of all that the agent lists, of every setting.
-fn listed(items: &[chat::Setting]) -> Vec<String> {
+pub(super) fn listed(items: &[chat::Setting]) -> Vec<String> {
     items.iter().flat_map(|setting| setting.choices.iter().map(|choice| choice.value.clone())).collect()
 }
 
@@ -119,7 +119,7 @@ fn account(name: &str, n: usize, current: usize) -> Vec<chat::Setting> {
 }
 
 /// The agent's settings with sixty models more in its list, the 46th in use.
-fn with_sixty(items: Vec<chat::Setting>) -> Vec<chat::Setting> {
+pub(super) fn with_sixty(items: Vec<chat::Setting>) -> Vec<chat::Setting> {
     items
         .into_iter()
         .map(|mut setting| {
@@ -199,7 +199,7 @@ fn with_the_row_of_tabs_sixty_models_are_found_by_a_word_and_a_press_asks_for_th
     step(cx, handle, |window, cx| view.update(cx, |view, cx| view.type_text("model 45", window, cx)));
     let found = seen(cx, handle);
     let rows = names_with(&found, &format!("chat-setting-{id}-"));
-    assert_eq!(rows, [in_use.clone()], "the word finds the one model: {rows:?}");
+    assert_eq!(rows, std::slice::from_ref(&in_use), "the word finds the one model: {rows:?}");
     let frame = found.get("chat-model-inline-list").copied().expect("the list");
     assert!(in_sight(found[&in_use], frame.1, frame.1 + frame.3), "the row that was found is in sight: {:?} in {frame:?}", found[&in_use]);
     forget_told();
