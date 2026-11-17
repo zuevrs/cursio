@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// The numbers of the two shells and the program that waits, once the system lists all three, or what was listed when the time was over.
 fn listed(outer: u32) -> Result<(u32, u32), String> {
-    let until = Instant::now() + Duration::from_secs(20);
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(20));
     loop {
         let list = program_list();
         let inner = list.iter().find(|(_, parent, name)| *parent == outer && name == "cmd").map(|(pid, ..)| *pid);
