@@ -2,10 +2,11 @@
 //! D28). DWM draws the material, under everything the window paints; the window asks for the one that fits, and paints with an alpha where it should show.
 //!
 //! - Mica (Windows 11 22H2, build 22621): the wallpaper under a tint, as Settings, Explorer and Windows Terminal have it. Quiet; the system makes it solid while the window is
-//!   not the active one.
+//!   not the active one. The plan does not ask for it: the Classic look lays its own solid ground over the whole window (`glass::sees_through`), so a Mica behind it would be
+//!   paid for and drawn only where the ground does not reach. It is asked for to be looked at (`forced`).
 //! - Acrylic (Windows 10 1809 on, build 17763): the blur of what is behind the window, which the Mac's glass is nearest to. GPUI asks for it with the accent call of
 //!   `SetWindowCompositionAttribute`, which is not documented but is what every window of the system's own with a blur has asked with since 2018.
-//! - Solid: nothing behind, and the window paints its own ground, as it always did.
+//! - Solid: nothing behind, and the window paints its own ground, as it always did. It is what the Classic look is asked for, on every build.
 //!
 //! Which one a window has is a plan from three things, and nothing else (`windows_backdrop`): the build of Windows, whether the system lets a window be see-through
 //! (`access`), and the interface style the person asked for. A Mac has no part in it: its glass is the system's own and `macos` puts it behind the window.
@@ -15,9 +16,6 @@ use gpui_kit::WindowBackgroundAppearance;
 
 #[cfg(windows)]
 mod win32;
-
-/// The first build of Windows with Mica: Windows 11 22H2. Below it the call that asks is not there and the window would show the desktop itself, so the plan has no Mica for it.
-pub const MICA_FROM_BUILD: u32 = 22621;
 
 /// The first build of Windows that GPUI gives a blur to: Windows 10 1809. The accent call is older (1803), but GPUI does nothing below this build, and a window that asks for
 /// a blur that is not made shows the desktop through it, so the plan does not ask there.
@@ -36,17 +34,10 @@ pub enum Backdrop {
 }
 
 /// Which backdrop a window has on Windows: Solid whenever the system lets nothing be see-through (`transparency_on` is false: Transparency effects off, Battery saver, a
-/// contrast theme), Mica for the Classic style and acrylic for the Glass style where the build has them, and Solid where it does not. The system's own apps do the same: Mica
-/// is the quiet material of a window, acrylic the one of what is laid over others.
+/// contrast theme), acrylic for the Glass style where the build has it, and Solid for the Classic style and where the build has not. The Classic look covers what is behind it
+/// with its own solid ground (`glass::sees_through`), so the system is asked to draw nothing there, on any build.
 pub fn windows_backdrop(build_number: u32, transparency_on: bool, style: InterfaceStyle) -> Backdrop {
-    if !transparency_on {
-        return Backdrop::Solid;
-    }
-    match style {
-        InterfaceStyle::Classic if build_number >= MICA_FROM_BUILD => Backdrop::Mica,
-        InterfaceStyle::Glass if build_number >= ACRYLIC_FROM_BUILD => Backdrop::Acrylic,
-        _ => Backdrop::Solid,
-    }
+    if transparency_on && style.is_glass() && build_number >= ACRYLIC_FROM_BUILD { Backdrop::Acrylic } else { Backdrop::Solid }
 }
 
 /// What the platform is asked for. The plan asks for the first three only; the other two are for LOOKING at what each material does to the window, one by one
@@ -241,6 +232,9 @@ mod worn {
     }
 }
 #[cfg(test)]
+mod classic_solid_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use InterfaceStyle::{Classic, Glass};
@@ -251,14 +245,15 @@ mod tests {
 
     #[test]
     fn the_plan_for_every_build_style_and_state_of_the_system() {
-        // (build, Classic, Glass) with the system letting windows be see-through: Mica from 22621 for Classic, acrylic from 17763 for Glass.
+        // (build, Classic, Glass) with the system letting windows be see-through: nothing for Classic on any build, acrylic from 17763 for Glass. Mended to the new fact: Classic was
+        // Mica from 22621, and it covers what is behind it with its own ground (`classic_solid_tests`).
         let table = [
             (16299, Backdrop::Solid, Backdrop::Solid),
             (17763, Backdrop::Solid, Backdrop::Acrylic),
             (19045, Backdrop::Solid, Backdrop::Acrylic),
             (22000, Backdrop::Solid, Backdrop::Acrylic),
-            (22621, Backdrop::Mica, Backdrop::Acrylic),
-            (26200, Backdrop::Mica, Backdrop::Acrylic),
+            (22621, Backdrop::Solid, Backdrop::Acrylic),
+            (26200, Backdrop::Solid, Backdrop::Acrylic),
         ];
         for (build, classic, glass) in table {
             assert_eq!(windows_backdrop(build, true, Classic), classic, "build {build}, Classic");
@@ -276,9 +271,8 @@ mod tests {
     }
 
     #[test]
-    fn the_limits_of_a_build_are_exactly_the_first_build_that_has_the_material() {
-        assert_eq!(windows_backdrop(MICA_FROM_BUILD - 1, true, Classic), Backdrop::Solid);
-        assert_eq!(windows_backdrop(MICA_FROM_BUILD, true, Classic), Backdrop::Mica);
+    fn the_limit_of_a_build_is_exactly_the_first_build_that_has_the_blur() {
+        // Mended to the new fact: Mica was the other limit (22621), and the plan asks for no Mica now.
         assert_eq!(windows_backdrop(ACRYLIC_FROM_BUILD - 1, true, Glass), Backdrop::Solid);
         assert_eq!(windows_backdrop(ACRYLIC_FROM_BUILD, true, Glass), Backdrop::Acrylic);
         // A build that is not known has no material: nothing is asked of a system that did not say what it is.
@@ -291,7 +285,7 @@ mod tests {
         for build in BUILDS {
             for style in InterfaceStyle::ALL {
                 let asked = Asked::of(windows_backdrop(build, true, style));
-                assert!(matches!(asked, Asked::Solid | Asked::Mica | Asked::Acrylic), "{asked:?}");
+                assert!(matches!(asked, Asked::Solid | Asked::Acrylic), "{asked:?}");
                 assert_eq!(asked.backdrop(), windows_backdrop(build, true, style));
             }
         }
@@ -317,8 +311,8 @@ mod tests {
 
     #[test]
     fn a_persons_own_keys_keep_their_meaning_for_the_material_in_either_direction() {
-        // The older key `glass` and the style word both name a style, and the plan goes by the style: a file that says Glass gets the blur and one that says Classic gets Mica
-        // (or solid where the build has no Mica), whichever key said it and whichever way the two keys were written.
+        // The older key `glass` and the style word both name a style, and the plan goes by the style: a file that says Glass gets the blur (where the build has it) and one that says
+        // Classic gets nothing behind it, whichever key said it and whichever way the two keys were written.
         use crate::config::Config;
         let (windows_11, windows_10) = (26200, 19045);
         for (text, glass) in [
@@ -332,7 +326,7 @@ mod tests {
         ] {
             let style = Config::parse(text).unwrap().interface_style;
             assert_eq!(style.is_glass(), glass, "{text:?}");
-            assert_eq!(windows_backdrop(windows_11, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Mica }, "{text:?} on Windows 11");
+            assert_eq!(windows_backdrop(windows_11, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Solid }, "{text:?} on Windows 11");
             assert_eq!(windows_backdrop(windows_10, true, style), if glass { Backdrop::Acrylic } else { Backdrop::Solid }, "{text:?} on Windows 10");
             assert_eq!(windows_backdrop(windows_11, false, style), Backdrop::Solid, "{text:?} with the system's see-through off");
         }
