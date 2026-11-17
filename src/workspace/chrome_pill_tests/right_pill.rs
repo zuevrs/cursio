@@ -403,3 +403,6 @@ fn in_the_window_of_the_shell_a_sheet_over_the_window_has_the_three_buttons_draw
 
 // What the row at the top keeps clear for the buttons and the pill, what stands at its edges, and no room for the lights of a Mac, in each place: read in its own file.
 mod head;
+
+// The window with no tab, which has the same rule: read in its own file.
+mod no_tab;

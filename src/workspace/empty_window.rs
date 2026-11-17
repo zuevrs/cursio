@@ -142,9 +142,11 @@ impl Workspace {
 
     /// What the window looks like with no tab: the mark, what happened, one thing to do, and the line at the foot where the window says what
     /// it just did (b341: `say_here` has no pane to speak in the corner of here, and it was silent).
-    pub(super) fn render_empty(&mut self, window: &Window, cx: &mut Context<Self>) -> gpui_kit::Div {
+    pub(super) fn render_empty(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui_kit::Div {
         // No card is drawn here, and the line at the foot stands where it always stood over the ground of the window (`one_surface.rs`).
         self.surface.set(one_surface::Surface::GROUND);
+        // The window's three buttons, where they are hidden at rest and come as a pill (`empty_window_bar.rs`): decided before the bar is made, which keeps clear of what they take.
+        let chrome = self.empty_chrome(window, cx);
         let (viewport, bar_h) = (window.viewport_size(), self.bar_height());
         let area = Rect::new(
             INSET,
@@ -182,10 +184,15 @@ impl Workspace {
             .on_action(cx.listener(Self::on_open_sessions))
             .on_action(cx.listener(Self::on_new_thread))
             .on_action(cx.listener(Self::on_customize_view))
+            // The ear of the pill (`chrome_pill.rs`): the pointer at the top right corner, a press, the pointer leaving; none unless the buttons are asked to show on hover, and none
+            // on a Mac, whose buttons this window leaves where they are.
+            .children(crate::caption::windows_window().then(|| self.chrome_ears(cx)).flatten())
             // The bar stays, with the buttons that have a door here, and its free part is where the window is taken by (`empty_window_bar.rs`).
             .child(self.empty_bar(bar_h, window, cx))
             .child(body)
             .children(notice)
+            // The window's buttons that came under the pointer: over the page and the bar, under every menu and sheet.
+            .children(chrome.and_then(|frame| self.render_chrome_pill(frame, cx)))
             // The list of the closed tabs under the plus, and Customize View, are the menu of the bar as they are with tabs.
             .children(self.sidebar.menu.as_ref().map(|menu| self.render_tab_menu(menu, cx)))
             .children(self.palette.clone())
