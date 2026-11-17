@@ -115,6 +115,7 @@ struct Looked {
 
 /// `FILE_BASIC_INFO`: four times of 100 ns since 1601 and the attributes (with the four bytes that make the whole eight-aligned). The system fills all of it, and the change time is read.
 #[repr(C)]
+// dead-allow: the system fills every field of this record and only the change time is read
 #[allow(dead_code)]
 struct BasicInfo {
     created: i64,
