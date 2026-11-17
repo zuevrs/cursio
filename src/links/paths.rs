@@ -137,11 +137,13 @@ pub fn resolve(written: &str, folder: Option<&Path>, project: Option<&Path>) -> 
     }
     let asked = Path::new(written);
     let candidates: Vec<PathBuf> = if asked.is_absolute() { vec![normal(asked)] } else { roots.iter().map(|root| normal(&root.join(asked))).collect() };
-    let found = candidates.into_iter().filter(|candidate| roots.iter().any(|root| candidate.starts_with(root))).find(|candidate| candidate.is_file())?;
+    // In a folder by the words of the place (`os_fs::is_within`): on Windows a letter of either case, a `/` and a `\` are the same place, so a pane that is in `c:\users\me\app` has the
+    // file that a program wrote as `C:\Users\Me\App\a.rs`.
+    let found = candidates.into_iter().filter(|candidate| roots.iter().any(|root| crate::os_fs::is_within(candidate, root))).find(|candidate| candidate.is_file())?;
     // By its words the file is in the project; a link in it may lead out, and the real place is looked at once: spelled differently (`/tmp` for
     // `/private/tmp`) it is still in, led out it is not.
     let real = crate::os_fs::canonical(&found).ok()?;
-    roots.iter().any(|root| crate::os_fs::canonical(root).is_ok_and(|real_root| real.starts_with(real_root))).then_some(found)
+    roots.iter().any(|root| crate::os_fs::canonical(root).is_ok_and(|real_root| crate::os_fs::is_within(&real, &real_root))).then_some(found)
 }
 
 /// The root of the project that a folder is in, by the nearest `.git` above it (a folder, or the file that a worktree has), looking at no more than

@@ -26,6 +26,8 @@ mod apps_tests;
 mod ends_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(all(test, windows))]
+mod place_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;
