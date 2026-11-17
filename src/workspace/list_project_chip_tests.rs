@@ -120,7 +120,7 @@ fn the_menu_hangs_under_the_chip_that_was_pressed_wherever_the_list_stands(cx: &
 #[gpui_kit::test]
 fn with_one_project_the_chip_is_drawn_and_its_menu_lists_that_project_and_the_doors(cx: &mut TestAppContext) {
     let places = Places::new("list-chip-one");
-    let (_guard, handle, view) = open_knowing(cx, 1000.0, TabsLayout::Vertical, &places, &[places.alpha.clone()]);
+    let (_guard, handle, view) = open_knowing(cx, 1000.0, TabsLayout::Vertical, &places, std::slice::from_ref(&places.alpha));
     // Every tab is in alpha's folder.
     with(cx, handle, &view, |ws, _, cx| {
         for ix in 0..ws.tabs.len() {
