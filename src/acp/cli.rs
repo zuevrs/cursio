@@ -1266,6 +1266,18 @@ fn why_not_run(program: &str, error: &std::io::Error) -> String {
     crate::io_words::why(error).replace("%1", program)
 }
 
+/// What the loop says where the agent's program could not be run and is begun again, `cannot run PROGRAM: WHY` (`why_not_run`): the Thread that wakes and the new start after a
+/// sign-in say it with this, so that a test reads their words without the loop that reads the keys and the screen.
+pub(super) fn cannot_run(program: &str, error: &std::io::Error) -> String {
+    format!("cannot run {program}: {}", why_not_run(program, error))
+}
+
+/// What the engine is told when the Thread wakes and its agent cannot be run now (it was moved or taken away while the Thread slept): the reason as a line of what the program said,
+/// and then that the agent is gone, as for an agent that ended at its start.
+pub(super) fn told_of_a_wake_that_failed(program: &str, error: &std::io::Error) -> [Ev; 2] {
+    [Ev::Noise(cannot_run(program, error)), Ev::Gone(None)]
+}
+
 /// The exit code of an agent's program as a Thread says it, after `exit code `. A program says a small number of its own (1, 2, 127), and it is that number. On Windows the
 /// system itself ends a program that crashed, or that could not be loaded, with a status of 32 bits whose top bits say that it is one, and `ExitStatus::code` gives it as a
 /// signed number (`-1073741515`) that nobody can look up: it is said in hex, as the system's own documents write it, and with its name where it has one. Elsewhere a code is
@@ -1613,8 +1625,9 @@ fn run(mut options: Options) -> i32 {
                         // It cannot be run now (it was moved or taken away while the Thread slept): the engine is told as for an agent that ended
                         // at its start, with the reason first, and the Thread says so in the card of a Thread that did not open.
                         Err(error) => {
-                            let _ = tx.send(Ev::Noise(format!("cannot run {}: {}", woken[0], why_not_run(&woken[0], &error))));
-                            let _ = tx.send(Ev::Gone(None));
+                            for told in told_of_a_wake_that_failed(&woken[0], &error) {
+                                let _ = tx.send(told);
+                            }
                         }
                     }
                 }
@@ -1729,7 +1742,7 @@ fn run(mut options: Options) -> i32 {
                             let _ = tx.send(ev);
                         }
                     }
-                    Err(error) => result = Err(format!("cannot run {}: {}", command[0], why_not_run(&command[0], &error))),
+                    Err(error) => result = Err(cannot_run(&command[0], &error)),
                 }
             }
             outs = engine.on(Ev::LoginDone(result), started.elapsed());
