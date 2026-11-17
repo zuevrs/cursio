@@ -27,12 +27,17 @@ fn the_buttons_of_the_first_head_are_inside_its_card_and_clear_of_the_next_head_
         let card = laid(cx, &workspace).into_iter().find(|(id, _)| *id == 100).expect("the first pane is laid out").1;
         let get = |name: &str| *seen.get(name).unwrap_or_else(|| panic!("{width}: {name} is drawn: {:?}", names(&seen)));
         let (head, tile, menu, close, next) = (get("pane-head-100"), get("pane-head-tile-100"), get("pane-move-100"), get("pane-close-100"), get("pane-head-101"));
-        for (what, button) in [("the `...`", menu), ("the close button", close)] {
+        // The first head also has the door to the window's menu (his A949k), which stands before its own buttons and is as much inside the card as they are.
+        let door = get("bar-more");
+        for (what, button) in [("the window's menu", door), ("the `...`", menu), ("the close button", close)] {
             assert!(button[0] >= card.x - 0.5 && right(button) <= card.x + card.w + 0.5, "{width}: {what} {button:?} is inside the card {card:?}");
             assert!(right(button) <= right(head) + 0.5, "{width}: {what} {button:?} is inside its own head {head:?}");
             assert!(right(button) <= next[0] + 0.5, "{width}: {what} {button:?} is clear of the next head {next:?}");
         }
-        assert!(right(tile) <= menu[0] + 0.5 && right(menu) <= close[0] + 0.5, "{width}: the mark, then the `...`, then the close button: {tile:?} {menu:?} {close:?}");
+        assert!(
+            right(tile) <= door[0] + 0.5 && right(door) <= menu[0] + 0.5 && right(menu) <= close[0] + 0.5,
+            "{width}: the mark, then the window's menu, then the `...`, then the close button: {tile:?} {door:?} {menu:?} {close:?}"
+        );
     }
 }
 
@@ -46,7 +51,9 @@ fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_
     }
     // As the window narrows Files is made narrower, never under its least, and then goes: never wider in a narrower window, and not back once it has gone.
     let (mut last, mut gone) = (f32::INFINITY, false);
-    for width in (560..=1000).rev().step_by(2) {
+    // Mended to the new fact (his A949k, rule 8): the first head needs 28 more (the door of the window's menu), so the window in which not even all the room gives the first of the two cards what its
+    // head needs (the panels then leave the panes what they always left them, and Files is drawn again, as narrow as it can be) begins 56 wider, a card being half of the room: 616 where it was 560.
+    for width in (616..=1000).rev().step_by(2) {
         let drawn = files(cx, width as f32);
         assert!(drawn == 0.0 || drawn >= files_panel::CHANGES_LEAST - 0.01, "{width} wide: Files is {drawn}, which is neither gone nor its least");
         assert!(drawn <= last + 0.01, "{width} wide: Files is {drawn} after {last} in a wider window");
@@ -64,12 +71,13 @@ fn the_first_card_needs_the_room_of_the_corner_the_least_head_and_its_two_border
     let head = crate::design::pane_head();
     let pad = corner_padding(false, 1.0, head.left, GUTTER, PANE_EDGE);
     // The corner (the window's buttons beyond the head's own padding, then the way back and Sessions), the tile, the gaps, the `...` and the close button, and a border at each side: the first
-    // head's least of 255 inside its borders, as the layout hunt measured it.
-    assert_eq!(corner_head_least(pad, 2), 257.0, "a window with its buttons at the left");
+    // head's least of 255 inside its borders, as the layout hunt measured it. Mended to the new fact (his A949k, rule 8): the first head has the button of the window's menu too (`bar-more`,
+    // 24 points and its gap of 4), so each of these is 28 more than it was (257, 221 and 192).
+    assert_eq!(corner_head_least(pad, 2), 257.0 + 28.0, "a window with its buttons at the left");
     // Sessions hidden by the person: one button less in the corner, with its gap.
-    assert_eq!(corner_head_least(pad, 1), 257.0 - 36.0);
+    assert_eq!(corner_head_least(pad, 1), 257.0 + 28.0 - 36.0);
     // Full screen has no buttons to clear: only the head's own padding before the two buttons.
-    assert_eq!(corner_head_least(corner_padding(true, 1.0, head.left, GUTTER, PANE_EDGE), 2), 192.0);
+    assert_eq!(corner_head_least(corner_padding(true, 1.0, head.left, GUTTER, PANE_EDGE), 2), 192.0 + 28.0);
 }
 
 #[gpui_kit::test]
@@ -82,7 +90,8 @@ fn files_is_drawn_only_where_the_first_card_keeps_what_its_head_needs_and_goes_o
     });
     // The first card of the front tab in a room `area` wide: the layout makes it, the panels only say how much room there is.
     let first = |area: f32| root.layout(Rect::new(0.0, 0.0, area, 700.0), GAP).panes.into_iter().map(|(_, rect)| rect).min_by(|a, b| a.x.total_cmp(&b.x)).expect("a pane").w;
-    for width in (560..=1000).step_by(3) {
+    // Mended to the new fact (his A949k, rule 8): from 616 where it was 560, as in the sweep above (the head needs 28 more, which the two cards of this window take twice).
+    for width in (616..=1000).step_by(3) {
         let width = width as f32;
         let files = cx.update(|cx| workspace.read(cx).docks(width).1);
         let room = width - margins.across();

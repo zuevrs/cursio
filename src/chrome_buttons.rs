@@ -70,6 +70,8 @@ pub const BUTTONS: &[Button] = &[
     bar("palette", "Search", "command-palette", false),
     bar("bar-board", "Board", "", true),
     bar("files", "Files and changes", "toggle-files", false),
+    // The window's menu has ONE id wherever its button stands (his A949k): at the right end of the bar, and in a window in one row, which draws no bar, in the first head, first in its right
+    // group, with the tip `Window menu` (`pane_view`; the `...` of every head is the pane's menu). It is no choice and Customize View has no line for it; the place here stays the bar's.
     fixed("bar-more", "More", Place::Bar),
     pane("chat-find-open", "Find", "find", false),
     pane("pane-zoom", "Zoom", "zoom-pane", true),

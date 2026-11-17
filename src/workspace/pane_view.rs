@@ -1014,11 +1014,10 @@ impl Workspace {
         }
         // The pane's own number, which `cursio ps` prints and `cursio read` and `cursio send` take: every pane has one to copy.
         rows.push(("Copy pane number".to_string(), "copy-pane-number".to_string(), HeaderMenuDo::CopyPaneNumber, true));
-        // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). The head that carries the
-        // window's lines has it in the window's menu, its `...` (`one_row.rs`), and not here: a line is in one menu only.
-        if !self.carries_window_lines(id) {
-            rows.push((super::notices_list::menu_words(self.notices_unseen()), "notices".to_string(), HeaderMenuDo::Notices, true));
-        }
+        // What the foot line, the agents and the commands told, kept in a list: the row says how many problems in it nobody has looked at (facts never count). Every head has it, the one
+        // that carries the window's lines too: the dot that a `...` wears for a notice (`notices_unseen_at`) goes to a line of the menu that `...` opens, and the window's menu has the
+        // same line (`one_row.rs`).
+        rows.push((super::notices_list::menu_words(self.notices_unseen()), "notices".to_string(), HeaderMenuDo::Notices, true));
         // The door to the agent's in-window settings sheet, when the pane shows a Thread of an agent that has one (`vendors::settings_door`).
         if shows_chat
             && let Some(label) = pane.chat.as_ref().and_then(|chat| chat.read(cx).settings_door(cx))
@@ -1458,6 +1457,8 @@ impl Workspace {
             let head = crate::design::pane_head();
             super::one_row::corner_room(corner.pad, head.left, self.corner_button_count(), head.gap)
         });
+        // The head that carries the window's lines has the button for them in its right group (`window_door`): that much less room for the rest.
+        let door_taken = if self.carries_window_lines(id) { super::one_row::DOOR_ROOM } else { 0.0 };
         // With the list at the left the head of a pane at the top stands in the bar's row, over its card (`head_row.rs`): as tall as the row, and the bar's buttons at the right
         // end of the row take what they lie over from its width.
         let in_row = self.head_in_row(id, rect);
@@ -1467,7 +1468,7 @@ impl Workspace {
         // What the head has of the pane that began this one (`helper_doors.rs`): the chip that goes to it, or the button that takes this one out of its tab.
         let doors = self.head_doors(id, cx);
         let fit = header_fit_with(
-            (rect.w - corner_taken - row_taken).max(0.0),
+            (rect.w - corner_taken - door_taken - row_taken).max(0.0),
             HeaderChips {
                 heading_chars: heading.chars().count(),
                 zoomed: zoom == Some(true),
@@ -1586,11 +1587,30 @@ impl Workspace {
         });
         let (zoom_on, split_right_on, split_down_on, float_on) =
             (buttons_full && !hide.zoom, buttons_full && !hide.split_right, buttons_full && !hide.split_down, buttons_full && !hide.float);
+        // The window's own door: the head that carries the window's lines (the first head of a window in one row, which has no bar to have them) has a button of its own for them, first
+        // in the group (before the sign of Find), and the `...` of every head is the pane's menu (his A949k: one sign, one menu). It stands where the bar's `bar-more` stood and is
+        // known to scripts by that name: the bar is not drawn in such a window, so the name is the head's alone.
+        let window_door = self.carries_window_lines(id).then(|| {
+            probe::named(
+                controls::icon_button(("bar-more", id), assets::LIST, theme)
+                    .chrome()
+                    .shown_with(buttons.clone())
+                    .opens_list(menu_open)
+                    .when(!menu_open, |btn| btn.tooltip(widgets::tip(tr!("Window menu"), None, None, theme)))
+                    .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.open_window_menu(id, event.position(), window, cx);
+                    })),
+                || "bar-more".to_string(),
+            )
+            .into_any_element()
+        });
         let controls = div()
             .flex_none()
             .flex()
             .items_center()
             .gap(px(crate::design::rhythm::BETWEEN_BUTTONS))
+            .children(window_door)
             .children(to_tab_button)
             .children(find_sign)
             .children(plugin_icons)
@@ -1663,8 +1683,9 @@ impl Workspace {
                     .when(!menu_open, |btn| btn.tooltip(widgets::tip("More", None, None, theme)))
                     .on_click(cx.listener(move |this, event: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        // The window's menu on the head that carries the window's lines, the pane's menu on every other (design59); the right button on any head is the pane's.
-                        this.open_head_more_menu(id, event.position(), window, cx);
+                        // The pane's menu on every head, the one that carries the window's lines too (his A949k): the right button on a head opens the same menu, and the window's
+                        // lines have their own door (`window_door`).
+                        this.open_head_menu(id, event.position(), window, cx);
                     })),
                 move || format!("pane-move-{id}"),
             ))
@@ -1752,8 +1773,7 @@ impl Workspace {
                     this.focus_pane(id, window, cx);
                 }),
             )
-            // The right button on the header opens the whole menu of the pane: it holds what the header does not show. The `...` opens it too, but on the head that carries the
-            // window's lines its `...` is the window's menu (`open_head_more_menu`), so that no menu is both.
+            // The right button on the header opens the whole menu of the pane: it holds what the header does not show. The `...` of every head opens the same menu.
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, event: &MouseDownEvent, window, cx| {
