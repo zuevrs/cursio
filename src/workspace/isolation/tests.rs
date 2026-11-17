@@ -312,11 +312,13 @@ fn a_task_says_where_it_will_work(cx: &mut TestAppContext) {
     let dir = world("says");
     let app = repo(&dir.join("app"));
     let tasks = dir.join("tasks");
-    // Where the copies of this project go when the config says `tasks`: the folder of the project in it, as the chip writes it (`~` for the home folder).
-    let holder = worktree::shown(&tasks.join("app"), crate::procinfo::home().as_deref());
     let told = |cx: &mut TestAppContext, scene: &Scene| cx.update(|cx| scene.2.read(cx).state(cx).task_worktree_told);
     {
         let scene = scene(cx, 76, &app, &tasks);
+        // Where the copies of this project go when the config says `tasks`: the folder of the project in it, as the chip writes it (`~` for the home folder). Said once the window is
+        // there: the window takes a home of its own (a throwaway one, `probe::lock_window`) and writes the chip with that one, so the home that this reads is the same. Read before it,
+        // it was the real home, and the temp folder of a Windows is under that one (the folder of a Mac is not): the path began with `~` here, and the chip had the whole path.
+        let holder = worktree::shown(&tasks.join("app"), crate::procinfo::home().as_deref());
         assert!(!told(cx, &scene), "a window of a layout that has not said it");
         let (answer, first) = doors::door(cx, &scene, None, None);
         assert_eq!(answer, Ok(()));
