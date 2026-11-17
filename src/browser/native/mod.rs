@@ -46,15 +46,24 @@ pub enum Event {
 /// The queue of events, and the wake that tells the window to read it.
 pub struct Events {
     queue: Mutex<VecDeque<Event>>,
+    /// Only a system's web view puts events in the queue and wakes the window (`push`), and none is made but on the Mac (`create`).
+    #[cfg(target_os = "macos")]
     wake: UnboundedSender<()>,
 }
 
 impl Events {
     pub fn new(wake: UnboundedSender<()>) -> Arc<Events> {
-        Arc::new(Events { queue: Mutex::new(VecDeque::new()), wake })
+        #[cfg(not(target_os = "macos"))]
+        let _ = wake;
+        Arc::new(Events {
+            queue: Mutex::new(VecDeque::new()),
+            #[cfg(target_os = "macos")]
+            wake,
+        })
     }
 
     /// Puts an event in the queue and wakes the window.
+    #[cfg(target_os = "macos")]
     pub fn push(&self, event: Event) {
         if let Ok(mut queue) = self.queue.lock() {
             queue.push_back(event);

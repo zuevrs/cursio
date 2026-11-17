@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 const MOST_BYTES: usize = 192 * 1024;
 
 /// The name of the handler that the script talks to the window through.
+#[cfg(any(target_os = "macos", test))]
 pub const HANDLER: &str = "cursioPick";
 
 /// The script. `__READ__` is the function of `annotate.rs` that says what the protocol does not (the elements it is inside, a selector, how round it is, its styles), and
