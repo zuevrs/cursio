@@ -800,9 +800,26 @@ pub(super) fn rises(item: &Item) -> bool {
 }
 
 /// The copy and the time at the end of a turn, clear until the pointer is on the line that holds them, and in the line's own room all the while, so that nothing moves when
-/// they show (his A933g: under the last answer of a turn that did not end well they were drawn all the time).
-pub(super) fn pointed_with_the_line(actions: Div, group: SharedString) -> Div {
-    div().opacity(0.0).group_hover(group, |style| style.opacity(1.0)).child(actions)
+/// they show (his A933g: under the last answer of a turn that did not end well they were drawn all the time). They come in over `COME` (100 ms) and go out over the same, as the buttons
+/// under an answer do (`cards::pointed_fade`), where the hover of a group lit them in one frame and put them out in one; with motion off they are there or not in the frame that the
+/// pointer comes or goes. `on` is whether the pointer is on the line, as the Thread holds it (`ChatView::strip_hover`, at the place of the line's own row, which the layer that
+/// `footer_row` puts over the line tells: `cards::pointer_here`).
+pub(super) fn pointed_with_the_line(actions: Div, ix: usize, on: bool) -> PointedLine {
+    PointedLine { ix, on, actions: actions.id(("chat-footer-actions", ix)) }
+}
+
+/// What `pointed_with_the_line` gives: the fade is asked for when the line is drawn, where the window is (`cards::pointed_fade` keeps its own state from one frame to the next).
+#[derive(IntoElement)]
+pub(super) struct PointedLine {
+    ix: usize,
+    on: bool,
+    actions: gpui_kit::Stateful<Div>,
+}
+
+impl gpui_kit::RenderOnce for PointedLine {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        super::cards::pointed_fade(("chat-footer-fade", self.ix).into(), self.on, self.actions, window, cx)
+    }
 }
 
 /// The end of a turn, as a quiet line under the answer: how it ended when it did not end well, with the way to try again, then the way to
@@ -879,8 +896,9 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         .when_some(stamp, |this, stamp| this.child(div().px(px(S1)).text_color(theme.text_faint).child(SharedString::from(stamp))));
     // The buttons and the time keep their place and are only faint until the pointer comes, under the last answer as under an older one (his A933g: the last answer's were
     // drawn): their room is the line's own, no taller, and it is kept so that the list does not jump as the pointer goes over it (t6 of build126: a reserve that stops a jump,
-    // left on purpose).
-    let actions = pointed_with_the_line(actions, group.clone()).into_any_element();
+    // left on purpose). They fade in with the pointer on the line, as the buttons under an answer do (`PointedLine`).
+    let on = view.read_with(cx, |this, _| this.strip_hover == Some(ix)).unwrap_or(false);
+    let actions = pointed_with_the_line(actions, ix, on).into_any_element();
     let line = if let (How::Failed, chat::Fold::Failures(times)) = (how, fold) {
         // The tries that failed before the one under it: one line, and what the newest of them said is its own line below.
         named(
@@ -957,6 +975,8 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             .child(actions)
             .into_any_element()
     };
+    // A clear layer over the line tells the Thread whether the pointer is on it (`cards::pointer_here`), where the hover of the line's group did: the copy and the time fade with it.
+    let line = div().relative().w_full().flex().flex_col().child(pointer_here(ix, view)).child(line);
     named(div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).child(line), move || format!("chat-footer-{ix}")).into_any_element()
 }
 
