@@ -5,7 +5,8 @@
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`); where no call goes
 //! on it says what the turn knows (`Thinking` after a thought, with the title that the thought gave itself beside it: `Thinking · Mapping the loader`;
-//! `Planning next moves` before the agent's first word and after the result of a call, `Writing` under the agent's own text) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
+//! `Planning next moves` before the agent's first word and after the result of a call, `Writing` under the agent's own text, `Helper: reviewer` where
+//! helpers of the chat are at work and the agent itself says nothing) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
 //! the agent has said nothing at all for a
 //! minute it adds that, after the time (`no word from Claude Code for 1m 5s`), until the agent says or does anything. The pill keeps its own
 //! words: the line is a second place for them, in the flow where the eye already is. A run that takes pictures to keep
@@ -336,10 +337,37 @@ pub(super) fn call_words(items: &[Item]) -> Option<String> {
     if same == 1
         && let Some(tool) = running_call(items)
     {
+        // A helper's call that says nothing of what it was sent to do says what helper it is (`helper_call_words`); the rows of the Thread keep `said` as it was.
+        if let Some(words) = helper_call_words(tool) {
+            return Some(words);
+        }
         let (verb, said) = crate::chat_tools::words(tool, tool.state);
         return Some(if said.is_empty() { verb } else { format!("{verb} {said}") });
     }
     doing.act_words()
+}
+
+/// What the line says of the call of a helper that says nothing of what it was sent to do (its title is only the name of the tool that starts one: `Task`, `tool
+/// call`): which helper it is, `Helper: Explore`, where the adapter told the kind of it, and `Helper` where it did not. The call of a helper whose title says what
+/// it is for keeps those words (`Waiting on 2 subagents` names them by the same title, b2059).
+fn helper_call_words(tool: &Tool) -> Option<String> {
+    if !super::rich::begins_a_helper(tool) || super::rich::delegated_title(&tool.title).is_some() {
+        return None;
+    }
+    // The kind that the adapter told, else the name that Codex's adapter puts in the title of a helper's start (`Start subagent Ada`).
+    let kind = tool.agent.as_deref().map(str::trim).filter(|kind| !kind.is_empty()).or_else(|| crate::acp::stage_of(&tool.title).map(|(_, name)| name));
+    Some(kind.and_then(|kind| helper_words(&[kind.to_string()])).unwrap_or_else(|| tr!("Helper").to_string()))
+}
+
+/// What the line says where it would only say `Working` and helpers of this chat are at work (`Facts::helped_by`): `Helper: reviewer`, and `Helpers: reviewer,
+/// fixer` for more than one, each as its pane and its tab call it. None where no helper has a name to say.
+pub(super) fn helper_words(names: &[String]) -> Option<String> {
+    let named: Vec<&str> = names.iter().map(|name| crate::graphemes::head(name.trim(), NAME_MOST)).filter(|name| !name.is_empty()).collect();
+    if named.is_empty() {
+        return None;
+    }
+    let head = if named.len() == 1 { tr!("Helper:") } else { tr!("Helpers:") };
+    Some(format!("{head} {}", named.join(", ")))
 }
 
 /// Where in the items the call of this turn that is at work stands (`running_call`'s, as an index): the Thread knows from it whether that call has a row in sight.
@@ -452,6 +480,21 @@ impl Facts {
     /// These facts of a turn that a Stop has been asked of (`how`); a start has no Stop.
     pub(super) fn stopped(mut self, how: Stopped) -> Facts {
         self.stopped = if self.start { Stopped::No } else { how };
+        self
+    }
+
+    /// These facts of a turn that knows nothing to say, where helpers of this chat are at work: the line names them (`helper_words`) in the place of `Working`, and of
+    /// `Planning next moves`, which is no more than that nothing has come since a result (a turn that waits for its helper has not planned anything: Cursor's line names the
+    /// helper there too, and the line of a helper's call in the Thread already does, `waiting_words`). `names` is the panes that the chat started and that are at work, each as its
+    /// row calls it, and is asked only where the line would say one of those two (the window makes that list). What the agent does has words of its own, which stay, and so has
+    /// its writing; a start has no helper to name.
+    pub(super) fn helped_by(mut self, names: impl FnOnce() -> Vec<String>) -> Facts {
+        if self.start || !self.doing.as_deref().is_none_or(|doing| doing == tr!(PLANNING)) {
+            return self;
+        }
+        if let Some(words) = helper_words(&names()) {
+            self.doing = Some(words);
+        }
         self
     }
 

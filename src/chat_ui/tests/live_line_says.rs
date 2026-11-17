@@ -102,3 +102,54 @@ fn nothing_says_wrapping_up_because_no_engine_says_that_the_agent_is_done_before
         assert_ne!(said.as_deref(), Some("Wrapping up"), "{state:?}");
     }
 }
+
+// ---- 4. a helper that works --------------------------------------------------------------------------------------------------------
+
+#[test]
+fn a_helper_whose_call_says_nothing_is_named_by_its_kind() {
+    // The name of the tool that starts a helper is no name: `Task` (Claude Code, OpenCode, Cursor Agent), `tool call` (pi's adapter), an empty title.
+    for title in ["Task", "task", "Agent", "tool call", ""] {
+        assert_eq!(says(call("subagent", title, Some("Explore"))).as_deref(), Some("Helper: Explore"), "{title:?}");
+    }
+    assert_eq!(says(call("subagent", "Task", None)).as_deref(), Some("Helper"), "a call that does not tell the kind of helper says that it is one");
+    assert_eq!(says(call("subagent", "Task", Some("  "))).as_deref(), Some("Helper"));
+    let line = words(true, says(call("subagent", "Task", Some("Explore"))).as_deref(), 3).unwrap();
+    assert_eq!((line.verb.as_str(), line.rest.as_str()), ("Helper:", "Explore"));
+    // A call that says what the helper was sent to do keeps those words, and so does the one of omp that names the batch.
+    assert_eq!(says(call("subagent", "Explore the parser", Some("Explore"))).as_deref(), Some("Explore the parser"));
+    assert_eq!(says(call("subagent", "Task (explore): 2 tasks", Some("explore"))).as_deref(), Some("Task (explore): 2 tasks"));
+    // Codex's adapter titles the start of a helper with its name, which says what it is and not what it was sent to do: the line names it.
+    assert_eq!(says(call("subagent", "Start subagent Ada", Some("Ada"))).as_deref(), Some("Helper: Ada"));
+    assert_eq!(says(call("subagent", "Start subagent Ada", None)).as_deref(), Some("Helper: Ada"), "the name is in the title where the call tells no kind");
+}
+
+#[test]
+fn a_helper_pane_that_works_is_named_where_the_line_knows_nothing_better() {
+    let nothing = || Facts { doing: None, secs: 3, ..Facts::default() };
+    let names = |names: &[&str]| -> Vec<String> { names.iter().map(|name| name.to_string()).collect() };
+    // One helper, as its pane and its tab call it; several are listed.
+    assert_eq!(nothing().helped_by(|| names(&["reviewer"])).said().as_deref(), Some("Helper: reviewer"));
+    assert_eq!(nothing().helped_by(|| names(&["reviewer", "fixer"])).said().as_deref(), Some("Helpers: reviewer, fixer"));
+    let line = words(true, nothing().helped_by(|| names(&["reviewer"])).said().as_deref(), 3).unwrap();
+    assert_eq!((line.verb.as_str(), line.rest.as_str()), ("Helper:", "reviewer"));
+    // A name that is no words is left out, and a long one is cut where the names of the helpers of a call are (a whole cluster).
+    assert_eq!(nothing().helped_by(|| names(&["", "  ", "fixer"])).said().as_deref(), Some("Helper: fixer"));
+    assert_eq!(nothing().helped_by(|| names(&["", " "])).said(), None, "no name says nothing: the line says Working");
+    assert_eq!(nothing().helped_by(Vec::new).said(), None, "no helper at work, nothing is named");
+    let long = "n".repeat(100);
+    assert_eq!(nothing().helped_by(|| names(&[long.as_str()])).said(), Some(format!("Helper: {}", "n".repeat(40))));
+    // A turn that has only got a result and has not planned anything yet is waiting on its helper, and says which; it is `Planning next moves` where no helper works.
+    let planning = Facts { doing: Some("Planning next moves".into()), ..nothing() };
+    assert_eq!(planning.clone().helped_by(|| names(&["reviewer"])).said().as_deref(), Some("Helper: reviewer"));
+    assert_eq!(planning.helped_by(Vec::new).said().as_deref(), Some("Planning next moves"), "no helper at work: the words stay");
+    // What the agent does has words of its own, and they stay, and so does its writing; the roster is not even asked for.
+    for own in ["Reading src/main.rs", "Writing", "Thinking \u{b7} Mapping the loader"] {
+        let busy = Facts { doing: Some(own.into()), ..nothing() };
+        assert_eq!(busy.helped_by(|| panic!("asked for the panes of a line that has its words")).said().as_deref(), Some(own));
+    }
+    // A Stop says the stop, and the line of a start has no helper to name.
+    let stopping = Facts { stopped: crate::chat_ui::live_line::Stopped::Told, ..nothing() };
+    assert_eq!(stopping.helped_by(|| names(&["reviewer"])).said().as_deref(), Some("Stopping the agent"));
+    let start = Facts { start: true, ..nothing() };
+    assert_eq!(start.helped_by(|| names(&["reviewer"])).said(), None);
+}
