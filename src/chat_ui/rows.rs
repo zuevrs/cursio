@@ -833,7 +833,7 @@ impl gpui_kit::RenderOnce for PointedLine {
 pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat::Fold, theme: Theme, mono: &SharedString, view: &WeakEntity<ChatView>, cx: &App) -> AnyElement {
     let (icon, color) = ended(how, theme);
     // Only the end of the last turn can be tried again, and only when it did not end well.
-    let (again, answer, stamp, edits, finished, carded, expanded) = view
+    let (again, answer, stamp, edits, finished, carded, expanded, kept) = view
         .read_with(cx, |this, cx| {
             let log = this.terminal.read(cx).chat();
             let stamp = this
@@ -849,7 +849,9 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
             // The newest failed turn has its way out in a card over the field (`ChatView::error_card`), which also carries what the program said, until its cross puts it away.
             // A view that draws no foot (the card of a side) has no card, and the way out stays on the line (`line_ways`).
             let carded = again && this.draws_foot.get() && !this.error_dismissed.as_ref().is_some_and(|(row, said)| *row == ix && said == words);
-            (again, log.and_then(|log| turn_answer(&log.items, ix)), stamp, edits, finished, carded, expanded)
+            // The end of the last turn has the room of a copy line under it, where the last answer has one (`mark_strips_over`).
+            let kept = this.slots.get(ix).is_some_and(|slot| !slot.over);
+            (again, log.and_then(|log| turn_answer(&log.items, ix)), stamp, edits, finished, carded, expanded, kept)
         })
         .unwrap_or_default();
     // What the turn changed is a card above the line, when it changed files; and what its background tasks came to is a line of words.
@@ -876,7 +878,7 @@ pub(super) fn footer_row(ix: usize, how: How, words: &str, secs: u64, fold: chat
         let row = if card.is_none() && tasks.is_none() && drift.is_none() && nothing.is_none() && delivered.is_none() {
             div().w_full().h(px(0.0))
         } else {
-            div().w_full().flex().flex_col().gap(px(S2)).children(drift).children(card).children(tasks).children(nothing).children(delivered)
+            div().w_full().flex().flex_col().gap(px(S2)).pb(px(if kept { STRIP_HANG } else { 0.0 })).children(drift).children(card).children(tasks).children(nothing).children(delivered)
         };
         return named(row, move || format!("chat-footer-{ix}")).into_any_element();
     }

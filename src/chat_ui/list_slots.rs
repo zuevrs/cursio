@@ -96,6 +96,8 @@ pub(super) struct Slot {
     /// For an answer: its copy line keeps no room of its own under the answer (`message_strip`), because the answer is no longer where the
     /// eye rests (`row_after_answer`): it stands in the room above the next row. It is part of what the height of the row is, so the row's
     /// signature holds it: a row that gains or loses the room is measured again.
+    /// For the end of a turn (`Item::Footer`) it says that a row with a place of its own comes after it: the line that it draws (the background tasks that
+    /// ended, the card of the files, a turn that said nothing) keeps the room of a copy line under it while none does (`footer_row`).
     pub(super) over: bool,
 }
 
@@ -199,6 +201,12 @@ fn row_after_answer(items: &[Item], slots: &[Slot], at: usize) -> Option<usize> 
     None
 }
 
+/// Whether a row with a place of its own comes after the end of a turn at `at`: one that is drawn and is no end of no height (the footer of a turn that has nothing to
+/// show, the checkpoint of a turn that changed no file: every turn of a Thread in a git folder has one after its footer).
+fn row_after_end(items: &[Item], slots: &[Slot], at: usize) -> bool {
+    (at + 1..items.len()).any(|next| !matches!(slots[next].shown, Shown::Hidden) && !(kind_of(&items[next]) == Kind::End && end_is_bare(items, slots, next)))
+}
+
 /// Says in each slot from the last answer before `from` on whether its answer's copy line has no room of its own (`row_after_answer`), and gives the
 /// row that comes after such an answer the room that the line needs above it (`STRIP_GAP`), so that the line lies over no row. What is before
 /// that answer looks no further than it, and has what it had.
@@ -210,6 +218,12 @@ pub(super) fn mark_strips_over(items: &[Item], slots: &mut [Slot], from: usize) 
         slots[at].over = after.is_some();
         if let Some(next) = after {
             slots[next].gap = slots[next].gap.max(STRIP_GAP);
+        }
+        // The line that ends the last turn is the last thing of the Thread, and the strip over the field reaches 4 points over the 24 that the list keeps under its
+        // last row: a line of words has no room of its own under it, and the last answer has its copy line. It keeps that room itself, as the answer does, until a row
+        // comes after it (the room goes at the moment that the row comes new, as an answer's does: `row_after_answer`).
+        if matches!(items[at], Item::Footer { .. }) {
+            slots[at].over = row_after_end(items, slots, at);
         }
     }
 }
