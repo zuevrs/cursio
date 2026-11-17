@@ -1434,8 +1434,8 @@ impl ChatView {
         cx.notify();
     }
 
-    /// The Stop of a turn that runs, where Send was: the round button that Send is (`SEND` points, on the surface that Send has at rest and
-    /// in the ink of the theme) with the stop square in it and no word, so that one button becomes the other and nothing moves but its
+    /// The Stop of a turn that runs, where Send was: the round button that Send is (`SEND` points to click, with the disc of `field::SEND_CIRCLE` drawn in it, a light disc
+    /// in the ink of the theme) with the stop square in it, dark, and no word, so that one button becomes the other and nothing moves but its
     /// picture and, where it was lit, its fill (`from` is the fill it came from and `epoch` which change this is: see `Morph`). The keys
     /// are only in its tip. From a press until the turn is over it is the same button with the square in the quieter ink, with no wash
     /// under the pointer, no hand and no press (a stop that takes seconds must look as if it had been heard), and its tip and its label
@@ -1462,8 +1462,36 @@ impl ChatView {
         // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
         let ink = if stopping { stopping_ink(&colours) } else { colours.text };
         let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
+        // The disc that is seen is `field::SEND_CIRCLE` across (his A964e: 0.55 of the row, as Cursor's), in the middle of the box that is clicked, which is `SEND` as it was: the box is
+        // the group, and the disc takes the fills of the pointer from it. A button that changed fades, and it is the disc that fades and grows to its size.
+        let group = "chat-stop-group";
+        let disc = div()
+            .id("chat-stop-circle")
+            .flex_none()
+            .size(px(field::SEND_CIRCLE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            .bg(colours.fill)
+            .child(named(div().flex_none().child(crate::controls::stop_mark(ink)), || mark.to_string()));
+        // A stop that is on its way has no wash under the pointer and no press.
+        let disc = if stopping {
+            disc
+        } else {
+            disc.group_hover(group, move |style| style.bg(colours.hover)).group_active(group, move |style| style.bg(colours.press))
+        };
+        let disc = named(disc, || "chat-stop-circle".to_string());
+        let disc = if epoch == 0 {
+            disc.into_any_element()
+        } else {
+            widgets::eased(widgets::moves(), disc, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |disc, time| {
+                disc.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(field::SEND_CIRCLE, SEND_FROM, time)))
+            })
+        };
         let button = div()
             .id(id)
+            .group(group)
             .relative()
             .size(px(SEND))
             .flex_none()
@@ -1471,12 +1499,11 @@ impl ChatView {
             .items_center()
             .justify_center()
             .rounded_full()
-            .bg(colours.fill)
             .on_mouse_down(MouseButton::Left, |_, window, cx| {
                 window.prevent_default();
                 gpui_kit::component::global_state::GlobalState::suppress_text_selection(cx);
             })
-            .child(named(div().flex_none().child(crate::controls::stop_mark(ink)), || mark.to_string()));
+            .child(disc);
         let button = if stopping {
             button.cursor_default().tooltip(widgets::tip(look.words(), None, None, theme))
         } else {
@@ -1484,8 +1511,6 @@ impl ChatView {
             let key = (look == StopLook::Stop).then(|| "Esc".to_string());
             button
                 .cursor_pointer()
-                .hover(move |style| style.bg(colours.hover))
-                .active(move |style| style.bg(colours.press))
                 .tooltip(widgets::tip(look.words(), None, key, theme))
                 .aria_keyshortcuts("Escape")
                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.press_stop(cx)))
@@ -1495,13 +1520,6 @@ impl ChatView {
         // A script knows the Force stop by its own name (the Stop and the Stopping are known by the box round them, `chat-stop`).
         let button = if look == StopLook::Force { named(button, || "chat-force-stop".to_string()) } else { button };
         // The keyboard stays on it while it changes from Send to Stop and back.
-        let button = crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme);
-        // Only a button that changed fades; the first one is as it is.
-        if epoch == 0 {
-            return button.into_any_element();
-        }
-        widgets::eased(widgets::moves(), button, ("chat-send-fill", epoch as usize), widgets::Dur::FAST, move |button, time| {
-            button.bg(mix(from.fill, colours.fill, widgets::settle(time))).size(px(widgets::scaled(SEND, SEND_FROM, time)))
-        })
+        crate::controls::key_stop(button, &self.stop_handle("chat-send-stop", cx), "chat-stop", &theme).into_any_element()
     }
 }

@@ -44,12 +44,15 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/omp_sheets/view.rs", "bar 1", "the three loading bars of a glance that is not there yet, 8 points tall, as the bars of the Thread's loading skeleton"),
     // MENDED to the new fact (the owner's A959, P5): the jump pill is a round arrow with no word (icon), with the count of what is new on its corner (count); the `+` of the field and the
     // button that is Send, or the microphone in its place, are round with an icon only.
-    ("src/chat_ui/render.rs", "icon 3, count 1", "the round arrow to the end, the plus and the Send button are round with an icon only, and the count on the arrow's corner says a count"),
+    // Mended again to the new fact (his A964e): the round buttons of the field's row are a click box of 28 with a smaller disc drawn in it (0.61 of the row for the `+`, 0.55 for Send and for
+    // the microphone in its place, as Cursor's), so the `+` and Send have two round things each now: the box (the shape of the keyboard's ring) and the disc, which for the `+` stands behind the button.
+    ("src/chat_ui/render.rs", "icon 5, count 1", "the round arrow to the end, the plus (its button and its disc) and the Send button (its box and its disc) are round with an icon only, and the count on the arrow's corner says a count"),
     ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),
     ("src/chat_ui/slots.rs", "icon 1", "the round overflow button of the composer's bar, icon only"),
-    ("src/chat_ui/view_draft.rs", "icon 1", "the round Stop button, icon only"),
+    // Mended to the new fact (his A964e): the Stop is a click box of 28 with a smaller disc drawn in it, as Send is: the box (the shape of the keyboard's ring) and the disc.
+    ("src/chat_ui/view_draft.rs", "icon 2", "the round Stop button, icon only: its click box and the disc drawn in it"),
     ("src/chat_ui/view_strips.rs", "state 2", "the pill on the top edge of the field and the chip of what the Thread has off say a state"),
     // The plan-left chip of the composer's bar is a rectangle of the ladder since design39 (it opens the card of the plan's limits, as the other chips open their menus), so the figure that was a count is gone.
     ("src/controls/limits_card.rs", "bar 2", "the track and the fill of a window's bar in the card of an agent's plan limits, 6 points thick"),
