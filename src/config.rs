@@ -4551,8 +4551,8 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the desktop shows faintly through the window, blurred (macOS). It is
 # off while System Settings asks for Reduce transparency, and the edges of boxes
 # and the dividers are firmer while it asks for Increase contrast (both are read
-# when Cursio starts). The older form of interface_style below; a window of your own
-# has it on until the file says glass = false or an interface_style.
+# when Cursio starts). The older form of interface_style below: a window of your own
+# has it on until the file says false here or names an interface_style.
 # glass = true
 
 # Which of the two looks the window wears: "classic" (solid panels and controls, as Cursio
