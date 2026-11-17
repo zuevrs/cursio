@@ -43,6 +43,7 @@ mod slash_runs;
 mod never_ran_calls;
 mod media_row;
 mod model_menu_plan;
+mod models_odd_shapes;
 mod form_calm_rule;
 mod composer_row_rule;
 mod attach_fill;
