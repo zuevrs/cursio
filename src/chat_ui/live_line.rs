@@ -4,8 +4,8 @@
 //! It is no row. It hangs under the last row of the list, in the room that the list keeps there (`rest`), so that `Spans`, the find and the
 //! selection do not know of it, and it is drawn from the same log as the fold line, so that it goes in the very frame in which the turn ends
 //! and the fold line comes. It says a verb that shimmers as the pill's does and what the verb is done to (`Reading src/main.rs`); where no call goes
-//! on it says what the turn knows (`Thinking` after a thought, `Planning next moves` before the agent's first word and after the result of a call,
-//! `Writing` under the agent's own text) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
+//! on it says what the turn knows (`Thinking` after a thought, with the title that the thought gave itself beside it: `Thinking · Mapping the loader`;
+//! `Planning next moves` before the agent's first word and after the result of a call, `Writing` under the agent's own text) and `Working` only where none of these is so; from ten seconds on it says how long the turn has gone on, and where
 //! the agent has said nothing at all for a
 //! minute it adds that, after the time (`no word from Claude Code for 1m 5s`), until the agent says or does anything. The pill keeps its own
 //! words: the line is a second place for them, in the flow where the eye already is. A run that takes pictures to keep
@@ -282,10 +282,20 @@ pub(crate) fn line_stands(log: &crate::chat::ChatLog, link_down: bool) -> bool {
 /// last word is a thought, and otherwise what the turn knows between its calls (`between_steps`); none where it knows none of these, which the line
 /// says as `Working`.
 pub(super) fn doing_of(items: &[Item]) -> Option<String> {
-    call_words(items)
-        .or_else(|| matches!(items.last(), Some(Item::Thought(_))).then(|| "Thinking".to_string()))
-        .or_else(|| between_steps(items).map(str::to_string))
+    call_words(items).or_else(|| thinking_words(items)).or_else(|| between_steps(items).map(str::to_string))
 }
+
+/// What the line says while the agent's last word is a thought: `Thinking`, and after a dot the title that the thought has given itself once it has one
+/// (`Thinking · Mapping the loader`, the latest bold phrase or heading of what it wrote: `turn::thought_title`). They are the very words of the thought's
+/// own row while it grows (`rows::thought_words`), so a Thread whose row says it and a Thread that has no row to (thoughts that are not shown) read
+/// one line, and the title is the object after the verb as `Reading src/main.rs` is. A thought that names nothing is `Thinking` alone, as it was.
+fn thinking_words(items: &[Item]) -> Option<String> {
+    let Some(Item::Thought(thought)) = items.last() else { return None };
+    Some(super::rows::thought_words(true, None, super::turn::thought_title(thought).as_deref()))
+}
+
+/// The first word of what the line says while the agent thinks, as the row of a thought says it too (`rows::thought_words`).
+const THINKING: &str = tr_const!("Thinking");
 
 /// What a turn knows while no call goes on and no thought is its last word: `Planning next moves` where nothing has come since the message that began
 /// the turn or the last row is the result of a call that ended, and `Writing` where the last row is the agent's own text. None for the rest (a plan, a
@@ -484,7 +494,10 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let told = log.working.as_ref().and_then(|working| working.doing.as_deref());
     let doing = waiting_words(&helpers)
         .filter(|_| only_helpers)
-        .or_else(|| doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told))));
+        .or_else(|| doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told))))
+        // A thought that says it waits for the person is titled with that wait (`Waiting for your response`), which the notice that comes after `WAITS_FROM` says in full words
+        // and with what to do: its title is not said beside `Thinking` too, so that a narrow pane keeps its room for the notice.
+        .map(|words| if waits && words.starts_with(THINKING) { THINKING.to_string() } else { words });
     Some(Facts {
         doing,
         secs,

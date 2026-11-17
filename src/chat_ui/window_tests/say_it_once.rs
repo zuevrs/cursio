@@ -108,7 +108,8 @@ fn a_thought_with_a_row_is_said_by_the_row_and_one_that_the_thread_leaves_out_is
         assert!(!at(window, cx, 0).contains_key("chat-live-line"), "the line waits its 300 ms");
         let left_out = at(window, cx, 300);
         assert!(named(&left_out, "chat-thought-").is_empty(), "{:?}", named(&left_out, "chat-"));
-        assert_eq!(says(&left_out), Some("thinking"), "{:?}", named(&left_out, "chat-live"));
+        // MENDED to the new fact (build328, his A949a): the thought has a title, which the line says beside `Thinking` as the row does (it said `Thinking` alone).
+        assert_eq!(says(&left_out), Some("thinking---mapping-the-loader"), "{:?}", named(&left_out, "chat-live"));
         // And it is quiet again where the row comes back.
         view.update(cx, |view, cx| view.set_thoughts_shown(true, cx));
         let back = at(window, cx, 0);
