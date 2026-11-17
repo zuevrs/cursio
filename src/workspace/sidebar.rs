@@ -45,6 +45,12 @@ const NO_ROWS: f32 = 64.0;
 pub(super) const NO_AGENT_FILLS: &str = "Agents you start show up here";
 /// What the head of the list keeps clear at its right: its last button is not at the very edge of the column.
 const HEAD_RIGHT: f32 = 12.0;
+/// How tall the head's second row is (`build_vertical_list_project_chip`, his A983a): the strip's chip of the projects, 28 high with four points above and below it. The list of
+/// the tabs begins this much lower than the bar's row, 80 points from the window's top in the comfortable look.
+pub(super) const CHIP_ROW: f32 = 36.0;
+/// How far the chip of that row stands from the column's edge, on each side: what the head keeps clear at its right (`HEAD_RIGHT`). In the narrowest column, 200 points, the chip has
+/// 176 of them at the most.
+pub(super) const CHIP_SIDE: f32 = 12.0;
 
 /// Whether the bar's one menu has a line for the filter's funnel (design36, his A735 and A762): the funnel is no choice and stands in the foot of the list whenever the
 /// list is drawn, so the line is for the places where that foot is not on the screen. One is a list that is put away (`put_away`: its button, the palette's command or a
@@ -714,7 +720,24 @@ impl Workspace {
             return None;
         }
         let rows = self.sidebar_rows(cx);
-        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, cx)))
+        // The list in the layout is narrowed by the strip's scope (it has the chip that says so); the drawer of a list that hides shows every tab, so the keys walk every tab there.
+        Some(model::top_to_bottom(&rows, &self.sidebar_sections(&rows, self.list_has_chip(width), cx)))
+    }
+
+    /// Whether the column of the list stands in the layout in a window this wide, and so has the head's second row with the strip's chip of the projects and is narrowed by what the
+    /// chip says (`side_column`). The drawer of a list that hides, the list that a hand put away and the strip have none: the plan puts the chip in the bar there, or has it where it is.
+    pub(super) fn list_has_chip(&self, window_width: f32) -> bool {
+        self.side_width(window_width) > 0.0
+    }
+
+    /// The same for what has no window to ask (a script's description, the ghost of a tab that closes): what the last frame laid (`follow_sidebar`).
+    pub(super) fn list_narrowed_now(&self) -> bool {
+        self.sidebar.laid.is_some_and(|width| width > 0.0)
+    }
+
+    /// How tall the head's second row is in a window this wide: `CHIP_ROW` where the column has it, else nothing. The list of the tabs begins this much under the bar's row.
+    pub(super) fn list_chip_row(&self, window_width: f32) -> f32 {
+        if self.list_has_chip(window_width) { CHIP_ROW } else { 0.0 }
     }
 
     /// What the heading of this Mac says when a computer stands beside it: the name that the settings give it (`this_mac_name`), or `This Mac`
@@ -725,15 +748,18 @@ impl Workspace {
 
     /// The sections of the list as it is drawn, for the rows `rows`: the tabs by project as `model::sections` makes them, and, while the eye is on
     /// and `eye_group` says `needs_you`, what needs the person first (`model::by_need`, `build129` t4). What is drawn, what the keys step along and
-    /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`.
-    pub(super) fn sidebar_sections(&self, rows: &[Row], cx: &gpui_kit::App) -> Vec<model::Section> {
-        self.sidebar_sections_counted(rows, cx).0
+    /// what a script reads of the list are this one; moving a tab or a project works on the order of the tabs and asks `model::sections`. `narrowed` says that the list stands in
+    /// the layout with its chip of the projects (`list_narrowed_now`), so that the strip's scope narrows it: the drawer of a list that hides has no chip to say why a tab is not
+    /// there, and shows every tab.
+    pub(super) fn sidebar_sections(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> Vec<model::Section> {
+        self.sidebar_sections_counted(rows, narrowed, cx).0
     }
 
     /// The same, and how many rows the fold of this computer's heading put away (`computers.rs`): none unless more than one computer is open and
     /// this one's heading is folded.
-    pub(super) fn sidebar_sections_counted(&self, rows: &[Row], cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
-        let sections = model::sections(rows, self.sidebar.activity, &[]);
+    pub(super) fn sidebar_sections_counted(&self, rows: &[Row], narrowed: bool, cx: &gpui_kit::App) -> (Vec<model::Section>, usize) {
+        // With the strip's scope on, the list that has its chip shows the tabs of that project only (`model::sections_in`): `narrowed` says this list has it.
+        let sections = model::sections_in(self.strip_scope.as_deref().filter(|_| narrowed), rows, self.sidebar.activity, &[]);
         let sections = if self.sidebar.activity && self.config.eye_group == crate::config::EyeGroup::NeedsYou { model::by_need(rows, sections) } else { sections };
         // A project whose heading was pressed (`Workspace.folded`, the strip's own memory of it) keeps in the list only the tab in front and what waits.
         let sections = if self.folded.is_empty() { sections } else { model::folded(rows, sections, |root| self.folded.contains(root)) };
@@ -1718,7 +1744,22 @@ impl Workspace {
         // What the list has to show of the project's earlier sessions: its last group, closed or open (`card::list_earlier`). The drawer of a hidden list has none: the sessions
         // are the panel's there (`Workspace::sessions_in_list`), and a drawer that is gone when the pointer leaves it is no place for a filter.
         let earlier = if draw_rows && !in_drawer { self.earlier_list(cx) } else { None };
-        let column = (f32::from(viewport.height) - bar_row() - FOOT).max(0.0);
+        // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
+        // foot while the list is in the layout, in the bar everywhere else. The drawer of a hidden list is not in the layout (it lies over the panes, with the bar whole beneath
+        // it), so it holds neither.
+        let door_column = if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) };
+        // What waits for the person, counted as the Board counts it: only a column that is in the layout can carry the number by its funnel, so the other frames do not read it.
+        let alerts = if door_column == chrome_buttons::Column::Shown { self.board_alerts(&self.agents(cx), cx) } else { super::overview::Alerts::default() };
+        let doors = chrome_buttons::plan(chrome_buttons::Facts {
+            column: door_column,
+            hidden: &self.config.bar_buttons(),
+            update: self.update_mark_count() > 0,
+            waits: alerts.total() > 0,
+        });
+        // The second row of the head holds the strip's own chip of the projects where the plan puts it in this column (`Home::Chip`, his A983a), and the list is narrowed by what the chip
+        // says. The frames in which the list fades out keep the row (the plan has already moved the chip to the bar then), so that the rows do not jump up while the column goes.
+        let with_chip = !in_drawer && (doors.projects == chrome_buttons::Home::Chip || self.sidebar_leaving().is_some());
+        let column = (f32::from(viewport.height) - bar_row() - FOOT - if with_chip { CHIP_ROW } else { 0.0 }).max(0.0);
         // What a carried tab would do where the pointer rests: the pill says it, and the rows show it.
         let hook = self.hook_now(cx);
         *self.sidebar.says.borrow_mut() = tab_hook::Says::of(hook.as_ref());
@@ -1732,7 +1773,7 @@ impl Workspace {
                 let machines = self.machines.read(cx);
                 (machines.chips.len(), machines.active)
             };
-            let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
+            let (sections, front_away) = self.sidebar_sections_counted(&rows, with_chip, cx);
             // What the list draws for each computer that is not in front: its own rows under its heading (`computers.rs`).
             let fars: Vec<Option<computers::Far>> = (0..count).map(|ix| (count > 1 && ix != front).then(|| self.far_of(ix, cx))).collect();
             // While Cmd is held the rows that a key goes to wear its number: the keys count down the list as it stands (`listed_tabs`), and with another
@@ -2007,18 +2048,6 @@ impl Workspace {
         // them here, and the buttons are at the right end with the one that puts the list away at the window's edge. Sessions is not in it (its panel opens at the
         // left, and its button stays in the bar), and its drawer has no door button: the bar's own, at the left, is not covered. The foot is not mirrored.
         let at_right = self.list_at_right();
-        // Where the search and the one menu stand in this frame (`chrome_buttons::plan`, his A858, the study `research95`: the list is ONE column, as Rex's): in this column's head and
-        // foot while the list is in the layout, in the bar everywhere else. The drawer of a hidden list is not in the layout (it lies over the panes, with the bar whole beneath
-        // it), so it holds neither.
-        let door_column = if in_drawer { chrome_buttons::Column::Away } else { self.door_column(f32::from(viewport.width)) };
-        // What waits for the person, counted as the Board counts it: only a column that is in the layout can carry the number by its funnel, so the other frames do not read it.
-        let alerts = if door_column == chrome_buttons::Column::Shown { self.board_alerts(&self.agents(cx), cx) } else { super::overview::Alerts::default() };
-        let doors = chrome_buttons::plan(chrome_buttons::Facts {
-            column: door_column,
-            hidden: &self.config.bar_buttons(),
-            update: self.update_mark_count() > 0,
-            waits: alerts.total() > 0,
-        });
         let board_count = doors.board == Some(chrome_buttons::Home::Funnel);
         let head_left = if at_right { HEAD_RIGHT } else { left_room(window.is_fullscreen(), crate::scale::factor()) };
         // The three buttons of a Windows window stand over the right end of the top row (`caption.rs`): the head of a list at the right edge keeps clear of them.
@@ -2067,6 +2096,16 @@ impl Workspace {
             .children(crate::caption::drag_between())
             // The search is the last button of the head, at the end away from the one that puts the list away (design: Rex's first row has the search at its right).
             .children(search);
+        // The head's second row (his A983a): the strip's own chip of the projects, as wide as the column leaves it, with the strip's menu hung under it. The row is `CHIP_ROW` tall and the
+        // chip `CONTROL` in it, `CHIP_SIDE` from the column's edge; the list begins under it.
+        let chip_row = with_chip.then(|| {
+            // The column's left edge is the window's, or `width` from the window's right edge for a list at the right.
+            let left = if at_right { f32::from(viewport.width) - width } else { 0.0 };
+            let control = design::rhythm::CONTROL;
+            let hangs = gpui_kit::point(px(left + CHIP_SIDE), px(bar_row() + (CHIP_ROW + control) / 2.0 + 2.0));
+            let chip = self.scope_chip_in_list(width - 2.0 * CHIP_SIDE, hangs, &self.agents(cx), cx);
+            div().flex_none().h(px(CHIP_ROW)).px(px(CHIP_SIDE)).flex().items_center().child(chip)
+        });
         // The way to a new tab, at the right of the foot row (it stood at the left until the funnel took that place, design36: Rex has its two new-tab buttons at the right).
         let plus = probe::named(
             controls::bar_button("new-tab", assets::PLUS, theme)
@@ -2196,6 +2235,7 @@ impl Workspace {
                 // sidebar's fill, laid once under the whole window (`Workspace::render`), so the rim round the cards and the gaps between them are the
                 // list's colour and there is no band of the raw glass, nor a second hairline, between the list and the first card.
                 .child(top)
+                .children(chip_row)
                 .child(scrolling)
                 .child(foot)
                 .child(edge),
@@ -2701,7 +2741,7 @@ impl Workspace {
         out.push_str(&self.describe_earlier(cx));
         let afters = Self::sidebar_after_words(&rows);
         let machines = self.machines.read(cx);
-        let (sections, front_away) = self.sidebar_sections_counted(&rows, cx);
+        let (sections, front_away) = self.sidebar_sections_counted(&rows, self.list_narrowed_now(), cx);
         for (ix, chip) in machines.chips.iter().enumerate() {
             let front = ix == machines.active;
             let name = if chip.is_remote() { chip.name.to_string() } else { self.this_mac_label() };

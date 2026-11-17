@@ -302,13 +302,15 @@ impl Workspace {
         // The cards begin under the bar, or at the window's top edge in a window in one row (`one_row.rs`).
         let top = self.cards_top(width);
         let cards = super::tabs_side::room((width, height), edges, top, (sessions_width, files_width), self.margins(width), self.files.at.get());
-        // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22).
-        let column = (height - bar_row() - sidebar::FOOT).max(0.0);
+        // The list's first row is the bar's, as tall as the bar in the look now (`bar_row`, design22); the list in the layout has the chip's row under it (`sidebar::CHIP_ROW`), and the
+        // ring is round the rows of the tabs that the keys walk, under both.
+        let (top, chip) = (bar_row(), self.list_chip_row(width));
+        let column = (height - top - chip - sidebar::FOOT).max(0.0);
         let list = self.list_width(width);
         let rect = match ring.area {
             // The column of the tabs, or the drawer of a hidden list while it is up: at the edge the list stands at (`tabs_side`).
-            Area::Rail if self.list_at_right() => Rect::new(width - list, bar_row(), list, column),
-            Area::Rail => Rect::new(0.0, bar_row(), list, column),
+            Area::Rail if self.list_at_right() => Rect::new(width - list, top + chip, list, column),
+            Area::Rail => Rect::new(0.0, top + chip, list, column),
             Area::Sessions => cards.sessions?,
             Area::Panes => panes.iter().find(|(id, _)| *id == focused).map(|(_, rect)| *rect)?,
             Area::Files => cards.files?,

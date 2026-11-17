@@ -421,6 +421,15 @@ pub fn this_mac_label(named: &str) -> String {
 /// together, the projects in the order of their first tab and the tabs that are in none last; the tabs of one group in
 /// the order of the tabs. With `activity` only the rows of what is going on are listed.
 pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section> {
+    sections_in(None, rows, activity, others)
+}
+
+/// `sections` for a list that has a scope, the strip's (`workspace/strip_scope.rs`, `build_vertical_list_project_chip`): with one, only the tabs of that project are listed, and the
+/// pinned ones and the one in front, as the strip keeps them (`tabs::out_of_scope` is the one rule that both read). What is left is the group of one project, which has no
+/// heading by the rule that a list of one group has none; a list that also keeps pinned tabs has two groups, and they keep their headings to be told apart. The rows of
+/// another computer are not the scope's, as its folders are not: they are left as they were. Without a scope this is `sections`.
+pub fn sections_in(scope: Option<&std::path::Path>, rows: &[Row], activity: bool, others: &[String]) -> Vec<Section> {
+    let left_out = |row: &Row| row.machine.is_none() && crate::tabs::out_of_scope(scope, row.project.as_deref(), row.pinned, row.front);
     let mut machines: Vec<Option<String>> = vec![None];
     machines.extend(others.iter().cloned().map(Some));
     for row in rows {
@@ -435,7 +444,7 @@ pub fn sections(rows: &[Row], activity: bool, others: &[String]) -> Vec<Section>
         // list of hundreds of tabs in dozens of projects is not read through its groups once for every tab.
         let mut places: std::collections::HashMap<(bool, Option<&std::path::Path>), usize> = std::collections::HashMap::new();
         for (at, row) in rows.iter().enumerate() {
-            if row.machine != machine || !is_listed(row, activity) {
+            if row.machine != machine || !is_listed(row, activity) || left_out(row) {
                 continue;
             }
             let key = (row.pinned, if row.pinned { None } else { row.project.as_deref() });
@@ -618,6 +627,9 @@ mod this_mac_tests;
 // Which edge the list stands at: the room it takes there, where a point is from that edge, and where Sessions is (`tabs_side`, `build187`, b673).
 #[cfg(test)]
 mod side_tests;
+// The list that has the strip's scope: the tabs of one project, the pinned ones and the front one kept (`build_vertical_list_project_chip`, his A983a).
+#[cfg(test)]
+mod scope_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

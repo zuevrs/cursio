@@ -15,7 +15,7 @@ use crate::wire::{AgentState, PaneStatus};
 use gpui_kit::{AnyWindowHandle, TestAppContext};
 use std::time::Duration;
 
-type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
+pub(super) type Scene = (crate::probe::WindowGuard, AnyWindowHandle, Entity<Workspace>);
 
 // ---- what the menu says, without a window --------------------------------------------------------------------------------------
 
@@ -119,16 +119,16 @@ fn a_window_begins_with_the_scope_the_layout_kept_when_its_tabs_come_back_and_it
 // ---- the window --------------------------------------------------------------------------------------------------------------
 
 /// The folders of the projects of a test: real ones in the temp folder, for a scope whose folder is gone is let go of where the layout is written.
-struct Places {
-    base: PathBuf,
-    alpha: PathBuf,
-    beta: PathBuf,
-    /// A folder that is in no project.
-    elsewhere: PathBuf,
+pub(super) struct Places {
+    pub(super) base: PathBuf,
+    pub(super) alpha: PathBuf,
+    pub(super) beta: PathBuf,
+    /// A folder that is in no project, unless a test says it is one (`open_knowing`).
+    pub(super) elsewhere: PathBuf,
 }
 
 impl Places {
-    fn new(name: &str) -> Places {
+    pub(super) fn new(name: &str) -> Places {
         // The temp folder of a Mac is a link (`/var` is `/private/var`): the folders are told as the system tells them.
         let base = crate::os_fs::canonical(std::env::temp_dir()).unwrap_or_else(|_| std::env::temp_dir());
         let base = base.join(format!("cursio-strip-scope-{}-{name}", std::process::id()));
@@ -147,7 +147,7 @@ impl Drop for Places {
 }
 
 /// Time passes for what eases in, and what was asked away from the window comes back.
-fn settle(cx: &mut TestAppContext) {
+pub(super) fn settle(cx: &mut TestAppContext) {
     let time = Duration::from_millis(600);
     cx.executor().advance_clock(time);
     crate::widgets::advance_clock(time);
@@ -157,6 +157,18 @@ fn settle(cx: &mut TestAppContext) {
 /// A window `width` points wide with five tabs, the first in front: `a one` and `a two` in the folder of the project `alpha`, `b one` and `b two` in `beta`'s, and `loose` in a folder that is
 /// in no project. The folders of the panes have been looked at, as they are a moment after a window opens.
 fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, places: &Places) -> Scene {
+    let scene = open_knowing(cx, width, layout, places, &[places.alpha.clone(), places.beta.clone()]);
+    cx.update(|cx| {
+        let ws = scene.2.read(cx);
+        let roots: Vec<Option<PathBuf>> = (0..5).map(|ix| ws.tab_root_at(ix)).collect();
+        assert_eq!(roots, [Some(places.alpha.clone()), Some(places.beta.clone()), Some(places.alpha.clone()), None, Some(places.beta.clone())], "the folders were looked at");
+    });
+    scene
+}
+
+/// The same window, with the folders that are projects (`known`: the ones the person has opened) said by the test: a test that wants three projects names the folder of `loose` too, and
+/// `open` leaves it in none.
+pub(super) fn open_knowing(cx: &mut TestAppContext, width: f32, layout: TabsLayout, places: &Places, known: &[PathBuf]) -> Scene {
     let guard = crate::probe::lock_window();
     let options = gpui_kit::WindowOptions {
         window_bounds: Some(gpui_kit::WindowBounds::Windowed(gpui_kit::Bounds::new(
@@ -165,7 +177,6 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, places: &Places
         ))),
         ..Default::default()
     };
-    let known = vec![places.alpha.clone(), places.beta.clone()];
     let roots = places.base.display().to_string();
     let (handle, view) = cx.update(|cx| {
         gpui_kit::init(cx);
@@ -175,7 +186,7 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, places: &Places
                 ws.config.tabs = layout;
                 // The scan of the window would otherwise read the folders of the Mac the test runs on.
                 ws.config.project_roots = vec![roots];
-                ws.projects.recents = projects::Recents::new(&known);
+                ws.projects.recents = projects::Recents::new(known);
                 for (n, name) in ["a one", "b one", "a two", "loose", "b two"].into_iter().enumerate() {
                     tab_of(&mut ws, &[100 + n as PaneId], name, window, cx);
                 }
@@ -198,21 +209,16 @@ fn open(cx: &mut TestAppContext, width: f32, layout: TabsLayout, places: &Places
         })
     });
     settle(cx);
-    cx.update(|cx| {
-        let ws = view.read(cx);
-        let roots: Vec<Option<PathBuf>> = (0..5).map(|ix| ws.tab_root_at(ix)).collect();
-        assert_eq!(roots, [Some(places.alpha.clone()), Some(places.beta.clone()), Some(places.alpha.clone()), None, Some(places.beta.clone())], "the folders were looked at");
-    });
     (guard, handle, view)
 }
 
 /// Runs `run` on the workspace of the scene, in its window.
-fn with<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
+pub(super) fn with<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, run: impl FnOnce(&mut Workspace, &mut Window, &mut Context<Workspace>) -> R) -> R {
     handle.update(cx, |_, window, cx| ws.update(cx, |ws, cx| run(ws, window, cx))).expect("the window is open")
 }
 
 /// The scope is picked as the menu's row picks it.
-fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, target: Target) {
+pub(super) fn pick(cx: &mut TestAppContext, handle: AnyWindowHandle, ws: &Entity<Workspace>, target: Target) {
     with(cx, handle, ws, |ws, window, cx| ws.scope_do(target, window, cx));
     settle(cx);
 }
@@ -223,7 +229,7 @@ fn settled(cx: &mut TestAppContext, ws: &Entity<Workspace>) {
     cx.update(|cx| ws.update(cx, |ws, cx| ws.settle_scope(cx)));
 }
 
-fn scope_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<PathBuf> {
+pub(super) fn scope_of(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Option<PathBuf> {
     cx.update(|cx| ws.read(cx).strip_scope.clone())
 }
 
@@ -232,7 +238,7 @@ fn in_strip(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> Vec<usize> {
     cx.update(|cx| ws.read(cx).strip_items().iter().filter_map(|item| if let tabs::Item::Tab(ix) = item { Some(*ix) } else { None }).collect())
 }
 
-fn report(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> String {
+pub(super) fn report(cx: &mut TestAppContext, ws: &Entity<Workspace>) -> String {
     cx.update(|cx| ws.read(cx).scope_report(cx))
 }
 
@@ -467,13 +473,15 @@ fn the_earlier_sessions_row_opens_the_sessions_panel_and_never_shuts_it(cx: &mut
     assert!(cx.update(|cx| view.read(cx).files.sessions.open), "a door is not a switch: the second press leaves it open");
 }
 
+// MENDED (`build_vertical_list_project_chip`, his A983a, «в горизонтальной есть projects, а вертикальной нет»): the list of the vertical tabs has the chip too, in the second row of its
+// head (`list_project_chip_tests` says where and how), so one chip is drawn in each layout. It said `(Vertical, false)`: "the list has none".
 #[gpui_kit::test]
-fn the_chip_is_the_strips_and_the_list_has_none(cx: &mut TestAppContext) {
+fn the_chip_is_the_strips_and_the_list_has_it_in_its_head(cx: &mut TestAppContext) {
     let places = Places::new("layouts");
-    for (layout, chip) in [(TabsLayout::Horizontal, true), (TabsLayout::Vertical, false)] {
+    for layout in [TabsLayout::Horizontal, TabsLayout::Vertical] {
         let (_guard, handle, _view) = open(cx, 1000.0, layout, &places);
         let seen = spots(cx, handle, "");
-        assert_eq!(seen.contains_key("strip-scope-chip"), chip, "{layout:?}: {:?}", seen.keys().collect::<Vec<_>>());
+        assert!(seen.contains_key("strip-scope-chip"), "{layout:?}: {:?}", seen.keys().collect::<Vec<_>>());
     }
 }
 
