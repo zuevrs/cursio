@@ -3280,3 +3280,5 @@ mod call_count_tests;
 mod restored_time_tests;
 #[cfg(all(test, windows))]
 mod restored_index_tests;
+#[cfg(test)]
+mod odd_names_tests;
