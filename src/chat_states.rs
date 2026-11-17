@@ -608,8 +608,13 @@ pub fn describe_with_command(state: &State, who: &str, holder_tab: Option<&str>,
         }
         State::Silent { .. } => format!("silent: {}", silent_line(who)),
         State::Anew => format!("new: {}", anew_line(who)),
-        State::Ended(ended) => format!("ended: {}", ended_reason(who, ended, command)),
+        State::Ended(ended) => ended_state(&ended_reason(who, ended, command)),
     }
+}
+
+/// An ended Thread in a line, for a test to read: `ended:` and the first line of its band.
+fn ended_state(first: &str) -> String {
+    format!("ended: {first}")
 }
 
 // ---- the empty conversation ------------------------------------------------------------------------------------------
@@ -999,6 +1004,13 @@ impl States {
             && loaded > 0
         {
             return format!("loading: {}", loading_words(None, loaded, total));
+        }
+        // The band of a Thread whose folder is gone says that, in place of the stop (`ended::folder_gone`).
+        if let State::Ended(over) = &state
+            && over.why == Why::Stopped
+            && let Some(folder) = self.folder_gone(cx)
+        {
+            return ended_state(&ended::folder_gone_line(&folder));
         }
         let holder = self.holder_in_window(cx);
         let command = self.terminal.read(cx).chat_command().map(str::to_string);

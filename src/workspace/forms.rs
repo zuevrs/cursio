@@ -714,7 +714,8 @@ impl Workspace {
         let switch = self.switch_of(id, cx)?;
         let recorded = self.panes.get(&id).and_then(|pane| pane.terminal.read(cx).chat_command().map(str::to_string));
         let command = self.chat_command_for(switch.product, recorded.as_deref(), None)?;
-        self.replace_pane(id, format!("{command}\r"), switch.cwd, None, window, cx)
+        let cwd = self.begun_again_in(id, cx).or(switch.cwd);
+        self.replace_pane(id, format!("{command}\r"), cwd, None, window, cx)
     }
 
     /// `Resume Thread` in the band of a Thread whose program ended: it goes on from the session that the Thread was in (`carry_on`'s
@@ -1351,6 +1352,11 @@ mod switch_trip_rows_tests;
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "continue_where_resume_tests.rs"]
 mod continue_where_resume_tests;
+
+// The band of a Thread whose folder is gone says so, and `Resume Thread` starts the agent in that folder and not in the one the shell in front of it stands in (b2246).
+#[cfg(all(test, feature = "offscreen"))]
+#[path = "folder_gone_card_tests.rs"]
+mod folder_gone_card_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
 #[path = "switch_draft_tests.rs"]
