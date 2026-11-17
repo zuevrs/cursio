@@ -106,7 +106,7 @@ impl Workspace {
     }
 
     /// The frame of a panel: a raised tone on the ground, where `rect` is, to be given its head and what it shows.
-    fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
+    pub(super) fn dock_card(&self, id: &'static str, rect: Rect) -> Stateful<gpui_kit::Div> {
         let theme = self.theme;
         // A panel is a card as a pane is (`one_surface.rs`): a line on all four sides and a round corner at all four corners, in either style and on a ground. In the Glass the line is the
         // hairline that Rex has round a card in Dark and none in Light (`card_line`: a card is a fill one step off the ground there), and the panel is no lifted tone either.
@@ -128,11 +128,9 @@ impl Workspace {
             .flex_col()
             // The Glass of a Mac fills a panel as it fills a pane, with no point of lift under it in a Light look; any other look is a raised tone with what that casts.
             .map(|card| if glass_cards { card.bg(crate::design::fill(&theme, Tone::Panel)) } else { card.tone(&theme, Tone::Panel) })
-            // On the Glass a panel is see-through (the raised tone with the alpha the glass gives it) and has the hairline that tells where it ends, where a card has one.
-            .when(theme.glass && outlined, |card| {
-                let edge = crate::design::panel_edge(&theme, gpui_kit::Hsla { a: 1.0, ..theme.glass_fills.panel });
-                card.edged(edge)
-            })
+            // The line round a panel is the design's one rim (`design::edge`: 7 per cent of the text mixed into the panel's own fill, one point inside the box) as the line round a pane is, where
+            // a card has one at all (`card_has_outline`). The Glass of a Mac had it and Classic had none (design65, his A949j: one rim, one look for the panes and both panels).
+            .when(outlined, |card| card.edge(&theme, Tone::Panel))
     }
 
     /// The icon in the head that opens the search of the files: the field is the row under the head (`search_well`), and every key that opened the search before opens it now
@@ -191,10 +189,43 @@ impl Workspace {
     }
 
     /// What a script is told of the root row: the folder, its branch where it is known, and whether the tree is open.
-    pub(super) fn root_describe(&self, out: &mut String, _cx: &gpui_kit::App) {
+    pub(super) fn root_describe(&self, out: &mut String, cx: &gpui_kit::App) {
         let Some(tree) = self.files.tree.as_ref() else { return };
         let branch = tree.branch().map(|branch| format!(" {branch}")).unwrap_or_default();
         out.push_str(&format!("files root: {}{branch} ({})\n", self.project_name(""), if self.files.card.tree_folded { "folded" } else { "open" }));
+        // The line of a folder with nothing in it (`empty_folder`), which the body says when there are no rows and no search is on.
+        if self.files_query(cx).is_empty() && !self.files.card.tree_folded && !(self.files.list.is_some() && self.files.list_rows > 0) {
+            out.push_str("files state: Nothing here yet\n");
+        }
+    }
+
+    /// What stands under the root row of a folder with nothing in it: one faint line, level with the names a tree would have there, and the one quiet action (a folder on another computer is not
+    /// made in from here, so there it is the line only). The rest of the panel is blank: no picture, no box, no second sentence.
+    fn empty_folder(&self, cx: &mut Context<Self>) -> gpui_kit::AnyElement {
+        let theme = self.theme;
+        let local = self.machine.is_none();
+        probe::named(
+            div()
+                .id("files-empty")
+                .flex_none()
+                .mx(px(6.0))
+                .pl(px(design::SM + files_list::INDENT))
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(div().h(px(files_list::row_height())).flex().items_center().text_size(px(12.0)).text_color(theme.text_faint).child(tr!("Nothing here yet")))
+                .when(local, |column| {
+                    column.child(probe::named(
+                        controls::chip("files-empty-new-file", tr!("New file"), theme)
+                            .icon(assets::FILE_PLUS)
+                            .on(Tone::Panel)
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_open(super::files_choice::Make::File, window, cx))),
+                        || "files-empty-new-file".to_string(),
+                    ))
+                }),
+            || "state-files-empty".to_string(),
+        )
+        .into_any_element()
     }
 
     /// The sessions of the project, a panel at the left of the panes, after the sidebar when there is one. Its head is two rows: the
@@ -562,21 +593,15 @@ impl Workspace {
                         .children(self.choice_bar(cx))
                         .into_any_element()
                 }
-                // An empty folder is where a new file is most wanted: the one button is its own "New file" (a folder on another
-                // computer is not made in from here, so there it is a line only).
+                // An empty folder is where a new file is most wanted: under the root row it says so in one faint line and has the one quiet action, "New file".
                 _ => div()
                     .flex_1()
                     .min_h_0()
                     .flex()
                     .flex_col()
+                    .children(self.root_row(window, cx))
                     .children(self.new_row(window, cx))
-                    .child(div().flex_1().min_h_0().flex().flex_col().child({
-                        let empty = block(Phase::Empty, "Nothing in this folder".to_string()).icon(assets::FOLDER).hint("A file you make shows up here");
-                        let local = self.machine.is_none();
-                        let new_file = |this: &mut Self, _: &ClickEvent, window: &mut Window, cx: &mut Context<Self>| this.new_open(super::files_choice::Make::File, window, cx);
-                        let empty = if local { empty.action("files-empty-new-file", "New file", cx.listener(new_file)) } else { empty };
-                        empty.named("state-files-empty")
-                    }))
+                    .children((!self.files.card.tree_folded).then(|| self.empty_folder(cx)))
                     .into_any_element(),
             },
         };
