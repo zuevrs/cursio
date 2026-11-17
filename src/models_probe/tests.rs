@@ -269,6 +269,8 @@ fn a_command_that_prints_nothing_that_is_a_model_is_no_list_and_a_program_that_i
     stand_in(dir, "pi", "echo 'No models available. Set an API key.'");
     let plan = command_plan("pi", &["--list-models"], Parse::PiTable);
     assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()]), Err("it listed no model that could be read".to_string()));
+    stand_in(dir, "pi", "exit 0");
+    assert_eq!(read_in(&plan, "pi", &[dir.to_path_buf()]), Err("it listed no model that could be read".to_string()), "a program that prints nothing is no list either");
     let missing = read_in(&command_plan("not-installed-anywhere", &["models"], Parse::Slugs), "x", &[dir.to_path_buf()]).expect_err("not found");
     assert!(missing.contains("not-installed-anywhere") && missing.contains("not found"), "{missing}");
     let nothing = read_in(&Plan::Nothing { why: "no way is known" }, "x", &[]).expect_err("no plan, no read");
@@ -348,4 +350,39 @@ fn a_job_that_read_tells_the_store_and_one_that_failed_says_why_and_is_not_asked
     assert!(failed("probe-test-job-failed").is_some_and(|why| why.contains("not found")), "{:?}", failed("probe-test-job-failed"));
     assert!(crate::small_jobs::listed("probe-test-job-failed").is_empty(), "a read that found nothing leaves no list");
     assert!(ask(failing, "Job", "", None, Vec::new()).is_none(), "a failed read is not asked again in this run either");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_million_short_lines_that_fit_are_read_to_their_end_and_make_one_model() {
+    let then = Instant::now();
+    let said = sh("probe-run-million", "yes a/b | head -n 1000000", Duration::from_secs(30)).expect("four million bytes fit in what is read");
+    assert_eq!(said.lines().count(), 1_000_000);
+    assert_eq!(parse(Parse::Slugs, &said), rows(&[("a/b", "a/b")]), "each value once, whatever the number of lines");
+    assert!(then.elapsed() < Duration::from_secs(25), "{:?}", then.elapsed());
+}
+
+/// What a read leaves behind: the list in the one file that holds the lists, and nothing else of its own; the folder it ran in is taken away and no program of it is left.
+#[cfg(unix)]
+#[test]
+fn a_read_leaves_the_list_and_no_other_file_no_folder_and_no_program() {
+    let scratch = Scratch::new("probe-leaves");
+    let dir = scratch.create();
+    let (data, programs, log) = (dir.join("data"), dir.join("programs"), dir.join("where.log"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::create_dir_all(&programs).unwrap();
+    stand_in(&programs, "opencode", &format!("pwd >> '{log}'\necho $$ >> '{log}'\necho anthropic/claude\necho openai/gpt-5", log = log.display()));
+    let _disk = crate::small_jobs::keep_in(&data);
+    let spec = card_of("probe-test-leaves", ModelList::Command { argv: &["models"], parse: Parse::Slugs });
+    ask(spec, "Leaves", "", None, vec![programs.clone()]).expect("a job").run();
+    assert!(crate::small_jobs::kept_on_disk("probe-test-leaves").is_some(), "the list is kept");
+    let mut files: Vec<String> = std::fs::read_dir(&data).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+    files.sort();
+    assert_eq!(files, ["agent_models_seen.json"], "no other file is written");
+    let told = std::fs::read_to_string(&log).unwrap();
+    let mut lines = told.lines();
+    let folder = lines.next().expect("where it ran");
+    assert!(!Path::new(folder).exists(), "the folder the read ran in is taken away: {folder}");
+    let pid: i32 = lines.next().expect("its number").trim().parse().unwrap();
+    assert!(gone(pid), "no program of the read is left");
 }
