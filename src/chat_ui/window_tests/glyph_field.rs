@@ -97,7 +97,7 @@ pub(super) fn key_to_the_field(cx: &mut TestAppContext, handle: AnyWindowHandle,
     cx.run_until_parked();
 }
 
-/// How many frames the field itself has asked the window for: the window has other reasons for frames (the corner creature's, the working line's), which
+/// How many frames the field itself has asked the window for: the window has other reasons for frames (the working line's), which
 /// these tests must not be blamed for.
 pub(super) fn field_asks() -> u32 {
     ASKED.with(Cell::get)
@@ -495,7 +495,7 @@ fn the_field_moves_by_the_ticks_of_its_clock_at_most_twelve_a_second_and_the_lig
     let frames = live(cx, handle, &asked, &mut at, Duration::from_secs(10));
     let asks = field_asks() - before;
     assert!((110..=125).contains(&asks), "{asks} frames asked for by the field in 10 s: twelve a second");
-    // The frames that were drawn for the creature's asks show the same picture as the one before them: the pictures are the ticks'.
+    // A frame that the window draws between two ticks, for any other ask, shows the same picture as the one before it: the pictures are the ticks'.
     let mut ticks: Vec<u32> = frames.iter().filter_map(|(_, frame)| frame.as_ref().map(|frame| frame.moment.tick)).collect();
     ticks.dedup();
     assert!(ticks.windows(2).all(|pair| pair[1] > pair[0]), "the picture only goes forward: {ticks:?}");

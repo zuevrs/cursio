@@ -150,8 +150,9 @@ fn the_page_is_one_column_a_little_above_the_middle_with_the_gaps_of_the_scale_a
     let column_middle = (title.1 + bottom(hint)) / 2.0;
     assert!(column_middle < 380.0 && 380.0 - column_middle <= 40.0, "the column's middle {column_middle} is a little over the pane's 380");
     assert!(row.1 - row.0 <= 640.0, "the column is 640 wide at most");
-    // The one thing a Thread has none of here: no field, no chips of a field, no creature.
-    for name in ["chat-field", "chat-input", "chat-send", "chat-mascot", "chat-state-room", "chat-new-agent"] {
+    // The one thing a Thread has none of here: no field, no chips of a field. (His word of 2026-11-17, A949h: the creature is out of every room, so its name is no longer asked for here;
+    // `no_corner_creature.rs` pins that it is not drawn.)
+    for name in ["chat-field", "chat-input", "chat-send", "chat-state-room", "chat-new-agent"] {
         assert!(!boxes.contains_key(name) && !names_of(&boxes).iter().any(|drawn| drawn.starts_with(name)), "{name} is not on a page: {:?}", names_of(&boxes));
     }
     assert_eq!(cx.update(|cx| report(&view, cx)).as_deref(), Some("chips 4 hint | claude-code lit ring | codex | opencode dim | terminal"), "a script reads the form, the lit tile and the ring");
