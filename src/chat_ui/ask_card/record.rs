@@ -1,5 +1,6 @@
 //! What an answered question leaves in the Thread (b2063, N07): ONE card of the Thread's own style (`thread_card`) in the place of the bare line.
-//! A set of questions that the program keeps (`Shape::kept`, one id for all of them) is `3 questions` with a row `Scope -> Desktop, iOS` for each,
+//! A set of questions that the program keeps (`Shape::kept`, one id for all of them) is `3 questions` with a row `Scope -> Desktop, iOS` for each, and
+//! so are the fields of a form that the window pages through (`Shape::paged`, one ask for the whole form), which are answered together the same way;
 //! a question that was asked alone is one row `Question  Depth -> Deep dive`, and a question that was closed with no answer says `Not answered` (and
 //! one that was let go, `Skipped`), both in the quiet ink. The line that a permission leaves (`Allowed`, `Skipped <command>`) and the plan's
 //! (`Plan  Approved ...`) are not questions and stay as they were.
@@ -16,6 +17,13 @@ const NAME_MOST: usize = 40;
 
 /// How the program joins the answers of the questions of a set into the one label of the ask (`Query::said`).
 const JOINED_BY: &str = " \u{b7} ";
+
+/// Whether the questions of an ask are one set that is answered together, with ONE label for all of them: the program keeps the set (`kept`), or the
+/// ask is a form whose fields the window pages through (`paged`). A form that was not taken for one left a single row, named for the last field, that said
+/// the answers of every field as that field's own.
+fn answered_together(shape: &chat::Shape) -> bool {
+    shape.kept || shape.paged
+}
 
 /// A question as a row says it: the first words of what was asked, in one line.
 pub(crate) fn name_of(ask: &Ask) -> String {
@@ -42,7 +50,7 @@ pub(crate) fn entries(ask: &Ask, answer: &chat::Answer, names: Option<&[String]>
         return None;
     }
     let of = ask.shape.step.map_or(1, |(_, of)| of).max(1);
-    let kept_set = ask.shape.kept && of > 1;
+    let kept_set = answered_together(&ask.shape) && of > 1;
     let mut rows = if kept_set {
         let name = |at: usize| names.and_then(|names| names.get(at)).filter(|name| !name.is_empty()).cloned().unwrap_or_else(|| tr_f!("Question {n}", n = at + 1));
         let said: Vec<String> = match answer.label.as_deref() {
@@ -70,10 +78,10 @@ pub(crate) fn entries(ask: &Ask, answer: &chat::Answer, names: Option<&[String]>
 /// How many sets have their questions remembered: the oldest go first. A Thread that goes on for days asks many.
 const MOST_SETS: usize = 32;
 
-/// Remembers the question that a card stands at, for the set it is one of, so that the record can name each row when the set is answered (the program keeps the
-/// answers as ONE label and not the questions). A question that is asked alone is its own name in the record and needs none.
+/// Remembers the question that a card stands at, for the set or the form it is one of, so that the record can name each row when it is answered (the program
+/// keeps the answers as ONE label and not the questions). A question that is asked alone is its own name in the record and needs none.
 pub(crate) fn note_name(names: &mut std::collections::BTreeMap<u64, Vec<String>>, ask: &Ask) {
-    let Some((at, of)) = ask.shape.step.filter(|(_, of)| ask.shape.kept && *of > 1) else { return };
+    let Some((at, of)) = ask.shape.step.filter(|(_, of)| answered_together(&ask.shape) && *of > 1) else { return };
     let row = names.entry(ask.id).or_default();
     if row.len() != of {
         row.resize(of, String::new());
@@ -174,6 +182,24 @@ mod tests {
     }
 
     #[test]
+    fn the_fields_of_a_form_are_a_row_for_each_as_a_set_is_and_not_the_answers_of_all_given_to_the_last() {
+        // One ask for the whole form (`Shape::paged`, the program holds the answers and tells them at the last): the label is every field's answer, joined.
+        let mut form = ask(AskKind::Question, "Which parts?", false, Some((1, 2)));
+        form.shape.paged = true;
+        let names = ["Which change?".to_string(), "Which parts?".to_string()];
+        let rows = entries(&form, &said(Some("Ship it \u{b7} Tests"), true), Some(&names), None).expect("rows");
+        assert_eq!(pairs(&rows), [("Which change?", "Ship it", false), ("Which parts?", "Tests", false)]);
+        let rows = entries(&form, &said(Some("Ship it \u{b7} Tests"), true), None, Some("the rail")).expect("rows");
+        assert_eq!(pairs(&rows), [("Question 1", "Ship it", false), ("Question 2", "Tests \u{b7} answered from the rail", false)], "no names: numbered, and the rail is said after the last");
+        assert!(entries(&form, &said(Some("only the first had an answer"), true), Some(&names), None).is_none(), "two fields and one answer: the line says what there is");
+        let rows = entries(&form, &said(Some(chat::SKIPPED), false), Some(&names), None).expect("rows");
+        assert!(rows.len() == 2 && rows.iter().all(|row| row.quiet && row.said == "Skipped"), "a form that was let go is a row for each, none answered: {rows:?}");
+        // A form of one field is a question asked alone.
+        form.shape.step = Some((0, 1));
+        assert_eq!(pairs(&entries(&form, &said(Some("Tests"), true), None, None).unwrap()), [("Which parts?", "Tests", false)]);
+    }
+
+    #[test]
     fn a_set_that_was_never_seen_asked_has_numbered_rows_and_one_that_does_not_add_up_is_left_to_the_line() {
         let set = ask(AskKind::Question, "Deadline?", true, Some((2, 3)));
         let rows = entries(&set, &said(Some("a \u{b7} b \u{b7} c"), true), None, None).expect("rows");
@@ -193,7 +219,12 @@ mod tests {
         assert_eq!(names.get(&5).map(Vec::as_slice), Some(["Scope?".to_string(), "Format?".to_string(), "Deadline?".to_string()].as_slice()));
         note_name(&mut names, &ask(AskKind::Question, "Alone?", false, None));
         note_name(&mut names, &ask(AskKind::Question, "Not kept?", false, Some((0, 2))));
-        assert_eq!(names.len(), 1, "a question that is not one of a set that the program keeps has nothing to remember");
+        assert_eq!(names.len(), 1, "a question that is not one of a set or of a form has nothing to remember");
+        let mut field = ask(AskKind::Question, "Which parts?", false, Some((1, 2)));
+        field.id = 6;
+        field.shape.paged = true;
+        note_name(&mut names, &field);
+        assert_eq!(names.get(&6).map(Vec::as_slice), Some(["".to_string(), "Which parts?".to_string()].as_slice()), "a field of a form is remembered at its place");
     }
 
     #[test]
