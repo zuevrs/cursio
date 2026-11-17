@@ -2655,12 +2655,24 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         };
         let toggle = view.clone();
         let name = format!("chat-edit-{ix}-{at}");
+        // The two buttons at the row's right (his A959): they come with the pointer on the row and the keyboard on it or on them. The group is the one the row names itself by.
+        let ways = FileWays {
+            ix,
+            at,
+            path: file.path.clone(),
+            group: SharedString::from(format!("edited-{}-row", ix * 1000 + at)),
+            row_stop: stop_of(&name),
+            ink: legible_on(theme.ok, ground, theme),
+            theme,
+            view: view.clone(),
+        };
         let row = Row::new(("edited", ix * 1000 + at))
             .sign(sign)
             // The name is always in sight; the folder, which is only there where two files have the same name, gives way to it.
             .folder(&dirs[at])
             .name(crate::os_paths::last_part(&file.path).to_string())
             .figures(thread_card::figures((file.added, file.removed), seat, theme, mono))
+            .shown([ways.into_any_element()])
             .lit(diff)
             .press(move |_: &ClickEvent, _, cx| {
                 let key = key.clone();
@@ -2716,6 +2728,73 @@ pub(super) fn edits_card(ix: usize, files: &[Edited], theme: Theme, mono: &Share
         .foot(foot)
         .element()
 }
+/// The two buttons at the right of a changed file's row on the card at the end of a turn (his A959, `P7`): `Open file`, which shows the file as a press on a path of the Thread does (the
+/// window's Files, `ChatView::open_said_path`; none where the agent is on another computer, for the file is not on this one), and `Copy path`, the path from the folder the agent works
+/// in, which is a check for a moment once it is copied. They keep their boxes and their places in the Tab order all the time, and their pictures are drawn while the pointer is on the row,
+/// the keyboard is on the row or on one of them, and while a copy that was done shows its check (`code_blocks::come_with`). A script knows them as `chat-changed-open-N-M` and
+/// `chat-changed-copy-N-M`, N being the place of the card among the items and M the file's place on it. There is no `Load Diff`: a press on the row shows what changed in it.
+#[derive(IntoElement)]
+struct FileWays {
+    ix: usize,
+    at: usize,
+    path: String,
+    group: SharedString,
+    row_stop: FocusHandle,
+    ink: gpui_kit::Hsla,
+    theme: Theme,
+    view: WeakEntity<ChatView>,
+}
+
+impl RenderOnce for FileWays {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let FileWays { ix, at, path, group, row_stop, ink, theme, view } = self;
+        let n = ix * 1000 + at;
+        let (local, root) = view.read_with(cx, |this, cx| (this.local, this.agent_root(cx))).unwrap_or((false, None));
+        let stop_of = |name: String, cx: &App| view.read_with(cx, |this, cx| this.stop_handle(&name, cx)).unwrap_or_else(|_| cx.focus_handle());
+        let open_stop = local.then(|| stop_of(format!("chat-changed-open-{ix}-{at}"), cx));
+        let copy_stop = stop_of(format!("chat-changed-copy-{ix}-{at}"), cx);
+        let copied = window.use_keyed_state(("chat-changed-copied", n), cx, |_, _| None::<std::time::Instant>);
+        let done = code_blocks::copy_is_up(&copied, cx);
+        let shown = {
+            let stops: Vec<&FocusHandle> = [&row_stop].into_iter().chain(open_stop.iter()).chain([&copy_stop]).collect();
+            code_blocks::come_with(&group, &stops, done, window)
+        };
+        let open = open_stop.as_ref().map(|stop| {
+            let (asked, said) = (view.clone(), path.clone());
+            let button = crate::controls::icon_button(("chat-changed-open", n), assets::OPEN, theme)
+                .tip(tr!("Open file"), None)
+                .shown_with(shown.clone())
+                .track_focus(stop)
+                .tab_stop(true)
+                .key_context(crate::controls::stop_context(format!("chat-changed-open-{ix}-{at}")))
+                .focus_visible(move |style| style.shadow(crate::design::focus_ring(&theme)))
+                .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                .on_click(move |_: &ClickEvent, _, cx| {
+                    // The press is the button's own: it does not open or shut the diff under the row.
+                    cx.stop_propagation();
+                    asked.update(cx, |this, cx| this.open_said_path(&said, cx)).ok();
+                });
+            named(div().flex_none().child(button), move || format!("chat-changed-open-{ix}-{at}"))
+        });
+        if open.is_none() {
+            forget_named(&format!("chat-changed-open-{ix}-{at}"));
+        }
+        // What is copied is the path from the folder of the agent, as the card says it: a path that is not inside that folder, or that is said from it already, is copied as it is.
+        let relative = root.as_ref().and_then(|root| crate::os_paths::inside(&path, &root.to_string_lossy())).unwrap_or(&path).to_string();
+        let copy = code_blocks::CopyButton { id: ("chat-changed-copy", n).into(), name: format!("chat-changed-copy-{ix}-{at}"), tip: tr!("Copy path"), text: relative, ink }
+            .element(&copy_stop, shown, &copied, theme, cx);
+        // The row keeps no room at its right of its own where it has what it shows (`Row::shown`): the buttons bring theirs, so that the picture of the last one ends where the figures of a row end.
+        div()
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .pr(px(S1))
+            .children(open)
+            .child(named(div().flex_none().child(copy), move || format!("chat-changed-copy-{ix}-{at}")))
+    }
+}
+
 /// The chip of a file that is a card: the card in a box of its own, known by `id`. A picture has no card (`media_row::thumbnail` is its chip).
 pub(super) fn file_chip(card: Attachment, id: (&'static str, usize)) -> gpui_kit::Stateful<Div> {
     div().id(id).flex_none().child(card)
