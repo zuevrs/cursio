@@ -405,6 +405,44 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
     }
 }
 
+/// What the agent says of the model now, as the Thread's footer makes of it: what a menu or a list that is open is read against.
+fn live_control(chat: &Entity<ChatView>, cx: &App) -> Option<chat_options::ModelControl> {
+    let terminal = chat.read(cx).terminal.clone();
+    let log = terminal.read(cx).chat()?;
+    let here = chat.read(cx).agent_is_here();
+    let mut footer = chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(here).as_deref());
+    footer.recommend(&log.recommended);
+    footer.model
+}
+
+type Lists<'a> = (&'a str, Vec<&'a str>, Option<&'a str>, Vec<&'a str>, Option<(&'a str, Vec<&'a str>)>);
+
+/// What the lists of a control are made of: the option and the values of each of its three lists (the models, the levels and the sizes of the window). Two controls that say the
+/// same of them make the same lists, whichever row is lit and whatever else is said.
+fn lists_of(control: &chat_options::ModelControl) -> Lists<'_> {
+    (
+        control.id.as_str(),
+        control.rows.iter().map(|row| row.value.as_str()).collect::<Vec<_>>(),
+        control.levels_id.as_deref(),
+        control.levels.iter().map(|level| level.value.as_str()).collect::<Vec<_>>(),
+        control.context.as_ref().map(|context| (context.id.as_str(), context.rows.iter().map(|row| row.value.as_str()).collect::<Vec<_>>())),
+    )
+}
+
+/// A list is made of what the agent said when it was opened. Where the agent says other models, levels or sizes while it is open (an account that is switched, a session that is
+/// loaded) a row of it would ask for a value that the agent no longer lists, and the engine leaves such a value alone: a press would do nothing. The list shuts instead, and the next
+/// one that a hand opens is made of what the agent says now.
+fn shut_for_other_lists(was: &Arc<chat_options::ModelControl>, view: &WeakEntity<ChatView>, cx: &mut Context<PopupMenu>) {
+    let Some(chat) = view.upgrade() else { return };
+    let was = was.clone();
+    cx.observe(&chat, move |_, chat, cx| {
+        if live_control(&chat, cx).is_none_or(|live| lists_of(&live) != lists_of(&was)) {
+            cx.emit(DismissEvent);
+        }
+    })
+    .detach();
+}
+
 /// The list of one part as a library menu: a long list of models has a field at its head to search it with, and Fast mode is its first
 /// row (`model_search::plan`). It is the whole menu of a chip that has one row to show, and the list beside a row of the first menu.
 pub(super) fn list_menu(
@@ -416,6 +454,7 @@ pub(super) fn list_menu(
     let control = Arc::new(control.clone());
     let view = view.clone();
     move |menu, window, cx| {
+        shut_for_other_lists(&control, &view, cx);
         // In a pane under 300 points the list is as wide as the pane's room, and its rows cut their words to it (`room_of`).
         let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
         let (least, most) = (within(least_width(part, &control), room), within(MODEL_MENU_MAX, room));
@@ -632,12 +671,12 @@ impl ModelMenu {
     /// change what a row says as well. Only the values change: the rows are the same ones while the menu is open.
     fn read_values(&mut self, cx: &mut Context<Self>) {
         let Some(chat) = self.view.upgrade() else { return };
-        let terminal = chat.read(cx).terminal.clone();
-        let Some(log) = terminal.read(cx).chat() else { return };
-        let here = chat.read(cx).agent_is_here();
-        let mut footer = chat_options::footer_in(&log.who, &log.settings, log.folder_text_here(here).as_deref());
-        footer.recommend(&log.recommended);
-        let Some(live) = footer.model else { return };
+        let Some(live) = live_control(&chat, cx) else { return };
+        // A list that a hand opens from now on is made of what the agent says now (one that is open shuts itself where that is other lists: `shut_for_other_lists`).
+        if *self.control != live {
+            self.control = Arc::new(live.clone());
+        }
+        let Some(log) = chat.read(cx).terminal.read(cx).chat() else { return };
         let mut fresh = agent_tabs::rows_for(&live, self.head.is_some());
         if self.block.is_some() {
             fresh.retain(|row| row.part != Part::Effort);
