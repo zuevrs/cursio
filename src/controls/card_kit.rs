@@ -91,11 +91,11 @@ pub struct Row {
     stem: Option<String>,
     lead_part: &'static str,
     note_max: Option<f32>,
-    note_family: Option<SharedString>,
     note_ink: Option<Hsla>,
     note_dot: Option<Hsla>,
     note_lines: Option<usize>,
     note_name: Option<String>,
+    note_tabular: bool,
 }
 
 impl Row {
@@ -109,11 +109,11 @@ impl Row {
             stem: None,
             lead_part: "lead",
             note_max: None,
-            note_family: None,
             note_ink: None,
             note_dot: None,
             note_lines: None,
             note_name: None,
+            note_tabular: false,
         }
     }
 
@@ -149,16 +149,15 @@ impl Row {
         self
     }
 
-    /// The quiet line in the font that a version or a path is read in, as it is the same size: `2.1.295 → 2.1.322`.
-    pub fn note_mono(mut self, note: impl Into<SharedString>, family: impl Into<SharedString>) -> Self {
-        self = self.note(note);
-        self.note_family = Some(family.into());
-        self
-    }
-
     /// The quiet line in this ink, where it says how something stands (the colour of a state) and not what it is.
     pub fn note_ink(mut self, ink: Hsla) -> Self {
         self.note_ink = Some(ink);
+        self
+    }
+
+    /// The quiet line in tabular figures (`tabular`): versions, sizes and counts, which stand in the face of the window and not in a mono face of their own.
+    pub fn note_tabular(mut self) -> Self {
+        self.note_tabular = true;
         self
     }
 
@@ -182,7 +181,7 @@ impl Row {
 
     /// The row, drawn in this theme.
     pub fn build(self, theme: &Theme) -> Div {
-        let Row { lead, title, note, tail, stem, lead_part, note_max, note_family, note_ink, note_dot, note_lines, note_name } = self;
+        let Row { lead, title, note, tail, stem, lead_part, note_max, note_ink, note_dot, note_lines, note_name, note_tabular } = self;
         let two = note.is_some();
         // The quiet line stands under a small sign, flush with its left edge; beside a plate or a mark it stands under the title.
         let flush = two && lead.is_plain();
@@ -209,7 +208,7 @@ impl Row {
         let note = note.map(|note| {
             let text = div()
                 .min_w_0()
-                .when_some(note_family, |this, family| this.font_family(family))
+                .when(note_tabular, |this| this.font_features(tabular()))
                 .when_some(note_lines, |this, lines| this.line_clamp(lines).text_ellipsis())
                 .text_color(note_ink.unwrap_or(theme.text_dim))
                 .child(note);
@@ -280,10 +279,25 @@ fn lead_picture(lead: Lead, theme: &Theme) -> AnyElement {
     }
 }
 
-/// The one hairline of a card: a point of `design::line` on the card's own tone, from edge to edge, between its head and its rows and between one row and the next (the rows
-/// carry their own room, so the line takes none).
-pub fn hairline(theme: &Theme, on: Tone) -> Div {
-    design::divider(theme, on)
+/// The one hairline of a card: a point of `design::line` on the card's own tone between one row and the next (the rows carry their own room, so the line takes none), kept `inset`
+/// points off each side of the card so that it never runs to an edge: a rule from edge to edge is the look of a table, and a card is not one. There is none under the head, where
+/// the room does it, and none after the last row (`between`).
+pub fn hairline(theme: &Theme, on: Tone, inset: f32) -> Div {
+    // No width of its own: a line with a margin at each side takes what the card leaves it, where `w_full` and a margin would be wider than the card by the margins.
+    div().flex_none().h(px(1.0)).mx(px(inset)).bg(design::line(theme, on))
+}
+
+/// The rows of a card in order with `rule(place)` between each two of them, `place` being that of the row above: nothing before the first row and nothing after the last.
+pub fn between(rows: Vec<AnyElement>, mut rule: impl FnMut(usize) -> AnyElement) -> Vec<AnyElement> {
+    let last = rows.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(2 * rows.len());
+    for (at, row) in rows.into_iter().enumerate() {
+        out.push(row);
+        if at < last {
+            out.push(rule(at));
+        }
+    }
+    out
 }
 
 /// A block of a card that holds a few facts together (a window of a plan's limits with its bar): the `R_CONTROL` corner, the tone it stands on taken one step towards the text,
@@ -298,9 +312,19 @@ pub fn block(theme: &Theme, on: Tone) -> Div {
 /// for a bar; in a row of 44 it took the width of a name away from it ("Claude C...").
 pub const ROW_BUTTON: f32 = ICON_BUTTON;
 
-/// The button of a row (`Update`): the library's secondary, `ROW_BUTTON` high with 10 points at each side. What it does and what it is called for a script are the caller's.
-pub fn row_button(id: impl Into<gpui_kit::ElementId>, label: impl Into<SharedString>, theme: Theme) -> gpui_kit::component::button::Button {
-    crate::widgets::button(id, label, crate::widgets::Kind::Secondary, theme).h(px(ROW_BUTTON)).px(px(10.0))
+/// The button of a row (`Update`), `ROW_BUTTON` high with 10 points at each side. A row's act is quiet: a ghost (`Kind::Quiet`, nothing round it until it is pointed at, its word in the
+/// dim ink so that it does not weigh more than the name beside it) unless it is the one thing that the card is for, which is `Kind::Primary`. A card that has the same act in every row
+/// offers it once above the rows (`Update all`) and keeps the rows quiet. What it does and what it is called for a script are the caller's.
+pub fn row_button(id: impl Into<gpui_kit::ElementId>, label: impl Into<SharedString>, kind: crate::widgets::Kind, theme: Theme) -> gpui_kit::component::button::Button {
+    let button = crate::widgets::button(id, label, kind, theme).h(px(ROW_BUTTON)).px(px(10.0));
+    if kind == crate::widgets::Kind::Quiet { button.text_color(theme.text_dim) } else { button }
+}
+
+/// The digits as a face draws them when they stand in a column (`tnum`): each takes the one width, so versions one over the other end where they began. A face that has no such digits draws
+/// what it always drew.
+pub fn tabular() -> gpui_kit::FontFeatures {
+    static TABULAR: std::sync::OnceLock<gpui_kit::FontFeatures> = std::sync::OnceLock::new();
+    TABULAR.get_or_init(|| gpui_kit::FontFeatures(std::sync::Arc::new(vec![("tnum".to_string(), 1)]))).clone()
 }
 
 /// A word at the right end of a row (a state, a size, a memory): quiet, one line, never wider than it is.
@@ -337,5 +361,19 @@ mod tests {
         assert_eq!(TILE, ICON_BUTTON);
         const { assert!(DOT < 8.0, "a dot under eight points is a round thing that the rule of the capsules allows") };
         const { assert!(TITLE > NOTE && TITLE_LINE > NOTE_LINE) };
+    }
+
+    #[test]
+    fn a_hairline_stands_between_two_rows_and_never_before_the_first_or_after_the_last() {
+        let rows = |count: usize| (0..count).map(|_| div().into_any_element()).collect::<Vec<_>>();
+        for (count, ruled) in [(0usize, 0usize), (1, 0), (2, 1), (5, 4)] {
+            let mut asked = Vec::new();
+            let drawn = between(rows(count), |at| {
+                asked.push(at);
+                div().into_any_element()
+            });
+            assert_eq!(drawn.len(), count + ruled, "{count} rows have {ruled} rules between them, none before the first or after the last");
+            assert_eq!(asked, (0..ruled).collect::<Vec<_>>(), "a rule is asked for by the place of the row above it, in order");
+        }
     }
 }
