@@ -57,7 +57,7 @@ fn a_file_that_is_no_program_is_told_in_words_with_the_name_of_the_file_and_no_t
     let program = file.to_string_lossy().into_owned();
     let (tx, _rx) = mpsc::channel::<Ev>();
     let backlog = Arc::new(cli::Backlog::new(cli::MOST_QUEUED));
-    let Err(error) = cli::start_agent(&[program.clone()], &std::env::temp_dir(), &tx, &backlog) else {
+    let Err(error) = cli::start_agent(std::slice::from_ref(&program), &std::env::temp_dir(), &tx, &backlog) else {
         panic!("a file of text was run");
     };
     let options = Options { command: vec![program.clone()], name: Some("Agent".into()), ..chatty() };
