@@ -29,7 +29,7 @@ fn a_command_line_that_is_long_or_many_lines_or_a_path_or_a_script_or_nothing_sa
         "node build.js",
         "ruby gen.rb",
         "perl -pe 's/a/b/' notes.txt",
-        "osascript -e 'tell app \"Finder\" to quit'",
+        "pwsh -Command Get-Date",
         "",
         "   ",
     ] {

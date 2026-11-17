@@ -267,7 +267,7 @@ pub fn updating_todos() -> &'static str {
 
 /// The programs whose command line says what they run and nothing of what that does: a script or a piece of text that they are given. A program is known by its name without
 /// the digits and dots of its version (`python3.12` is `python`). The tools that have a word of their own for each job (`bun test`, `deno task build`) are not here: they say it.
-const RUN_A_SCRIPT: &[&str] = &["python", "pypy", "node", "nodejs", "ruby", "perl", "php", "lua", "bash", "sh", "zsh", "fish", "osascript", "pwsh", "powershell"];
+const RUN_A_SCRIPT: &[&str] = &["python", "pypy", "node", "nodejs", "ruby", "perl", "php", "lua", "bash", "sh", "zsh", "fish", "pwsh", "powershell"];
 
 /// Whether the command line of a command, as the line over the field would say it (`Said::object`), says too much or too little to be the words of a step: more than the
 /// characters of a line (`activity::LINE`) or more than one line of them, one that is a path, one that is a program that runs a script or text it is given (`python3 x.py`,
