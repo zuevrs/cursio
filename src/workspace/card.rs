@@ -681,8 +681,32 @@ fn middle(path: &str, most: usize) -> String {
     format!("{}\u{2026}{}", crate::graphemes::head(path, start), crate::graphemes::tail(path, end))
 }
 
+// THE TABLE OF THE PANEL AT THE RIGHT (design65, his A949j 2026-11-17: «весь правый сайдбар тоже просто ужасный по дизайну»). Read before the
+// code was drawn: the explorer that Cursor 3.30 carries (its bundle read with `rg -o -a`, the app never started), the file tree of its Glass
+// (`workbench.glass.main.js`), Zed's project panel (from memory, not checked) and, by names only, Rex and Tern. The numbers are design points
+// at a panel 280 wide; every later number of the panel is held to this table by `panel_table_tests.rs`.
+//
+//   what            Cursor Glass / explorer            Zed (memory)   ours before                               ours now
+//   head            none on the tree / title 22 with   none           36 row + search well 28+8 = 72, three     ONE row of 36: Files Changes as two words, the
+//                   New File, New Folder, Refresh,                    rims (the pair, the toggle, the well)     count, three 24-pt icons at the right (find,
+//                   Collapse as 16-pt icons on hover                                                             new file, new folder); no rim round the pair
+//   search          a find widget over the tree, on    none           a well always drawn, a rim at rest        an icon in the head; the field is a row only
+//                   typing                                                                                      while it has the keyboard or holds words
+//   row             28 (Glass) / 22 (explorer)         ~24            32 (28 compact)                           26 (24 compact), the corner of its height R_SMALL
+//   indent          14 per level (Glass keylines)      20             8 + 14 per level                          8 + 14 per level, the root is level 0
+//   guides          keylines / on hover, 7.5% ink      always, 1 px   none                                      1 pt at 6% of the ink (`design::LINE_STEP`), always
+//   fills           hover and inactive pick 6.7%,      n/a            hover 6%, pick 10% on `Raised`            the same two steps (the library's `list_hover` and
+//                   active pick 11.8%                                                                           `list_active`, from the one mapping)
+//   ink             names 74% of the text, section     n/a            folder `text`, file `text_dim`            one ink for names (`text_dim`), faint for dotfiles
+//                   heads 36%                                                                                   and the words beside a name; chevron faint
+//   git marks       a letter at the right edge in the  name tinted    a letter at the right edge, a dot on a    kept as it is: one letter in `warn`/`ok`/`danger`,
+//                   status colour, a dot on a folder                  folder                                    the name is never tinted
+//   root and foot   a root row / no foot               root row       no root row; a foot of 34 with a hint     a root row of 26 (chevron, name, the branch faint,
+//                                                                     and two 24-pt buttons                     folds the tree); no foot
+//
 // The head of the panel at the right (`files_view`): the switch between Files and Changes, the chip of the pull request when the
-// branch has one, and the way to put the panel away. The lengths are design points, as the head is laid out in.
+// branch has one, the tools of the tree (find, new file, new folder) and the way to put the panel away. The lengths are design points, as
+// the head is laid out in.
 /// The room kept at each edge of the head, and between the switch, the chip and the way to put the panel away.
 const HEAD_EDGE: f32 = 8.0;
 /// The switch with no count beside Changes (its two words, set as they are), and the way to put the panel away.
@@ -2897,4 +2921,7 @@ mod field_dress_tests;
 #[cfg(test)]
 #[path = "card/viewed_tests.rs"]
 mod viewed_tests;
+#[cfg(test)]
+#[path = "card/panel_table_tests.rs"]
+mod panel_table_tests;
 
