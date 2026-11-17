@@ -480,10 +480,11 @@ pub(super) fn facts(log: &crate::chat::ChatLog, link_down: bool, command: Option
     let waits = card.is_some_and(|card| waits_in(&log.items, |title| card.acp_quirks.waits_for_person(title)));
     // A turn that waits on helpers and on nothing else says what it waits on (b2059), where it used to say the call of the last of them.
     let (helpers, only_helpers) = helpers_at_work(&log.items);
-    let doing = waiting_words(&helpers).filter(|_| only_helpers).or_else(|| doing_of(&log.items));
     // The words of a turn between its calls give way to what the engine itself says of it (`engine_speaks`): the pill says that, and the line says `Working`.
     let told = log.working.as_ref().and_then(|working| working.doing.as_deref());
-    let doing = doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told)));
+    let doing = waiting_words(&helpers)
+        .filter(|_| only_helpers)
+        .or_else(|| doing_of(&log.items).filter(|words| !(is_between_steps(words) && engine_speaks(told))));
     Some(Facts {
         doing,
         secs,
