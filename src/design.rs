@@ -48,7 +48,8 @@ pub const HALF: f32 = 6.0;
 //   `rounded_full()`; a choice, a button with words, a badge that names a kind and a banner are rectangles, never a pill;
 //   a chip, a key, a tile, and what sits inside a card or a menu (a row's own highlight, a field in a menu): `R_SMALL`, 6;
 //   what is clicked or typed in on its own, a card, a menu, a banner: `R_CONTROL`, 10;
-//   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14.
+//   a panel, a tray that holds cards, a sheet, a window: `R_PANEL`, 14;
+//   and the writing field of a Thread, which has one of its own: `R_FIELD`, 20 (his A964e: Cursor's field is nearly a capsule at its one row, and no panel is).
 // A corner inside a box is the corner of the box minus the padding between them, taken down to the ladder: a tray of 14 round a card of
 // 10, a card of 10 round a chip of 6. It never goes below `R_SMALL`: under that the shape is a pill.
 
@@ -58,6 +59,10 @@ pub const R_SMALL: f32 = 6.0;
 pub const R_CONTROL: f32 = 10.0;
 /// The corners of a panel, a card, the sheet that comes down over the window.
 pub const R_PANEL: f32 = 14.0;
+/// The corners of the writing field of a Thread, which are its own and no panel's: 20 points, 0.45 of the one row's 44 (`chat_ui::field::ONE_ROW`). A silhouette measure of a corner
+/// (how far along its edge a shape leaves the straight) reads this as about 0.30 of the height, which is what the same measure reads on Cursor's follow-up input, while it reads
+/// the 14 of a panel at 0.19 (the 0.17 to 0.22 that the field had). The stacked card and the field that grows keep these 20: the corner is a size and not a share of the height.
+pub const R_FIELD: f32 = 20.0;
 /// The corners of a pill: more than half of any height there is. A pill says a state or a count; it holds no choice and no label that is a control.
 pub const R_FULL: f32 = 999.0;
 
