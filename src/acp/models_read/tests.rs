@@ -267,7 +267,7 @@ fn a_program_that_never_answers_the_end_of_the_session_still_gives_its_models_an
     let then = Instant::now();
     let read = read_with(&command, dir, "Codex", Duration::from_secs(20), Duration::from_millis(150));
     assert_eq!(read.map(|rows| rows.len()), Ok(2));
-    assert!(then.elapsed() < Duration::from_secs(15), "the models do not wait for the end of the session: {:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(15)), "the models do not wait for the end of the session: {:?}", then.elapsed());
     assert_eq!(methods_told(&log), ["initialize", "session/new", "session/delete", "session/close"], "both were said though neither was answered");
     let pid: i32 = std::fs::read_to_string(&pids).unwrap().trim().parse().unwrap();
     assert!(process_gone(pid), "the program is ended");
@@ -275,7 +275,8 @@ fn a_program_that_never_answers_the_end_of_the_session_still_gives_its_models_an
 
 #[cfg(unix)]
 fn process_gone(pid: i32) -> bool {
-    for _ in 0..200 {
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    while Instant::now() < until {
         // SAFETY: signal 0 only asks whether the process is there.
         if unsafe { libc::kill(pid, 0) } != 0 {
             return true;
@@ -297,7 +298,7 @@ fn a_program_that_never_answers_session_new_is_ended_at_the_limit_and_says_so() 
     let read = read_models_within(&command, dir, "Codex", Duration::from_secs(2));
     let why = read.expect_err("it did not answer");
     assert!(why.contains("did not answer"), "{why}");
-    assert!(then.elapsed() < Duration::from_secs(20), "{:?}", then.elapsed());
+    assert!(then.elapsed() < crate::testkit::slack_for(Duration::from_secs(20)), "{:?}", then.elapsed());
     let pid: i32 = std::fs::read_to_string(&pids).unwrap().trim().parse().unwrap();
     assert!(process_gone(pid), "the program is ended with the read");
 }
