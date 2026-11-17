@@ -1657,13 +1657,25 @@ impl RailPeeks {
 }
 
 /// Where the tabs are: in a strip along the top of the window, or in a list down its left side (the sidebar), where
-/// every tab says how its agent is.
+/// every tab says how its agent is. A person's own window has the list until the file says `tabs` (`UNTIL_SAID`); the strip, which is what the enum is by itself, is what a window that
+/// a script drives and a unit test have, as it always was (`persons_own_window`).
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TabsLayout {
     #[default]
     Horizontal,
     Vertical,
+}
+
+impl TabsLayout {
+    /// What a person's own window has until the file says `tabs`: the list down the left side, by the owner's word of 2026-11-17 (A979e: «по умолчанию … вертикальная»). A file that says
+    /// `tabs = "horizontal"` keeps the strip. It is this one line, and `config::default_look_tests` pins this word and that the file's template and the reference name the same one.
+    pub const UNTIL_SAID: TabsLayout = TabsLayout::Vertical;
+
+    /// What a file that does not say `tabs` gives this window.
+    fn unsaid() -> TabsLayout {
+        if persons_own_window() { TabsLayout::UNTIL_SAID } else { TabsLayout::default() }
+    }
 }
 
 /// How an agent is told by its mark in the tabs, the rail, the card and the chat (A681 of 2026-11-09: two looks only): `plain` is a quiet tile with its logo in the colour of the text,
@@ -1912,7 +1924,8 @@ impl SidebarSwipe {
 
 /// Which of the two looks of the window is worn (`interface_style`, build119): `classic`, the look Cursio always had with solid panels and
 /// controls, or `glass`, where the desktop shows faintly through the strip, the sidebar, the panels and the panes and the controls are
-/// lighter washes on it (the numbers are one table, `glass_style.rs`). Classic is what a fresh install wears. The key `glass` of the first
+/// lighter washes on it (the numbers are one table, `glass_style.rs`). Glass is what a person's own window wears until the file says (`UNTIL_SAID`); Classic is what a window that a script
+/// drives and a unit test wear (`persons_own_window`), and what a file that says `classic` or `glass = false` keeps. The key `glass` of the first
 /// translucent window says the same thing as a yes or a no and is kept equal to this one (`settled`): a file with only `glass = true` is read
 /// as `glass`, a file with both keys that disagree is read as the style key says.
 #[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq, Eq)]
@@ -1926,6 +1939,16 @@ pub enum InterfaceStyle {
 impl InterfaceStyle {
     /// The two, in the order they are shown: the one that is new first.
     pub const ALL: [InterfaceStyle; 2] = [InterfaceStyle::Glass, InterfaceStyle::Classic];
+
+    /// What a person's own window wears until the file says `interface_style` or `glass`: Glass, by the owner's word of 2026-11-17 (A979c: «стиль интерфейса по умолчанию глас»). A file that
+    /// says `interface_style = "classic"` or `glass = false` keeps Classic, and where the desktop cannot show through a window the three places that already handle that (`access::glass_shown`,
+    /// the Settings row, the palette) say so and wear Classic. It is this one line, and `config::default_look_tests` pins this word and that the file's template and the reference name the same one.
+    pub const UNTIL_SAID: InterfaceStyle = InterfaceStyle::Glass;
+
+    /// What a file that says neither key gives this window.
+    fn unsaid() -> InterfaceStyle {
+        if persons_own_window() { InterfaceStyle::UNTIL_SAID } else { InterfaceStyle::default() }
+    }
 
     /// The word the file has for it.
     pub fn word(self) -> &'static str {
@@ -1960,8 +1983,9 @@ impl InterfaceStyle {
 }
 
 /// The style a file means, from the two keys that can name it, and the one line that says so when they disagree. The style key wins: it is
-/// the newer word and the one the window writes (with `glass` beside it, equal). With neither the style is Classic; with only `glass` it is
-/// what `glass` says. A style word that is none of the two is no style (the lenient reader left it out and said so), so `glass` decides.
+/// the newer word and the one the window writes (with `glass` beside it, equal). With neither the style is what this window has until the file says (`InterfaceStyle::unsaid`: Glass in a
+/// person's own window, Classic in a window that a script drives and in a unit test); with only `glass` it is what `glass` says. A style word that is none of the two is no style (the
+/// lenient reader left it out and said so), so `glass` decides.
 fn choose_style(style: Option<InterfaceStyle>, glass: Option<bool>) -> (InterfaceStyle, Option<String>) {
     match (style, glass) {
         (Some(style), Some(glass)) if InterfaceStyle::of_glass(glass) != style => (
@@ -1974,7 +1998,7 @@ fn choose_style(style: Option<InterfaceStyle>, glass: Option<bool>) -> (Interfac
         ),
         (Some(style), _) => (style, None),
         (None, Some(glass)) => (InterfaceStyle::of_glass(glass), None),
-        (None, None) => (InterfaceStyle::Classic, None),
+        (None, None) => (InterfaceStyle::unsaid(), None),
     }
 }
 
@@ -2057,6 +2081,49 @@ pub enum Language {
 /// that has something left out are the window's to tell, when it loads its own copy; none is told here.
 pub(crate) fn language_chosen() -> Language {
     Config::load().0.language
+}
+
+/// Whether the window being made is a person's own, which is the one question that every key with a word that is new asks (`TabsLayout::UNTIL_SAID`, `InterfaceStyle::UNTIL_SAID`,
+/// `ChromeWhenListAway::UNTIL_SAID`): a key that the file does not have takes the new word in a person's own window, and keeps the old one in a window that a script drives and in a unit
+/// test, so that no old script, picture or pin moves. It is the rule of the set of buttons (`chrome_buttons::calm_window`), which `CURSIO_CHROME=calm` bends for a script, and a test that
+/// must see what a person's own window gets holds an `OwnWindow` for its length instead (the environment is the whole process's, and tests run side by side).
+pub(crate) fn persons_own_window() -> bool {
+    #[cfg(test)]
+    {
+        if let Some(own) = WINDOW_OF_THE_TEST.with(std::cell::Cell::get) {
+            return own;
+        }
+    }
+    crate::chrome_buttons::calm_window()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the test of this thread says the window is: nothing unless an `OwnWindow` is held.
+    static WINDOW_OF_THE_TEST: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// A test's way to be a person's own window (`now`) or a window that a script drives (`scripted`, whatever `CURSIO_CHROME` says): what a key that the file does not have gives is what it
+/// gives there while this is held, on this thread. The answer before is put back when it is dropped, a failed assert too.
+#[cfg(test)]
+pub(crate) struct OwnWindow(Option<bool>);
+
+#[cfg(test)]
+impl OwnWindow {
+    pub(crate) fn now() -> OwnWindow {
+        OwnWindow(WINDOW_OF_THE_TEST.with(|cell| cell.replace(Some(true))))
+    }
+
+    pub(crate) fn scripted() -> OwnWindow {
+        OwnWindow(WINDOW_OF_THE_TEST.with(|cell| cell.replace(Some(false))))
+    }
+}
+
+#[cfg(test)]
+impl Drop for OwnWindow {
+    fn drop(&mut self) {
+        WINDOW_OF_THE_TEST.with(|cell| cell.set(self.0));
+    }
 }
 
 /// Whether the window's top buttons stay drawn while the list of the vertical tabs is put away, as `chrome_when_list_away` says it (design40, the owner's A759:
@@ -3337,9 +3404,10 @@ pub struct Config {
     /// `auto`, `en` or `ru`: the language of the window's words (`i18n.rs`). `auto` until the file says otherwise; it is read once, when Cursio starts.
     pub language: Language,
     /// Whether the desktop shows faintly through the window (macOS). The first form of what `interface_style` says: the two are kept equal
-    /// (`Config::settled`), and a file that has only this one is read as the style it names.
+    /// (`Config::settled`), and a file that has only this one is read as the style it names. A file with neither key: `true` in a person's own window (`InterfaceStyle::UNTIL_SAID`).
     pub glass: bool,
-    /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar).
+    /// `horizontal` (a strip of tabs along the top, as it always was) or `vertical` (the sidebar). Not written, `TabsLayout::UNTIL_SAID` (`vertical`) in a person's own window and `horizontal`
+    /// in a window that a script drives and in a unit test (`persons_own_window`); a file that says `horizontal` keeps the strip.
     pub tabs: TabsLayout,
     /// `plain` (a quiet tile and the logo in the text's colour, the same for every agent; what a file that says nothing gets) or `colour` (the logo in the agent's own colours on the same tile);
     /// `brand`, `tile` and `cards` are read as `colour`. What a person chose for a pane is always a coloured disc. A tab of several panes is a stack of cards in both looks.
@@ -3708,7 +3776,8 @@ pub struct Config {
     /// of 3 points over 0.3 s, at most once in ten seconds for a tab, never where motion is not wanted. Off unless the file says on.
     pub tab_bounce: bool,
     /// `classic` or `glass`: which of the two looks of the window is worn. A file that does not say it is read from `glass`; `glass` is kept
-    /// equal to it, so the older key still works in both directions.
+    /// equal to it, so the older key still works in both directions. A file with neither key: `InterfaceStyle::UNTIL_SAID` (`glass`) in a person's own window and `classic` in a window that
+    /// a script drives and in a unit test (`persons_own_window`).
     pub interface_style: InterfaceStyle,
     /// `never` or `auto`: whether the list of the vertical tabs hides until the pointer is at the left edge of the window (`workspace/sidebar_hide.rs`).
     /// `never` until the file says otherwise; it does nothing with the tabs along the top.
@@ -3815,8 +3884,8 @@ impl Default for Config {
         Config {
             theme: ThemeChoice::default(),
             language: Language::Auto,
-            glass: false,
-            tabs: TabsLayout::default(),
+            glass: InterfaceStyle::unsaid().is_glass(),
+            tabs: TabsLayout::unsaid(),
             agent_icons: AgentIcons::default(),
             tab_facts: crate::facts::Shown::default(),
             tab_facts_named: false,
@@ -3934,7 +4003,7 @@ impl Default for Config {
             file_icons: FileIcons::default(),
             tab_numbers: false,
             tab_bounce: false,
-            interface_style: InterfaceStyle::Classic,
+            interface_style: InterfaceStyle::unsaid(),
             tabs_hide: TabsHide::Never,
             tabs_side: TabsSide::Left,
             eye_group: EyeGroup::Session,
@@ -3985,7 +4054,7 @@ impl Config {
     /// `always` where a script drives the window and in a unit test, unless `CURSIO_CHROME=calm` asks (`chrome_buttons::calm_window`), so that every old script,
     /// picture and test keeps the buttons it always clicked.
     pub fn chrome_when_list_away(&self) -> ChromeWhenListAway {
-        self.chrome_when_list_away.unwrap_or(if crate::chrome_buttons::calm_window() { ChromeWhenListAway::UNTIL_SAID } else { ChromeWhenListAway::Always })
+        self.chrome_when_list_away.unwrap_or(if persons_own_window() { ChromeWhenListAway::UNTIL_SAID } else { ChromeWhenListAway::Always })
     }
 
     /// Whether a chat keeps a checkpoint of the project at each turn, within the limits: unless the config says no.
@@ -4482,17 +4551,19 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the desktop shows faintly through the window, blurred (macOS). It is
 # off while System Settings asks for Reduce transparency, and the edges of boxes
 # and the dividers are firmer while it asks for Increase contrast (both are read
-# when Cursio starts).
-# glass = false
+# when Cursio starts). The older form of interface_style below; a window of your own
+# has it on until the file says glass = false or an interface_style.
+# glass = true
 
 # Which of the two looks the window wears: "classic" (solid panels and controls, as Cursio
 # always looked) or "glass" (the desktop shows faintly through the strip, the sidebar, the
 # panels and the panes, and the controls are lighter washes on it). The palette's Change
 # interface style and the first row of Settings, Appearance write this key and glass
 # together, equal. A file with only glass is read as the style it names; when both are
-# there and disagree, this key is used. Reduce transparency makes the window Classic
+# there and disagree, this key is used. Without either key a window of your own wears
+# "glass"; "classic" keeps the solid look. Reduce transparency makes the window Classic
 # until the system stops asking for it.
-# interface_style = "classic"
+# interface_style = "glass"
 
 # Whether the window moves less: "auto" follows System Settings (Accessibility,
 # Display, Reduce motion), "on" and "off" are Cursio's own word over it. Read
@@ -4570,6 +4641,11 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # Whether the icon of a tab that is not in front hops once (a rise of 3 points over 0.3 s) when its agent ends its turn or asks,
 # at most once in ten seconds for a tab. Nothing hops where motion is not wanted. Off: the icons stay where they are.
 # tab_bounce = false
+
+# "vertical" or "horizontal": where the tabs are. "vertical" is the list down the left side of the window, where each tab
+# says how its agent is; "horizontal" is a strip of tabs along the top. Without this key a window of your own has the list.
+# Settings, Appearance and the palette write it.
+# tabs = "vertical"
 
 # "never" or "auto": with "auto" the list of the vertical tabs is not drawn beside the panes. It comes over the
 # panes, as a drawer, when the pointer is at the left edge of the window, and goes when the pointer has left it.
@@ -7960,12 +8036,18 @@ mod tests {
         }
     }
 
+    // MENDED to the new fact (A979c, his «стиль интерфейса по умолчанию глас»): "the glass is off unless the file asks for it" was said of every window; a person's own window has it on until the
+    // file says otherwise (`InterfaceStyle::UNTIL_SAID`, pinned in `config::default_look_tests`). The half that stays is the window of a script and of a unit test, held under
+    // `OwnWindow::scripted()` so that it does not depend on how the process was started, and a file that says `glass = false` keeps the solid look in a person's own window.
     #[test]
-    fn the_glass_is_off_unless_the_file_asks_for_it() {
+    fn the_glass_is_off_in_a_window_that_a_script_drives_unless_the_file_asks_for_it() {
+        let _script = OwnWindow::scripted();
         assert!(!Config::parse("").unwrap().glass);
         assert!(!Config::default().glass);
         assert!(Config::parse("glass = true").unwrap().glass);
         assert!(Config::parse("glass = 1").is_err());
+        let _own = OwnWindow::now();
+        assert!(!Config::parse("glass = false").unwrap().glass, "a person who turned it off keeps it off");
     }
 
     #[test]
@@ -8237,12 +8319,18 @@ mod tests {
         assert_eq!(serde_json::from_str::<State>(r#"{"server_id":7,"active":0,"tabs":[]}"#).unwrap().strip_scope, None);
     }
 
+    // MENDED to the new fact (A979e, his «по умолчанию … вертикальная»): "the tabs are along the top unless the config says vertical" was said of every window; a person's own window has the
+    // list until the file says otherwise (`TabsLayout::UNTIL_SAID`, pinned in `config::default_look_tests`). The half that stays is the window of a script and of a unit test, held under
+    // `OwnWindow::scripted()`, and a file that says `horizontal` keeps the strip in a person's own window too.
     #[test]
-    fn the_tabs_are_along_the_top_unless_the_config_says_vertical() {
+    fn the_tabs_are_along_the_top_in_a_window_that_a_script_drives_unless_the_config_says_vertical() {
+        let _script = OwnWindow::scripted();
         assert_eq!(Config::parse("").unwrap().tabs, TabsLayout::Horizontal);
         assert_eq!(Config::parse("tabs = \"vertical\"").unwrap().tabs, TabsLayout::Vertical);
         assert_eq!(Config::parse("tabs = \"horizontal\"").unwrap().tabs, TabsLayout::Horizontal);
         assert!(Config::parse("tabs = \"diagonal\"").is_err());
+        let _own = OwnWindow::now();
+        assert_eq!(Config::parse("tabs = \"horizontal\"").unwrap().tabs, TabsLayout::Horizontal, "a person who chose the strip keeps it");
     }
 
     #[test]
@@ -8981,6 +9069,10 @@ mod windows_template_tests;
 // `chrome_when_list_away` (design40): the top buttons that stay drawn while the list is away, or come under the pointer.
 #[cfg(test)]
 mod chrome_when_list_away_tests;
+
+// What a person's own window has until the file says: the list of tabs and the Glass look (his A979c, A979e), with the buttons of A960.
+#[cfg(test)]
+mod default_look_tests;
 
 // The card of `Ask on the side` as the person put it (`side_card`, build279): one record in the layout, none where it was never taken.
 #[cfg(test)]
