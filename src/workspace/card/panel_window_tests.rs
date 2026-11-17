@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::config::InterfaceStyle;
+use super::ship_view::message_well;
 use crate::workspace::files_view::{search_well, DOCK_HEAD};
 use crate::workspace::glass_edges_window_tests::{open_scene, resize, LOOKS, SCENES};
 use crate::workspace::popover_kit::{click, spots};
@@ -207,6 +208,16 @@ fn the_well_of_the_field_has_a_ring_only_while_the_keyboard_is_in_it() {
     let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
     assert!(search_well(&theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
     assert!(search_well(&theme, true).style().box_shadow.as_ref().is_some_and(|shadows| !shadows.is_empty()), "the ring while it has the keyboard");
+}
+
+/// The foot is laid in the tones of the head: the well of a commit's message is the well of the find field, no line at rest and the one ring of the keyboard while it is in it. (It had a line at
+/// rest, the edge of its fill; item 5 of the pack took it away so that the two wells of the panel are one.)
+#[test]
+fn the_well_of_the_commit_message_has_no_line_at_rest_and_the_ring_of_the_find_field_with_the_keyboard() {
+    use gpui_kit::Styled as _;
+    let theme = crate::theme::Theme::new(crate::theme::Appearance::Dark);
+    assert!(message_well(theme, false).style().box_shadow.as_ref().is_none_or(Vec::is_empty), "no line at rest");
+    assert_eq!(message_well(theme, true).style().box_shadow, search_well(&theme, true).style().box_shadow, "the one ring of the keyboard, the field's own");
 }
 
 // ---- the tree (design65 item 3) ----------------------------------------------------------------------------------------------------------------------
@@ -491,7 +502,6 @@ fn the_head_of_a_group_is_a_row_that_folds_its_files_into_itself_and_every_row_i
 #[gpui_kit::test]
 fn a_clean_branch_says_no_changes_and_which_branch_it_is_under_it(cx: &mut TestAppContext) {
     let project = Project::make("clean");
-    std::fs::create_dir(project.0.join(".git")).expect("the folder of git is made");
     let root = project.0.clone();
     let (_guard, handle, view) = window(cx, move |window, cx| clean(&root, window, cx));
     let seen = spots(cx, handle, "state-changes");
