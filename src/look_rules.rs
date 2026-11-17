@@ -30,9 +30,6 @@
 //! The seventh is what may move (`motion_tests.rs`, A829). The window tells an agent's work by ONE thing that moves, so every spinner, loader, shimmer and breathing
 //! dot of the program is in a table with its file, its count and the place of the window it stands for, and a new one fails there until it has a row and a reason.
 
-use std::fs;
-use std::path::{Path, PathBuf};
-
 #[path = "look_rules/capsule_tests.rs"]
 mod capsule_tests;
 #[path = "look_rules/baseline_tests.rs"]
@@ -110,19 +107,6 @@ fn program_with(text: &str, numbered: bool) -> String {
     kept.join("\n")
 }
 
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            sources(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            found.push(path);
-        }
-    }
-}
-
 /// The program text of each counted file, with the file's name as `src/...`.
 pub(crate) fn programs() -> Vec<(String, String)> {
     programs_with(false)
@@ -130,17 +114,10 @@ pub(crate) fn programs() -> Vec<(String, String)> {
 
 /// `programs`, and with `numbered` each line of a file's program is at the line number it has in the file (`program_with`).
 fn programs_with(numbered: bool) -> Vec<(String, String)> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&root.join("src"), &mut files);
     let mut found = Vec::new();
-    for file in files {
-        let name = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
-        if !counted(&name) {
-            continue;
-        }
-        if let Ok(text) = fs::read_to_string(&file) {
-            found.push((name, program_with(&text, numbered)));
+    for (name, text) in crate::testkit::sources::by_path() {
+        if counted(name) {
+            found.push((name.to_string(), program_with(text, numbered)));
         }
     }
     found

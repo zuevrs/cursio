@@ -22,7 +22,7 @@
 //! it was wrapped, and the module `translations` at the end keeps the rest of the layer whole: the table of a language against the code, the holes
 //! of a call against its arguments, and the English of the window that is not yet asked for through `tr!`, which only falls.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// The files whose string literals are the window's words: a path of a file, or of a folder (it ends with a slash) and everything
 /// under it. Window-only files are read as text here, so the test runs in every build shape. A new file of the window goes in this list.
@@ -796,39 +796,15 @@ pub(crate) fn root() -> PathBuf {
 
 /// Every source file of `UI`, as a path from the root of the crate (with `/`) and its text.
 pub(crate) fn ui_sources() -> Vec<(String, String)> {
-    fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                walk(&path, found);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                found.push(path);
-            }
-        }
-    }
-    let mut paths: Vec<PathBuf> = Vec::new();
-    for entry in UI {
-        let path = root().join(entry);
-        if entry.ends_with('/') {
-            walk(&path, &mut paths);
-        } else if path.exists() {
-            paths.push(path);
-        } else {
+    let tree = crate::testkit::sources::by_path();
+    for entry in UI.iter().filter(|entry| !entry.ends_with('/')) {
+        if !tree.iter().any(|(path, _)| path == entry) {
             panic!("src/words_test.rs lists {entry} as a file of the window, and there is none: take it out of UI");
         }
     }
-    paths.sort();
-    paths.dedup();
-    paths
-        .into_iter()
-        .map(|path| {
-            let rel = path.strip_prefix(root()).unwrap().to_string_lossy().replace('\\', "/");
-            let text = std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{rel}: {error}"));
-            (rel, text)
-        })
-        .filter(|(rel, _)| !is_test_file(rel))
-        .collect()
+    // A folder of UI is every file under it, and a file of UI that is under one of its folders is there once.
+    let listed = |path: &str| UI.iter().any(|entry| if entry.ends_with('/') { path.starts_with(entry) } else { path == *entry });
+    tree.iter().filter(|(path, _)| listed(path) && !is_test_file(path)).map(|(path, text)| (path.to_string(), text.to_string())).collect()
 }
 
 /// Checks one source file's hits against its inline `// words-allow: <reason>` markers: returns unpardoned hits, stale/empty markers, and total marker count.
@@ -1245,30 +1221,8 @@ mod next_step {
 
     /// Every source file of the crate that is not a test file, with its text.
     fn sources() -> Vec<(String, String)> {
-        fn walk(dir: &Path, found: &mut Vec<PathBuf>) {
-            let Ok(entries) = std::fs::read_dir(dir) else { return };
-            for entry in entries.flatten() {
-                let path = entry.path();
-                if path.is_dir() {
-                    walk(&path, found);
-                } else if path.extension().is_some_and(|ext| ext == "rs") {
-                    found.push(path);
-                }
-            }
-        }
-        let mut paths = Vec::new();
-        walk(&root().join("src"), &mut paths);
-        paths.sort();
-        paths
-            .into_iter()
-            .filter_map(|path| {
-                let rel = path.strip_prefix(root()).ok()?.to_string_lossy().replace('\\', "/");
-                if is_test_file(&rel) || rel.ends_with("_test.rs") {
-                    return None;
-                }
-                Some((rel, std::fs::read_to_string(&path).ok()?))
-            })
-            .collect()
+        let tree = crate::testkit::sources::by_path();
+        tree.iter().filter(|(rel, _)| !is_test_file(rel) && !rel.ends_with("_test.rs")).map(|(rel, text)| (rel.to_string(), text.to_string())).collect()
     }
 
     /// Where the `{` that closes the one at `open` is, skipping what is inside strings, characters and comments.
@@ -1517,30 +1471,9 @@ mod translations {
         RULES.iter().find(|(_, prefixes)| prefixes.iter().any(|prefix| path.starts_with(prefix))).map_or(OTHER, |(row, _)| *row)
     }
 
-    fn rust_files(dir: &Path, found: &mut Vec<PathBuf>) {
-        let Ok(entries) = std::fs::read_dir(dir) else { return };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                rust_files(&path, found);
-            } else if path.extension().is_some_and(|ext| ext == "rs") {
-                found.push(path);
-            }
-        }
-    }
-
     /// Every source file of the program, as a path from the root of the crate and its text, in the order of their paths.
     fn sources() -> Vec<(String, String)> {
-        let mut paths = Vec::new();
-        rust_files(&root().join("src"), &mut paths);
-        paths.sort();
-        paths
-            .into_iter()
-            .filter_map(|path| {
-                let rel = path.strip_prefix(root()).ok()?.to_string_lossy().replace('\\', "/");
-                Some((rel, std::fs::read_to_string(&path).ok()?))
-            })
-            .collect()
+        crate::testkit::sources::by_path().iter().map(|(rel, text)| (rel.to_string(), text.to_string())).collect()
     }
 
     /// The source files that have a call of one of the macros of the layer, and are not tests: all that the checks about the macros need to read.

@@ -37,6 +37,7 @@
 //! test's own hang). It is a grep, and the rule it keeps is the one in `testkit/slack.rs`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::OnceLock;
 
 /// A time of this many milliseconds or more is a hang and not a stall: it is left alone.
 const LONG_MS: f64 = 60_000.0;
@@ -758,6 +759,12 @@ fn bare_in(sources: &BTreeMap<String, String>) -> BTreeMap<String, BTreeMap<usiz
     found
 }
 
+/// What `bare_in` says of the tree that `read_sources` gives: scanned once for the tests that ask, which are two and run in the one process.
+fn bare_in_the_program() -> &'static BTreeMap<String, BTreeMap<usize, &'static str>> {
+    static SCANNED: OnceLock<BTreeMap<String, BTreeMap<usize, &'static str>>> = OnceLock::new();
+    SCANNED.get_or_init(|| bare_in(read_sources()))
+}
+
 /// Whether `line` of the file `path` is one of the lines that stay as they are on purpose (`ON_PURPOSE`).
 fn stays_on_purpose(path: &str, line: &str) -> bool {
     ON_PURPOSE.iter().any(|(file, piece, _)| *file == path && line.contains(piece))
@@ -767,12 +774,12 @@ fn stays_on_purpose(path: &str, line: &str) -> bool {
 fn found_in_the_program() -> BTreeMap<String, BTreeMap<usize, &'static str>> {
     let sources = read_sources();
     let mut found = BTreeMap::new();
-    for (path, lines) in bare_in(sources) {
-        let text = &sources[&path];
+    for (path, lines) in bare_in_the_program() {
+        let text = &sources[path];
         let counted: BTreeMap<usize, &'static str> =
-            lines.into_iter().filter(|(line, _)| !stays_on_purpose(&path, text.lines().nth(line - 1).unwrap_or(""))).collect();
+            lines.iter().filter(|(line, _)| !stays_on_purpose(path, text.lines().nth(*line - 1).unwrap_or(""))).map(|(line, what)| (*line, *what)).collect();
         if !counted.is_empty() {
-            found.insert(path, counted);
+            found.insert(path.clone(), counted);
         }
     }
     found
@@ -828,7 +835,7 @@ fn the_table_is_in_order_and_each_row_says_what_and_why() {
 #[test]
 fn every_line_that_stays_bare_on_purpose_is_still_one_that_would_be_counted() {
     let sources = read_sources();
-    let all = bare_in(sources);
+    let all = bare_in_the_program();
     let mut last = ("", "");
     for (file, piece, why) in ON_PURPOSE {
         assert!((*file, *piece) > last, "{file}: {piece:?} is out of order or twice (the table is sorted by path, then by the piece)");

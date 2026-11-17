@@ -19,8 +19,6 @@
 //! like this one and the tests are not counted: they say what the hover is, not where it is drawn.
 
 use std::collections::BTreeMap;
-use std::fs;
-use std::path::{Path, PathBuf};
 
 /// (file, the most lines that make a hover colour by hand, the kind and the reason in plain words). Written when the hover became one
 /// recipe (fix3_hover_tips); each commit after it only lowers a number.
@@ -114,34 +112,16 @@ fn by_hand(line: &str) -> bool {
     makes_a_colour(code) || changes_a_border(code)
 }
 
-fn sources(dir: &Path, found: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else { return };
-    let mut entries: Vec<PathBuf> = entries.filter_map(|entry| entry.ok().map(|entry| entry.path())).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            sources(&path, found);
-        } else if path.extension().is_some_and(|extension| extension == "rs") {
-            found.push(path);
-        }
-    }
-}
-
 /// How many lines of each counted file make a hover colour by hand: file (as `src/...`) to count, the files with none left out.
 fn counts() -> BTreeMap<String, usize> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut files = Vec::new();
-    sources(&root.join("src"), &mut files);
     let mut found = BTreeMap::new();
-    for file in files {
-        let name = file.strip_prefix(root).unwrap_or(&file).to_string_lossy().replace('\\', "/");
-        if !counted(&name) {
+    for (name, text) in crate::testkit::sources::rust_files() {
+        if !counted(name) {
             continue;
         }
-        let Ok(text) = fs::read_to_string(&file) else { continue };
-        let lines = program_lines(&text).into_iter().filter(|line| by_hand(line)).count();
+        let lines = program_lines(text).into_iter().filter(|line| by_hand(line)).count();
         if lines > 0 {
-            found.insert(name, lines);
+            found.insert(name.clone(), lines);
         }
     }
     found
