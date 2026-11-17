@@ -405,7 +405,7 @@ fn least_width(part: Part, control: &chat_options::ModelControl) -> f32 {
     }
 }
 
-/// What the agent says of the model now, as the Thread's footer makes of it: what a menu or a list that is open is read against.
+/// What the agent says of the model now, as the Thread's footer makes of it: what the first menu that is open is read against.
 fn live_control(chat: &Entity<ChatView>, cx: &App) -> Option<chat_options::ModelControl> {
     let terminal = chat.read(cx).terminal.clone();
     let log = terminal.read(cx).chat()?;
@@ -415,28 +415,31 @@ fn live_control(chat: &Entity<ChatView>, cx: &App) -> Option<chat_options::Model
     footer.model
 }
 
-type Lists<'a> = (&'a str, Vec<&'a str>, Option<&'a str>, Vec<&'a str>, Option<(&'a str, Vec<&'a str>)>);
-
-/// What the lists of a control are made of: the option and the values of each of its three lists (the models, the levels and the sizes of the window). Two controls that say the
-/// same of them make the same lists, whichever row is lit and whatever else is said.
-fn lists_of(control: &chat_options::ModelControl) -> Lists<'_> {
-    (
-        control.id.as_str(),
-        control.rows.iter().map(|row| row.value.as_str()).collect::<Vec<_>>(),
-        control.levels_id.as_deref(),
-        control.levels.iter().map(|level| level.value.as_str()).collect::<Vec<_>>(),
-        control.context.as_ref().map(|context| (context.id.as_str(), context.rows.iter().map(|row| row.value.as_str()).collect::<Vec<_>>())),
-    )
+/// The setting that a list of `part` is made of: the agent's own list of its models, of its levels or of the sizes of the window (none for the list of the agents, which is another's).
+fn setting_of(part: Part, control: &chat_options::ModelControl) -> Option<String> {
+    match part {
+        Part::Model => Some(control.id.clone()),
+        Part::Effort => control.levels_id.clone(),
+        Part::Context => control.context.as_ref().map(|context| context.id.clone()),
+        Part::Agent => None,
+    }
 }
 
-/// A list is made of what the agent said when it was opened. Where the agent says other models, levels or sizes while it is open (an account that is switched, a session that is
-/// loaded) a row of it would ask for a value that the agent no longer lists, and the engine leaves such a value alone: a press would do nothing. The list shuts instead, and the next
-/// one that a hand opens is made of what the agent says now.
-fn shut_for_other_lists(was: &Arc<chat_options::ModelControl>, view: &WeakEntity<ChatView>, cx: &mut Context<PopupMenu>) {
-    let Some(chat) = view.upgrade() else { return };
-    let was = was.clone();
+/// The values that the agent lists now for the setting `id`, as it says them (what a control is made of is no part of it, so that a list is read the same however its control was made).
+fn listed_in(id: &str, chat: &Entity<ChatView>, cx: &App) -> Option<Vec<String>> {
+    let terminal = chat.read(cx).terminal.clone();
+    let log = terminal.read(cx).chat()?;
+    log.settings.iter().find(|setting| setting.id == id).map(|setting| setting.choices.iter().map(|choice| choice.value.clone()).collect())
+}
+
+/// A list is made of what the agent said when it was opened. Where the agent says other values for its setting while it is open (an account that is switched, a session that is
+/// loaded) a row of it would ask for a value that the agent no longer lists, and the engine leaves such a value alone: a press would do nothing. The list shuts instead, and the
+/// next one that a hand opens is made of what the agent says now.
+fn shut_for_other_lists(part: Part, control: &chat_options::ModelControl, view: &WeakEntity<ChatView>, cx: &mut Context<PopupMenu>) {
+    let (Some(chat), Some(id)) = (view.upgrade(), setting_of(part, control)) else { return };
+    let was = listed_in(&id, &chat, cx);
     cx.observe(&chat, move |_, chat, cx| {
-        if live_control(&chat, cx).is_none_or(|live| lists_of(&live) != lists_of(&was)) {
+        if listed_in(&id, &chat, cx) != was {
             cx.emit(DismissEvent);
         }
     })
@@ -454,7 +457,7 @@ pub(super) fn list_menu(
     let control = Arc::new(control.clone());
     let view = view.clone();
     move |menu, window, cx| {
-        shut_for_other_lists(&control, &view, cx);
+        shut_for_other_lists(part, &control, &view, cx);
         // In a pane under 300 points the list is as wide as the pane's room, and its rows cut their words to it (`room_of`).
         let room = room_of(view.upgrade().and_then(|chat| chat.read(cx).rest.marks.pane_span()));
         let (least, most) = (within(least_width(part, &control), room), within(MODEL_MENU_MAX, room));

@@ -163,3 +163,39 @@ fn the_keys_in_a_list_of_models_that_is_open_when_the_account_is_switched_choose
     assert!(broken.is_empty(), "{broken:#?}");
     assert!(opened >= 16, "lists were opened ({opened})");
 }
+
+#[gpui_kit::test]
+fn a_list_of_models_that_is_open_stays_open_when_the_agent_says_its_models_again_or_another_of_them_in_use_in_every_dialect(cx: &mut TestAppContext) {
+    let (_guard, handle, terminal, view) = chat_window(cx, true, vec![]);
+    let (mut opened, mut broken) = (0, Vec::new());
+    for (case, who, items) in lists() {
+        let id = model_id(who, &items);
+        let rows = |boxes: &Boxes| names_with(boxes, &format!("chat-setting-{id}-"));
+        let before = menu_boxes(cx, handle, &terminal, &view, who, &items, chip_at(who, &items));
+        if rows(&before).is_empty() {
+            broken.push(format!("{case}: no list of models is drawn: {:?}", names_with(&before, "chat-")));
+            shut(cx, handle);
+            continue;
+        }
+        opened += 1;
+        // The same models said again change nothing of the list, and neither does another of them said to be in use.
+        step(cx, handle, |window, cx| tell(window, cx, &terminal, &view, who, &items));
+        let again = seen(cx, handle);
+        if rows(&again) != rows(&before) {
+            broken.push(format!("{case}: the same models said again changed the list: {} rows, then {}", rows(&before).len(), rows(&again).len()));
+        }
+        let mut moved = items.clone();
+        for setting in moved.iter_mut().filter(|setting| setting.id == id) {
+            if let Some(last) = setting.choices.last() {
+                setting.current = last.value.clone();
+            }
+        }
+        step(cx, handle, |window, cx| tell(window, cx, &terminal, &view, who, &moved));
+        if rows(&seen(cx, handle)).is_empty() {
+            broken.push(format!("{case}: the list shut when another of the models was said to be in use"));
+        }
+        shut(cx, handle);
+    }
+    assert!(broken.is_empty(), "{broken:#?}");
+    assert!(opened >= 16, "lists were opened ({opened})");
+}
