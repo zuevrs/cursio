@@ -934,6 +934,8 @@ impl Drop for TempIndex {
 /// many of them or too large and it is not made, and a file over the limit of a file is left out.
 struct Survey {
     left_out: Vec<Vec<u8>>,
+    /// The folders of the project that are links, as git prints a path (`Ways`): what is behind one is no file of the project, and `make_tree` keeps git from adding it.
+    links: Vec<Vec<u8>>,
     /// What a shadow store kept from an earlier look and ignores now, as git printed it (`-z`), and nothing for a repository. `survey` asks for it, and `make_tree`
     /// takes those names out of the index it works on with this: git is not asked twice for what no file of the folder could have changed between.
     ignored: Vec<u8>,
@@ -1051,6 +1053,53 @@ fn git_spelling(place: &Path) -> Vec<u8> {
     }
 }
 
+/// The folders of the project that are links (a junction, or a link to a folder), found from the paths that git lists. Git for Windows walks into a junction as into a folder, so what it lists
+/// behind one is the files of another place, or the files of the project again and again where the junction leads back up: a snapshot would keep them, a turn would be told to
+/// have changed them, and a folder that is a big place would be refused as too big. A path is behind a link when a folder on its way is one; each folder is asked of the disk once.
+/// Where git lists a link to a folder as one entry, as it does elsewhere, no path is behind one and nothing is asked.
+struct Ways {
+    top: PathBuf,
+    known: HashMap<Vec<u8>, bool>,
+    /// The links that were found, the outermost of each way.
+    links: Vec<Vec<u8>>,
+}
+
+impl Ways {
+    fn of(top: &Path) -> Ways {
+        Ways { top: top.to_path_buf(), known: HashMap::new(), links: Vec::new() }
+    }
+
+    /// Whether a folder on the way to `path` (`/` between the names, as git prints it) is a link; the outermost one of the way is noted.
+    fn through_a_link(&mut self, path: &[u8]) -> bool {
+        if !cfg!(windows) {
+            return false;
+        }
+        for (at, _) in path.iter().enumerate().filter(|(_, byte)| **byte == b'/') {
+            let folder = &path[..at];
+            let is_a_link = match self.known.get(folder) {
+                Some(&is_a_link) => is_a_link,
+                None => {
+                    let is_a_link = std::fs::symlink_metadata(self.top.join(crate::os_fs::os_str_from_bytes(folder))).is_ok_and(|meta| meta.file_type().is_symlink());
+                    self.known.insert(folder.to_vec(), is_a_link);
+                    if is_a_link {
+                        self.links.push(folder.to_vec());
+                    }
+                    is_a_link
+                }
+            };
+            if is_a_link {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether `path` is behind a link that was found already: nothing is asked of the disk.
+    fn behind_a_link_found(&self, path: &[u8]) -> bool {
+        self.links.iter().any(|link| path.len() > link.len() && path.starts_with(link) && path[link.len()] == b'/')
+    }
+}
+
 /// What `survey` has of the list that git prints, and whether it is already more than a folder may have. The names are counted as they come, so that
 /// a folder over the limit is known at the first name past it and git is ended there, instead of being read to the end of a list that is only to
 /// be refused (a home folder is millions of names).
@@ -1061,6 +1110,8 @@ struct Tally<'a> {
     /// ignores (sorted, for a search). A name here is not counted, as `survey` leaves it out of the snapshot.
     own: &'a [PathBuf],
     ignored: &'a [&'a [u8]],
+    /// The links of the folder that the names have come to, where the disk is asked (`watching_links`): a name behind one is not counted either.
+    ways: Option<Ways>,
     /// All that came, as git printed it.
     bytes: Vec<u8>,
     /// Where the first name that has not been counted begins in `bytes`.
@@ -1077,14 +1128,21 @@ struct Tally<'a> {
 
 impl<'a> Tally<'a> {
     fn new(most: usize, own: &'a [PathBuf], ignored: &'a [&'a [u8]]) -> Tally<'a> {
-        Tally { most, own, ignored, bytes: Vec::new(), at: 0, seen: 0, due: most, over: None }
+        Tally { most, own, ignored, ways: None, bytes: Vec::new(), at: 0, seen: 0, due: most, over: None }
     }
 
-    /// Whether a name is one of the folder's files: not empty, not an agent's own and not one that the store keeps and ignores now.
+    /// Has the disk asked, as the names come, for the links of the folder at `top` (`Ways`).
+    fn watching_links(mut self, top: &Path) -> Tally<'a> {
+        self.ways = Some(Ways::of(top));
+        self
+    }
+
+    /// Whether a name is one of the folder's files: not empty, not an agent's own, not one that the store keeps and ignores now, and not behind a link that was found.
     fn counts(&self, name: &[u8]) -> bool {
         !name.is_empty()
             && self.ignored.binary_search(&name).is_err()
             && !self.own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(name)).starts_with(place))
+            && !self.ways.as_ref().is_some_and(|ways| ways.behind_a_link_found(name))
     }
 
     /// How many different names there are, of those that count, in the first `end` bytes.
@@ -1104,7 +1162,9 @@ impl<'a> Tally<'a> {
         let room = OUT_MOST.saturating_sub(self.bytes.len());
         self.bytes.extend_from_slice(&piece[..piece.len().min(room)]);
         while let Some(end) = self.bytes[self.at..].iter().position(|byte| *byte == 0).map(|length| self.at + length) {
-            let counted = self.counts(&self.bytes[self.at..end]);
+            // A name that has a link on its way is asked of the disk before it is counted, so that `counts` knows the link for the names that come after it.
+            let behind = self.ways.as_mut().is_some_and(|ways| ways.through_a_link(&self.bytes[self.at..end]));
+            let counted = !behind && self.counts(&self.bytes[self.at..end]);
             self.at = end + 1;
             if !counted {
                 continue;
@@ -1143,7 +1203,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
     let ignored = if repo.shadow { repo.git().ask(&["ls-files", "-z", "--cached", "-i", "--exclude-standard"])? } else { Vec::new() };
     let mut now_ignored: Vec<&[u8]> = ignored.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     now_ignored.sort_unstable();
-    let mut tally = Tally::new(limits.max_files, &own, &now_ignored);
+    let mut tally = Tally::new(limits.max_files, &own, &now_ignored).watching_links(&repo.top);
     let asked = ["ls-files", "-z", "--cached", "--others", "--exclude-standard"];
     let ran = repo.git().listing(&asked, |piece| tally.take(piece))?;
     // Git was ended at the first name past the limit, and what it had still to say is not asked for.
@@ -1153,10 +1213,13 @@ fn survey(repo: &Repo) -> Result<Survey> {
     if ran.code != 0 {
         return Err(failure(&asked, ran.code, ran.signal, &ran.err));
     }
+    let mut ways = tally.ways.take().unwrap_or_else(|| Ways::of(&repo.top));
     let listed = tally.into_bytes();
     let mut paths: Vec<&[u8]> = listed.split(|byte| *byte == 0).filter(|path| !path.is_empty()).collect();
     paths.sort_unstable();
     paths.dedup();
+    // What is behind a link is not a file of the folder (`Ways`).
+    paths.retain(|path| !ways.through_a_link(path));
     if !own.is_empty() {
         paths.retain(|path| !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
     }
@@ -1184,7 +1247,7 @@ fn survey(repo: &Repo) -> Result<Survey> {
         return Err(Error::TooBig { what: too_many_bytes(limits), files: paths.len(), bytes });
     }
     drop(now_ignored);
-    Ok(Survey { left_out, ignored, looks: looks.finish(), #[cfg(windows)] began })
+    Ok(Survey { left_out, links: ways.links, ignored, looks: looks.finish(), #[cfg(windows)] began })
 }
 
 /// How a refusal words why, for these limits: the note that says it once is only about what is said here.
@@ -1280,7 +1343,7 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
             let _ = git.say(&["update-index", "--force-remove", "-z", "--stdin"], Some(names));
         }
     }
-    let plain = seen.left_out.is_empty() && own.is_empty();
+    let plain = seen.left_out.is_empty() && own.is_empty() && seen.links.is_empty();
     let asked: &[&str] = if plain { &["add", "-A", "--ignore-errors"] } else { &["add", "-A", "--ignore-errors", "--pathspec-from-file=-", "--pathspec-file-nul"] };
     let said = if plain {
         git.say(asked, None)?
@@ -1304,6 +1367,12 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
         for place in &own {
             specs.extend_from_slice(b":(exclude,literal)");
             specs.extend_from_slice(&git_spelling(place));
+            specs.push(0);
+        }
+        // A link is not walked into: what is behind it is not the project's, and git for Windows would add it.
+        for link in &seen.links {
+            specs.extend_from_slice(b":(exclude,literal)");
+            specs.extend_from_slice(link);
             specs.push(0);
         }
         git.say(asked, Some(specs))?
@@ -3282,3 +3351,5 @@ mod restored_time_tests;
 mod restored_index_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(all(test, windows))]
+mod junction_tests;
