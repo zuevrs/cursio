@@ -184,6 +184,24 @@ const REACH: f32 = 4.0;
 /// goes over the rows between and opens none of theirs. A press opens it at once.
 pub(super) const REST: Duration = Duration::from_millis(140);
 
+/// What the list of models lists for `query`, in the order it is drawn: the models the person starred stand first in their group (`model_stars`), and each row of the list has the star's place.
+fn model_lines<'a>(control: &'a chat_options::ModelControl, query: &str, stars: Option<&model_stars::StarList>) -> Vec<model_search::Line<'a>> {
+    let lines = model_search::plan(control, query);
+    match stars {
+        Some(stars) => model_stars::starred_first(lines, &stars.values()),
+        None => lines,
+    }
+}
+
+/// How many presses of the arrow down walk the list of models to the model in use, where the list has a field and opens with that model far down it (`model_search::presses_to_in_use`):
+/// a list that is not searched is short, and shows all of its rows.
+fn in_use_walk(control: &chat_options::ModelControl, stars: Option<&model_stars::StarList>) -> Option<usize> {
+    if !control.searchable {
+        return None;
+    }
+    model_search::presses_to_in_use(&model_lines(control, "", stars))
+}
+
 /// What a list lists for what is typed in its field, as the rows of a library menu. The rows that are chosen are numbered from the first
 /// (`chat-model-side-row-N`), whatever is among them (a label of a group, Fast mode); a row is also `chat-setting-{id}-{value}`.
 #[allow(clippy::too_many_arguments)]
@@ -200,14 +218,7 @@ fn list_items(
 ) -> PopupMenu {
     use model_search::Line;
     let lines = match part {
-        // The models the person starred stand first in their group (`model_stars`), and each row of the list has the star's place.
-        Part::Model => {
-            let lines = model_search::plan(control, query);
-            match stars {
-                Some(stars) => model_stars::starred_first(lines, &stars.values()),
-                None => lines,
-            }
-        }
+        Part::Model => model_lines(control, query, stars),
         Part::Effort => model_search::levels_plan(control),
         Part::Context => model_search::context_plan(control),
         // The list of agents is not made here (`agent_list`): this arm is only for the match to be whole.
@@ -474,11 +485,13 @@ pub(super) fn list_menu(
         let stars = view.upgrade().and_then(|chat| chat.read(cx).stars_here(cx));
         // What the card of the agent says of the rows of its models, read once as the list is made (`VendorAcpQuirks::is_spelling_of_another`).
         let card = view.upgrade().and_then(|chat| chat.read(cx).model_card_here(cx));
+        // A long list opens scrolled to the model in use where that is past its first rows, so that it is seen (the list is walked to it, `with_field`).
+        let walk = in_use_walk(&control, stars.as_ref());
         let fill = {
             let (control, live, view) = (control.clone(), live.clone(), view.clone());
             move |menu: PopupMenu, query: &str| list_items(menu, part, &control, query, &live, &view, stars.as_ref(), card, most)
         };
-        if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), fill) } else { fill(menu, "") }
+        if control.searchable { model_search::with_field(menu, window, cx, live.clone(), view.clone(), walk, fill) } else { fill(menu, "") }
     }
 }
 
@@ -821,7 +834,10 @@ impl ModelMenu {
             Some(focus) => focus.focus(window, cx),
             None => {
                 menu.focus_handle(cx).focus(window, cx);
-                self.light_first = true;
+                // A list of models that walks itself to the model in use has that row lit by the walk (`list_menu`), and the first would be one press too many.
+                let stars = self.view.upgrade().and_then(|chat| chat.read(cx).stars_here(cx));
+                let walks = self.side.as_ref().is_some_and(|side| self.part_at(side.at) == Some(Part::Model)) && in_use_walk(&self.control, stars.as_ref()).is_some();
+                self.light_first = !walks;
             }
         }
     }

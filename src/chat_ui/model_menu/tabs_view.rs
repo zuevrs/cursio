@@ -19,6 +19,9 @@ const REST_OF_MENU: f32 = 420.0;
 /// The gap between two tabs, and the narrowest a tab is made where many agents are ready (the mark is 16 inside it).
 const TAB_GAP: f32 = 2.0;
 const LEAST_TAB: f32 = 20.0;
+/// How many draws a list waits for its own layout before it gives up scrolling to the model in use (`AgentTabs::to_in_use`): a menu that has just opened lays its list out a few
+/// draws after the first (three to five in a window that draws only when it is told to), and a list that is not laid out by then is not going to be.
+const DRAWS_TO_IN_USE: u8 = 12;
 
 /// What the head tells the menu it sits in.
 pub(in crate::chat_ui) enum TabsEvent {
@@ -47,6 +50,9 @@ pub(in crate::chat_ui) struct AgentTabs {
     /// The line of the plan that the arrows or the pointer are on: always a line that is a row (`Entry::is_row`).
     lit: Option<usize>,
     scroll: ScrollHandle,
+    /// How many draws are left to scroll the list to the model in use (the list opens, and a tab is lit, with the model in use in sight): the list has to have been laid out once
+    /// to be scrolled, so the first draws of it may have to wait for that. Nothing is left once it is done, and where words are typed the list is from the top.
+    to_in_use: u8,
     /// How wide the menu's panel is, for the room that a name has in a row.
     width: f32,
     /// How many rows tall the list is at most, where the menu was planned for fewer than the agent lists (`newroom::menu_fit`: the list gives rows to keep the menu over its chip).
@@ -102,7 +108,7 @@ impl AgentTabs {
             focus.focus(window, cx);
             told.update(cx, |chat, _| chat.model_search = Some(known)).ok();
         });
-        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), width: 264.0, cap, foot: 0.0, live, view, _field: query, _keys: keys }
+        AgentTabs { tabs, at, control, field, query: String::new(), lit: None, scroll: ScrollHandle::new(), to_in_use: DRAWS_TO_IN_USE, width: 264.0, cap, foot: 0.0, live, view, _field: query, _keys: keys }
     }
 
     /// Where the keyboard is while it is in the head: in the field.
@@ -151,10 +157,11 @@ impl AgentTabs {
         self.query = text;
         self.lit = if self.query.trim().is_empty() { None } else { self.plan(cx).iter().position(Entry::is_row) };
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        self.to_in_use = 0;
         cx.notify();
     }
 
-    /// Tab `ix` is the lit one: its field is empty and has its words, and its list is from the top.
+    /// Tab `ix` is the lit one: its field is empty and has its words, and its list is from the top (or from the model in use, where it has one that is far down).
     fn light_tab(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
         if ix >= self.tabs.items.len() {
             return;
@@ -164,6 +171,7 @@ impl AgentTabs {
         self.at = ix;
         self.lit = None;
         self.scroll.set_offset(gpui_kit::point(px(0.0), px(0.0)));
+        self.to_in_use = DRAWS_TO_IN_USE;
         let words = self.tabs.placeholder(ix);
         self.field.update(cx, |field, cx| {
             field.clear(window, cx);
@@ -231,6 +239,26 @@ impl AgentTabs {
     pub(in crate::chat_ui) fn leave(&mut self, cx: &mut Context<Self>) {
         if self.lit.take().is_some() {
             cx.notify();
+        }
+    }
+
+    /// Scrolls the list to the model in use, where it is among the rows that it has (the Thread's own agent's tab): a list that opened at its top with that row far down it would not show it.
+    /// The list moves no further than the row needs (a row that is in sight stays where it is). A list can be scrolled once it has been laid out, which its first draw has not
+    /// done: a draw that finds it not laid out asks for the next one.
+    fn show_in_use(&mut self, plan: &[Entry], window: &mut Window) {
+        if self.to_in_use == 0 {
+            return;
+        }
+        let Some(ix) = plan.iter().position(|entry| matches!(entry, Entry::Model(pick) if pick.current)) else {
+            self.to_in_use = 0;
+            return;
+        };
+        if f32::from(self.scroll.bounds().size.height) > 0.0 {
+            self.scroll.scroll_to_item(ix);
+            self.to_in_use = 0;
+        } else {
+            self.to_in_use -= 1;
+            window.request_animation_frame();
         }
     }
 
@@ -400,6 +428,7 @@ impl Render for AgentTabs {
         if self.lit.is_some_and(|lit| !plan.get(lit).is_some_and(Entry::is_row)) {
             self.lit = None;
         }
+        self.show_in_use(&plan, window);
         let tabs = self.tab_row(&theme, wash, cx);
         let well = self.well(&theme);
         let list = self.list(&plan, &theme, wash, window, cx);
