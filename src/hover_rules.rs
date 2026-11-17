@@ -38,11 +38,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         1,
         "tint: a tab that is not the lit one shows its mark at 55 per cent and the pointer brings it to full, which no tone of the ladder says; the wash under it is the recipe's own",
     ),
-    (
-        "src/chat_ui/render.rs",
-        1,
-        "tint: the button that jumps to the latest message is the accent, and its hover is the accent taken 14 per cent towards white",
-    ),
+    // MENDED to the new fact (the owner's A959, P5): the way to the latest message is a quiet round arrow whose hover is the ink's wash, so `render.rs` makes no hover colour by hand.
     (
         "src/workspace/peek.rs",
         1,

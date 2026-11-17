@@ -699,6 +699,8 @@ impl RenderOnce for MessageScroller {
         }
         let tokens = cx.theme().semantic_tokens();
         let row_style = self.row_style;
+        // A button that a renderer dresses says what it is by its own tip (the library's tooltip is not put over it: two cards would stand at once).
+        let own_tip = self.jump_button_renderer.is_some();
         let jump_button_renderer = self.jump_button_renderer;
         let mut renderer = self.renderer;
 
@@ -810,7 +812,7 @@ impl RenderOnce for MessageScroller {
                             Button::new((root_id, "jump-to-latest"))
                                 .secondary()
                                 .icon(IconName::ArrowDown)
-                                .tooltip(self.jump_button_label)
+                                .when(!own_tip, |button| button.tooltip(self.jump_button_label))
                                 .rounded(cx.theme().radius_full())
                                 .border_1()
                                 .border_color(tokens.colors.border)

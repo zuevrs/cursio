@@ -42,7 +42,9 @@ const CAPSULES: &[(&str, &str, &str)] = &[
     ("src/chat_ui/history_rail.rs", "dot 1", "a tick of the rail, 2 points thick"),
     ("src/chat_ui/media_row.rs", "icon 2", "the round remove button of a thumbnail and its hit box, icon only"),
     ("src/chat_ui/omp_sheets/view.rs", "bar 1", "the three loading bars of a glance that is not there yet, 8 points tall, as the bars of the Thread's loading skeleton"),
-    ("src/chat_ui/render.rs", "state 1, icon 1", "the jump pill (Back to the latest, N new) says a state, and the Send button is round with an icon only"),
+    // MENDED to the new fact (the owner's A959, P5): the jump pill is a round arrow with no word (icon), with the count of what is new on its corner (count); the `+` of the field and the
+    // button that is Send, or the microphone in its place, are round with an icon only.
+    ("src/chat_ui/render.rs", "icon 3, count 1", "the round arrow to the end, the plus and the Send button are round with an icon only, and the count on the arrow's corner says a count"),
     ("src/chat_ui/rich.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/rows.rs", "dot 1", "the ring of a pending step, 7 points"),
     ("src/chat_ui/side/card.rs", "icon 1", "the round Send and Stop button at the end of the side's field (one button that is the one or the other), icon only, as the Thread's"),

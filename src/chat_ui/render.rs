@@ -73,6 +73,42 @@ fn dictation_is_on() -> bool {
 /// How long what the settings said of dictation is kept (`dictation_settings`): a change made in the settings is in the button and its tip within a few seconds.
 const DICTATION_KEEP: Duration = Duration::from_secs(3);
 
+/// How big the way to the end is: a round button of 24 (the ladder's picture in it is 16, `controls::round_picture`) that stands where the pill stood, with the same middle and the same bottom edge.
+const WAY: f32 = 24.0;
+/// The ring of the way to the end is the ink at this share of an alpha, one point thick, and its wash under the pointer the ink at this one (the picture's numbers, design66 `P5_A`).
+const WAY_RING: f32 = 0.12;
+const WAY_WASH: f32 = 0.08;
+/// The count on the way to the end: 14 high, at least as wide, its middle on the corner of the button, the digits at 9 points.
+const WAY_COUNT: f32 = 14.0;
+const WAY_COUNT_OUT: f32 = 6.0;
+const WAY_COUNT_DIGITS: f32 = 9.0;
+
+/// The count of what has come while the reader was above the end, on the top right corner of the way to it: the accent under the digits, which are written in the colour that is
+/// written on a fill, and `99+` for what is more than a count can say in the room (`chat-latest-count`).
+fn way_count(unread: usize, theme: Theme) -> AnyElement {
+    let words = if unread > 99 { "99+".to_string() } else { unread.to_string() };
+    named(
+        div()
+            .absolute()
+            .top(px(-WAY_COUNT_OUT))
+            .right(px(-WAY_COUNT_OUT))
+            .h(px(WAY_COUNT))
+            .min_w(px(WAY_COUNT))
+            .px(px(S1))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_full()
+            // accent: press — the count on the way to the end
+            .bg(theme.accent)
+            .text_size(px(WAY_COUNT_DIGITS))
+            .text_color(theme.on_fill)
+            .child(words),
+        || "chat-latest-count".to_string(),
+    )
+    .into_any_element()
+}
+
 /// What the pill over the field says that the agent is doing, in the two parts it is set in: the first word, which is the verb
 /// (`Reading`, `Searching`, `Editing`) and shimmers while motion is wanted, and the rest of it.
 pub(super) fn doing_parts(doing: &str) -> (&str, &str) {
@@ -435,14 +471,13 @@ impl ChatView {
             // While the earlier rows are left out, the first row of the list is the way to them and the items are the rows after it.
             let (built, earlier) = (self.from, chat_msgs::earlier(self.from));
             let seen = self.spans.clone();
+            // The way to the end is a quiet round arrow (the owner's A959, design66 `P5_A`; Cursor's): no fill, the arrow in the dim ink, a wash of the ink at 8 per cent (the picture's number; the
+            // recipe's own is 6, `design::wash`) under the pointer and the recipe's when pressed.
             let jump = ButtonCustomVariant::new(cx)
-                // accent: press — the jump-to-latest button fill
-                .color(theme.accent)
-                .foreground(theme.on_fill)
-                // accent: press — the jump-to-latest button hover fill
-                .hover(mix(theme.accent, gpui_kit::white(), 0.14))
-                // accent: press — the jump-to-latest button pressed fill
-                .active(mix(theme.accent, gpui_kit::black(), 0.14));
+                .color(gpui_kit::transparent_black())
+                .foreground(dim(theme))
+                .hover(crate::theme::wash_of(theme.text, WAY_WASH))
+                .active(design::press(&theme));
             let live_rows = live.clone();
             let hold_rows = hold.clone();
             // The last item that has a row (a message that waits and a question that waits have none: `list_slots::parked`, `waits`): the end of its last row is
@@ -516,30 +551,33 @@ impl ChatView {
             // The pill comes up and goes down over `Tempo::LEAVE`; where motion is not wanted it is there or not.
             .with_jump_button_transition(if widgets::moves() { widgets::Tempo::LEAVE.time } else { Duration::ZERO })
             .with_jump_button_renderer(move |button| {
-                let button = button
+                let anchor = widgets::Anchor::default();
+                let mut button = button
                     .custom(jump)
-                    // A pill that a hand presses is a stop of the Tab key too: it is the way back to the latest when the list was scrolled up.
+                    // A button that a hand presses is a stop of the Tab key too: it is the way back to the latest when the list was scrolled up.
                     .tab_stop(true)
                     .key_context(crate::controls::stop_context("chat-latest"))
-                    // The pill stands over the rows of the list, over the box of one of his messages too, and a press on it is its own: under it
+                    // The button stands over the rows of the list, over the box of one of his messages too, and a press on it is its own: under it
                     // that box would open the message for editing and take the keyboard from the field. A wheel goes on to the list.
                     .block_mouse_except_scroll()
-                    // accent: press — the jump-to-latest pill fill
-                    .bg(theme.accent)
-                    // accent: press — the jump-to-latest pill edge
-                    .border_color(theme.accent)
-                    .text_color(theme.on_fill)
+                    // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture (as `round_button` does).
+                    .with_size(Size::Size(px(crate::controls::round_picture(WAY) * 4.0 / 3.0)))
+                    // No fill, a ring of one point of the ink at 12 per cent, and the arrow in the dim ink.
+                    .bg(gpui_kit::transparent_black())
+                    .border_color(crate::theme::wash_of(theme.text, WAY_RING))
+                    .text_color(dim(theme))
                     .rounded_full()
-                    .h(px(PILL + 2.0))
-                    .px(px(S3))
+                    .size(px(WAY))
+                    .p_0()
                     // Clear of the strip that stands on the top edge of the field, which reaches up into the list by its whole height (`foot_chips::STRIP`): S2 over it, and with
                     // no strip as far over the foot as the scroller lifts it (one rem) and S2 more.
                     .mb(px(S2 + pill_reach.get()))
-                    .text_size(px(META))
-                    .label(if unread > 0 { format!("{unread} new") } else { "Latest".to_string() });
-                // The way to the end says what it is and the key that goes there (the table's own words and its key: `thread-end`).
-                let mut button = button;
-                widgets::Anchor::default().hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));
+                    .accessibility_label(tr!("Go to the end of the Thread"));
+                // It says what it is and the key that goes there (the table's own words and its key: `thread-end`), standing beside it as the other round buttons' tips do.
+                anchor.hang(button.interactivity(), widgets::tip(tr!("Go to the end of the Thread"), None, crate::keymap::live::hint("thread-end").map(str::to_string), theme));
+                let button = button.child(anchor.mark());
+                // What has come while the reader was away is a count on the button's top right corner, and no word is on the button.
+                let button = if unread > 0 { button.child(way_count(unread, theme)) } else { button };
                 if scrolled_up {
                     named(named(button, || "chat-latest".to_string()), move || format!("chat-latest-{unread}"))
                 } else {
