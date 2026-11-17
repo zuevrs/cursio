@@ -5,6 +5,7 @@
 //! in the bar's foot now (`branch_chip`): it keeps the name, the row has nothing to fold of it, and the bar forgets the name in
 //! the frames in which it does not draw the chain (`slots::ChatView::bar`).
 
+#[cfg(feature = "offscreen")]
 use super::*;
 use crate::chat_ui::cursor::Acts;
 use crate::probe;

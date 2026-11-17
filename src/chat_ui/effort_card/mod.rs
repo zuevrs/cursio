@@ -32,23 +32,23 @@ mod stops;
 
 pub(super) use card::{CardEvent, EffortCard, STRIP_BLOCK};
 pub(super) use paint::CARD_W;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use arrival::{LONGEST as ARRIVAL_LONGEST, SWEEP_IN, SWEEP_OUT};
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use card::{STRIP_PAD, look_of};
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use colours::colours;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use engine::columns_for;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use sprite::cell_pixels;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use stops::Stops;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use paint::{CARD_PAD, GLYPH_PITCH, HANDLE, PITCH, drawn, field_cols, field_drawn, x_of};
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use glyph_fill::{DURATION as WAVE_DURATION, weight_of};
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(super) use rhythm::frames_asked;
 pub(super) use stops::takes_a_card;
 

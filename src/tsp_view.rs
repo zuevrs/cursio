@@ -2484,6 +2484,7 @@ mod escapes_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "offscreen")]
     use crate::wire::pane_info_for_test;
     use crate::theme::Appearance;
     use serde_json::json;

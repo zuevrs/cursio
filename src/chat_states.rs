@@ -2532,7 +2532,7 @@ mod install_terminal_tests;
 mod start_matrix_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod start_timeout_tests;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod cold_window_tests;
 #[cfg(test)]
 mod switch_account_here_tests;

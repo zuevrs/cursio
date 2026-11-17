@@ -10,6 +10,8 @@ fn rect(x: f32, w: f32) -> [f32; 4] {
     [x, 40.0, w, 28.0]
 }
 
+// The three that take the window lock (`probe::lock_window`) have it in the `offscreen` build only (b2247).
+#[cfg(feature = "offscreen")]
 #[test]
 fn a_card_takes_the_place_of_the_one_before_it_once_and_only_in_its_window_and_inside_the_warm_window() {
     assert!(moves(), "the test binary wants motion");
@@ -50,6 +52,7 @@ fn a_card_takes_the_place_of_the_one_before_it_once_and_only_in_its_window_and_i
     tip_travel::forget();
 }
 
+#[cfg(feature = "offscreen")]
 #[test]
 fn the_card_begins_where_the_last_one_was_at_its_size_and_ends_at_its_own_with_no_overshoot() {
     assert!(moves(), "the test binary wants motion");
@@ -96,6 +99,7 @@ fn the_card_begins_where_the_last_one_was_at_its_size_and_ends_at_its_own_with_n
     tip_travel::forget();
 }
 
+#[cfg(feature = "offscreen")]
 #[test]
 fn a_card_that_comes_back_to_where_the_last_one_was_has_nothing_to_travel_and_is_a_new_card() {
     assert!(moves(), "the test binary wants motion");

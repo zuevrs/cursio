@@ -4,9 +4,10 @@
 //! server needs works without it, so that a computer with no screen can run
 //! the server for a window on another one.
 
-// A build without the window only runs the server; the parts of the code that
-// dead-allow: the window's side of talking to the server is unused in headless builds
-#![cfg_attr(not(feature = "gui"), allow(dead_code))]
+// A build without the window only runs the server, and a test build without `offscreen` opens no window: what only the window calls, and what only
+// the tests of the window call, is unused in them (the tests that are built with `offscreen` are where each of those helpers is read for dead code).
+// dead-allow: the window's side of talking to the server is unused in headless builds, and the helpers of the window tests in a test build with no window
+#![cfg_attr(any(not(feature = "gui"), all(test, not(feature = "offscreen"))), allow(dead_code))]
 
 // GPUI's macros expand to paths through a crate named `gpui`; the kit
 // re-exports it under that name.

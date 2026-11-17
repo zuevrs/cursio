@@ -25,7 +25,7 @@ mod empty;
 #[cfg(all(test, feature = "offscreen"))]
 mod sheet_tests;
 // A rule is read in the window by the `Open file` of its row (build195, h1).
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 mod read_tests;
 #[cfg(all(test, feature = "offscreen"))]
 pub(crate) use tests::Stand;

@@ -2,13 +2,22 @@
 //! that Windows can give a program and a hand can press, and that no two commands that can have the keyboard together share one. `windows_audit.txt` is
 //! the list, one line for each command of the table, and the first test is the one that reads it. These run on every system: the table is data.
 
+// What only the three tests of a window use (`offscreen`: the test context of the window library is there only in that build, b2247) is named only in that build.
+#[cfg(feature = "offscreen")]
 use super::bindings::{assemble, bindings};
 use super::chord::Chord;
 use super::edit::overlap;
-use super::table::{Bind, ROWS, Row};
-use super::windows::{ENTRIES, Plan, arrives_as, as_a_pc, chords_in, home_chords, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
+use super::table::{Bind, ROWS};
+#[cfg(feature = "offscreen")]
+use super::table::Row;
+use super::windows::{ENTRIES, Plan, arrives_as, as_a_pc, home_chords, other_than_secondary_as, plan_of, secondary_alone_as, secondary_as, windows_keys};
+#[cfg(feature = "offscreen")]
+use super::windows::chords_in;
+#[cfg(feature = "offscreen")]
 use crate::config::KeysConfig;
-use gpui_kit::{KeyBinding, Modifiers};
+#[cfg(feature = "offscreen")]
+use gpui_kit::KeyBinding;
+use gpui_kit::Modifiers;
 use std::collections::HashSet;
 
 /// The places of a command as one cell of the audit: each context with the chords it has there (`any` where it works wherever the keyboard is).
@@ -51,6 +60,7 @@ fn every_chord() -> Vec<(&'static str, &'static str, &'static str)> {
 }
 
 /// The bindings as `chord TAB action TAB context` lines.
+#[cfg(feature = "offscreen")]
 fn lines(all: &[KeyBinding]) -> Vec<String> {
     all.iter()
         .map(|binding| {
@@ -61,6 +71,7 @@ fn lines(all: &[KeyBinding]) -> Vec<String> {
         .collect()
 }
 
+#[cfg(feature = "offscreen")]
 fn given(rows: &[(&str, &[&str])]) -> KeysConfig {
     KeysConfig { rows: rows.iter().map(|(id, chords)| (id.to_string(), chords.iter().map(|chord| chord.to_string()).collect())).collect(), ..KeysConfig::default() }
 }
@@ -115,6 +126,7 @@ fn no_two_commands_share_a_chord_where_both_can_have_the_keyboard() {
     }
 }
 
+#[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has_said_why(cx: &mut gpui_kit::TestAppContext) {
     for row in ROWS {
@@ -150,10 +162,12 @@ fn windows_has_a_key_in_each_context_where_the_mac_has_one_and_none_where_it_has
 }
 
 /// The name that GPUI gives the action of a command: what `(row.make)()` is.
+#[cfg(feature = "offscreen")]
 fn name_of(row: &Row) -> &'static str {
     (row.make)().name()
 }
 
+#[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn a_chord_that_the_file_gives_is_bound_as_on_the_mac_and_the_commands_it_leaves_have_their_windows_keys(cx: &mut gpui_kit::TestAppContext) {
     let own = cx.update(|cx| lines(&assemble(&given(&[("split-right", &["ctrl-alt-j"])]), chords_in, cx)));
@@ -233,6 +247,7 @@ fn the_window_of_a_test_is_a_macs_unless_the_body_says_it_is_a_pcs_and_it_is_one
 }
 
 /// Everything that the window binds on Windows from the table: not one chord of it names the Windows key (`cmd`), which the system keeps for itself.
+#[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn no_binding_that_the_table_gives_a_pc_names_the_windows_key(cx: &mut gpui_kit::TestAppContext) {
     let bound = cx.update(|cx| assemble(&KeysConfig::default(), chords_in, cx));

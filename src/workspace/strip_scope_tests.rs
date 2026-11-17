@@ -5,7 +5,10 @@
 
 use super::door_tests::{quiet_workspace, tab_of};
 use super::popover_kit::{click, spots};
-use super::strip_scope::{Facts, Line, Listed, Target, path_typed, plan, restored, words_of};
+use super::strip_scope::{Facts, Line, Listed, Target, plan, restored, words_of};
+// The one test that reads it types a path of the Unix kind, so a system that is not Unix has no use for it.
+#[cfg(unix)]
+use super::strip_scope::path_typed;
 use super::*;
 use crate::config::TabsLayout;
 use crate::wire::{AgentState, PaneStatus};

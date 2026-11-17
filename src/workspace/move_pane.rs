@@ -436,6 +436,7 @@ mod hostile_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "offscreen")]
     use crate::wire::pane_info_for_test;
 
     #[test]

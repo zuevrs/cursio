@@ -27,15 +27,15 @@ mod verdicts;
 
 pub(in crate::chat_ui) use card::under as review_cards;
 pub(crate) use kept::forget;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use kept::use_test_dir;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use verdicts::{State, Verdict};
 pub(crate) use line::review_line;
 pub(crate) use offer::{Candidate, in_order};
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use run::Outcome;
-#[cfg(test)]
+#[cfg(all(test, feature = "offscreen"))]
 pub(crate) use slot::Source;
 pub(in crate::chat_ui) use slot::Slot;
 

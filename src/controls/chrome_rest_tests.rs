@@ -5,7 +5,9 @@
 //! `render`) are where the painted pixel is read.
 
 use super::*;
-use crate::theme::{Appearance, Theme, schemes};
+#[cfg(feature = "offscreen")]
+use crate::theme::Appearance;
+use crate::theme::{Theme, schemes};
 
 /// Every look there is: each scheme as it is and in a window that is see-through.
 fn looks() -> Vec<(String, Theme)> {
