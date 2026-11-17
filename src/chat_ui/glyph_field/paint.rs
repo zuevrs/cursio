@@ -10,7 +10,7 @@
 //! THE INKS. The neutral layer is the text's own colour at 3 to 5 per cent of alpha in a dark look and 4 to 6 in a light one (the rim of the room; its middle
 //! wears `GAIN_MIDDLE` of that, and its breath takes it up by `BREATH` more at the top), and never more than the greeting's words can bear: for each scheme
 //! the strongest alpha is the one under which the dim and the faint words of the Thread still read what the look lint asks of them on the pane with the ink
-//! under them at the TOP of the breath (`Inks::of`; `FAINT_LEAST`). The light takes the ink of the corner creature's room: the agent's own colour where
+//! under them at the TOP of the breath (`Inks::of`; `FAINT_LEAST`). The light takes the agent's own colour where
 //! `agent_icons` is `colour`, and, where it is `plain` (the default), the text's colour at a higher alpha, a brighter neutral with no hue.
 
 use super::engine::{self, BREATH, CELL_H, CELL_W, CHARS, Cell, Field, SIZES, Static};
@@ -326,7 +326,7 @@ pub fn room(view: &mut ChatView, on: bool, who: &str, window: &mut Window, cx: &
     // A run that may not move draws nothing, and so does the setting `off`: the field is simply gone, with no dissolving.
     let shown = if on && setting && moves {
         // In front by the window's own word, or by a script's (`active yes`): an offscreen window is never in front.
-        let keyed = crate::notify::window_active(window) && crate::chat_ui::mascot::rhythm::keyboard_is_here(view, window, cx);
+        let keyed = crate::notify::window_active(window) && rhythm::keyboard_is_here(view, window, cx);
         view.glyphs.frame(true, true, keyed, cx)
     } else {
         // Every Thread asks this in every frame, so a Thread that has no field spends nothing on it: no focus is looked at and no pane id read.

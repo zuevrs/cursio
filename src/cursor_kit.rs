@@ -6,7 +6,7 @@
 //! and `cursor_fade`; a fourth, `cursor_trail` (off unless it is asked for, `build186`, l3), lets a cursor that jumped leave a short trail of fading
 //! cells (`trail.rs`). A glide and a pulse are not in the kit (the study's way B).
 //!
-//! The blink asks for a frame the way the creature of an empty Thread does (`chat_ui/mascot/rhythm.rs`): ONE task sleeps until the cursor's
+//! The blink asks for a frame the way the field of glyphs behind an empty Thread does (`chat_ui/glyph_field/rhythm.rs`): ONE task sleeps until the cursor's
 //! next change and asks for the frame that draws it, and the frame sets the next task. While the cursor does not blink (the setting says no, the
 //! pane has not the keyboard, the window is not in front, motion is off, the cursor is hidden or drawn as an outline) no task is asleep and
 //! nothing asks for anything.

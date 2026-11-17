@@ -212,9 +212,6 @@ mod window_tests;
 mod queue_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod hit_tests;
-// The creature of the icon in the corner of the empty Thread (`design12_mascot_empty_thread`): its cells and its life as arithmetic, the layer
-// that paints it and what moves it (`build18_mascot_paint`).
-mod mascot;
 // The field of letters and digits behind the room of an empty Thread, in the quietest ink, with soft patches that light and travel while the person is
 // at the window (`design30_thread_glyph_field`): its life as arithmetic, the layer that paints it and what moves it. The key is `thread_background`.
 mod glyph_field;
@@ -1375,8 +1372,6 @@ pub struct ChatView {
     /// The models that were starred for each agent the Thread has met (`model_stars`): what the config says when the Thread is made, and what the
     /// window says after that (`set_model_stars`).
     stars: model_stars::Book,
-    /// The creature in the corner of the empty Thread: what it has heard, when it came on the screen and the task that wakes it (see `mascot`).
-    mascot: mascot::rhythm::Mascot,
     /// The field of glyphs behind the room of the empty Thread: what it has heard, when it came on the screen, the task that wakes it and what its
     /// layer keeps from one frame to the next (see `glyph_field`).
     glyphs: glyph_field::rhythm::Glyphs,
@@ -1955,7 +1950,6 @@ impl ChatView {
             history,
             new_page: config_of_the_thread().new_page(),
             stars: model_stars::Book::of(&config_of_the_thread().model_stars),
-            mascot: Default::default(),
             glyphs: Default::default(),
             live: Default::default(),
             seek: Default::default(),

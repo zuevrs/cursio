@@ -1,12 +1,12 @@
 //! The field's rhythm: when it moves, when it stands still, and when the window is asked for a frame.
 //!
-//! The picture of a moment is the engine's (`engine::Field`); this file decides WHICH moment is shown and what asks for the next frame, as the corner
-//! creature's does (`mascot::rhythm`, whose rules these are, with two more of the field's own). The field moves only while the window is the one in front,
-//! this pane has the keyboard and motion is allowed (`widgets::moves`), and it rests after `REST_AFTER` seconds in which nothing was typed, moved over the
-//! pane or scrolled in it. A frame is asked for by ONE task that sleeps until the field's next tick and is set again by the frame it asked for: while the
-//! field rests, or is not drawn, no task is asleep and nothing asks for anything, so a window that nobody touches draws nothing at all.
+//! The picture of a moment is the engine's (`engine::Field`); this file decides WHICH moment is shown and what asks for the next frame. The field moves
+//! only while the window is the one in front, this pane has the keyboard and motion is allowed (`widgets::moves`), and it rests after `REST_AFTER` seconds
+//! in which nothing was typed, moved over the pane or scrolled in it. A frame is asked for by ONE task that sleeps until the field's next tick and is set
+//! again by the frame it asked for: while the field rests, or is not drawn, no task is asleep and nothing asks for anything, so a window that nobody
+//! touches draws nothing at all.
 //!
-//! The two rules of its own: the light is not switched on and off, it comes up over `RISE` seconds when the field is born and when a person comes back
+//! Two rules go with that: the light is not switched on and off, it comes up over `RISE` seconds when the field is born and when a person comes back
 //! to a rest, and goes down over `FALL` seconds before the rest, so the field is the neutral layer alone, frozen at the tick it stopped at, when it asks
 //! for nothing (and an input that comes while the light goes down takes it up again from where it was, never from nothing and never in a jump); and
 //! the field's own clock stops while it rests, so that a person who comes back finds the field where it was left and not a minute on. When the Thread
@@ -22,14 +22,17 @@
 //!
 //! The clock is the executor's (`BackgroundExecutor::now`), the same clock that the task's timer sleeps by, so a frame that a task asked for never reads a
 //! time before the one the task was set for. In a scripted run that steps motion by hand (`CURSIO_MOTION=step`) it is the motion clock that `tick` steps
-//! (`widgets::now`) and no task is made: each `tick` draws a frame. The keys come through the app's keystroke observer (a key listener of a canvas that is a
-//! sibling of the field would never be asked, see `mascot::rhythm`), the pointer and the wheel through listeners that the layer puts up in each frame.
+//! (`widgets::now`) and no task is made: each `tick` draws a frame.
+//!
+//! The pointer and the wheel are heard by listeners that the layer puts up in each frame. The keys are NOT: a key listener sits on the dispatch node of the
+//! element that puts it up, and only the nodes between the root and the focused field are asked, so the listener of a canvas that is a sibling of the field
+//! would never hear a key. The keys come through the app's keystroke observer instead, which is told of every key of the window, one that runs an action (an
+//! arrow, Backspace, Enter, a command key) as well as one that is typed, and the field keeps it only while it is on the screen.
 
 use super::engine::{self, Moment, TICKS_A_SECOND, Wake};
 use super::paint::Cache;
 use super::wake::Track;
 use crate::chat_ui::ChatView;
-use crate::chat_ui::mascot::rhythm::keyboard_is_here;
 use crate::scale;
 use crate::widgets;
 use gpui_kit::{App, Bounds, Context, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, ScrollEvent, Subscription, Task, WeakEntity, Window};
@@ -40,7 +43,7 @@ use std::time::{Duration, Instant};
 #[cfg(test)]
 std::thread_local! {
     /// How many frames the field has asked the window for on this thread: the tests that say that the field asks for nothing read it, since a window
-    /// has other reasons for frames (the corner creature's) that they must not be blamed for.
+    /// has other reasons for frames (the working line's) that they must not be blamed for.
     pub static ASKED: Cell<u32> = const { Cell::new(0) };
 }
 
@@ -56,7 +59,12 @@ fn clock(cx: &App) -> Instant {
     if widgets::step_mode() { widgets::now() } else { cx.background_executor().now() }
 }
 
-/// How long the field goes on after the last input, in seconds: the same 20 as the creature's. Then it is drawn once at rest and the window is asked for
+/// Whether the keyboard is in this pane: in the Thread's own focus or in one of its tab stops.
+pub fn keyboard_is_here(view: &ChatView, window: &Window, cx: &App) -> bool {
+    view.focus.contains_focused(window, cx) || view.stops.borrow().values().any(|stop| stop.is_focused(window))
+}
+
+/// How long the field goes on after the last input, in seconds: twenty. Then it is drawn once at rest and the window is asked for
 /// nothing more until the next input.
 pub const REST_AFTER: f32 = 20.0;
 
