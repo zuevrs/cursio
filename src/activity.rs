@@ -1413,6 +1413,8 @@ mod inspect_tests;
 #[cfg(test)]
 mod count_looks_tests;
 #[cfg(test)]
+mod never_ran_tests;
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::chat::Ask;
