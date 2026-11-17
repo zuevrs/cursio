@@ -495,6 +495,32 @@ pub(super) fn list_menu(
     }
 }
 
+/// How near the edge of the window the library keeps a popup it opens: its own margin, on every side (`gpui_base::popup`). A list that is as tall as the room between its chip and the edge of the pane
+/// is pushed back from that edge, and so reaches into its chip (measured in a pane that is the whole window: four points into it, whether the list opens up or down, as the gap that a menu keeps
+/// from its chip is four and the margin is eight), so a list held to the room is made that much shorter. Where the pane has a bar above it the list is shorter than it needs to be by the
+/// bar's share of the margin, which nobody sees.
+const LIBRARY_WINDOW_MARGIN: f32 = 8.0;
+
+/// The one list that the model's chip opens at once where the agent has nothing else to show (`Opens::List`): `list_menu`, held to the room that the chip's menu was clamped to when the pane
+/// has less than the 360 points of the list over the chip and under it (`ChatView::menu_clamped`, which the Thread was told before the library makes the panel), less the library's own margin
+/// (`LIBRARY_WINDOW_MARGIN`), so that the list is cut there and scrolls, and the field of an empty Thread does not come down for it. The list that opens beside a row of the first menu is not held
+/// to it, and the list of a failure card has no room to keep.
+pub(super) fn chip_list_menu(
+    part: Part,
+    control: &chat_options::ModelControl,
+    live: LiveTheme,
+    view: &WeakEntity<ChatView>,
+) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    let (list, view) = (list_menu(part, control, live, view), view.clone());
+    move |menu, window, cx| {
+        let menu = list(menu, window, cx);
+        match view.upgrade().and_then(|chat| chat.read(cx).open_limit()) {
+            Some(limit) => menu.max_h(px((limit - LIBRARY_WINDOW_MARGIN).max(0.0))),
+            None => menu,
+        }
+    }
+}
+
 /// The list of agents as the list that opens beside the row `Agent` (`agent_list::fill_menu`): what the window says of the agents now, and a pick told to the
 /// Thread as `ChatEvent::PickAgent` (the window does the rest). The list is given its own menu.
 fn agent_side(source: AgentsSource, live: LiveTheme, view: &WeakEntity<ChatView>) -> SideList {
