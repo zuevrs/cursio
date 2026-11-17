@@ -358,11 +358,12 @@ fn the_mark_of_an_update_stands_in_the_foot_between_the_funnel_and_the_menu(cx: 
     }
 }
 
-/// The foot is the narrowest place of the window: from four things the mark is its dot alone, and the list at its least (200 points) has the dot for three. In each case nothing in
-/// the foot lies over another control and everything is inside the column.
+/// The foot keeps the chip of marks for four things and more too (three marks, `+N` and the arrow, which is as wide as the chip gets: his A960, with five agents behind the foot drew
+/// a green dot and he asked where the marks had gone); the dot alone stands only where the column has no room for the chip, and the list at its least (200 points) has it for two marks
+/// and not for three. In each case nothing in the foot lies over another control and everything is inside the column.
 #[gpui_kit::test]
-fn the_mark_in_the_foot_is_the_dot_alone_from_four_things_and_in_the_least_column_from_three(cx: &mut TestAppContext) {
-    for (count, column, dot) in [(1, 240.0, false), (3, 240.0, false), (4, 240.0, true), (9, 380.0, true), (2, crate::sidebar::LEAST, false), (3, crate::sidebar::LEAST, true)] {
+fn the_mark_in_the_foot_keeps_its_chip_for_four_things_and_more_and_is_the_dot_alone_in_the_least_column(cx: &mut TestAppContext) {
+    for (count, column, dot) in [(1, 240.0, false), (3, 240.0, false), (4, 240.0, false), (5, 240.0, false), (9, 380.0, false), (2, crate::sidebar::LEAST, false), (3, crate::sidebar::LEAST, true), (5, crate::sidebar::LEAST, true)] {
         let (_guard, handle, _workspace) = open(cx, 1000.0, move |ws| {
             ws.sidebar.width = Some(column);
             ws.update.rows = newer(count);
@@ -421,20 +422,21 @@ fn the_mark_in_the_foot_opens_the_list_that_stays_under_the_top_row(cx: &mut Tes
     assert!(list[1] < 80.0 && list[0] + list[2] <= 1000.0 + 0.5, "the list stands under the top row at the right, as it did: {list:?}");
 }
 
-/// What the foot draws for the mark (`update_notice::foot_dot`): the chip up to three things where the column has the room, the dot from four and wherever the chip would take
-/// what the funnel, the menu and the plus keep.
+/// What the foot draws for the mark (`update_notice::foot_dot`): the chip of the marks wherever the column has the room, for any number of newer things (three marks and `+N` is the
+/// widest it gets), and the dot alone wherever the chip would take what the funnel, the menu and the plus keep.
 #[test]
 fn the_foot_draws_the_chip_where_it_has_the_room_and_the_dot_alone_where_it_has_not() {
-    use crate::workspace::update_notice::{FOOT_CHIP_MOST, chip_width, foot_dot};
-    assert_eq!(FOOT_CHIP_MOST, 3);
+    use crate::workspace::update_notice::{chip_width, foot_dot};
     assert!(!foot_dot(1, 200.0, false) && !foot_dot(2, 200.0, false), "the least column has the room for one and for two marks");
     assert!(foot_dot(3, 200.0, false), "and not for three");
     assert!(!foot_dot(3, 240.0, false) && !foot_dot(3, 380.0, false), "the usual column has it for three");
-    assert!(foot_dot(4, 240.0, false) && foot_dot(4, 380.0, false) && foot_dot(10, 1000.0, false), "from four it is the dot alone, however wide the column is");
-    // The Board's count by the funnel takes its room (R6): the usual column has it for two marks and not for three, the least one for none, and a wide one is as it was.
+    assert!(!foot_dot(4, 240.0, false) && !foot_dot(5, 240.0, false) && !foot_dot(4, 380.0, false) && !foot_dot(10, 1000.0, false), "four or more are three marks and `+N`, and the usual column has the room for that too");
+    assert!(foot_dot(4, 200.0, false) && foot_dot(10, 200.0, false), "the least column has not: the dot alone");
+    assert_eq!(chip_width(4), chip_width(10), "past three the chip is as wide as it was, so the number of things never makes it wider");
+    // The Board's count by the funnel takes its room (R6): the usual column has it for two marks and not for three, the least one for none, and a wide one has it for the full chip.
     assert!(!foot_dot(2, 240.0, true) && foot_dot(3, 240.0, true), "the usual column with the count: two marks, not three");
     assert!(foot_dot(1, crate::sidebar::LEAST, true), "the least column with the count has the dot alone");
-    assert!(!foot_dot(3, 380.0, true) && foot_dot(4, 380.0, true), "a wide column with the count is as it was");
+    assert!(!foot_dot(3, 380.0, true) && !foot_dot(4, 380.0, true) && foot_dot(4, 240.0, true), "a wide column with the count has the chip for four things too, the usual one has the dot");
     for board_count in [false, true] {
         let count_room = if board_count { crate::workspace::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
         for count in 1..=10 {
