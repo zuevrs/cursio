@@ -269,19 +269,22 @@ impl Readiness {
     }
 }
 
-/// The line that names the agents that are ready: `Claude Code is ready`, `Claude Code and Codex are ready`. None when none is.
+/// The line that names the agents that are ready: `Claude Code is ready`, `Claude Code and Codex are ready`, and in a Russian window `Claude Code готов`, `Claude Code и Codex
+/// готовы` (one word for one and another for many, as the language has them). None when none is. The English is the word of `Stand::Ready` in a sentence
+/// (`the_two_lines_say_the_words_of_stand_in_english` pins that the two say the same), written out here so that a language has the text of the whole line to put its own words to,
+/// and not a word to glue.
 pub fn ready_line(ready: &[Agent]) -> Option<String> {
     let names: Vec<&str> = ready.iter().map(|agent| agent.title()).collect();
     match names.as_slice() {
         [] => None,
-        [one] => Some(format!("{one} is {}", Stand::Ready.plain())),
-        many => Some(format!("{} are {}", firstrun::and_list(many), Stand::Ready.plain())),
+        [one] => Some(tr_f!("{name} is ready", name = one)),
+        many => Some(tr_f!("{names} are ready", names = firstrun::and_list(many))),
     }
 }
 
-/// The line of an agent that has to sign in first.
+/// The line of an agent that has to sign in first: `Claude Code needs sign-in`, in the language of the window (`Stand::SignIn` in a sentence, as above).
 pub fn sign_in_line(agent: Agent) -> String {
-    format!("{} {}", agent.title(), Stand::SignIn.plain())
+    tr_f!("{name} needs sign-in", name = agent.title())
 }
 
 /// Where Node.js is got, for the line below (`node_line`). The address is SHOWN, never fetched or opened by Cursio (`outbound_tests::hosts`).
@@ -533,6 +536,37 @@ mod tests {
         assert_eq!((found.ready, found.needs_sign_in), (vec![Agent::Claude, Agent::Pi], vec![Agent::Codex]));
         assert!(readiness(&[row(Agent::Claude, false, None)]).none_found());
         assert!(!readiness(&[row(Agent::Claude, true, Some(false))]).none_found(), "one that has to sign in is found");
+    }
+
+    /// The two lines are written out whole so that a language has a text to put its words to; the words of `Stand` are what they say in English, and a change of one is a change of the
+    /// other (`the_words_are_spelled_out_in_this_file_alone` keeps the single words out of this file, and cannot see these).
+    #[test]
+    fn the_two_lines_say_the_words_of_stand_in_english() {
+        let (claude, codex) = (Agent::Claude.title(), Agent::Codex.title());
+        assert_eq!(ready_line(&[Agent::Claude]).unwrap(), format!("{claude} is {}", Stand::Ready.plain()));
+        assert_eq!(ready_line(&[Agent::Claude, Agent::Codex]).unwrap(), format!("{claude} and {codex} are {}", Stand::Ready.plain()));
+        assert_eq!(sign_in_line(Agent::Claude), format!("{claude} {}", Stand::SignIn.plain()));
+    }
+
+    /// With Russian the line has its own word for one and for many, and the `and` of a list is the language's (`firstrun::and_list`); with English nothing moved.
+    #[test]
+    fn the_ready_line_and_the_sign_in_line_have_the_words_of_the_language_for_one_and_for_many() {
+        use crate::i18n::{self, Lang};
+        let said = |lang: Lang, ready: &[Agent]| {
+            let _speaking = i18n::forced::speak(lang);
+            ready_line(ready).unwrap()
+        };
+        assert_eq!(said(Lang::Ru, &[Agent::Claude]), "Claude Code готов");
+        assert_eq!(said(Lang::Ru, &[Agent::Claude, Agent::Codex]), "Claude Code и Codex готовы");
+        assert_eq!(said(Lang::Ru, &[Agent::Claude, Agent::Codex, Agent::Pi]), "Claude Code, Codex и pi готовы");
+        assert_eq!(said(Lang::En, &[Agent::Claude, Agent::Codex, Agent::Pi]), "Claude Code, Codex and pi are ready");
+        {
+            let _speaking = i18n::forced::speak(Lang::Ru);
+            assert_eq!(sign_in_line(Agent::Codex), "Codex: нужно войти");
+            assert_eq!(firstrun::and_list(&["a", "b"]), "a и b");
+            assert_eq!(firstrun::and_list(&["a"]), "a", "one name has no `and`");
+        }
+        assert_eq!(sign_in_line(Agent::Codex), "Codex needs sign-in");
     }
 
     #[test]

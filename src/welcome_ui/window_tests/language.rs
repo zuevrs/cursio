@@ -70,6 +70,26 @@ fn with_russian_the_welcome_draws_the_same_controls_under_the_same_names(cx: &mu
     assert!(x >= 0.0 && x + w <= width && y >= 0.0 && y + h <= height, "Continue is in the window: {x} {y} {w} {h}");
 }
 
+/// The line under the marks that says who is ready, and the line of an agent that has to sign in (`plan::ready_line`, `plan::sign_in_line`): they were English in a Russian window.
+#[gpui_kit::test]
+fn with_russian_the_line_that_says_who_is_ready_and_the_line_to_sign_in_are_russian_and_with_english_they_are_the_old_words(cx: &mut TestAppContext) {
+    let (claude, codex, cursor) = (Agent::Claude.title(), Agent::Codex.title(), Agent::Cursor.title());
+    let rows = || vec![ready(Agent::Claude), ready(Agent::Codex), signed_out(Agent::Cursor)];
+    let said = said_in(cx, Lang::Ru, rows());
+    assert!(said.contains(&format!("  line: {claude} и {codex} готовы\n")), "two are ready, and the word is the one for many: {said}");
+    assert!(said.contains(&format!("  line: {cursor}: нужно войти [Sign in]\n")), "{said}");
+    for old in ["are ready", "needs sign-in", " and "] {
+        assert!(!said.contains(old), "{old:?} is still in {said}");
+    }
+    let alone = said_in(cx, Lang::Ru, vec![ready(Agent::Claude)]);
+    assert!(alone.contains(&format!("  line: {claude} готов\n")), "one is ready, and the word is the one for one: {alone}");
+    let three = said_in(cx, Lang::Ru, vec![ready(Agent::Claude), ready(Agent::Codex), ready(Agent::Pi)]);
+    assert!(three.contains(&format!("  line: {claude}, {codex} и {} готовы\n", Agent::Pi.title())), "{three}");
+    let english = said_in(cx, Lang::En, rows());
+    assert!(english.contains(&format!("  line: {claude} and {codex} are ready\n")), "{english}");
+    assert!(english.contains(&format!("  line: {cursor} needs sign-in [Sign in]\n")), "{english}");
+}
+
 #[gpui_kit::test]
 fn the_line_about_no_agent_has_its_russian_words_and_the_english_ones_when_the_language_is_english(cx: &mut TestAppContext) {
     let none = said_in(cx, Lang::Ru, vec![away(Agent::Codex)]);

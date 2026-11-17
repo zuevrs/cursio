@@ -103,6 +103,9 @@ fn a_skills_folder_that_cannot_be_written_still_fails_that_agent_with_its_line(c
     assert!(heard.borrow().is_empty(), "the welcome stays on a failure that is a failure: {:?}", heard.borrow());
     let said = describe(cx, &view);
     assert!(said.contains("  Claude Code: could not be set up\n") && said.contains("  Codex: ready\n"), "{said}");
+    // The line under the marks says who is ready: it names Codex and not the agent that has a red line under it.
+    assert!(said.contains("  line: Codex is ready\n"), "{said}");
+    assert!(!said.contains("Claude Code is ready") && !said.contains("Claude Code and Codex are ready"), "no `ready` over a red line: {said}");
     let why = said.lines().find(|line| line.starts_with("  failed: ")).unwrap_or_else(|| panic!("{said}"));
     assert!(why.starts_with("  failed: Claude Code could not be set up: ") && why.contains("denied") && why.ends_with('.'), "{why}");
     finish(&home);

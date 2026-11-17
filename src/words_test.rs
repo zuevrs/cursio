@@ -1431,7 +1431,9 @@ mod translations {
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.
         ("Rail, Manager, Board", 356),
         // Lowered with `chat_states::errors_form` (2026-11-16, over the 283 that the words of a provider with no balance left made, A937): the branches and word lists that said the line of a failure left `chat_states.rs` for one table, and its new sentences are asked for through `tr!`; the row is what is left, 283 to 260. Six of the 260 are the leads and ends of `errors_form::OWN`: the sentences of the engine that a line is known by, a pattern and no text that a person reads.
-        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 260),
+        // Lowered by 2 with the line under the marks of the Welcome (his A979a, 2026-11-17): `plan::ready_line` (one agent, and many) is asked for through `tr_f!` now, as `plan::sign_in_line`
+        // and `firstrun::and_list` are, so that the line is Russian in a Russian window; the row is 260 to 258.
+        ("Thread states, Welcome, Controls, Notifications, Updates, Error words", 258),
     ];
     const WORKSPACE: usize = 0;
     const SETTINGS: usize = 1;
