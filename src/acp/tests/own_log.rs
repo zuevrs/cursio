@@ -6,8 +6,8 @@
 
 use super::*;
 use crate::acp::engine::{failure_in_line, failure_in_text, failure_since, folders_of};
+use crate::testkit::scratch::Scratch;
 use crate::vendors::own_log::OwnLog;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::SystemTime;
 
 const WORDS: &str = "Free usage limit reached. Free models work in OpenCode (https://opencode.ai); subscribe to OpenCode Go to keep going: https://opencode.ai/go";
@@ -32,19 +32,140 @@ pub(super) fn now() -> i64 {
     SystemTime::now().duration_since(SystemTime::UNIX_EPOCH).unwrap().as_secs() as i64
 }
 
-/// A folder of this test's own, empty.
-pub(super) fn scratch(name: &str) -> PathBuf {
-    static MADE: AtomicU32 = AtomicU32::new(0);
-    let dir = std::env::temp_dir().join(format!("cursio-own-log-{name}-{}-{}", std::process::id(), MADE.fetch_add(1, Ordering::Relaxed)));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
+/// A folder of this test's own that is taken away when the test is over, a panic too (`testkit::scratch::Scratch`, which the other tests use). It reads
+/// as the folder's `PathBuf`, which is what the engine's look at the logs is given a list of.
+pub(super) struct Folder {
+    path: PathBuf,
+    _taken_away_with_it: Scratch,
+}
+
+impl std::ops::Deref for Folder {
+    type Target = PathBuf;
+
+    fn deref(&self) -> &PathBuf {
+        &self.path
+    }
+}
+
+impl AsRef<Path> for Folder {
+    fn as_ref(&self) -> &Path {
+        &self.path
+    }
+}
+
+/// A folder of this test's own, empty, that goes when the value is let go of: one that was cleared when a test began and never when it ended left what the
+/// test made after every run, and a cell of the hostile pass makes a log of two gigabytes.
+pub(super) fn scratch(name: &str) -> Folder {
+    let place = Scratch::new(&format!("own-log-{name}"));
+    // A process that had this number before may have been cut off with its folder still there: what is in it is no part of this test.
+    let _ = std::fs::remove_dir_all(place.path());
+    Folder { path: place.create().to_path_buf(), _taken_away_with_it: place }
+}
+
+/// A file of `len` bytes that is all hole, at `path`. A Unix makes it with `set_len` and it takes no room. NTFS gives the length that is set on a file that is not
+/// marked as sparse its clusters, two gigabytes of the disk for as long as the file lives, so the mark is put on first. None where the file system has no
+/// holes to make (a stick of FAT): the test then has nothing to read, and says so.
+pub(super) fn hole(path: &Path, len: u64) -> Option<std::fs::File> {
+    let file = std::fs::File::create(path).unwrap();
+    #[cfg(windows)]
+    if let Err(error) = mark_sparse(&file) {
+        eprintln!("SKIPPED: no sparse files here ({error}), and a file of {len} bytes would be that much of the disk");
+        return None;
+    }
+    file.set_len(len).unwrap();
+    Some(file)
+}
+
+/// Marks `file` as sparse (`FSCTL_SET_SPARSE`), which a call with no buffer asks for: what is not written to it is no room.
+#[cfg(windows)]
+fn mark_sparse(file: &std::fs::File) -> std::io::Result<()> {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle as _;
+
+    const FSCTL_SET_SPARSE: u32 = 0x0009_00C4;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn DeviceIoControl(
+            device: *mut c_void,
+            code: u32,
+            input: *const c_void,
+            input_len: u32,
+            output: *mut c_void,
+            output_len: u32,
+            returned: *mut u32,
+            overlapped: *mut c_void,
+        ) -> i32;
+    }
+    let mut returned = 0_u32;
+    // SAFETY: the handle is of a file that is open for the whole call; the control takes no buffer in or out and no overlapped record, and `returned` is a
+    // number that is writable for the call.
+    let told = unsafe {
+        DeviceIoControl(file.as_raw_handle(), FSCTL_SET_SPARSE, std::ptr::null(), 0, std::ptr::null_mut(), 0, &mut returned, std::ptr::null_mut())
+    };
+    if told == 0 { Err(std::io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// How much of the disk a file takes (`GetCompressedFileSizeW`: what is allocated to it, which is less than its length for a file with holes).
+#[cfg(windows)]
+fn size_on_disk(path: &Path) -> u64 {
+    use std::os::windows::ffi::OsStrExt as _;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCompressedFileSizeW(name: *const u16, high: *mut u32) -> u32;
+    }
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
+    let mut high = 0_u32;
+    // SAFETY: `wide` ends in a NUL and lives for the call; `high` is a writable number.
+    let low = unsafe { GetCompressedFileSizeW(wide.as_ptr(), &mut high) };
+    if low == u32::MAX {
+        let error = std::io::Error::last_os_error();
+        assert_eq!(error.raw_os_error(), Some(0), "the size on the disk of {} could not be asked: {error}", path.display());
+    }
+    (u64::from(high) << 32) | u64::from(low)
 }
 
 pub(super) fn write(folder: &Path, name: &str, text: &str) -> PathBuf {
     let path = folder.join(name);
     std::fs::write(&path, text).unwrap();
     path
+}
+
+/// What a test of this folder asks `scratch` for is gone when the test is over, and when it panics. The cells of the hostile pass make a log of two
+/// gigabytes, and a folder that is cleared when a test BEGINS and never when it ends left that log, as the disk keeps it, after every run.
+#[test]
+fn the_folder_that_a_test_asks_for_is_gone_when_the_test_is_over_and_when_it_panics() {
+    let place = {
+        let folder = scratch("gone");
+        write(&folder, "opencode.log", "a line\n");
+        assert!(folder.join("opencode.log").is_file(), "the folder is made, and a test may write in it");
+        folder.clone()
+    };
+    assert!(!place.exists(), "the folder was left after the test: {}", place.display());
+
+    let panicked = std::panic::catch_unwind(|| {
+        let folder = scratch("gone-panic");
+        write(&folder, "opencode.log", "a line\n");
+        std::panic::resume_unwind(Box::new(folder.clone()));
+    })
+    .unwrap_err()
+    .downcast::<PathBuf>()
+    .unwrap();
+    assert!(!panicked.exists(), "an assert that fails is no reason to leave the folder: {}", panicked.display());
+}
+
+/// The mark is what makes a length a hole on NTFS: a file of two gigabytes that `hole` made is that much of the disk where it is left out, and is none of it
+/// where it is put on. (A file system with no holes says so, and the cells that need one are left.)
+#[cfg(windows)]
+#[test]
+fn a_hole_of_two_gigabytes_takes_no_room_on_the_disk() {
+    let folder = scratch("hole");
+    let path = folder.join("hole.log");
+    let Some(file) = hole(&path, 2 << 30) else { return };
+    drop(file);
+    assert_eq!(std::fs::metadata(&path).unwrap().len(), 2 << 30, "the file is as long as it was asked to be");
+    let room = size_on_disk(&path);
+    assert!(room < 1 << 20, "a hole of two gigabytes is {room} bytes of the disk");
 }
 
 // ---- one line

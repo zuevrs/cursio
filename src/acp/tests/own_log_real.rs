@@ -134,7 +134,7 @@ fn the_old_shape_is_still_read_beside_the_new_and_the_newest_failure_of_either_i
 #[test]
 fn the_real_file_is_read_whole_in_either_order_of_its_lines_and_the_titles_failure_is_not_told() {
     let folder = scratch("real-file");
-    let there = std::slice::from_ref(&folder);
+    let there = std::slice::from_ref(&*folder);
     for lines in [[REAL_INFO, REAL_ERROR, REAL_TITLE], [REAL_ERROR, REAL_TITLE, REAL_INFO], [REAL_TITLE, REAL_INFO, REAL_ERROR]] {
         write(&folder, "opencode.log", &(lines.join("\n") + "\n"));
         assert_eq!(failure_since(facts(), there, SESSION, t0()).as_deref(), Some(WORDS), "{lines:?}");
