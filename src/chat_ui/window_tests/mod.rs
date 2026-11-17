@@ -150,6 +150,7 @@ mod new_room_starters;
 mod narrow_rules;
 mod narrow;
 mod new_room_glide;
+mod short_thread_scrollbar;
 mod field_glide;
 mod field_boxes;
 mod composer_axis;

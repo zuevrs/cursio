@@ -123,6 +123,8 @@ pub struct MessageScrollerState {
     reflow: Rc<RefCell<Reflow>>,
     /// The padding over the first row and under the last that the last frame gave the list: the range of a move is the list's with it in.
     padding: f32,
+    /// The blank that the last frame left under the end of the last row (`with_log_room`), which the scrollbar does not count as Thread (`Thumb`).
+    blank: f32,
     /// What the page keys remember of each other (`jump::Pager`).
     pager: Pager,
 }
@@ -143,7 +145,7 @@ impl MessageScrollerState {
             });
         });
 
-        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, pager: Pager::default() }
+        Self { list_state, logged: None, generation: 0, wheel: Wheel::default(), reflow: Rc::default(), padding: 0.0, blank: 0.0, pager: Pager::default() }
     }
 
     /// How many times the rows were changed. A row number read at one generation is good at that generation only.
@@ -177,6 +179,14 @@ impl MessageScrollerState {
     pub fn extent(&self) -> (f32, f32) {
         let height = f32::from(self.list_state.viewport_bounds().size.height);
         (height, height + f32::from(self.list_state.max_offset_for_scrollbar().y))
+    }
+
+    /// How tall the box of the list was laid out, and how tall the content is that its scrollbar measures (`Thumb`: the rows without the blank under their end): the
+    /// library draws a thumb where the second is the taller.
+    #[cfg(test)]
+    pub(in crate::chat_ui) fn thumb(&self) -> (f32, f32) {
+        let (viewport, content) = self.extent();
+        (viewport, thumb_content(viewport, content, self.blank))
     }
 
     /// The list has `item_count` rows, and follows its end.
@@ -474,6 +484,51 @@ impl ScrollbarHandle for Padded {
     }
 }
 
+/// How tall the content is that the scrollbar of the Thread measures, in points: the rows of the list (`content`, which is the box itself where they fit in it) less the
+/// `blank` under their end, and never less than the box, so that where the rows fit in it there is nothing for a thumb to say.
+fn thumb_content(viewport: f32, content: f32, blank: f32) -> f32 {
+    (content - blank.max(0.0)).max(viewport)
+}
+
+/// The list as the library's scrollbar sees it: its box and its place as they are, and its rows without the blank that the Thread keeps under their end (`rest::under`: the
+/// room that lets a message stand at the top of a short Thread, or an answer's end rest above the foot). The blank is no Thread. Counted, it made the content of a Thread
+/// that fits in its box taller than the box, and the library's thumb came up at the side whenever the page moved the list to the message just sent, though everything was
+/// in sight (the owner's A979k, `window_tests/short_thread_scrollbar.rs`). The page, the wheel and the pill read the list itself and keep the blank in their reckoning.
+#[derive(Clone)]
+struct Thumb {
+    list: ListState,
+    /// The blank under the end of the last row in this frame, in points.
+    blank: f32,
+}
+
+impl ScrollbarHandle for Thumb {
+    fn viewport_bounds(&self) -> Bounds<Pixels> {
+        self.list.viewport_bounds()
+    }
+
+    fn offset(&self) -> Point<Pixels> {
+        self.list.scroll_px_offset_for_scrollbar()
+    }
+
+    fn set_offset(&self, offset: Point<Pixels>) {
+        self.list.set_offset_from_scrollbar(offset);
+    }
+
+    fn content_size(&self) -> Size<Pixels> {
+        let viewport = self.list.viewport_bounds().size;
+        let content = viewport.height + self.list.max_offset_for_scrollbar().y;
+        Size { width: viewport.width, height: px(thumb_content(f32::from(viewport.height), f32::from(content), self.blank)) }
+    }
+
+    fn start_drag(&self) {
+        ScrollbarHandle::start_drag(&self.list);
+    }
+
+    fn end_drag(&self) {
+        ScrollbarHandle::end_drag(&self.list);
+    }
+}
+
 /// The range that the library's handler would have measured, for the tests that must show the jump it makes (`scroll_proof`): asked for by the
 /// environment (`CURSIO_LIBRARY_RANGE`, for a whole run of the scan) or, for a stretch of one test, by `ask`.
 #[cfg(test)]
@@ -561,7 +616,7 @@ pub struct MessageScroller {
     renderer: RowRenderer,
     /// The padding over the first row and under the last (none unless `with_list_padding` says).
     padding: (Pixels, Pixels),
-    /// The room that the Thread keeps under its end, told to the log of a hand and to nothing else (`with_log_room`).
+    /// The room that the Thread keeps under its end, told to the log of a hand and left out of what the scrollbar measures (`with_log_room`, `Thumb`).
     logged_room: f32,
     row_style: StyleRefinement,
     jump_button_renderer: Option<Box<dyn FnOnce(Button) -> Button>>,
@@ -620,7 +675,8 @@ impl MessageScroller {
         self
     }
 
-    /// The room under the end of the list that the frame meant, for the log of a hand (`scroll_log`): it is read only where the log is on.
+    /// The room under the end of the list that the frame meant: for the log of a hand (`scroll_log`, read only where the log is on) and for the scrollbar, which does not
+    /// count it as Thread (`Thumb`).
     pub fn with_log_room(mut self, room: f32) -> Self {
         self.logged_room = room;
         self
@@ -651,8 +707,10 @@ impl RenderOnce for MessageScroller {
         // The glide of a mouse wheel gives the list what is due of it in this frame, before the list is read and laid out, and asks for the next frame while
         // it has more to give (a scripted run steps its clock by hand and asks for none).
         let padding = f32::from(self.padding.0 + self.padding.1);
+        let blank = self.logged_room.max(0.0);
         if self.state.update(cx, |state, _| {
             state.padding = padding;
+            state.blank = blank;
             state.wheel_frame(crate::widgets::now())
         }) && !crate::widgets::step_mode()
         {
@@ -759,7 +817,7 @@ impl RenderOnce for MessageScroller {
             // ancestor scroller, and draws the rows out past an end for a pad that goes on past it, over the range that `Padded` gives it, padding and all. Where
             // motion is not wanted it only stops at the ends.
             .child(ScrollBounce::new((root_id.clone(), "bounce"), &padded, rows).enabled(band_on).motion(band()))
-            .vertical_scrollbar(&list_state);
+            .vertical_scrollbar(&Thumb { list: list_state.clone(), blank });
 
         div()
             .id(root_id.clone())
