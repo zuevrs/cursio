@@ -339,8 +339,9 @@ pub(super) fn note_row(
                 .py(px(8.0))
                 .rounded(px(crate::design::R_CONTROL))
                 .bg(theme.card)
+                // The one rim token, mixed into the card's own fill: no alpha is laid over the box (`look_rules::one_rounding_tests`).
                 .border_1()
-                .border_color(theme.card_border)
+                .border_color(theme.outline_of(theme.card))
                 .child(head)
                 .child(body),
         )
