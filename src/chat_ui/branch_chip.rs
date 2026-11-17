@@ -52,6 +52,8 @@ pub type HalfwaySource = Rc<dyn Fn(&App) -> Option<String>>;
 pub(super) struct BranchHold {
     source: Option<BranchSource>,
     at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
+    /// Where the chip that says the place the Thread runs at was last drawn (`place_entry`), for the list of places to hang from it.
+    place_at: Rc<Cell<Option<gpui_kit::Bounds<gpui_kit::Pixels>>>>,
     halfway: Option<HalfwaySource>,
     place: Option<WhereSource>,
 }
@@ -308,5 +310,62 @@ impl ChatView {
         // The old name of the chip over the field is kept for the scripts that press it: it is the same chip, one step wider.
         let chip = named(named(chip, || "chat-where".to_string()), || "chat-above-branch".to_string());
         Some(slots::Entry::new(slots::Slot::Where, chip.into_any_element()))
+    }
+
+    /// What the chip that says the place the Thread runs at says: the Computer's name where it runs on one, else what this Mac is called (`This Mac` while the settings give it no
+    /// name: `sidebar::this_mac_label`), each cut to what a chip of the line may say, and the picture of what it is.
+    pub(super) fn place_words(&self) -> (&'static str, String) {
+        match self.machine.as_deref().map(str::trim).filter(|name| !name.is_empty()) {
+            Some(name) => (assets::SERVER, cut(name, COMPUTER_MOST)),
+            None => (assets::LAPTOP, cut(&crate::sidebar::this_mac_label(&self.this_mac), COMPUTER_MOST)),
+        }
+    }
+
+    /// The quiet chip after the chain, as Cursor's foot has it (the owner's A959, P1): the picture of a laptop (of a computer where the Thread runs on one), `This Mac` (or the
+    /// Computer's own name) and a caret, in the one ink of the chips of the line (`field::foot_ink`), 24 high, and drawn on a Thread on this Mac too. A press, or Return or Space
+    /// with the keyboard on it, opens the list of places under it (`ChatEvent::PlaceMenu`, the list that the row over the field of an empty Thread has: this Mac, each Computer, and
+    /// the way to add one). It stands where the chain does, in the room that the chain and the chip of the isolation leave when their words are whole, and is not drawn where there is
+    /// none (`slots::plan_with_bare`).
+    pub(super) fn place_entry(&mut self, cx: &mut Context<Self>) -> Option<slots::Entry> {
+        if self.where_chain(cx).is_none() {
+            forget_named("chat-place");
+            return None;
+        }
+        let theme = self.theme;
+        let foot = field::foot_ink(theme);
+        let (picture, words) = self.place_words();
+        let said = self.pills.branch.place_at.clone();
+        let seen = said.clone();
+        let view = cx.entity().downgrade();
+        let handle = self.stop_handle("chat-place", cx);
+        let name = named(div().min_w_0().truncate().pb(px(2.0 * field::x_lift(META))).child(SharedString::from(words)), || "chat-place-words".to_string());
+        let chip = div()
+            .id("chat-place-chip")
+            .group(field::FOOT_GROUP)
+            .relative()
+            .flex_none()
+            .h(px(field::FOOT_CHIP))
+            .px(px(S2))
+            .flex()
+            .items_center()
+            .gap(px(S1))
+            .rounded(px(design::R_CONTROL))
+            // The one size of the words of the line, as the chain has them (`text_xs`: the library's chips are drawn at it whatever they are given).
+            .text_xs()
+            .text_color(foot.rest)
+            .cursor_pointer()
+            .hover(|style| style.text_color(foot.pointed))
+            // No tip: one that is on its way when the list under the chip opens is not taken back by GPUI (`newroom::room_picker` has none either), and the caret says what the chip is.
+            .on_click(move |event: &ClickEvent, _, cx| {
+                // The list hangs from the foot of the chip as the last frame laid it out, whether it was pressed with the mouse or with a key.
+                let at = seen.get().map_or(event.position(), |bounds| bounds.bottom_left() + gpui_kit::point(gpui_kit::px(0.0), gpui_kit::px(2.0)));
+                view.update(cx, |_, cx| cx.emit(ChatEvent::PlaceMenu(at))).ok();
+            })
+            .child(gpui_kit::canvas(move |bounds, _, _| said.set(Some(bounds)), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .child(div().flex_none().child(field::foot_picture(picture, crate::controls::ICON_SMALL, theme)))
+            .child(name)
+            .child(div().flex_none().child(field::foot_picture(assets::CHEVRON_DOWN, crate::controls::ICON_SMALL, theme)));
+        let chip = named(crate::controls::key_stop(chip, &handle, "chat-place", &theme), || "chat-place".to_string());
+        Some(slots::Entry::new(slots::Slot::Place, chip.into_any_element()))
     }
 }

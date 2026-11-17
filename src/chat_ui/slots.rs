@@ -93,6 +93,10 @@ pub(super) enum Slot {
     /// away where the bar has the chain. It stands after the chain, in the room that the chain leaves when its words are whole, and is a menu behind the overflow where there is
     /// none (`plan_with_bare`), so the chain never gives up room for it. (At the end of the list: the order of the bar is `bar_order`.)
     Isolation,
+    /// Where the Thread runs, one quiet chip after the chain, `This Mac` or the name of the Computer, whose press opens the list of places (the owner's A959, P1: Cursor's foot has it).
+    /// It stands after the chain and the chip of the isolation in the room that they leave when their words are whole, and is not drawn where there is none: it is no menu
+    /// behind the overflow, for the head of the pane and the list of the new Thread's row have the way to the places too (`plan_with_bare`). (At the end of the list.)
+    Place,
 }
 
 impl Ord for Slot {
@@ -115,6 +119,7 @@ impl Slot {
             Slot::Text => (0, 1),
             Slot::Where => (0, 2),
             Slot::Isolation => (0, 3),
+            Slot::Place => (0, 4),
             Slot::Model => (1, 0),
             Slot::Left => (2, 0),
             Slot::Mode => (3, 0),
@@ -141,6 +146,7 @@ impl Slot {
             Slot::Mode => (0, 0),
             Slot::Where => (1, 0),
             Slot::Isolation => (1, 1),
+            Slot::Place => (1, 2),
             Slot::Other(place) => (2, place),
             Slot::Plugin(place) => (3, place),
             Slot::More => (4, 0),
@@ -173,8 +179,8 @@ impl Slot {
             Slot::Voice => 4,
             Slot::Ring => 5,
             Slot::Other(place) => 6 + place,
-            // Never kept by this order either: it has what is over after the chain (`plan_with_bare`).
-            Slot::Isolation => usize::MAX / 4,
+            // Never kept by this order either: they have what is over after the chain (`plan_with_bare`).
+            Slot::Isolation | Slot::Place => usize::MAX / 4,
             // Never in the bar: where it would be kept makes no difference.
             Slot::Menu(place) => usize::MAX / 2 + place,
             Slot::Plugin(place) => PLUGINS_LAST + place,
@@ -259,27 +265,42 @@ pub(super) fn plan(width: f32, items: &[Item]) -> Plan {
 /// `MODEL_LEAST`. The word goes after every other control has gone, and not before: a control that was kept is never brought back by it,
 /// so a bar that is narrowed only ever loses things.
 pub(super) fn plan_with_bare(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
-    let Some(chip) = items.iter().find(|item| item.slot == Slot::Isolation).map(|item| item.width) else { return plan_core(width, items, bare) };
-    // The chip of where the work will run is the last of the controls and the chain does not give up its room for it: the others are planned without it, and it stands after the
-    // chain where the room that is left holds it whole; where it does not, it is a menu behind the overflow, which the others are planned with (the overflow takes its room).
-    let others: Vec<Item> = items.iter().filter(|item| item.slot != Slot::Isolation).copied().collect();
+    let wide_of = |slot: Slot| items.iter().find(|item| item.slot == slot).map(|item| item.width);
+    let (isolation, place) = (wide_of(Slot::Isolation), wide_of(Slot::Place));
+    if isolation.is_none() && place.is_none() {
+        return plan_core(width, items, bare);
+    }
+    // The chip of where the work will run and the chip of the place it runs at are the last of the controls and the chain does not give up its room for them: the others are
+    // planned without them, and each stands after the chain where the room that is left holds it whole.
+    let others: Vec<Item> = items.iter().filter(|item| !matches!(item.slot, Slot::Isolation | Slot::Place)).copied().collect();
     let mut plan = plan_core(width, &others, bare);
-    let room = width - row_width(&plan, &others, bare);
-    if plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && room + EPS >= GAP + chip {
-        if let Some(row) = plan.rows.first_mut() {
-            row.push(Slot::Isolation);
-            row.sort();
+    let holds = |plan: &Plan, chip: f32| plan.rows.len() == 1 && plan.model.is_none() && !plan.bare && width - row_width(plan, items, bare) + EPS >= GAP + chip;
+    if let Some(chip) = isolation {
+        if holds(&plan, chip) {
+            if let Some(row) = plan.rows.first_mut() {
+                row.push(Slot::Isolation);
+                row.sort();
+            }
+        } else {
+            // Where the room does not hold it, it is a menu behind the overflow, which the others are planned with (the overflow takes its room).
+            let held_back = Slot::Menu(usize::MAX / 4);
+            let mut with_menu = others.clone();
+            with_menu.push(Item { slot: held_back, width: 0.0 });
+            plan = plan_core(width, &with_menu, bare);
+            for slot in plan.behind.iter_mut().filter(|slot| **slot == held_back) {
+                *slot = Slot::Isolation;
+            }
+            plan.behind.sort();
         }
-        return plan;
     }
-    let held_back = Slot::Menu(usize::MAX / 4);
-    let mut with_menu = others;
-    with_menu.push(Item { slot: held_back, width: 0.0 });
-    let mut plan = plan_core(width, &with_menu, bare);
-    for slot in plan.behind.iter_mut().filter(|slot| **slot == held_back) {
-        *slot = Slot::Isolation;
+    // The place stands after them where the room holds it and is not drawn where it does not: it has no menu to be listed by.
+    if let Some(chip) = place
+        && holds(&plan, chip)
+        && let Some(row) = plan.rows.first_mut()
+    {
+        row.push(Slot::Place);
+        row.sort();
     }
-    plan.behind.sort();
     plan
 }
 
@@ -382,9 +403,9 @@ fn plan_core(width: f32, items: &[Item], bare: Option<f32>) -> Plan {
     Plan { rows: vec![in_order(shown)], behind, model: cut, bare: without, chain }
 }
 
-/// How many controls a plan keeps in the bar: the overflow, the chain and the chip of the plan that is left are not counted, for they stand where the rest leave room.
+/// How many controls a plan keeps in the bar: the overflow, the chain, the chip of the plan that is left and the chip of the place are not counted, for they stand where the rest leave room.
 fn kept_of(plan: &Plan) -> usize {
-    plan.rows.concat().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left)).count()
+    plan.rows.concat().into_iter().filter(|slot| !matches!(slot, Slot::More | Slot::Where | Slot::Left | Slot::Place)).count()
 }
 
 /// Whether the chip of the access is drawn with its picture alone, `compact` points wide (`Entry::compact`): the bar keeps MORE of its controls with it so than with the words
@@ -970,13 +991,14 @@ impl ChatView {
     /// did not fit. None where nothing stands in it.
     pub(super) fn foot_row(&mut self, can_compact: bool, frame: &Frame, cx: &mut Context<Self>) -> Option<AnyElement> {
         let theme = self.theme;
-        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation"] {
+        for name in ["chat-usage", "chat-context-ring", "chat-more", "chat-plan-left", "chat-omp-settings", "composer-plugin-", "chat-where", "chat-above-branch", "chat-isolation", "chat-place"] {
             forget_named(name);
         }
         let Frame { setup, calm, .. } = frame;
         let mut entries = Vec::new();
         entries.extend(self.where_entry(cx));
         entries.extend(self.isolation_entry(cx));
+        entries.extend(self.place_entry(cx));
         entries.extend(self.settings_entries(cx, setup, calm).unwrap_or_default());
         entries.extend(self.plugin_entries(calm, cx));
         entries.extend(self.ring_entry(setup, calm, can_compact, cx));
@@ -1411,5 +1433,59 @@ mod tests {
             assert_eq!(rested.shown(), vec![Slot::Attach, Slot::Model, Slot::Voice, Slot::Send], "{pane}");
         }
         assert_eq!(plan(bar_in(360.0), &five_settings()).behind.len(), 5, "the old bar of a pane of this width: five things behind the overflow");
+    }
+
+    /// The foot line of an access chip (120), the chain (90), the overflow and, where it is asked for, the chip of the place the Thread runs at (80). The plan holds a place for the
+    /// send that the foot line has none of (`plan_core`), so the room that the others take is 120 + 90 and the three gaps of the row of four: the place needs 302 points.
+    fn foot_items(place: bool) -> Vec<Item> {
+        let mut items = vec![Item { slot: Slot::Mode, width: 120.0 }, Item { slot: Slot::Where, width: 90.0 }, Item { slot: Slot::More, width: field::FOOT_CHIP }];
+        if place {
+            items.push(Item { slot: Slot::Place, width: 80.0 });
+        }
+        items
+    }
+
+    #[test]
+    fn the_chip_of_the_place_stands_after_the_chain_where_the_room_holds_it_whole_and_is_drawn_nowhere_else() {
+        let with = plan(302.0, &foot_items(true));
+        assert_eq!(with.rows, vec![vec![Slot::Where, Slot::Place, Slot::Mode, Slot::Send]], "it stands after the chain in the order of the bar: {with:?}");
+        assert_eq!(with.chain, None, "and the chain is whole beside it: {with:?}");
+        let short = plan(301.0, &foot_items(true));
+        assert!(!short.shown().contains(&Slot::Place) && !short.behind.contains(&Slot::Place), "a point short it is not drawn, and it is no row of the overflow either: {short:?}");
+        assert_eq!(short.chain, None, "and the chain did not give up a letter for it: {short:?}");
+        // The chip is never the reason that another control goes or that the chain is cut: where it stands the rest stands as it did without it, at every width.
+        for width in 100..700 {
+            let (with, without) = (plan(width as f32, &foot_items(true)), plan(width as f32, &foot_items(false)));
+            let rows: Vec<Vec<Slot>> = with.rows.iter().map(|row| row.iter().copied().filter(|slot| *slot != Slot::Place).collect()).collect();
+            assert_eq!(rows, without.rows, "at {width} the rest stands where it stood");
+            assert_eq!((with.behind, with.chain, with.model), (without.behind, without.chain, without.model), "at {width} nothing else is left out, cut or shortened for it");
+        }
+    }
+
+    #[test]
+    fn the_chip_of_the_place_stands_after_the_isolation_in_the_foot_line_and_gives_way_to_it() {
+        let mut slots = vec![Slot::Place, Slot::Isolation, Slot::Where, Slot::Mode];
+        slots.sort();
+        assert_eq!(slots, vec![Slot::Where, Slot::Isolation, Slot::Place, Slot::Mode], "the order of the type is the order of the bar");
+        slots.sort_by_key(|slot| slot.foot_order());
+        assert_eq!(slots, vec![Slot::Mode, Slot::Where, Slot::Isolation, Slot::Place], "the access, the chain, where the work will run, and the place it runs at");
+        // Room for the chip of the isolation (60) and not for the place after it: the place is not drawn, the isolation is.
+        let mut items = foot_items(true);
+        items.push(Item { slot: Slot::Isolation, width: 60.0 });
+        let room = plan(302.0 + 64.0 - 1.0, &items);
+        assert!(room.shown().contains(&Slot::Isolation) && !room.shown().contains(&Slot::Place), "{room:?}");
+        let both = plan(302.0 + 64.0, &items);
+        assert!(both.shown().contains(&Slot::Isolation) && both.shown().contains(&Slot::Place), "{both:?}");
+        // Where the isolation is a menu behind the overflow, the place is not drawn and is not in that list either.
+        let tight = plan(302.0 - 40.0, &items);
+        assert!(!tight.shown().contains(&Slot::Place) && !tight.behind.contains(&Slot::Place), "{tight:?}");
+    }
+
+    #[test]
+    fn the_access_chip_does_not_give_up_its_words_to_make_room_for_the_place() {
+        // At 250 points the place does not fit beside the access chip whole (it would at 210 beside its picture alone); that is no reason to make the access say less.
+        let items = foot_items(true);
+        assert!(!plan(250.0, &items).shown().contains(&Slot::Place));
+        assert!(!compact_helps(250.0, &items, 28.0, None), "the picture alone would bring in the place and nothing else, which is no gain of a control");
     }
 }
