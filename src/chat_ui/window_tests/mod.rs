@@ -200,6 +200,7 @@ mod omp_settings;
 mod thoughts_off;
 mod ask_one;
 mod ask_form_pages;
+mod ask_form_record;
 mod page_fold;
 mod tool_rows;
 mod tool_pictures;
