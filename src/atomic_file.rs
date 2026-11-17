@@ -42,6 +42,8 @@ mod disk_failure_tests;
 mod windows_hold_tests;
 #[cfg(all(test, windows))]
 mod disk_failure_windows_tests;
+#[cfg(test)]
+mod odd_names_tests;
 mod private;
 pub use private::{append_private, fresh_private_folder, make_private_folders};
 // Only the window's editor door and the tests ask it: the headless server makes its folders through `peer::private_folder`.
