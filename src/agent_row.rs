@@ -36,6 +36,10 @@ pub const KID: f32 = 10.0;
 pub const AGE_AT: f32 = 200.0;
 /// The room from which a row says its state word at all.
 pub const WORD_AT: f32 = 140.0;
+/// The size of the line under the name that says where the agent is and what it runs on, and of the word and the age at the right of the row. A panel that fits the facts to the room it has
+/// (the card of a tab: `tab_facts::fit`) measures them at these sizes, so that the box and the measure are one.
+pub const PLACE_SIZE: f32 = 11.0;
+pub const END_SIZE: f32 = 11.5;
 
 /// What a row is made of: the facts of ONE agent, or of a program, as a panel knows them. Every piece but the name may be unknown, and a
 /// piece that is unknown is not drawn (nothing is made up, no `0 tools`).
@@ -246,7 +250,7 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
         named(div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_dim).child(SharedString::from(says)), names.says)
     });
     let place = said.place.map(|place| {
-        named(div().truncate().text_size(px(11.0)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(place)), names.place)
+        named(div().truncate().text_size(px(PLACE_SIZE)).line_height(px(13.0)).text_color(theme.text_faint).child(SharedString::from(place)), names.place)
     });
     let words = div()
         .flex_1()
@@ -262,10 +266,10 @@ pub fn draw(row: &Row, room: f32, theme: Theme, parts: Parts) -> Div {
     let end = match said.word {
         Some(word) => {
             let word = named(
-                div().flex_none().text_size(px(11.5)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
+                div().flex_none().text_size(px(END_SIZE)).text_color(ink).when(loud, |this| this.font_weight(FontWeight::MEDIUM)).child(SharedString::from(word)),
                 names.word,
             );
-            let age = said.age.map(|age| named(div().flex_none().text_size(px(11.5)).text_color(theme.text_faint).child(SharedString::from(age)), names.age));
+            let age = said.age.map(|age| named(div().flex_none().text_size(px(END_SIZE)).text_color(theme.text_faint).child(SharedString::from(age)), names.age));
             Some(div().flex_none().flex().items_center().gap(px(5.0)).child(word).children(age).into_any_element())
         }
         None => tail,
