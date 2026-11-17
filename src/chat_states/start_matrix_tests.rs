@@ -167,7 +167,10 @@ fn a_session_that_cannot_be_gone_back_to_is_a_card_of_the_agents_own_words_with_
         let log = log_of(id, Some("sess-gone"), vec![bad("no session: Resource not found"), Event::Over]);
         assert!(did_not_open(&log), "{who}");
         let said = describe_with(&state_of(&log, None, false), who, None);
-        assert!(said.starts_with("failed: This Thread did not open: Resource not found"), "{who}: {said}");
+        // Since the table of causes decides the line of a failure by the form of what the agent said, `no session: Resource not found` is the ONE cause
+        // `SessionGone`: the card says it in the Thread's own voice with the agent's name, and the agent's own words are behind Details (one line).
+        assert!(said.starts_with(&format!("failed: This Thread did not open: {who} no longer has the earlier messages")), "{who}: {said}");
+        assert!(said.ends_with("[1 lines]"), "{who}: the agent's own words stand behind Details: {said}");
         assert_eq!(state_buttons_of(DeadEnd::DidNotOpen, who, false, false, false, true), [DeadEndButton::TryAgain, DeadEndButton::OpenInTerminal], "{who}");
     }
 }

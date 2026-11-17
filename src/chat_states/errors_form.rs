@@ -454,7 +454,7 @@ fn is_id(word: &str) -> bool {
 /// or what `check` says of the text. It says what the row stands for, so that the table reads as a list of causes and not of words.
 pub(super) struct Row {
     /// What the row stands for, in plain words: the tests read it, and set a neighbour of the same family beside each row.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) stands_for: &'static str,
     pub(super) cause: Cause,
     /// Ranges of status (both ends in) that say it.
@@ -481,15 +481,16 @@ impl Row {
     }
 }
 
-const NONE: Row = Row { stands_for: "", cause: Cause::Unknown, status: &[], kinds: &[], words: &[], check: None, unless: &[] };
+const NONE: Row = Row { #[cfg(test)] stands_for: "", cause: Cause::Unknown, status: &[], kinds: &[], words: &[], check: None, unless: &[] };
 
 /// The table of causes, in the order they are asked: the first row that a text is in is its cause. A limit of rate or plan comes before the balance of a
 /// provider (a plan that ran out of credits is a limit, which an account or an agent gets round), and a refusal as it was made is the last of the statuses.
 pub(super) const ROWS: &[Row] = &[
-    Row { stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
-    Row { stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
-    Row { stands_for: "the one word that an agent says when it will not answer", cause: Cause::Declined, check: Some(is_declined), ..NONE },
+    Row { #[cfg(test)] stands_for: "words that say nothing a person can use", cause: Cause::NoReason, check: Some(says_nothing), ..NONE },
+    Row { #[cfg(test)] stands_for: "a sentence that the engine wrote of a turn that gave up", cause: Cause::Told, check: Some(is_own), ..NONE },
+    Row { #[cfg(test)] stands_for: "the one word that an agent says when it will not answer", cause: Cause::Declined, check: Some(is_declined), ..NONE },
     Row {
+        #[cfg(test)]
         stands_for: "a model that this account is not to have",
         cause: Cause::NoModel,
         status: &[(404, 404)],
@@ -516,6 +517,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a limit of rate or of plan that the accounts read",
         cause: Cause::Limit,
         status: &[(429, 429)],
@@ -524,6 +526,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "an account of the provider with nothing left",
         cause: Cause::NoBalance,
         status: &[(402, 402)],
@@ -539,8 +542,9 @@ pub(super) const ROWS: &[Row] = &[
         ],
         ..NONE
     },
-    Row { stands_for: "a sign in that was tried and failed", cause: Cause::SigningInFailed, words: &["signing_in_failed", "sign_in_failed", "login_failed"], ..NONE },
+    Row { #[cfg(test)] stands_for: "a sign in that was tried and failed", cause: Cause::SigningInFailed, words: &["signing_in_failed", "sign_in_failed", "login_failed"], ..NONE },
     Row {
+        #[cfg(test)]
         stands_for: "a login that is missing or has run out",
         cause: Cause::SignedOut,
         status: &[(401, 401)],
@@ -564,6 +568,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "an account that may not use it",
         cause: Cause::NoAccess,
         status: &[(403, 403)],
@@ -572,6 +577,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "what was asked is longer than the model takes",
         cause: Cause::TooLong,
         status: &[(413, 413)],
@@ -590,15 +596,17 @@ pub(super) const ROWS: &[Row] = &[
         ],
         ..NONE
     },
-    Row { stands_for: "a session that another program has open", cause: Cause::InUse, check: Some(is_held), ..NONE },
-    Row { stands_for: "a session that the agent no longer has", cause: Cause::SessionGone, words: &["no_rollout_found", "resource_not_found"], check: Some(is_gone), ..NONE },
+    Row { #[cfg(test)] stands_for: "a session that another program has open", cause: Cause::InUse, check: Some(is_held), ..NONE },
+    Row { #[cfg(test)] stands_for: "a session that the agent no longer has", cause: Cause::SessionGone, words: &["no_rollout_found", "resource_not_found"], check: Some(is_gone), ..NONE },
     Row {
+        #[cfg(test)]
         stands_for: "a session that the agent could not load",
         cause: Cause::NotLoaded,
         words: &["session_load", "session_loading", "session_loaded", "not_resumable"],
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a service that did not answer in time",
         cause: Cause::TimedOut,
         status: &[(408, 408), (504, 504)],
@@ -607,6 +615,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a name of a service that has no address",
         cause: Cause::NoAddress,
         kinds: &["eai_again"],
@@ -627,6 +636,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a certificate or a key of the other end that was not accepted",
         cause: Cause::NotVerified,
         words: &[
@@ -644,6 +654,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a connection that was refused dropped or lost",
         cause: Cause::Lost,
         words: &[
@@ -674,6 +685,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a service that is overloaded or has a fault of its own",
         cause: Cause::Busy,
         status: &[(500, 599)],
@@ -682,6 +694,7 @@ pub(super) const ROWS: &[Row] = &[
         ..NONE
     },
     Row {
+        #[cfg(test)]
         stands_for: "a request that was refused as it was made",
         cause: Cause::Refused,
         status: &[(400, 499)],
@@ -785,7 +798,7 @@ pub(super) fn limit_kind(parts: &Parts) -> LimitKind {
 /// The engine's own words are a channel and not a shape, so they are a table of their own, and the line is the sentence whole or none.
 pub(super) struct Own {
     /// What the sentence stands for, in plain words: the tests read it.
-    #[cfg_attr(not(test), allow(dead_code))]
+    #[cfg(test)]
     pub(super) stands_for: &'static str,
     pub(super) lead: &'static str,
     pub(super) end: &'static str,
@@ -795,12 +808,12 @@ pub(super) struct Own {
 const MOST_NAME: usize = 40;
 
 pub(super) const OWN: &[Own] = &[
-    Own { stands_for: "a turn that ran out of tries and has no answer", lead: "the answer did not come after ", end: " tried again" },
-    Own { stands_for: "a thread that stopped before it was up", lead: "it stopped before it was up", end: "" },
+    Own { #[cfg(test)] stands_for: "a turn that ran out of tries and has no answer", lead: "the answer did not come after ", end: " tried again" },
+    Own { #[cfg(test)] stands_for: "a thread that stopped before it was up", lead: "it stopped before it was up", end: "" },
     // The code that it ended with and what it printed first are behind `more`, as the engine said them.
-    Own { stands_for: "a program of the agent that ended", lead: "the agent ended", end: "" },
+    Own { #[cfg(test)] stands_for: "a program of the agent that ended", lead: "the agent ended", end: "" },
     // The line of a picture that was left out because the model behind the agent reads text only (`acp::engine::text_only`): the name of the agent stands between.
-    Own { stands_for: "a model that was found to read text only", lead: "the model ", end: " is using reads text only, so the picture did not go" },
+    Own { #[cfg(test)] stands_for: "a model that was found to read text only", lead: "the model ", end: " is using reads text only, so the picture did not go" },
 ];
 
 /// The engine's own sentence at the start of `whole` (a code's name and its brackets, or `Error:`, may stand in front of it, as `Failure::said` writes them): from its
