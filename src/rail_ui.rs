@@ -1449,11 +1449,7 @@ fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme)
     let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
     for (ix, sub) in shown.into_iter().enumerate() {
         // What it did last or what it was asked; the words `done` and `starting` are the state's, and the row says them in its word.
-        let says = match (sub.done, &sub.activity, &sub.task) {
-            (_, Some(step), _) => Some(step.clone()),
-            (false, None, Some(task)) => Some(task.clone()),
-            _ => None,
-        };
+        let says = rail::helper_says(sub);
         let mark = if sub.done {
             glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element()
         } else {
@@ -2010,7 +2006,7 @@ fn block_view(
         Block::Task(text) => asked(text.clone(), theme).into_any_element(),
         Block::Said(text) => {
             // What the slot's last reply says keeps the name it has always had for the scripts.
-            let name = if *text == agent.last_reply_lines().join("\n") { "rail-card-last-reply" } else { "rail-card-said" };
+            let name = if *text == rail::reply_words(agent) { "rail-card-last-reply" } else { "rail-card-said" };
             // The bar is for the card that waits for the person.
             crate::probe::named(prose(text.clone(), theme, tone, agent.look == Look::Waiting), move || name.to_string()).into_any_element()
         }
@@ -3994,6 +3990,7 @@ mod tests {
     mod sliver_view;
     #[cfg(feature = "offscreen")]
     mod solid_rail;
+    mod card_words;
 
     fn agent(pane: u32, look: Look) -> Agent {
         rail::reset_slot(&(None, pane));
