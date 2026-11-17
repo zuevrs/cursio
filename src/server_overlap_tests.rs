@@ -82,12 +82,25 @@ fn panes(server: &Server) -> Vec<Arc<Pane>> {
     all
 }
 
-/// One whole check at `now`, as the watch makes it but on this thread: whether one was due.
+/// How many times the question of a check is asked before a family that git was too late to answer is taken as not answered. A start of git is slow
+/// where something looks at every program that starts, and slower still when the tests of a batch start it together; the whole question has 30 s in a
+/// test (`gitops::overlap::find`), and when they are over it says nothing, as it does for a git that is not there. The watch asks again a minute
+/// later, and a test that waits for no clock asks again at once.
+const ASKS: usize = 4;
+
+/// One whole check at `now`, as the watch makes it but on this thread: whether one was due. A family that has no answer (`found` is `None`) is asked
+/// again, up to `ASKS` times in all.
 fn check(server: &Server, now: Instant) -> bool {
     match server.look_overlap(&panes(server), now) {
         Look::Nothing => false,
         Look::Due(helpers) => {
-            let found = Server::ask_overlap(&helpers);
+            let mut found = Server::ask_overlap(&helpers);
+            for _ in 1..ASKS {
+                if found.iter().all(|family| family.found.is_some()) {
+                    break;
+                }
+                found = Server::ask_overlap(&helpers);
+            }
             server.settle_overlap(&helpers, found, now);
             true
         }
