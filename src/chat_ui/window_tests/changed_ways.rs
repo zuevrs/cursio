@@ -4,7 +4,7 @@
 //! either does not open or shut the diff under the row. There is no `Load Diff`. A window of GPUI's test platform with a stand-in conversation; no agent runs.
 
 use super::edit_and_revert::Boxes;
-use super::message_time::{middle, move_to, pass};
+use super::message_time::{middle, move_to, pass, settle};
 use super::*;
 use crate::chat::{Detail, How};
 use gpui_kit::ElementId;
@@ -100,17 +100,17 @@ fn a_changed_files_row_has_two_buttons_of_24_at_its_right_after_the_figures_and_
     assert!(!boxes.keys().any(|name| name.to_lowercase().contains("load")), "there is no Load Diff: {:?}", names_with(&boxes, "chat-"));
 
     move_to(cx, handle, 2.0, 2.0);
-    drawn(cx, handle);
+    settle(cx, handle);
     assert_eq!(both(cx, handle, ix, 0), (Some(false), Some(false)), "at rest the pictures are not drawn");
 
     // The pointer is on the name of the first row, not on a button.
     move_to(cx, handle, row.0 + 60.0, row.1 + row.3 / 2.0);
-    drawn(cx, handle);
+    settle(cx, handle);
     assert_eq!(both(cx, handle, ix, 0), (Some(true), Some(true)), "with the pointer on the row both are drawn");
     assert_eq!(both(cx, handle, ix, 1), (Some(false), Some(false)), "and only on that row: the next row's wait");
 
     move_to(cx, handle, 2.0, 2.0);
-    drawn(cx, handle);
+    settle(cx, handle);
     assert_eq!(both(cx, handle, ix, 0), (Some(false), Some(false)), "the pointer goes and they go");
 }
 
@@ -123,13 +123,13 @@ fn the_keyboard_on_the_row_or_on_one_of_its_buttons_shows_both_without_the_point
     for stop in [format!("chat-edit-{ix}-0"), format!("chat-changed-open-{ix}-0"), format!("chat-changed-copy-{ix}-0")] {
         let held = cx.update(|cx| view.read(cx).stop_handle(&stop, cx));
         cx.update_window(handle, |_, window, cx| window.focus(&held, cx)).unwrap();
-        drawn(cx, handle);
+        settle(cx, handle);
         let (open, copy) = both(cx, handle, ix, 0);
         assert!(open.unwrap_or(true) && copy.unwrap_or(true), "the keyboard is on {stop}: both are drawn, with the pointer away: {open:?} {copy:?}");
         assert_eq!(cx.update_window(handle, |_, window, _| crate::controls::stop_here(window)).unwrap().as_deref(), Some(stop.as_str()), "{stop} is the stop that has the keyboard");
         assert_eq!(both(cx, handle, ix, 1), (Some(false), Some(false)), "and the next row's wait");
         cx.update_window(handle, |_, window, cx| window.blur(cx)).unwrap();
-        drawn(cx, handle);
+        settle(cx, handle);
         assert_eq!(both(cx, handle, ix, 0), (Some(false), Some(false)), "the keyboard goes and they go");
     }
 }
@@ -143,7 +143,7 @@ fn copy_path_puts_the_path_from_the_folder_on_the_clipboard_and_is_a_green_check
     let green = super::super::code_blocks::green(theme);
     let ink = |cx: &mut TestAppContext| {
         crate::controls::forget_pictures();
-        drawn(cx, handle);
+        settle(cx, handle);
         crate::controls::pictures_drawn().get(&format!("chat-changed-copy-{}", ix * 1000 + 1)).copied().map(|(ink, _)| ink)
     };
     move_to(cx, handle, 2.0, 2.0);
@@ -171,13 +171,13 @@ fn open_file_shows_the_file_as_a_press_on_a_path_does_and_does_not_open_the_diff
     let name = format!("chat-changed-open-{ix}-1");
     cx.update_window(handle, |_, window, cx| click_on(window, cx, &name)).unwrap();
     assert_eq!(*asked.borrow(), vec![std::path::PathBuf::from("/w/src/part1.rs")], "the window is asked to show that file, once");
-    drawn(cx, handle);
+    settle(cx, handle);
     assert!(!boxes_drawn().contains_key(&format!("chat-edit-diff-{ix}-1")), "and the diff under the row stays shut: {:?}", names_with(&boxes_drawn(), "chat-edit-"));
 
     // A press on the row itself still shows what changed in it.
     let row = boxes[&format!("chat-edit-{ix}-1")];
     let (x, y) = middle(row);
     cx.update_window(handle, |_, window, cx| click_at(window, cx, x - 40.0, y)).unwrap();
-    drawn(cx, handle);
+    settle(cx, handle);
     assert!(boxes_drawn().contains_key(&format!("chat-edit-diff-{ix}-1")), "a press on the row opens its diff, as it did: {:?}", names_with(&boxes_drawn(), "chat-edit-"));
 }

@@ -5,6 +5,7 @@
 use super::composer_axis::{drawn_in, his_thread};
 use super::menus_and_slash::slash_window;
 use super::mentions_and_drafts::click_on;
+use super::message_time::settle;
 use super::*;
 
 type Box4 = (f32, f32, f32, f32);
@@ -52,19 +53,25 @@ fn write(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, words: &str
 #[gpui_kit::test]
 fn with_nothing_written_the_round_button_in_sends_place_is_the_microphone_and_the_model_moves_right_by_the_room_of_the_bare_one(cx: &mut TestAppContext) {
     let (_guard, handle, _terminal, view) = slash_window(cx, his_thread());
-    cx.update_window(handle, |_, window, cx| {
-        let rest = drawn_in(window, cx, 900.0);
-        let (mic, model) = (at(&rest, "chat-voice"), at(&rest, "chat-model-picker"));
-        assert!(!rest.contains_key("chat-send"), "no arrow while nothing is written: {:?}", names_with(&rest, "chat-"));
-        assert!((mic.2 - cards::SEND).abs() <= 0.5 && (mic.3 - cards::SEND).abs() <= 0.5, "the one round button of {}: {mic:?}", cards::SEND);
-        // The fill is a lit Send's, and nothing else is filled in its box (no second round button under it).
-        let theme = view.read(cx).theme;
-        let lit = cards::send_colours(theme, true, false);
-        assert_eq!(solid_fills_in(window, mic), vec![lit.fill], "the microphone is on the fill of a lit Send");
-        assert_eq!(lit.text, pane(theme), "and it is written in the colour of the ground");
+    let (mic, model) = cx
+        .update_window(handle, |_, window, cx| {
+            let rest = drawn_in(window, cx, 900.0);
+            let (mic, model) = (at(&rest, "chat-voice"), at(&rest, "chat-model-picker"));
+            assert!(!rest.contains_key("chat-send"), "no arrow while nothing is written: {:?}", names_with(&rest, "chat-"));
+            assert!((mic.2 - cards::SEND).abs() <= 0.5 && (mic.3 - cards::SEND).abs() <= 0.5, "the one round button of {}: {mic:?}", cards::SEND);
+            // The fill is a lit Send's, and nothing else is filled in its box (no second round button under it).
+            let theme = view.read(cx).theme;
+            let lit = cards::send_colours(theme, true, false);
+            assert_eq!(solid_fills_in(window, mic), vec![lit.fill], "the microphone is on the fill of a lit Send");
+            assert_eq!(lit.text, pane(theme), "and it is written in the colour of the ground");
+            (mic, model)
+        })
+        .unwrap();
 
-        // Words written: the arrow stands where the microphone stood, and the bare microphone stands before it, 4 off.
-        write(window, cx, &view, "fix the build");
+    // Words written: the arrow stands where the microphone stood, and the bare microphone stands before it, 4 off. (The change reaches the Thread when the update that made it is over.)
+    cx.update_window(handle, |_, window, cx| write(window, cx, &view, "fix the build")).unwrap();
+    settle(cx, handle);
+    cx.update_window(handle, |_, window, cx| {
         let typed = drawn_in(window, cx, 900.0);
         let (send, bare, moved) = (at(&typed, "chat-send"), at(&typed, "chat-voice"), at(&typed, "chat-model-picker"));
         assert_eq!(send, mic, "the arrow comes back where the microphone stood");
@@ -73,9 +80,13 @@ fn with_nothing_written_the_round_button_in_sends_place_is_the_microphone_and_th
         let room = (model.0 - moved.0).abs();
         assert!((room - (slots::HEIGHT + slots::GAP)).abs() <= 1.0, "the model's chip is further right by the room of the bare microphone and the space after it, {}: {room}", slots::HEIGHT + slots::GAP);
         assert!(model.0 > moved.0, "further right with nothing written: {model:?} {moved:?}");
+    })
+    .unwrap();
 
-        // The words taken out again: the microphone is back in Send's place.
-        write(window, cx, &view, "");
+    // The words taken out again: the microphone is back in Send's place.
+    cx.update_window(handle, |_, window, cx| write(window, cx, &view, "")).unwrap();
+    settle(cx, handle);
+    cx.update_window(handle, |_, window, cx| {
         let again = drawn_in(window, cx, 900.0);
         assert!(!again.contains_key("chat-send") && at(&again, "chat-voice") == mic, "{:?}", names_with(&again, "chat-"));
     })

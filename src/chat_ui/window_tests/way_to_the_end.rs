@@ -28,6 +28,11 @@ fn at(boxes: &BTreeMap<String, Box4>, name: &str) -> Box4 {
     *boxes.get(name).unwrap_or_else(|| panic!("{name} is drawn: {:?}", names_with(boxes, "chat-")))
 }
 
+/// The round button itself: what a script knows as `chat-latest` is the box inside its ring of one point (the content box), so the button is that box and the ring around it.
+fn outer(inside: Box4) -> Box4 {
+    (inside.0 - 1.0, inside.1 - 1.0, inside.2 + 2.0, inside.3 + 2.0)
+}
+
 /// The border of each quad that lies wholly in `of`, as (width in points, colour): what a ring is.
 fn rings_in(window: &Window, of: Box4) -> Vec<(f32, gpui_kit::Hsla)> {
     let scale = window.scale_factor();
@@ -49,7 +54,7 @@ fn rings_in(window: &Window, of: Box4) -> Vec<(f32, gpui_kit::Hsla)> {
 fn the_way_to_the_end_is_a_round_arrow_of_24_with_a_ring_and_no_fill_and_no_word_in_the_middle_where_the_pill_stood(cx: &mut TestAppContext) {
     let opened = opened_above(cx);
     let up = drawn(cx, &opened);
-    let (list, way) = (opened.read(cx), at(&up, "chat-latest"));
+    let (list, way) = (opened.read(cx), outer(at(&up, "chat-latest")));
     assert!((way.2 - 24.0).abs() <= 0.5 && (way.3 - 24.0).abs() <= 0.5, "the way to the end is a round button of 24, with no word to make it wider: {way:?}");
     let middle_of_list = list.left + list.width / 2.0;
     assert!((way.0 + way.2 / 2.0 - middle_of_list).abs() <= 1.5, "it stands in the middle of the list: {way:?} in a list at {} that is {} wide", list.left, list.width);
@@ -76,7 +81,7 @@ fn what_has_come_while_the_reader_was_above_is_a_count_on_the_top_right_corner_i
     });
     opened.settle(cx, 100);
     let up = drawn(cx, &opened);
-    let (way, count) = (at(&up, "chat-latest"), at(&up, "chat-latest-count"));
+    let (way, count) = (outer(at(&up, "chat-latest")), at(&up, "chat-latest-count"));
     assert!(up.contains_key("chat-latest-3"), "the way to the end is told how many are new: {:?}", names_with(&up, "chat-latest"));
     assert!((count.3 - 14.0).abs() <= 0.5 && count.2 >= 14.0 - 0.5, "the count is 14 high and at least as wide: {count:?}");
     assert!(count.0 + count.2 > way.0 + way.2 && count.1 < way.1, "it stands on the top right corner of the button: {count:?} on {way:?}");
@@ -92,7 +97,7 @@ fn what_has_come_while_the_reader_was_above_is_a_count_on_the_top_right_corner_i
 #[gpui_kit::test]
 fn the_way_to_the_end_is_washed_with_the_ink_at_8_per_cent_under_the_pointer_and_a_rest_on_it_says_what_it_is(cx: &mut TestAppContext) {
     let opened = opened_above(cx);
-    let way = at(&drawn(cx, &opened), "chat-latest");
+    let way = outer(at(&drawn(cx, &opened), "chat-latest"));
     let (x, y) = middle(way);
     move_to(cx, opened.handle, x, y);
     cx.update_window(opened.handle, |_, window, _| {
