@@ -11,6 +11,9 @@ use gpui_kit::{DismissEvent, Modifiers, MouseButton, ScrollDelta, ScrollEvent};
 use std::cell::Cell;
 use std::rc::Rc;
 
+// The bar over the picture in a window of Windows: read in its own file.
+mod windows_bar;
+
 /// A real PNG of this size, in a folder of this run's own.
 fn png(name: &str, width: u32, height: u32) -> PathBuf {
     let dir = crate::testkit::scratch::dir("picture-viewer");
