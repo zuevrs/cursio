@@ -107,3 +107,41 @@ fn a_skills_folder_that_cannot_be_written_still_fails_that_agent_with_its_line(c
     assert!(why.starts_with("  failed: Claude Code could not be set up: ") && why.contains("denied") && why.ends_with('.'), "{why}");
     finish(&home);
 }
+
+/// What earlier Cursio windows left. Claude Code's skill is a link into the library of a window that was thrown away; Codex's leads to another Cursio's copy that is still there; Cursor
+/// Agent's is a link of the person's own into their dotfiles. The first is made again to this window's library without a question, the other two stay as they are, and none of the three
+/// is red.
+#[cfg(unix)]
+#[gpui_kit::test]
+fn links_of_earlier_windows_are_made_again_when_their_library_is_gone_and_stay_when_it_is_there_or_is_not_a_library(cx: &mut TestAppContext) {
+    let (home, places) = home_of("left-alone-earlier");
+    let gone = home.join("trial-window/home/library/skills/cursio");
+    let there = home.join("other-cursio/library/skills/cursio");
+    std::fs::create_dir_all(&there).unwrap();
+    std::fs::write(there.join("SKILL.md"), "another Cursio's").unwrap();
+    let own = home.join("dotfiles/cursio-skill");
+    std::fs::create_dir_all(&own).unwrap();
+    std::fs::write(own.join("SKILL.md"), "mine").unwrap();
+    let agents = [(Agent::Claude, &gone), (Agent::Codex, &there), (Agent::Cursor, &own)];
+    for (agent, target) in agents {
+        folder_of(&home, agent);
+        let skills = skills_of(&places, agent).unwrap();
+        std::fs::create_dir_all(&skills).unwrap();
+        std::os::unix::fs::symlink(target, skills.join("cursio")).unwrap();
+    }
+    let rows: Vec<Row> = agents.iter().map(|(agent, _)| ready(*agent)).collect();
+    let (_guard, handle, view) = welcome_window(cx, rows, Some(places.clone()), WIDE);
+    let (heard, _listening) = listen(cx, &view);
+    click(cx, handle, &view, "welcome-next");
+    let heard = std::mem::take(&mut *heard.borrow_mut());
+    assert!(matches!(&heard[..], [Heard::Continued { .. }]), "one Continue closes the welcome: {heard:?}");
+    assert!(cx.update(|cx| view.read(cx).failed.is_empty()), "nothing is red");
+    let link_of = |agent| skills_of(&places, agent).unwrap().join("cursio");
+    assert_eq!(std::fs::read_link(link_of(Agent::Claude)).unwrap(), places.library.skill_dir("cursio"), "the link to a gone library leads to this one now");
+    assert!(link_of(Agent::Claude).join("SKILL.md").is_file(), "and the agent reads the skill through it");
+    assert_eq!(std::fs::read_link(link_of(Agent::Codex)).unwrap(), there, "another Cursio's copy is left alone");
+    assert_eq!(std::fs::read_to_string(there.join("SKILL.md")).unwrap(), "another Cursio's");
+    assert_eq!(std::fs::read_link(link_of(Agent::Cursor)).unwrap(), own, "so is a link of the person's own");
+    assert_eq!(std::fs::read_to_string(own.join("SKILL.md")).unwrap(), "mine");
+    finish(&home);
+}
