@@ -143,7 +143,8 @@ impl Workspace {
     }
 
     /// Whether the list is away as the window sees it now: put away by its button, the palette or a swipe, in a window wide enough to have had it
-    /// (`model::width`), and not one that hides itself (that one has its drawer and its own way back). The bar draws what it draws for it.
+    /// (`model::width`), and not one that hides itself (that one has its drawer and its own way back). The bar draws what it draws for it. This says where the list is in the
+    /// layout: the pointer at the left edge brings a list that was put away out as a drawer over the window as it stands too (`drawer_on`, `sidebar_hide.rs`), and that moves nothing here.
     pub(super) fn list_put_away(&self, window_width: f32) -> bool {
         self.vertical() && self.sidebar.away && !self.list_hides(window_width) && self.list_room(window_width) > 0.0
     }

@@ -2682,8 +2682,8 @@ impl Workspace {
             if self.sidebar.activity { ", activity" } else { "" },
             model::unread(&rows)
         );
-        // A list that hides itself says whether its drawer is up and what brought it, for a script that waits for it (`sidebar_hide.rs`).
-        if self.tabs_hide_on() {
+        // A list that hides itself, or that a hand put away, says whether its drawer is up and what brought it, for a script that waits for it (`sidebar_hide.rs`).
+        if self.drawer_on() {
             out.push_str(&format!("  {}\n", self.describe_hiding()));
         }
         // The top buttons that show only under the pointer say whether the window hides them now and whether the pill is up (`chrome_pill.rs`); nothing is said for `always`.
