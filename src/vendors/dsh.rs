@@ -195,6 +195,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another dsh on it" },
     air: &[],
+    // Its `session/new` answers the models, but the session it makes is a folder on disk at once (`src/asked.rs`, `src/sessions/no_turn_tests.rs`) and dsh can close a session and
+    // not delete one: a one-shot read would leave a session in the person's list.
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::None { why: "its session/new writes a session folder at once and it has no session/delete to take it away" },
 };
 
 /// What kind each of dsh's modes is (`mode_look`), for the dsh that sends modes (the two rows of `mode_power`): `plan` plans, `agent` says nothing of asking.

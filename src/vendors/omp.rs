@@ -212,6 +212,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another omp on it" },
     air: &[],
+    // `omp models --json` prints one line of JSON and starts no session (its own `omp models --help`). Not a one-shot: the recorded `session/list` right after a `session/new`
+    // answers one session and omp has no `session/delete`, so a one-shot would leave a row in the Sessions panel.
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::Command { argv: &["models", "--json"], parse: super::model_list::Parse::OmpJson },
 };
 
 /// What kind each of omp's two modes is (`mode_look`): `plan` is "read-only planning mode that drafts a plan to a markdown file before any code changes" (its own words,

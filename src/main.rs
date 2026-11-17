@@ -485,6 +485,8 @@ mod file_icon_colour;
 mod theme_editor_ui;
 // What a terminal would act on in a stranger's text, read by ONE grammar for the places that read it.
 mod escapes;
+// The models of an agent that no Thread of the window has run, read for the first menu's tab of that agent (build322). It is of the window's build by its own first line.
+mod models_probe;
 
 use wire::Request;
 

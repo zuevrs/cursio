@@ -197,6 +197,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Server { attach: &["attach", "{address}", "--session", "{id}"], password: Some("OPENCODE_SERVER_PASSWORD") },
     air: &[],
+    // `opencode models` prints one `provider/model` on each line (its own `--help`) and starts no session. No one-shot: it keeps its sessions where only it can read them
+    // and no wire of it is recorded.
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::Command { argv: &["models"], parse: super::model_list::Parse::Slugs },
 };
 
 /// What kind each of OpenCode's agents is when it is shown as a mode (`mode_look`): `plan` has the edit tools off and plans; `build` is its own agent, which no frame says

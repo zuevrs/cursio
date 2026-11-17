@@ -197,6 +197,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::SharedServer),
     air: &["sessionFailure", "recommendedValue"],
+    // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
+    // (`codex-2.3.0-handshake.jsonl`).
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::OneShot,
 };
 
 /// What kind each of Codex's modes is (`mode_look`), from the words of its own presets (the adapter's options in `chat_options.rs`): Read-only, Workspace access "edit

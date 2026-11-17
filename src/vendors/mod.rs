@@ -178,6 +178,9 @@ mod claude_compact_head_tests;
 pub mod refusal;
 #[cfg(test)]
 mod refusal_tests;
+// How an agent's models are read with no Thread of it (`models_probe`, build322): what the first menu's tab of ANOTHER agent lists. Only the window reads it.
+#[cfg(feature = "gui")]
+pub mod model_list;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -511,6 +514,11 @@ pub struct VendorSpec {
     /// and exactly the ones that something in the Thread reads (`build317`: `sessionFailure`, `recommendedValue`). Empty for an agent with no such bridge: its `initialize` is then byte for byte what it
     /// was before, with no `jetbrains` word in it. A new fact about which extension a bridge takes goes here, in the card of that agent.
     pub air: &'static [&'static str],
+    /// How the agent's models are read with no Thread of it (`model_list`, build322): a command of its own program that prints them, a one-shot connection that makes a session
+    /// and lets go of it, or none, with the reason. The first menu's tab of this agent lists them when a Thread of it never did (`models_probe`); a way that would leave a
+    /// session in a person's list is never put here.
+    #[cfg(feature = "gui")]
+    pub model_list: model_list::ModelList,
 }
 
 /// What a card's `typical_start_secs` is when its agent has no start that is known to take long.

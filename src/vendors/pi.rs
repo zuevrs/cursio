@@ -192,6 +192,10 @@ pub const SPEC: VendorSpec = VendorSpec {
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "a session that runs can only be opened again by starting another pi on it" },
     air: &[],
+    // `pi --list-models` prints a table of provider, model and four more columns, and starts no session (its own `--help`). The one recorded wire is the signed-out refusal, so
+    // what a signed-in `session/new` leaves behind is not known and no one-shot is made.
+    #[cfg(feature = "gui")]
+    model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
