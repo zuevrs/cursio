@@ -1460,7 +1460,7 @@ impl ChatView {
             StopLook::Force => "chat-force-stop",
         };
         // Stopping is the quieter ink: the button is not to be pressed until the turn is over.
-        let ink = if stopping { dim(theme) } else { colours.text };
+        let ink = if stopping { stopping_ink(&colours) } else { colours.text };
         let mark = if stopping { "chat-stopping-mark" } else { "chat-stop-mark" };
         let button = div()
             .id(id)
