@@ -847,6 +847,7 @@ mod start_matrix_process;
 mod start_words_run;
 mod start_words_oem;
 mod start_words_exit;
+mod start_words_sites;
 mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
