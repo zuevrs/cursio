@@ -178,7 +178,13 @@ pub(super) fn each_line(reader: impl std::io::Read, most: usize, each: impl FnMu
 /// `each_line`, which says through `holding` that it holds a line, from the moment the line is whole until `each` is done with it: the thread that
 /// waits for an agent asks it, once the agent is gone, to tell a reader at work on what the agent said from one that waits on a pipe that nobody
 /// says anything on (`wait_for_last_words`).
-pub(super) fn each_line_holding(reader: impl std::io::Read, most: usize, holding: &AtomicBool, mut each: impl FnMut(String, bool) -> bool) {
+pub(super) fn each_line_holding(reader: impl std::io::Read, most: usize, holding: &AtomicBool, each: impl FnMut(String, bool) -> bool) {
+    each_line_as(reader, most, holding, |bytes| String::from_utf8_lossy(bytes).into_owned(), each);
+}
+
+/// `each_line_holding`, with the text of a line made by `text` from its bytes: what a program says in the code page of its computer is read in that page
+/// (`talk_text`, `printed_text`) and is not made into replacement characters.
+pub(super) fn each_line_as(reader: impl std::io::Read, most: usize, holding: &AtomicBool, text: impl Fn(&[u8]) -> String, mut each: impl FnMut(String, bool) -> bool) {
     let mut reader = BufReader::new(reader);
     let mut bytes = Vec::new();
     loop {
@@ -188,7 +194,7 @@ pub(super) fn each_line_holding(reader: impl std::io::Read, most: usize, holding
             Ok(crate::far::LineRead::Long) => true,
         };
         holding.store(true, Ordering::Release);
-        let more = each(String::from_utf8_lossy(&bytes).into_owned(), long);
+        let more = each(text(&bytes), long);
         holding.store(false, Ordering::Release);
         if !more {
             return;
@@ -215,6 +221,71 @@ pub(super) fn wait_for_last_words(done: impl Fn() -> bool, holding: impl Fn() ->
         }
         std::thread::sleep(Duration::from_millis(10));
     }
+}
+
+/// `bytes` as text: as they are when they are UTF-8, else as the code page `page` has them. What a program of Windows prints on a console is in the OEM page of the
+/// computer (866 on a Russian one), and read as UTF-8 it is only replacement characters. Where there is no page (not Windows), or the system cannot read the bytes in
+/// it, what is not UTF-8 is `\u{fffd}`, as `each_line` has it.
+pub(super) fn line_text(bytes: &[u8], page: Option<u32>) -> String {
+    if let Ok(text) = std::str::from_utf8(bytes) {
+        return text.to_string();
+    }
+    page.and_then(|page| in_page(bytes, page)).unwrap_or_else(|| String::from_utf8_lossy(bytes).into_owned())
+}
+
+/// A line of an agent's error output, where its talk is, as text.
+fn talk_text(bytes: &[u8]) -> String {
+    line_text(bytes, oem_page())
+}
+
+/// A line of an agent's standard output as text: a message is JSON, which is UTF-8 (what is damaged in one is damaged, as `each_line` has it), and any other line is
+/// what a program prints, which is read as its error output is.
+fn printed_text(bytes: &[u8]) -> String {
+    if bytes.trim_ascii_start().starts_with(b"{") { String::from_utf8_lossy(bytes).into_owned() } else { talk_text(bytes) }
+}
+
+/// The code page that the programs of this computer print in on a console: Windows' OEM page. None where there is no such thing (not Windows), and where it is UTF-8
+/// itself, for bytes that are not UTF-8 are then not text of that page either.
+#[cfg(windows)]
+pub(super) fn oem_page() -> Option<u32> {
+    const UTF8: u32 = 65001;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetOEMCP() -> u32;
+    }
+
+    // SAFETY: the call takes nothing and says the number of a setting of the system.
+    let page = unsafe { GetOEMCP() };
+    (page != 0 && page != UTF8).then_some(page)
+}
+
+#[cfg(not(windows))]
+pub(super) fn oem_page() -> Option<u32> {
+    None
+}
+
+/// `bytes` as the code page `page` has them, as text; none when the system has no such page or cannot read them in it.
+#[cfg(windows)]
+fn in_page(bytes: &[u8], page: u32) -> Option<String> {
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn MultiByteToWideChar(page: u32, flags: u32, from: *const u8, from_len: i32, to: *mut u16, to_len: i32) -> i32;
+    }
+
+    let from_len = i32::try_from(bytes.len()).ok().filter(|len| *len > 0)?;
+    // SAFETY: with no room for an answer the call only counts the letters that `from_len` bytes make, and reads no more bytes than that.
+    let room = unsafe { MultiByteToWideChar(page, 0, bytes.as_ptr(), from_len, std::ptr::null_mut(), 0) };
+    let mut letters = vec![0u16; usize::try_from(room).ok().filter(|room| *room > 0)?];
+    // SAFETY: the call writes at most `room` letters, which is the room that `letters` has, and reads the same bytes as before.
+    let made = unsafe { MultiByteToWideChar(page, 0, bytes.as_ptr(), from_len, letters.as_mut_ptr(), room) };
+    letters.truncate(usize::try_from(made).ok()?);
+    Some(String::from_utf16_lossy(&letters))
+}
+
+#[cfg(not(windows))]
+fn in_page(_: &[u8], _: u32) -> Option<String> {
+    None
 }
 
 /// How much of what an agent said may be waiting to be taken up by the engine: past it the readers stop reading, the pipes fill, and
@@ -813,7 +884,7 @@ pub(super) fn start_agent_logged(
 
     let (log_tx, log_retired, log_backlog) = (tx.clone(), retired.clone(), backlog.clone());
     let log = std::thread::spawn(move || {
-        each_line(errors, MOST_TALK, |line, _| {
+        each_line_as(errors, MOST_TALK, &AtomicBool::new(false), talk_text, |line, _| {
             if let Some(traffic) = traffic {
                 traffic.line(Way::Error, &line);
             }
@@ -827,7 +898,7 @@ pub(super) fn start_agent_logged(
     let holding = says_holding.clone();
     let says = std::thread::spawn(move || {
         // Once it is let go of, what it says is emptied and not heard (an agent whose pipe is full is stuck, not gone).
-        each_line_holding(from_agent, MOST_MESSAGE, &holding, |line, long| {
+        each_line_as(from_agent, MOST_MESSAGE, &holding, printed_text, |line, long| {
             if let Some(traffic) = traffic {
                 traffic.line(Way::From, &line);
             }
