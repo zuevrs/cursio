@@ -8,7 +8,6 @@
 //! card in `vendors`, and a test of the window puts the two side by side.
 
 use super::Agent;
-use super::stand::Stand;
 use crate::agents_health::{self, Found, Grade, Health, Kind};
 use crate::firstrun::{self, Row};
 
@@ -360,6 +359,7 @@ mod tests {
     use super::*;
     use crate::firstrun::Probe;
     use crate::welcome::Standing as Hooks;
+    use crate::welcome::stand::Stand;
     use std::path::PathBuf;
 
     /// An agent as the first run found it: `here` or not, and what it said of being signed in (`None`: it cannot say).
