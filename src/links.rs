@@ -24,6 +24,8 @@ pub mod apps;
 mod apps_tests;
 #[cfg(test)]
 mod ends_tests;
+#[cfg(test)]
+mod odd_names_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;
