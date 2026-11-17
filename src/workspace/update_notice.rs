@@ -88,24 +88,21 @@ pub(super) fn dot_alone(window_width: f32) -> bool {
     window_width < crate::sidebar::WINDOW_LEAST
 }
 
-/// The most newer things whose chip of marks the foot of the list draws (his A858, the study `research95`: while the list stands in the layout the mark stands in its foot, between
-/// the funnel and the one menu). The foot is the narrowest place of the window, and the chip of four things, with its `+N`, is the widest it has, so from four the mark is its dot
-/// alone there, as it is in a narrow window (`dot_alone`).
-pub(super) const FOOT_CHIP_MOST: usize = 3;
-
 /// What the foot keeps for what is not the chip, in points: the margins at both ends, the funnel, the one menu and the plus (a button of the bar's size each), the gap that each of
-/// the two last has before it, and `SM` of room between the funnel and the chip, so that the chip never touches it.
+/// the two last has before it, and `SM` of room between the funnel and the chip, so that the chip never touches it. While the list stands in the layout the mark stands in the foot,
+/// between the funnel and the one menu (his A858, the study `research95`).
 const FOOT_KEEPS: f32 = 2.0 * super::sidebar::FOOT_SIDE
     + 3.0 * crate::design::rhythm::CONTROL
     + 2.0 * crate::design::rhythm::BETWEEN_BUTTONS
     + controls::SM;
 
-/// Whether the mark is its dot alone in the foot of a list `column` points wide for `count` newer things: from four of them (`FOOT_CHIP_MOST`), and wherever the chip would leave
-/// less than `FOOT_KEEPS` of the column to the rest of the foot (the list at its least, 200 points, has room for two marks and not for three). While the Board's count stands by
-/// the funnel (`board_count`, `sidebar::FUNNEL_COUNT_ROOM`) the foot has that much less for the chip.
+/// Whether the mark is its dot alone in the foot of a list `column` points wide for `count` newer things: only where the chip would leave less than `FOOT_KEEPS` of the column to
+/// the rest of the foot (the list at its least, 200 points, has room for two marks and not for three; the usual 240 has it for three marks and `+N`, which is as wide as the chip gets,
+/// however many things are newer). It was the dot from four things whatever the column was, and the owner asked where the marks had gone (his A960, 2026-11-17 10:58, with five agents
+/// behind). While the Board's count stands by the funnel (`board_count`, `sidebar::FUNNEL_COUNT_ROOM`) the foot has that much less for the chip.
 pub(super) fn foot_dot(count: usize, column: f32, board_count: bool) -> bool {
     let kept = FOOT_KEEPS + if board_count { super::sidebar::FUNNEL_COUNT_ROOM } else { 0.0 };
-    count > FOOT_CHIP_MOST || chip_width(count) > column - kept
+    chip_width(count) > column - kept
 }
 
 /// What the mark takes of the bar for `count` newer things (0 when it is not drawn) in the form it is drawn in, the dot alone (`dot`) or the chip of marks (`chip_width`, a gap after

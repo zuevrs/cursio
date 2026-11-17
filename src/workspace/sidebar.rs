@@ -2111,7 +2111,7 @@ impl Workspace {
         // the left end of the row and the group at the right.
         let more = (doors.more == chrome_buttons::Home::Foot).then(|| self.more_button("side-more", cx));
         // The mark of a newer Cursio or agent stands before the menu's button while the list is in the layout (his A858): the chip of the marks, or its dot alone where the column is
-        // too narrow for the chip or more than three things are newer (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
+        // too narrow for it (`update_notice::foot_dot`). The card (once for each version) and the list that the mark opens stay where they were.
         let update = if doors.update == Some(chrome_buttons::Home::Foot) {
             self.render_update_mark(update_notice::foot_dot(self.update_mark_count(), width, board_count), window, cx)
         } else {
