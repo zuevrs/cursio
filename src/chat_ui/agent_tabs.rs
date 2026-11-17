@@ -6,9 +6,10 @@
 //! lit tab lists for a query (`entries`), which rows the first menu keeps under the tab row (`rows_for`) and whether a model goes along with a switch of the
 //! agent (`carries`). `model_menu::tabs_view` draws it.
 //!
-//! What the window knows of ANOTHER agent's models is what a Thread of that agent listed, in this run or in an earlier one (`small_jobs::listed`: the last list is kept
-//! on disk, and a list that is from an earlier run says when it was seen); no card carries a list. A tab of an agent that has never told anything has no list to show and
-//! no list is made up: it has the one row `Continue with Codex`. The last tab is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are
+//! What the window knows of ANOTHER agent's models is what a Thread of that agent listed, in this run or in an earlier one, or what a read of the agent gave with no Thread at all
+//! (`small_jobs::listed`, `models_probe`: the last list is kept on disk, and a list that is from an earlier run says when it was seen); no card carries a list. Lighting the tab of
+//! an agent that has none asks for the read (`model_menu::tabs_view`), and while it goes on the tab says `Reading the models` with the row that goes on with the agent still under
+//! it. A tab of an agent that told nothing and whose read gave none has no list to show and no list is made up: it has the one row `Continue with Codex`. The last tab is a `+`: the agents that wait for a sign-in, the Terminal and `Add an agent`, which are
 //! not tabs (the owner's A871: the row `All agents` said the tab row again and was the one door to them).
 
 use super::agent_list::{AgentList, AgentRow};
@@ -47,11 +48,13 @@ pub(super) struct Who {
     pub(super) key: Option<&'static str>,
     /// The Thread is with it now.
     pub(super) own: bool,
+    /// The line that starts it, as the window's list of agents has it (empty where there is none): a read of its models over a connection of its own starts it as a Thread does.
+    pub(super) command: String,
 }
 
 impl Who {
     fn of(row: &AgentRow, own: bool) -> Who {
-        Who { id: row.id.clone(), name: row.name.clone(), key: crate::vendors::by_name(&row.name).map(|vendor| vendor.spec().key), own }
+        Who { id: row.id.clone(), name: row.name.clone(), key: crate::vendors::by_name(&row.name).map(|vendor| vendor.spec().key), own, command: row.command.clone() }
     }
 
     /// What a script knows the agent's tab by: `chat-model-tab-{slug}`.
@@ -101,7 +104,13 @@ pub(super) fn tabs(list: &AgentList) -> Option<Tabs> {
         Some(row) => agents.push(Who::of(row, true)),
         // The agent of the Thread is none of the list's rows (a program a person's own config names): it is still the one the Thread is with.
         None if !list.current.is_empty() => {
-            agents.push(Who { id: String::new(), name: list.current.clone(), key: crate::vendors::by_name(&list.current).map(|vendor| vendor.spec().key), own: true })
+            agents.push(Who {
+                id: String::new(),
+                name: list.current.clone(),
+                key: crate::vendors::by_name(&list.current).map(|vendor| vendor.spec().key),
+                own: true,
+                command: String::new(),
+            })
         }
         None => return None,
     }
@@ -164,6 +173,8 @@ pub(super) enum Entry {
     Nothing,
     /// A quiet line that is no row: the tab has nothing to list, and says why.
     Quiet(&'static str),
+    /// A quiet line that is no row, with a spinner before it: the models of the agent are being read now (`models_probe`), and the row that goes on with the agent stays under it.
+    Reading,
 }
 
 impl Entry {
@@ -212,6 +223,8 @@ pub(super) struct Facts<'a> {
     pub(super) starred: &'a dyn Fn(&str) -> Vec<String>,
     /// How long ago the list of another agent was seen, in words (`3d ago`), for the agent with this key where its list is from an earlier run and not from a Thread of this one.
     pub(super) when: &'a dyn Fn(&str) -> Option<String>,
+    /// Whether the models of the agent with this key are being read now (`models_probe::reading`).
+    pub(super) reading: &'a dyn Fn(&str) -> bool,
 }
 
 /// What tab `at` lists for `query`. A tab of the Thread's own agent lists what its menu of models always listed (Fast mode, the models by group, the starred ones first
@@ -253,7 +266,9 @@ fn own(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
 fn other(who: &Who, query: &str, facts: &Facts<'_>) -> Vec<Entry> {
     let listed = who.key.map(|key| (facts.seen)(key)).unwrap_or_default();
     if listed.is_empty() {
-        return vec![Entry::Continue(who.clone())];
+        // The models are being read: the list says so, and the row that goes on with the agent stays under the line (a person who has no need of a model need not wait for them).
+        let reading = who.key.is_some_and(|key| (facts.reading)(key));
+        return if reading { vec![Entry::Reading, Entry::Continue(who.clone())] } else { vec![Entry::Continue(who.clone())] };
     }
     let stars = who.key.map(|key| (facts.starred)(key)).unwrap_or_default();
     let words = model_search::words_of(query);

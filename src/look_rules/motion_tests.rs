@@ -38,6 +38,8 @@ const MOVES: &[(&str, &str, &str, &str)] = &[
     ("src/chat_ui/cards.rs", "spinner 1", "-", "the card of an agent that is on its way up: a start, with no live line yet, and the pill's own start is the other"),
     ("src/chat_ui/isolation.rs", "spinner 1", "-", "a worktree that is being made for the Thread: a job of the machine and not the agent's work"),
     ("src/chat_ui/live_line.rs", "shimmer 1", "line 1", "the live line: the one thing that moves for the Thread in front"),
+    // MENDED to the new fact (build322): the first menu's tab of an agent whose models are being read draws the arc once, in the line `Reading the models`.
+    ("src/chat_ui/model_menu/tabs_view.rs", "spinner 1", "-", "the wait of a read of another agent's models for its tab of the first menu: a job of the machine that ends by itself, and no agent is at work in a Thread"),
     ("src/chat_ui/omp_settings/sheet.rs", "spinner 1", "-", "a setting of omp that is being saved: a write, not the agent's work"),
     ("src/chat_ui/rich.rs", "spinner 2, shimmer 1", "-", "inside the rows of a Thread: the verb of a tool that runs, the step of a plan that is doing and the roster of helpers, named for the next look"),
     ("src/chat_ui/rows.rs", "shimmer 1", "-", "inside the rows of a Thread: the words of a thought that goes on, named for the next look"),
