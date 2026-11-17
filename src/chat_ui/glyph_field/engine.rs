@@ -1,5 +1,5 @@
 //! The glyph field's life as arithmetic of a seed and a time, so that it is the same wherever and whenever it is asked. Nothing here is kept between two
-//! asks (as in `mascot::engine`): a cell and an instant give the letter it shows and how lit it is, so a frame of a window and a picture of a script are the
+//! asks: a cell and an instant give the letter it shows and how lit it is, so a frame of a window and a picture of a script are the
 //! same function, and a test can walk a minute of the field in a blink.
 //!
 //! Two layers share one grid of cells (`CELL_W` by `CELL_H` points, one letter or digit in each). The NEUTRAL layer is the cells that the noise lets stand,

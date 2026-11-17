@@ -4,7 +4,7 @@
 //! The study is `design30_thread_glyph_field` (the owner's «хочу как на видео сделать фон для треда»); this is its way A: the room of a Thread that has no
 //! message yet, the first message takes it away in 400 ms, and the key `thread_background` (`glyphs`, the default, or `off`) turns it off.
 //!
-//! It is built in four slices that mirror the corner creature's (`mascot`): `engine` is the field's life as arithmetic of a seed and a time (a cell and an
+//! It is built in four slices: `engine` is the field's life as arithmetic of a seed and a time (a cell and an
 //! instant in, the letter it shows and how lit it is out), `rhythm` decides WHICH moment is shown and what asks the window for a frame (it moves only while the
 //! window is in front and the pane has the keyboard, rests after twenty seconds of quiet and then asks for nothing), `wake` keeps what the clicks have done
 //! (the field answers a click on the room: a ring begins at the place of the click and travels out, as in the owner's video, `build246_glyph_field_pointer`),

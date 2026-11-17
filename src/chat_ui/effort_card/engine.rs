@@ -1,6 +1,6 @@
 //! The show at the top stop of the track, as arithmetic: a kind, a seed and a time go in, the light of each cell of a small grid comes out. No
 //! window and no clock are in this file, so that every number of it is pinned by a test, and the same seed at the same time is the same
-//! picture on every machine (the mascot's engine is the pattern: `chat_ui::mascot::engine`).
+//! picture on every machine (the glyph field's engine is the pattern: `chat_ui::glyph_field::engine`).
 //!
 //! The grid is four rows high and about as many columns as the track has room for (never more than `MOST_COLS`): a cell is a small square, its
 //! light is 0 (off, a faint dot is still drawn) to 1 (hot), and the painter makes one canvas of them, never a view for each cell. Each of the

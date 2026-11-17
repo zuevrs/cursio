@@ -1,7 +1,7 @@
 //! The legibility table of the glyph field: in every scheme, over twenty seeds and twelve instants of the show (the calm rings at their brightest and, at
 //! every third instant, the rings of four clicks as well), the strongest ink the field ever puts under the Thread's words (the neutral layer at the top of its
-//! breath, and the most lit cell) leaves them what the look asks of them, and under the plain look nothing that the field draws has a hue. The greeting, the
-//! field's text and the corner creature are all the text's colours (`text`, `text_dim`, `text_faint`) over the pane, so the table asks it of the
+//! breath, and the most lit cell) leaves them what the look asks of them, and under the plain look nothing that the field draws has a hue. The greeting and the
+//! field's text are all the text's colours (`text`, `text_dim`, `text_faint`) over the pane, so the table asks it of the
 //! words by colour and of the whole pane: the place of the room's words changes with the window, the ink under them cannot be stronger than the field's strongest.
 
 use super::engine::{BREATH, Cell, Field, Moment, Ring, Wake, grid, seconds_of, static_of};

@@ -225,7 +225,7 @@ pub fn starts_empty(log: &ChatLog) -> bool {
     takes_words_while_starting(log) && starts_quietly(log)
 }
 
-/// Whether the room of a Thread has its animation: the field of glyphs behind it and the creature of its corner. The plain empty room has them
+/// Whether the room of a Thread has its animation: the field of glyphs behind it. The plain empty room has it
 /// (`plain_fresh`), and so does the start of a Thread in which nothing was said (`starting`: `starts_empty`) that no state covers (`covered`) and
 /// that did not begin anew (`anew`: that room has its field at the foot and no animation of this kind, whether the agent is up or not). Until this
 /// the room of a start was bare for as long as the agent took to come up (dsh needs 5 to 10 s) and the animation came with everything else; now

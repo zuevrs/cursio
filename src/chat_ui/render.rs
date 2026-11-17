@@ -147,7 +147,7 @@ impl ChatView {
         }
         // The new tab's page (`start_page`) names its tiles `chat-start-*`, and they are drawn again in each frame of the page.
         forget_named("chat-start-");
-        // A Thread that is the new tab's page draws nothing of itself: no row, no field, no list, no creature. The page is a view of its own that fills the pane, and the
+        // A Thread that is the new tab's page draws nothing of itself: no row, no field, no list. The page is a view of its own that fills the pane, and the
         // keyboard handle that the field has is the page's.
         if let Some(state) = &self.page {
             if state.page.read(cx).has_tiles(cx) {
@@ -837,15 +837,14 @@ impl ChatView {
                 )
             })
         };
-        // The room has its animation, the field of glyphs behind it and the creature of its corner, while nothing was said in the Thread and no state covers it:
+        // The room has its animation, the field of glyphs behind it, while nothing was said in the Thread and no state covers it:
         // in the plain empty room, and from the first frame of a start, while the agent is still on its way (`chat_states::room_is_alive`; a start that is covered
         // by a state, or that is a Thread that began anew, has none until the agent is up, as it never had).
+        // His word of 2026-11-17 (A949h): the creature that stood in the lower right corner of this room is out; the room has the field and nothing else.
         let alive = {
             let terminal = terminal.read(cx);
             chat_states::room_is_alive(plain_fresh, terminal.chat().is_some_and(chat_states::starts_empty), covered, terminal.began_anew())
         };
-        // The creature of the corner: only in an empty Thread with its field in the middle and no sheet over it.
-        let (composer, hang, creature) = mascot::paint::room(self, alive && middle && self.omp_sheet.is_none() && self.agent_sheet.is_none() && self.picker_sheet.is_none(), composer, hang, window, cx);
         // The field of glyphs behind the room: in an empty Thread, wherever the field stands (a list of offers that puts it at the
         // foot does not take the background away: it would dissolve and begin again each time a slash is typed). A sheet over the pane does: it covers the
         // room, and the field would be painted under it for nothing.
@@ -858,7 +857,6 @@ impl ChatView {
                 .flex()
                 .flex_col()
                 .children(backdrop)
-                .children(creature)
                 // words-allow: A key context of the keymap (a permission waits for Tab), never read as words; the bindings name it
                 .key_context(selection::key_context(if self.ask.permit { "Chat Permit" } else { "Chat" }, self.bar_is_up()))
                 // A press anywhere on the Thread that nothing inside took gives the keyboard to the field and tells the window which pane it is (`press_focus`).
