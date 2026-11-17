@@ -75,6 +75,8 @@ mod windows_folders_tests;
 // The sessions of a project whose folder has Cyrillic letters, a space or the marks of a shell in its name, filed by each agent as its card says.
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(all(test, windows))]
+mod case_tests;
 // Cursor Agent's Thread store as the bridge sees it (`cursor_store`): whether a Thread has said anything, and the job of bringing a session over.
 pub mod cursor_live;
 // What the last exchanges of a session said, read from the agent's own file at the moment a Thread goes back to it (build89).

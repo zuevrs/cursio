@@ -1617,13 +1617,21 @@ pub(crate) fn without_program_extension(name: &str) -> &str {
 }
 
 /// What follows `prefix` at the start of the name of a folder, the folder that an agent made for a project (Claude Code's `C--Users-me-app`, omp's and Pi's
-/// `--C--Users-me-app--`): the name is made of the place's own letters, and on Windows a letter in the one case is the same in the other. The drive letter of a place
-/// is the one the terminal that the agent ran in gave it (`c:` or `C:`), and the disk keeps the folder under the case it was first made with; on a Unix the names
-/// are as they are, and this is `strip_prefix`. None where the name does not begin so (or the prefix ends inside a letter of it).
+/// `--C--Users-me-app--`): the name is made of the place's own letters, and on Windows a letter in the one case is the same in the other, of any alphabet and not of ASCII alone (a folder
+/// called `Проект` is the folder `проект`, as `os_fs::same_place` has it). The drive letter of a place is the one the terminal that the agent ran in gave it (`c:` or `C:`), and the
+/// disk keeps the folder under the case it was first made with; on a Unix the names are as they are, and this is `strip_prefix`. None where the name does not begin so.
 pub(crate) fn after_name<'a>(name: &'a str, prefix: &str) -> Option<&'a str> {
-    let head = name.get(..prefix.len())?;
-    let same = if cfg!(windows) { head.eq_ignore_ascii_case(prefix) } else { head == prefix };
-    same.then(|| &name[prefix.len()..])
+    if !cfg!(windows) {
+        return name.strip_prefix(prefix);
+    }
+    let mut rest = name.char_indices();
+    for wanted in prefix.chars() {
+        let (_, found) = rest.next()?;
+        if found != wanted && !found.to_lowercase().eq(wanted.to_lowercase()) {
+            return None;
+        }
+    }
+    Some(rest.next().map_or("", |(at, _)| &name[at..]))
 }
 
 /// Looks up a vendor by an executable name or path (`"claude"`, `"/usr/local/bin/claude-agent-acp"`, `"cursor-agent"`, `"codex.cmd"`, …).
