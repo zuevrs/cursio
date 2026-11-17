@@ -128,10 +128,11 @@ fn the_press_on_a_thread_gives_its_pane_the_keyboard(cx: &mut TestAppContext, fi
     assert!(keyboard_in(cx, handle, &workspace, SECOND), "and its field has the keyboard");
     assert!(!keyboard_in(cx, handle, &workspace, FIRST), "the pane beside has let go of it");
 
-    // A press on a button of the second Thread that keeps the keyboard where it was (Send says so with `prevent_default`) does what it did and moves nothing.
+    // A press on a button of the second Thread that keeps the keyboard where it was (the round button in Send's place, the microphone while nothing is written, says so with `prevent_default`;
+    // mended to the new fact, the owner's A959, P2) does what it did and moves nothing.
     give_the_keyboard_to(cx, handle, &workspace, FIRST);
     assert_eq!((focused_pane(cx, &workspace), keyboard_in(cx, handle, &workspace, FIRST)), (FIRST, true), "back at the first");
-    let send = in_pane(cx, handle, SECOND, "chat-send");
+    let send = in_pane(cx, handle, SECOND, "chat-voice");
     click_at(cx, handle, send[0] + send[2] / 2.0, send[1] + send[3] / 2.0);
     cx.update_window(handle, |_, window, cx| window.render_frame(cx)).expect("the window is open");
     assert_eq!(focused_pane(cx, &workspace), FIRST, "a press on a button that keeps the keyboard does not make its pane the one in front");

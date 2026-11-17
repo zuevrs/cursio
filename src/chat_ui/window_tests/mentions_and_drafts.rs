@@ -1249,7 +1249,8 @@ fn a_chip_of_the_model_that_is_wider_than_the_row_says_less_in_the_order_of_its_
         // The form of the chip for each width, from the widest pane down: 0 the whole chip, 1 the mark with the level, 2 the mark alone; and whether the card is the row there (it is the stacked card
         // under a pane of about 268, `field::shape`).
         let mut seen: Vec<(f32, u8, bool)> = Vec::new();
-        for width in [900.0f32, 480.0, 420.0, 380.0, 360.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0] {
+        // (Mended to the new fact, the owner's A959, P2: the bare microphone is not in the row at rest, so the row stands down to about 236 and the widths go on to 200, where the card is the stacked one.)
+        for width in [900.0f32, 480.0, 420.0, 380.0, 360.0, 340.0, 320.0, 300.0, 280.0, 260.0, 240.0, 220.0, 200.0] {
             cx.update_window(handle, |_, window, cx| {
                 window.resize(gpui_kit::size(px(width), px(760.0)));
                 window.bounds_changed(cx);

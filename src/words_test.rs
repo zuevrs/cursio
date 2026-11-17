@@ -1462,10 +1462,12 @@ mod translations {
     /// row, and the one text that stays there is a `tr_const!`): Thread goes from 1300 to 1299 (the scanner of this file said so).
     /// `design62_blocks_cards_look` (his A949e) made the foot of the update list one faint line, `Looked 3 min ago`, written through `tr_f!`; the three bare texts it was made of
     /// (`New models often need the latest version.`, `Looked ... .` and `Settings, About turns the look off.`) are gone: Workspace goes from 2638 to 2635.
+    /// The foot of the field as the owner's A959 draws it writes its words through `tr!` and took the bare English of the old bar (the footer's tips, the plus's tip, the way to the end's words
+    /// `Latest` and `{n} new`) out of `src/chat_ui`: Thread goes from 1299 to 1295 (it was 1300 to 1296 on the tree that pack was written on; the other two lowerings above are not its own).
     const BARE_ENGLISH: [(&str, usize); 7] = [
         ("Workspace", 2635),
         ("Settings", 1915),
-        ("Thread", 1299),
+        ("Thread", 1295),
         ("Other window files", 941),
         ("Palette", 24),
         // MENDED to the new fact (design58_rail_modern_look over b1663): the card's old caption (`hint_of`), the line of facts and the glyph buttons' tips went out with the new head, chips and foot; the eight texts of the old caption that b1663 had moved to the table of keys leave only once, so the row is the pick's own count, 360 to 356, which is 4 above the 352 that stood before it.

@@ -844,7 +844,8 @@ fn a_split_of_a_thread_opens_the_page_beside_it_with_the_threads_agent_ringed_in
     assert_ne!(label_of(cx, &ws, 0), "New tab", "the tab has a Thread in it: it is not a new tab");
     let drawn = spots(cx, handle, "chat-start-");
     assert!(drawn["chat-start-page"][0] > 400.0, "the page is in the right half of the window: {:?}", drawn["chat-start-page"]);
-    for prefix in ["chat-field", "chat-input", "chat-send"] {
+    // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
+    for prefix in ["chat-field", "chat-input", "chat-voice"] {
         assert!(!spots(cx, handle, prefix).is_empty(), "{prefix}: the Thread at the left has its field");
     }
 }

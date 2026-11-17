@@ -8,7 +8,8 @@ use super::*;
 use crate::chat_options::fixtures;
 
 // (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, and the access chip is the foot line's.)
-const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode"];
+// (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send`.)
+const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -46,7 +47,7 @@ fn a_session_that_begins_in_auto_or_in_default_has_the_chip_of_its_mode_all_the_
         let (_guard, handle, _terminal, _view) = chat_window(cx, true, vec![hello("Claude Code"), said]);
         step(cx, handle, |window, cx| {
             let boxes = drawn_at(window, cx, 860.0);
-            assert_eq!(assert_the_bar(&boxes, case), WITH_MODE, "{case}: the plus, the model, the access chip, the voice and the send");
+            assert_eq!(assert_the_bar(&boxes, case), WITH_MODE, "{case}: the plus, the model, the access chip and the voice in Send's place");
             assert!(has_chip(&boxes), "{case}: the agent's own start is told like any other mode: {:?}", names_with(&boxes, "chat-"));
             // Mended for the owner's A933d: the chip is the one door to the mode, for the usual too, and the first menu has no row that says it again.
             click_on(window, cx, "chat-setting-model");

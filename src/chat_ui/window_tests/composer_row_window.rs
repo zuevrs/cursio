@@ -247,11 +247,12 @@ fn the_chain_stays_at_every_width_shrinks_from_the_right_and_the_model_is_in_the
     let (_guard, handle, _terminal, _view, _now) = thread_on(cx, &long, None);
     let narrow = step(cx, handle, |window, cx| drawn_at(window, cx, 400.0));
     assert!(narrow.contains_key("chat-where"), "under 420 the chain is still in the foot line: {:?}", names_with(&narrow, "chat-"));
-    assert!(narrow.contains_key("chat-setting-model") && narrow.contains_key("chat-send"));
+    // (Mended to the new fact, the owner's A959, P2: with nothing written the round button in Send's place is the microphone.)
+    assert!(narrow.contains_key("chat-setting-model") && narrow.contains_key("chat-voice"));
     let mut last = f32::MAX;
     for width in [1_100.0, 900.0, 700.0, 560.0, 480.0, 420.0, 400.0, 340.0, 300.0] {
         let boxes = step(cx, handle, |window, cx| drawn_at(window, cx, width));
-        assert!(boxes.contains_key("chat-setting-model") && boxes.contains_key("chat-send"), "{width}: the model and the send are never given up");
+        assert!(boxes.contains_key("chat-setting-model") && boxes.contains_key("chat-voice"), "{width}: the model and the round button in Send's place are never given up");
         let Some(chain) = boxes.get("chat-where").copied() else { continue };
         let field = boxes["chat-field"];
         assert!(chain.0 + chain.2 <= field.0 + field.2 - field::SIDE_CONTROLS + 0.5, "{width}: the chain ends inside the card's inner edge: {chain:?} {field:?}");

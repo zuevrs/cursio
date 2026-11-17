@@ -82,7 +82,11 @@ fn frame(view: &Entity<ChatView>, window: &mut Window, cx: &mut App, ms: u64) ->
 
 /// What is in the field, as a person's keys leave it.
 fn write(view: &Entity<ChatView>, text: &str, window: &mut Window, cx: &mut App) {
-    view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(text, window, cx)));
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| input.set_value(text, window, cx));
+        // As its change would leave the flag of being empty (the owner's A959, P2: it decides whether the round button in Send's place is the microphone or the arrow).
+        view.empty = text.trim().is_empty();
+    });
 }
 
 /// The frames of a move at these times (ms since the first, which is `0`).
@@ -252,11 +256,12 @@ fn a_change_that_the_pane_makes_is_passed_on_at_once_and_the_first_frames_of_a_c
     let _clock = widgets::step_clock_in_test();
     let (_guard, handle, view) = window_of(cx, 900.0, 700.0);
     assert_eq!(cx.update(|cx| view.read(cx).row.moved), None, "a card that came up has made no move: it was never seen to grow");
-    // The pane is made narrow (240: the text would have less than its floor beside the `+`, the model's mark, the mic and the send; mended with build305, the owner's A910: the model's
-    // chip is in the row and says less before the words go, so the row stands down to a pane of 268 points and it was 280 here): the card at rest is the stacked one there.
+    // The pane is made narrow (200: the text would have less than its floor beside the `+`, the model's mark and the microphone; mended with build305, the owner's A910: the model's
+    // chip is in the row and says less before the words go, so the row stands down to a pane of 268 points and it was 280 here; mended again with the owner's A959, P2: with nothing
+    // written the bare microphone is not in the row, so it stands down to about 236 and the pane here is 200, it was 240): the card at rest is the stacked one there.
     let narrow = cx
         .update_window(handle, |_, window, cx| {
-            window.resize(gpui_kit::size(px(240.0), px(700.0)));
+            window.resize(gpui_kit::size(px(200.0), px(700.0)));
             window.bounds_changed(cx);
             frames(&view, window, cx, 4);
             timeline(&view, window, cx, &[0, 16, 400])

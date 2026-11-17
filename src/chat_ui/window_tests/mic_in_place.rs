@@ -46,8 +46,12 @@ impl Drop for DictationOff {
     }
 }
 
+/// The field has these words in it, and its flag of being empty is set as its change would set it (`set_value` makes no change that the view hears).
 fn write(window: &mut Window, cx: &mut App, view: &Entity<ChatView>, words: &str) {
-    view.update(cx, |view, cx| view.composer.update(cx, |input, cx| input.set_value(words, window, cx)));
+    view.update(cx, |view, cx| {
+        view.composer.update(cx, |input, cx| input.set_value(words, window, cx));
+        view.empty = words.trim().is_empty();
+    });
 }
 
 #[gpui_kit::test]

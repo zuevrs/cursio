@@ -302,7 +302,8 @@ fn the_button_of_the_field_is_the_arrow_while_a_sign_in_waits(cx: &mut TestAppCo
         .update(cx, |_, window, cx| {
             view.update(cx, |view, cx| view.ask_sync(window, cx));
             let boxes = drawn_at(window, cx, 700.0);
-            assert!(boxes.contains_key("chat-send") && !boxes.contains_key("chat-stop"), "nothing runs while a sign-in waits, so there is nothing to stop");
+            // Mended to the new fact (the owner's A959, P2): nothing is written, so the round button in Send's place is the microphone, and it is not the square.
+            assert!(boxes.contains_key("chat-voice") && !boxes.contains_key("chat-send") && !boxes.contains_key("chat-stop"), "nothing runs while a sign-in waits, so there is nothing to stop");
         })
         .unwrap();
 }

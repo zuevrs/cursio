@@ -1,4 +1,4 @@
-//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the access chip where the agent has a mode, the voice and the send for every
+//! The bar under the field at rest, in a window (`build16_form_calm`): the plus, the model, the access chip where the agent has a mode, the voice (the microphone in Send's place while nothing is written) for every
 //! agent and at every width, and the ring where the agent says its context; the other settings of the agent only when they are not the usual; the first menu of the model
 //! as the one place that has all the rest, in the order the old bar had it; and each of them reachable by the name that a script knew it by. No agent runs: the Thread is told by hand.
 //!
@@ -9,11 +9,12 @@ use crate::chat_options::fixtures;
 
 // (Mended for the foot row, A868 to A874: `assert_the_bar` lists the card's row, from the left, and then the foot row's.)
 // (Mended with build305, the owner's A910, way C: the model's chip is in the card's row between the `+` and the voice, so it is the second control of the list.)
-const AT_REST: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"];
+// (Mended to the new fact, the owner's A959, P2: with nothing written the voice is the round button in Send's place and there is no `chat-send` in these lists.)
+const AT_REST: [&str; 3] = ["chat-attach", "chat-setting-model", "chat-voice"];
 /// The same for an agent that has a mode: the access chip is the first of the foot line under the card, whatever the mode is.
-const WITH_MODE: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode"];
+const WITH_MODE: [&str; 4] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode"];
 /// The same with the context told: the ring ends the foot line, whatever the figure is.
-const WITH_CONTEXT: [&str; 6] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
+const WITH_CONTEXT: [&str; 5] = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
 
 fn hello(who: &str) -> Event {
     Event::Hello { who: who.into(), cwd: "/w".into(), ready: true, session: Some("s1".into()) }
@@ -52,13 +53,13 @@ fn at_rest_every_agent_has_a_bar_of_the_plus_the_model_the_access_chip_where_it_
                 let bar = assert_the_bar(&boxes, &format!("for {case} at {width} points"));
                 let rest: &[&str] = if crate::chat_options::footer(who, items).mode.is_some() { &WITH_MODE } else { &AT_REST };
                 if width >= 520.0 {
-                    assert_eq!(bar, rest, "{case} at {width} points: the plus, the model, the access chip where the agent has a mode, the voice and the send, and nothing else of what the agent is set to");
+                    assert_eq!(bar, rest, "{case} at {width} points: the plus, the model, the access chip where the agent has a mode, the voice (the microphone in Send's place while nothing is written), and nothing else of what the agent is set to");
                     assert!(!boxes.contains_key("chat-more"), "{case} at {width} points: nothing is behind an overflow: {bar:?}");
                 } else {
                     // A pane of 360 points is the room of the old rule, which is not this round's: a model with a long name may leave the plus
                     // and the voice behind the overflow, as it always did, but nothing of what the agent is set to has come into the bar.
                     assert!(bar.iter().all(|name| rest.contains(&name.as_str()) || name == "chat-more"), "{case} at {width} points: {bar:?}");
-                    assert!(bar.iter().any(|name| name == "chat-setting-model") && bar.iter().any(|name| name == "chat-send"), "{case}: the model and the send stay: {bar:?}");
+                    assert!(bar.iter().any(|name| name == "chat-setting-model") && bar.iter().any(|name| name == "chat-voice"), "{case}: the model and the voice in Send's place stay: {bar:?}");
                 }
                 for gone in ["chat-usage", "chat-plan-left", "chat-omp-settings", "chat-context-ring"] {
                     assert!(!boxes.contains_key(gone), "{case} at {width} points: `{gone}` is not in a bar at rest: {:?}", names_with(&boxes, "chat-"));

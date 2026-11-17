@@ -726,9 +726,11 @@ fn an_omp_thread_has_the_door_to_its_settings_in_the_menu_of_its_model_and_no_ge
     let spots = super::popover_kit::spots(cx, handle, "chat-");
     assert!(!spots.contains_key("chat-omp-settings"), "omp Thread at 860 has no gear in the footer bar any more: {spots:?}");
     assert!(!spots.contains_key("chat-more"), "and nothing is behind an overflow: {spots:?}");
-    for name in ["chat-attach", "chat-setting-model", "chat-voice", "chat-send"] {
+    // Mended to the new fact (the owner's A959, P2): with nothing written the round button in Send's place is the microphone, so the bar at rest has no `chat-send`.
+    for name in ["chat-attach", "chat-setting-model", "chat-voice"] {
         assert!(spots.contains_key(name), "the bar at rest has {name}: {spots:?}");
     }
+    assert!(!spots.contains_key("chat-send"), "and no arrow while nothing is written: {spots:?}");
 
     // The row opens the omp settings sheet.
     super::popover_kit::click(cx, handle, "chat-", "chat-setting-model");
@@ -758,7 +760,7 @@ fn an_omp_thread_has_the_door_to_its_settings_in_the_menu_of_its_model_and_no_ge
 
     let spots = super::popover_kit::spots(cx, handle, "chat-");
     assert!(!spots.contains_key("chat-omp-settings"), "at 360 there is no gear either: {spots:?}");
-    for name in ["chat-setting-model", "chat-send"] {
+    for name in ["chat-setting-model", "chat-voice"] {
         assert!(spots.contains_key(name), "at 360 the bar still has {name}: {spots:?}");
     }
 

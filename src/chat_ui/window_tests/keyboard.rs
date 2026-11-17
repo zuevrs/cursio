@@ -79,22 +79,42 @@ fn tab_goes_from_the_field_through_every_control_of_the_bar_in_the_order_of_the_
         to_the_field(window, cx, &view);
         assert_eq!(at(window, &view, cx), "field");
         let seen = tabbed(window, cx, &view);
-        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the model (in the card since the owner's A910, way C, build305), the voice and the
-        // send, and then the foot line under it, the access and the ring of the context at its end.
-        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
+        // The bar is read from the top and from the left (A868 to A874): the card's row, the plus, the model (in the card since the owner's A910, way C, build305) and the round button that
+        // ends the row, and then the foot line under it, the access and the ring of the context at its end. Mended to the new fact (the owner's A959, P2): with nothing written the round button
+        // in Send's place is the microphone, so the voice is the last of the card's row and there is no send; the next walk, with words written, has the send after the bare voice.
+        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-setting-mode", "chat-usage"];
         for name in bar {
             assert!(boxes.contains_key(name), "{name} is drawn: {:?}", names_with(&boxes, "chat-"));
             assert!(seen.iter().any(|one| one == name), "Tab stops at {name}: {seen:?}");
         }
+        assert!(!boxes.contains_key("chat-send") && !seen.iter().any(|one| one == "chat-send"), "no arrow while nothing is written: {seen:?}");
         assert!(in_order(&seen, &bar), "the order of the screen: {seen:?}");
-        // The stops of the bar, from the first to the send: each is to the right of the one before it.
-        let last = seen.iter().position(|one| one == "chat-send").expect("the send is a stop");
+        // The stops of the bar, from the first to the round button of the row: each is to the right of the one before it.
+        let last = seen.iter().position(|one| one == "chat-voice").expect("the microphone in Send's place is a stop");
         let screen: Vec<(String, f32)> = seen[..=last].iter().filter_map(|name| boxes.get(name).map(|b| (name.clone(), b.0))).collect();
         assert!(screen.windows(2).all(|pair| pair[0].1 <= pair[1].1 + 0.5), "left to right, as the bar is read: {screen:?}");
         assert!(!seen.iter().any(|one| one == "nowhere"), "the keyboard never leaves the conversation: {seen:?}");
         // And back with Shift-Tab: from the field, the last stop of the round.
         press(window, cx, "shift-tab");
         assert_eq!(at(window, &view, cx), seen.last().cloned().unwrap_or_default(), "Shift-Tab goes back along the same way");
+
+        // With words written the arrow is after the bare microphone, and the walk is the old one.
+        view.update(cx, |view, cx| {
+            view.composer.update(cx, |input, cx| input.set_value("fix the build", window, cx));
+            view.empty = false;
+        });
+        let boxes = drawn_wide(window, cx);
+        to_the_field(window, cx, &view);
+        let seen = tabbed(window, cx, &view);
+        let bar = ["chat-attach", "chat-setting-model", "chat-voice", "chat-send", "chat-setting-mode", "chat-usage"];
+        for name in bar {
+            assert!(boxes.contains_key(name), "{name} is drawn with words written: {:?}", names_with(&boxes, "chat-"));
+            assert!(seen.iter().any(|one| one == name), "Tab stops at {name} with words written: {seen:?}");
+        }
+        assert!(in_order(&seen, &bar), "the order of the screen with words written: {seen:?}");
+        let last = seen.iter().position(|one| one == "chat-send").expect("the send is a stop");
+        let screen: Vec<(String, f32)> = seen[..=last].iter().filter_map(|name| boxes.get(name).map(|b| (name.clone(), b.0))).collect();
+        assert!(screen.windows(2).all(|pair| pair[0].1 <= pair[1].1 + 0.5), "left to right, as the bar is read, with words written: {screen:?}");
     })
     .unwrap();
 }
