@@ -395,7 +395,8 @@ fn the_plates_of_the_top_row_are_one_height_and_the_mark_of_the_head_stands_on_t
         assert!((top + height / 2.0 - middle).abs() < 1.5, "{name}: its middle {} is the middle of the mark of the head, {middle}", top + height / 2.0);
     }
     let [_, plate_top, _, plate_height] = seen["chrome-pill-buttons"];
-    for name in ["side-show", "sessions"] {
+    // The plate's second button is the plus (`new-tab`) since `build311_horizontal_project_chip` (his A914c): the Sessions button is drawn nowhere, so this pin follows the new fact.
+    for name in ["side-show", "new-tab"] {
         let [_, top, _, height] = seen[name];
         assert!((height - crate::design::rhythm::CONTROL).abs() < 1.5, "{name} is the bar's height: {height}");
         assert!((top + height / 2.0 - (plate_top + plate_height / 2.0)).abs() < 1.5, "{name} stands in the middle of its plate");
