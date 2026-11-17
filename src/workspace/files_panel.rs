@@ -555,6 +555,8 @@ impl Workspace {
                 let mut tree = files::Tree::new(root);
                 tree.reveal(&shown_cwd);
                 self.files.tree = Some(tree);
+                // The root row that was folded was another folder's: the tree of this one is open.
+                self.files.card.tree_folded = false;
                 another = true;
             }
         }
@@ -947,6 +949,7 @@ impl Workspace {
                 tree.set_branch(told.branch.clone());
                 tree.reveal(asked);
                 self.files.tree = Some(tree);
+                self.files.card.tree_folded = false;
                 another = true;
             }
         }
