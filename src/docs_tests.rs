@@ -10,6 +10,7 @@ mod licence_tests;
 mod update_mark_tests;
 mod update_by_hand_tests;
 mod update_in_window_tests;
+mod windows_pill_tests;
 
 /// The verbs of the usage text: the word right after `cursio ` on the lines that begin a usage (flags such as `--list` are not
 /// verbs, and neither is the first line, where `cursio` is followed by a gap and what it does).
