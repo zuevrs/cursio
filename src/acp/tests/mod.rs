@@ -844,6 +844,8 @@ mod silent_start_note;
 mod start_matrix_cells;
 mod start_matrix_omp;
 mod start_matrix_process;
+mod start_words_run;
+mod start_words_oem;
 mod empty_turn;
 mod cursor_helper_task;
 mod codex_refusal_answer;
