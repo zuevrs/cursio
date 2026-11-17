@@ -60,8 +60,10 @@ fn files_is_made_narrower_and_then_goes_as_the_window_narrows_and_is_as_wide_as_
         assert!(!gone || drawn == 0.0, "{width} wide: Files is back after it went");
         (last, gone) = (drawn, gone || drawn == 0.0);
     }
-    let narrowed = files(cx, 800.0);
-    assert!((files_panel::CHANGES_LEAST..FILES_WIDTH).contains(&narrowed), "800 wide: Files is made narrower and not gone: {narrowed}");
+    // Mended to the new fact (his A949k, rule 8): the width at which Files is narrowed and not gone moves from 800 to 856, the 56 that the two cards take of the 28 more the first head needs, so Files is
+    // as wide there (254) as it was at 800. At 800 the first card no longer keeps what its head needs beside Files at its least, so Files has gone there, as it has at 700.
+    let narrowed = files(cx, 856.0);
+    assert!((files_panel::CHANGES_LEAST..FILES_WIDTH).contains(&narrowed), "856 wide: Files is made narrower and not gone: {narrowed}");
     assert_eq!(files(cx, 700.0), 0.0, "700 wide: the head of the first card has no room beside Files, so Files goes");
 }
 
