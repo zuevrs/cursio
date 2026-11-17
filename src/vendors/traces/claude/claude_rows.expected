@@ -42,5 +42,6 @@ ToolBegan id="r11" kind="read" title="Read src/missing.rs"
 Working doing="Read src/missing.rs" secs=0
 ToolEnded id="r11" ok=false title="Read src/missing.rs" details=[out:"File does not exist: /x/src/missing.rs"]
 Said fresh=false text="Done: the build passes, one test fails, and `main.rs` counts the words that are given."
+{"t":"cache"}
 Done how=fine words="done" secs=0
 Over
