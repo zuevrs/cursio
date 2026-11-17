@@ -41,7 +41,7 @@ pub(super) struct Form {
 
 /// The shapes of one token of machine speech. A token is machine-shaped when any row says so.
 pub(super) const TOKEN_FORMS: &[Form] = &[
-    Form { stands_for: "an address with a scheme: `xd://`, `https://host/a?b=c`, `file:///tmp/x`", is: is_address },
+    Form { stands_for: "an address with a scheme: `xd://`, a web address with a path and a query, `file:///tmp/x`", is: is_address },
     Form { stands_for: "a path, with a root, a drive, two folders or a file's ending in it, or an address with a query string", is: is_path },
     Form { stands_for: "a name with `__` or `::` in it: `mcp__a_b`, `std::io::Error`", is: is_namespaced },
     Form { stands_for: "a setting: `key=value`, `--flag=value`", is: is_setting },

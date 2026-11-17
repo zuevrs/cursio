@@ -62,8 +62,6 @@ const ALLOWED: &[(&str, &str, usize, &str)] = &[
     ("src/acp/omp_rpc.rs", "http", 1, "the status of a provider's reply in omp's error line (`HTTP 429`): the web's own name for it, which a person looks up"),
     ("src/browser.rs", "http", 1, "the schemes that the address field of the browser takes (`http, https, file and data`): what a person types"),
     ("src/browser/stream.rs", "http", 2, "the schemes that the panel opens, and the command `python3 -m http.server` that its note names: what a person types"),
-    ("src/chat_states.rs", "handshake", 1, "a phrase that a program's error is matched against (`tls handshake`): it is never shown"),
-    ("src/chat_states.rs", "socket", 1, "a phrase that a program's error is matched against (`socket hang up`): it is never shown"),
     ("src/codex_bridge.rs", "socket", 6, "Codex's own word for the file of its shared server (`app-server-control.sock`), seen behind Details of a failed resume; one is a thread's name"),
     ("src/complete.rs", "initialize", 1, "git's own description of its `submodule` command, in the list that the shell completes from"),
     ("src/config.rs", "socket", 1, "the error of a CURSIO_HOME that is too deep, read by the person who set it: `socket path` is the system's own word for it"),
