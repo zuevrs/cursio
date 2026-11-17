@@ -1,5 +1,41 @@
 use super::*;
+use gpui_kit::RenderOnce;
 use std::rc::Rc;
+
+/// The key that opens the first menu of the model from the field, as a tip says it: Command-/ on a Mac (as Cursor's does), Control-/ on a PC. No row of the key table has it (the
+/// Thread's own handler reads it, `render::opens_the_models`, as it reads the plan's), and the table binds it nowhere.
+pub(super) fn model_menu_key() -> &'static str {
+    crate::keymap::live::chord_or("\u{2318}/", "ctrl-/")
+}
+
+/// A chip that opens a menu of its own, with the tooltip of the control that keeps out of that menu's way (`widgets::TipGate`): what it says is not drawn over the menu that it opened,
+/// nor at the place where the pointer was pressed. The model's chip is no `widgets::ListButton` (its menu is a `ModelMenuButton`), so it asks for the gate itself and is told by the Thread
+/// whether a menu of the footer is open (`placing.menu`).
+#[derive(IntoElement)]
+struct TippedChip {
+    id: gpui_kit::ElementId,
+    open: bool,
+    tip: TipMaker,
+    chip: AnyElement,
+}
+
+/// What makes the view of a tip when the pointer rests on its control.
+type TipMaker = Rc<dyn Fn(&mut Window, &mut App) -> gpui_kit::AnyView>;
+
+impl RenderOnce for TippedChip {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let gate = widgets::gate_of(self.id.clone(), window, cx);
+        let mut now = gate.get();
+        now.seen_open(self.open, widgets::pointer(window));
+        gate.set(now);
+        let anchor = widgets::Anchor::default();
+        anchor.gated(&gate);
+        let tip = self.tip;
+        let mut frame = div().id(self.id).flex_none().max_w_full();
+        anchor.hang(frame.interactivity(), move |window, cx| tip(window, cx));
+        frame.child(self.chip).child(anchor.mark())
+    }
+}
 
 /// How the chip of the model is made: whole; without how much it thinks (the stacked bar's old way of saying less, `slots::plan_with_bare`); with its mark and its level
 /// only; with its mark alone (the card's row, `slots::one_row`).
@@ -205,6 +241,10 @@ impl ChatView {
     ) -> AnyElement {
         let theme = self.theme;
         let bare = theme.pill_hover.opacity(0.0);
+        // A menu that was asked for by its key and has been dismissed since is asked for no more.
+        if self.placing.wish.get() == agent_tabs::Wish::Idle {
+            self.row.model_by_key.set(false);
+        }
         // The model's chip is the one chip of the card, 28 high as the controls beside it; the chips of the foot line are as high as that line (`field::FOOT_CHIP`).
         self.row.chip_h.set(slots::HEIGHT);
         // An agent that says nothing of its models has itself to show in this chip: it is named as the model all the same.
@@ -251,7 +291,7 @@ impl ChatView {
                     .agents(agents)
                     .list_rows(rows)
                     .tabbed_in(self.placing.tabbed.clone())
-                    .wish_in(self.placing.wish.clone(), self.has_draft(cx))
+                    .wish_in(self.placing.wish.clone(), self.has_draft(cx) && !self.row.model_by_key.get())
                     .on_open_change(move |open, _, cx| {
                         told.update(cx, |this, cx| this.menu_changed(*open, at, way, tall, rows, limit, cx)).ok();
                     });
@@ -261,7 +301,23 @@ impl ChatView {
         self.row.chip_h.set(field::FOOT_CHIP);
         // The model is also the picker of the model: the name that the card's control has in words that do not depend on how an agent
         // calls its settings.
-        named(chip, || "chat-model-picker".to_string()).into_any_element()
+        let chip = named(chip, || "chat-model-picker".to_string()).into_any_element();
+        // The chip that opens the first menu says what it is and the key that opens that menu from the field (the owner's A959, P4), as long as the menu is shut: the other chips of the
+        // card say nothing (their menus have the name of the setting at the head), and a chip that opens one list has no such key (`ask_model_menu_by_key` wishes the first menu).
+        if !matches!(opens, model_menu::Opens::Menu) {
+            return chip;
+        }
+        // A menu of the footer is open (the Thread is told by every chip's button, `menu_changed`): none of the tips of the foot is drawn over it.
+        let open = self.placing.menu;
+        TippedChip { id: ("model-tip", at).into(), open, tip: Rc::new(widgets::tip(tr!("Switch model"), None, Some(model_menu_key().to_string()), theme)), chip }.into_any_element()
+    }
+
+    /// The first menu of the model, asked for by its key from where the words are written (`opens_the_models`): the chip opens it at its next draw, as a press on it does, and it is
+    /// not taken back for what is written in the field. A Thread whose chip does not open that menu (a label, or one list) has nothing to open.
+    pub(super) fn ask_model_menu_by_key(&mut self, cx: &mut Context<Self>) {
+        self.row.model_by_key.set(true);
+        self.want_model_menu();
+        cx.notify();
     }
 
     /// The button of a chip of a setting: what it shows (`parts`), in the fill it has and the fill it has when it is pointed at. It has a

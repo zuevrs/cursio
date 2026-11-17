@@ -57,6 +57,9 @@ impl ChipHeight {
 pub(super) struct Kept {
     /// How high the chip that is being made is (`ChipHeight`).
     pub chip_h: ChipHeight,
+    /// The first menu of the model was asked for by its key (`ChatView::ask_model_menu_by_key`) and has not been dismissed since: the words in the field do not take it back (an open
+    /// that the window wishes for is dropped where a person has begun to write, `Wish::at_draw`), for a key is a person's own word.
+    pub model_by_key: Cell<bool>,
     /// What the bar measured of its controls in the frame that it was last drawn in: the widths that the shape of the next is decided from.
     pub seen: slots::Seen,
     /// The same of the FOOT row under the card (`slots::Bar::new` with `foot`), and what it left behind its overflow: the foot is no part of the card's shape, but it says whether the chain of where the

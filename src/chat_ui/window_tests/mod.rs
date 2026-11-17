@@ -157,6 +157,7 @@ mod composer_axis;
 mod foot_chip_kind;
 mod foot_place_chip;
 mod plus_menu;
+mod tip_keys;
 mod composer_menu_still;
 mod field_edges;
 mod silent_start;
