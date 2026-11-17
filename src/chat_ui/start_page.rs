@@ -296,7 +296,7 @@ impl Tile {
 
     /// The tile as a page that is aimed at a Computer shows it: an agent's cell says nothing of how the agent stands (the word, the dim and the rows of its tip are what THIS Mac knows of it,
     /// and a dot would say that it is ready where it is going to run), so it has no dot and no word. The Terminal and the Browser have no state to say and stay as they are.
-    fn as_not_known(mut self) -> Tile {
+    fn without_state(mut self) -> Tile {
         if self.is_agent() {
             self.dim = false;
             self.status.clear();
@@ -441,7 +441,7 @@ pub(crate) struct StartPage {
     span: Rc<Cell<(f32, f32)>>,
     /// Where the two chips stood in the last frame: the foot of each, where its list hangs from, for the mouse and for the keyboard alike.
     at: Rc<ChipsAt>,
-    /// The page is aimed at a Computer (`ChatView::aim_page`): the cells of agents say nothing of how an agent stands (`Tile::as_not_known`).
+    /// The page is aimed at a Computer (`ChatView::aim_page`): the cells of agents say nothing of how an agent stands (`Tile::without_state`).
     aimed: bool,
 }
 
@@ -491,7 +491,7 @@ impl StartPage {
         if tiles.is_empty() {
             return None;
         }
-        let tiles = if self.aimed { tiles.into_iter().map(Tile::as_not_known).collect() } else { tiles };
+        let tiles = if self.aimed { tiles.into_iter().map(Tile::without_state).collect() } else { tiles };
         let (pane, tall) = self.measure();
         let form = form_of(pane, tall, self.around, tiles.len());
         Some(Current { tiles, form })
@@ -1117,7 +1117,7 @@ impl ChatView {
     }
 
     /// The page is aimed at a Computer, or (with none) at this Mac again. Nothing moves: the chips say it, the lists under them are that Computer's, and the cells stop saying how an agent
-    /// stands on this Mac (`Tile::as_not_known`). Nothing happens where the Thread is no page.
+    /// stands on this Mac (`Tile::without_state`). Nothing happens where the Thread is no page.
     pub(crate) fn aim_page(&mut self, aim: Option<PageAim>, cx: &mut Context<Self>) {
         let Some(state) = self.page.as_mut() else { return };
         if state.aim == aim {
