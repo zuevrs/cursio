@@ -8,7 +8,7 @@ use super::strip_scope::Target;
 use super::strip_scope_tests::{Places, Scene, open_knowing, pick, report, scope_of, settle, with};
 use super::*;
 use crate::config::{TabsHide, TabsLayout, TabsSide};
-use gpui_kit::{AnyWindowHandle, TestAppContext};
+use gpui_kit::{AnyWindowHandle, InputEvent as _, TestAppContext};
 
 /// Three projects that each have tabs: `alpha` has `a one` and `a two` (places 0 and 2), `beta` has `b one` and `b two` (1 and 4), `elsewhere` has `loose` (3).
 fn three(cx: &mut TestAppContext, layout: TabsLayout, places: &Places) -> Scene {
@@ -207,4 +207,37 @@ fn the_chip_fits_the_narrowest_column_whatever_the_name_of_the_project(cx: &mut 
     let long = chip(cx, handle);
     assert_eq!(long[0], 12.0, "{long:?}");
     assert!(long[2] <= crate::sidebar::LEAST - 2.0 * 12.0 + 0.5, "the long name is cut inside the column's 176: {long:?}");
+}
+
+/// A right press on the list's chip opens the project's own menu (its lock and its colour), as it does on the bar's chip: for the project of the tab in front while none is chosen, and
+/// for the project that is chosen after that. The column's own row does not take the press.
+#[gpui_kit::test]
+fn a_right_press_on_the_lists_chip_opens_the_projects_own_menu(cx: &mut TestAppContext) {
+    let places = Places::new("list-chip-right");
+    let (_guard, handle, view) = three(cx, TabsLayout::Vertical, &places);
+    let menu_layer = |cx: &mut TestAppContext| cx.update(|cx| view.read(cx).sidebar.menu.as_ref().map(|menu| menu.layer));
+    let right_press = |cx: &mut TestAppContext| {
+        let at = chip(cx, handle);
+        let position = gpui_kit::point(gpui_kit::px(at[0] + at[2] / 2.0), gpui_kit::px(at[1] + at[3] / 2.0));
+        cx.update_window(handle, |_, window, cx| {
+            let down = gpui_kit::MouseDownEvent { button: gpui_kit::MouseButton::Right, position, modifiers: Default::default(), click_count: 1, first_mouse: false };
+            let _ = window.dispatch_event(down.to_platform_input(), cx);
+            let up = gpui_kit::MouseUpEvent { button: gpui_kit::MouseButton::Right, position, modifiers: Default::default(), click_count: 1 };
+            let _ = window.dispatch_event(up.to_platform_input(), cx);
+            window.render_frame(cx);
+        })
+        .expect("the window is open");
+        settle(cx);
+    };
+    assert_eq!(menu_layer(cx), None, "no menu is open to begin with");
+    right_press(cx);
+    assert_eq!(menu_layer(cx), Some("project-menu"), "the project's own menu, and not the chip's list of projects");
+    let drawn = spots(cx, handle, "project-menu");
+    assert!(drawn.contains_key("project-menu-lock") && drawn.contains_key("project-menu-colour"), "{:?}", drawn.keys().collect::<Vec<_>>());
+    with(cx, handle, &view, |ws, window, cx| ws.close_tab_menu(window, cx));
+    settle(cx);
+    pick(cx, handle, &view, Target::Project(places.beta.clone()));
+    right_press(cx);
+    assert_eq!(menu_layer(cx), Some("project-menu"), "the same with a project chosen");
+    assert_eq!(scope_of(cx, &view), Some(places.beta.clone()), "and the press did not change the scope");
 }
