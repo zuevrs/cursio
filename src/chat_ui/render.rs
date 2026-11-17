@@ -31,13 +31,85 @@ pub(super) fn attach_fills(theme: &Theme) -> design::Fills {
     design::quiet_on_picked(theme)
 }
 
-/// The `+` of the field's bar (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`, and a fill at rest, so that it is
-/// seen as a button. The mic beside it stays bare. What a press does is the caller's. The tip and the names are the old ones, so nothing that finds the button moves.
-pub(super) fn attach_button(theme: Theme) -> widgets::RoundButton {
-    round_button("chat-attach", assets::PLUS, theme, slots::HEIGHT)
-        .filled(attach_fills(&theme))
-        .stop("chat-attach")
-        .tooltip(widgets::tip("Attach files", None, None, theme))
+/// The `+` of the field's bar before it opens its list (his A810, as Cursor's): the bar's round button with the same picture at the same size, a box of `slots::HEIGHT`, and a fill at
+/// rest, so that it is seen as a button. The mic beside it stays bare. It is the library's button, which is what a list hangs from (`plus_button`), and it is a stop of the Tab key.
+pub(super) fn plus_base(theme: Theme) -> Button {
+    Button::new("chat-attach-button")
+        .icon(Icon::empty().path(assets::PLUS))
+        // The library draws the picture at three quarters of the size it is given: this makes it one of the three sizes of a picture (as `widgets::round_button` does).
+        .with_size(Size::Size(px(crate::controls::round_picture(slots::HEIGHT) * 4.0 / 3.0)))
+        .rounded_full()
+        .size(px(slots::HEIGHT))
+        .p_0()
+        .cursor_pointer()
+        // The fill at rest is the button's own (`bg`): the library lays the colour of a custom button over what is under it at a fifth of its alpha.
+        .bg(attach_fills(&theme).fill)
+        .tab_stop(true)
+        .key_context(crate::controls::stop_context("chat-attach"))
+}
+
+/// How wide the list of the `+` is at the least: its three rows are short, and a list that is no wider than they are looks cut.
+const PLUS_LIST_LEAST: f32 = 200.0;
+
+/// The rows of the list that the `+` opens (the owner's A959, P3: Cursor's `+` is a menu): to attach files, to mention a file and to see the commands. The last is a row of the
+/// words at their start only where the field has none (`/` is a command only as the first word, `chat_offer::word_at`), and is dimmed where it has some.
+fn plus_list(view: WeakEntity<ChatView>) -> impl Fn(PopupMenu, &mut Window, &mut Context<PopupMenu>) -> PopupMenu + 'static {
+    move |menu, _, cx| {
+        let nothing_written = view.read_with(cx, |this, cx| this.composer.read(cx).value().trim().is_empty()).unwrap_or(false);
+        let row = |words: &'static str, name: &'static str, run: fn(&mut ChatView, &mut Window, &mut Context<ChatView>)| {
+            let view = view.clone();
+            PopupMenuItem::element(move |_, _| named(div().w_full().text_size(px(MENU_WORDS)).child(words), move || name.to_string())).on_click(move |_, window, cx| {
+                view.update(cx, |this, cx| run(this, window, cx)).ok();
+            })
+        };
+        menu.item(row(tr!("Attach files"), "chat-attach-files", |this, _, cx| this.pick_files(cx)))
+            .item(row(tr!("Mention a file"), "chat-attach-mention", ChatView::mention_a_file))
+            .item(row(tr!("Commands"), "chat-attach-commands", ChatView::show_commands).disabled(!nothing_written))
+            .min_w(px(PLUS_LIST_LEAST))
+    }
+}
+
+/// The `+` as a button that opens its list from its top left corner, upward over itself as the overflow's does: the button of `plus_base` in the ink and the fills of the field's
+/// bar (`attach_fills`), with the tip that it has always had, which is not drawn over the list (`widgets::list_button`). The names are the old ones, so nothing that finds the
+/// button moves: a script presses `chat-attach` and then the row it wants.
+fn plus_button(theme: Theme, view: WeakEntity<ChatView>, cx: &mut App) -> widgets::ListButton {
+    let fills = attach_fills(&theme);
+    let look = ButtonCustomVariant::new(cx).color(gpui_kit::transparent_black()).foreground(theme.text_dim).hover(fills.hover).active(fills.pressed);
+    widgets::list_button("chat-attach-list", plus_base(theme).custom(look), Anchor::BottomLeft, plus_list(view), widgets::tip("Attach files", None, None, theme))
+}
+
+impl ChatView {
+    /// `Mention a file` of the `+`: an `@` where the words end, which opens the list of what can be named, and the person writes its first letters. It goes after a space where the words
+    /// do not end in one (an `@` in the middle of a word is no mention: `chat_offer::word_at`).
+    pub(super) fn mention_a_file(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().to_string();
+        let mark = if text.is_empty() || text.ends_with(char::is_whitespace) { "@" } else { " @" };
+        self.type_at_the_end(mark, window, cx);
+    }
+
+    /// `Commands` of the `+`: a `/` as the first word, which opens the list of the agent's commands. A `/` is a command only as the first word, so where words are written the row is
+    /// dimmed and this does nothing; where only blanks are, they go, so that the `/` is the first word.
+    pub(super) fn show_commands(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().to_string();
+        if !text.trim().is_empty() {
+            return;
+        }
+        if !text.is_empty() {
+            self.composer.update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        self.type_at_the_end("/", window, cx);
+    }
+
+    /// Types `mark` after what is written, with the keyboard in the field: the caret goes to the end (a draft that is written is added to, not broken into), and the field's own change
+    /// opens the list that the mark asks for.
+    fn type_at_the_end(&mut self, mark: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let text = self.composer.read(cx).value().to_string();
+        self.composer.update(cx, |input, cx| {
+            input.focus(window, cx);
+            input.set_cursor_position(end_of(&text), window, cx);
+        });
+        self.type_text(mark, window, cx);
+    }
 }
 
 impl ChatView {
@@ -431,9 +503,7 @@ impl ChatView {
         if !busy {
             self.stop_asked = false;
         }
-        let clip = (self.local && usable).then(|| {
-            named(attach_button(theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_files(cx))), || "chat-attach".to_string())
-        });
+        let clip = (self.local && usable).then(|| named(plus_button(theme, cx.entity().downgrade(), cx), || "chat-attach".to_string()));
         let clip = clip.map(|clip| named(clip, || "chat-attach-menu".to_string()));
         // Dictation is the window's: a tap on the button listens, and the words are typed where the keyboard is.
         let voice = usable.then(|| {

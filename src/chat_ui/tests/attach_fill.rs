@@ -1,5 +1,5 @@
 //! The `+` of the field's bar is a round button that has a fill at rest, as Cursor's is (his A810, «плюсик в чате бы как у курсора»): a tone of the ladder, so that what was a bare
-//! sign is seen as a button. The test builds the button as the composer does (`attach_button`) and reads the fill that it was given, in every scheme, on the Glass and off it,
+//! sign is seen as a button. The test builds the button as the composer does (`plus_base`, which the list of the `+` hangs from since the owner's A959, P3: the button was `attach_button`, a round button that could not open a list) and reads the fill that it was given, in every scheme, on the Glass and off it,
 //! against the fill of the field it stands in. The mic beside it stays bare, as every other round button of the window.
 //!
 //! How far the disc reads from the field is printed for each scheme (`--nocapture`), beside what the plain quiet fill would read and the figure that the outline of the field is held
@@ -37,7 +37,7 @@ fn the_plus_of_the_field_is_a_disc_that_is_filled_at_rest_and_is_not_the_fill_of
                 on_field(fills.pressed),
                 on_field(design::quiet(&theme).fill)
             );
-            let at_rest = attach_button(theme).style().background.clone();
+            let at_rest = plus_base(theme).style().background.clone();
             if at_rest != Some(Fill::from(fills.fill)) {
                 faults.push(format!("{} {look}: the `+` is not filled with its fill at rest: {at_rest:?}", scheme.name));
             }
