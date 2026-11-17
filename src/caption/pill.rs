@@ -5,8 +5,8 @@
 //!
 //! The pill is drawn by the workspace (it knows the pointer, the clock and what the window is doing); the shell draws the buttons of a window that does not hide them (`wrap`, which
 //! comes before the workspace in the frame). So the workspace says, in each frame it is drawn in, whether it hides the buttons now and how much of the right end of the top row the pill
-//! takes (`tell`), and `wrap` reads it when the layout of the frame reaches the buttons (`late.rs`). A window that says nothing in a frame (a page of the shell in the place of the
-//! workspace, a window with no tab) has its buttons drawn, as before.
+//! takes (`tell`), the bar and the heads that keep clear of the buttons read it (`caption::room`), and `wrap` reads it when the layout of the frame reaches the buttons (`late.rs`).
+//! A window that says nothing in a frame (a page of the shell in the place of the workspace, a window with no tab) has its buttons drawn and its room kept, as before.
 //!
 //! The buttons in the pill are the buttons of the bar in another place: the same names, the same picture and washes, and the same `window_control_area` each, so that the system moves,
 //! minimizes, maximizes (and opens its snap layouts from the maximize button) and closes by them, from here as from the bar.

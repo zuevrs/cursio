@@ -1,7 +1,8 @@
 //! The pill of the three buttons of the caption, at the top right corner of a window of Windows that hides them at rest (`caption/pill.rs`, `chrome_pill.rs`; his A979b of 2026-11-17: «светофор с
 //! другой стороны и его бы тоже как-то прятать»; the one rule of when it is up is the Mac's, `sidebar::reveal`). Read in each place that has a top row: the strip of the tabs along the top, the list
 //! at the left with the bar's buttons over the heads, the list at the right, and the list put away. What is drawn at rest and with the pill up; that the free band that brings the pill holds no control;
-//! what holds the pill and what puts it away; what keeps the buttons drawn; and the window of the shell, where the buttons are drawn or are not.
+//! what holds the pill and what puts it away; what keeps the buttons drawn; and the window of the shell, where the buttons are drawn or are not. What the row keeps clear for the buttons and the
+//! pill, and what stands at its edges, is read in `head`.
 //!
 //! A test window is a Mac's on every system (`caption::windows_window`), so each of these asks `caption::pretend_windows` for the window as Windows draws it. The windows are GPUI's test platform:
 //! what the system does for a press on a button of the caption (it moves, minimizes, maximizes, closes) is the platform's and is not read here; what each button says it stands for is `caption::rules`.
@@ -399,3 +400,6 @@ fn in_the_window_of_the_shell_a_sheet_over_the_window_has_the_three_buttons_draw
     let height = button_height(&seen).unwrap_or_else(|| panic!("the first screen is a sheet: the buttons are over it: {:?}", keys(&seen)));
     assert!((height - design::top_row().bar).abs() <= SAME, "the buttons are the bar's, as tall as the bar: {height}");
 }
+
+// What the row at the top keeps clear for the buttons and the pill, what stands at its edges, and no room for the lights of a Mac, in each place: read in its own file.
+mod head;
