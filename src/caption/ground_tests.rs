@@ -8,6 +8,7 @@
 //! does it, over nothing: a point that nothing was painted on is clear, and that is what the desktop shows through.
 
 use super::wrap_as;
+use crate::backdrop::Backdrop;
 use crate::theme::{Appearance, Theme, over};
 use gpui_kit::test::TestWindowExt as _;
 use gpui_kit::{AppContext as _, Bounds, Context, IntoElement, ParentElement as _, Render, Styled as _, TestAppContext, Window, WindowBounds, WindowOptions, div, point, px, size};
@@ -152,6 +153,41 @@ fn a_window_of_windows_is_solid_in_the_ground_of_the_look_and_another_window_has
             let seen = picture.colour_at(x, y);
             if !same(seen, expected) {
                 broken.push(format!("{name}, a window that is not Windows': {what} ({x:.0}, {y:.0}) is {seen:?}, {expected:?} is wanted: the content is what it was, nothing under it"));
+            }
+        }
+    }
+    assert!(broken.is_empty(), "{} places of the picture are not as they must be:\n{}", broken.len(), broken.join("\n"));
+}
+
+// His A979b (2026-11-17): «на виндоус мне не нравится что у рейла бокового какие-то полупрозрачные фоны». The Classic look of a window of Windows 11 is asked for Mica (`backdrop::windows_backdrop`), and what the list, the
+// strip and the gaps paint of their own is nothing, so the grey of the wallpaper was what a person saw there, and under the pane's card, which keeps a part of itself. The Classic look does not see through (`glass::sees_through`):
+// its solid ground is laid under it whether Mica is behind the window or nothing. Only the Glass look on its acrylic lets the desktop through, as it did.
+#[gpui_kit::test]
+fn the_classic_look_on_mica_is_laid_on_its_solid_ground_as_one_with_nothing_behind_it_is_and_the_glass_on_its_acrylic_lets_the_desktop_through(cx: &mut TestAppContext) {
+    let _guard = crate::probe::lock_window();
+    let mut broken = Vec::new();
+    for (name, appearance) in [("Cursio Dark", Appearance::Dark), ("Cursio Light", Appearance::Light)] {
+        let classic = Theme::new(appearance);
+        let looks = [
+            ("the Classic look with nothing behind it", classic, false),
+            ("the Classic look on Mica", classic.on(Backdrop::Mica), false),
+            ("the Glass look on acrylic", classic.glassy().on(Backdrop::Acrylic), true),
+        ];
+        for (look, theme, sees_through) in looks {
+            let picture = drawn(cx, true, theme, false);
+            // Under what the content draws: the look's solid ground, and nothing where the window sees through.
+            let under = if sees_through { [0.0; 4] } else { colour(theme.ground) };
+            let laid = |top: gpui_kit::Hsla| if sees_through { colour(top) } else { colour(over(top, theme.ground)) };
+            let wanted = [
+                ("the corner", 0.0, 0.0, laid(theme.bar)),
+                ("the room round the card", WINDOW.0 - 4.0, WINDOW.1 - 4.0, under),
+                ("the card", WINDOW.0 / 2.0, WINDOW.1 / 2.0, laid(theme.card)),
+            ];
+            for (what, x, y, expected) in wanted {
+                let seen = picture.colour_at(x, y);
+                if !same(seen, expected) || (!sees_through && seen[3] < 0.999) {
+                    broken.push(format!("{name}, {look}: {what} ({x:.0}, {y:.0}) is {seen:?}, {expected:?} is wanted"));
+                }
             }
         }
     }

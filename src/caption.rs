@@ -75,15 +75,12 @@ pub(crate) fn room(window: &Window) -> f32 {
     rules::room(windows_window(), window.is_fullscreen())
 }
 
-/// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where a material of the system is to show (Mica, or the blur with the look's
-/// tint, which the system lays over the blur itself: a fill that the window laid there would add its alpha to that of every card over it, and a card that is a part of itself
-/// would be solid).
+/// What the window is filled with before anything is drawn on it: the look's solid ground; nothing where the window sees through (`glass::sees_through`: the blur that the Glass look
+/// is worn on, with the look's tint, which the system lays over the blur itself: a fill that the window laid there would add its alpha to that of every card over it, and a card that is
+/// a part of itself would be solid). The Classic look does not see through, Mica or none: its ground is laid over the Mica that the plan asks for, so the list, the strip and the gaps
+/// are the scheme's own solid colour and not the grey of the wallpaper (his A979b: «полупрозрачные фоны»).
 pub(crate) fn under(theme: &Theme) -> gpui_kit::Hsla {
-    use crate::backdrop::Backdrop;
-    match theme.backdrop {
-        Backdrop::Solid => theme.ground,
-        Backdrop::Mica | Backdrop::Acrylic => gpui_kit::transparent_black(),
-    }
+    if crate::glass::sees_through(theme, theme.backdrop) { gpui_kit::transparent_black() } else { theme.ground }
 }
 
 /// A place that takes the window by a press: the free part of the bar, of a list's head, of a pane's head. On a Windows window it says what it is (the caption) and the system
