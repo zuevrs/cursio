@@ -12,6 +12,7 @@ mod hostile;
 mod device_rows;
 mod dialects;
 mod options;
+mod models_odd_turn;
 mod omp_host_tools;
 mod plans;
 pub(crate) mod sessions;
