@@ -1,6 +1,6 @@
 //! The room of an empty Thread has no creature in its lower right corner. His word of 2026-11-17 (A949h, «иконку курсио я думаю лучше убрать из треда»): the creature that stood there since
 //! 2026-10-24 (79 by 96 points, its way M) is out, and what the room keeps is the field of glyphs behind it, the chips and the words. The field is the engine's own picture of the whole pane,
-//! with no place left bare for anything: it used to keep a distance from the corner, and it keeps none now. If he asks for the creature back it is a new row of his, and nothing here is a switch.
+//! with no place left bare for anything, the corner's included. If he asks for the creature back it is a new row of his, and nothing here is a switch.
 
 use super::glyph_field::{box_of, key_to_the_field, sized};
 use super::menus_and_slash::slash_window;
@@ -27,7 +27,7 @@ fn an_empty_thread_has_no_creature_in_its_corner_and_its_field_of_glyphs_is_the_
     let (_guard, handle, _terminal, view) = slash_window(cx, Vec::new());
     key_to_the_field(cx, handle, &view);
     let k = crate::scale::factor();
-    // The two sizes of his picture: the room ends well over the corner's box at both of them, so the creature used to stand there at each.
+    // The two sizes of the pin: at both of them the room ends over the corner's box (at 410 wide the corner was free from 420 high), so the creature used to stand there at each.
     for (width, height) in [(900.0_f32, 700.0_f32), (410.0, 500.0)] {
         cx.update_window(handle, |_, window, cx| {
             let field = sized(&view, window, cx, width, height).unwrap_or_else(|| panic!("{width} by {height}: the room has its field of glyphs"));
