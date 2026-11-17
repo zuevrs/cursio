@@ -422,6 +422,8 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
             move || format!("tab-menu-color-{name}"),
         )
     };
+    // The word is a caption of the swatches and not a line that is pressed, so it stands in the dim ink where the lines of the menu stand in the full one (his A949e: a block says what
+    // can be done in the ink of words, and keeps the rest quiet); the swatches are the colours themselves.
     div()
         .w_full()
         .h(px(controls::MENU_ROW))
@@ -429,7 +431,7 @@ fn tab_color_row(tint: Option<usize>, tab: u64, this: gpui_kit::WeakEntity<Works
         .items_center()
         .justify_between()
         .text_size(px(12.5))
-        .text_color(theme.text)
+        .text_color(theme.text_dim)
         .child("Color")
         .child(
             div()
