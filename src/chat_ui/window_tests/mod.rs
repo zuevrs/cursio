@@ -543,8 +543,6 @@ mod compaction_row;
 mod model_line;
 // The card that says what a switch of agent ends (b2080): the Thread's side, and what its two buttons tell the window.
 mod leaving_card;
-// The amber chip of a cold cache (b2069): when it comes, its card, and that it holds nothing back.
-mod cold_chip;
 // `Resume at 18:40` on the limit line (b2064): the Thread's side, with the window's answer given by a stand-in.
 mod resume_at_line;
 mod foot_one_size;

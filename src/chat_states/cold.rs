@@ -38,24 +38,6 @@ pub(crate) fn with_clause(hint: &str, cold: bool) -> String {
     if hint.is_empty() { clause } else { format!("{hint} {clause}") }
 }
 
-/// What a Thread that has been quiet says of its prompt cache, when the next message would read all of it again (`ChatView::cold_now`, the chip of the row over the field).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct Stale {
-    /// How long the Thread has been quiet.
-    pub age: Duration,
-    /// How many tokens of context the next message reads again: what the agent last told of the size of its context.
-    pub tokens: u64,
-}
-
-/// The cold cache of a Thread of `product` whose last word was at `since`, when the window knows enough to say so: the quiet has lasted the hour (`cold_resume`: only an agent
-/// that holds a cache for an hour is cold at all) and the agent has told a size that is not nothing. Anything else is none, since the window does not say what it does not know:
-/// a last word that cannot be dated (none, or after now), an agent that the cards do not know, a size that was never told, a size of nothing (no cost to name).
-pub(crate) fn stale(now: SystemTime, since: Option<SystemTime>, product: Option<Product>, tokens: Option<u64>) -> Option<Stale> {
-    let age = age_of(now, since?)?;
-    let tokens = tokens.filter(|tokens| *tokens > 0)?;
-    cold_resume(Some(age), product?).then_some(Stale { age, tokens })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -107,23 +89,5 @@ mod tests {
         assert_eq!(with_clause("In ~/web. Recap.", true), "In ~/web. Recap. Resuming reads the whole session again.");
         assert_eq!(with_clause("Recap.", false), "Recap.", "a row that is not cold says what it said");
         assert_eq!(with_clause("", false), "");
-    }
-
-    #[test]
-    fn a_cold_cache_needs_the_hour_a_claude_thread_a_last_word_that_is_dated_and_a_size_that_is_not_nothing() {
-        let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_800_000_000);
-        let ago = |secs: u64| Some(now - Duration::from_secs(secs));
-        let claude = Some(Product::Claude);
-        assert_eq!(stale(now, ago(3600), claude, Some(887_000)), Some(Stale { age: COLD_AFTER, tokens: 887_000 }), "the hour is the edge, and the edge is cold");
-        assert_eq!(stale(now, ago(3599), claude, Some(887_000)), None, "59 minutes and 59 seconds: the cache is held");
-        assert_eq!(stale(now, ago(6 * 3600), claude, Some(41_200)), Some(Stale { age: Duration::from_secs(6 * 3600), tokens: 41_200 }), "six hours");
-        assert_eq!(stale(now, None, claude, Some(887_000)), None, "a last word that cannot be dated");
-        assert_eq!(stale(now, Some(now + Duration::from_secs(1)), claude, Some(887_000)), None, "a last word that is after now");
-        assert_eq!(stale(now, ago(7200), claude, Some(0)), None, "a size of nothing is no cost to name");
-        assert_eq!(stale(now, ago(7200), claude, None), None, "no size told");
-        assert_eq!(stale(now, ago(7200), None, Some(887_000)), None, "an agent that the cards do not know");
-        for &product in Product::all() {
-            assert_eq!(stale(now, ago(7200), Some(product), Some(887_000)).is_some(), product == Product::Claude, "{product:?}");
-        }
     }
 }
