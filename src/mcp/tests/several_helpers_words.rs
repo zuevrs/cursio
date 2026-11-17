@@ -1,7 +1,8 @@
 //! What a Manager reads of how to start and prompt SEVERAL helpers (fix209 item 1; the owner's A580 and A581: «а он только последовательно умеет
 //! запускать агентов?»). A real omp Manager made its three calls with `wait` and the helpers started one after another, because omp runs the calls
 //! of one message one after another and a call with `wait` holds the next back. So every place a Manager reads says the same three forms and ONE
-//! rule: prompt each helper WITHOUT `wait` (the first turn of `agent_start` is its `prompt`: no second call), then ONE `pane_wait` for all of them.
+//! rule: prompt each helper WITHOUT `wait` (the first turn of `agent_start` is its `prompt`; the NEXT work for a helper that is there goes to its pane,
+//! `next_work_words.rs`), then ONE `pane_wait` for all of them.
 //! The places are the built-in skill (with and without the line that asks for a name), `cursio --skill`, the instructions that every client is given
 //! when it begins, and the descriptions of the five tools. Held as the pages are held to the code (`docs_tests/claims_tests.rs`): the forms are
 //! read against the arguments the tools list, so a renamed argument fails here and the words are mended to it.
@@ -44,8 +45,9 @@ fn every_place_a_manager_reads_gives_the_three_forms_and_the_one_rule() {
         for words in ["WITHOUT wait", "ONE pane_wait", "one after another", "holds the next call back", "omp"] {
             assert!(said.contains(words), "{place} does not say {words:?}: {said}");
         }
-        // And that `agent_start` with a `prompt` is the fastest way to give work.
-        for words in ["first turn", "fastest way to give work", "no second call"] {
+        // And that the `prompt` of `agent_start` is the helper's first turn. Mended to the new fact (his A984d): it was also "the fastest way to give work, no second
+        // call", which a Manager read as a reason to start a helper AGAIN for the next task; no place says it now, and `next_work_words.rs` says where the next work goes.
+        for words in ["first turn"] {
             assert!(said.contains(words), "{place} does not say {words:?}: {said}");
         }
     }
@@ -77,9 +79,10 @@ fn the_forms_are_the_arguments_that_the_tools_list() {
 fn the_five_tools_say_what_part_they_have_in_it_and_stay_within_their_bytes() {
     let tools = all_tools(&Options::default());
     let about = |name: &str| tools.iter().find(|tool| tool.name == name).unwrap_or_else(|| panic!("{name} is a tool")).about;
-    // `agent_start` is the one that holds the fact that the `prompt` is the first turn, and where the bytes were short.
+    // `agent_start` is the one that holds the fact that the `prompt` is the first turn, and where the bytes were short. Mended to the new fact (his A984d): "the fastest
+    // way to give work, no second call" is out, and the next work for the helper goes to `agent_prompt`.
     let start = about("agent_start");
-    for words in ["`prompt` is its first turn", "the fastest way to give work", "no second call", "Several helpers: `prompt` each, no `wait`, then one `pane_wait`."] {
+    for words in ["`prompt` is its first turn", "its next work goes to its pane with `agent_prompt`", "Several helpers: `prompt` each, no `wait`, then one `pane_wait`."] {
         assert!(start.contains(words), "agent_start does not say {words:?}: {start}");
     }
     let prompt = about("agent_prompt");

@@ -1236,15 +1236,18 @@ pub fn pane_tools() -> Vec<Tool> {
             "Start an agent",
             // The text is AT the line of `MOST_ABOUT` (700 bytes; why it stands there is told over that constant, and `power_mode_words.rs` holds it): the Worktree
             // of a helper that may write is told by `cwd` and `same_folder` below.
-            // fix209: `prompt` is the first turn (no second call) and several helpers are prompted without `wait` and waited for once; to make room
-            // the names lost their quotes, `agent_list` no longer says "first" (the instructions say when to call it) and the refusal's words are shorter.
-            "Starts a coding agent in a new pane (claude, codex, omp, pi, opencode, cursor): a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, and its answer is read with `pane_read`. `prompt` is its first turn: the fastest way to give work, no second call. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
+            // fix209: `prompt` is the first turn and several helpers are prompted without `wait` and waited for once; to make room the names lost their quotes,
+            // `agent_list` no longer says "first" (the instructions say when to call it) and the refusal's words are shorter. fix466 (his A984d): the first turn is no
+            // longer "the fastest way to give work, no second call", which a Manager took as a reason to start a helper again for the next task; the next work goes to
+            // the pane of the helper that is there (`agent_prompt`), and the list of the agents' names is out of the first sentence (`command` gives two as examples and
+            // `agent_list` says which are installed).
+            "Starts a coding agent in a new pane: a plain name opens a Thread; flags or shell syntax run it in a terminal. `agent_list` says what is installed; ask the person before a stronger model, or a paid one when a free one will do. Unlike `pane_spawn`, the helper shows in this pane's subagent bar, wakes this pane when it ends or needs input, and its answer is read with `pane_read`. `prompt` is its first turn; its next work goes to its pane with `agent_prompt`, a new start only for separate work. Several helpers: `prompt` each, no `wait`, then one `pane_wait`. A start for more power than its Manager has is refused whole: exit 5, `refused:`, no pane made; the Manager's person can start it by hand.",
             Group::Panes,
             Effect::Does,
             vec![
                 text("command", "What starts the agent, as it is typed in a terminal: claude, codex --model x. Not with `profile`."),
                 text("profile", "A profile of `agent_list` (`profile: true`) instead of `command`: its agent, model, effort and mode. Refused whole if its mode gives more power than you have."),
-                text("prompt", "The first work for it: its first turn, so no second call is needed."),
+                text("prompt", "Its first work, as its first turn. Later work goes to its pane with `agent_prompt`."),
                 text("name", "A name for the pane, to find it by."),
                 text("cwd", "The Folder to start in (the project's). A helper that may write works in a Worktree of its own made from it, unless `same_folder` is true."),
                 text("idem", "An idempotence key: repeating the same key and command returns the same pane."),
@@ -3172,11 +3175,13 @@ impl Server {
                  Worktree of its own when agent_start starts it (a Task on the Board, with its own diff, on a branch \
                  cursio/NAME; the answer says where it is; `same_folder: true` keeps it in your Folder); one that only \
                  reads shares the Folder. To hand work to an agent: agent_start {command, name, cwd, prompt?, idem} with `prompt` \
-                 (its first turn: the fastest way to give work, no second call; or worktree_new with `agent` and `prompt` for a Task that you \
-                 name, or agent_prompt {pane, prompt, wait?, timeout?} for one that is running), then pane_wait {panes, any?} for it to be \
-                 done, then pane_read for what it did. With several helpers prompt each WITHOUT `wait` and then make ONE pane_wait for all of \
-                 them (it returns when all are done or need the user, or when any is with `any`, and says what became of each): some agents \
-                 (omp) run the calls of one message one after another, so a call with `wait` holds the next call back. To stop a running turn \
+                 (its first turn; or worktree_new with `agent` and `prompt` for a Task that you name), then pane_wait {panes, any?} for it \
+                 to be done, then pane_read for what it did. A helper that you started keeps its context: its next work, and what the \
+                 person says of it (\"let it ...\", \"ask it ...\"), goes to ITS pane with agent_prompt {pane, prompt, wait?, timeout?} \
+                 (pane_list finds it), not to a new agent_start, which is for separate work that has to run beside it. With several helpers \
+                 prompt each WITHOUT `wait` and then make ONE pane_wait for all of them (it returns when all are done or need the user, or \
+                 when any is with `any`): some agents (omp) run the calls of one message one after another, so a call with `wait` holds the \
+                 next call back. To stop a running turn \
                  without closing the pane use agent_stop, or \
                  agent_prompt with interrupt: true to stop and redirect. You may answer a helper's questions with \
                  agent_answer, but what it asks to be allowed is the user's to allow: tell the user. A helper's power \
@@ -3480,7 +3485,7 @@ impl Server {
             && let Some(made) = fan(&checked)
         {
             return Ok(match made {
-                Ok(parts) => self.call_each(tool, &parts, cancel).map(with_ignored),
+                Ok(parts) => self.call_each(tool, &parts, checked.some("machine"), cancel).map(with_ignored),
                 Err(message) => Some(with_ignored(said(&format!("{name}: {message}"), true))),
             });
         }
@@ -3507,18 +3512,25 @@ impl Server {
         };
         let outcome = self.runner.run(&call, cancel);
         let ended_at_hold = held.filter(|_| outcome.end == End::TimedOut).map(|hold| (hold, outcome.out.clone()));
+        // A start that made a pane says after its own words where more work for that helper goes (`next_work_note`).
+        let made = (tool.name == "agent_start").then(|| printed_pane(&outcome.out).map(str::to_string)).flatten();
         let answer = answer_of(&call, outcome);
         if let Some((hold, printed)) = ended_at_hold {
             return Ok(Some(with_ignored(hold::result(tool.name, hold::ending_of(tool.name, tool.effect == Effect::Reads), hold, &printed))));
         }
+        let answer = match made {
+            Some(pane) => answer.map(|answer| with_note(answer, &next_work_note(Some(pane.as_str()), checked.some("machine")))),
+            None => answer,
+        };
         Ok(answer.map(with_ignored))
     }
 
     /// Runs the commands of a call that named several things, all at the same time (each waits for a program, so each has a thread of its own), and says what became of
     /// each in a row of the answer, in the order of the call: the words its command printed, which for a start that made a pane is the pane's number, or the server's
     /// words when it refused. The call is an error only when none of them was done. A door's hold ends each command where it ends a single one, and a command that it
-    /// stopped is said to be going on and is never to be run again (`hold::words`). None when the request was taken back.
-    fn call_each(&self, tool: &Tool, parts: &[Part], cancel: &Cancel) -> Option<Value> {
+    /// stopped is said to be going on and is never to be run again (`hold::words`). A call that made a helper and was not stopped at a hold ends with where more
+    /// work for one of them goes (`next_work_note`; `machine` is the Computer the call was for). None when the request was taken back.
+    fn call_each(&self, tool: &Tool, parts: &[Part], machine: Option<&str>, cancel: &Cancel) -> Option<Value> {
         let calls: Vec<Call> = parts
             .iter()
             .map(|part| match self.hold.filter(|hold| part.call.limit > *hold) {
@@ -3567,6 +3579,10 @@ impl Server {
             done => format!("Started {done} of {}; the others did not start:", count(all)),
         };
         let mut text = format!("{head}\n{}", rows.join("\n"));
+        if done > 0 && stopped_at.is_none() {
+            text.push('\n');
+            text.push_str(&next_work_note(None, machine));
+        }
         if let Some(hold) = stopped_at {
             text.push('\n');
             text.push_str(&hold::words(tool.name, hold::Ending::Started, hold));
@@ -3576,9 +3592,37 @@ impl Server {
 }
 
 /// The pane that a start printed, when what it printed begins with the pane's number and nothing else on its line.
-fn row_pane(printed: &str) -> Option<String> {
+fn printed_pane(printed: &str) -> Option<&str> {
     let first = printed.trim().lines().next()?.trim();
-    (!first.is_empty() && first.chars().all(|letter| letter.is_ascii_digit())).then(|| format!("pane {first}"))
+    (!first.is_empty() && first.chars().all(|letter| letter.is_ascii_digit())).then_some(first)
+}
+
+/// That pane as a row of a call that made several says it: `pane 12`.
+fn row_pane(printed: &str) -> Option<String> {
+    printed_pane(printed).map(|first| format!("pane {first}"))
+}
+
+/// What a start that made a pane says after its own words (his A984d, 2026-11-18: a Manager that had started a helper was told of it «let it say the weather» and started a
+/// SECOND one, when the first was idle, had its context and was named in the answer of the start): where more work for that helper goes, which is not the start. `machine` is
+/// the Computer that the start was for, which that call needs too. A call that made several helpers has no one pane: its rows name them and the note says to take the number
+/// from a row.
+fn next_work_note(pane: Option<&str>, machine: Option<&str>) -> String {
+    let (who, pane, from) = match pane {
+        Some(pane) => ("it", pane, ""),
+        None => ("a helper", "N", ", N from its row"),
+    };
+    let machine = machine.map(|machine| format!(", machine: {machine}")).unwrap_or_default();
+    format!("More work for {who}: agent_prompt {{pane: {pane}{machine}, prompt}}{from}; a new agent_start only for separate work that has to run beside it.")
+}
+
+/// An answer with a line more at the end of its text, unless it is an error: a start that failed is not told where more work for its helper goes.
+fn with_note(mut answer: Value, note: &str) -> Value {
+    if answer["isError"].as_bool() == Some(false)
+        && let Some(text) = answer["content"][0]["text"].as_str().map(str::to_string)
+    {
+        answer["content"][0]["text"] = json!(format!("{text}\n{note}"));
+    }
+    answer
 }
 
 /// What a row of a call that made several says of a command: the pane's number as `pane 12` where that is what its first line is, and every other line of what it
@@ -3883,6 +3927,7 @@ mod tests {
     mod notify_start;
     mod serial_runtime;
     mod start_helpers;
+    mod next_work_words;
 
     fn words(items: &[&str]) -> Vec<String> {
         items.iter().map(|item| item.to_string()).collect()
