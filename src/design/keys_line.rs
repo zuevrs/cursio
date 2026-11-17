@@ -13,7 +13,7 @@
 use super::{HALF, MD, Tone, divider};
 use crate::scale::px;
 use crate::theme::Theme;
-use gpui_kit::{Div, ParentElement, Styled, div};
+use gpui_kit::{Div, FontFallbacks, ParentElement, Styled, div};
 
 /// A key (or keys) and the word of the act it does.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +65,19 @@ pub fn words(acts: &[Key]) -> String {
     acts.iter().map(|act| format!("{} {}", act.keys, act.word)).collect::<Vec<_>>().join(SEPARATOR)
 }
 
+/// `element` with the families that this machine draws the signs of keys from as the fallbacks of its text (`os_fonts::key_sign_families`).
+pub fn key_signs<E: Styled>(element: E) -> E {
+    key_signs_from(element, crate::os_fonts::key_sign_families(crate::os_fonts::here()))
+}
+
+/// `key_signs` for the families it is given: none is the element as it was.
+pub fn key_signs_from<E: Styled>(mut element: E, families: &[&str]) -> E {
+    if !families.is_empty() {
+        element.text_style().font_fallbacks = Some(FontFallbacks::from_fonts(families.iter().map(|family| (*family).to_string()).collect()));
+    }
+    element
+}
+
 /// The line at the foot of a list: one hairline over a row that is `SIZE` on `LINE` in the faint ink, with `PAD_Y` over and under it and `PAD_X` at the
 /// sides. `row` puts into the row what it says: the words, and what stands at their right (the count of a list, a button).
 pub fn foot(theme: &Theme, on: Tone, row: impl FnOnce(Div) -> Div) -> Div {
@@ -79,7 +92,7 @@ pub fn foot(theme: &Theme, on: Tone, row: impl FnOnce(Div) -> Div) -> Div {
         .text_size(px(SIZE))
         .line_height(px(LINE))
         .text_color(theme.text_faint);
-    div().flex_none().w_full().flex().flex_col().child(divider(theme, on)).child(row(line))
+    div().flex_none().w_full().flex().flex_col().child(divider(theme, on)).child(row(key_signs(line)))
 }
 
 #[cfg(test)]

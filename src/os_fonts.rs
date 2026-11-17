@@ -86,6 +86,17 @@ pub fn default_mono() -> &'static str {
     fonts().mono.last().copied().unwrap_or_default()
 }
 
+/// The families that the sign of a key (`↵`, `⇥`) is looked for in before the text system's own choice, for the words of a key cap and of a line of keys, when the family of the
+/// words has not the sign. A Mac and the rest name none: the text system finds the sign itself, as it always has. Windows is given Lucida Sans Unicode, which comes with it: the
+/// text system there falls to Segoe UI Symbol for these signs, and its Enter and Tab are a speck of four points in a cap, where Lucida's are as tall as the words.
+#[cfg(feature = "gui")]
+pub fn key_sign_families(target: Target) -> &'static [&'static str] {
+    match target {
+        Target::Windows => &["Lucida Sans Unicode"],
+        Target::Mac | Target::Other => &[],
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
