@@ -1291,10 +1291,37 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Handles keyboard navigation inside the Files tree: Up/Down/Home/End/PageUp/PageDown walk the rows, Left/Right fold
-    /// and unfold a folder (or move to the parent folder), Enter and Space open the file or toggle the folder, and Esc
+    /// A letter typed on the Files tree: the pick goes to the next row whose name begins with it (`files_view::letter_pick`, the rule of the Changes list too). True when it did, and
+    /// the key is used up; a letter that no row begins with is left to whoever else may use it.
+    fn files_tree_letter(&mut self, event: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let Some(list) = self.files.list.clone() else { return false };
+        let len = self.files.list_rows;
+        if len == 0 {
+            return false;
+        }
+        let current = list.read(cx).selected_index().unwrap_or(0).min(len - 1);
+        let name_of = |row: usize| {
+            let id = list.read(cx).entry(row)?.item().id.clone();
+            files_list::is_path(&id).then(|| Path::new(id.as_ref()).file_name().map(|name| name.to_string_lossy().into_owned())).flatten()
+        };
+        let Some(next) = files_view::letter_pick(&event.keystroke, current, len, name_of) else { return false };
+        list.update(cx, |list, cx| {
+            list.set_selected_index(Some(next), cx);
+            list.scroll_to_item(next, ScrollStrategy::Nearest);
+        });
+        cx.stop_propagation();
+        cx.notify();
+        true
+    }
+
+    /// Handles keyboard navigation inside the Files tree: Up/Down/Home/End/PageUp/PageDown walk the rows, a letter goes to the next row that begins with it,
+    /// Left/Right fold and unfold a folder (or move to the parent folder), Enter and Space open the file or toggle the folder, and Esc
     /// gives the keyboard back to the pane.
     pub(super) fn files_tree_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A letter that the key typed, whatever the layout (and with AltGr, which is Control and Alt held together), goes to the next file or folder that begins with it.
+        if self.files_tree_letter(event, cx) {
+            return;
+        }
         if event.keystroke.modifiers.platform || event.keystroke.modifiers.control || event.keystroke.modifiers.alt {
             return;
         }

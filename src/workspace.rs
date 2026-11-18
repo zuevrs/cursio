@@ -171,6 +171,8 @@ mod tab_drop_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod panel_keys_tests;
 #[cfg(all(test, feature = "offscreen"))]
+mod list_letters_tests;
+#[cfg(all(test, feature = "offscreen"))]
 mod tab_order_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod rules_tests;

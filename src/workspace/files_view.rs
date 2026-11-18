@@ -22,6 +22,33 @@ pub(super) fn eased_dock_box(side: files_panel::Side, rect: Rect, done: f32) -> 
     (x, w)
 }
 
+/// What a key typed in a list that has no field of its own (the Files tree, the Changes list) asks for: the letter, digit or sign that the key typed as the layout under the fingers made it (`key_char`: the
+/// Russian layout types `п` where the English one has `g`), a capital with Shift, and with Ctrl and Alt held together, which is how Windows says AltGr (`ł`, `@`, `€`). Ctrl, Alt or the Command key alone is
+/// a command of the window and not text; a key that typed nothing (an arrow), a space and an Enter are no letter.
+pub(super) fn typed_letter(keystroke: &gpui_kit::Keystroke) -> Option<char> {
+    let held = &keystroke.modifiers;
+    if held.platform || held.function || held.control != held.alt {
+        return None;
+    }
+    let mut typed = keystroke.key_char.as_deref()?.chars();
+    let letter = typed.next().filter(|letter| !letter.is_whitespace() && !letter.is_control())?;
+    typed.next().is_none().then_some(letter)
+}
+
+/// THE rule of a typed letter in a list that has no field of its own: the first row after `at` whose name begins with `letter`, coming round to the first row and ending at `at` itself (the one row that begins with it keeps
+/// the pick). Capital and small are one letter, in any alphabet. `name_of` is the name of a row as it is shown, none for a row that has no name (a stop of the list that is a press and not a file). None when no row begins
+/// with it: the pick stays, and the key is left to whoever else may use it.
+pub(super) fn jump_to_letter(letter: char, at: usize, count: usize, name_of: impl Fn(usize) -> Option<String>) -> Option<usize> {
+    let at = at.min(count.checked_sub(1)?);
+    (1..=count).map(|step| (at + step) % count).find(|&row| name_of(row).is_some_and(|name| name.chars().next().is_some_and(|first| first.to_lowercase().eq(letter.to_lowercase()))))
+}
+
+/// The row that a key picks in a list that has no field of its own, when the key typed a letter that some row begins with: what the Files tree and the Changes list ask for, whatever the
+/// layout under the fingers. `at` is the row that is picked, `name_of` the name of a row as it is shown (`jump_to_letter`).
+pub(super) fn letter_pick(keystroke: &gpui_kit::Keystroke, at: usize, count: usize, name_of: impl Fn(usize) -> Option<String>) -> Option<usize> {
+    jump_to_letter(typed_letter(keystroke)?, at, count, name_of)
+}
+
 /// What the panels beside the panes call the place that the pane in front is in, and which of two words they speak of it with. A place is
 /// a project where a repository is, and then it has the project's name; anywhere else it is the folder that the pane's files are shown
 /// for. So one folder has one name and one word in the head of the sessions, in the line of the funnel's menu and in the words of its
@@ -887,6 +914,64 @@ mod tests {
         // The files call a folder what the head of the sessions calls it.
         let beta = Path::new("/work/beta");
         assert_eq!(Place::of(None, Some(beta)).map(|place| place.name), Some(projects::name_of(beta)));
+    }
+
+    /// A key as the window hears it: what it is called, what it typed, and what is held with it.
+    fn keystroke(key: &str, typed: Option<&str>, control: bool, alt: bool, shift: bool, platform: bool) -> gpui_kit::Keystroke {
+        gpui_kit::Keystroke { modifiers: gpui_kit::Modifiers { control, alt, shift, platform, ..gpui_kit::Modifiers::none() }, key: key.to_string(), key_char: typed.map(str::to_string) }
+    }
+
+    #[test]
+    fn a_typed_letter_is_what_the_key_typed_and_a_command_or_a_key_that_typed_nothing_is_none() {
+        // The key and the text are two things: the Russian layout has `g` on the key that types `п`, and AltGr is Ctrl and Alt together.
+        let cases = [
+            (keystroke("m", Some("m"), false, false, false, false), Some('m')),
+            (keystroke("m", Some("M"), false, false, true, false), Some('M')),
+            (keystroke("g", Some("п"), false, false, false, false), Some('п')),
+            (keystroke("2", Some("2"), false, false, false, false), Some('2')),
+            (keystroke("-", Some("-"), false, false, false, false), Some('-')),
+            (keystroke("q", Some("@"), true, true, false, false), Some('@')),
+            (keystroke("e", Some("€"), true, true, false, false), Some('€')),
+            (keystroke("l", Some("l"), false, true, false, false), None),
+            (keystroke("l", Some("l"), true, false, false, false), None),
+            (keystroke("l", None, true, false, false, false), None),
+            (keystroke("l", Some("l"), false, false, false, true), None),
+            (keystroke("down", None, false, false, false, false), None),
+            (keystroke("space", Some(" "), false, false, false, false), None),
+            (keystroke("enter", Some("\r"), false, false, false, false), None),
+            (keystroke("escape", Some("\u{1b}"), false, false, false, false), None),
+            (keystroke("a", Some("ab"), false, false, false, false), None),
+            (keystroke("a", Some(""), false, false, false, false), None),
+        ];
+        for (key, want) in cases {
+            assert_eq!(typed_letter(&key), want, "{key:?}");
+        }
+    }
+
+    #[test]
+    fn a_typed_letter_goes_to_the_next_row_that_begins_with_it_and_comes_round() {
+        let names = ["apple.txt", "Banana.txt", "blueberry.txt", "cherry.txt", ".gitignore", "подарок.txt"];
+        let of = |letter: char, at: usize| jump_to_letter(letter, at, names.len(), |row| names.get(row).map(|name| name.to_string()));
+        assert_eq!(of('c', 0), Some(3));
+        assert_eq!(of('b', 0), Some(1));
+        assert_eq!(of('b', 1), Some(2), "the next one that begins with it");
+        assert_eq!(of('b', 2), Some(1), "from the last of them, round to the first");
+        assert_eq!(of('B', 0), Some(1), "a capital and a small letter are one");
+        assert_eq!(of('C', 4), Some(3), "a pick below the row comes round to it");
+        assert_eq!(of('a', 0), Some(0), "the only row that begins with it keeps the pick");
+        assert_eq!(of('a', 5), Some(0));
+        assert_eq!(of('.', 0), Some(4), "a sign is a letter too: the files that begin with a dot");
+        assert_eq!(of('П', 0), Some(5), "in any alphabet, a capital for a small letter");
+        assert_eq!(of('z', 0), None, "no row begins with it: the pick stays");
+        assert_eq!(of('a', 99), Some(0), "a pick past the end is the last row");
+    }
+
+    #[test]
+    fn a_typed_letter_finds_no_row_in_an_empty_list_and_passes_the_rows_that_have_no_name() {
+        assert_eq!(jump_to_letter('a', 0, 0, |_| Some("a".to_string())), None);
+        let named = |row: usize| (row == 2).then(|| "alpha".to_string());
+        assert_eq!(jump_to_letter('a', 0, 3, named), Some(2), "a row with no name begins with nothing");
+        assert_eq!(jump_to_letter('a', 0, 3, |_| Some(String::new())), None, "nor does a name that is empty");
     }
 
     #[test]
