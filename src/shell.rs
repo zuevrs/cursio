@@ -1140,7 +1140,7 @@ impl Shell {
                 // other tone of the grid is played as it comes.
                 let asked_in_a_pane = note.kind == notify::Kind::Waiting && !crate::workspace::elsewhere::is_elsewhere(note.pane);
                 if !asked_in_a_pane && let Some(state) = note.kind.grid_state() {
-                    self.notifier.tone(state, note);
+                    self.play_tone(state, note);
                 }
             }
             // A window of a Computer was asked for the look: the app is on this Mac, so this Mac's window makes it.

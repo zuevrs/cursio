@@ -70,7 +70,9 @@ pub(crate) const CHIP_ROWS: &str = "rows that lay out chips or tiles of their ow
 const KEYS_TO_SCAN: &str = "a list of every key of the group, to scan and not to read as a card: the Shortcuts page's own item";
 pub(crate) const LATER_CARDS: &[(&str, &str, usize, &str)] = &[
     ("Appearance", "no head, from Import from another terminal", 1, "the act at the end of the page, alone and with no word over it: the Appearance page's own item"),
-    ("Notifications", "no head, from Bell", 8, "the eight rows under the grid of states have no word over them: the Notifications page's own item"),
+    // Mended to the new fact (b2336): the row `Stay quiet in a Focus` is the first of the rows under the grid (the tone is the grid's Sound column, which has no master of its own, so its Focus stands under the grid and
+    // not with the switches of the banners and the badge), one more row of this card, 8 -> 9, and `Bell` is no longer its first.
+    ("Notifications", "no head, from Stay quiet in a Focus", 9, "the nine rows under the grid of states have no word over them: the Notifications page's own item"),
     ("Shortcuts", "In the window", 1, "the prefix key stands alone under the word of the commands of the window, after the presets of keys: the Shortcuts page's own item"),
     ("Shortcuts", "Tabs", 23, KEYS_TO_SCAN),
     ("Shortcuts", "Panes", 23, KEYS_TO_SCAN),

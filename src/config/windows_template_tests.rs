@@ -116,7 +116,8 @@ fn the_file_of_windows_is_the_same_kind_of_file_and_is_read_the_same_way() {
     let (read, mac_read) = (Config::parse(&file).expect("the file of Windows is a config"), Config::parse(TEMPLATE).expect("and the Mac's"));
     assert_eq!(read, mac_read, "both are comments only, so both read as the defaults");
     // The keys that only a Mac has are not in it, and the others are: the first key and the last of the file are the Mac's.
-    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# [hotkey]", "# [menubar]", "# [region]", "# [quick_entry]", "# [voice]"] {
+    // `# focus_mute = ` joined the list with the switch of the tone in a Focus (b2336): a Focus is a Mac's, and the Settings page of Windows has no row for it (`settings_ui::mac_only`).
+    for gone in ["# glass = ", "# interface_style = ", "# secure_keyboard_entry = ", "# swap_ctrl_cmd = ", "# focus_mute = ", "# [hotkey]", "# [menubar]", "# [region]", "# [quick_entry]", "# [voice]"] {
         assert!(TEMPLATE.contains(gone) && !file.contains(gone), "{gone}");
     }
     // Mended to the NEW fact (build209, n5 and n6): the number on the Dock icon is laid over the taskbar button on Windows, so `dock_badge`, what it counts and the badge cells of

@@ -451,6 +451,16 @@ pub const SWITCHES: &[Switch] = &[
         hand: Hand::Made,
     },
     Switch {
+        id: "told-focus-mute",
+        page: Page::Notifications,
+        named: "quiet in a focus",
+        words: "focus do not disturb dnd sleep work mute sound tone chime",
+        on: |config| config.notifications.focus_mute,
+        pick: Pick::NotifyFocusMute,
+        needs: None,
+        hand: Hand::Made,
+    },
+    Switch {
         id: "settings-limit-go-on",
         page: Page::Notifications,
         named: "go on when a limit resets",

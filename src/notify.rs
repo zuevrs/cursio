@@ -395,6 +395,23 @@ fn play_tone_with(state: crate::config::grid::State, play: impl FnOnce(&'static 
 
 fn noop_tone(_: crate::config::grid::State) {}
 
+/// Whether a Focus of the Mac is on, as the Mac says it to an app that the person allowed to ask (`macos::focus_is_on`). Tests and scripted runs never
+/// reach it (`Notifier::new`), and a system with no Focus has no answer: the tone plays there.
+fn system_focus_is_on() -> bool {
+    #[cfg(target_os = "macos")]
+    {
+        crate::macos::focus_is_on()
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        false
+    }
+}
+
+fn noop_focus() -> bool {
+    false
+}
+
 /// `8s`, `2m 14s`, `1h 5m`.
 pub fn how_long(took: Duration) -> String {
     crate::elapsed::took(took)
@@ -649,6 +666,12 @@ pub struct Notifier {
     /// How many tones were played, and the state of the last one, for the tests and the scripts.
     tones: usize,
     last_tone_state: Option<crate::config::grid::State>,
+    /// The person's switch, "Stay quiet in a Focus" (`notifications.focus_mute`): on, a tone is not played while a Focus of the Mac is on.
+    focus_mute: bool,
+    /// What says whether a Focus is on: the Mac's own answer (`macos::focus_is_on`), and never where nothing may be asked of the system.
+    focus_seam: fn() -> bool,
+    /// How many tones a Focus kept quiet, for the tests (a script cannot have a Focus: its seam says none).
+    muted: usize,
     /// Whether the taskbar button of the window is due to flash: what a bounce of the Dock is where the system has a taskbar (Windows). The same asks
     /// and failures, no more often than `BOUNCE_COOLDOWN`, for whoever tells the system (the callers keep to the window being away). The notifier has
     /// no window to flash, so it keeps the word and the window takes it (`take_attention`); as with the Dock's bounce, whether the system is touched is
@@ -675,9 +698,23 @@ impl Notifier {
             last_tone: None,
             tones: 0,
             last_tone_state: None,
+            focus_mute: true,
+            focus_seam: if system && !cfg!(test) { system_focus_is_on } else { noop_focus },
+            muted: 0,
             #[cfg(any(windows, test))]
             attention: false,
         }
+    }
+
+    /// Whether a tone is kept quiet while a Focus of the Mac is on (`notifications.focus_mute`): the window says it before a tone is asked for.
+    pub fn set_focus_mute(&mut self, on: bool) {
+        self.focus_mute = on;
+    }
+
+    /// How many tones a Focus has kept quiet.
+    #[cfg(test)]
+    pub fn muted(&self) -> usize {
+        self.muted
     }
 
     /// Whether the banners that are told from now on have buttons. What is on show keeps what it was told with.
@@ -752,6 +789,13 @@ impl Notifier {
         if self.recent.get(&tag).is_some_and(|last| now.saturating_duration_since(*last) < GAP)
             || (!outranked && self.last_tone.is_some_and(|last| now.saturating_duration_since(last) < TONE_GAP))
         {
+            return false;
+        }
+        // The banners of the system are quiet in a Focus, and so is the tone, unless the person said it should play there. It is asked last, so
+        // that the Mac is asked (and, the first time, asks the person) only about a tone that would have been played; a tone that a Focus kept
+        // quiet takes no place in the gaps, and the one that comes after the Focus is not held back by it.
+        if self.focus_mute && (self.focus_seam)() {
+            self.muted += 1;
             return false;
         }
         self.recent.insert(tag, now);
@@ -1378,3 +1422,6 @@ pub mod tone;
 pub mod marks;
 #[cfg(test)]
 mod grid_tests;
+// The tone that a Focus of the Mac keeps quiet (`notifications.focus_mute`, b2336).
+#[cfg(test)]
+mod focus_mute_tests;
