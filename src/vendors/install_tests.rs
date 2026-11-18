@@ -8,7 +8,7 @@ use super::*;
 /// What each card holds, word for word as the three places showed it before the field was made: the move changed no word and no order. The
 /// label is the word that heads a line on the Agents page, which is the tool that runs it.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. Droid's one line is the installer that its catalogue row already gave.
-const LINES: [(VendorId, &[(&str, &str)]); 11] = [
+const LINES: [(VendorId, &[(&str, &str)]); 12] = [
     (VendorId::Claude, &[("curl", "curl -fsSL https://claude.ai/install.sh | bash"), ("npm", "npm install -g @anthropic-ai/claude-code")]),
     (VendorId::Codex, &[("npm", "npm install -g @openai/codex")]),
     (VendorId::Gemini, &[("npm", "npm install -g @google/gemini-cli"), ("brew", "brew install gemini-cli")]),
@@ -22,6 +22,8 @@ const LINES: [(VendorId, &[(&str, &str)]); 11] = [
     (VendorId::Droid, &[("curl", "curl -fsSL https://app.factory.ai/cli | sh")]),
     // Mended to the new fact: Hermes Agent is the eleventh card, and the saved page of it names no line to install it, so it holds none and a person is sent to its page.
     (VendorId::Hermes, &[]),
+    // Antigravity, the twelfth card: no line yet (its install page is saved, and the card takes the line from it in its own change).
+    (VendorId::Antigravity, &[]),
 ];
 
 fn held(vendor: VendorId) -> Vec<(&'static str, &'static str)> {

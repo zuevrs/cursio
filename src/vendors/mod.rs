@@ -1,7 +1,8 @@
 //! One table of facts for every coding-agent vendor Cursio knows (`Claude`, `Codex`, `Omp`, `Pi`, `Cursor`,
-//! `OpenCode`, `Gemini`, `Grok`, `Dsh`, `Droid`). Each vendor's facts live in `src/vendors/<agent>.rs`; this module
+//! `OpenCode`, `Gemini`, `Grok`, `Dsh`, `Droid`, `Antigravity`). Each vendor's facts live in `src/vendors/<agent>.rs`; this module
 //! provides `VendorId`, `VendorSpec`, and the lookups by key and by binary.
 
+pub mod antigravity;
 pub mod claude;
 pub mod codex;
 pub mod cursor;
@@ -216,6 +217,9 @@ mod droid_windows_tests;
 // What the card of Hermes Agent says and what each of its slices stands on (`hermes.rs`), one file of tests for each item of it.
 #[cfg(test)]
 mod hermes_tests;
+// Antigravity as a card: its names, how it is started and where it stands in the catalogue (`antigravity.rs`).
+#[cfg(test)]
+mod antigravity_card_tests;
 // The default look is asked for by the window's effort card (and by the tests), never by the headless server.
 #[cfg_attr(not(feature = "gui"), allow(unused_imports))]
 pub use effort_look::{DEFAULT_EFFORT_LOOK, EffortLook};
@@ -239,6 +243,7 @@ pub enum VendorId {
     Dsh,
     Droid,
     Hermes,
+    Antigravity,
     /// The card of a test build only (`tenth.rs`): not one of `ALL`, and in `all()` only inside `with_tenth`.
     #[cfg(test)]
     Tenth,
@@ -1479,7 +1484,7 @@ impl VendorSpec {
 
 impl VendorId {
     /// Every vendor in the order of the Settings Agents page (`agents::both_ways`).
-    pub const ALL: [VendorId; 11] = [
+    pub const ALL: [VendorId; 12] = [
         VendorId::Claude,
         VendorId::Codex,
         VendorId::Omp,
@@ -1491,6 +1496,7 @@ impl VendorId {
         VendorId::Dsh,
         VendorId::Droid,
         VendorId::Hermes,
+        VendorId::Antigravity,
     ];
 
     /// The static specification for this vendor.
@@ -1507,6 +1513,7 @@ impl VendorId {
             VendorId::Dsh => &dsh::SPEC,
             VendorId::Droid => &droid::SPEC,
             VendorId::Hermes => &hermes::SPEC,
+            VendorId::Antigravity => &antigravity::SPEC,
             #[cfg(test)]
             VendorId::Tenth => &tenth::SPEC,
         }
@@ -1732,7 +1739,8 @@ mod tests {
     fn every_vendor_has_a_spec_and_keys_and_binaries_are_unique() {
         // Mended to the new fact (the card of Droid): ten cards, the test said nine.
         // Mended to the new fact: Hermes Agent is the eleventh card.
-        assert_eq!(all().len(), 11);
+        // Mended to the new fact: Antigravity is the twelfth card.
+        assert_eq!(all().len(), 12);
         let mut keys = HashSet::new();
         let mut tui_binaries = HashSet::new();
         let mut display_names = HashSet::new();
@@ -1838,6 +1846,7 @@ mod tests {
                 VendorId::Droid,
                 // Mended to the new fact: a card that no list names comes after the ones that are named (Hermes Agent).
                 VendorId::Hermes,
+                VendorId::Antigravity,
             ]
         );
         let welcome_words: Vec<&str> = crate::welcome::Agent::all()
@@ -1847,7 +1856,7 @@ mod tests {
             .collect();
         assert_eq!(
             welcome_words,
-            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes"]
+            vec!["claude", "codex", "gemini", "cursor-agent", "grok", "pi", "opencode", "omp", "dsh", "droid", "hermes", "agy"]
         );
 
         let vendor_order: Vec<&str> = all().iter().map(|v| v.spec().display_name).collect();
@@ -1865,6 +1874,7 @@ mod tests {
                 "dsh",
                 "Droid",
                 "Hermes Agent",
+                "Antigravity",
             ]
         );
 
@@ -1886,6 +1896,7 @@ mod tests {
                 "Grok",
                 "Droid",
                 "Hermes Agent",
+                "Antigravity",
             ]
         );
     }

@@ -81,11 +81,11 @@ fn a_profile_that_cannot_be_started_from_says_why_in_words_and_no_line_is_made()
     let config = config_with(vec![review(), profile("Quick", "claude", None, None, None, None)]);
     assert_eq!(resolve(&config, "Nope", &dirs).unwrap_err(), "no profile is called Nope (profiles: Review, Quick)");
     assert!(resolve(&config, "   ", &dirs).unwrap_err().starts_with("no profile is called "), "an empty name is no profile");
-    // The nine cards are the only list of agents: a profile that names another is kept in the file and cannot start anything.
+    // The cards are the only list of agents: a profile that names another is kept in the file and cannot start anything.
     let strange = config_with(vec![profile("Odd", "aider", None, None, None, None)]);
     let said = resolve(&strange, "odd", &dirs).unwrap_err();
     assert!(said.starts_with("profile Odd names aider, which is no agent that Cursio knows ("), "{said}");
-    assert!(said.contains("claude") && said.contains("dsh"), "the nine are named: {said}");
+    assert!(said.contains("claude") && said.contains("dsh") && said.contains("antigravity"), "the cards are named, the last of them too: {said}");
     // An agent that is a card and is not here is told with its program, and the same list has the way to install it (Find an agent).
     let said = resolve(&config_with(vec![profile("Cx", "codex", None, None, None, None)]), "cx", &dirs).unwrap_err();
     assert_eq!(said, "profile Cx starts Codex, which is not installed here (`codex` is not on the path)");

@@ -50,7 +50,7 @@ mod tests {
     /// One row for each agent: what its card says, and the single line of why it is so (the recorded handshake or the shipped path).
     /// A fact about a new agent is a row here and a line in its card; a row that no longer matches its card is a decision to look at.
     /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine.
-    const TABLE: [(VendorId, Wake); 11] = [
+    const TABLE: [(VendorId, Wake); 12] = [
         // The Sessions panel resumes Claude Code's Threads through `claude-agent-acp`'s `session/load`; the history is Claude Code's own files.
         (VendorId::Claude, Wake::Load),
         // The registry's `codex-acp` goes back to a thread with `thread/resume`; `codex_bridge` is built for exactly that path.
@@ -71,6 +71,9 @@ mod tests {
         // Mended to the new fact: Hermes Agent is the eleventh card. Its handshake says `loadSession` and `sessionCapabilities.resume`, but no recorded handshake shows a session come back
         // with what was said in it (traces/hermes is a capture of a stand-in), and its start takes 10 to 25 s, so it is not let go of.
         (VendorId::Hermes, Wake::Never("")),
+        // The `initialize` of a real `agy acp` says `loadSession: true` and lists `load` and `resume`, but no Thread of it has been seen to come back with what was
+        // said, so it is not let go of on its word alone (the reason is on its card).
+        (VendorId::Antigravity, Wake::Never("")),
     ];
 
     fn same_kind(card: Wake, wanted: Wake) -> bool {

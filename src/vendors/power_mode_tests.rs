@@ -50,6 +50,9 @@ const TABLE: &[(&str, &[(&str, Level)])] = &[
     ("droid", &[]),
     // Hermes Agent: no frame of it was looked at, so no mode is named (its card's power is `NO_POWER`), and a start word decides nothing for it.
     ("hermes", &[]),
+    // Antigravity names four modes in its pages (`default`, `accept-edits`, `auto`, `plan`), but no frame of its Thread has been looked at, which a row of this table must
+    // stand on (the ids over ACP are not known to be those words), so its card has no row yet.
+    ("antigravity", &[]),
 ];
 
 fn rows_of(key: &str) -> Vec<(&'static str, Level)> {

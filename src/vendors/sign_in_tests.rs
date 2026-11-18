@@ -8,7 +8,7 @@ use super::*;
 /// the others ask on their first screen (or have `/login` inside), so what is typed is the agent's own program. Grok's line is mended to a deliberate change
 /// (2026-11-19): its enterprise page names `grok login`, and a command that ends is what brings the first screen back by itself.
 /// Mended to the new fact (the card of Droid): a tenth row, and the table said nine. Droid asks on its first screen, so what is typed is its program.
-const LINES: [(VendorId, &str); 11] = [
+const LINES: [(VendorId, &str); 12] = [
     (VendorId::Claude, "claude auth login"),
     (VendorId::Codex, "codex login"),
     (VendorId::Gemini, "gemini"),
@@ -21,6 +21,8 @@ const LINES: [(VendorId, &str); 11] = [
     (VendorId::Droid, "droid"),
     // Mended to the new fact: Hermes Agent is the eleventh card; its handshake names a way that is a terminal (`hermes acp --setup`), so that is the line.
     (VendorId::Hermes, "hermes acp --setup"),
+    // Antigravity, the twelfth card: its own program, which asks on its first screen.
+    (VendorId::Antigravity, "agy"),
 ];
 
 #[test]

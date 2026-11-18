@@ -16,18 +16,23 @@ const TENTH_PLACE: &str = "~/.tenth/hooks.json";
 
 // Mended to the new fact (the card of Droid): every build has ten cards now, so the test card makes eleven; the counts below said nine and ten.
 // Mended to the new fact: Hermes Agent is the eleventh real card, so every build has eleven, and the card of this test, which keeps its name `Tenth`, is the twelfth while the closure runs.
+// Mended to the new fact: Antigravity is the twelfth real card, so every build has twelve and the card of this test is the thirteenth while the closure runs.
+/// The cards that every build has. Mended to the new fact: Antigravity became a real card, so the card of this file's fixture (`Tenth`, which stays
+/// the name of the stand-in that `with_tenth` puts in) is one after the real ones in the lists it is put in. One more real card is a change of this number and of nothing else here.
+const REAL_CARDS: usize = 12;
+
 #[test]
 fn c1_the_registry_has_the_tenth_card_inside_with_tenth_and_only_there() {
-    assert_eq!(VendorId::ALL.len(), 11, "the card of the test is not one of the eleven that every build has");
-    assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has eleven cards");
+    assert_eq!(VendorId::ALL.len(), REAL_CARDS, "the fixture's card is not one of the cards that every build has");
+    assert!(!all().contains(&VendorId::Tenth) && by_key("tenth").is_none(), "outside `with_tenth` a build has the real cards only");
     with_tenth(|| {
-        assert_eq!(all().len(), 12);
+        assert_eq!(all().len(), REAL_CARDS + 1);
         assert_eq!(all().last(), Some(&VendorId::Tenth), "a new card goes last");
         assert_eq!(by_key("tenth"), Some(VendorId::Tenth));
         assert_eq!(by_binary("tenth-agent"), Some(VendorId::Tenth));
         assert_eq!(by_name("Tenth Agent"), Some(VendorId::Tenth));
     });
-    assert_eq!(all().len(), 11, "the switch is put back when the closure ends");
+    assert_eq!(all().len(), REAL_CARDS, "the switch is put back when the closure ends");
 }
 
 #[test]
@@ -36,10 +41,10 @@ fn c2_the_first_screen_shows_the_tenth_card_with_the_place_its_card_names() {
         let entries = crate::welcome::look_with(&[]);
         let words: Vec<&str> = entries.iter().map(|entry| entry.agent.word()).collect();
         let tenth = entries.iter().find(|entry| entry.agent.word() == "tenth-agent");
-        let tenth = tenth.unwrap_or_else(|| panic!("the first screen has eleven agents and not the card of the test: {words:?}"));
+        let tenth = tenth.unwrap_or_else(|| panic!("the first screen has the real agents and not the fixture's: {words:?}"));
         assert_eq!(tenth.place, TENTH_PLACE, "the file of the tenth card's hooks is read from its card, not from another agent's");
         // Mended to the new fact (the card of Droid): the ten cards of every build and the card of the test; the name of the test says tenth.
-        assert_eq!(entries.len(), 12);
+        assert_eq!(entries.len(), REAL_CARDS + 1);
         assert_eq!(tenth.agent.title(), "Tenth Agent");
     });
 }

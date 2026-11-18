@@ -1,9 +1,9 @@
 //! `Profiles`: named ways to start an agent (`[[profile]]`, build150 t2, research31d R10), a card of Settings, Agents under the list of agents. A profile is
-//! a name, one of the nine agents, a model, an effort, a mode and ONE line that says when to use it. The `+` menu of the tab strip lists them (a press starts
+//! a name, one of the agents, a model, an effort, a mode and ONE line that says when to use it. The `+` menu of the tab strip lists them (a press starts
 //! that agent with that model, effort and mode), and a Manager reads them in `agent_list` and starts a helper by the name.
 //!
 //! The card only keeps the file: Add writes one `[[profile]]` (only the words that were given), Remove takes it out, and nothing is started, asked of an
-//! agent or installed here. The nine cards of `vendors/` are the only list of agents: a profile names one of them in a row of buttons and never adds an agent.
+//! agent or installed here. The cards of `vendors/` are the only list of agents: a profile names one of them in a row of buttons and never adds an agent.
 //! A profile whose agent is not here is listed GREYED with the first way to install it that the list above has; one that names no agent (a file written by
 //! hand) says so and cannot be started from. How much power a mode gives is the agent's card's and is not said here: a helper that a Manager starts by a profile
 //! is held to the Manager's power by the server (`server_power`), whatever the card shows.
@@ -32,14 +32,14 @@ pub(in crate::settings_ui) enum Standing {
     Ready,
     /// The agent that it names is no card of Cursio's.
     NoSuchAgent,
-    /// The agent is one of the nine and its program is not on this computer.
+    /// The agent is one of the cards and its program is not on this computer.
     NotHere,
 }
 
 /// What the card remembers between frames: the form of a new profile.
 pub(in crate::settings_ui) struct Profiles {
     adding: bool,
-    /// The agent chosen in the form, one of the nine.
+    /// The agent chosen in the form, one of the cards.
     agent: Option<VendorId>,
     name: Entity<Field>,
     model: Entity<Field>,
@@ -366,7 +366,7 @@ impl SettingsView {
         }
     }
 
-    /// The form of a new profile: the row of the nine agents, the words, and Add and Cancel.
+    /// The form of a new profile: the row of the agents, the words, and Add and Cancel.
     fn profile_form(&self, window: &Window, cx: &mut Context<Self>) -> Div {
         let theme = self.theme;
         let page = &self.catalogue.profiles;

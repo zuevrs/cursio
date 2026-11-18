@@ -91,7 +91,9 @@ fn a_mark_that_already_read_on_the_well_is_kept_and_one_that_did_not_is_the_agen
     // lifted (the list has it as its own row, `the default look`), so Droid is lifted with it.
     // Mended to the new fact: Hermes Agent's rose (the eleventh card) does not read on the well either, and is lifted like the others, so Cursio Dark lifts TEN of the twelve looks
     // (the eleven cards and the default one); the lift is still the agent's own hue with its lightness moved, which the loop above checks for each.
-    assert_eq!(lifted_on_dark.len(), 10, "{lifted_on_dark:?}");
+    // MENDED again for the Antigravity card, over its line: Antigravity, the twelfth card, has no show of its own and takes the default look, which is lifted on Cursio Dark, so it is lifted
+    // with it, and Cursio Dark lifts ELEVEN of the thirteen looks (the twelve cards and the default one).
+    assert_eq!(lifted_on_dark.len(), 11, "{lifted_on_dark:?}");
     assert!(!lifted_on_dark.iter().any(|who| who == "Dsh" || who == "Claude"), "{lifted_on_dark:?}");
     assert!(lifted_on_light.is_empty(), "{lifted_on_light:?}");
 }

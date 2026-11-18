@@ -1,9 +1,17 @@
-//! The looks of the effort card (`effort_look`, one row on each agent's card): nine agents, two palettes each, and no two looks that a person
-//! could take for each other. The card that draws them is `chat_ui::effort_card`, whose own tests say how a look is painted.
+//! The looks of the effort card (`effort_look`, one row on each agent's card): ten agents with a look of their own (the nine that the table began with and Hermes Agent), two
+//! palettes each, and no two looks that a person could take for each other. The card that draws them is `chat_ui::effort_card`, whose own tests say how a look is painted.
+//! Droid and Antigravity, the tenth and the twelfth cards, have no show of their own and take the look of an agent with no card (`ON_THE_DEFAULT_LOOK` says why for each;
+//! a new kind of show is a new drawing).
 
 use super::effort_look::{EffortLook, Hue, Ramp, Show};
 use super::*;
 use std::collections::HashSet;
+
+/// The cards that take the default look, the look of an agent with no card, because no show of their own was drawn for them. The list only shrinks: a card that is given a
+/// look of its own leaves it, and every rule below holds for that card from then on. Mended to the new fact (the cards of Droid and Antigravity), which are the two so far:
+/// Droid, because no saved page lists the levels of its effort (its `-r` takes the levels of its model, which no page names); Antigravity, because every kind of show that
+/// the card draws is already some agent's.
+const ON_THE_DEFAULT_LOOK: &[VendorId] = &[VendorId::Droid, VendorId::Antigravity];
 
 /// How light a colour `0xRRGGBB` is, as the web counts luminance (WCAG 2.x), 0 black to 1 white.
 fn luminance(rgb: u32) -> f32 {
@@ -24,26 +32,27 @@ fn looks() -> Vec<(VendorId, EffortLook)> {
     all().iter().map(|&vendor| (vendor, vendor.spec().effort_look)).collect()
 }
 
-/// The cards that take the look of an agent with no card, because no saved page lists the levels of the agent's effort (Droid's `-r` takes the levels of its model, which
-/// no page names). Mended to the new fact (the card of Droid): a tenth card with no look of its own. The list only gets shorter, as a page names levels.
-const TAKES_THE_DEFAULT: [VendorId; 1] = [VendorId::Droid];
-
-/// The looks of the cards that have one of their own: the show, the colours and the ramp that a person tells one agent by.
-fn own_looks() -> Vec<(VendorId, EffortLook)> {
-    looks().into_iter().filter(|(vendor, _)| !TAKES_THE_DEFAULT.contains(vendor)).collect()
-}
-
 // Mended to the new fact: the engine knows nine shows (`Show::ALL`) and Hermes Agent is the eleventh card, so it plays a show that an agent before it plays (Comet, dsh's) and is told
 // from that agent by its colours (the pin below), its knob and its ramp. The nine cards that the table began with still play nine different shows; a card after them has no show left
 // to be its own, and a tenth kind is the drawing of the effort card and no work of a card.
+/// The looks of the cards that have one of their own, which is every card but those on `ON_THE_DEFAULT_LOOK`: the show, the colours and the ramp that a person tells one agent by.
+fn own_looks() -> Vec<(VendorId, EffortLook)> {
+    looks().into_iter().filter(|(vendor, _)| !ON_THE_DEFAULT_LOOK.contains(vendor)).collect()
+}
+
 #[test]
 fn every_agent_has_a_look_and_the_first_nine_each_play_a_show_of_their_own() {
-    let looks = own_looks();
-    assert_eq!(looks.len() + TAKES_THE_DEFAULT.len(), VendorId::ALL.len(), "every card of the table has a look of its own, except the ones that take the default look");
-    let first_nine: HashSet<Show> = looks.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
-    assert_eq!(first_nine.len(), Show::ALL.len(), "no two of the first nine agents play the same show: {looks:?}");
-    let shows: HashSet<Show> = looks.iter().map(|(_, look)| look.show).collect();
+    let looks = looks();
+    assert_eq!(looks.len(), all().len(), "a look for each card of the table");
+    let own = own_looks();
+    assert_eq!(own.len() + ON_THE_DEFAULT_LOOK.len(), VendorId::ALL.len(), "every card of the table has a look of its own, except the ones that take the default look");
+    let first_nine: HashSet<Show> = own.iter().take(Show::ALL.len()).map(|(_, look)| look.show).collect();
+    assert_eq!(first_nine.len(), Show::ALL.len(), "no two of the first nine agents play the same show: {own:?}");
+    let shows: HashSet<Show> = own.iter().map(|(_, look)| look.show).collect();
     assert_eq!(shows, Show::ALL.iter().copied().collect::<HashSet<_>>(), "and every kind that the engine knows is somebody's");
+    for vendor in ON_THE_DEFAULT_LOOK {
+        assert_eq!(vendor.spec().effort_look, DEFAULT_EFFORT_LOOK, "{vendor:?} is on the list of the cards that take the default look, so its card says that look");
+    }
 }
 
 #[test]
@@ -161,6 +170,8 @@ fn each_agent_has_the_ramp_that_goes_with_its_show() {
         (VendorId::Droid, Ramp::Dots),
         // Mended to the new fact: Hermes Agent is the eleventh card; its strokes are Codex's and pi's, the second of the three looks of the field.
         (VendorId::Hermes, Ramp::Strokes),
+        // On the default look: its calm specks.
+        (VendorId::Antigravity, Ramp::Dots),
     ];
     for (vendor, ramp) in expected {
         assert!(table.contains(&(vendor, ramp)), "{vendor:?} has the ramp {ramp:?}: {table:?}");
@@ -171,10 +182,10 @@ fn each_agent_has_the_ramp_that_goes_with_its_show() {
 #[test]
 fn only_a_card_whose_pages_list_no_levels_takes_the_default_look_and_it_takes_all_of_it() {
     for (vendor, look) in looks() {
-        assert_eq!(look == DEFAULT_EFFORT_LOOK, TAKES_THE_DEFAULT.contains(&vendor), "{vendor:?}: a look of its own, or the default and a place in the list above");
+        assert_eq!(look == DEFAULT_EFFORT_LOOK, ON_THE_DEFAULT_LOOK.contains(&vendor), "{vendor:?}: a look of its own, or the default and a place in the list above");
     }
     // The agent that takes it has no word for a top stop and nothing that forces a level: the card has nothing that says one.
-    for vendor in TAKES_THE_DEFAULT {
+    for vendor in ON_THE_DEFAULT_LOOK {
         assert!(vendor.spec().effort_look.word.is_none() && vendor.spec().forced_effort.is_none(), "{vendor:?}");
     }
 }

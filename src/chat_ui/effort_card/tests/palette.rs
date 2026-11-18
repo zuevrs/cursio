@@ -16,8 +16,15 @@ const HOT_AT_LEAST: f32 = 4.5;
 /// and of the lit colour, added.
 const LOOKS_APART: f32 = 0.2;
 
+/// The looks that are drawn, one row for each: the cards that have a look of their own, and the default look last. A card that takes the default look (Antigravity, on
+/// which no show has been drawn yet: `vendors::effort_look_tests` holds the list of them, and it only shrinks) IS that last row, not a second look that is alike, so it
+/// has no row of its own here; and every rule below holds for it through that row.
 fn looks() -> Vec<(String, EffortLook)> {
-    let mut rows: Vec<(String, EffortLook)> = vendors::all().iter().map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look)).collect();
+    let mut rows: Vec<(String, EffortLook)> = vendors::all()
+        .iter()
+        .map(|&vendor| (format!("{vendor:?}"), vendor.spec().effort_look))
+        .filter(|(_, look)| *look != DEFAULT_EFFORT_LOOK)
+        .collect();
     rows.push(("the default look".to_string(), DEFAULT_EFFORT_LOOK));
     rows
 }

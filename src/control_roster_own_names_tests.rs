@@ -11,7 +11,7 @@ use crate::config::AgentConfig;
 use std::time::Duration;
 
 /// The list as the verb says it, in words and in JSON, where the programs in `staged` are on the folders that are looked in and the person's `[[agents]]`
-/// are `entries`. No program runs for a version except the nine cards' own, which are stand-ins that print nothing.
+/// are `entries`. No program runs for a version except the cards' own, which are stand-ins that print nothing.
 #[cfg(unix)]
 fn said(tag: &str, entries: &[(&str, &str)], staged: &[&str]) -> (String, Vec<Value>) {
     let root = std::env::temp_dir().join(format!("cursio-roster-own-words-{tag}-{}", std::process::id()));
@@ -40,8 +40,7 @@ fn named<'a>(rows: &'a [Value], name: &str) -> Vec<&'a Value> {
 #[test]
 fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_with_the_line_that_starts_it() {
     let (words, rows) = said("r1", &[("Fast Codex", "codex --profile fast")], &["codex"]);
-    // Mended to the new fact (the cards of Droid and Hermes Agent, all four tests below): the cards are eleven now, so each count is two more than it was and the entries begin at row eleven.
-    assert_eq!(rows.len(), 12, "the eleven cards and the entry: {words}");
+    assert_eq!(rows.len(), crate::vendors::all().len() + 1, "the cards and the entry: {words}");
     let fast = named(&rows, "Fast Codex");
     assert_eq!(fast.len(), 1, "once in the JSON: {rows:?}");
     assert_eq!((fast[0]["command"].as_str(), fast[0]["installed"].as_bool(), fast[0]["id"].as_str()), (Some("codex --profile fast"), Some(true), Some("fast-codex")));
@@ -55,7 +54,7 @@ fn r1_the_list_says_an_entry_that_runs_a_cards_program_under_its_own_name_once_w
 #[test]
 fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
     let (words, rows) = said("r2", &[("Claude Code", "claude --my-flags"), ("codex", "codex --fast")], &["claude", "codex"]);
-    assert_eq!(rows.len(), 11, "an entry with a card's name is that card: {words}");
+    assert_eq!(rows.len(), crate::vendors::all().len(), "an entry with a card's name is that card: {words}");
     assert!(!words.contains("--my-flags") && !words.contains("--fast"), "the card's row says the card's program, as it did: {words}");
 }
 
@@ -63,17 +62,18 @@ fn r2_the_list_does_not_say_an_entry_with_a_cards_own_name_again() {
 #[test]
 fn r3_the_list_says_each_of_two_entries_of_one_program_and_one_name_twice_once() {
     let (words, rows) = said("r3", &[("Fast Codex", "codex --fast"), ("Deep Codex", "codex --deep"), ("deep codex", "codex --deeper")], &["codex"]);
-    assert_eq!(rows.len(), 13, "{words}");
-    let names: Vec<&str> = rows[11..].iter().filter_map(|row| row["name"].as_str()).collect();
+    let cards = crate::vendors::all().len();
+    assert_eq!(rows.len(), cards + 2, "{words}");
+    let names: Vec<&str> = rows[cards..].iter().filter_map(|row| row["name"].as_str()).collect();
     assert_eq!(names, ["Fast Codex", "deep codex"], "in the order of the config, and the later words of a name written twice win: {words}");
-    assert_eq!(rows[12]["command"], "codex --deeper");
+    assert_eq!(rows[cards + 1]["command"], "codex --deeper");
 }
 
 #[cfg(unix)]
 #[test]
 fn r4_the_list_says_an_entry_of_a_missing_cards_program_as_not_installed_and_still_says_it() {
     let (words, rows) = said("r4", &[("Work Codex", "codex --work")], &[]);
-    assert_eq!(rows.len(), 12, "{words}");
+    assert_eq!(rows.len(), crate::vendors::all().len() + 1, "{words}");
     let work = named(&rows, "Work Codex");
     assert_eq!(work.len(), 1, "{rows:?}");
     assert_eq!((work[0]["installed"].as_bool(), work[0]["version"].is_null()), (Some(false), true), "{:?}", work[0]);
