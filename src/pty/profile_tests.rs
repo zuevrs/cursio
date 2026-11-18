@@ -315,6 +315,35 @@ fn a_profile_that_turns_on_strict_mode_and_stops_at_every_error_has_its_prompts_
 }
 
 #[test]
+fn a_profile_whose_prompt_says_the_marks_of_another_terminal_has_each_prompt_marked_once_and_by_the_marks_of_the_pane() {
+    let Some(shell) = powershell() else {
+        return;
+    };
+    // The prompt that the documents of other terminals give for PowerShell: it ends the last command, begins its prompt, says its folder and ends its prompt, each with an escape of its own
+    // (no `cursio` in any of them), all in the one text that it returns.
+    let profile = concat!(
+        "function prompt {\r\n",
+        "    $esc = [string][char]27\r\n",
+        "    $esc + ']133;D;0' + $esc + '\\' + $esc + ']133;A' + $esc + '\\' + $esc + ']9;9;' + (Get-Location).ProviderPath + $esc + '\\' + 'THEIR-PROMPT> ' + $esc + ']133;B' + $esc + '\\'\r\n",
+        "}\r\n"
+    );
+    let home = Home::new("profile-prompt-marks-of-its-own").with_profile(profile);
+    let mut pane = Pane::start(&shell, &home, "Unrestricted");
+    pane.until("a prompt that is marked, in the folder the pane began in", |screen| marked_in(screen, 1, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(pane.screen.row(found[0].line.0), "THEIR-PROMPT>", "the prompt is the one of the profile");
+    assert_eq!(usize::from(found[0].column), "THEIR-PROMPT> ".chars().count(), "the command is typed where the prompt ends");
+    pane.type_in("'typed after a prompt that has marks of its own'\r");
+    pane.until("a second prompt, marked, and only that one", |screen| marked_in(screen, 2, &home.start));
+    first_command_was_marked(&pane, 0);
+    pane.type_in("cmd /c exit 3\r");
+    pane.until("a third prompt, marked", |screen| marked_in(screen, 3, &home.start));
+    let found = marks::marks(&pane.screen.term);
+    assert_eq!(found[1].exit, Some(1), "a command that fails is marked as one that failed, and the `0` that the prompt of the profile says does not stand in its place: {found:?}");
+    pane.finish();
+}
+
+#[test]
 fn a_profile_whose_prompt_is_more_than_one_row_is_marked_from_its_first_row_and_the_command_is_typed_where_the_last_row_ends() {
     let Some(shell) = powershell() else {
         return;
