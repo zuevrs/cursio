@@ -150,9 +150,13 @@ fn the_uninstaller_ends_the_session_server_first_and_the_read_me_says_how_to_rem
     assert!(param(entry, "RunOnceId").is_some_and(|id| !id.is_empty()), "an id, so that a setup run over an earlier one does not add a second run of the entry to the log of the uninstall");
     // With no server the word ends at once and says so in one line on its error output, with the code 1: it asks nothing and waits for nothing. The file of a server that is not there is
     // `NotFound` (a file that a server left behind is `ConnectionRefused`), and both are the same words.
+    // MENDED to the new fact (`cursio server stop`, 93575f091, over the pack of the PC's setup): the word `--kill-server` is a line of main.rs that exits with the code of `server_cmd::stop`, the same act as
+    // `server stop`, and the arm of a missing server lives there now and returns the code 1 where it once exited with it.
     let main = unix(&read("src/main.rs"));
-    let arm = main.split("Some(\"--kill-server\") => match server::ask(Request::Shutdown) {").nth(1).and_then(|rest| rest.split("\n        },\n").next()).expect("src/main.rs has the word --kill-server");
-    assert!(arm.contains("eprintln!(\"cursio: {}\", control::server_words(&error));") && arm.contains("std::process::exit(1);"), "no server: one line on the error output, then the code 1:\n{arm}");
+    assert!(main.contains("Some(\"--kill-server\") => std::process::exit(server_cmd::stop()),"), "src/main.rs has the word --kill-server, and it is `server stop`");
+    let stop = unix(&read("src/server_cmd.rs"));
+    let arm = stop.split("pub(crate) fn stop() -> i32 {").nth(1).and_then(|rest| rest.split("\n}\n").next()).expect("src/server_cmd.rs has `stop`");
+    assert!(arm.contains("eprintln!(\"cursio: {}\", control::server_words(&error));\n            1\n"), "no server: one line on the error output, then the code 1:\n{arm}");
     let nowhere = crate::testkit::scratch::Scratch::new("kill-server-no-server");
     let error = crate::server::ask_at(&nowhere.create().join("session.sock"), crate::wire::Request::Shutdown, std::time::Duration::from_secs(5)).expect_err("no server is there");
     assert_eq!(crate::control::server_words(&error), "no session server is running (open Cursio, or start a pane with `cursio spawn`)");
