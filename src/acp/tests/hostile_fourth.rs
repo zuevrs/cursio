@@ -350,8 +350,11 @@ fn helper_file() -> Value {
     json!({"sessionFile": "/tmp/helper/scout.jsonl", "fromByte": 0, "nextByte": 4096, "reset": false, "entries": entries, "messages": messages})
 }
 
+/// An answer of omp: what it is, the Thread that asked for it, and the message as omp writes it.
+type OmpAnswer = (&'static str, fn() -> OmpPlace, Value);
+
 /// What omp can say that answers a question of the window, or that is said to a window that is signing in: each with the Thread that has asked, and the message as omp writes it.
-fn answers_of_omp() -> Vec<(&'static str, fn() -> OmpPlace, Value)> {
+fn answers_of_omp() -> Vec<OmpAnswer> {
     let answer = |place: fn() -> OmpPlace, command: &str, success: bool, body: Value| {
         let mut frame = json!({"type": "response", "id": id_of_command(&place(), command), "command": command, "success": success});
         frame[if success { "data" } else { "error" }] = body;
@@ -621,7 +624,7 @@ mod real_programs {
     fn a_real_program_that_writes_a_line_of_ten_megabytes_is_heard_and_what_it_says_next_comes_after_it() {
         let scratch = Scratch::new("hostile-fourth-line");
         let folder = with_file(&scratch, "said.txt", &long_line_and_answer());
-        let heard = heard_from(&["cmd", "/c", "type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        let heard = heard_from(&["cmd", "/c", "type said.txt"], folder, Duration::ZERO).expect("the program is heard");
         eprintln!("MEASURE real program | one line of 10 MiB, then an answer | {} ms of wall clock", heard.took.as_millis());
         assert_eq!(heard.order, ["notice x/pad", "response 9"], "{heard:?}");
         assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
@@ -633,7 +636,7 @@ mod real_programs {
         let scratch = Scratch::new("hostile-fourth-flood");
         let folder = with_file(&scratch, "error.txt", &"the provider says: rate limited, retrying in a moment\r\n".repeat(400_000));
         std::fs::write(folder.join("said.txt"), ANSWER).expect("a file of words");
-        let heard = heard_from(&["cmd", "/c", "type error.txt 1>&2 & type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        let heard = heard_from(&["cmd", "/c", "type error.txt 1>&2 & type said.txt"], folder, Duration::ZERO).expect("the program is heard");
         eprintln!("MEASURE real program | 21 MB of error lines, then an answer | {} ms of wall clock, {} lines of talk, {} bytes", heard.took.as_millis(), heard.logs, heard.log_bytes);
         assert_eq!(heard.order, ["response 9"], "the answer is the only message: {heard:?}");
         assert_eq!(heard.gone, Some(Some(0)), "{heard:?}");
@@ -647,7 +650,7 @@ mod real_programs {
         let scratch = Scratch::new("hostile-fourth-many");
         let said = format!("{}{ANSWER}", "{\"jsonrpc\":\"2.0\",\"method\":\"n/n\",\"params\":{}}\r\n".repeat(400_000));
         let folder = with_file(&scratch, "said.txt", &said);
-        let heard = heard_from(&["cmd", "/c", "type said.txt"], &folder, Duration::from_millis(1500)).expect("the program is heard");
+        let heard = heard_from(&["cmd", "/c", "type said.txt"], folder, Duration::from_millis(1500)).expect("the program is heard");
         eprintln!("MEASURE real program | 400,000 notices to an engine that sleeps 1.5 s | {} events waited, {} ms of wall clock", heard.waiting_when_slow, heard.took.as_millis());
         assert_eq!(heard.notices, 400_000, "nothing is lost: {heard:?}");
         assert_eq!(heard.order.last().map(String::as_str), Some("response 9"), "{heard:?}");
@@ -659,7 +662,7 @@ mod real_programs {
         // The child (`ping` for eight seconds) holds the pipes that the program was given, says its own lines, and is not waited for after the line and the answer.
         let scratch = Scratch::new("hostile-fourth-held");
         let folder = with_file(&scratch, "said.txt", &long_line_and_answer());
-        let heard = heard_from(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 > nul & type said.txt"], &folder, Duration::ZERO).expect("the program is heard");
+        let heard = heard_from(&["cmd", "/c", "start /b ping -n 9 127.0.0.1 > nul & type said.txt"], folder, Duration::ZERO).expect("the program is heard");
         eprintln!("MEASURE real program | one line of 10 MiB, an answer, a child on the pipes | {} ms of wall clock", heard.took.as_millis());
         assert_eq!(heard.order.first().map(String::as_str), Some("notice x/pad"), "{heard:?}");
         assert!(heard.order.iter().any(|said| said == "response 9"), "{heard:?}");
