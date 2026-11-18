@@ -131,7 +131,8 @@ impl Odd {
         self.link(parent, &link).then_some(link)
     }
 
-    fn link(&self, original: &Path, link: &Path) -> bool {
+    /// A link at `link` that leads to the folder `original`, taken away with the rest: whether it was made.
+    pub fn link(&self, original: &Path, link: &Path) -> bool {
         match crate::os_fs::link_folder(original, link) {
             Ok(()) => {
                 self.links.borrow_mut().push(link.to_path_buf());
