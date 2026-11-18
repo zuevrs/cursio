@@ -6234,6 +6234,26 @@ fn is_zero_u32(value: &u32) -> bool {
     *value == 0
 }
 
+/// A folder as the layout is written. `serde` writes no path that is not UTF-8 (half of a letter in a Windows name, a byte that no letter begins
+/// with in a Unix one), and a layout that has one folder like that cannot be made into text at all: no tab of the session is in the file. The folder
+/// of a pane is written in its lossy form (`workspace::settings`), and so is this one.
+pub(crate) fn folder_as_text<S: serde::Serializer>(folder: &std::path::Path, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(&folder.to_string_lossy())
+}
+
+/// `folder_as_text` for a list of folders.
+fn folders_as_text<S: serde::Serializer>(folders: &[std::path::PathBuf], serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.collect_seq(folders.iter().map(|folder| folder.to_string_lossy()))
+}
+
+/// `folder_as_text` for a folder that may not be said.
+fn some_folder_as_text<S: serde::Serializer>(folder: &Option<std::path::PathBuf>, serializer: S) -> Result<S::Ok, S::Error> {
+    match folder {
+        Some(folder) => folder_as_text(folder, serializer),
+        None => serializer.serialize_none(),
+    }
+}
+
 /// What the person made of the card of `Ask on the side` by hand (`chat_ui::side::layout`): how far it was carried from the place it comes at
 /// (the right of its pane, under the top margin), and the width and the height that were taken by its edges. The card is at the right edge
 /// when it comes, so it can only be carried to the left (`dx` is 0 or less) and down (`dy` is 0 or more), in design points. A width or a height
@@ -6305,7 +6325,7 @@ pub struct State {
     pub files_view: Option<String>,
     /// The projects that were worked in lately, the latest first: the folders
     /// of the computer this layout is of.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub projects: Vec<std::path::PathBuf>,
     /// The names the user gave to sessions that agents had (see
     /// `sessions::name_key`), so that the list of earlier sessions says what
@@ -6319,11 +6339,11 @@ pub struct State {
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub session_chips: Vec<String>,
     /// The projects whose tabs were folded into one chip in the strip (their root folders).
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub folded: Vec<std::path::PathBuf>,
     /// The project whose tabs the strip showed alone, by the chip at the left of the tabs (its root folder). Not said: every project's, which is what the strip always showed
     /// (`workspace/strip_scope.rs`). A project whose folder is gone is not kept.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(skip_serializing_if = "Option::is_none", serialize_with = "some_folder_as_text")]
     pub strip_scope: Option<std::path::PathBuf>,
     /// Whether it was the screen, and not the conversation, that a pane showed when its program tells one:
     /// what the user chose last with the two words at the top of a pane.
@@ -6383,7 +6403,7 @@ pub struct State {
     pub parked: Vec<TabState>,
     /// The projects the person locked (their root folders): every tab of one is closed as a pinned tab is, after one ask. It is kept whether
     /// or not a tab of the project is open, and a layout from before the lock has none (`workspace/project_lock.rs`).
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty", serialize_with = "folders_as_text")]
     pub locked: Vec<std::path::PathBuf>,
     /// The files of the Changes list that were marked as viewed, the oldest first (`ViewedTick`, `viewed_ticks` for how many). What is
     /// in the key that is not a tick (a hand wrote it, or a newer build did) is left out and the ticks round it stay, as does
@@ -7155,6 +7175,9 @@ mod restore_state3_tests;
 
 #[cfg(test)]
 mod restore_config3_tests;
+
+#[cfg(test)]
+mod restore_odd_paths_tests;
 
 #[cfg(test)]
 mod park_state_tests;
