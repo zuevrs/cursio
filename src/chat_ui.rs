@@ -338,6 +338,8 @@ mod resume_at;
 pub use resume_at::{ResumeState, Said};
 // The commands that only the window has, where an agent's screen has them too (`/copy`, b2398): what the `/` menu lists of them and which of the words typed is one; what each does is `slash.rs`.
 mod slash_doors;
+// A long command that is at work is followed: its card shows the line that is being written, with the loops and conditions it stands in pinned over it.
+mod command_follow;
 
 // Where a gap or an edge of the Thread may stand is written down once, with the reason of each number, in `tests/thread_set.rs`, and two lints read the drawing
 // of 24 states at 410, 700 and 1100 points against it (`window_tests/thread_gaps_lint.rs`, `thread_edges_lint.rs`): a number that moves in the table below or in

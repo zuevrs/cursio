@@ -775,18 +775,12 @@ const MOST_RAW: usize = 6;
 
 /// The command as the agent worded it, in the font of code and the quiet colour of a command, the first of the card that its row opens to: what
 /// ran, where the row says it in fewer words. It is set in lines, so that a script is read as one. Named `chat-raw-…` and not `chat-tool-…`: what
-/// counts the boxes of that prefix counts the rows.
+/// counts the boxes of that prefix counts the rows. A command that is at work and has more lines than the card holds shows the line that is being written, with
+/// the loops and conditions it stands in pinned over it (`command_follow`), and not its head, which is known by then.
 fn raw_el(raw: &str, look: &Look) -> AnyElement {
     let ix = look.ix;
     let (theme, mono) = (look.theme, look.mono);
-    let mut lines: Vec<String> = raw.lines().map(str::trim_end).skip_while(|line| line.trim().is_empty()).take(MOST_RAW + 1).map(str::to_string).collect();
-    if lines.len() > MOST_RAW {
-        lines.truncate(MOST_RAW);
-        lines.push("\u{2026}".to_string());
-    }
-    if let Some(first) = lines.first_mut() {
-        first.insert_str(0, "$ ");
-    }
+    let lines = super::command_follow::card_lines(raw, MOST_RAW, look.state == ToolState::Running);
     let body = div().w_full().min_w_0().flex().flex_col().font_family(mono.clone()).text_size(px(CODE)).text_color(command_ink(theme));
     named(body.children(lines.into_iter().map(|line| div().w_full().child(SharedString::from(line)))), move || format!("chat-raw-{ix}")).into_any_element()
 }

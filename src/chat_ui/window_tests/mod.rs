@@ -614,3 +614,5 @@ mod live_line_pitch;
 mod live_line_mark;
 // The quiet of a start is six seconds, longer than the starts that a person's own window has (his A998d, fix478): nothing of it is told in the first six, the line comes with its count.
 mod start_quiet_six;
+// The card of a long command that is at work follows the line that is being written, and a command that is over is cut at its head.
+mod command_follow;
