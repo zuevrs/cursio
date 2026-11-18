@@ -69,6 +69,17 @@ impl Terminal {
         cx.notify();
     }
 
+    /// The words that the Thread of this session said before its pane went to the agent's own screen, shown as the rows of the preview where the agent's record has no rows to
+    /// give (`ChatLog::mark_preview_old`): the same as `show_preview`, and marked as old words where they are what stands, so that the Thread says that the agent is reading what
+    /// was done on its screen. A preview that stood already (the agent's own, told while the window waited) is left as it was.
+    pub fn show_old_words(&mut self, rows: Vec<chat::PreviewRow>, cx: &mut Context<Self>) {
+        let stood = self.chat.as_ref().is_some_and(|log| log.previewing());
+        self.show_preview(rows, cx);
+        if !stood && let Some(log) = self.chat.as_mut() {
+            log.mark_preview_old();
+        }
+    }
+
     /// The window has begun to read the rows of the preview. Until it has them (or, at the most, `PREVIEW_HOLD`) the Thread does not draw the
     /// card of its wait: the rows are there in a few tens of milliseconds, and a card that goes in two frames is a flash.
     pub fn expect_preview(&mut self) {

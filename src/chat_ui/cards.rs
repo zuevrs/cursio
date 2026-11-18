@@ -171,6 +171,13 @@ pub(super) fn starting_words_for(who: &str, preparing: Option<u32>) -> String {
     }
 }
 
+/// What the line of a start says over the Thread's own old words, which a Thread that comes back from the agent's screen shows while the agent loads the session (`ChatLog::preview_is_old`,
+/// fix471): the rows were left before the person went to the screen, and what the person did there is what the agent is reading now.
+pub(super) fn screen_words_for(who: &str) -> String {
+    let who = if who.is_empty() { tr!("the agent") } else { who };
+    tr_f!("Reading what {who} did on its screen", who = who)
+}
+
 /// From how long into a start the line counts its seconds (fix209): before it a start is only a start, and a counter that reads `2s` is noise.
 pub(super) const COUNT_FROM: Duration = Duration::from_secs(6);
 

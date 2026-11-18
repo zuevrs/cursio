@@ -8,14 +8,16 @@
 //! for the agent and goes when it is up (`chat_states::takes_words_while_starting`); nothing of it is lost and none of it is sent into a link
 //! that is not there. The program's own first word says the same and takes the place of this one.
 //!
-//! An agent whose files are not read (Cursor Agent and OpenCode say what they have only when asked, and a Thread on another computer has no file
-//! here) has no rows to show before its own replay, which is as long as the agent takes to load the session. The Thread that went to the agent's
-//! own screen leaves the last of what was said in it with its session (`keep_words`), and the Thread that comes back to the session takes it
-//! (`take_words`) and shows it as the rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.
+//! An agent whose record is not read (Cursor Agent says what it has only when asked, OpenCode's database is read only where `sqlite3` is, and a Thread on
+//! another computer has no file here) has no rows to show before its own replay, which is as long as the agent takes to load the session. The Thread
+//! that went to the agent's own screen leaves the last of what was said in it with its session (`keep_words`), and the Thread that comes back to the
+//! session takes it (`take_words`) and shows it as the rows of its preview, which the agent's replay takes the place of as it does for the rows of a file.
+//! Where the record is read and says nothing (a database of a shape that was not seen, a session that is not in it) the same words are shown after the read.
 
 use super::*;
 use crate::chat::{Item, PreviewRow};
 use crate::sessions::{self, Product};
+use crate::switch_timeline::Stage;
 
 thread_local! {
     /// What was said last in the Thread of each session whose pane went to the agent's own screen, for the Thread that comes back to take. A
@@ -72,18 +74,26 @@ impl Workspace {
             return;
         };
         let local = self.machine.is_none();
-        let (made, preview) = pane.terminal.update(cx, |terminal, cx| {
+        let (made, preview, kept) = pane.terminal.update(cx, |terminal, cx| {
             let made = terminal.begin_thread_view(cx);
             let preview = if made && local { preview_source(terminal) } else { None };
             // What the Thread of this session left when its pane went to the agent's own screen: taken in any case, so that none is left to be
-            // taken by a Thread that is not this one, and shown where there is no file to read.
+            // taken by a Thread that is not this one. It is shown now where there is no record to read, and where there is one it waits for the
+            // read, to be shown if the read finds nothing.
             let left = if made { terminal.thread_goes_back_to().and_then(|session| take_words(&session)) } else { None };
-            match (&preview, left) {
-                (Some(_), _) => terminal.expect_preview(),
-                (None, Some(words)) => terminal.show_preview(words, cx),
-                (None, None) => {}
-            }
-            (made, preview)
+            let kept = match (&preview, left) {
+                (Some((product, _, _)), left) => {
+                    terminal.expect_preview();
+                    // The four agents whose files are read are as they were: a file that says nothing shows nothing. Only a record that the card reads has the words to fall back to.
+                    left.filter(|_| sessions::tail::card_reads(*product))
+                }
+                (None, Some(words)) => {
+                    terminal.show_old_words(words, cx);
+                    None
+                }
+                (None, None) => None,
+            };
+            (made, preview, kept)
         });
         if !made {
             return;
@@ -101,8 +111,21 @@ impl Workspace {
         cx.spawn(async move |this, cx| {
             let rows = read.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(pane) = this.panes.get(&id) {
-                    pane.terminal.update(cx, |terminal, cx| terminal.show_preview(rows, cx));
+                // What the agent's own record says is what was said. Where it says nothing (no database, a shape that was not seen, no `sqlite3`, a session that
+                // it does not hold) the Thread shows the words that it left, as one of an agent that has no record does.
+                let from_record = !rows.is_empty();
+                let shown = this.panes.get(&id).is_some_and(|pane| {
+                    pane.terminal.update(cx, |terminal, cx| {
+                        if from_record {
+                            terminal.show_preview(rows, cx);
+                        } else {
+                            terminal.show_old_words(kept.unwrap_or_default(), cx);
+                        }
+                        terminal.chat().is_some_and(|log| log.previewing())
+                    })
+                });
+                if from_record && shown {
+                    Workspace::mark_start(id, Stage::TailShown);
                 }
             });
         })
