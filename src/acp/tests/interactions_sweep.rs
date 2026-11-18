@@ -55,6 +55,8 @@ struct Rig {
     profiles: Option<Profiles>,
     /// The requests that the builder answered by hand: the stand-in does not answer them again when the Thread goes on.
     answered: HashSet<u64>,
+    /// The request of the agent that its bridge takes back when the turn ends (`$/cancel_request`), as a question that it does not wait for is.
+    withdraws: Option<u64>,
 }
 
 impl Rig {
@@ -63,7 +65,7 @@ impl Rig {
     }
 
     fn with(talk: Talk, profiles: Option<Profiles>) -> Rig {
-        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new() };
+        let mut rig = Rig { talk, log: ChatLog::default(), profiles, answered: HashSet::new(), withdraws: None };
         rig.listen();
         rig
     }
@@ -226,6 +228,68 @@ fn asked_how_to_sign_in() -> Rig {
     rig
 }
 
+// ---- more states: what came into the Thread later
+
+/// What Codex's bridge sends for a question that it does not wait for (`acp/engine/air_later.rs`): a form with a field for each question, which is held as a capsule.
+fn async_form(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+        "mode": "form", "sessionId": "s1", "message": "A couple of details would help.",
+        "requestedSchema": {"type": "object", "properties": {
+            "q0": {"type": "string", "title": "Which environment?", "oneOf": [{"const": "Staging", "title": "Staging"}, {"const": "Production", "title": "Production"}]},
+            "q1": {"type": "string", "title": "Keep it reversible?", "oneOf": [{"const": "yes", "title": "Yes"}, {"const": "no", "title": "No"}]},
+        }},
+        "_meta": {"codex": {"delivery": "async"}},
+    }})
+}
+
+/// A form of two fields that the agent waits for, which the window pages through (`form_pages.rs`).
+fn paged_form(id: u64) -> Value {
+    json!({"jsonrpc": "2.0", "id": id, "method": "elicitation/create", "params": {
+        "mode": "form", "sessionId": "s1", "message": "A few questions",
+        "requestedSchema": {"type": "object", "properties": {
+            "q0": {"type": "string", "title": "What to work on?", "oneOf": [{"const": "clean", "title": "Clean"}, {"const": "review", "title": "Review"}]},
+            "q1": {"type": "array", "title": "Which parts?", "items": {"anyOf": [{"const": "docs", "title": "Docs"}, {"const": "tests", "title": "Tests"}]}},
+        }},
+    }})
+}
+
+/// A question that the agent asks and does not wait for, while its turn goes on (Codex's bridge). The bridge takes it back when the turn ends, as its note says (`withdrawn.rs`):
+/// `Rig::withdraws` is that request, which the stand-in takes back with the turn.
+fn a_question_that_is_not_waited_for() -> Rig {
+    let mut talk = Talk::new(Options { command: vec!["codex-acp".into()], ..chatty() });
+    talk.engine.tries_again_by(on, None);
+    talk.ev(Ev::Start);
+    talk.hears(json!({"jsonrpc": "2.0", "id": 1, "result": {"protocolVersion": 1, "agentInfo": {"name": "codex-acp", "version": "1"}, "agentCapabilities": {}, "authMethods": []}}));
+    talk.hears(json!({"jsonrpc": "2.0", "id": 2, "result": {"sessionId": "s1"}}));
+    say(&mut talk, "go");
+    talk.hears(async_form(70));
+    assert_eq!(talk.engine.later.len(), 1, "the question is held as a capsule");
+    let mut rig = Rig::new(talk);
+    rig.answered.extend([1, 2]);
+    rig.withdraws = Some(70);
+    rig
+}
+
+/// A form of two fields that the person is paging through, with the first field drawn.
+fn a_form_is_paged() -> Rig {
+    let mut talk = at_work();
+    talk.hears(paged_form(72));
+    assert!(!talk.asks_is_empty(), "the form is asked");
+    Rig::new(talk)
+}
+
+/// A change of the model that the agent has not answered: the window shows the model that was chosen, and the agent is held to it until it says so itself.
+fn a_change_of_model_is_on_its_way() -> Rig {
+    let mut talk = Talk::new(Options { command: vec!["omp".into(), "acp".into()], ..chatty() });
+    talk.engine.tries_again_by(on, None);
+    talk.up_saying(omps_options());
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+    assert_eq!(talk.sent.last().expect("a request")["method"], "session/set_config_option", "the change is asked of the agent");
+    let mut rig = Rig::new(talk);
+    rig.answered.extend([1, 2]);
+    rig
+}
+
 const STATES: &[(&str, Built)] = &[
     ("starting", starting),
     ("opening the session", opening),
@@ -240,6 +304,9 @@ const STATES: &[(&str, Built)] = &[
     ("waking", waking),
     ("the agent is begun again for another account", restarting_for_an_account),
     ("asked how to sign in", asked_how_to_sign_in),
+    ("a question that is not waited for", a_question_that_is_not_waited_for),
+    ("a form is paged", a_form_is_paged),
+    ("a change of model is on its way", a_change_of_model_is_on_its_way),
 ];
 
 // ---- the events
@@ -336,6 +403,56 @@ fn probe(talk: &mut Talk) {
     say(talk, "probe");
 }
 
+// ---- more events: what a window can ask of the program that the events above do not
+
+fn pick(talk: &mut Talk) {
+    talk.says(chat::Input::Pick { ask: 1, chosen: vec![0], text: None });
+}
+
+fn reply(talk: &mut Talk) {
+    talk.says(chat::Input::Reply { ask: 1, text: "my own words".into() });
+}
+
+fn step_to_the_next_field(talk: &mut Talk) {
+    talk.says(chat::Input::Step { ask: 1, to: 1, chosen: vec![0], text: None });
+}
+
+fn open_the_capsule(talk: &mut Talk) {
+    talk.says(chat::Input::OpenLater { ask: 1 });
+}
+
+fn keep_a_note(talk: &mut Talk) {
+    talk.says(chat::Input::Note { text: "Handed off to Codex".into() });
+}
+
+fn move_in_the_queue(talk: &mut Talk) {
+    talk.says(chat::Input::QueueMove { from: 0, to: 1 });
+}
+
+fn end_a_program_the_agent_left(talk: &mut Talk) {
+    talk.says(chat::Input::StopRun { pid: 4242 });
+}
+
+fn read_the_models_again(talk: &mut Talk) {
+    talk.says(chat::Input::ReadModels);
+}
+
+fn drop_the_goal(talk: &mut Talk) {
+    talk.says(chat::Input::Goal { op: "drop".into(), objective: None });
+}
+
+fn open_another_session(talk: &mut Talk) {
+    talk.says(chat::Input::OpenSession { session: "/nowhere/session.jsonl".into() });
+}
+
+fn attach_files(talk: &mut Talk) {
+    talk.says(chat::Input::Attach { ask: 1, files: vec!["/nowhere/a.txt".into()] });
+}
+
+fn a_model_is_chosen(talk: &mut Talk) {
+    talk.says(chat::Input::Set { id: "model".into(), value: "m2".into() });
+}
+
 const EVENTS: &[(&str, Happens)] = &[
     ("Stop", stop),
     ("Send", send),
@@ -355,6 +472,18 @@ const EVENTS: &[(&str, Happens)] = &[
     ("The agent exits", the_agent_exits),
     ("The keys end", the_keys_end),
     ("Time passes", time_passes),
+    ("Pick", pick),
+    ("Reply", reply),
+    ("Step to the next field", step_to_the_next_field),
+    ("Open the capsule", open_the_capsule),
+    ("Keep a note", keep_a_note),
+    ("Move in the queue", move_in_the_queue),
+    ("End a program the agent left", end_a_program_the_agent_left),
+    ("Read the models again", read_the_models_again),
+    ("Drop the goal", drop_the_goal),
+    ("Open another session", open_another_session),
+    ("Attach files", attach_files),
+    ("Choose a model", a_model_is_chosen),
 ];
 
 // ---- what a cell says
@@ -423,6 +552,13 @@ fn stale(rig: &Rig) -> Vec<String> {
     if log.retrying.is_some_and(|retrying| retrying.left.is_some()) && !talk.engine.waits_to_retry() {
         found.push("a countdown to send again is drawn that nothing counts");
     }
+    // The capsule of a question that the agent does not wait for is drawn in the working line only.
+    if log.working.is_some() && !log.later.is_empty() && talk.engine.later.is_empty() {
+        found.push("a capsule is drawn that the engine does not hold");
+    }
+    if !log.over && talk.exit.is_none() && log.later.is_empty() && !talk.engine.later.is_empty() && log.working.is_some() {
+        found.push("a question is held that the window was not told of");
+    }
     found.into_iter().map(String::from).collect()
 }
 
@@ -469,6 +605,12 @@ fn serve(rig: &mut Rig, answered: &mut HashSet<u64>, restarted: &mut usize) {
         }
         for (id, method) in pending {
             answered.insert(id);
+            // The bridge takes back what it asked and does not wait for when its turn ends.
+            if method == "session/prompt" {
+                if let Some(request) = rig.withdraws.take() {
+                    rig.talk.hears(json!({"jsonrpc": "2.0", "method": "$/cancel_request", "params": {"requestId": request}}));
+                }
+            }
             rig.talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": answer_to(&method)}));
         }
     }
@@ -523,6 +665,9 @@ fn goes_on(rig: &mut Rig, said: &str) -> Vec<String> {
     }
     if log.retrying.is_some() {
         found.push("a countdown is shown after the Thread has gone on".into());
+    }
+    if !log.later.is_empty() || !rig.talk.engine.later.is_empty() {
+        found.push(format!("a question that the agent does not wait for stays after the Thread has gone on: {} drawn, {} held", log.later.len(), rig.talk.engine.later.len()));
     }
     if queued_rows(log) > 0 {
         found.push(format!("{} message(s) are drawn as waiting after the Thread has gone on", queued_rows(log)));
