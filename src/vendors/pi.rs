@@ -196,7 +196,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // what a signed-in `session/new` leaves behind is not known and no one-shot is made.
     #[cfg(feature = "gui")]
     model_list: super::model_list::ModelList::Command { argv: &["--list-models"], parse: super::model_list::Parse::PiTable },
-    screen_only: &[],
+    // The commands of pi's own screen (its `slash-commands.js`) that pi-acp does not answer and that are not on the common list.
+    screen_only: &["scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit"],
 };
 
 /// pi's reader of what runs now: the clock of its session files (`sessions::write_clock`).
