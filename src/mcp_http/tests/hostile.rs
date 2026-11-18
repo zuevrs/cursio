@@ -8,8 +8,6 @@
 
 use std::io::{Read, Write};
 use std::net::{Shutdown, TcpStream};
-#[cfg(unix)]
-use std::os::fd::AsRawFd;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -17,9 +15,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::kit::{Recorder, Said, answered_as_wanted, connect, door, door_within, post, post_within, read_answer, rpc, wait_for};
-#[cfg(unix)]
-use super::kit::{raw, request};
+use super::kit::{Recorder, Said, answered_as_wanted, connect, door, door_within, post, post_within, raw, read_answer, request, reset, rpc, wait_for};
 use crate::mcp::ask::{Answer, Asker, Question, Said as Told};
 use crate::mcp::{Call, Cancel, Options, Outcome, Runner, Server};
 use crate::mcp_http::door::{MOST_BODY, MOST_LIVE};
@@ -650,33 +646,13 @@ fn end_of_head(sent: &[u8]) -> usize {
     sent.windows(4).position(|window| window == b"\r\n\r\n").expect("a head that ends") + 4
 }
 
-/// Ends a client's side of a connection with a reset (what a program that is killed leaves behind) and not with the quiet FIN of a close.
-#[cfg(unix)]
-fn reset(stream: TcpStream) {
-    let linger = libc::linger { l_onoff: 1, l_linger: 0 };
-    // SAFETY: the descriptor is `stream`'s and stays open until the call is done; the value is a `linger` and its size is the one that is told.
-    let done = unsafe {
-        libc::setsockopt(
-            stream.as_raw_fd(),
-            libc::SOL_SOCKET,
-            libc::SO_LINGER,
-            (&raw const linger).cast::<libc::c_void>(),
-            std::mem::size_of::<libc::linger>() as libc::socklen_t,
-        )
-    };
-    assert_eq!(done, 0, "the reset could not be set up");
-    drop(stream);
-}
-
 #[derive(Clone, Copy, Debug)]
-#[cfg(unix)]
 enum Goes {
     Closes,
     Resets,
 }
 
 /// A client that sends the first `at` bytes of `sent`, lets the door read them, and goes away as `how` says.
-#[cfg(unix)]
 fn goes_away(door: &Door, sent: &[u8], at: usize, how: Goes) {
     let mut stream = connect(door);
     let _ = stream.write_all(&sent[..at]);
@@ -709,7 +685,6 @@ fn hit_cut(door: &Door, sent: &[u8], cuts: &[usize]) -> Said {
 /// Cells `connection/a close` and `connection/a reset`, each at every point of a request: nothing sent, a byte, a request line with no end,
 /// half a head, a head less its last byte, a whole head, a body a quarter sent, a body a byte short, a chunk that begins, a chunk cut in the
 /// middle, a chunk with no last chunk, and a head that waits to be told to go on.
-#[cfg(unix)]
 #[test]
 fn a_client_that_goes_away_at_any_point_of_its_request_leaves_nothing_of_the_connection_running() {
     let Some((door, runner)) = door(wish()) else { return };
@@ -887,7 +862,6 @@ fn a_flood_of_connections_that_are_closed_at_once_leaves_no_place_taken_and_no_t
 
 /// Cells `connection/churn`: three hundred connections one after another, each of a kind that ends another way (answered, refused for a key, a
 /// close or a reset in the middle, a connect that says nothing), leave the door as it was.
-#[cfg(unix)]
 #[test]
 fn three_hundred_connections_that_end_in_each_way_leave_the_door_as_it_was() {
     let Some((door, runner)) = door(wish()) else { return };
@@ -1475,7 +1449,6 @@ fn the_ask_tool_refuses_what_is_not_a_question_in_words_and_asks_nobody_and_a_do
 /// Cells `connection/a question that waits`: a question that waits for the person is taken away when the client hangs up, when it resets, when
 /// it cancels the call by its id, and when the door is shut; a cancel that has no key, one for another id and one of another kind of id take
 /// nothing away; and nothing of the connection is left.
-#[cfg(unix)]
 #[test]
 fn a_question_that_waits_is_taken_away_by_a_hang_up_a_reset_a_cancel_by_its_id_and_a_shut_door_and_by_nothing_else() {
     let cancel = |id: Value| json!({"jsonrpc": "2.0", "method": "notifications/cancelled", "params": {"requestId": id}});

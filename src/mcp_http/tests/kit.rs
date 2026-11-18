@@ -229,6 +229,44 @@ pub(super) fn text_of(answer: &Value) -> String {
     answer["result"]["content"][0]["text"].as_str().unwrap_or_default().to_string()
 }
 
+/// Makes the connection end with a reset when it is let go of, and not with the quiet end of file of a close: its linger is set to nothing. What a program that is killed leaves behind.
+pub(super) fn linger_nothing(stream: &TcpStream) {
+    #[cfg(unix)]
+    {
+        use std::os::fd::AsRawFd as _;
+        let linger = libc::linger { l_onoff: 1, l_linger: 0 };
+        // SAFETY: the descriptor is `stream`'s and stays open until the call is done; the value is a `linger` and its size is the one that is told.
+        let done = unsafe { libc::setsockopt(stream.as_raw_fd(), libc::SOL_SOCKET, libc::SO_LINGER, (&raw const linger).cast::<libc::c_void>(), size_of::<libc::linger>() as libc::socklen_t) };
+        assert_eq!(done, 0, "the reset could not be set up");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::AsRawSocket as _;
+        /// `struct linger` of Winsock: two 16-bit words.
+        #[repr(C)]
+        struct Linger {
+            on: u16,
+            seconds: u16,
+        }
+        #[link(name = "ws2_32")]
+        unsafe extern "system" {
+            fn setsockopt(socket: usize, level: i32, name: i32, value: *const u8, length: i32) -> i32;
+        }
+        const SOL_SOCKET: i32 = 0xffff;
+        const SO_LINGER: i32 = 0x0080;
+        let linger = Linger { on: 1, seconds: 0 };
+        // SAFETY: the socket is `stream`'s and stays open until the call is done; the value is a `linger` and its size is the one that is told.
+        let done = unsafe { setsockopt(stream.as_raw_socket() as usize, SOL_SOCKET, SO_LINGER, (&raw const linger).cast::<u8>(), size_of::<Linger>() as i32) };
+        assert_eq!(done, 0, "the reset could not be set up");
+    }
+}
+
+/// Ends a client's side of a connection with a reset (what a program that is killed leaves behind) and not with the quiet end of file of a close.
+pub(super) fn reset(stream: TcpStream) {
+    linger_nothing(&stream);
+    drop(stream);
+}
+
 /// Waits for `done` to be true, for a while.
 pub(super) fn wait_for(what: &str, done: impl Fn() -> bool) {
     let began = std::time::Instant::now();

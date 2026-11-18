@@ -32,7 +32,23 @@ fn reset_by_the_other_end() -> TcpStream {
     client
 }
 
-#[cfg(unix)]
+/// The same on Windows: the server's end is let go of with its linger set to nothing (`kit::reset`), and a look at the connection that does not wait says when the reset has come.
+#[cfg(windows)]
+fn reset_by_the_other_end() -> TcpStream {
+    let listener = TcpListener::bind("127.0.0.1:0").expect("a port of this computer");
+    let client = TcpStream::connect(listener.local_addr().expect("its address")).expect("this computer connects to itself");
+    let (server, _) = listener.accept().expect("the connection is taken in");
+    super::kit::reset(server);
+    client.set_nonblocking(true).expect("the look does not wait");
+    let until = Instant::now() + crate::testkit::slack_for(Duration::from_secs(10));
+    while matches!(client.peek(&mut [0_u8; 1]), Err(error) if error.kind() == std::io::ErrorKind::WouldBlock) {
+        assert!(Instant::now() < until, "the reset came to the client's end within ten seconds");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    client.set_nonblocking(false).expect("the connection waits again");
+    client
+}
+
 #[test]
 fn an_answer_is_read_from_a_connection_that_the_other_end_reset_and_it_is_nothing_and_no_panic() {
     let mut client = reset_by_the_other_end();
