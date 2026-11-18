@@ -49,6 +49,11 @@ pub fn why(error: &Error) -> String {
         ErrorKind::TimedOut | ErrorKind::WouldBlock => "it took too long",
         ErrorKind::ConnectionRefused => "the connection was refused",
         ErrorKind::BrokenPipe | ErrorKind::ConnectionReset | ErrorKind::ConnectionAborted => "the connection was lost",
+        // A folder that has something in it is told by the system in the language of the system on Windows (`ERROR_DIR_NOT_EMPTY`), and a read that found its file or stream over before it was
+        // filled in the library's words (`failed to fill whole buffer`).
+        ErrorKind::DirectoryNotEmpty => "the folder is not empty",
+        ErrorKind::UnexpectedEof => "it ends too soon",
+        ErrorKind::HostUnreachable | ErrorKind::NetworkUnreachable | ErrorKind::NetworkDown => "the network cannot be reached",
         ErrorKind::InvalidData if error.to_string() == NOT_TEXT => NOT_TEXT_WORDS,
         // A program that was built for the other kind of CPU (an Intel-only build on an Apple chip with no Rosetta, or the reverse) is there and is
         // not run: macOS says `Bad CPU type in executable` (86), which reads as a fault of the file. What mends it is the build for this CPU. The
@@ -224,6 +229,34 @@ mod tests {
         ] {
             assert_eq!(why(&error), words, "{error:?}");
         }
+    }
+
+    /// A folder that has something in it, a read that found its file over too soon and a network that is not there are told in the window's words on every system, and not in the sentence of the system
+    /// (in its language on Windows) or in a library's (`failed to fill whole buffer`).
+    #[test]
+    fn a_folder_that_is_not_empty_a_read_that_ends_too_soon_and_a_network_that_is_not_there_are_told_in_words() {
+        for (kind, words) in [
+            (ErrorKind::DirectoryNotEmpty, "the folder is not empty"),
+            (ErrorKind::UnexpectedEof, "it ends too soon"),
+            (ErrorKind::HostUnreachable, "the network cannot be reached"),
+            (ErrorKind::NetworkUnreachable, "the network cannot be reached"),
+            (ErrorKind::NetworkDown, "the network cannot be reached"),
+        ] {
+            assert_eq!(why(&Error::from(kind)), words, "{kind:?}");
+        }
+        let mut short: &[u8] = b"ab";
+        let error = std::io::Read::read_exact(&mut short, &mut [0u8; 4]).unwrap_err();
+        assert_eq!(why(&error), "it ends too soon", "{error:?}");
+        let dir = std::env::temp_dir().join(format!("cursio-io-words-not-empty-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("inside"), "x").unwrap();
+        let error = std::fs::remove_dir(&dir).unwrap_err();
+        assert_eq!(why(&error), "the folder is not empty", "{error:?}");
+        assert_eq!(cannot("remove", "the old copy", &error), "cannot remove the old copy: the folder is not empty");
+        // A message that a program wrote for itself is kept, whatever its kind.
+        assert_eq!(why(&Error::new(ErrorKind::UnexpectedEof, "the header is cut short")), "the header is cut short");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
