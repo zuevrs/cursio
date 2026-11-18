@@ -1034,3 +1034,5 @@ mod omp_tests;
 mod cut_tests;
 #[cfg(all(test, windows))]
 mod deep_paths_tests;
+#[cfg(test)]
+mod text_folding_tests;
