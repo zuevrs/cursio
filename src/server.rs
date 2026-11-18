@@ -6950,6 +6950,12 @@ mod maker_tests;
 #[path = "server_windows_tests.rs"]
 mod windows_tests;
 
+/// `cursio server status | start | stop | logs` run against a server of a private home that Windows runs, and the command line that those tests (and the ones
+/// of the verbs of the control family and of the hooks) run it by.
+#[cfg(all(test, windows))]
+#[path = "server_verbs_tests.rs"]
+mod verbs_tests;
+
 /// What a Manager's agent is told when a helper ends in a way that is not its own word that it finished: closed, its program ended, lost, or never up.
 #[cfg(test)]
 #[path = "server_helper_end_tests.rs"]
