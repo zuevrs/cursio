@@ -1411,7 +1411,7 @@ fn tree_for_snapshot(repo: &Repo) -> Result<(Tree, bool)> {
     let looks = seen.looks;
     if let Some(looks) = looks.filter(|_| !repo.recreated) {
         let kept = kept_trees().lock().ok().and_then(|map| map.get(&repo.git_dir).filter(|kept| kept.looks == looks).map(|kept| (kept.tree.clone(), kept.left_out.clone())));
-        if let Some((id, left_out)) = kept {
+        if let Some((id, left_out)) = kept.filter(|_| !written_unseen(repo, &seen)) {
             return Ok((Tree { id, left_out, notes: Vec::new() }, true));
         }
     }
@@ -1420,6 +1420,29 @@ fn tree_for_snapshot(repo: &Repo) -> Result<(Tree, bool)> {
         map.insert(repo.git_dir.clone(), Kept { looks, tree: tree.id.clone(), left_out: tree.left_out.clone() });
     }
     Ok((tree, false))
+}
+
+/// The files of the index at `index` that a git on Windows cannot tell are changed, and are (b2103, `restored_times`), but for those that a snapshot does not keep.
+#[cfg(windows)]
+fn hidden_writes(repo: &Repo, index: &Path, left_out: &[Vec<u8>], own: &[PathBuf]) -> Vec<Vec<u8>> {
+    let mut hidden = restored_times::hidden_writes(&repo.top, index);
+    hidden.retain(|path| !left_out.contains(path) && !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
+    hidden
+}
+
+/// Whether a folder that looks as it did has a file that was written again with as many bytes and has its time put back. The looks of a file on Windows have no time that a write moves
+/// (the `ctime` of its metadata is the write time), so such a folder looks as it did, and the tree that was kept of it would be the turn's end: a turn that wrote it has no change, and
+/// Undo All leaves it as it is (b2103, `restored_times`, which the tree that git makes has but the one that is kept does not). Where a write moves the `ctime` there is nothing to look for.
+fn written_unseen(repo: &Repo, seen: &Survey) -> bool {
+    #[cfg(windows)]
+    {
+        !hidden_writes(repo, &repo.git_dir.join("index"), &seen.left_out, &agents_own(repo)).is_empty()
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = (repo, seen);
+        false
+    }
 }
 
 /// What was kept of a folder's trees is not to be trusted any more (a commit was not made of it).
@@ -1447,8 +1470,7 @@ fn make_tree(repo: &Repo, mut seen: Survey) -> Result<Tree> {
     // moved by a write (b2103, `restored_times`): its entry is taken out of the copy of the index, so that `add` below has none to go by the stat of and reads the file. Nothing is asked of git for a turn that has none.
     #[cfg(windows)]
     {
-        let mut hidden = restored_times::hidden_writes(&repo.top, &index.path);
-        hidden.retain(|path| !seen.left_out.contains(path) && !own.iter().any(|place| Path::new(&*crate::os_fs::os_str_from_bytes(path)).starts_with(place)));
+        let hidden = hidden_writes(repo, &index.path, &seen.left_out, &own);
         if !hidden.is_empty() {
             let mut names = Vec::new();
             for path in &hidden {
