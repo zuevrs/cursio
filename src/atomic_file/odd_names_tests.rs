@@ -134,3 +134,21 @@ fn the_names_that_windows_keeps_or_refuses_are_written_to_the_place_they_name_or
         }
     }
 }
+
+#[test]
+#[cfg(windows)]
+fn the_longest_names_that_ntfs_takes_are_written_whole_in_any_letters_and_leave_no_piece() {
+    let odd = Odd::new("atomic-longest");
+    let project = odd.project();
+    // 250 Cyrillic letters are 500 bytes and 250 units of a name to NTFS, which takes up to 255 units: the name of the piece that the write makes first is cut at a whole letter.
+    for name in ["я".repeat(250), "a".repeat(255), format!("{}.txt", "ж".repeat(240))] {
+        let letters = name.chars().count();
+        let target = project.join(&name);
+        for (how, written) in both(&target, b"bytes\n") {
+            written.unwrap_or_else(|error| panic!("{how}, a name of {letters} letters: {}", why(&error)));
+            assert_eq!(std::fs::read(&target).unwrap(), b"bytes\n", "{how}, {letters} letters");
+        }
+        assert_eq!(names_in(&project), std::slice::from_ref(&name), "{letters} letters: nothing of the write is left beside the file");
+        std::fs::remove_file(&target).unwrap();
+    }
+}
