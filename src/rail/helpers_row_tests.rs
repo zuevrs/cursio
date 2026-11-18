@@ -131,11 +131,12 @@ fn the_card_has_the_one_row_and_neither_a_block_of_helpers_nor_the_line_of_the_s
     let line = |card: &Card| blocks_of(card, false).into_iter().find_map(|block| if let Block::Activity(words) = block { Some(words) } else { None });
     assert_eq!(line(&card).as_deref(), Some("Explored 2 files"));
     // An agent that began no pane and told of no helper has no row, and keeps the line: it is all that says the subagents.
+    // Mended to main's new words (f84e9b08b, the batch line in Cursor's words): a subagent is `1 agent` in the line, no longer `started 1 subagent`.
     let alone = family(Look::Done, Vec::new(), &[]);
     set_doing(&alone.key, did(1, 2, 0));
-    assert_eq!(line(&card_of(alone.clone())).as_deref(), Some("Explored 2 files, started 1 subagent"));
+    assert_eq!(line(&card_of(alone.clone())).as_deref(), Some("Explored 2 files, 1 agent"));
     set_doing(&alone.key, did(1, 0, 0));
-    assert_eq!(line(&card_of(alone)).as_deref(), Some("Started 1 subagent"));
+    assert_eq!(line(&card_of(alone)).as_deref(), Some("Started 1 agent"));
     // A turn that did nothing but think and start them has nothing to say over a row that says them: the thought is not made the line in its place.
     let lead = family(Look::Done, vec![helper("general", true)], &[]);
     set_doing(&lead.key, did(1, 0, 2));
