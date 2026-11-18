@@ -49,9 +49,15 @@ impl Found<'_> {
         self.list.len() >= MOST
     }
 
-    /// Lists a path if it is whole, can be typed, has not been asked about before, and is there. After `DISK_ASKS` different paths the disk is not asked again.
+    /// Lists a path if it is whole, can be typed, is not in the list already (by another spelling of it too, where the system reads two spellings as one place: `C:\Work` and `c:/work` on
+    /// Windows), has not been asked about before, and is there. After `DISK_ASKS` different paths the disk is not asked again.
     fn take(&mut self, path: PathBuf) {
-        if self.is_full() || !path.is_absolute() || self.asked.len() >= DISK_ASKS || !self.asked.insert(path.clone()) {
+        if self.is_full()
+            || !path.is_absolute()
+            || self.asked.len() >= DISK_ASKS
+            || self.list.iter().any(|known| crate::os_fs::same_place(known, &path))
+            || !self.asked.insert(path.clone())
+        {
             return;
         }
         if path.to_string_lossy().chars().any(char::is_control) || !(self.exists)(&path) {
@@ -210,3 +216,5 @@ fn lexical(path: &Path) -> PathBuf {
 mod tests;
 #[cfg(test)]
 mod windows_tests;
+#[cfg(test)]
+mod text_folding_tests;
