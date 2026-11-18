@@ -1608,6 +1608,14 @@ pub fn plain_error_for(raw: &str, next_profile: Option<&str>, next_agent: Option
     Plain { line, action, also, details }
 }
 
+/// The line of a failure that the table of `errors_form` has a sentence for, and none where it has not (the line is then only that the agent stopped with an
+/// error): a card that has nowhere to keep what the agent said behind `more` (the review that another agent makes) says our sentence for what the table knows,
+/// and the agent's own words as it said them for what it does not.
+pub(crate) fn known_failure_line(raw: &str) -> Option<String> {
+    let line = plain_error(raw).line;
+    (line != *tr!(errors_form::say::STOPPED)).then_some(line)
+}
+
 /// How long the line of a provider's refusal may be, in characters: it is the agent's whole sentence and its link, which wraps in the card
 /// (the line of every other failure is cut at `MOST_LINE`), so more than a few lines is cut at a word and the rest is behind `more`.
 const MOST_PROVIDER_LINE: usize = 260;
