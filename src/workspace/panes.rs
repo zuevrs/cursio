@@ -765,6 +765,7 @@ impl Workspace {
         let lenses = crate::config::LensDoors::of(&self.config.terminal);
         let scrollbar = self.config.terminal.scrollbar;
         let app_links = self.config.terminal.app_links;
+        let web_links = self.config.terminal.web_links;
         let view = cx.new(|cx| TerminalView::new(terminal.clone(), theme, font_size, window, cx));
         let mono = SharedString::from(self.config.font.family.clone());
         let tsp = cx.new(|cx| crate::tsp_view::TspView::new(view.clone(), terminal.clone(), theme, mono, cx));
@@ -783,6 +784,7 @@ impl Workspace {
             view.lenses = lenses;
             view.scrollbar = scrollbar;
             view.app_links = app_links;
+            view.web_links = web_links;
             view.remote_echo = remote_echo;
             view.cursor.keys = cursor_keys;
             view.ground.keys = ground_keys;
@@ -894,6 +896,11 @@ impl Workspace {
                     TerminalViewEvent::PictureOnly => this.paste_picture_into_agent(id, cx),
                     // `Always open this kind` on a pane's card: the layout file keeps the list (`links::apps`).
                     TerminalViewEvent::LinkTrusted => this.touch(cx),
+                    // A web link that the setting sends to Cursio's own Browser: a tab of it opens at the address (the tab the window has, when it has one).
+                    TerminalViewEvent::OpenWebLink(url) => {
+                        this.browser_open_url(url, window, cx);
+                        this.touch(cx);
+                    }
                 }
             }),
         ];

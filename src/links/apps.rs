@@ -70,6 +70,12 @@ pub fn scheme_of(uri: &str) -> Option<String> {
     (is_scheme(&scheme) && !is_web_or_file(&scheme) && !never_opened(&scheme)).then_some(scheme)
 }
 
+/// Whether `uri` is a web address by its scheme (`http` or `https`): the one kind of link that the setting `Open web links in` may send to the Browser of the window.
+/// Whether a press opens it at all is `door`'s.
+pub fn is_web(uri: &str) -> bool {
+    scheme_text(uri).is_some_and(|scheme| scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+}
+
 /// Whether a link that a program marked is a link to a program that a press may ask about or open: what `links::link_at` lets through that
 /// is not the web or a file. Whether a press then does anything is `door`'s (the setting may say `Never`).
 pub fn is_link(uri: &str) -> bool {

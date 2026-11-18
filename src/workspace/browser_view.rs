@@ -50,6 +50,7 @@ mod seat_tests;
 #[cfg(all(test, feature = "offscreen"))]
 mod head_like_thread_tests;
 mod native_keyboard_tests;
+mod web_link_tests;
 use area::Pick;
 pub(super) use pane::{BrowserSeat, NAME as BROWSER_NAME};
 

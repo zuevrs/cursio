@@ -253,6 +253,9 @@ pub enum TerminalViewEvent {
     /// `Always open this kind` was chosen on the card of a link to another program (`links::apps::trust` has taken the scheme in, and `links::apps::trusted`
     /// lists it): the window writes the layout file, which keeps the list. It carries no scheme because the list is the one place that says which.
     LinkTrusted,
+    /// A web link was pressed while the setting `Open web links in` says `Cursio`: the window opens the address in a tab of its own Browser
+    /// (`Workspace::browser_open_url`), as it opens a file in the viewer for `OpenFile`. Nothing was handed to the system.
+    OpenWebLink(String),
 }
 
 impl EventEmitter<TerminalViewEvent> for TerminalView {}
@@ -289,6 +292,8 @@ pub struct TerminalView {
     pub(crate) pending_paste: Option<String>,
     /// The setting `Links that open apps` (`app_links`): what a press on a link to another program does.
     pub(crate) app_links: crate::config::AppLinks,
+    /// The setting `Open web links in` (`web_links`): where a press on a web link goes, the browser of the system or a tab of Cursio's own Browser (`open_link`).
+    pub(crate) web_links: crate::config::WebLinks,
     /// A link to another program that was pressed while the setting is `Ask first` and waits for the person's answer: the card `app_link_sheet` draws.
     pub(crate) pending_link: Option<app_link::PendingLink>,
     /// Whether the rest of a command is shown, in grey, after what is typed at
@@ -469,6 +474,7 @@ impl TerminalView {
             paste_confirm: true,
             pending_paste: None,
             app_links: crate::config::AppLinks::default(),
+            web_links: crate::config::WebLinks::default(),
             pending_link: None,
             suggest: true,
             history: None,

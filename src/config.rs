@@ -637,6 +637,46 @@ impl<'de> Deserialize<'de> for AppLinks {
     }
 }
 
+/// Where a web link that a click opens in a pane goes, as `[terminal] web_links` says it: `system` (the usual) hands it to the browser of the system, as a link always
+/// went, and `cursio` opens it in a tab of Cursio's own Browser, where the page stands beside the work and a link of a pane on a Computer reaches that Computer's own
+/// `localhost`. Links to another program and files are not in it (`app_links`, `links::apps::door`): they do what they did.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum WebLinks {
+    #[default]
+    System,
+    Cursio,
+}
+
+impl WebLinks {
+    /// The setting a word names, in any case; what is not one is none.
+    pub fn from_word(word: &str) -> Option<WebLinks> {
+        match word.trim().to_ascii_lowercase().as_str() {
+            "system" => Some(WebLinks::System),
+            "cursio" => Some(WebLinks::Cursio),
+            _ => None,
+        }
+    }
+
+    /// How the file says it.
+    pub fn word(self) -> &'static str {
+        match self {
+            WebLinks::System => "system",
+            WebLinks::Cursio => "cursio",
+        }
+    }
+}
+
+impl<'de> Deserialize<'de> for WebLinks {
+    /// A word that is no setting, or a value that is no word, is `system` with a note: the way a link always went, and a link is not a reason to refuse the whole file.
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let value = toml::Value::deserialize(deserializer)?;
+        Ok(value.as_str().and_then(WebLinks::from_word).unwrap_or_else(|| {
+            note!("config: terminal.web_links {value} is not system or cursio; system is used");
+            WebLinks::System
+        }))
+    }
+}
+
 /// Whether a new Task starts with a Worktree, as `task_worktree` says it (the doors that ask for a Task: `New task...`, the quick entry, an issue or a pull
 /// request handed over). `ask` (the usual) starts it with the chip over the field on `New worktree`, which says what that makes and lets a person keep the
 /// Task in the folder with a press; `always` keeps the Worktree on and draws no chip; `never` starts the Task in the folder with the chip off, where a
@@ -1235,6 +1275,8 @@ pub struct TerminalConfig {
     /// What a click on a link that opens another program does (`app_links`: `ask` unless the file says otherwise): the card that asks, the open at once, or
     /// the link left as text. The kinds that were answered `Always open this kind` are not here but in the layout file (`State::trusted_link_schemes`).
     pub app_links: AppLinks,
+    /// Where a web link that a click opens goes (`web_links`: `system` unless the file says otherwise): the browser of the system, or a tab of Cursio's own Browser.
+    pub web_links: WebLinks,
     /// What a tab and the head of a pane are called while a program sets a title of its own: that title (`shell`, as it has always been) or the
     /// running program and its folder (`generated`). A name that was typed, and one that an agent gave, win over both.
     pub tab_title: TabTitle,
@@ -1364,6 +1406,7 @@ impl Default for TerminalConfig {
             cursor_blink_interval: BLINK_USUAL_MS,
             copy_flash: true,
             app_links: AppLinks::Ask,
+            web_links: WebLinks::System,
             tab_title: TabTitle::Shell,
             force_palette: false,
             extended_palette: false,
@@ -4836,6 +4879,10 @@ pub(crate) const TEMPLATE: &str = r##"# Cursio settings. Everything is optional;
 # files never ask, and javascript: is never opened. The kinds you answered Always for are kept in the layout file, not here, and Settings, Terminal,
 # Trusted links lists them with a Remove on each.
 # app_links = "ask"
+# Where a click on a web link in a pane (http:// and https://) opens it: "system" hands it to the browser of the system, as it always has; "cursio" opens it in a
+# tab of Cursio's own Browser (the one tab the window has for it), where a link in a pane on another Computer reaches that Computer's own localhost.
+# Settings, Terminal, Open web links in.
+# web_links = "system"
 # What a tab and the head of a pane are called while a program in it sets a title of its own (a shell's prompt, ssh, vim and the agents do):
 # "shell" shows that title, as it always has; "generated" shows the running program and the folder it is in instead. A name you typed for a
 # tab, and one that an agent gave it (`cursio name`), win over both.
@@ -9152,3 +9199,5 @@ mod backslash_words_tests;
 mod pc_keys_tests;
 // The tone of the Sound cells in a Focus of the Mac (`notifications.focus_mute`, b2336).
 mod focus_mute_tests;
+// The key `web_links`: where a web link that a click opens in a pane goes (the browser of the system, or a tab of Cursio's Browser).
+mod web_links_tests;

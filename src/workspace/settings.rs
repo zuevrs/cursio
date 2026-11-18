@@ -465,6 +465,13 @@ impl Workspace {
                 });
             }
         }
+        if new.terminal.web_links != old.terminal.web_links {
+            // A web link goes where the settings say now, with no restart.
+            let web_links = new.terminal.web_links;
+            for pane in self.panes.values() {
+                pane.view.update(cx, |view, _| view.web_links = web_links);
+            }
+        }
         if crate::config::LensDoors::of(&new.terminal) != crate::config::LensDoors::of(&old.terminal) {
             // The More list of every block is made again with the doors that the settings say now, with no restart.
             let doors = crate::config::LensDoors::of(&new.terminal);

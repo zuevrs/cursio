@@ -12,6 +12,10 @@ pub(super) const APP_LINKS: (&str, &str) = (
     "links open apps applications programs scheme url address vscode slack mailto ssh ask first always never confirm card click command terminal pane hyperlink osc 8 safety trusted",
 );
 
+/// The words a search for the row of the setting `Open web links in` goes by, beside its name.
+pub(super) const WEB_LINKS_WORDS: &str =
+    "web links open in browser system default safari chrome cursio tab page address url click pane terminal hyperlink";
+
 /// What a search for the list goes by, beside its name.
 pub(super) const TRUSTED_LINKS_WORDS: &str =
     "trusted links kinds schemes always open this kind apps applications vscode slack mailto ssh remove forget stop trusting list";
@@ -95,9 +99,10 @@ impl SettingsView {
     pub(super) fn describe_links(&self) -> String {
         let trusted = apps::trusted();
         format!(
-            "  links: open apps {}, trusted {}\n",
+            "  links: open apps {}, trusted {}\n  links: open web in {}\n",
             self.config.terminal.app_links.word(),
-            if trusted.is_empty() { "none".to_string() } else { trusted.join(", ") }
+            if trusted.is_empty() { "none".to_string() } else { trusted.join(", ") },
+            self.config.terminal.web_links.word()
         )
     }
 }

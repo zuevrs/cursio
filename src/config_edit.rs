@@ -494,6 +494,8 @@ pub enum Pick {
     ExtendedPalette(bool),
     /// What a click on a link that opens another program does (`terminal.app_links`: `ask` unless the file says otherwise).
     AppLinks(config::AppLinks),
+    /// Where a web link that a click in a pane opens goes (`terminal.web_links`: `system` unless the file says otherwise).
+    WebLinks(config::WebLinks),
     /// Whether the list of what goes on also keeps a tab with a program that is no agent running in it, and one whose program ended
     /// until it is seen (`activity_idle`: off unless the file says on).
     ActivityIdle(bool),
@@ -911,6 +913,7 @@ impl Pick {
             Pick::SwitchCarries(carries) => one("", "switch_carries", Setting::Text(carries.word().to_string())),
             Pick::ExtendedPalette(on) => one("terminal", "extended_palette", Setting::Bool(*on)),
             Pick::AppLinks(how) => one("terminal", "app_links", Setting::Text(how.word().to_string())),
+            Pick::WebLinks(how) => one("terminal", "web_links", Setting::Text(how.word().to_string())),
             Pick::ActivityIdle(on) => one("", "activity_idle", Setting::Bool(*on)),
             Pick::ActivityEachProcess(on) => one("", "activity_each_process", Setting::Bool(*on)),
             Pick::TabIconColour(colour) => one("", "tab_icon_colour", Setting::Text(colour.word().to_string())),
