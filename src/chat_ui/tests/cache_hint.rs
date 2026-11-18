@@ -7,6 +7,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 /// A moment, in seconds after a fixed one.
 const START: u64 = 1_800_000_000;
+/// The farthest moment that every system's clock holds, for the edges of the table below: a Windows clock ends in the year 30828 (9.1e11 s after 1970), where `u64::MAX / 4` s panics in the addition.
+const FAR: u64 = 500_000_000_000;
 
 fn at(secs: u64) -> SystemTime {
     UNIX_EPOCH + Duration::from_secs(secs)
@@ -197,10 +199,10 @@ fn how_long_ago_is_said_as_the_window_says_a_time_everywhere() {
 
 #[test]
 fn nothing_is_asked_that_overflows_at_the_edges_of_every_number() {
-    let times = [None, Some(UNIX_EPOCH), Some(at(START)), Some(UNIX_EPOCH + Duration::from_secs(u64::MAX / 4))];
+    let times = [None, Some(UNIX_EPOCH), Some(at(START)), Some(at(FAR))];
     let counts = [None, Some(0), Some(1), Some(LINE_FROM), Some(u64::MAX)];
     let lifetimes = [None, Some(Duration::ZERO), Some(Duration::from_nanos(1)), Some(Duration::MAX)];
-    let nows = [UNIX_EPOCH, at(START), at(START + 301), UNIX_EPOCH + Duration::from_secs(u64::MAX / 4)];
+    let nows = [UNIX_EPOCH, at(START), at(START + 301), at(FAR)];
     for claude in [true, false] {
         for last in times {
             for used in counts {
