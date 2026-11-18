@@ -303,28 +303,33 @@ enum Away {
     Click,
 }
 
-/// Puts away what is open over the field, which is drawn under the names `open`, as a hand does, and says that it is gone.
+/// Puts away what is open over the field, which is drawn under the names `open`, as a hand does, and says that it is gone. What a press sets going (a menu's `DismissEvent`, which the Thread hears
+/// when the update that sent it has ended, and the card that is shut after the press has done what it was for) is let to run before the next look: the window takes its next turn,
+/// `run_until_parked` outside the closure, as every other test of a press that shuts something does it (`foot_ask_opens`).
 fn put_away(cx: &mut TestAppContext, handle: AnyWindowHandle, how: Away, open: &[&str]) {
-    cx.update_window(handle, |_, window, cx| {
-        match how {
-            Away::Escape => {
-                for _ in 0..4 {
-                    let boxes = drawn_again(window, cx);
-                    if !open.iter().any(|name| boxes.contains_key(*name)) {
-                        break;
-                    }
-                    window.press("escape", cx);
+    let looked = |cx: &mut TestAppContext| cx.update_window(handle, |_, window, cx| drawn_again(window, cx)).unwrap();
+    match how {
+        Away::Escape => {
+            for _ in 0..4 {
+                let boxes = looked(cx);
+                if !open.iter().any(|name| boxes.contains_key(*name)) {
+                    break;
                 }
+                cx.update_window(handle, |_, window, cx| window.press("escape", cx)).unwrap();
+                cx.run_until_parked();
             }
-            Away::Click => click_at(window, cx, 12.0, 12.0),
         }
-        let boxes = drawn_again(window, cx);
-        for name in open {
-            assert!(!boxes.contains_key(*name), "{how:?}: {name} is put away: {:?}", names_with(&boxes, "chat-"));
+        Away::Click => {
+            // On the Thread's own list, away from the field and from what is open.
+            let list = looked(cx)["chat-transcript"];
+            cx.update_window(handle, |_, window, cx| click_at(window, cx, list.0 + 20.0, list.1 + 12.0)).unwrap();
+            cx.run_until_parked();
         }
-    })
-    .unwrap();
-    cx.run_until_parked();
+    }
+    let boxes = looked(cx);
+    for name in open {
+        assert!(!boxes.contains_key(*name), "{how:?}: {name} is put away: {:?}", names_with(&boxes, "chat-"));
+    }
 }
 
 /// The first menu of the model's chip, open over a Thread of Claude, with three models and five levels of effort.
