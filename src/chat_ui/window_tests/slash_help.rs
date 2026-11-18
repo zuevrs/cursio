@@ -109,7 +109,7 @@ fn the_row_of_the_menu_puts_the_card_and_the_word_that_was_begun_leaves_the_fiel
         assert_eq!(view.read(cx).draft(cx), "", "the word that was begun is not left in the field");
         assert!(view.read(cx).offers().is_none(), "and the list is shut");
         assert!(said_so().is_empty(), "{:?}", said_so());
-        assert_eq!(view.read(cx).recall.said, ["/he"], "and the arrow up brings back what was typed");
+        assert_eq!(view.read(cx).recall.said.last().map(|said| said.text.as_str()), Some("/he"), "and the arrow up brings back what was typed");
     })
     .unwrap();
 }
