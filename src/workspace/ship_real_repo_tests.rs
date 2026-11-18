@@ -32,6 +32,11 @@ const TO: &str = "new-name.txt";
 const NEW_CRLF: &str = "new-crlf.txt";
 const SPACED: &str = "это жук.txt";
 
+/// What the folders of the project and of the remote beside it are called: plain letters, and what a person's own folders may be called (a blank, an ampersand, Cyrillic
+/// letters, none of which has a composed and a decomposed spelling).
+const PLAIN_NAMES: (&str, &str) = ("work", "remote.git");
+const ODD_NAMES: (&str, &str) = ("проект & two words", "удалённый & репо.git");
+
 /// The words of the commit: a quote, an ampersand, a percent sign and Cyrillic letters, each of which a command line of Windows treats in a way of its own.
 const MESSAGE: &str = "Move the file & add \"это жук\" at 100%";
 
@@ -63,9 +68,14 @@ struct Repo {
 
 impl Repo {
     fn new(name: &str, autocrlf: &str) -> Repo {
+        Repo::named(name, autocrlf, "work", "remote.git")
+    }
+
+    /// The same, with the names of the two folders said: what a person's folders are called is not always plain letters.
+    fn named(name: &str, autocrlf: &str, work_name: &str, remote_name: &str) -> Repo {
         let scratch = Scratch::new(name);
         let root = scratch.create().to_path_buf();
-        let (work, remote, hooks) = (root.join("work"), root.join("remote.git"), root.join("no hooks"));
+        let (work, remote, hooks) = (root.join(work_name), root.join(remote_name), root.join("no hooks"));
         for folder in [&work, &remote, &hooks] {
             std::fs::create_dir_all(folder).expect("a folder is made in the scratch folder");
         }
@@ -206,12 +216,12 @@ fn the_buttons_name_the_verbs_of_cursio_git_that_these_tests_ask() {
 }
 
 /// The three verbs asked of `cursio git` for the project, one after another, as the buttons ask them; what each said and what git says of the folder after it.
-fn the_verbs_through_cursio_git(autocrlf: &str) {
+fn the_verbs_through_cursio_git(autocrlf: &str, (work_name, remote_name): (&str, &str)) {
     if crate::disk::git().is_none() {
         println!("SKIPPED: git is not here");
         return;
     }
-    let repo = Repo::new(&format!("real-repo-cli-{autocrlf}"), autocrlf);
+    let repo = Repo::named(&format!("real-repo-cli-{autocrlf}"), autocrlf, work_name, remote_name);
     repo.change_the_files();
     let root = repo.work.clone();
     let ask = |what: &Do| ask(&Place::Here, &root, what).unwrap_or_else(|error| panic!("`cursio git {:?}` came back with an error: {error:?}", what.words()));
@@ -255,12 +265,17 @@ fn the_verbs_through_cursio_git(autocrlf: &str) {
 
 #[test]
 fn stage_all_commit_and_push_asked_of_cursio_git_on_crlf_a_blank_and_cyrillic_a_deleted_and_a_renamed_file_where_git_keeps_line_ends() {
-    the_verbs_through_cursio_git("false");
+    the_verbs_through_cursio_git("false", PLAIN_NAMES);
 }
 
 #[test]
 fn stage_all_commit_and_push_asked_of_cursio_git_on_the_same_files_where_git_makes_line_ends_lf_in_the_commit() {
-    the_verbs_through_cursio_git("true");
+    the_verbs_through_cursio_git("true", PLAIN_NAMES);
+}
+
+#[test]
+fn stage_all_commit_and_push_asked_of_cursio_git_in_a_project_and_a_remote_named_with_a_blank_an_ampersand_and_cyrillic_letters() {
+    the_verbs_through_cursio_git("false", ODD_NAMES);
 }
 
 /// A window with the Changes panel open on `root`, which it reads itself: a pane that is a Thread in the folder, and the panel at the right over it. Nothing of what git
@@ -332,12 +347,12 @@ fn shown(cx: &mut TestAppContext, view: &Entity<Workspace>) -> Vec<String> {
 
 /// The panel's three buttons pressed in turn, as a person does, on the project; what each did to the folder is what git says.
 #[cfg(feature = "offscreen")]
-fn the_verbs_through_the_buttons(cx: &mut TestAppContext, autocrlf: &str) {
+fn the_verbs_through_the_buttons(cx: &mut TestAppContext, autocrlf: &str, (work_name, remote_name): (&str, &str)) {
     if crate::disk::git().is_none() {
         println!("SKIPPED: git is not here");
         return;
     }
-    let repo = Repo::new(&format!("real-repo-buttons-{autocrlf}"), autocrlf);
+    let repo = Repo::named(&format!("real-repo-buttons-{autocrlf}"), autocrlf, work_name, remote_name);
     repo.change_the_files();
     let (_guard, handle, view) = panel_on(cx, &repo.work);
     until(cx, handle, &view, "the files that git says have changed", |ws, _| ws.files.card.ship.read.as_ref().is_some_and(|read| read.status.files.len() == 6));
@@ -395,11 +410,17 @@ fn the_verbs_through_the_buttons(cx: &mut TestAppContext, autocrlf: &str) {
 #[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn the_buttons_stage_commit_and_push_a_real_project_on_crlf_a_blank_and_cyrillic_a_deleted_and_a_renamed_file_where_git_keeps_line_ends(cx: &mut TestAppContext) {
-    the_verbs_through_the_buttons(cx, "false");
+    the_verbs_through_the_buttons(cx, "false", PLAIN_NAMES);
 }
 
 #[cfg(feature = "offscreen")]
 #[gpui_kit::test]
 fn the_buttons_do_the_same_where_git_makes_line_ends_lf_in_the_commit(cx: &mut TestAppContext) {
-    the_verbs_through_the_buttons(cx, "true");
+    the_verbs_through_the_buttons(cx, "true", PLAIN_NAMES);
+}
+
+#[cfg(feature = "offscreen")]
+#[gpui_kit::test]
+fn the_buttons_do_the_same_in_a_project_and_a_remote_named_with_a_blank_an_ampersand_and_cyrillic_letters(cx: &mut TestAppContext) {
+    the_verbs_through_the_buttons(cx, "false", ODD_NAMES);
 }
