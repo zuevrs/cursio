@@ -50,6 +50,7 @@ fn a_target_that_another_program_holds_is_refused_in_words_and_is_as_it_was_in_a
     for (name, written) in both(&target, b"new\n") {
         let refused = written.expect_err("a file that is held without FILE_SHARE_DELETE cannot be replaced");
         let words = why(&refused);
+        println!("a target that is held, {name}: {words}");
         assert!(words.contains("another program holds it"), "{name}: {words}");
         assert!(!words.contains("os error") && !words.contains("32"), "{name}: the number is not told: {words}");
     }
