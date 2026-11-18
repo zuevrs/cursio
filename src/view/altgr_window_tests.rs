@@ -53,3 +53,16 @@ fn control_and_alt_with_a_key_that_types_nothing_is_still_the_chord_a_program_he
     assert!(pane.press_is_taken(cx, chord), "the pane takes the chord");
     assert_eq!(pane.asked_to_send(cx), vec![b"\x1b\x11".to_vec()]);
 }
+
+#[gpui_kit::test]
+fn the_character_of_altgr_is_what_the_pane_sends_when_the_window_hands_the_press_on_as_text(cx: &mut TestAppContext) {
+    let pane = Pane::open(cx, 125, false);
+    // What the window does with a press that nobody took (`Window::dispatch_keystroke`): the character goes to the input handler of the pane, as the system's own text does.
+    cx.update_window(pane.handle, |_, window, cx| {
+        let focus = pane.view.read(cx).focus.clone();
+        window.focus(&focus, cx);
+        window.dispatch_keystroke(Keystroke { modifiers: both(), key: "q".to_string(), key_char: Some("@".to_string()) }, cx);
+    })
+    .expect("the window is open");
+    assert_eq!(pane.asked_to_send(cx), vec![b"@".to_vec()]);
+}
