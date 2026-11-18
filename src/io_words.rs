@@ -55,6 +55,16 @@ pub fn why(error: &Error) -> String {
         // number is macOS's alone (on Linux 86 is another failure).
         #[cfg(target_os = "macos")]
         _ if error.raw_os_error() == Some(libc::EBADARCH) => BUILT_FOR_ANOTHER_CPU,
+        // A file that another program has open (one that reads it, a scan of the disk) is `ERROR_SHARING_VIOLATION` (32) or `ERROR_LOCK_VIOLATION` (33) on Windows, which gives neither a kind:
+        // the system's own sentence is in the language of the system, which is not always the window's, and the numbers are Windows's alone (on a Unix 32 is a broken pipe).
+        #[cfg(windows)]
+        _ if matches!(error.raw_os_error(), Some(32 | 33)) => tr!("another program is using it"),
+        // A name that Windows does not take (`ERROR_INVALID_NAME`: a mark that no name has, a name that is the system's own, a name of more than 255 letters) and a path that is too long
+        // (`ERROR_FILENAME_EXCED_RANGE`): both are `InvalidFilename`, which cannot tell them apart.
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(123) => tr!("the name is not allowed"),
+        #[cfg(windows)]
+        _ if error.raw_os_error() == Some(206) => tr!("the name is too long"),
         _ => return said(error),
     };
     words.to_string()
@@ -217,6 +227,43 @@ mod tests {
         // A message of a program's own keeps its capital and loses nothing but a full stop.
         assert_eq!(why(&Error::other("Permission denied (publickey).")), "Permission denied (publickey)");
         assert_eq!(why(&Error::other("")), "the system gave no reason");
+    }
+
+    /// What Windows gives a person's files most is told in the window's words: the system's own sentence for a file that another program has open (32, 33) or a name that it does not
+    /// take (123, 206) has no kind of its own and was said as the system says it, in the language of the system (Russian on a Russian Windows, in a line of English).
+    #[cfg(windows)]
+    #[test]
+    fn the_numbers_that_windows_gives_to_a_file_are_told_in_the_windows_words_and_not_in_the_language_of_the_system() {
+        for (code, words) in [
+            (2, "it is not there"),
+            (3, "it is not there"),
+            (5, "permission was denied"),
+            (19, "the disk is read-only"),
+            (32, "another program is using it"),
+            (33, "another program is using it"),
+            (80, "it is there already"),
+            (112, "the disk is full"),
+            (123, "the name is not allowed"),
+            (183, "it is there already"),
+            (206, "the name is too long"),
+            (267, "part of the path is not a folder"),
+        ] {
+            assert_eq!(why(&os(code)), words, "error {code} said {:?}", os(code).to_string());
+        }
+        // The line of a caller carries them as it carries every cause, and no number.
+        assert_eq!(cannot("write", "settings.json", &os(32)), "cannot write settings.json: another program is using it");
+        assert_eq!(not_started("claude", &os(33)), "claude did not start: another program is using it");
+        // A message that a program wrote for itself is kept, whatever number the error has.
+        assert_eq!(why(&Error::other("the lock file is held by Cursio")), "the lock file is held by Cursio");
+    }
+
+    /// 32, 33 and 123 are numbers of Windows alone (on a Unix 32 is a broken pipe): what a Unix gives under them is not told in the words of Windows.
+    #[cfg(unix)]
+    #[test]
+    fn the_numbers_of_windows_are_not_claimed_on_a_unix() {
+        assert_eq!(why(&os(32)), "the connection was lost");
+        assert!(!why(&os(33)).contains("another program"), "{}", why(&os(33)));
+        assert!(!why(&os(123)).contains("name is not allowed"), "{}", why(&os(123)));
     }
 
     #[test]
