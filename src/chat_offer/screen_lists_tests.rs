@@ -300,3 +300,29 @@ fn dsh_has_a_plan_mode_on_its_screen_and_the_thread_says_so_instead_of_denying_i
     // An agent whose screen has no plan mode keeps the words that were always said.
     assert_eq!(said(&thread_of(Product::Claude.spec(), &[]), &[], "/plan"), Said::Cannot("Claude Code has no plan mode to switch.".into()));
 }
+
+/// pi's own screen (backlog b2392): the commands of its `slash-commands.js` that pi-acp does not answer and the common list does not name already.
+const PI_SCREEN: [&str; 8] = [
+    "scoped-models", "import", "share", "bug", "copy", "clone", "trust", "quit",
+];
+
+#[test]
+fn every_command_of_pis_screen_is_said_where_it_is_and_none_is_said_to_the_model() {
+    let card = Product::Pi.spec();
+    let talk = thread_of(card, &ADVERTISED);
+    for name in PI_SCREEN {
+        for text in typed_forms(name) {
+            assert_eq!(said(&talk, &[], &text), Said::Away(name), "{text:?} is a command of pi's screen, and the Thread has none of it");
+        }
+    }
+    assert_eq!(card.screen_only.len(), PI_SCREEN.len(), "the card lists these names and no other");
+}
+
+#[test]
+fn a_name_that_pi_advertises_stays_its_own_though_its_screen_has_it_as_well() {
+    let talk = thread_of(Product::Pi.spec(), &["copy", "clone"]);
+    for name in ["copy", "clone"] {
+        assert_eq!(said(&talk, &[], &format!("/{name} now")), Said::Agent, "/{name} is what the agent says it has");
+    }
+    assert_eq!(said(&talk, &[], "/trust"), Said::Away("trust"), "a neighbour that it does not say it has is its screen's");
+}
