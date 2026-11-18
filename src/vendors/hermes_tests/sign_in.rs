@@ -1,0 +1,58 @@
+//! Item 4, signing in and the first hour: the line that is typed at a terminal, what says it is signed in (nothing does), and what a person
+//! is told to install.
+
+use super::hermes;
+use crate::catalogue::AuthHint;
+use crate::vendors::first_hour::SignedIn;
+use crate::vendors::{by_key, windows};
+use crate::welcome::Agent;
+
+fn agent() -> Agent {
+    Agent::from(by_key("hermes").expect("a card for Hermes Agent in the registry"))
+}
+
+#[test]
+fn signing_in_is_its_own_setup_at_a_terminal_and_the_first_screen_and_the_catalogue_type_that_line() {
+    let spec = hermes();
+    // Its page: `hermes acp --setup` is the interactive provider and model setup for ACP terminal auth, and its `initialize` offers it as a method
+    // of the kind `terminal` with the argument `--setup`. A person whose model comes through a router on their own Mac goes through the same
+    // setup and gives the router's address as the provider's: the card holds no key and no address.
+    assert_eq!(spec.sign_in, "hermes acp --setup");
+    assert_eq!(crate::firstrun::sign_in_line(agent()), "hermes acp --setup");
+    let entries = crate::catalogue::builtin();
+    let entry = entries.iter().find(|entry| entry.name == "Hermes Agent").expect("an entry of Hermes Agent");
+    assert_eq!(entry.auth, [AuthHint::Terminal("hermes acp --setup".to_string())], "no variable that holds a key is named for it");
+}
+
+#[test]
+fn nothing_says_it_is_signed_in_because_check_verifies_its_protocol_parts_and_not_a_provider() {
+    let spec = hermes();
+    // `hermes acp --check` verifies ACP dependencies and adapter imports. The slot of the card reads exit 0 as signed in and exit 1 as signed out,
+    // so a `--check` in it would tell a person without a provider that Hermes is ready, and one with a missing Python part that they must sign in.
+    assert_eq!(spec.first_screen.signed_in, SignedIn::NOTHING);
+    assert_eq!(crate::firstrun::check_of(agent()), SignedIn::NOTHING);
+    assert!(spec.first_screen.signed_in.command.is_none());
+    assert!(spec.known_bad.is_empty(), "no saved page names a version that does not work");
+    assert_eq!(spec.version_args, None, "so the program's version is not read for a window of known bad ones");
+}
+
+#[test]
+fn it_tells_cursio_by_itself_because_it_has_no_hooks_and_its_thread_carries_its_asks() {
+    let spec = hermes();
+    assert!(spec.hooks.is_none());
+    assert!(spec.first_screen.tells_by_itself, "the pair that `welcome/one_source_tests.rs` pins: no hooks, tells by itself");
+    assert!(spec.first_screen.tells_when_it_asks);
+    assert!(!spec.first_screen.needs_its_program, "its folder is its own and not an editor's");
+    let gets = crate::welcome::plan::Gets::of(agent());
+    assert_eq!(gets.watching, crate::welcome::plan::Watching::Itself);
+    assert!(!gets.skill && !gets.note);
+    assert_eq!(gets.less(), [crate::welcome::plan::Less::TellsItself, crate::welcome::plan::Less::NoSkillsFolder], "the plan says why it is given less");
+}
+
+#[test]
+fn no_line_to_install_it_is_shown_anywhere_because_its_page_gives_none() {
+    let spec = hermes();
+    assert!(spec.install.is_empty());
+    assert!(windows::install_here(spec).is_empty());
+    assert_eq!(crate::firstrun::install_line(agent()), None);
+}
