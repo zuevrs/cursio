@@ -66,12 +66,18 @@ pub fn local_free(port: u16) -> Result<(), String> {
     match TcpListener::bind((Ipv4Addr::LOCALHOST, port)) {
         Ok(listener) => drop(listener),
         Err(error) if error.kind() == std::io::ErrorKind::AddrInUse => return Err(in_use()),
-        Err(error) => return Err(format!("Port {port} cannot be listened on here: {error}")),
+        Err(error) => return Err(cannot_listen(port, &error)),
     }
     if TcpStream::connect_timeout(&SocketAddr::from((Ipv4Addr::LOCALHOST, port)), Duration::from_millis(200)).is_ok() {
         return Err(in_use());
     }
     Ok(())
+}
+
+/// Why a port cannot be listened on when it is not that something else listens on it, in the words of the other lines of the window and with the one
+/// thing to do: the system's own sentence is in its own language and ends in a number, and Windows keeps whole ranges of ports for itself.
+fn cannot_listen(port: u16, error: &std::io::Error) -> String {
+    format!("Port {port} cannot be listened on here: {}. Choose another.", crate::io_words::why(error))
 }
 
 /// Whether something has the port: what ssh does once it listens. It looks by binding, so for an instant the port is held
@@ -743,6 +749,8 @@ pub fn describe(machine: &str) -> String {
     lines.into_iter().map(|(_, line)| line).collect::<Vec<_>>().join("; ")
 }
 
+#[cfg(test)]
+mod cannot_listen_tests;
 #[cfg(test)]
 mod hostile_tests;
 
