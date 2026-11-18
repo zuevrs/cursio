@@ -80,7 +80,7 @@ fn a_file_with_no_line_is_not_a_row_and_the_rows_are_kept_to_what_a_list_holds()
     // Whole files only: a file that would take the list past what a narrowed list holds is left out with the rest.
     let many: Vec<Hits> = (0..goto::NARROWED_MOST).map(|n| hits(&format!("f{n:03}.txt"), &[(1, "needle"), (2, "needle")], 0)).collect();
     let rows = rows(Some(&look("needle", many, true)), Some(&place), "needle");
-    assert!(rows.len() <= goto::NARROWED_MOST && rows.len() % 3 == 0, "{} rows", rows.len());
+    assert!(rows.len() <= goto::NARROWED_MOST && rows.len().is_multiple_of(3), "{} rows", rows.len());
 }
 
 #[test]
