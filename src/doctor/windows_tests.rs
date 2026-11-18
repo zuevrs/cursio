@@ -18,6 +18,7 @@ fn windows() -> Facts {
             ("codex".into(), r"%APPDATA%\npm\codex.cmd".into()),
         ],
         git: Some(r"%ProgramFiles%\Git\cmd\git.exe".into()),
+        hooks_silent: Vec::new(),
     }
 }
 
@@ -351,4 +352,39 @@ fn asking_windows_makes_a_console_and_a_job_and_ends_them_at_once_and_finds_the_
 #[test]
 fn asking_a_mac_or_linux_has_nothing_of_windows_to_say() {
     assert_eq!(super::windows::gather(&["claude".to_string()]), None);
+}
+
+#[test]
+fn hooks_that_are_silent_for_a_place_are_one_line_that_names_the_place_as_it_is_and_asks_nothing_of_the_person() {
+    // Where the places are plain there is no such line, and what Windows says is the nine lines it was.
+    let plain = lines(&on_windows(windows()));
+    assert!(plain.iter().all(|line| line.what != "hooks outside a pane"), "{}", render(&plain).0);
+    // One line for the two places that are in the way, written as they are: the mark that a shell reads for itself is in the words, which `%LOCALAPPDATA%` would have hidden.
+    const BIN: &str = r"C:\Users\A&B\AppData\Local\Programs\Cursio\cursio.exe";
+    const SOCKET: &str = r"C:\Users\A&B\AppData\Local\cursio\server.json";
+    let marked = Facts { hooks_silent: vec![BIN.into(), SOCKET.into()], ..windows() };
+    assert_eq!(places(&marked).len(), 10, "one line more, and one only, for both places");
+    let all = lines(&on_windows(marked));
+    let (text, fine) = render(&all);
+    let line = the(&all, "hooks outside a pane");
+    assert_eq!(line.mark, Mark::Off, "there is nothing that the person is told to put right in a hurry");
+    assert!(fine, "the doctor does not fail for it:\n{text}");
+    assert!(line.says.starts_with(&format!("silent for {BIN} and {SOCKET}: ")), "{}", line.says);
+    assert!(line.says.contains("a terminal of your own, and not in a pane of Cursio"), "which agents are meant: {}", line.says);
+    assert!(line.says.contains("an agent in a pane is not touched"), "which are not: {}", line.says);
+    assert!(line.says.contains("CURSIO_HOME"), "what puts the server's file right: {}", line.says);
+    assert!(!line.says.contains('\n') && !line.says.contains("Mac"), "{}", line.says);
+    // Where only one is, only that one is named.
+    let one = lines(&on_windows(Facts { hooks_silent: vec![SOCKET.into()], ..windows() }));
+    assert!(the(&one, "hooks outside a pane").says.starts_with(&format!("silent for {SOCKET}: ")));
+}
+
+/// The places that the doctor calls silent are the places that the line of a hook is not written with: where it says none, the line that an agent is set to run has the part that
+/// runs outside a pane, and where it says one, it has not.
+#[cfg(windows)]
+#[test]
+fn the_doctor_calls_a_hook_silent_exactly_when_the_line_it_is_set_to_run_has_no_part_outside_a_pane() {
+    let silent = crate::hooks::silent_places();
+    let outside = crate::hooks::run_for("claude").contains("Test-Path -LiteralPath");
+    assert_eq!(silent.is_empty(), outside, "{silent:?}");
 }

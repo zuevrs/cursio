@@ -25,6 +25,8 @@ pub struct Facts {
     pub agents: Vec<(String, String)>,
     /// The git that Worktrees and Changes ask (on the PATH, or in a folder of the setup of Git for Windows), as a person reads a place, if one was found.
     pub git: Option<String>,
+    /// The places that the line of a hook outside a pane is not written with (`hooks::silent_places`), as they are, so that the mark in a name is there to be seen: none where it is written.
+    pub hooks_silent: Vec<String>,
 }
 
 /// The shell of a pane, as it is handed to the system.
@@ -137,10 +139,23 @@ pub(super) fn places(facts: &Facts) -> Vec<Line> {
         Some(at) => line(Mark::Ok, "git", format!("{at}: what Worktrees and Changes ask"), None),
         None => line(Mark::Fix, "git", crate::win_git::missing_words(), None),
     });
+    // The line of a hook of an agent that is not in a pane is written with two places as they are; where one has a mark of a shell in it there is no such line, and this is the only
+    // place a person is told (b2461). It is one line for all the places, and none where they are plain, so that a PC that has none sees nothing new.
+    if !facts.hooks_silent.is_empty() {
+        lines.push(line(Mark::Off, "hooks outside a pane", hooks_silent_words(&facts.hooks_silent), None));
+    }
     lines.push(line(Mark::Ok, "shells with marks", SHELLS_WITH_MARKS, None));
     lines.push(line(Mark::Off, "shells without marks", SHELLS_WITHOUT_MARKS, None));
     lines.push(line(Mark::Ok, "recycle bin", RECYCLE_BIN, None));
     lines
+}
+
+/// What the line of the hooks outside a pane says for the places that they are not written with: which places they are, what it costs, what stays as it was, and what puts it right.
+pub(super) fn hooks_silent_words(places: &[String]) -> String {
+    format!(
+        "silent for {}: an agent that you start in a terminal of your own, and not in a pane of Cursio, cannot tell Cursio what it does, because its hook is written with these places as they are and a shell reads a mark in a name (such as & % ^ ! $ or a bracket) by its own rules; an agent in a pane is not touched; keep this program, and CURSIO_HOME where you set it, in folders whose names are a drive and plain letters, digits and spaces",
+        places.join(" and ")
+    )
 }
 
 /// The coding agents that were found, each with the file that was found for it (`claude.exe`, `cursor-agent.cmd`): a program on Windows has more
@@ -184,6 +199,7 @@ pub(super) fn gather(found: &[String]) -> Option<Facts> {
         job: crate::os_conpty::probe_job(),
         agents: found.iter().filter_map(|name| crate::os_exec::find_in(name, &dirs).map(|file| (name.clone(), shown(&file)))).collect(),
         git: crate::disk::git().map(|at| shown(&at)),
+        hooks_silent: crate::hooks::silent_places(),
     })
 }
 

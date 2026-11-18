@@ -990,6 +990,14 @@ pub fn run_for(agent: &str) -> String {
         .unwrap_or_else(|| crate::os_shell::hook_line(agent))
 }
 
+/// The places of this PC that the line of a hook outside a pane is not written with (`os_shell::hook_places_refused`): this program, and the file that is the socket. With one of them
+/// in the way the hooks of an agent that was not started in a pane are silent, and `cursio doctor` says so in one line (b2461). None where the line is written.
+#[cfg(windows)]
+pub(crate) fn silent_places() -> Vec<String> {
+    let Some((bin, socket)) = outside_paths() else { return Vec::new() };
+    crate::os_shell::hook_places_refused(&[bin.as_str(), socket.as_str()]).into_iter().map(str::to_string).collect()
+}
+
 pub(crate) fn pretty_json(value: &Value) -> String {
     let mut text = serde_json::to_string_pretty(value).unwrap_or_default();
     text.push('\n');

@@ -392,6 +392,14 @@ fn plain_place(place: &str) -> bool {
                 || matches!(letter, '\u{2018}' | '\u{2019}' | '\u{201a}' | '\u{201b}' | '\u{201c}' | '\u{201d}' | '\u{201e}')
         })
 }
+
+/// Which of `places` the line of a hook outside a pane is not written with (`hook_line_outside`), as they were given: the ones that `plain_place` refuses, which the line does by the
+/// same rule. Where one is, the hook of an agent that runs outside a pane is silent, and `cursio doctor` says so in one line (b2461).
+#[cfg(any(windows, test))]
+pub fn hook_places_refused<'a>(places: &[&'a str]) -> Vec<&'a str> {
+    places.iter().copied().filter(|place| !plain_place(place)).collect()
+}
+
 /// How many bytes at the start of `rest`, which begins with a quote, are the words in it: up to and with the closing quote, and all of it where there is none.
 /// A `\` keeps the `"` after it inside a double quote.
 #[cfg(any(windows, test))]
@@ -718,6 +726,9 @@ mod hook_shells_tests;
 mod joiner_tests;
 #[cfg(test)]
 mod outside_tests;
+/// The places that `cursio doctor` says the hooks are silent for: the ones that the line outside a pane is not written with (b2461).
+#[cfg(test)]
+mod silent_places_tests;
 
 #[cfg(test)]
 mod tests {
