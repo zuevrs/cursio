@@ -12,11 +12,13 @@
 //!
 //! Here: `offer` (whether a Thread may have a side now, and what starts it), `line` (that start line), `phase` (the states a side goes through, as
 //! data), `layout` (where the card stands over its pane, as data), `slot` (what a Thread holds of its side and the doors into it), `card` (the card
-//! itself), `grips` (the person's hand on it: the head carries the card, the edges size it), `body` (its rows) and `words` (what a failed side says: one plain
-//! sentence, the agent's own text behind `Details`).
+//! itself), `grips` (the person's hand on it: the head carries the card, the edges size it), `body` (its rows), `add_to_thread` (the button under a finished
+//! answer that quotes it into the Thread's field) and `words` (what a failed side says: one plain sentence, the agent's own text behind `Details`).
 
 use super::*;
 
+// The button under a finished answer of the side that quotes it into the Thread's field.
+mod add_to_thread;
 mod body;
 mod card;
 // The copy of a session that a side of omp ran in goes when the side ends.
