@@ -1,6 +1,7 @@
 //! What an agent left running (`build151`, t1): the programs that its commands started and that are still there when the command is over (a dev
-//! server, a watcher, a shell with a job in it). A Thread has a chip over its field, `Running 2`, only while there is one; its card names each
-//! program and its folder, says how long it has been there, shows the last lines of what it prints, and has a `Stop`.
+//! server, a watcher, a shell with a job in it). A Thread says them in the open: the tray over its field has a row for each program, with how long it has
+//! been there and a `Stop`, and the line `Processes · N` of its pane's menu, the card of the pane and the card of its tab are made of this same list
+//! (b2647), so that no place counts a program that another does not. The chip `Running 2`, which said them before the tray did, is retired.
 //!
 //! The agent is not asked. What is known without asking is what the system says of the processes under the program that the engine started
 //! (`procinfo`: its children, and what is in its group, which is where a job that lost its parent stays). Most of what is there is the agent's

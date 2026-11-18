@@ -1,8 +1,11 @@
 //! The card of the chip `Running 2` (`build151`, t1, b869): what the agent left running, as the program told it (`chat::Event::Running`, `ChatLog::running`).
-//! A dev server, a watcher or a shell that a command of the agent started and that is still there when the command is over is a row here: its name and
-//! the folder it runs in, how long it has been there, the last lines of what it prints (where it prints to a file) and a `Stop`.
+//! The chip is retired: the tray over the field lists the same programs in the open (`tray::REPLACES_CHIP`), so nothing draws this card now, and the chip and the
+//! card stay in the code for the tests that put the chip back (`tray::ChipBack`). What the tray and the window still read from here is shared: `how_long`,
+//! `now_secs`, `folder_words`, the words of a Stop (`stop_words`) and `ChatView::running_stop`, which the card of a Thread's pane in the window presses too (b2647).
 //!
-//! The chip is there only while something is: it follows the processes and not the turn, so it stays after the turn ends and goes when the process does.
+//! A row of the card, where the chip is back, is a dev server, a watcher or a shell that a command of the agent started and that is still there when the command is
+//! over: its name and the folder it runs in, how long it has been there, the last lines of what it prints (where it prints to a file) and a `Stop`. The chip is there
+//! only while something is: it follows the processes and not the turn, so it stays after the turn ends and goes when the process does.
 //! What the card says of a Stop is the program's word (`running::StopState`), not the window's guess: the first press asks the program to end and the
 //! card says that it was asked; if it is still there after the wait the word is `Still running` and the button is `Stop anyway`, which is the press that
 //! ends it with no asking; a signal that could not be sent says why. The window never says which signal: it says only which program (`Input::StopRun`).
