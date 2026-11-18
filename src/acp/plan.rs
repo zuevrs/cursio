@@ -414,6 +414,8 @@ impl Subagent {
     fn absorb(&mut self, told: Subagent) {
         self.index = told.index;
         self.status = told.status;
+        // A helper that was told to run apart from its turn is not told otherwise by a telling that does not say it (omp's tool result never does).
+        self.detached |= told.detached;
         for (mine, theirs) in [
             (&mut self.agent, told.agent),
             (&mut self.source, told.source),

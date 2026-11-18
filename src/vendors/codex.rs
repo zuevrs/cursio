@@ -196,7 +196,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // rejoins it, and on one that it does not hold begins a program of its own. So the door is asked first (`codex_bridge::shared_server_holds`, which starts nothing).
     #[cfg(feature = "gui")]
     join: super::join::Door::Held(super::join::Holder::SharedServer),
-    air: &["sessionFailure", "recommendedValue"],
+    // `asyncTasks` (b2482): the adapter says every command that goes on in the background of its app server, and the roster that the Thread already reads keeps the Thread awake while one runs.
+    air: &["sessionFailure", "recommendedValue", "asyncTasks"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`codex-2.3.0-handshake.jsonl`).
     #[cfg(feature = "gui")]

@@ -512,7 +512,7 @@ pub struct VendorSpec {
     #[cfg(feature = "gui")]
     pub join: join::Door,
     /// The AIR extensions (`_meta.jetbrains.air`, `acp::air`) that the agent's ACP bridge takes when the client names them in `initialize`: the names of the capabilities that Cursio declares to it,
-    /// and exactly the ones that something in the Thread reads (`build317`: `sessionFailure`, `recommendedValue`). Empty for an agent with no such bridge: its `initialize` is then byte for byte what it
+    /// and exactly the ones that something in the Thread reads (`build317`: `sessionFailure`, `recommendedValue`; b2482: `asyncTasks`, whose frames are rows of the roster). Empty for an agent with no such bridge: its `initialize` is then byte for byte what it
     /// was before, with no `jetbrains` word in it. A new fact about which extension a bridge takes goes here, in the card of that agent.
     pub air: &'static [&'static str],
     /// How the agent's models are read with no Thread of it (`model_list`, build322): a command of its own program that prints them, a one-shot connection that makes a session
