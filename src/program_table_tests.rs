@@ -87,7 +87,9 @@ const PROGRAMS: &[(&str, usize, &str, &str)] = &[
     ("src/omp_config.rs", 1, "named+find", "`resolve_program` takes the program of the handle, else what the person's `BIN_ENV` names, else `agents::find(\"omp\", ..)`"),
     // b798 (a new row, the table is mended to the new fact): the command of the client terminal is held to the engine that began it. One `/bin/sh` that joined the
     // command's group reads a pipe and ends the group when the pipe closes, which is what a kill of the engine does to it; nothing of the agent is on its line.
-    ("src/os_process.rs", 1, "root", "`guard_group` runs the system's `/bin/sh` at its way from the root, with a line of Cursio's own and no word of the agent's: it ends the group of a client terminal's command when the engine that began it is gone"),
+    // fix472 (the row is mended to the new fact, its count stays one): the group of an agent's adapter is held by the same program, in a gentle way
+    // (`guard_group_gently`), and the one place that starts a holder is `start_holder`.
+    ("src/os_process.rs", 1, "root", "`start_holder` (under `guard_group` and `guard_group_gently`) runs the system's `/bin/sh` at its way from the root, with a line of Cursio's own and no word of the agent's: it ends the group of a client terminal's command, or of an agent's adapter, when the program that began it is gone"),
     // The one place a helper is made (`build179_win_silent_sweep`, mended to the new fact by the restack `fix283`): its process helpers that ended a group went when
     // `os_process` had them with callers, and the `taskkill` that was this row is gone with them.
     ("src/os_exec.rs", 1, "caller", "`command` starts the program that its caller passes, with no console window where a Windows asks for that on the command: the one `Command::new` that a helper is made by, and each caller has a row of its own"),
