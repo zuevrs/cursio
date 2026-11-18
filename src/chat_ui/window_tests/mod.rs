@@ -596,3 +596,5 @@ mod typing_after_each_state;
 mod settings_way_held;
 // The pictures of the line under the field are one size: the lock, the folder and a laptop as high as one another, the carets one size turned, the words one distance from each (his A997b, fix473).
 mod foot_pictures_one_size;
+// A Thread that nobody has written to says nothing of a change of a setting, a typed command answers, and a line never says a level that the agent does not hold (his A998c, fix474).
+mod first_screen_notes;

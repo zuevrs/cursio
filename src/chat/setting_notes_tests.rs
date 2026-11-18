@@ -1,6 +1,7 @@
 //! The quiet note that a change of a setting leaves in the Thread, and the rule that keeps a run of changes of one setting as one line (`build142` t4 and t5):
 //! the words are one function for both doors, five moves of a slider leave one note with the last value, an answer or another setting ends the run, a
-//! move that comes back to where the run began takes the note away, and an agent's refusal leaves its red note alone.
+//! move that comes back to where the run began takes the note away, and an agent's refusal leaves its red note alone. A Thread that nobody has written to
+//! has no note for a press, because the chip under its field already says the value (`fix474`); a typed command answers there as everywhere.
 
 use super::setting_notes::{Called, Noted, WHAT_CONTEXT, WHAT_MODE, WHAT_MODEL, WHAT_THINKING, drawn, set_words};
 use super::*;
@@ -16,8 +17,9 @@ fn setting(id: &str, category: &str, current: &str, values: &[&str]) -> Setting 
     }
 }
 
-/// A Thread whose agent is up and has a model (`a`, `b`, `c`) and how much it thinks (`low`, `medium`, `high`, `max`).
-fn up() -> ChatLog {
+/// A Thread whose agent is up and has a model (`a`, `b`, `c`) and how much it thinks (`low`, `medium`, `high`, `max`), and in which nothing was said yet: the
+/// first screen.
+fn fresh() -> ChatLog {
     let mut log = ChatLog::default();
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
     log.apply(Event::Settings {
@@ -26,6 +28,13 @@ fn up() -> ChatLog {
             setting("effort", "thought_level", "low", &["low", "medium", "high", "max"]),
         ],
     });
+    log
+}
+
+/// The same Thread after its first message: a change of a setting is a line of the Thread from here on.
+fn up() -> ChatLog {
+    let mut log = fresh();
+    log.apply(Event::User { text: "hello".into(), queued: false, files: Vec::new() });
     log
 }
 
@@ -96,7 +105,8 @@ fn a_note_that_the_window_put_stays_when_the_agent_says_it_is_up_again() {
     let mut log = ChatLog::default();
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: false, session: None });
     log.apply(Event::Settings { items: vec![setting("model", "model", "a", &["a", "b"])] });
-    pressed(&mut log, "model", "b", &model("B"));
+    // MENDED to the new fact by fix474: a press says nothing on a Thread that nobody wrote to, so the line of this Thread is the answer to a typed command.
+    press(&mut log, "model", "b", &model("B"), true);
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
     assert_eq!(words(&log), vec!["Model set to B."]);
 }
@@ -225,6 +235,8 @@ fn a_return_does_not_take_a_note_that_was_answered_after() {
 fn a_setting_the_agent_never_named_is_never_taken_away() {
     let mut log = ChatLog::default();
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
+    // MENDED to the new fact by fix474: the Thread has had its first message (a press on a Thread that nobody wrote to says nothing).
+    log.apply(Event::User { text: "hello".into(), queued: false, files: Vec::new() });
     // `before` is not known, so a move that says the same value again is a move and not a return.
     assert_eq!(log.note_setting("effort", "high", &thinking("High"), None, false), Noted::Added);
     assert_eq!(log.note_setting("effort", "low", &thinking("Low"), None, false), Noted::Replaced);
@@ -289,7 +301,8 @@ fn a_message_that_waits_is_not_after_the_note() {
     assert_eq!(pressed(&mut log, "model", "b", &model("B")), Noted::Added);
     assert_eq!(words(&log), vec!["Thinking set to High.", "Model set to B."]);
     assert!(matches!(log.items.last(), Some(Item::User { queued: true, .. })));
-    assert_eq!(log.items.len(), 3);
+    // MENDED to the new fact by fix474: the first message, the two lines and what waits (the Thread began with the message, which a line needs before it).
+    assert_eq!(log.items.len(), 4);
 }
 
 #[test]
@@ -298,8 +311,9 @@ fn a_return_takes_the_note_out_from_before_a_message_that_waits() {
     pressed(&mut log, "effort", "high", &thinking("High"));
     log.apply(Event::User { text: "when you are done".into(), queued: true, files: Vec::new() });
     assert_eq!(pressed(&mut log, "effort", "low", &thinking("Low")), Noted::TookAway);
-    assert_eq!(log.items.len(), 1, "only what waits is left");
-    assert!(matches!(&log.items[0], Item::User { queued: true, text, .. } if text == "when you are done"));
+    // MENDED to the new fact by fix474: the first message stands before it (a line needs one), so the message and what waits are left.
+    assert_eq!(log.items.len(), 2, "only the first message and what waits are left");
+    assert!(matches!(&log.items[1], Item::User { queued: true, text, .. } if text == "when you are done"));
 }
 
 #[test]
@@ -308,9 +322,10 @@ fn a_refusal_takes_the_note_out_from_before_a_message_that_waits_and_stands_in_i
     pressed(&mut log, "model", "b", &model("B"));
     log.apply(Event::User { text: "when you are done".into(), queued: true, files: Vec::new() });
     log.apply(Event::Note { text: "model did not change to b: no".into(), bad: true });
-    assert_eq!(log.items.len(), 2);
-    assert!(matches!(&log.items[0], Item::Note { bad: true, .. }));
-    assert!(matches!(&log.items[1], Item::User { queued: true, .. }));
+    // MENDED to the new fact by fix474: the first message stands before the note (a line needs one).
+    assert_eq!(log.items.len(), 3);
+    assert!(matches!(&log.items[1], Item::Note { bad: true, .. }));
+    assert!(matches!(&log.items[2], Item::User { queued: true, .. }));
 }
 
 /// MENDED to the new fact by b968. This said that a replay from the beginning took the note out with the rows (`the note goes with the rows`, and the next press
@@ -319,14 +334,17 @@ fn a_refusal_takes_the_note_out_from_before_a_message_that_waits_and_stands_in_i
 /// next press of the same setting cannot change that line in place, and adds a line of its own.
 #[test]
 fn a_conversation_told_again_from_its_beginning_forgets_the_run_and_keeps_its_note() {
-    let mut log = up();
-    pressed(&mut log, "effort", "high", &thinking("High"));
+    // MENDED to the new fact by fix474: the line that stood before every message is the answer to a typed command (a press writes none on a Thread that nobody wrote to),
+    // and the press that follows the replay comes after the first message that the replay told.
+    let mut log = fresh();
+    press(&mut log, "effort", "high", &thinking("High"), true);
     log.apply(Event::Reset);
     assert!(log.setting_run.is_none());
     assert!(notes(&log).is_empty(), "what the window put is not told by the session: the note is on its way back and the agent is not up yet");
     log.apply(Event::Hello { who: "A".into(), cwd: "/a".into(), ready: true, session: None });
     assert_eq!(words(&log), vec!["Thinking set to High."], "no message of the person stood before it: it comes back when the agent is up");
     log.apply(Event::Settings { items: vec![setting("effort", "thought_level", "high", &["low", "medium", "high", "max"])] });
+    log.apply(Event::User { text: "hello".into(), queued: false, files: Vec::new() });
     assert_eq!(pressed(&mut log, "effort", "max", &thinking("Max")), Noted::Added);
     assert_eq!(words(&log), vec!["Thinking set to High.", "Thinking set to Max."], "the run is gone, so the new press is a line of its own");
 }
@@ -353,14 +371,16 @@ fn a_note_in_place_is_news_and_the_list_that_reads_the_thread_sees_the_new_words
 fn what_the_agent_will_say_of_a_change_is_looked_for_from_the_note_that_it_takes_the_words_of_or_from_the_end() {
     let mut log = up();
     said(&mut log, "Hello.");
-    assert_eq!(log.change_from("effort", WHAT_THINKING), 1, "no note: the end");
+    // MENDED to the new fact by fix474: the places are counted from the end that the Thread has after its first message and the answer to it.
+    let end = log.items.len();
+    assert_eq!(log.change_from("effort", WHAT_THINKING), end, "no note: the end");
     pressed(&mut log, "effort", "medium", &thinking("Medium"));
-    assert_eq!(log.change_from("effort", WHAT_THINKING), 1, "the note of the run is the place that its words are taken in");
-    assert_eq!(log.change_from("model", WHAT_MODEL), 2, "another setting asks at the end, after the note");
-    assert_eq!(log.change_from("effort", WHAT_MODEL), 2, "and the same id under other words is another run");
+    assert_eq!(log.change_from("effort", WHAT_THINKING), end, "the note of the run is the place that its words are taken in");
+    assert_eq!(log.change_from("model", WHAT_MODEL), end + 1, "another setting asks at the end, after the note");
+    assert_eq!(log.change_from("effort", WHAT_MODEL), end + 1, "and the same id under other words is another run");
     log.apply(Event::User { text: "when you are done".into(), queued: true, files: Vec::new() });
-    assert_eq!(log.change_from("model", WHAT_MODEL), 2, "what waits is not the end: new lines are written before it");
-    assert_eq!(log.change_from("effort", WHAT_THINKING), 1);
+    assert_eq!(log.change_from("model", WHAT_MODEL), end + 1, "what waits is not the end: new lines are written before it");
+    assert_eq!(log.change_from("effort", WHAT_THINKING), end);
 }
 
 #[test]
@@ -400,4 +420,147 @@ fn the_drawn_words_of_a_change_are_what_it_is_of_and_its_title_and_no_other_note
     for not in ["", "Model set to", "Model set to .", "Model set to  .", "Sandbox set to Read only.", "model set to x.", "effort did not change to high: no", "Continued with Codex", "Thinking: Default"] {
         assert_eq!(drawn(not), None, "{not:?}");
     }
+}
+
+// ---- fix474: a Thread that nobody wrote to has no line for a press, and a line never says the level that was only asked for ----------------------------------------
+
+/// The agent says its settings with `value` held for `id`, the others as they were.
+fn holds(log: &mut ChatLog, id: &str, value: &str) {
+    let mut items = log.settings.clone();
+    if let Some(setting) = items.iter_mut().find(|setting| setting.id == id) {
+        setting.current = value.to_string();
+    }
+    log.apply(Event::Settings { items });
+}
+
+#[test]
+fn a_press_on_a_thread_that_nobody_wrote_to_says_nothing_and_the_agent_still_holds_the_value() {
+    let mut log = fresh();
+    assert_eq!(pressed(&mut log, "model", "b", &model("B")), Noted::Nothing);
+    assert_eq!(pressed(&mut log, "effort", "max", &thinking("Max")), Noted::Nothing);
+    assert!(log.items.is_empty(), "the first screen has no line: {:?}", log.items);
+    assert!(log.setting_run.is_none(), "and no run began");
+    // The chip under the field says the value, and a press that comes after the first message is judged against it.
+    assert_eq!((log.setting_value("model"), log.setting_value("effort")), (Some("b"), Some("max")));
+}
+
+#[test]
+fn the_same_press_after_the_first_message_says_its_line() {
+    let mut log = fresh();
+    assert_eq!(pressed(&mut log, "effort", "medium", &thinking("Medium")), Noted::Nothing);
+    log.apply(Event::User { text: "hello".into(), queued: false, files: Vec::new() });
+    assert_eq!(pressed(&mut log, "effort", "high", &thinking("High")), Noted::Added);
+    assert_eq!(pressed(&mut log, "model", "b", &model("B")), Noted::Added);
+    assert_eq!(words(&log), vec!["Thinking set to High.", "Model set to B."]);
+}
+
+#[test]
+fn a_message_that_waits_is_a_message_and_the_thread_has_its_lines() {
+    let mut log = fresh();
+    log.apply(Event::User { text: "when you are ready".into(), queued: true, files: Vec::new() });
+    assert_eq!(pressed(&mut log, "model", "b", &model("B")), Noted::Added);
+    assert_eq!(words(&log), vec!["Model set to B."]);
+}
+
+#[test]
+fn a_typed_command_on_a_thread_that_nobody_wrote_to_still_answers() {
+    let mut log = fresh();
+    assert_eq!(press(&mut log, "effort", "high", &thinking("High"), true), Noted::Added);
+    assert_eq!(words(&log), vec!["Thinking set to High."]);
+    assert_eq!(press(&mut log, "effort", "max", &thinking("Max"), true), Noted::Replaced, "the second command is answered as well, in the place of the first");
+    assert_eq!(words(&log), vec!["Thinking set to Max."]);
+}
+
+#[test]
+fn a_press_after_a_typed_command_on_a_thread_that_nobody_wrote_to_is_said_in_the_line_that_answered_it() {
+    let mut log = fresh();
+    press(&mut log, "effort", "high", &thinking("High"), true);
+    // The line is the answer to the person and it stands: the press that moves the same setting keeps it true, as on every Thread.
+    assert_eq!(pressed(&mut log, "effort", "max", &thinking("Max")), Noted::Replaced);
+    assert_eq!(words(&log), vec!["Thinking set to Max."]);
+    assert_eq!(pressed(&mut log, "effort", "low", &thinking("Low")), Noted::TookAway, "back where the setting was before the command: nothing to say");
+    assert!(log.items.is_empty(), "{:?}", log.items);
+    assert_eq!(pressed(&mut log, "effort", "medium", &thinking("Medium")), Noted::Nothing, "and the next press is a press on the first screen again");
+}
+
+// The line that a typed command leaves on a Thread in which nobody has written is the one place where nothing else says what the agent holds (the window says what the agent
+// changed by itself only from the first message on), so there the line says the value that is held where it is not the one that was asked for.
+
+#[test]
+fn a_level_that_the_agent_holds_at_another_value_than_the_one_asked_is_said_as_held() {
+    // omp holds `high` for a `max` that its model goes no higher than, and says so after the engine told the asked level at once (the chip says High).
+    let mut log = fresh();
+    assert_eq!(press(&mut log, "effort", "max", &thinking("Max"), true), Noted::Added);
+    assert_eq!(words(&log), vec!["Thinking set to Max."], "the agent held what was asked as far as the engine said: the words are the ones that the command gave");
+    let (told, rows) = (log.told, log.items.len());
+    holds(&mut log, "effort", "high");
+    assert_eq!(words(&log), vec!["Thinking set to HIGH."], "the agent holds High, and the line never says the level that was only asked for");
+    assert!(log.told > told, "a line that was changed in place is news to the window");
+    assert_eq!(log.items.len(), rows, "in place: the Thread is not shorter or longer for it (the window reads a shorter Thread as one that began again)");
+    assert_eq!(log.setting_value("effort"), Some("high"));
+    holds(&mut log, "effort", "high");
+    assert_eq!(words(&log), vec!["Thinking set to HIGH."], "the same frame again changes nothing");
+}
+
+#[test]
+fn a_frame_that_was_told_before_the_agent_took_the_change_is_not_its_answer() {
+    let mut log = fresh();
+    // The window asked for `max` and the frame of the agent that was already on its way still says what it held before the asking.
+    let before = log.setting_value("effort").map(str::to_string);
+    assert_eq!(log.note_setting("effort", "max", &thinking("Max"), before.as_deref(), true), Noted::Added);
+    holds(&mut log, "effort", "low");
+    assert_eq!(words(&log), vec!["Thinking set to Max."], "a frame from before the asking is no answer to it");
+    holds(&mut log, "effort", "max");
+    assert_eq!(words(&log), vec!["Thinking set to Max."], "the agent that holds what was asked leaves the words that the command gave");
+    holds(&mut log, "effort", "high");
+    assert_eq!(words(&log), vec!["Thinking set to HIGH."], "and a frame after that is what the agent holds");
+}
+
+#[test]
+fn a_level_held_where_the_run_began_is_said_as_held_too_and_the_refusal_that_follows_still_takes_the_line_away() {
+    let mut log = fresh();
+    press(&mut log, "effort", "max", &thinking("Max"), true);
+    // The engine puts the setting back where it was and says why in its red note, the next thing that it tells: between the two the line says what the agent holds.
+    holds(&mut log, "effort", "low");
+    assert_eq!(words(&log), vec!["Thinking set to LOW."]);
+    log.apply(Event::Note { text: "effort did not change to max: no such level".into(), bad: true });
+    assert_eq!(notes(&log), vec![("effort did not change to max: no such level".to_string(), true)], "the red note stands alone, as it did");
+    assert!(log.setting_run.is_none());
+}
+
+#[test]
+fn a_typed_command_for_the_value_that_is_held_already_is_said_in_its_words_and_follows_what_the_agent_holds_from_then_on() {
+    let mut log = fresh();
+    holds(&mut log, "effort", "high");
+    // Nothing is asked of the agent that it did not hold: no frame is to come to say that it took the value, so the line is the agent's word from the start.
+    assert_eq!(log.note_setting("effort", "high", &thinking("High"), Some("high"), true), Noted::Added);
+    holds(&mut log, "effort", "medium");
+    assert_eq!(words(&log), vec!["Thinking set to MEDIUM."]);
+}
+
+#[test]
+fn what_the_agent_holds_changes_the_line_only_while_it_ends_the_thread() {
+    let mut log = fresh();
+    press(&mut log, "effort", "max", &thinking("Max"), true);
+    said(&mut log, "Working on it.");
+    holds(&mut log, "effort", "high");
+    assert_eq!(words(&log), vec!["Thinking set to Max."], "something came after the line: it says what the Thread was told then");
+}
+
+#[test]
+fn after_the_first_message_the_line_keeps_what_was_said_because_the_window_says_what_the_agent_changed() {
+    // `chat_ui::model_change` writes `Thinking: Max → High` for a level that the agent moved by itself once something was said (`model_line` pins it), so the pair says both what
+    // was asked and what came of it, and a line that was changed would leave the second naming a level that the first never said.
+    let mut log = up();
+    pressed(&mut log, "effort", "max", &thinking("Max"));
+    holds(&mut log, "effort", "high");
+    assert_eq!(words(&log), vec!["Thinking set to Max."]);
+}
+
+#[test]
+fn what_another_setting_holds_does_not_change_the_line_of_this_one() {
+    let mut log = fresh();
+    press(&mut log, "effort", "max", &thinking("Max"), true);
+    holds(&mut log, "model", "c");
+    assert_eq!(words(&log), vec!["Thinking set to Max."]);
 }

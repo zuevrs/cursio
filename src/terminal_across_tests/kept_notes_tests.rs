@@ -79,18 +79,48 @@ fn the_file_is_taken_away_when_the_last_note_is_taken_back(cx: &mut TestAppConte
     let (_one, terminal) = pane(7620, cx);
     hear(cx, &terminal, &up("Beta", "kn-away"));
     assert_eq!(kept_notes::load("kn-away"), None, "a Thread with no note files none");
+    // MENDED to the new fact by fix474: the presses here are presses of a chip, which write no line on a Thread that nobody has written to, so the Thread has its first message
+    // before them, and the file says that one message stood before the line (it said none).
+    hear(cx, &terminal, &[user("one")]);
     let alpha = Called { what: WHAT_MODEL, title: "Alpha".to_string() };
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.chat_note_setting("model", "alpha", &alpha, Some("beta"), false, cx)));
-    assert_eq!(kept_notes::load("kn-away"), Some(vec![(0, "Model set to Alpha.".to_string())]));
+    assert_eq!(kept_notes::load("kn-away"), Some(vec![(1, "Model set to Alpha.".to_string())]));
     // The press that goes back to the value the run began with takes the line away (`setting_notes`), and a file that holds nothing is not kept.
     let beta = Called { what: WHAT_MODEL, title: "Beta".to_string() };
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.chat_note_setting("model", "beta", &beta, Some("alpha"), false, cx)));
-    assert!(words_of(cx, &terminal).is_empty());
+    assert_eq!(words_of(cx, &terminal), ["one"], "only the message is left");
     assert_eq!(kept_notes::load("kn-away"), None);
     // The agent refuses a change that the line says was set: the line goes (the red note stands in its place), and the file does not keep it for a window that is opened later.
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.chat_note_setting("model", "alpha", &alpha, Some("beta"), false, cx)));
-    assert_eq!(kept_notes::load("kn-away"), Some(vec![(0, "Model set to Alpha.".to_string())]));
+    assert_eq!(kept_notes::load("kn-away"), Some(vec![(1, "Model set to Alpha.".to_string())]));
     hear(cx, &terminal, &[Event::Note { text: "model did not change to alpha: it is not allowed".to_string(), bad: true }]);
-    assert_eq!(words_of(cx, &terminal), ["model did not change to alpha: it is not allowed"]);
+    assert_eq!(words_of(cx, &terminal), ["one", "model did not change to alpha: it is not allowed"]);
     assert_eq!(kept_notes::load("kn-away"), None);
+}
+
+/// The agent's settings with `current` held for how much it thinks.
+fn levels(current: &str) -> Event {
+    let choices = [("low", "Low"), ("high", "High"), ("max", "Max")]
+        .into_iter()
+        .map(|(value, name)| crate::chat::Choose { value: value.to_string(), name: name.to_string(), note: String::new(), group: String::new() })
+        .collect();
+    let effort = crate::chat::Setting { id: "effort".to_string(), name: "Thinking".to_string(), category: "thought_level".to_string(), current: current.to_string(), choices, note: String::new() };
+    Event::Settings { items: vec![effort] }
+}
+
+#[gpui_kit::test]
+fn the_file_follows_a_line_whose_words_say_what_the_agent_holds_and_not_what_was_asked(cx: &mut TestAppContext) {
+    let _folder = kept_notes::use_test_dir("pane-held");
+    let (_one, terminal) = pane(7621, cx);
+    hear(cx, &terminal, &up("Beta", "kn-held"));
+    hear(cx, &terminal, &[levels("low"), user("one")]);
+    let max = Called { what: WHAT_THINKING, title: "Max".to_string() };
+    cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.chat_note_setting("effort", "max", &max, Some("low"), false, cx)));
+    assert_eq!(kept_notes::load("kn-held"), Some(vec![(1, "Thinking set to Max.".to_string())]));
+    // The engine tells the level that was asked at once; the agent then holds another (its model goes no higher), and the window that is opened later must not read `Max` back.
+    hear(cx, &terminal, &[levels("max")]);
+    assert_eq!(kept_notes::load("kn-held"), Some(vec![(1, "Thinking set to Max.".to_string())]));
+    hear(cx, &terminal, &[levels("high")]);
+    assert_eq!(words_of(cx, &terminal), ["one", "Thinking set to High."]);
+    assert_eq!(kept_notes::load("kn-held"), Some(vec![(1, "Thinking set to High.".to_string())]), "the file says the words that the Thread has");
 }

@@ -12,7 +12,7 @@ use crate::chat::setting_notes::{Called, WHAT_MODEL};
 
 /// The events of a Thread of Claude that has had one turn (a line of the window's own comes after a turn, as it does when a person changes the
 /// model in the middle of the work: the empty Thread has a test of its own), and what it says it can change.
-fn used() -> Vec<Event> {
+pub(super) fn used() -> Vec<Event> {
     let mut said = one_turn();
     said.push(claude_settings("default"));
     said
@@ -27,42 +27,42 @@ fn another_turn() -> Vec<Event> {
     ]
 }
 
-fn set(id: &str, value: &str) -> chat::Input {
+pub(super) fn set(id: &str, value: &str) -> chat::Input {
     chat::Input::Set { id: id.into(), value: value.into() }
 }
 
 /// One step of a hand, in an update of the window of its own (what a menu does for a press is done after the update that pressed).
-fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
+pub(super) fn step<R>(cx: &mut TestAppContext, handle: AnyWindowHandle, what: impl FnOnce(&mut Window, &mut App) -> R) -> R {
     cx.update_window(handle, |_, window, cx| what(window, cx)).unwrap()
 }
 
 /// Presses what a script knows by `name`, in a step of its own.
-fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
+pub(super) fn press(cx: &mut TestAppContext, handle: AnyWindowHandle, name: &str) {
     step(cx, handle, |window, cx| click_on(window, cx, name));
 }
 
 /// What the window draws now, in a step of its own.
-fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
+pub(super) fn seen(cx: &mut TestAppContext, handle: AnyWindowHandle) -> Boxes {
     step(cx, handle, drawn_again)
 }
 
 /// The quiet notes that the Thread holds.
-fn lines(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
+pub(super) fn lines(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
     cx.update(|cx| quiet_notes(terminal, cx))
 }
 
 /// The red notes that the Thread holds.
-fn reds(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
+pub(super) fn reds(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<String> {
     cx.update(|cx| notes(terminal, cx))
 }
 
 /// What the Thread holds of the agent's settings now: the last frame that the engine told, with every change that it took.
-fn engine_now(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<chat::Setting> {
+pub(super) fn engine_now(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> Vec<chat::Setting> {
     cx.update(|cx| terminal.read(cx).chat().map(|log| log.settings.clone()).unwrap_or_default())
 }
 
 /// `items` with `value` in use for the setting `id`.
-fn with_current(items: &[chat::Setting], id: &str, value: &str) -> Vec<chat::Setting> {
+pub(super) fn with_current(items: &[chat::Setting], id: &str, value: &str) -> Vec<chat::Setting> {
     let mut now = items.to_vec();
     now.iter_mut().find(|setting| setting.id == id).unwrap_or_else(|| panic!("no setting {id}")).current = value.into();
     now
@@ -70,24 +70,24 @@ fn with_current(items: &[chat::Setting], id: &str, value: &str) -> Vec<chat::Set
 
 /// What the engine does after it took a setting: the frame of its settings with `value` in use (an engine that takes a change at once says so
 /// before anything else, and says nothing in words).
-fn engine_takes(cx: &mut TestAppContext, terminal: &Entity<Terminal>, id: &str, value: &str) {
+pub(super) fn engine_takes(cx: &mut TestAppContext, terminal: &Entity<Terminal>, id: &str, value: &str) {
     let now = with_current(&engine_now(cx, terminal), id, value);
     cx.update(|cx| terminal.update(cx, |terminal, cx| terminal.hears(&[Event::Settings { items: now }], cx)));
 }
 
 /// How many items the Thread holds.
-fn items_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> usize {
+pub(super) fn items_of(cx: &mut TestAppContext, terminal: &Entity<Terminal>) -> usize {
     cx.update(|cx| terminal.read(cx).chat().map_or(0, |log| log.items.len()))
 }
 
 /// The rows of the list that are notes (`chat-note-N`), not the words they said besides or their `Details`.
-fn note_rows(boxes: &Boxes) -> Vec<String> {
+pub(super) fn note_rows(boxes: &Boxes) -> Vec<String> {
     names_with(boxes, "chat-note-").into_iter().filter(|name| name["chat-note-".len()..].chars().all(|ch| ch.is_ascii_digit())).collect()
 }
 
 /// The first menu of the model's chip with no list beside it, and the block of the levels under its rows. A menu that was open is shut first; what
 /// the engine said is not told again (the settings are the Thread's own).
-fn first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
+pub(super) fn first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>) -> Boxes {
     let items = engine_now(cx, terminal);
     step(cx, handle, |window, cx| {
         close_menu(window, cx);
@@ -102,14 +102,14 @@ fn first_menu(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entit
 }
 
 /// A press on the stop of `value` in the block of the first menu, which the engine takes (its frame comes at once, as an optimistic engine's does).
-fn slide_to(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, value: &str) {
+pub(super) fn slide_to(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, value: &str) {
     press(cx, handle, &format!("chat-setting-effort-{value}"));
     engine_takes(cx, terminal, "effort", value);
     seen(cx, handle);
 }
 
 /// A model chosen in the list that the chip opens, which the engine takes.
-fn choose_model(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, value: &str) {
+pub(super) fn choose_model(cx: &mut TestAppContext, handle: AnyWindowHandle, terminal: &Entity<Terminal>, view: &Entity<ChatView>, value: &str) {
     let items = engine_now(cx, terminal);
     let boxes = menu_boxes(cx, handle, terminal, view, "Claude", &items, chip_of(&items, "model"));
     let name = format!("chat-setting-model-{value}");
@@ -264,8 +264,9 @@ fn a_change_that_could_not_be_sent_leaves_no_line_and_the_agent_is_not_told_it_w
 
 #[gpui_kit::test]
 fn a_model_chosen_in_a_thread_with_nothing_in_it_leaves_the_room_where_it_was(cx: &mut TestAppContext) {
-    // A quiet line is a row that nobody asked for and ends nothing (`chat_states::untouched`): the field stands in the middle of the room as
-    // it did, and the room is still the room.
+    // MENDED to the new fact by fix474 (the owner's A998c): a Thread that nobody has written to says nothing of the model that was chosen, because the chip under the field
+    // says it, so no row is written and the room is the room it was. This pinned the quiet line that the choice used to write there (a row that nobody asked for and that
+    // ends nothing, `chat_states::untouched`); the field still stands in the middle of the room as it did.
     let (_guard, handle, terminal, view) = slash_window(cx, vec![claude_settings("default")]);
     // The window at the size that the menus are read at, drawn until it settles and then once more after the glide of the field (200 ms).
     let room = |cx: &mut TestAppContext| {
@@ -280,8 +281,10 @@ fn a_model_chosen_in_a_thread_with_nothing_in_it_leaves_the_room_where_it_was(cx
     };
     let before = room(cx);
     assert!(before.contains_key("chat-state-room"), "the room is drawn: {:?}", names_with(&before, "chat-"));
+    let had = items_of(cx, &terminal);
     choose_model(cx, handle, &terminal, &view, "opus");
-    assert_eq!(lines(cx, &terminal), ["Model set to Claude Opus 4.1."], "the line is written");
+    assert_eq!(lines(cx, &terminal), Vec::<String>::new(), "no line is written on the first screen");
+    assert_eq!(items_of(cx, &terminal), had, "and the Thread holds no row more");
     let after = room(cx);
     assert!(after.contains_key("chat-state-room"), "the room is still the room: {:?}", names_with(&after, "chat-"));
     assert_eq!(after["chat-field"], before["chat-field"], "and the field has not moved");
