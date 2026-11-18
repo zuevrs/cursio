@@ -324,6 +324,8 @@ pub struct TerminalView {
     /// The bar for finding text in this pane, while it is open.
     pub find: Option<Entity<FindBar>>,
     find_events: Option<Subscription>,
+    /// How the bar reads its query (`Aa`, `.*`), kept from one opening of the bar to the next in this pane.
+    find_options: crate::search::Options,
     /// The hybrid bottom prompt bar on this terminal pane, while it is open.
     pub prompt_bar: Option<Entity<crate::workspace::prompt_bar::PromptBar>>,
     prompt_bar_events: Option<Subscription>,
@@ -484,6 +486,7 @@ impl TerminalView {
             marked_caret: 0,
             find: None,
             find_events: None,
+            find_options: crate::search::Options::default(),
             prompt_bar: None,
             prompt_bar_events: None,
             hover_link: None,
@@ -588,7 +591,8 @@ impl TerminalView {
             .unwrap_or_else(|| remembered.to_string());
         let terminal = self.terminal.clone();
         let theme = self.theme;
-        let bar = cx.new(|cx| FindBar::new(terminal, theme, &query, window, cx));
+        let options = self.find_options;
+        let bar = cx.new(|cx| FindBar::new(terminal, theme, &query, options, window, cx));
         self.find_events = Some(cx.subscribe_in(
             &bar,
             window,
@@ -633,6 +637,7 @@ impl TerminalView {
         };
         self.find_events = None;
         let query = bar.read(cx).query().to_string();
+        self.find_options = bar.read(cx).options();
         window.focus(&self.focus, cx);
         cx.emit(TerminalViewEvent::FindClosed(query));
         cx.notify();
@@ -4342,3 +4347,6 @@ mod app_link_window_tests;
 // The words of the card that asks before a paste that would run (`build134_rex_small_words`).
 #[cfg(test)]
 mod paste_words_tests;
+// The find bar's two switches, `Aa` and `.*` (b1715).
+#[cfg(all(test, feature = "offscreen"))]
+mod find_toggles_window_tests;

@@ -13,6 +13,7 @@ use crate::terminal::Terminal;
 use crate::theme::Theme;
 use alacritty_terminal::grid::Dimensions as _;
 use crate::scale::px;
+use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AppContext as _, BoxShadow, ClickEvent, Context, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString,
@@ -29,6 +30,8 @@ const QUICK: Duration = Duration::from_millis(2);
 const COVERED: i32 = 3;
 /// How high the bar is at the top of its pane: what else floats there (the selection's buttons) stands under it.
 pub const HEIGHT: f32 = 40.0;
+/// How wide the bar is where its pane has room: the field kept what it had when the two switches (`Aa`, `.*`) came in.
+const WIDTH: f32 = 440.0;
 
 pub enum FindEvent {
     /// The bar was dismissed.
@@ -89,6 +92,10 @@ pub struct FindBar {
     matches: Vec<Match>,
     /// There were more matches than are kept.
     truncated: bool,
+    /// The query is a regular expression that does not parse.
+    invalid: bool,
+    /// How the query is read: the two switches of the bar, `Aa` (capitals count) and `.*` (a regular expression).
+    options: search::Options,
     current: Option<usize>,
     /// Where the current match is, counted from the top of the history, so
     /// that after more output it is still the same text.
@@ -105,6 +112,7 @@ impl FindBar {
         terminal: Entity<Terminal>,
         theme: Theme,
         query: &str,
+        options: search::Options,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
@@ -124,6 +132,8 @@ impl FindBar {
             query: query.to_string(),
             matches: Vec::new(),
             truncated: false,
+            invalid: false,
+            options,
             current: None,
             anchor: None,
             refresh: None,
@@ -158,7 +168,7 @@ impl FindBar {
 
     /// What the bar says, as the test harness reads it: what is looked for, and where among the matches it is.
     pub fn describe(&self) -> String {
-        format!("{:?} {}", self.query, self.label())
+        format!("{:?} {}{}{}", self.query, self.label(), if self.options.case { " case" } else { "" }, if self.options.regex { " regex" } else { "" })
     }
 
     pub fn matches(&self) -> &[Match] {
@@ -167,6 +177,23 @@ impl FindBar {
 
     pub fn current(&self) -> Option<usize> {
         self.current
+    }
+
+    /// How the query is read now: the pane keeps it for the next time the bar is opened.
+    pub fn options(&self) -> search::Options {
+        self.options
+    }
+
+    /// Tells capitals from small letters, or stops telling them (`Aa`), and looks again; the current match stays on its text where it can.
+    pub fn toggle_case(&mut self, cx: &mut Context<Self>) {
+        self.options.case = !self.options.case;
+        self.search(true, cx);
+    }
+
+    /// Reads the query as a regular expression, or as the letters it is (`.*`), and looks again.
+    pub fn toggle_regex(&mut self, cx: &mut Context<Self>) {
+        self.options.regex = !self.options.regex;
+        self.search(true, cx);
     }
 
     pub fn set_theme(&mut self, theme: Theme, cx: &mut Context<Self>) {
@@ -209,9 +236,10 @@ impl FindBar {
         let started = std::time::Instant::now();
         let term = self.terminal.read(cx).term.clone();
         let mut term = term.lock();
-        let (search::Found { matches, truncated }, current, next_anchor) = search::research(
+        let (search::Found { matches, truncated, invalid }, current, next_anchor) = search::research_with(
             &mut term,
             &self.query,
+            self.options,
             search::LIMIT,
             self.anchor,
             reveal,
@@ -224,6 +252,7 @@ impl FindBar {
         self.cost = started.elapsed();
 
         self.truncated = truncated;
+        self.invalid = invalid;
         self.matches = matches;
         self.current = current;
         cx.emit(FindEvent::Changed);
@@ -269,8 +298,33 @@ impl FindBar {
     }
 
     fn label(&self) -> SharedString {
+        if self.invalid {
+            return tr!("Invalid pattern").into();
+        }
         search::count_text(&self.query, self.current, self.matches.len(), self.truncated).into()
     }
+}
+
+/// A switch of the bar that is a mark in letters, lit while it is on: `Aa` for capitals that count, `.*` for a regular expression.
+fn switch(id: &'static str, face: &'static str, says: &'static str, on: bool, theme: Theme) -> Stateful<gpui_kit::Div> {
+    let button = div()
+        .id(id)
+        .h(px(24.0))
+        .min_w(px(26.0))
+        .px(px(4.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .justify_center()
+        .rounded(px(crate::design::R_SMALL))
+        .cursor_pointer()
+        .text_size(px(11.5))
+        .text_color(if on { theme.text } else { theme.text_faint })
+        .when(on, |button| button.bg(theme.pill_active))
+        .hover(|style| style.bg(theme.pill_hover))
+        .tooltip(crate::widgets::tip(says, None, None, theme))
+        .child(face);
+    crate::probe::named(button, || id.to_string())
 }
 
 fn button(id: &'static str, icon: &'static str, theme: Theme) -> Stateful<gpui_kit::Div> {
@@ -297,7 +351,7 @@ impl Render for FindBar {
             .absolute()
             .top(px(0.0))
             .right(px(6.0))
-            .w(px(380.0))
+            .w(px(WIDTH))
             .max_w(gpui_kit::relative(0.92))
             .h(px(HEIGHT))
             .pl(px(13.0))
@@ -333,6 +387,18 @@ impl Render for FindBar {
                     .text_size(px(11.5))
                     .text_color(if nothing { theme.danger } else { theme.text_faint })
                     .child(self.label()),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(switch("find-case", tr!("Aa"), tr!("Match case"), self.options.case, theme).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_case(cx))))
+                    .child(
+                        switch("find-regex", ".*", tr!("Regular expression"), self.options.regex, theme)
+                            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.toggle_regex(cx))),
+                    ),
             )
             .child(
                 button("find-older", assets::CHEVRON_UP, theme).on_click(cx.listener(
