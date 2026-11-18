@@ -110,7 +110,14 @@ fn inside_project(file: &str, cwd: &str) -> bool {
         Some(rest) if !root.is_empty() && rest.starts_with(crate::os_paths::separators()) => rest.trim_start_matches(crate::os_paths::separators()),
         _ => file,
     };
-    !crate::os_paths::is_rooted(rest) && !rest.starts_with('~') && !rest.split(crate::os_paths::separators()).any(|part| part == "..")
+    !crate::os_paths::is_rooted(rest) && !from_a_disk(rest) && !rest.starts_with('~') && !rest.split(crate::os_paths::separators()).any(|part| part == "..")
+}
+
+/// Whether a path begins at a disk and not at the folder it is read in: on Windows `\Users\me` (the root of the disk that the folder is on) and `D:a.txt` (the folder that the drive is in),
+/// which `is_rooted` does not see, as it takes a drive with its `\`, a share and a `/`. A Unix has neither, and reads a `\` and a `:` as letters of a name.
+fn from_a_disk(path: &str) -> bool {
+    let path = std::path::Path::new(path);
+    path.has_root() || matches!(path.components().next(), Some(std::path::Component::Prefix(_)))
 }
 
 /// The program, and its subcommand where it has them, of a command line that only looks or builds: `cargo test`, `git diff`, `ls`. Nothing
