@@ -245,7 +245,7 @@ pub(super) fn kind_word(item: &Item, shown: Option<Shown>) -> &'static str {
         Item::User { files, .. } if !files.is_empty() => "picture",
         Item::User { .. } => "user",
         Item::Footer { .. } | Item::Checkpoint { .. } | Item::Undone { .. } | Item::Git(_) => "footer",
-        Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Report { .. } | Item::Failure(_) => "other",
+        Item::Plan(_) | Item::Ask(_) | Item::Note { .. } | Item::Report { .. } | Item::Failure(_) | Item::Help(_) => "other",
     }
 }
 
