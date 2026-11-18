@@ -97,8 +97,15 @@ pub(super) fn next(phase: &Phase, brief_made: bool, sent: bool, ended: Option<&(
         Some((How::Fine, _)) if answer.trim().is_empty() => Move::Failed("it said nothing".to_string()),
         Some((How::Fine, _)) => Move::Answered,
         Some((How::Stopped, words)) => Move::Failed(if words.is_empty() { "it stopped before it was done".to_string() } else { words.trim_end_matches('.').to_string() }),
-        Some((How::Failed, words)) => Move::Failed(if words.is_empty() { "it failed".to_string() } else { words.trim_end_matches('.').to_string() }),
+        Some((How::Failed, words)) => Move::Failed(failed_words(words)),
     }
+}
+
+/// What a turn of the reviewer that failed says to a person: the sentence that the Thread's own failure card has for the same words where its table knows what happened (a
+/// body of JSON, a status of HTTP, a limit, a word of a socket, nothing said), and the agent's own sentence as it said it, with no full stop, where the table does not. The card of
+/// a review has no `more` to keep a provider's whole body behind, and a body is not a line.
+fn failed_words(said: &str) -> String {
+    crate::chat_states::known_failure_line(said).unwrap_or_else(|| said.trim().trim_end_matches('.').to_string())
 }
 
 /// What a review says where the window cannot start the reviewer's pane at all.

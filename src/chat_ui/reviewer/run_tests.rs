@@ -52,10 +52,30 @@ fn the_end_of_the_reviewers_turn_is_an_answer_where_it_said_something_and_a_fail
     let stopped = (How::Stopped, String::new());
     assert_eq!(next(&Phase::Ready, true, true, Some(&stopped), "half"), Move::Failed("it stopped before it was done".to_string()));
     let said = (How::Failed, "Usage limit reached.".to_string());
-    assert_eq!(next(&Phase::Ready, true, true, Some(&said), ""), Move::Failed("Usage limit reached".to_string()));
-    assert_eq!(next(&Phase::Ready, true, true, Some(&(How::Failed, String::new())), ""), Move::Failed("it failed".to_string()));
+    assert_eq!(next(&Phase::Ready, true, true, Some(&said), ""), Move::Failed("Plan limit reached. Check your plan".to_string()));
+    assert_eq!(next(&Phase::Ready, true, true, Some(&(How::Failed, String::new())), ""), Move::Failed("The agent gave no reason".to_string()));
     // While its turn goes on there is nothing to do.
     assert_eq!(next(&Phase::Asking, true, true, None, "so far"), Move::Wait);
+}
+
+#[test]
+fn a_turn_of_the_reviewer_that_failed_says_what_the_failure_card_of_the_thread_says_where_it_knows_the_words_and_the_agents_own_sentence_where_it_does_not() {
+    let words_of = |said: &str| match next(&Phase::Ready, true, true, Some(&(How::Failed, said.to_string())), "") {
+        Move::Failed(words) => words,
+        other => panic!("a failed turn is a failure, not {other:?}"),
+    };
+    // The footer carries what the agent said as one line, and a provider answers with a body of JSON behind the status: a person reads the sentence of the card of the Thread, not the body.
+    let overloaded = r#"API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#;
+    let signed_out = r#"API Error: 401 {"type":"error","error":{"type":"authentication_error","message":"invalid x-api-key"},"request_id":"req_011CVnTb8mXy4pQz9wLk2dEf"}"#;
+    for (said, line) in [(overloaded, "The service is busy"), (signed_out, "You are not signed in"), ("it failed", "The agent gave no reason"), ("  \n", "The agent gave no reason")] {
+        assert_eq!(words_of(said), line, "{said:?}");
+        assert_eq!(Some(line.to_string()), crate::chat_states::known_failure_line(said), "the line of the card of the Thread, whose table is the one that says it");
+    }
+    // Words that the table does not know are the agent's own sentence as it said it, with no full stop and nothing of ours in their place.
+    for (said, line) in [("The tokenizer ran out of memory.", "The tokenizer ran out of memory"), ("  the tool server went away \n", "the tool server went away")] {
+        assert_eq!(words_of(said), line, "{said:?}");
+        assert_eq!(crate::chat_states::known_failure_line(said), None, "{said:?} is not in the table, so its line is the agent's");
+    }
 }
 
 #[test]
