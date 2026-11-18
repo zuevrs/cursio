@@ -590,3 +590,5 @@ mod slash_mode_words;
 mod slash_copy;
 mod slash_skills;
 mod slash_help;
+// What is typed into the Thread's field is in the draft and drawn, after each state that a Thread goes through (his A998e, fix477).
+mod typing_after_each_state;
