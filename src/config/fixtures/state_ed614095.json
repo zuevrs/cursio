@@ -1,0 +1,205 @@
+{
+  "version": 1,
+  "server_id": 1761900000,
+  "active": 1,
+  "tabs": [
+    {
+      "root": {
+        "leaf": {
+          "pane": 1,
+          "cwd": "/Users/me/work/app"
+        }
+      },
+      "focused": 1,
+      "name": "thread",
+      "pinned": "/Users/me/work/app",
+      "pin": true,
+      "agents": {
+        "1": {
+          "product": "codex",
+          "agent": "Codex",
+          "command": "\"$CURSIO_BIN\" acp --name \"Codex\" -- npx -y @agentclientprotocol/codex-acp",
+          "session": "3f9a1c20-0000-4000-8000-000000000001",
+          "chat": true,
+          "seen_at": 1761900200,
+          "page": true
+        }
+      }
+    },
+    {
+      "root": {
+        "split": {
+          "axis": "columns",
+          "ratio": 0.5,
+          "first": {
+            "leaf": {
+              "pane": 3,
+              "cwd": "/Users/me/work/app"
+            }
+          },
+          "second": {
+            "leaf": {
+              "pane": 4,
+              "cwd": "/Users/me/work/docs"
+            }
+          }
+        }
+      },
+      "focused": 3,
+      "pinned": "/Users/me/work/app",
+      "managers": [
+        3
+      ],
+      "agents": {
+        "3": {
+          "product": "claude",
+          "agent": "Claude Code",
+          "session": "3f9a1c20-0000-4000-8000-000000000003",
+          "chat": false,
+          "seen_at": 1761900100,
+          "seam": "Continued with Codex · the brief is in the card above",
+          "began_at": 1761900050,
+          "picks": [
+            {
+              "id": "model",
+              "category": "model",
+              "current": "opus",
+              "first": "default"
+            }
+          ],
+          "worn": "Fix the build"
+        }
+      },
+      "floats": [
+        {
+          "pane": 6,
+          "cwd": "/Users/me/work/app",
+          "corner": "bottom-right",
+          "size": [
+            0.3,
+            0.25
+          ],
+          "owner": 3,
+          "home": {
+            "beside": 3,
+            "side": "right",
+            "corner": "bottom-right"
+          },
+          "minimized": true
+        }
+      ],
+      "panel": {
+        "width": 420.0,
+        "page": "changes"
+      }
+    }
+  ],
+  "appearance": null,
+  "font_size": null,
+  "window": {
+    "x": 40.0,
+    "y": 60.0,
+    "width": 1500.0,
+    "height": 900.0,
+    "maximized": true
+  },
+  "machines": [],
+  "machine": null,
+  "style": null,
+  "fullscreen": null,
+  "rail_side": null,
+  "rail_at": null,
+  "files": true,
+  "files_width": 340.0,
+  "viewer_width": 520.0,
+  "sessions": true,
+  "sessions_width": 300.0,
+  "projects": [
+    "/Users/me/work/app",
+    "/Users/me/work/docs"
+  ],
+  "parked": [
+    {
+      "root": {
+        "leaf": {
+          "pane": 8,
+          "cwd": "/Users/me/work/app"
+        }
+      },
+      "focused": 8
+    },
+    {
+      "root": {
+        "leaf": {
+          "pane": 9,
+          "cwd": "/Users/me/work/docs"
+        }
+      },
+      "focused": 9
+    }
+  ],
+  "locked": [
+    "/Users/me/work/app"
+  ],
+  "project_agents": [
+    [
+      "/Users/me/work/app",
+      "claude"
+    ],
+    [
+      "/Users/me/work/docs",
+      "codex"
+    ]
+  ],
+  "viewed": [
+    {
+      "folder": "/Users/me/work/app",
+      "path": "src/main.rs",
+      "print": "00ff00ff00ff00ff"
+    }
+  ],
+  "limit_waits": [
+    {
+      "thread": "3f9a1c20-0000-4000-8000-000000000003",
+      "name": "Fix the build",
+      "resets_at": 1761999999
+    }
+  ],
+  "project_colours": {
+    "/Users/me/work/app": "coral",
+    "/Users/me/work/docs": "teal"
+  },
+  "muted": [
+    3
+  ],
+  "earlier_open": true,
+  "key_runs_allowed": [
+    "make test",
+    "cargo check"
+  ],
+  "trusted_link_schemes": [
+    "vscode",
+    "slack"
+  ],
+  "sidebar_width_right": 310.0,
+  "closed_tabs": [
+    {
+      "title": "docs",
+      "name": "docs",
+      "cwd": "/Users/me/work/docs",
+      "agent": "codex",
+      "session": "3f9a1c20-0000-4000-8000-000000000009",
+      "chat": true,
+      "chat_command": "\"$CURSIO_BIN\" acp --name \"Codex\" -- npx -y @agentclientprotocol/codex-acp",
+      "seam": "Continued with Claude Code · the brief is in the card above",
+      "worn": "Docs pass"
+    }
+  ],
+  "last_editor": "zed",
+  "task_worktree_told": true,
+  "side_card": {
+    "dx": -48.0,
+    "dy": 16.0,
+    "width": 380.0
+  }
+}
