@@ -54,7 +54,7 @@ use std::time::{Duration, Instant};
 
 mod app_link;
 mod echo;
-mod file_drag;
+pub(crate) mod file_drag;
 mod smooth;
 
 /// How often the history scrolls while a selection is dragged past the edge of the pane.
