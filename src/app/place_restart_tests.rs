@@ -8,8 +8,11 @@ use crate::config::WindowState;
 use crate::testkit::scratch::Made;
 use gpui_kit::TestAppContext;
 
+/// A place: where it starts across and down, and how wide and high it is.
+type Rect = (f32, f32, f32, f32);
+
 /// The work area of the main screen: where it starts and how big it is.
-fn main_screen(cx: &mut TestAppContext) -> (f32, f32, f32, f32) {
+fn main_screen(cx: &mut TestAppContext) -> Rect {
     cx.update(|cx| {
         let area = cx.primary_display().expect("the test platform has a main screen").visible_bounds();
         (f32::from(area.origin.x), f32::from(area.origin.y), f32::from(area.size.width), f32::from(area.size.height))
@@ -25,7 +28,7 @@ fn kept(window: WindowState) -> State {
 }
 
 /// Where the window opens for what the file kept: its place as `(x, y, width, height)`, whether it opens maximized, and whether the screen it is put on is the main one.
-fn opened_at(cx: &mut TestAppContext, state: &State) -> Option<((f32, f32, f32, f32), bool, bool)> {
+fn opened_at(cx: &mut TestAppContext, state: &State) -> Option<(Rect, bool, bool)> {
     cx.update(|cx| {
         let place = saved_place(state, true, cx)?;
         let (origin, extent) = (place.bounds.origin, place.bounds.size);
@@ -38,12 +41,12 @@ fn opened_at(cx: &mut TestAppContext, state: &State) -> Option<((f32, f32, f32, 
     })
 }
 
-fn near(one: (f32, f32, f32, f32), other: (f32, f32, f32, f32)) -> bool {
+fn near(one: Rect, other: Rect) -> bool {
     [(one.0, other.0), (one.1, other.1), (one.2, other.2), (one.3, other.3)].iter().all(|(a, b)| (a - b).abs() < 0.01)
 }
 
 /// A size of the window and a place on the main screen that are neither the default size nor the middle: three fifths of the width, seven tenths of the height, a fifth in and a tenth down.
-fn own_place(screen: (f32, f32, f32, f32)) -> (f32, f32, f32, f32) {
+fn own_place(screen: Rect) -> Rect {
     let (sx, sy, sw, sh) = screen;
     assert!(sw >= 1200.0 && sh >= 800.0, "the main screen of the test platform is big enough for a window of its own: {screen:?}");
     ((sx + sw * 0.2).round(), (sy + sh * 0.1).round(), (sw * 0.6).round(), (sh * 0.7).round())
