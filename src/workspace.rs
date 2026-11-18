@@ -605,7 +605,7 @@ mod start_page_tests;
 // The two chips of a new tab open their lists: the folders that were worked in lately, This Mac and the Computers, and what a choice does to the tab (`page_pickers`).
 #[cfg(all(test, feature = "offscreen"))]
 mod page_pickers_tests;
-// The page of the window with no tab aims at a Computer as a page of a tab does.
+// The page of the window with no tab aims at a Computer as a page of a tab does, and the window of a Computer judges an agent by what that Computer has.
 #[cfg(all(test, feature = "offscreen"))]
 mod page_aim_empty_tests;
 // The command that takes the window to full screen and back: its row of the palette and its line of the View menu, each in the words of what a press does now.
