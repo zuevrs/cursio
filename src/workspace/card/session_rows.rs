@@ -2602,6 +2602,10 @@ mod empty_sessions_tests;
 mod session_archive_tests;
 
 #[cfg(all(test, feature = "offscreen"))]
+#[path = "escape_layers_tests.rs"]
+mod escape_layers_tests;
+
+#[cfg(all(test, feature = "offscreen"))]
 #[path = "session_undo_tests.rs"]
 mod session_undo_tests;
 

@@ -1,0 +1,76 @@
+//! Escape with more than one thing open: each press puts away what is on top and nothing under it, and the keyboard is back in what is under, so the next press is heard
+//! there. A line that waits for an answer (`notice_asking`: the clone that can be stopped, the worktree that is still there) has Esc wherever the keyboard is, for a pane takes every
+//! key and would never see it (`listen_for_escape`); so the window must give the first Esc to whatever stands over the window and has the keyboard, and the line the second. Each layer
+//! here is put up the way a person puts it up: the line by what the window does when a repository is opened by its address, the Sessions panel by its key (`⌥⌘S`), its menu by `⇧F10`,
+//! the palette by its key, and the change and the file that are looked at by what a press on their row calls (`card_peek`, `preview_open`).
+
+use super::super::panel_foot_tests::Scaled;
+use super::super::scene_tests::{keyboard, press, scene};
+use super::session_archive_tests::{panel, past, settle};
+use super::*;
+use crate::workspace::notice::Action;
+use gpui_kit::{AnyWindowHandle, TestAppContext};
+
+/// The line that waits, put up as the window puts it up while a clone runs: it has a button and stays until it is answered.
+fn ask_to_stop_a_clone(cx: &mut TestAppContext, handle: AnyWindowHandle, workspace: &Entity<Workspace>) {
+    cx.update_window(handle, |_, window, cx| {
+        workspace.update(cx, |ws, cx| ws.notice_asking("Cloning example", Action::CancelClone(crate::gitops::clone::Cancel::default()), window, cx))
+    })
+    .expect("the window is open");
+    cx.run_until_parked();
+}
+
+/// Whether the line that waits is up.
+fn waits(cx: &mut TestAppContext, workspace: &Entity<Workspace>) -> bool {
+    cx.update(|cx| workspace.read(cx).notices.waits())
+}
+
+#[gpui_kit::test]
+fn the_menu_of_a_session_has_the_first_escape_over_a_line_that_waits_and_the_line_has_the_second(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let list = vec![past("escape-1", "Fix the loader", 30), past("escape-2", "Write the changelog", 90)];
+    let (_guard, handle, workspace) = panel(cx, 244.0, list);
+    settle(cx, handle);
+    ask_to_stop_a_clone(cx, handle, &workspace);
+    // What the key of the panel (`⌥⌘S`) does: it gives the keyboard to the list.
+    cx.update_window(handle, |_, window, cx| workspace.update(cx, |ws, cx| ws.focus_sessions_panel(window, cx))).expect("the window is open");
+    cx.run_until_parked();
+    let at = keyboard(cx, handle, &workspace);
+    assert_eq!(at.stop.as_deref(), Some("sessions-list"), "the key does not put the keyboard in the list of sessions: {at:?}");
+    // No pane of this window runs an agent, so the first row is a session that is over, and its menu is the one that opens.
+    press(cx, handle, "shift-f10");
+    let menu = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).files.card.has_menu());
+    assert!(menu(cx), "the key does not open the menu of the row that is picked");
+    assert!(waits(cx, &workspace), "the line that waits went when the menu opened");
+
+    press(cx, handle, "escape");
+    assert!(!menu(cx), "the first Escape did not put the menu away (the line that waits took it: {})", !waits(cx, &workspace));
+    assert!(waits(cx, &workspace), "the first Escape put away the line that is under the menu");
+    let at = keyboard(cx, handle, &workspace);
+    assert_eq!(at.stop.as_deref(), Some("sessions-list"), "the menu is away and the keyboard is not back in the list of sessions: {at:?}");
+
+    press(cx, handle, "escape");
+    assert!(!waits(cx, &workspace), "the second Escape does not put the line away");
+    let at = keyboard(cx, handle, &workspace);
+    assert_eq!(at.stop.as_deref(), Some("sessions-list"), "the line that waits is away and the keyboard left the list of sessions: {at:?}");
+}
+
+#[gpui_kit::test]
+fn the_palette_has_the_first_escape_over_a_line_that_waits_and_the_line_has_the_second(cx: &mut TestAppContext) {
+    let _scaled = Scaled;
+    let (_guard, handle, workspace, _told) = scene(cx);
+    ask_to_stop_a_clone(cx, handle, &workspace);
+    press(cx, handle, "cmd-shift-p");
+    let stands = |cx: &mut TestAppContext| cx.update(|cx| workspace.read(cx).palette.is_some());
+    assert!(stands(cx), "the key does not open the palette");
+    assert!(waits(cx, &workspace), "the line that waits went when the palette opened");
+
+    press(cx, handle, "escape");
+    assert!(!stands(cx), "the first Escape did not put the palette away (the line that waits took it: {})", !waits(cx, &workspace));
+    assert!(waits(cx, &workspace), "the first Escape put away the line that is under the palette");
+    let at = keyboard(cx, handle, &workspace);
+    assert!(at.in_pane, "the palette is away and the keyboard is not back in the pane: {at:?}");
+
+    press(cx, handle, "escape");
+    assert!(!waits(cx, &workspace), "the second Escape does not put the line away");
+}

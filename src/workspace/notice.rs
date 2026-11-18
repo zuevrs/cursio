@@ -442,12 +442,18 @@ impl Workspace {
     /// Esc came: the line that waits is put away. What is open over the window has the first Esc (the palette, a form, a menu: each is
     /// put away by its own), and a line that does not wait is not Esc's. True when the line went, which is when the key is used up.
     fn notice_escaped(&mut self, cx: &mut Context<Self>) -> bool {
-        if !self.notices.waits() || self.over_the_window() {
+        if !self.notices.waits() || self.escape_has_a_layer() {
             return false;
         }
         self.notices.dismiss();
         cx.notify();
         true
+    }
+
+    /// Whether something that has its own Esc is open, and so has the first one before the line that waits: what is over the window
+    /// (`over_the_window`), and the menu of a session's row.
+    fn escape_has_a_layer(&self) -> bool {
+        self.over_the_window() || self.files.card.has_menu()
     }
 
     /// Whether something that Esc puts away is open over the panes.
