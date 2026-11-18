@@ -1443,13 +1443,15 @@ fn label(text: impl Into<SharedString>, theme: Theme) -> gpui_kit::Div {
 /// it does), the ones at work first, and at the end of each row its Open. A helper that the agent reported has no pane of its own, so its Open shows the pane of
 /// its manager, where its helpers are told of: what the card's own Open, in the well of the reply, does. The head counts the agents that work (`Agents · 2 working`)
 /// in the words of the table (`words_running`), in sentence case as every head of the card is.
-fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+fn helpers_of(card: &Card, tone: Hsla, pill: &Entity<RailState>, theme: Theme) -> gpui_kit::Div {
+    let agent = &card.agent;
     let title = crate::words_running::AGENTS_WORKING.helpers_head(agent.helpers().len(), agent.helpers_at_work());
     let (shown, left) = rail::helpers_listed(agent);
+    let above = rail::said_on_card(card);
     let mut block = div().flex_none().flex().flex_col().child(label(title, theme).mb(px(4.0)));
     for (ix, sub) in shown.into_iter().enumerate() {
         // What it did last or what it was asked; the words `done` and `starting` are the state's, and the row says them in its word.
-        let says = rail::helper_says(sub);
+        let says = rail::helper_says(sub, above.as_deref());
         let mark = if sub.done {
             glyph(assets::CHECK, crate::controls::ICON, theme.text_faint).into_any_element()
         } else {
@@ -1488,7 +1490,11 @@ fn helpers_of(agent: &Agent, tone: Hsla, pill: &Entity<RailState>, theme: Theme)
                 mark,
                 tail: None,
                 actions: vec![open.into_any_element()],
-                names: crate::agent_row::Names { word: Some(format!("rail-helper-word-{}", ix + 1)), ..Default::default() },
+                names: crate::agent_row::Names {
+                    word: Some(format!("rail-helper-word-{}", ix + 1)),
+                    says: Some(format!("rail-helper-says-{}", ix + 1)),
+                    ..Default::default()
+                },
             },
         )
         .id(("helper", ix))
@@ -2029,7 +2035,7 @@ fn block_view(
             )
             .child(div().flex_none().child(glyph(assets::CHEVRON_RIGHT, crate::controls::ICON_SMALL, theme.text_faint)))
             .into_any_element(),
-        Block::Helpers => helpers_of(agent, tone, pill, theme).into_any_element(),
+        Block::Helpers => helpers_of(card, tone, pill, theme).into_any_element(),
         Block::Question(text) => question_of(text.clone(), theme).into_any_element(),
         Block::Options => match &card.menu {
             Some(menu) => options_view(menu, card, tone, pill, theme).into_any_element(),

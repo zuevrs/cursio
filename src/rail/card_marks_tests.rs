@@ -159,9 +159,12 @@ fn no_text_of_any_script_makes_the_card_panic_or_say_a_blank_block() {
             if let Some(said) = said_of(&card) {
                 assert!(!said.trim().is_empty() && said.lines().all(|line| !line.trim().is_empty()), "{reply:?} said as {said:?}");
             }
+            let above = said_on_card(&card);
             for helper in card.agent.helpers() {
-                if let Some(says) = helper_says(helper) {
-                    assert!(!says.trim().is_empty() && !says.contains('\n'), "{reply:?} said as {says:?}");
+                for above in [None, above.as_deref()] {
+                    if let Some(says) = helper_says(helper, above) {
+                        assert!(!says.trim().is_empty() && !says.contains('\n'), "{reply:?} said as {says:?}");
+                    }
                 }
             }
         }
@@ -174,13 +177,83 @@ fn the_row_of_a_helper_says_its_words_and_not_the_marks_it_was_written_in() {
     // `general` is done and its last words were the sentence, cut to one line by the window with its stars still in it.
     let done = general(Some("Узнай **погоду** в Амстердаме"));
     assert!(done.activity.as_deref().is_some_and(|words| words.contains("**9–11°C**")), "{done:?}");
-    assert_eq!(helper_says(&done).as_deref(), Some("В Амстердаме сейчас 9–11°C, ощущается как 6°C. Обла\u{2026}"));
+    assert_eq!(helper_says(&done, None).as_deref(), Some("В Амстердаме сейчас 9–11°C, ощущается как 6°C. Обла\u{2026}"));
     // At work with no step yet it says what it was asked, and a helper that is done and said nothing says nothing: its word says that.
     let asked = Subagent { activity: None, done: false, ..done.clone() };
-    assert_eq!(helper_says(&asked).as_deref(), Some("Узнай погоду в Амстердаме"));
-    assert_eq!(helper_says(&Subagent { activity: None, done: true, ..done.clone() }), None);
+    assert_eq!(helper_says(&asked, None).as_deref(), Some("Узнай погоду в Амстердаме"));
+    assert_eq!(helper_says(&Subagent { activity: None, done: true, ..done.clone() }, None), None);
     // Words of more than one line are one line in a row.
-    assert_eq!(helper_says(&Subagent { activity: Some("a\n\n**b**\tc".into()), ..done.clone() }).as_deref(), Some("a b c"));
+    assert_eq!(helper_says(&Subagent { activity: Some("a\n\n**b**\tc".into()), ..done.clone() }, None).as_deref(), Some("a b c"));
     // Marks and nothing else is nothing: the row falls back on what it was asked, as it does for a helper that has no step.
-    assert_eq!(helper_says(&Subagent { activity: Some("```".into()), done: false, ..done.clone() }).as_deref(), Some("Узнай погоду в Амстердаме"));
+    assert_eq!(helper_says(&Subagent { activity: Some("```".into()), done: false, ..done.clone() }, None).as_deref(), Some("Узнай погоду в Амстердаме"));
+}
+
+/// What the row of the one helper of `card` says, with the words that the card has above it.
+fn row_of(card: &Card) -> Option<String> {
+    helper_says(card.agent.helpers()[0], said_on_card(card).as_deref())
+}
+
+#[test]
+fn a_row_does_not_say_again_the_sentence_that_the_card_says_above_it() {
+    let _tidy = Tidy;
+    // The quoted answer has the sentence, and the last words of the helper under it are the same sentence: the card said it twice.
+    let card = weather(Some("Узнай погоду в Амстердаме"));
+    let above = said_on_card(&card).expect("the card says the answer");
+    assert!(above.contains("В Амстердаме сейчас 9–11°C, ощущается как 6°C. Облачно"), "{above:?}");
+    // The row says what the helper was asked, and only its name when it was asked nothing that is said.
+    assert_eq!(row_of(&card).as_deref(), Some("Узнай погоду в Амстердаме"));
+    assert_eq!(row_of(&weather(None)), None);
+    // What it was asked, when that stands in the words above too, is not said again either.
+    let agent = opencode(1, vec![general(Some("ощущается как 6°C"))]);
+    say(&agent, &format!("Сабагент ответил:\n\n> {SENTENCE}"));
+    assert_eq!(row_of(&card_of(agent)), None);
+}
+
+#[test]
+fn a_row_keeps_its_sentence_when_the_card_does_not_say_it() {
+    let _tidy = Tidy;
+    let sentence = "В Амстердаме сейчас 9–11°C, ощущается как 6°C. Обла\u{2026}";
+    // The card says other words of the manager's.
+    let agent = opencode(1, vec![general(Some("Узнай погоду в Амстердаме"))]);
+    say(&agent, "Сабагент ответил, но я не смог его прочесть");
+    assert_eq!(row_of(&card_of(agent)).as_deref(), Some(sentence));
+    // The card says nothing at all, and says something of the same words only in part: a piece of the sentence is not the sentence.
+    let agent = opencode(1, vec![general(None)]);
+    assert_eq!(row_of(&card_of(agent.clone())).as_deref(), Some(sentence));
+    say(&agent, "В Амстердаме сейчас дождь");
+    assert_eq!(row_of(&card_of(agent)).as_deref(), Some(sentence));
+    // The words above are what is drawn of the answer: a sentence that the three rows of the card cut off is not on it.
+    let agent = opencode(1, vec![general(None)]);
+    set_last_reply(&agent.key, Some(format!("{}\n{SENTENCE}", "слово ".repeat(40))));
+    let card = card_of(agent);
+    assert!(!said_on_card(&card).is_some_and(|above| above.contains("Амстердаме")), "{:?}", said_on_card(&card));
+    assert_eq!(row_of(&card).as_deref(), Some(sentence));
+}
+
+#[test]
+fn a_row_is_said_again_only_by_whole_words_of_the_card() {
+    // Whole words, however the card breaks its lines, and the cut that the window made at the end of the helper's own words.
+    assert!(stands_in("all green", "The build: all green now"));
+    assert!(stands_in("all\ngreen", "the build:\nall  green now"));
+    assert!(stands_in("Облач\u{2026}", "Сегодня Облачно, дождь"));
+    assert!(stands_in("Done", "Done"));
+    // A piece of a word is not the words, at either end, and a text that the window did not cut ends where it ends.
+    assert!(!stands_in("ok", "the book is closed"));
+    assert!(!stands_in("ok", "the okay sign"));
+    assert!(!stands_in("green now", "evergreen now"));
+    assert!(!stands_in("Облач", "Сегодня Облачно"));
+    // What is only a cut, or nothing, says nothing that the card could say again.
+    assert!(!stands_in("\u{2026}", "anything"));
+    assert!(!stands_in("", "anything"));
+    assert!(!stands_in("a b", ""));
+    // Any script, and any cut of it: nothing panics, and words that have any letters stand in themselves.
+    hostile::each_cut(0, |text, _| {
+        for above in [text.to_string(), format!("{text} {text}"), String::new()] {
+            let _ = stands_in(text, &above);
+            let _ = stands_in(&format!("{text}\u{2026}"), &above);
+        }
+        let words = one_line(text);
+        let has_words = !words.trim_end_matches('\u{2026}').trim_end().is_empty();
+        assert_eq!(stands_in(text, text), has_words, "{text:?}");
+    });
 }
