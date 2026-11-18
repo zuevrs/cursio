@@ -83,3 +83,20 @@ fn inside_the_home() {
     client.read_exact(&mut back).unwrap();
     assert_eq!((&back, &served.join().unwrap()), (b"ping", b"ping"));
 }
+
+/// A path that a person copies from Explorer into a setting: `C:\Users\Роман\...` in a string that TOML reads with escapes, where a backslash begins one. The whole file is then not TOML:
+/// the person is told where (the line and the column) and what, and the defaults are used; the same path in a string with single quotes is read as it is written.
+#[test]
+fn a_path_with_single_backslashes_in_a_setting_is_told_by_its_line_and_a_literal_string_takes_it_whole() {
+    let odd = Odd::new("config-backslash");
+    let broken = odd.file(odd.path(), "broken.toml", "language = \"ru\"\n[font]\nfamily = \"C:\\Users\\Роман\\шрифт\"\n");
+    let (config, said) = Config::load_from(&broken);
+    println!("a path with single backslashes in a string: {said:?}");
+    let said = said.expect("a file that is not TOML is told");
+    assert!(said.contains("line 3") && !said.contains("os error"), "{said}");
+    assert_eq!(config.language, Config::default().language, "nothing of a file that is not read is used");
+    let literal = odd.file(odd.path(), "literal.toml", "language = \"ru\"\n[font]\nfamily = 'C:\\Users\\Роман\\шрифт'\n");
+    let (config, said) = Config::load_from(&literal);
+    assert_eq!(said, None);
+    assert_eq!(config.language, Language::Ru);
+}
