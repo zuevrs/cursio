@@ -130,6 +130,7 @@ const STEPS: [(&str, &str); 116] = [
     ("wait", WORKS),
     ("wait_for", WORKS),
     ("waitctl", WORKS),
+    ("waitfile", WORKS),
     ("warm", HELD),
     ("window", WORKS),
     ("writeconfig", WORKS),

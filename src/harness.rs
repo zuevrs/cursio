@@ -50,6 +50,12 @@
 //!                     `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `wait_for` does (`CURSIO_SCRIPT_STRICT` ends the run there).
 //!                     DRAWN is not WORKING: a Thread's chips are drawn before its agent is ready and a press then does nothing, so a scene
 //!                     that starts a Thread first waits for the state (`wait_for chat 20000 ready: yes`) and then for the control that follows it
+//! waitfile PATH [MS]  wait until the file PATH is there and has something in it, and no longer than MS (10000 when left out): it looks every 50 ms and draws a
+//!                     frame between the looks, so a script that has the app start a program (a setup that writes its process number) goes on in the look that
+//!                     finds what the program wrote, on a quiet machine and on a busy one, and no `wait` has to guess the time. A file that is there and empty
+//!                     is not found yet (the program opens it before it writes into it). When the time is out it says `cursio: gave up waiting for the file PATH`
+//!                     on stderr, adds a line to the census of `CURSIO_SCRIPT_WAITS_LOG` and goes on, as `waitctl` and `wait_for` do (`CURSIO_SCRIPT_STRICT` ends
+//!                     the run there). PATH is one word: a path with a space in it cannot be waited for
 //! controls /tmp/c.txt [fresh]   the controls that the last frame of the window drew, each with where. A control that is gone (the rows of a list that was
 //!                     put away, a card that was closed, the Thread that a Terminal took the place of) is not in the file once a frame without it has been
 //!                     drawn, and `ctl NAME` finds no box for it either: a frame forgets the names of its window that it did not paint. Every step starts
@@ -1299,6 +1305,35 @@ pub fn run(path: String, shell: Entity<Shell>, window: AnyWindowHandle, cx: &mut
                         eprintln!("cursio: waitctl: {why}");
                         if strict::is_strict() {
                             strict::end_the_run(&path, &format!("a waitctl that cannot be read: {why}"));
+                        }
+                    }
+                },
+                // `waitfile PATH [MS]`: until the file is there with something in it, looking every 50 ms and drawing a frame between the looks (`waitfile.rs`). The give-up is
+                // one line on stderr and a line of the census, and the script goes on, as it does after a `wait_for` that gave up.
+                "waitfile" => match waitfile::parse(rest) {
+                    Ok((file, limit)) => {
+                        let began = std::time::Instant::now();
+                        loop {
+                            draw_now(&window, cx);
+                            let lacking = waitfile::lacking(&file);
+                            match waitfile::verdict(lacking.is_none(), began.elapsed(), limit) {
+                                Waited::Found => break,
+                                Waited::Out => {
+                                    eprintln!("{}", waitfile::gave_up(&file, limit, lacking.as_deref().unwrap_or_default()));
+                                    strict::note_give_up(&path, &Wait { kind: "file".to_string(), limit, text: file.clone() }, began.elapsed());
+                                    if strict::is_strict() {
+                                        strict::end_the_run(&path, &format!("file gave up after {} ms: {file:?}", limit.as_millis()));
+                                    }
+                                    break;
+                                }
+                                Waited::Keep => cx.background_executor().timer(waitfile::LOOK_EVERY).await,
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        eprintln!("cursio: waitfile: {why}");
+                        if strict::is_strict() {
+                            strict::end_the_run(&path, &format!("a waitfile that cannot be read: {why}"));
                         }
                     }
                 },
@@ -3909,6 +3944,7 @@ mod strict;
 mod controls_tests;
 #[cfg(feature = "offscreen")]
 mod waitctl;
+mod waitfile;
 #[cfg(test)]
 mod idle_sleep_tests;
 #[cfg(feature = "offscreen")]
