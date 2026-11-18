@@ -40,13 +40,16 @@ done
 while :; do sleep 0.05; done
 "#;
 
-/// An agent that ends politely when it is asked to, and needs half a second to do it (it saves its own state), and then says that it has.
+/// An agent that ends politely when it is asked to, and needs half a second to do it (it saves its own state), and then says that it has. The program that
+/// started it is gone when it is asked, and so are the ends of its pipes: a shell that tells of the child that the request ended (the `sleep` it was
+/// waiting for) to a pipe that nobody reads is ended by SIGPIPE before it has done anything, so what it says goes nowhere and a broken pipe is ignored.
 const POLITE: &str = r#"dir=$1
 put() { printf '%s\n' "$2" > "$dir/$1.part" && mv "$dir/$1.part" "$dir/$1"; }
 trap 'sleep 0.5; put polite.done 1; exit 0' TERM
-trap '' HUP
+trap '' HUP PIPE
 put adapter.pid $$
 echo ready
+exec 2>/dev/null
 while :; do sleep 0.05; done
 "#;
 
