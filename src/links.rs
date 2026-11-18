@@ -33,6 +33,8 @@ mod backslash_tests;
 pub mod paths;
 #[cfg(test)]
 mod paths_tests;
+#[cfg(test)]
+mod quoted_tests;
 
 /// A link under the pointer: where it goes and the cells it covers.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -294,7 +296,7 @@ pub fn link_at<T: EventListener>(term: &Term<T>, point: Point) -> Option<Link> {
 
 /// The file that a path written in the text at a cell names, if it is there (`paths::resolve` in the pane's `folder` and the project that holds it): a
 /// link whose `file` says which, and whose cells are the path and the `:line:column` after it. The scan is of the run of path characters that holds the
-/// cell and no more (`paths::LONGEST` each way), and the disk is asked only for a run that looks like a path. An address or a link that the program
+/// cell, and of the words in quotes that hold it (`paths::LONGEST` each way, both), and the disk is asked only for what looks like a path. An address or a link that the program
 /// marked is `link_at`'s, which is asked first.
 pub fn file_at<T: EventListener>(term: &Term<T>, point: Point, folder: &Path) -> Option<Link> {
     let grid = term.grid();
@@ -305,9 +307,17 @@ pub fn file_at<T: EventListener>(term: &Term<T>, point: Point, folder: &Path) ->
     lines::read_line(term, lines::line_start(term, point.line), &mut logical);
     let index = logical.index_of(point)?;
     let text = logical.chars();
-    let written = paths::written_around(&text, index)?;
+    // The quotes tell where a path with spaces in it ends, so the words in quotes are asked first (b2463); where they are no file, the run of path characters under the cell is
+    // read as it always was.
+    let candidates = [paths::written_in_quotes(&text, index), paths::written_around(&text, index)];
+    if candidates.iter().all(Option::is_none) {
+        return None;
+    }
     let project = paths::project_of(folder);
-    let path = paths::resolve(&written.path, Some(folder), project.as_deref())?;
+    let (written, path) = candidates
+        .into_iter()
+        .flatten()
+        .find_map(|written| paths::resolve(&written.path, Some(folder), project.as_deref()).map(|path| (written, path)))?;
     let place = |number: Option<u32>| number.map(|number| number as usize);
     let (line, column) = (place(written.line), place(written.column));
     let uri = match line {

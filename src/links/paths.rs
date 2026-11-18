@@ -5,7 +5,7 @@
 //! What this file decides is the text and the disk, and nothing about cells or clicks: where a path begins and ends around one character of a line
 //! (`written_around`, bounded to `LONGEST` characters on each side, so a line of a million characters is not scanned) and where it is on this Mac
 //! (`resolve`: the pane's folder first, then the project's, and never a path that leaves both). `links::file_at` turns that into the cells of a
-//! link and the view does the rest. A path with a space in its name is not found: where it ends is not told by the text.
+//! link and the view does the rest. A path with a space in its name is found only in quotes (`written_in_quotes`): where it ends is not told by the text, and the quotes tell it.
 
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
@@ -68,6 +68,48 @@ pub fn written_around(text: &[char], at: usize) -> Option<Written> {
     let token: String = text[start..end].iter().collect();
     let (path, line, column) = split_place(&token);
     looks_like_a_path(path, line.is_some()).then(|| Written { range: start..end, path: path.to_string(), line, column })
+}
+
+/// The quotes that a path with spaces in it may stand in.
+const QUOTES: [char; 3] = ['"', '\'', '`'];
+
+/// The path that stands in quotes round the character `at`, spaces and all (b2463): the text between the nearest quotes of one kind on each side of it, split into the path and the `:line:column`
+/// in it as `written_around` does. A quote tells where a path with a space in its name begins and ends, which the text alone does not, so what is between the quotes is the path and the
+/// quotes are not (the underline leaves them out). The left quote has to be one that opens (not right after a letter or a digit: the apostrophe of `don't` is no quote) and the right one a
+/// quote that closes (not right before one), the words between them have to have a space in them (without one `written_around` has the path already, a quote ending a path there) and
+/// none at either end (a run that has is the words between two quoted things), and they have to look like a path (`looks_like_a_path`). Where quotes stand in quotes the nearest pair is the
+/// path. Nothing where there is no such pair, or a quote is further than `LONGEST` letters off.
+pub fn written_in_quotes(text: &[char], at: usize) -> Option<Written> {
+    if at >= text.len() {
+        return None;
+    }
+    let before = &text[at.saturating_sub(LONGEST)..at];
+    let after = &text[at + 1..text.len().min(at + 1 + LONGEST)];
+    QUOTES
+        .into_iter()
+        .filter_map(|quote| {
+            let left = at - before.iter().rev().position(|ch| *ch == quote)? - 1;
+            let right = at + 1 + after.iter().position(|ch| *ch == quote)?;
+            let opens = left == 0 || !text[left - 1].is_alphanumeric();
+            let closes = right + 1 == text.len() || !text[right + 1].is_alphanumeric();
+            if !opens || !closes {
+                return None;
+            }
+            written_between(text, left + 1..right)
+        })
+        .min_by_key(|written| written.range.len())
+}
+
+/// The path that is all of `run`, which stands between two quotes: it has a space in it, none at either end, and it looks like a path.
+fn written_between(text: &[char], run: Range<usize>) -> Option<Written> {
+    let words = &text[run.clone()];
+    let space = |ch: &char| ch.is_whitespace();
+    if !words.iter().any(space) || words.first().is_some_and(space) || words.last().is_some_and(space) {
+        return None;
+    }
+    let token: String = words.iter().collect();
+    let (path, line, column) = split_place(&token);
+    looks_like_a_path(path, line.is_some()).then(|| Written { range: run, path: path.to_string(), line, column })
 }
 
 /// `path:line:column`, `path:line` or only the path. A number of more than `DIGITS` digits is a part of the name.
