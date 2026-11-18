@@ -361,7 +361,8 @@ pub fn find(files: &[String], query: &str, most: usize) -> Vec<usize> {
 /// What `find` finds, and how many files went with the query in all, when there are more than `most`: the panel says how
 /// many it leaves out.
 pub fn find_counted(files: &[String], query: &str, most: usize) -> (Vec<usize>, usize) {
-    let words: Vec<String> = query.split_whitespace().map(crate::fold::lower).collect();
+    // The paths here are git's, with `/` between the names; a word typed on Windows with `\` between them is read as it is there.
+    let words: Vec<String> = query.split_whitespace().map(|word| crate::fold::lower(&crate::os_paths::with_slashes(word))).collect();
     if words.is_empty() {
         return (Vec::new(), 0);
     }
@@ -390,7 +391,7 @@ pub fn marks(path: &str, query: &str) -> Vec<usize> {
     let name_at = chars.iter().rposition(|letter| *letter == '/').map_or(0, |at| at + 1);
     let mut places = Vec::new();
     for word in query.split_whitespace() {
-        let word: Vec<char> = crate::fold::fold(word).text.chars().map(plain).collect();
+        let word: Vec<char> = crate::fold::fold(&crate::os_paths::with_slashes(word)).text.chars().map(plain).collect();
         places.extend(word_marks(&chars, name_at, &word));
     }
     places.sort_unstable();
@@ -1326,6 +1327,9 @@ mod tests {
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod text_folding_windows_tests;
 
 #[cfg(test)]
 mod windows_editor_tests;

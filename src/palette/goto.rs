@@ -697,7 +697,8 @@ pub fn rank_paths_step(
     most: usize,
     prev: &mut Option<(Vec<char>, Vec<usize>)>,
 ) -> Ranked {
-    let wanted = Wanted::new(query);
+    // The paths are the project's, with `/` between the names; a query typed on Windows with `\` between them is read as it is there.
+    let wanted = Wanted::new(&crate::os_paths::with_slashes(query));
     if wanted.is_empty() {
         *prev = None;
         let scored = (0..paths.len()).map(|at| Match { at, score: 0, in_title: true }).collect();
@@ -1268,3 +1269,7 @@ mod goto_words_tests;
 #[cfg(test)]
 #[path = "goto_length_tests.rs"]
 mod goto_length_tests;
+
+#[cfg(test)]
+#[path = "goto/text_folding_windows_tests.rs"]
+mod text_folding_windows_tests;
