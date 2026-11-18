@@ -29,7 +29,7 @@ What does not work on Windows yet:
 - Where Cursio makes a symbolic link, Windows allows it only with Developer Mode on; the tests of those places were not run there.
 - PowerShell, cmd, Git Bash and bash in WSL mark their prompts, but cmd cannot say where a command starts or ends. The marks of Git Bash and of WSL are written and tested without those shells, not seen. A line can be lost at the top of a pane that is resized while it prints.
 - Taking a custom look away puts its file in the Recycle Bin: written and tested without the Recycle Bin, not seen.
-- Nothing on GitHub checks Windows (the Windows job waits for a machine), and the whole test suite has never run to the end on Windows: some tests need Unix and fail there.
+- On GitHub only the check that the code compiles for Windows runs (on every push to `main`, on every pull request and once a week); the Windows job that runs the program waits for a machine. The whole test suite has never run to the end on Windows: some tests need Unix and fail there.
 
 ## Ask the compiler from your Mac
 
@@ -63,7 +63,7 @@ The third number counts the tests that Windows ignores, each with its reason in 
 - a check that failed with no counted error (a build script, a dependency) is a failure of its own and is never read as 0;
 - an error in the test code is a red job whatever the third number says: it is held at 0.
 
-The file ends at `0 0 0`, and from then on any error for Windows is a red job and no test is ignored there. CI runs this on every push (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how to run it by hand and how its numbers are lowered, and which repository variables change what the CI job does.
+The file ends at `0 0 0`, and from then on any error for Windows is a red job and no test is ignored there. CI runs this on every push to `main` and on every pull request (`.github/workflows/windows.yml`). `release/windows/GATE.md` says how to run it by hand and how its numbers are lowered, and which repository variables change what the CI job does.
 
 ## The helpers
 
