@@ -134,7 +134,7 @@ fn a_worker_session_is_a_row_of_the_project_only_where_dsh_was_asked_about_the_t
     assert!(Product::Dsh.resume(&ticket.id).is_some(), "an id of the superagent's kind is one that a start line takes");
 
     // A folder that is no copy of the project is no part of it: what dsh said of a ticket that was made somewhere else is not looked for.
-    let elsewhere = ticket.dir.join("elsewhere/other-ticket");
+    let elsewhere = ticket.dir.join("elsewhere").join("other-ticket");
     std::fs::create_dir_all(&elsewhere).unwrap();
     kept(&ticket, &ticket.folder, Vec::new());
     kept(&ticket, &elsewhere, vec![Said { cwd: elsewhere.to_string_lossy().into_owned(), ..said }]);
