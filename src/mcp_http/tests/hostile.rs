@@ -1306,6 +1306,74 @@ fn every_listed_tool_takes_a_value_of_the_wrong_shape_for_each_argument_without_
     assert!(ran_for_an_error.is_empty(), "a tool was run for a call that was answered with an error: {ran_for_an_error:?}");
 }
 
+// -- where a text lands in the command ----------------------------------------------------------------------------------------------------
+
+/// The options of `cursio` that stand alone: a word that follows one of them is a word of the command, and is read as an option if it looks like one.
+const STANDING_ALONE: &[&str] = &[
+    "--all", "--any", "--append", "--double", "--draft", "--enter", "--focus", "--full", "--headed", "--hid", "--interrupt", "--json", "--no-enter",
+    "--no-setup", "--probe", "--right", "--same-folder", "--set-upstream", "--setup", "--staged", "--subtree", "--wait",
+];
+
+/// Cells `json/a text that looks like an option`: a text that an agent gives a tool (each argument that takes text, one at a time, and the
+/// first field of each record of a list) reaches the command that is run for it as the value of an option or after a `--`, and never as a word
+/// that the command line would read as an option of its own, as `--name=x` is read wherever it stands before a `--`.
+#[test]
+fn a_text_given_to_a_tool_reaches_its_command_only_as_an_options_value_or_after_a_double_dash() {
+    let runner = Recorder::new();
+    let args: Vec<String> = ["--panes", "--browser", "--screen", "--project", "--publish"].iter().map(|word| word.to_string()).collect();
+    let server = Server::new(&Options::parse(&args).unwrap(), Box::new(Arc::clone(&runner)));
+    let cancel = Cancel::default();
+    let listed = server.answer(&json!({"jsonrpc": "2.0", "id": 1, "method": "tools/list"}), &cancel).unwrap();
+    let tools = listed["result"]["tools"].as_array().unwrap().clone();
+    let call = |name: &str, arguments: Value| json!({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": name, "arguments": arguments}});
+    // What goes where an argument is wanted: a marker for text (the first of an enumeration when it is one of a few words), 1 for a number.
+    let value_for = |prop: &str, schema: &Value| -> Value {
+        let marker = format!("--zz-{prop}");
+        match schema["type"].as_str() {
+            Some("string") => schema["enum"].as_array().map_or_else(|| json!(marker), |words| words[0].clone()),
+            Some("integer" | "number") => json!(1),
+            Some("boolean") => json!(false),
+            Some("array") if schema["items"]["type"] == "object" => {
+                let first = schema["items"]["properties"].as_object().and_then(|fields| fields.keys().next().cloned()).unwrap_or_default();
+                json!([{ first: marker }])
+            }
+            Some("array") => json!([marker]),
+            _ => json!(marker),
+        }
+    };
+    let (mut commands, mut landed, mut bare) = (0_usize, 0_usize, Vec::new());
+    for tool in &tools {
+        let name = tool["name"].as_str().unwrap();
+        let props = tool["inputSchema"]["properties"].as_object().cloned().unwrap_or_default();
+        let needed = tool["inputSchema"]["required"].as_array().cloned().unwrap_or_default();
+        let mut base = serde_json::Map::new();
+        for need in needed.iter().filter_map(Value::as_str) {
+            base.insert(need.to_string(), value_for(need, &props[need]));
+        }
+        for (prop, schema) in &props {
+            let mut arguments = base.clone();
+            arguments.insert(prop.clone(), value_for(prop, schema));
+            let before = runner.calls().len();
+            let _ = server.answer(&call(name, Value::Object(arguments)), &cancel);
+            let marker = format!("--zz-{prop}");
+            for ran in runner.calls().iter().skip(before) {
+                commands += 1;
+                for (at, _) in ran.argv.iter().enumerate().filter(|(_, word)| **word == marker) {
+                    landed += 1;
+                    let after_a_double_dash = ran.argv[..at].iter().any(|before| before == "--");
+                    let value_of_an_option = at > 0 && ran.argv[at - 1].starts_with('-') && !STANDING_ALONE.contains(&ran.argv[at - 1].as_str());
+                    if !after_a_double_dash && !value_of_an_option {
+                        bare.push(format!("{name}, {prop}: {:?}", ran.argv));
+                    }
+                }
+            }
+        }
+    }
+    println!("looked at {} tools, {commands} commands and {landed} texts that landed in one", tools.len());
+    assert!(tools.len() >= 50 && commands >= 100 && landed >= 60, "the probe looked at {} tools, {commands} commands and {landed} texts", tools.len());
+    assert!(bare.is_empty(), "a text that looks like an option reaches its command as a word of it: {bare:#?}");
+}
+
 // -- the question that is asked of a person ------------------------------------------------------------------------------------------------
 
 /// Who the ask tool puts its questions to in these tests: it counts what it is asked, keeps the last, and if told to, waits until the call is
