@@ -1028,6 +1028,8 @@ fn resolve_hunk_path(cwd: &std::path::Path, raw: &str) -> Result<std::path::Path
 /// Computes the updated file contents after applying (`reverse = false`) or reverting (`reverse = true`) `hunk` on `content`.
 /// Returns an error if the hunk's expected lines do not match `content` (conflict check).
 pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHunk, reverse: bool) -> Result<String, String> {
+    // A byte order mark is no part of the first line: the lines of a hunk are the agent's own text and never have it, and the file keeps it.
+    let (mark, content) = content.strip_prefix('\u{feff}').map_or(("", content), |rest| ("\u{feff}", rest));
     let mut expected = Vec::new();
     let mut replacement = Vec::new();
     for line in &hunk.lines {
@@ -1062,7 +1064,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
             if (trailing_newline || !out.is_empty()) && !out.ends_with('\n') {
                 out.push('\n');
             }
-            return Ok(out);
+            return Ok(format!("{mark}{out}"));
         }
         return Err(format!("Conflict in {path_display}: file on disk is not empty"));
     }
@@ -1087,7 +1089,7 @@ pub fn patch_content_with_hunk(content: &str, path_display: &str, hunk: &ToolHun
     if updated.is_empty() {
         return Ok(String::new());
     }
-    let mut out = updated.join(line_end);
+    let mut out = format!("{mark}{}", updated.join(line_end));
     if trailing_newline {
         out.push_str(line_end);
     }
@@ -1244,6 +1246,8 @@ mod disk_failure_tests;
 mod command_looks_tests;
 #[cfg(test)]
 mod binary_words_tests;
+#[cfg(test)]
+mod byte_order_mark_tests;
 #[cfg(test)]
 mod line_ends_tests;
 #[cfg(test)]
