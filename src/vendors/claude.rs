@@ -235,7 +235,8 @@ pub const SPEC: VendorSpec = VendorSpec {
     // own service and no address of it is on this computer. So the door is one that Cursio names and does not open (`screens.tsv` of build273).
     #[cfg(feature = "gui")]
     join: super::join::Door::Nothing { why: "its attach command is for the sessions it keeps in the background, and Cursio has not tried it" },
-    air: &["sessionFailure", "recommendedValue"],
+    // `asyncTasks` (b2482): the adapter says every background command, monitor and workflow it runs, and the roster that the Thread already reads keeps the Thread awake while one runs.
+    air: &["sessionFailure", "recommendedValue", "asyncTasks"],
     // Its adapter answers `session/new` with the models and says in `initialize` that it can delete and close a session; the recorded wire lists no session after a `new`
     // (`claude-0.99.0-handshake.jsonl`). No command of the program prints its models.
     #[cfg(feature = "gui")]

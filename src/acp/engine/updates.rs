@@ -269,7 +269,11 @@ impl Engine {
                 self.subagent_update(update, child_session, out);
                 return;
             }
-            Some("subagent_spawned" | "async_task_spawned") => {
+            Some(kind @ ("subagent_spawned" | "async_task_spawned")) => {
+                // An async task (a background shell, a workflow, a monitor, a turn that the agent runs by itself: `asyncTasks`, named in the card of the agent) is a
+                // row of the roster and no row of the Thread: the call that began it has its card there already (`toolCallId`, and the one of a command that keeps
+                // running is the very card that holds its output, with the task's id the same), and a second row of the kind of a child would take its place (b2482).
+                let task = kind == "async_task_spawned";
                 let id = text(update, "subagentId")
                     .or_else(|| text(update, "subagentSessionId"))
                     .or_else(|| text(update, "asyncTaskId"))
@@ -302,23 +306,28 @@ impl Engine {
                     task: title.clone(),
                     status: plan::AgentStatus::Running,
                     parent_call: parent.clone(),
+                    // It runs apart from the turn that began it and goes on when the turn is over: the window stops a helper that is not told to be one of those
+                    // (`ChatLog::stop_subagents`), and this one would read as stopped while it works.
+                    detached: task,
                     ..plan::Subagent::default()
                 };
                 if self.chat.roster.told_by_task(&id, vec![sub]) {
                     let items = self.chat.roster.agents().to_vec();
                     self.window(out, chat::Event::Subagents { items });
                 }
-                self.show(
-                    Draw::Began {
-                        id: id.clone(),
-                        title: title.clone(),
-                        kind: "subagent".to_string(),
-                        parent,
-                        agent: agent.clone(),
-                        args: None,
-                    },
-                    out,
-                );
+                if !task {
+                    self.show(
+                        Draw::Began {
+                            id: id.clone(),
+                            title: title.clone(),
+                            kind: "subagent".to_string(),
+                            parent,
+                            agent: agent.clone(),
+                            args: None,
+                        },
+                        out,
+                    );
+                }
                 let note = crate::wire::SubagentNote {
                     id,
                     name: agent,
@@ -329,7 +338,9 @@ impl Engine {
                 self.tell(Told { subagent: Some(note), ..Told::default() }, out);
                 return;
             }
-            Some("subagent_state_update" | "async_task_state_update" | "async_task_progress") => {
+            Some(kind @ ("subagent_state_update" | "async_task_state_update" | "async_task_progress")) => {
+                let task = kind != "subagent_state_update";
+                let progress = kind == "async_task_progress";
                 let id = text(update, "subagentId")
                     .or_else(|| text(update, "subagentSessionId"))
                     .or_else(|| text(update, "asyncTaskId"))
@@ -341,7 +352,14 @@ impl Engine {
                 let known = self.chat.roster.agents().iter().find(|a| a.id == id);
                 let known_title = known.map(|a| a.description.clone()).filter(|s| !s.is_empty());
                 let known_agent = known.map(|a| a.agent.clone()).filter(|s| !s.is_empty());
-                let status = text(update, "status").or_else(|| text(update, "state")).unwrap_or("running");
+                let was = known.map(|a| a.status);
+                // What an async task says is of one that its spawn told: the bridge holds the updates of a task until the spawn is out, and a word of a task that the
+                // window was never told of would be a row that nothing ends, which keeps the agent awake for good. A word of progress carries only what changed (a
+                // description, a summary, the tool it is at), never a state, and one that comes after the end does not bring the task back (b2482).
+                if task && (was.is_none() || (progress && was.is_some_and(plan::AgentStatus::is_over))) {
+                    return;
+                }
+                let status = if progress { "running" } else { text(update, "status").or_else(|| text(update, "state")).unwrap_or("running") };
                 let summary = text(update, "summary").or_else(|| text(update, "error")).or_else(|| text(update, "output"));
                 let title = text(update, "title")
                     .or_else(|| text(update, "description"))
@@ -369,19 +387,25 @@ impl Engine {
                     "cancelled" | "canceled" | "stopped" => plan::AgentStatus::Aborted,
                     _ => plan::AgentStatus::Running,
                 };
+                // What is over does not begin again for a late word that says it runs; a word of progress leaves the state as it is.
+                if task && was.is_some_and(plan::AgentStatus::is_over) && !agent_status.is_over() {
+                    return;
+                }
+                let agent_status = if progress { was.unwrap_or(agent_status) } else { agent_status };
                 let sub = plan::Subagent {
                     id: id.clone(),
                     agent: agent.clone().unwrap_or_else(|| "subagent".to_string()),
                     description: title.clone(),
                     task: title.clone(),
                     status: agent_status,
+                    detached: task,
                     ..plan::Subagent::default()
                 };
                 if self.chat.roster.told_by_task(&id, vec![sub]) {
                     let items = self.chat.roster.agents().to_vec();
                     self.window(out, chat::Event::Subagents { items });
                 }
-                if done {
+                if done && !task {
                     let ok = !matches!(status, "failed" | "error");
                     let details = summary
                         .into_iter()

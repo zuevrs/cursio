@@ -916,3 +916,5 @@ mod codex_helper_card;
 mod paren_picture_tests;
 // The first message of a turn goes to the agent at once, and only its first ask for a tool waits for the snapshot of the turn's start (b2160).
 mod first_prompt_goes;
+// What a Thread does with the async tasks that the two bridges report once the card names `asyncTasks`: a roster row that goes on with the turn over, no second card (b2482).
+mod async_tasks;

@@ -5,7 +5,7 @@
 //! the model and for how hard it thinks, and the numbers of a compaction. Nothing here is a guess from words: each reader takes a key by its exact
 //! name and reads a malformed value as none (never a panic, never a half of a record), so an agent that says something else, or something new, is
 //! heard as it was before. The card of an agent says which capabilities Cursio names to it (`VendorSpec::air`, empty for an agent with no such
-//! bridge, which is then told nothing new); a capability is named only where something in the Thread reads what it brings.
+//! bridge, which is then told nothing new); a capability is named only where something in the Thread reads what it brings (`asyncTasks`: the roster, `engine/updates.rs`, which keeps a Thread awake while a background command runs).
 
 use super::*;
 
