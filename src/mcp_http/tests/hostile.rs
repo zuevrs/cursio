@@ -17,8 +17,9 @@ use serde_json::{Value, json};
 
 use super::kit::{Recorder, Said, answered_as_wanted, connect, door, door_within, post, post_within, raw, read_answer, request, reset, rpc, wait_for};
 use crate::mcp::ask::{Answer, Asker, Question, Said as Told};
-use crate::mcp::{Call, Cancel, Options, Outcome, Runner, Server};
+use crate::mcp::{Call, Cancel, End, Options, Outcome, Runner, Server};
 use crate::mcp_http::door::{MOST_BODY, MOST_LIVE};
+use crate::plugin_proto::{PluginListedTool, ToolCallResult};
 use crate::mcp_http::{Door, Limits, Wish, open_with};
 
 const PING: &str = r#"{"jsonrpc":"2.0","id":1,"method":"ping"}"#;
@@ -1491,4 +1492,142 @@ fn a_question_that_waits_is_taken_away_by_a_hang_up_a_reset_a_cancel_by_its_id_a
             live == 0 && working == 0
         });
     }
+}
+
+// -- a plugin's tool behind the door ----------------------------------------------------------------------------------------------------
+
+/// A plugin host for the tools of a door: it lists `looks` (which only looks) and `touches` (which does not), runs what it lists, answers for a
+/// name that it does not list that its plugin is not running (as the host behind the session server does), and writes down the name of every
+/// tool that it is asked to run. `silent` is a host that cannot be asked what it lists: the runner of the real server has then no list at
+/// all, and no way to say that it has none.
+struct Plugged {
+    silent: AtomicBool,
+    asked: Mutex<Vec<String>>,
+}
+
+fn plugin_tool(name: &str, readonly: bool) -> PluginListedTool {
+    PluginListedTool {
+        plugin_id: "demo".to_string(),
+        plugin_name: "Demo".to_string(),
+        tool_name: name.to_string(),
+        mcp_name: format!("plugin_demo_{name}"),
+        description: "Does a thing.".to_string(),
+        input_schema: json!({"type": "object", "properties": {}}),
+        readonly,
+        timeout_ms: 5000,
+    }
+}
+
+impl Plugged {
+    fn new(silent: bool) -> Arc<Plugged> {
+        Arc::new(Plugged { silent: AtomicBool::new(silent), asked: Mutex::new(Vec::new()) })
+    }
+
+    fn tools() -> Vec<PluginListedTool> {
+        vec![plugin_tool("looks", true), plugin_tool("touches", false)]
+    }
+
+    fn asked(&self) -> Vec<String> {
+        self.asked.lock().unwrap().clone()
+    }
+}
+
+impl Runner for Arc<Plugged> {
+    fn run(&self, _call: &Call, _cancel: &Cancel) -> Outcome {
+        Outcome { code: 0, out: "ran".to_string(), err: String::new(), end: End::Done }
+    }
+
+    fn plugin_tools(&self) -> Vec<PluginListedTool> {
+        if self.silent.load(Ordering::SeqCst) { Vec::new() } else { Plugged::tools() }
+    }
+
+    fn call_plugin_tool(&self, full_name: &str, _arguments: Value) -> Result<ToolCallResult, String> {
+        self.asked.lock().unwrap().push(full_name.to_string());
+        if Plugged::tools().iter().any(|tool| tool.mcp_name == full_name) {
+            Ok(ToolCallResult::text(format!("ran {full_name}"), false))
+        } else {
+            Err("plugin demo is not running".to_string())
+        }
+    }
+}
+
+/// One cell of the plugin matrix: what the door is given, whether the host cannot be asked what it lists, the name that is called, a word that the
+/// answer holds, whether the host is asked to run that name, and the plugin tools that the door lists.
+struct PluginCell {
+    args: &'static [&'static str],
+    silent: bool,
+    name: &'static str,
+    word: &'static str,
+    runs: bool,
+    lists: &'static [&'static str],
+}
+
+const LOOKS: &str = "plugin_demo_looks";
+const TOUCHES: &str = "plugin_demo_touches";
+const NOTHING: &str = "plugin_demo_nothing";
+
+/// Cells `level/a plugin's tool`: a door asks the plugin host to run only what its level lists. A door that was not given the plugins' tools
+/// asks for none; one that was gives the host every name, as it was said, for the host to answer for; and one that is read-only runs the
+/// tools that the host's list says only look, and nothing it cannot tell to be one of those: a tool that touches, a name that is not in the
+/// list, and every name at all while the host cannot say what it lists (before the mend the last two were passed to the host, which runs what
+/// it knows). In every cell the door's answers are the stdio server's, and the key is in none.
+#[test]
+fn a_door_asks_the_plugin_host_to_run_only_what_its_level_lists_and_at_read_only_nothing_it_cannot_find_in_the_list() {
+    // The words that the absence of the group, the read-only level and the host each use, as the answer holds them.
+    let (group, read_only, ran, not_running) = ("without that group of tools", "read-only", "ran ", "plugin demo is not running");
+    let (panes, plugins, looking): (&[&str], &[&str], &[&str]) = (&["--panes"], &["--plugins"], &["--plugins", "--read-only"]);
+    let cell = |args, silent, name, word, runs, lists| PluginCell { args, silent, name, word, runs, lists };
+    let cells = [
+        cell(panes, false, LOOKS, group, false, &[]),
+        cell(plugins, false, LOOKS, ran, true, &[LOOKS, TOUCHES]),
+        cell(plugins, false, TOUCHES, ran, true, &[LOOKS, TOUCHES]),
+        cell(plugins, false, NOTHING, not_running, true, &[LOOKS, TOUCHES]),
+        cell(plugins, true, LOOKS, ran, true, &[]),
+        cell(looking, false, LOOKS, ran, true, &[LOOKS]),
+        cell(looking, false, TOUCHES, read_only, false, &[LOOKS]),
+        cell(looking, false, NOTHING, read_only, false, &[LOOKS]),
+        cell(looking, true, LOOKS, read_only, false, &[]),
+        cell(looking, true, TOUCHES, read_only, false, &[]),
+    ];
+    let call = |name: &str| json!({"jsonrpc": "2.0", "id": 5, "method": "tools/call", "params": {"name": name, "arguments": {}}});
+    let listing = json!({"jsonrpc": "2.0", "id": 4, "method": "tools/list"});
+    let mut wrong = Vec::new();
+    for PluginCell { args, silent, name, word, runs, lists } in cells {
+        let cell = format!("{} {}{name}", args.join(" "), if silent { "with a host that cannot be asked, " } else { "" });
+        let args: Vec<String> = args.iter().map(|word| word.to_string()).collect();
+        let (host, stdio_host) = (Plugged::new(silent), Plugged::new(silent));
+        let wish = Wish { args: args.clone(), pane: None, asker: None };
+        let Some(door) = door_of(Box::new(Arc::clone(&host)), Limits::default(), wish) else { return };
+        let stdio = Server::new(&Options::parse(&args).unwrap(), Box::new(Arc::clone(&stdio_host)));
+        let key = key_of(&door);
+        let ask = |message: &Value| {
+            let said = post(&door, message);
+            holds_no_key(&cell, &said, &key);
+            assert_eq!(said.status, 200, "{cell}: {said:?}");
+            assert_eq!(said.json(), stdio.answer(message, &Cancel::default()).expect("an answer"), "{cell}: the door and the stdio server answer alike");
+            said
+        };
+        let listed: Vec<String> = ask(&listing).json()["result"]["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|tool| tool["name"].as_str())
+            .filter(|name| name.starts_with("plugin_"))
+            .map(str::to_string)
+            .collect();
+        if listed != lists {
+            wrong.push(format!("{cell}: listed {listed:?}, not {lists:?}"));
+        }
+        let said = ask(&call(name));
+        if !said.body.contains(word) {
+            wrong.push(format!("{cell}: the answer has not `{word}`: {}", said.body));
+        }
+        let expected: Vec<String> = if runs { vec![name.to_string()] } else { Vec::new() };
+        if host.asked() != expected {
+            wrong.push(format!("{cell}: the host was asked to run {:?}, not {expected:?}", host.asked()));
+        }
+        assert_eq!(host.asked(), stdio_host.asked(), "{cell}: the door and the stdio server ask the host alike");
+        wait_for("nothing to be left", || door.serving() == (0, 0, 0));
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
 }
