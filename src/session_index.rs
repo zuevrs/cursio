@@ -405,12 +405,17 @@ fn read_part(product: Product, path: &Path, limit: Option<u64>, said: &mut Vec<S
     let most = limit.map_or(MOST_READ, |limit| limit.min(MOST_READ));
     let mut reader = std::io::BufReader::new(crate::sessions::codex::open_rollout_within(path, most)?.take(most));
     let mut line: Vec<u8> = Vec::new();
+    let mut first = true;
     loop {
         line.clear();
         // One byte over the bound: a line that is longer than it is let go of to its end.
         let read = (&mut reader).take(MOST_LINE as u64 + 1).read_until(b'\n', &mut line).ok()?;
         if read == 0 {
             break;
+        }
+        // A file that a Windows program saved begins with the mark of a UTF-8 file, and a line that begins with it is not JSON.
+        if std::mem::take(&mut first) {
+            crate::os_fs::drop_mark(&mut line);
         }
         if line.len() > MOST_LINE && line.last() != Some(&b'\n') {
             loop {
@@ -1046,3 +1051,6 @@ mod text_folding_tests;
 
 #[cfg(test)]
 mod lock_tests;
+
+#[cfg(test)]
+mod mark_tests;
