@@ -46,6 +46,9 @@ markdown = { version = "=1.0.0", optional = true }
 # The files of a project, as `git` would list them: what its `.gitignore` leaves out is left out.
 # A computer with no window needs it too: it tells the files of its projects to a window on another.
 ignore = "0.4"
+# The Terminal's find bar reads its query as a regular expression when it is asked to (`search::Options`, the `.*` switch). The window's libraries
+# (`gpui-pre`, `gpui-component`) have this crate in the build already, at this version, and it was in `Cargo.lock` before it was listed here.
+regex = { version = "1", optional = true }
 # The window hears the files of the project it shows change (src/watch.rs), where it used to look at them on a timer.
 # A computer with no window has nothing to show them in.
 notify = { version = "8", optional = true }
@@ -71,6 +74,7 @@ gui = [
     "dep:log",
     "dep:markdown",
     "dep:notify",
+    "dep:regex",
     "dep:block2",
     "dep:objc2",
     "dep:objc2-app-kit",

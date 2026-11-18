@@ -1,14 +1,17 @@
 //! Looking for text in the screen and the history.
 //!
-//! The search is for what was typed, letter for letter, ignoring case. It
-//! follows lines that wrapped at the edge of the window, so what is found does
-//! not depend on how wide the window happens to be.
+//! The search is for what was typed, letter for letter, ignoring case; the two
+//! switches of the find bar change that (`Options`): capitals that count, and a
+//! query that is a regular expression. It follows lines that wrapped at the
+//! edge of the window, so what is found does not depend on how wide the window
+//! happens to be.
 
 use crate::lines::{self, Logical};
 use alacritty_terminal::event::EventListener;
 use alacritty_terminal::grid::{Dimensions as _, Scroll};
 use alacritty_terminal::index::{Line, Point};
 use alacritty_terminal::term::Term;
+use regex::{Regex, RegexBuilder};
 use std::ops::Range;
 
 /// More than this is not worth listing: the window shows a number and the
@@ -44,6 +47,17 @@ fn fold(ch: char) -> char {
     ch.to_lowercase().next().unwrap_or(ch)
 }
 
+/// How a query is read: the two switches of the find bar. The default is what the bar did before them: the letters as typed, a capital and its
+/// small letter alike.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Options {
+    /// A capital and its small letter are two letters (`Aa`).
+    pub case: bool,
+    /// The query is a regular expression (`.*`), matched against a line as it was written, the rows that wrapped joined: `^` and `$` are the ends of
+    /// that line and not of a row of the window, and the blanks that end a row do not count. A match with no letter in it is no match.
+    pub regex: bool,
+}
+
 /// What a search found.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Found {
@@ -51,38 +65,103 @@ pub struct Found {
     pub matches: Vec<Match>,
     /// There were older ones that were left out.
     pub truncated: bool,
+    /// The query is a regular expression that does not parse (or is too big to be made): nothing was looked for.
+    pub invalid: bool,
 }
 
-/// Looks for `query` in the whole history and screen.
+/// A query made ready for the lines it is looked for in.
+enum Reader {
+    /// The letters of the query, folded where capitals do not count (a line is folded the same way before it is compared).
+    Plain { needle: Vec<char>, folded: bool },
+    /// A regular expression, matched against the text of a line.
+    Pattern(Regex),
+}
+
+/// Room for one line, kept from line to line so that a long history does not ask for it again at every one.
+#[derive(Default)]
+struct Scratch {
+    text: Vec<char>,
+    line: String,
+    starts: Vec<usize>,
+}
+
+impl Reader {
+    /// `None` where a regular expression does not parse.
+    fn new(query: &str, options: Options) -> Option<Reader> {
+        if options.regex {
+            return RegexBuilder::new(query).case_insensitive(!options.case).build().ok().map(Reader::Pattern);
+        }
+        let folded = !options.case;
+        Some(Reader::Plain { needle: query.chars().map(|ch| if folded { fold(ch) } else { ch }).collect(), folded })
+    }
+
+    /// Puts the matches of the line `logical` after those in `into`, oldest first.
+    fn scan(&self, logical: &Logical, scratch: &mut Scratch, into: &mut Vec<Match>) {
+        match self {
+            Reader::Plain { needle, folded } => {
+                let text = &mut scratch.text;
+                text.clear();
+                text.extend(logical.glyphs.iter().map(|glyph| if *folded { fold(glyph.ch) } else { glyph.ch }));
+                let mut at = 0;
+                while at + needle.len() <= text.len() {
+                    if text[at..at + needle.len()] == needle[..] {
+                        into.push(Match { start: logical.glyphs[at].first, end: logical.glyphs[at + needle.len() - 1].last });
+                        at += needle.len();
+                    } else {
+                        at += 1;
+                    }
+                }
+            }
+            Reader::Pattern(pattern) => {
+                // The cells that end the last row are blank, and `$` is the end of what was printed.
+                let shown = logical.glyphs.iter().rposition(|glyph| glyph.ch != ' ').map_or(0, |last| last + 1);
+                scratch.line.clear();
+                scratch.starts.clear();
+                for glyph in &logical.glyphs[..shown] {
+                    scratch.starts.push(scratch.line.len());
+                    scratch.line.push(glyph.ch);
+                }
+                for hit in pattern.find_iter(&scratch.line) {
+                    if hit.is_empty() {
+                        continue;
+                    }
+                    // A hit begins and ends between two letters, and each letter is one glyph: the glyphs are found by where they begin.
+                    let first = scratch.starts.partition_point(|&begins| begins < hit.start());
+                    let last = scratch.starts.partition_point(|&begins| begins < hit.end()) - 1;
+                    into.push(Match { start: logical.glyphs[first].first, end: logical.glyphs[last].last });
+                }
+            }
+        }
+    }
+}
+
+/// Looks for `query` in the whole history and screen, letter for letter, ignoring case: the way in that the tests of the search read, with no switch of the find bar
+/// (the bar asks for `find_all_with`).
+#[cfg(test)]
 pub fn find_all<T: EventListener>(term: &Term<T>, query: &str, limit: usize) -> Found {
-    let needle: Vec<char> = query.chars().map(fold).collect();
+    find_all_with(term, query, Options::default(), limit)
+}
+
+/// Looks for `query` in the whole history and screen, read as `options` say. A regular expression that does not parse finds nothing and says so
+/// (`Found::invalid`).
+pub fn find_all_with<T: EventListener>(term: &Term<T>, query: &str, options: Options, limit: usize) -> Found {
     let mut found = Found::default();
-    if needle.is_empty() || limit == 0 {
+    if query.is_empty() || limit == 0 {
         return found;
     }
+    let Some(reader) = Reader::new(query, options) else {
+        found.invalid = true;
+        return found;
+    };
     let grid = term.grid();
     let bottom = grid.bottommost_line();
     let mut line = grid.topmost_line();
     let mut logical = Logical::default();
-    let mut text: Vec<char> = Vec::new();
+    let mut scratch = Scratch::default();
     while line <= bottom {
         logical.clear();
         let next = lines::read_line(term, line, &mut logical);
-        text.clear();
-        text.extend(logical.glyphs.iter().map(|glyph| fold(glyph.ch)));
-
-        let mut at = 0;
-        while at + needle.len() <= text.len() {
-            if text[at..at + needle.len()] == needle[..] {
-                found.matches.push(Match {
-                    start: logical.glyphs[at].first,
-                    end: logical.glyphs[at + needle.len() - 1].last,
-                });
-                at += needle.len();
-            } else {
-                at += 1;
-            }
-        }
+        reader.scan(&logical, &mut scratch, &mut found.matches);
         // Old ones are let go in batches, so that what is held stays small
         // without moving the list at every match.
         if found.matches.len() >= limit * 2 {
@@ -122,7 +201,9 @@ pub fn count_text(query: &str, current: Option<usize>, total: usize, truncated: 
 }
 
 /// Searches `term` for `query`, keeping the active match anchored to `anchor` (counted from the top of history) when
-/// present, or choosing the newest match otherwise. Scrolls the view only when `reveal_match` is true.
+/// present, or choosing the newest match otherwise. Scrolls the view only when `reveal_match` is true. The way in that the tests of the search read, with no
+/// switch of the find bar (the bar asks for `research_with`).
+#[cfg(test)]
 pub fn research<T: EventListener>(
     term: &mut Term<T>,
     query: &str,
@@ -131,8 +212,21 @@ pub fn research<T: EventListener>(
     reveal_match: bool,
     covered: i32,
 ) -> (Found, Option<usize>, Option<(i32, usize)>) {
+    research_with(term, query, Options::default(), limit, anchor, reveal_match, covered)
+}
+
+/// `research`, with the query read as `options` say.
+pub fn research_with<T: EventListener>(
+    term: &mut Term<T>,
+    query: &str,
+    options: Options,
+    limit: usize,
+    anchor: Option<(i32, usize)>,
+    reveal_match: bool,
+    covered: i32,
+) -> (Found, Option<usize>, Option<(i32, usize)>) {
     let history = term.grid().history_size();
-    let found = find_all(term, query, limit);
+    let found = find_all_with(term, query, options, limit);
     let current = if found.matches.is_empty() {
         None
     } else if let Some(anchor) = anchor {
@@ -356,3 +450,6 @@ mod long_line_tests;
 
 #[cfg(test)]
 mod text_folding_tests;
+
+#[cfg(test)]
+mod options_tests;

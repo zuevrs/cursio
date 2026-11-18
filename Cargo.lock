@@ -1288,6 +1288,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "objc2-speech",
  "raw-window-handle",
+ "regex",
  "ruzstd",
  "serde",
  "serde_json",
