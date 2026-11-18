@@ -83,6 +83,16 @@ fn only_cursios_own_helpers_are_helpers() {
 }
 
 #[test]
+fn the_holder_that_cursio_keeps_in_an_agents_group_is_a_helper_and_a_shell_that_is_only_called_alike_is_not() {
+    // The group of an agent's adapter has one `/bin/sh` of Cursio's own in it (`os_process::guard_group_gently`), told from a program of the agent's by the
+    // word `cursio-holder` in the place of the script's name and the group's number after it (`os_process::is_holder`). It runs beside the agent and a person never
+    // started it: the card of a Thread's programs listed it as a row, the one program of a Thread that ran nothing else.
+    assert!(is_cursio_helper(&args(&["/bin/sh", "-c", "read line; kill -TERM -- \"-$1\"", "cursio-holder", "4242"])));
+    // The same shell with another name in that place is the person's own script.
+    assert!(!is_cursio_helper(&args(&["/bin/sh", "-c", "sleep 100", "my-script", "4242"])));
+}
+
+#[test]
 fn a_helper_that_runs_as_the_file_of_a_build_is_a_helper_as_cursios_own_is() {
     // The server of a Computer that Cursio updated is `~/.cursio/bin/cursio-<build>` (Linux says the file the link points at), and it gives
     // its panes `CURSIO_BIN` as that path (`server::pane_chat_and_env`): the helpers of a pane there are run by that name, and were listed
