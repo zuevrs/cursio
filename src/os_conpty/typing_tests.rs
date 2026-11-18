@@ -332,7 +332,8 @@ fn a_long_line_typed_into_cmd_and_into_powershell_is_said_back_whole() {
         let length = if name == "cmd" { 8000 } else { 2000 };
         let mut shell = Typed::start(&program, &arguments, folder, &environment());
         let before = shell.screen.text().matches('q').count();
-        shell.type_in(&format!("echo {}\r", "q".repeat(length)), 1500);
+        // Until the line is on the screen twice, and not for a quiet moment: a shell on a busy PC is silent for seconds between drawing what was typed and running it.
+        shell.type_until(&format!("echo {}\r", "q".repeat(length)), |shell| shell.screen.text().matches('q').count().saturating_sub(before) >= 2 * length);
         let after = shell.screen.text().matches('q').count();
         assert_eq!(after - before, 2 * length, "{name}: the line of {length} letters is on the screen as it was typed and as it was said");
         shell.end();
