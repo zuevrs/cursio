@@ -1597,7 +1597,7 @@ pub fn select(
     theme: Theme,
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> Select {
-    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None }
+    Select { name, options, chosen, theme, on_pick: Rc::new(on_pick), within: None, focus: None, leading: None, empty: None, tried: None }
 }
 
 /// The words on the chip of a select: those of the option that is chosen, and `empty` where none is, so that a chip that has no choice does not stand blank.
@@ -1611,6 +1611,10 @@ type Picked = Rc<dyn Fn(usize, &mut Window, &mut App)>;
 /// What a select puts before the words of the option at an index.
 type Leading = Rc<dyn Fn(usize) -> AnyElement>;
 
+/// What a select does when the pointer or the keys come to a row of its list without taking it (`Some` of the row's index), and when the list is
+/// put away with no row taken (`None`: whatever was shown for a row is to be put back).
+type Tried = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
+
 /// What `select` is made of when it is drawn, which is when its keyed state is known.
 #[derive(IntoElement)]
 pub struct Select {
@@ -1623,9 +1627,18 @@ pub struct Select {
     focus: Option<FocusHandle>,
     leading: Option<Leading>,
     empty: Option<SharedString>,
+    tried: Option<Tried>,
 }
 
 impl Select {
+    /// Tells the caller which row the pointer or the keys are on while the list is open, so that it can show what the row would do (a look of
+    /// the window, tried on): `Some(index)` when they come to a row, `None` when the list is put away by Escape, by Tab or by a press beside
+    /// it, or when Return is pressed on the word that is chosen already. A row that is taken is not told here: that is `on_pick`.
+    pub fn on_try(mut self, tried: impl Fn(Option<usize>, &mut Window, &mut App) + 'static) -> Self {
+        self.tried = Some(Rc::new(tried));
+        self
+    }
+
     /// What the chip says while no option is chosen (a row that is lit in another row of the same setting): without it the chip has no words.
     pub fn empty(mut self, words: impl Into<SharedString>) -> Self {
         self.empty = Some(words.into());
@@ -1655,7 +1668,13 @@ impl Select {
 
 impl RenderOnce for Select {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let Select { name, options, chosen, theme, on_pick, within, focus, leading, empty } = self;
+        let Select { name, options, chosen, theme, on_pick, within, focus, leading, empty, tried } = self;
+        // What the caller is told of a row that is only looked at, or of the list going away with none taken (`Select::on_try`).
+        let try_on = move |at: Option<usize>, window: &mut Window, cx: &mut App| {
+            if let Some(tried) = &tried {
+                tried(at, window, cx);
+            }
+        };
         let child = |part: &'static str| ElementId::NamedChild(Arc::new(ElementId::from(name)), part.into());
         let state = window.use_keyed_state(child("select"), cx, |_, cx| SelectState {
             open: false,
@@ -1706,6 +1725,7 @@ impl RenderOnce for Select {
         let chip = key_stop(face, &handle, name, &theme)
             .on_click({
                 let (state, handle, on_pick, put_away, open_it) = (state.clone(), handle.clone(), on_pick.clone(), put_away.clone(), open_it.clone());
+                let try_on = try_on.clone();
                 move |_, window, cx| {
                     if state.read(cx).open {
                         // Only a key gets here while the list is open (what lies over the window takes the pointer): Return and Space take
@@ -1714,6 +1734,8 @@ impl RenderOnce for Select {
                         put_away(cx);
                         if Some(at) != chosen {
                             on_pick(at, window, cx);
+                        } else {
+                            try_on(None, window, cx);
                         }
                     } else {
                         window.focus(&handle, cx);
@@ -1723,7 +1745,8 @@ impl RenderOnce for Select {
             })
             .on_key_down({
                 let (state, put_away, open_it) = (state.clone(), put_away.clone(), open_it);
-                move |event: &KeyDownEvent, _, cx| {
+                let try_on = try_on.clone();
+                move |event: &KeyDownEvent, window, cx| {
                     let key = event.keystroke.key.as_str();
                     let held = &event.keystroke.modifiers;
                     let open = state.read(cx).open;
@@ -1731,6 +1754,7 @@ impl RenderOnce for Select {
                         // The keyboard moves on (Shift goes back); the list is put away if this key reaches the chip (the window test saw GPUI's
                         // own focus action take Tab first, and the list stayed open).
                         put_away(cx);
+                        try_on(None, window, cx);
                         return;
                     }
                     if held.control || held.alt || held.platform || held.shift {
@@ -1746,6 +1770,7 @@ impl RenderOnce for Select {
                     }
                     if key == "escape" {
                         put_away(cx);
+                        try_on(None, window, cx);
                         cx.stop_propagation();
                     } else if let Some(to) = walk(key, state.read(cx).cursor, count, event.is_held) {
                         state.update(cx, |state, cx| {
@@ -1753,6 +1778,7 @@ impl RenderOnce for Select {
                             state.scroll.scroll_to_item(to);
                             cx.notify();
                         });
+                        try_on(Some(to), window, cx);
                         cx.stop_propagation();
                     }
                 }
@@ -1791,7 +1817,7 @@ impl RenderOnce for Select {
         let wide = chip_at.map_or(0.0, |chip| crate::scale::design(f32::from(chip.size.width)));
         let rows = options.iter().enumerate().map(|(ix, label)| {
             let slug = crate::probe::slug(label, || ix.to_string());
-            let (state, on_pick, put_away) = (state.clone(), on_pick.clone(), put_away.clone());
+            let (state, on_pick, put_away, try_on) = (state.clone(), on_pick.clone(), put_away.clone(), try_on.clone());
             crate::probe::named(
                 div()
                     .id(ElementId::NamedChild(Arc::new(child("row")), ix.to_string().into()))
@@ -1813,12 +1839,13 @@ impl RenderOnce for Select {
                     // The row the pointer is on is the row the keys are on, so that one row is lit and Return takes the one that is.
                     .on_hover({
                         let state = state.clone();
-                        move |on, _, cx| {
+                        move |on, window, cx| {
                             if *on && state.read(cx).cursor != ix {
                                 state.update(cx, |state, cx| {
                                     state.cursor = ix;
                                     cx.notify();
                                 });
+                                try_on(Some(ix), window, cx);
                             }
                         }
                     })
@@ -1865,18 +1892,21 @@ impl RenderOnce for Select {
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
             .child(widgets::scrolling(area, &scroll).flex_none());
         let (away_left, away_right) = (put_away.clone(), put_away);
+        let (back_left, back_right) = (try_on.clone(), try_on);
         let scrim = gpui_kit::deferred(anchored().position(point(gpui_kit::px(0.0), gpui_kit::px(0.0))).child(
             div()
                 .id(child("scrim"))
                 .w(viewport.width)
                 .h(viewport.height)
                 .occlude()
-                .on_mouse_down(MouseButton::Left, move |_, _, cx| {
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                     away_left(cx);
+                    back_left(None, window, cx);
                     cx.stop_propagation();
                 })
-                .on_mouse_down(MouseButton::Right, move |_, _, cx| {
+                .on_mouse_down(MouseButton::Right, move |_, window, cx| {
                     away_right(cx);
+                    back_right(None, window, cx);
                     cx.stop_propagation();
                 }),
         ))

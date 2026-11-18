@@ -128,7 +128,16 @@ impl SettingsView {
         let labels: Vec<SharedString> = shown.iter().map(|choice| SharedString::from(choice.label.clone())).collect();
         let picks: Vec<Pick> = shown.iter().map(|choice| if light { Pick::ThemeLight(choice.side) } else { Pick::ThemeDark(choice.side) }).collect();
         let looks: Vec<&'static Scheme> = shown.iter().map(|choice| choice.scheme).collect();
-        let this = cx.entity();
+        // What the window wears while a row is only pointed at: the look of the row itself (the row of Cursio's own look of the side says Auto, which here is no
+        // look to follow, so it is asked for by the look's own word).
+        let tries: Vec<ThemeChoice> = shown
+            .iter()
+            .map(|choice| match ThemeChoice::from_word(choice.scheme.id) {
+                ThemeChoice::Auto => ThemeChoice::Scheme(choice.scheme.id),
+                word => word,
+            })
+            .collect();
+        let (this, tried) = (cx.entity(), cx.entity());
         let on_pick = move |at: usize, _: &mut Window, cx: &mut gpui_kit::App| {
             if let Some(pick) = picks.get(at) {
                 let pick = pick.clone();
@@ -137,12 +146,32 @@ impl SettingsView {
         };
         let select = controls::select(name, labels, chosen, self.theme, on_pick)
             .within(self.scroll.bounds())
+            .on_try(move |at, _, cx| {
+                let look = at.and_then(|at| tries.get(at).copied());
+                tried.update(cx, |this, cx| this.try_look(look, cx));
+            })
             .stop(self.stop(name, cx))
             .leading(move |at| match looks.get(at) {
                 Some(look) => crate::palette::Swatch::of(look).sized(controls::SELECT_LEAD).into_any_element(),
                 None => div().size(px(controls::SELECT_LEAD)).into_any_element(),
             });
         self.row(title, detail, words, div().flex_none().child(select))
+    }
+
+    /// The pointer or the keys came to a look of the rows of the theme (`Some`), or left them all (`None`): the window is asked to wear it, or to go back to
+    /// what it wore (`SettingsEvent::TryLook`). Nothing is written: a press on the look is a pick, which keeps it.
+    pub(super) fn try_look(&mut self, choice: Option<ThemeChoice>, cx: &mut Context<Self>) {
+        self.tried_look = choice;
+        cx.emit(SettingsEvent::TryLook(choice));
+    }
+
+    /// The pointer left a card of the theme. A pointer that goes from one card to the next is told of the card it came to before it is told of the one it left
+    /// (the cards are listened to last to first), so the card that is left puts the window back only when it is the one that is on: after it, the next card's
+    /// look would be taken off again at once.
+    pub(super) fn leave_look(&mut self, choice: ThemeChoice, cx: &mut Context<Self>) {
+        if self.tried_look == Some(choice) {
+            self.try_look(None, cx);
+        }
     }
 }
 
