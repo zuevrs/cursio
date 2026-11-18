@@ -8,8 +8,7 @@
 //! pane that asks needs the screen of an agent (NEEDS AN AGENT); a banner (`notify`) and the front of a tab (`tab go`) are the window's, and the verbs say that no
 //! window was told (NEEDS A WINDOW). Each test says which of its lines is the one that has the other half.
 
-use super::verbs_tests::{Cli, Said, server_of, server_with};
-use super::windows_tests::{Started, system_shell, within};
+use super::verbs_tests::{Cli, Said, Started, server_of, server_with, system_shell, within};
 use super::*;
 use crate::testkit::scratch::Scratch;
 use std::path::Path;
