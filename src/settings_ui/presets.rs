@@ -174,6 +174,14 @@ impl SettingsView {
         let ring = self.ringed(&stop);
         let (theme, keyed) = (self.theme, pick.clone());
         let row: Vec<(String, Pick)> = group.iter().map(|(label, pick)| (name_of(label), pick.clone())).collect();
+        // A card of the theme shows its look on the window while the pointer is on it: the look is only tried, and the click keeps it.
+        let hover = match &pick {
+            Pick::Theme(choice) => {
+                let choice = *choice;
+                Some(cx.listener(move |this, on: &bool, _, cx| if *on { this.try_look(Some(choice), cx) } else { this.leave_look(choice, cx) }))
+            }
+            _ => None,
+        };
         named(
             controls::picture_choice(SharedString::from(name.clone()), label, chosen, picture, &self.theme)
                 .relative()
@@ -196,6 +204,7 @@ impl SettingsView {
                     }
                 }))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.pick(pick.clone(), cx)))
+                .when_some(hover, |card, hover| card.on_hover(hover))
                 .when(ring, move |card| card.child(super::keys::ring_over(&theme, controls::RADIUS_CARD))),
             move || name.clone(),
         )

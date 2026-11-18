@@ -288,6 +288,19 @@ impl Workspace {
         }
     }
 
+    /// The settings are pointed at a look of the rows of the theme: the window wears it for as long as the pointer or the keys stay there, as it wears a look
+    /// that the picker moves onto, and `untry_choice` puts back what it wore. `choice` is read as the setting is, so Auto is the look of the side the system
+    /// is on. Nothing is saved: a pick of the look in the settings is `choose_theme`, which keeps what is worn.
+    pub fn try_choice(&mut self, choice: ThemeChoice, window: &mut Window, cx: &mut Context<Self>) {
+        let scheme = choice.scheme_in(system_appearance(cx), self.config.theme_pair());
+        self.preview_scheme(scheme.id, window, cx);
+    }
+
+    /// The settings are not pointed at any look now: the look the window wore before one was tried on is back. Nothing happens where none was tried.
+    pub fn untry_choice(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.end_preview(window, cx);
+    }
+
     /// What is saved as the look: the scheme that is in use, and not one the picker is only trying.
     pub(super) fn kept_scheme(&self) -> &'static str {
         self.look.kept(self.theme.scheme)

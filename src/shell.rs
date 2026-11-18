@@ -127,6 +127,9 @@ fn leave_frames(here: Frame, hidden: Frame) -> Vec<Frame> {
 // What the dropped window does under Reduce motion.
 #[cfg(all(test, feature = "offscreen", target_os = "macos"))]
 mod reduce_motion_tests;
+// A look of the rows of the theme that the settings point at is worn by the window while they do, and put back when they leave.
+#[cfg(all(test, feature = "offscreen"))]
+mod settings_try_tests;
 
 /// How often the config file is looked at, to take up what was changed in it
 /// by hand.
@@ -1499,6 +1502,8 @@ impl Shell {
             return;
         }
         self._settings_events = None;
+        // A look that the pointer was on, to show it, is not left on the window by the sheet going away.
+        self.try_looks(None, window, cx);
         // A shortcut that was being recorded is not any more.
         self.pause_shortcuts(false, cx);
         // The keyboard goes back to the pane that had it.
@@ -1622,7 +1627,27 @@ impl Shell {
                 self.close_settings(window, cx);
                 self.quit_and_end(window, cx);
             }
+            SettingsEvent::TryLook(choice) => self.try_looks(*choice, window, cx),
         }
+    }
+
+    /// The settings are pointed at a look of the theme (`Some`), or away from all of them (`None`): the window of every machine wears it, or goes back to the look it
+    /// wore, as the picker of looks does while it is open. The settings and the rail are dressed in it too. Nothing is written.
+    fn try_looks(&mut self, choice: Option<crate::config::ThemeChoice>, window: &mut Window, cx: &mut Context<Self>) {
+        for machine in &self.list {
+            if let Slot::Ready { workspace, .. } = &machine.slot {
+                workspace.update(cx, |workspace, cx| match choice {
+                    Some(choice) => workspace.try_choice(choice, window, cx),
+                    None => workspace.untry_choice(window, cx),
+                });
+            }
+        }
+        let theme = self.local().read(cx).theme;
+        if let Some(settings) = &self.settings {
+            settings.update(cx, |settings, cx| settings.set_theme(theme, cx));
+        }
+        self.rail.set_theme(theme, cx);
+        cx.notify();
     }
 
     /// Lets go of the shortcuts that work from anywhere, while the settings

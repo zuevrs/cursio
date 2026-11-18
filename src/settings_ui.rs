@@ -184,6 +184,9 @@ pub enum SettingsEvent {
     /// The `Server` row of About was asked to end all panes and was told yes: the window does what `Quit and End All Panes` does (`Shell::quit_and_end`, which asks again
     /// where an agent is working), and the settings are put away to let what it says be read.
     QuitAndEnd,
+    /// The pointer or the keys are on a look in the rows of the theme (`Some`), or have left them all (`None`): the window wears the look while they are there and
+    /// is put back when they leave, as the picker of looks does. Nothing is written; a press on the look is a `Pick`.
+    TryLook(Option<ThemeChoice>),
 }
 
 /// Where a door of the sheet of Customize leads in the settings themselves (`SettingsEvent::Show`).
@@ -825,6 +828,8 @@ pub struct SettingsView {
     /// what the controls show, rather than what the file says.
     chosen: ThemeChoice,
     theme: Theme,
+    /// The look of the rows of the theme that the window wears only to show it, while the pointer or the keys are on it (`try_look`).
+    tried_look: Option<ThemeChoice>,
     /// What went wrong with the last change, if something did.
     problem: Option<String>,
     program: Entity<Field>,
@@ -1050,6 +1055,7 @@ impl SettingsView {
             config: config.clone(),
             chosen,
             theme,
+            tried_look: None,
             problem: None,
             program,
             bad_name: false,

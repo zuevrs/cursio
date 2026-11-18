@@ -938,6 +938,9 @@ mod sessions_clock_window_tests;
 // The vertical list's own chip of the projects in the second row of its head, and the list it narrows (`build_vertical_list_project_chip`, his A983a).
 #[cfg(all(test, feature = "offscreen"))]
 mod list_project_chip_tests;
+// A look that the settings point at is worn while they do and put back when they leave (`try_choice`, `untry_choice`).
+#[cfg(all(test, feature = "offscreen"))]
+mod look_try_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
