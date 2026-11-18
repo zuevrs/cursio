@@ -1,0 +1,34 @@
+//! A command of several lines that is at work keeps its words for the card that its row opens to, whether or not the row says it in other words, so that the card can
+//! follow the line that is being written (`chat_ui::command_follow`); a command of one line, and one that is over, are said as they were.
+
+use super::*;
+
+fn call(title: &str, state: ToolState) -> Tool {
+    Tool { id: "1".into(), title: title.into(), kind: "execute".into(), state, details: Vec::new(), whole: Vec::new(), parent: None, agent: None, args: None }
+}
+
+const SCRIPT: &str = "set -e\nfor f in *.rs; do\n  echo \"$f\"\ndone";
+
+#[test]
+fn a_script_of_several_lines_at_work_keeps_its_words_and_one_that_is_over_does_not() {
+    let going = said(&call(SCRIPT, ToolState::Running), ToolState::Running);
+    assert_eq!(going.raw.as_deref(), Some(SCRIPT), "the card of the row that is at work has the lines to follow");
+    assert_eq!(going.verb, "Running");
+    for state in [ToolState::Done, ToolState::Failed, ToolState::Stopped] {
+        assert_eq!(said(&call(SCRIPT, state), state).raw, None, "a command that is over is said as it was, with the first line and an ellipsis on its row: {state:?}");
+    }
+}
+
+#[test]
+fn a_command_of_one_line_at_work_has_nothing_to_keep_and_blank_lines_are_no_lines() {
+    assert_eq!(said(&call("cargo test --release", ToolState::Running), ToolState::Running).raw, None);
+    assert_eq!(said(&call("cargo test --release\n\n   \n", ToolState::Running), ToolState::Running).raw, None, "one line and the blank lines after it");
+}
+
+#[test]
+fn a_command_that_the_row_says_in_other_words_keeps_its_words_as_it_did() {
+    let wrapped = "/bin/zsh -lc 'cd /w && cargo test'";
+    for state in [ToolState::Running, ToolState::Done] {
+        assert_eq!(said(&call(wrapped, state), state).raw.as_deref(), Some(wrapped), "{state:?}");
+    }
+}

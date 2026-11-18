@@ -178,9 +178,11 @@ pub fn said(tool: &Tool, state: ToolState) -> Said {
     // What a command is is its words, which the agent may put in quotes of its own, without the shell round it and the folder before it.
     let worded = if tool.kind == "execute" { crate::activity::command_words(object) } else { object };
     let worded = if worded.is_empty() { title } else { worded };
-    // The command as it was worded, when the row says it in other words.
+    // The command as it was worded, when the row says it in other words, and a command of several lines that is at work whatever the row says: its card follows the
+    // line that is being written (`chat_ui::command_follow`), where the row has only the first line and an ellipsis.
     let written = object.trim().trim_matches('`').trim();
-    let raw = (tool.kind == "execute" && !written.is_empty() && written != worded).then(|| written.to_string());
+    let several = going && written.lines().filter(|line| !line.trim().is_empty()).nth(1).is_some();
+    let raw = (tool.kind == "execute" && !written.is_empty() && (written != worded || several)).then(|| written.to_string());
     let object = worded;
     // A command that only looks is said as what it looks at, as the read, the listing or the search of a tool of the agent's own is; one that
     // did not go well is said as the command that ran.
@@ -1227,6 +1229,8 @@ mod binary_words_tests;
 mod made_file_tests;
 #[cfg(test)]
 mod odd_names_tests;
+#[cfg(test)]
+mod command_follow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
