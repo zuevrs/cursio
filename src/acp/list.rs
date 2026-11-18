@@ -45,9 +45,10 @@ pub fn usable_id(id: &str) -> bool {
 
 /// Words of an agent as one line of plain text: a control character (an escape, a bell, a line break) and a blank are
 /// both a break between words, and the words are joined by one blank. What an agent says is shown in a card and printed
-/// on an error output that is read back as its last line, so it is never more than a line and acts on nothing.
+/// on an error output that is read back as its last line, so it is never more than a line and acts on nothing. A character that turns a line
+/// round (an override, an isolate: `wire::is_turning`) is no word and no break, and is left out, so the line reads from the left as it is.
 fn one_line(words: &str) -> String {
-    words.split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
+    crate::wire::without_turning(words).split(|ch: char| ch.is_whitespace() || ch.is_control()).filter(|word| !word.is_empty()).collect::<Vec<_>>().join(" ")
 }
 
 /// A title in one line of at most so many characters; none where it has no words.
@@ -512,6 +513,8 @@ fn gather(mut lister: Lister, agent: Agent, rx: &mpsc::Receiver<Ev>, backlog: &B
 mod hostile_tests;
 #[cfg(test)]
 mod windows_paths_tests;
+#[cfg(test)]
+mod text_folding_tests;
 pub(super) mod quiet;
 #[cfg(test)]
 mod tests {
