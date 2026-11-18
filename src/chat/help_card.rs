@@ -3,7 +3,6 @@
 
 /// One command of the card: its name with the slash before it, and what it says of itself.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub struct HelpRow {
     pub name: String,
     pub note: String,
@@ -11,7 +10,6 @@ pub struct HelpRow {
 
 /// The commands of a Thread: the window's own, and then the agent's.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-#[cfg_attr(not(feature = "gui"), allow(dead_code))]
 pub struct HelpCard {
     /// What the Thread calls its agent: the head of the agent's part.
     pub who: String,

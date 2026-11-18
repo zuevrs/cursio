@@ -1623,7 +1623,6 @@ pub enum Item {
     Git(Box<GitRow>),
     /// The commands of this Thread, as `/help` lists them (b2401): a card that the window makes from the rows of the `/` menu, at the end of the Thread. It is no part of the agent's own session,
     /// so a Thread that is loaded from the agent's file has none, and it is not kept.
-    #[cfg_attr(not(feature = "gui"), allow(dead_code))]
     Help(Box<HelpCard>),
 }
 
