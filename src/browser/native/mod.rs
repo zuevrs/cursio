@@ -135,6 +135,79 @@ pub trait Host {
     fn clear_data(&self);
 }
 
+/// Who has the keyboard of `window`, asked of the system, for a window that has no pages to ask: a page that was taken out of the window a moment ago may have left the keyboard with
+/// the window itself all the same. `Window` where nothing can be asked: in a test, in a scripted run and on a system that has no such view.
+pub fn holder_of(window: &Window) -> Holder {
+    #[cfg(test)]
+    {
+        if let Some(host) = seam::host() {
+            return host.holder();
+        }
+    }
+    system_holder_of(window)
+}
+
+/// The keyboard of `window` goes to the window's own view, if nobody has it.
+pub fn give_back(window: &Window) {
+    #[cfg(test)]
+    {
+        if let Some(host) = seam::host() {
+            host.focus(false);
+            return;
+        }
+    }
+    system_give_back(window);
+}
+
+#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
+fn system_holder_of(window: &Window) -> Holder {
+    macos::holder_of(window)
+}
+
+#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
+fn system_holder_of(_window: &Window) -> Holder {
+    Holder::Window
+}
+
+#[cfg(all(target_os = "macos", not(any(test, feature = "offscreen"))))]
+fn system_give_back(window: &Window) {
+    macos::give_back(window);
+}
+
+#[cfg(not(all(target_os = "macos", not(any(test, feature = "offscreen")))))]
+fn system_give_back(_window: &Window) {}
+
+/// What a window test puts in the place of the system's answer about the keyboard of a window that has no pages: a host of its own, that the keyboard is asked of.
+#[cfg(test)]
+pub(crate) mod seam {
+    use super::Host;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    thread_local! {
+        // A window is one thread, so one host for each test (a `static` of handles would be read by the test that runs next).
+        static HOST: RefCell<Option<Rc<dyn Host>>> = const { RefCell::new(None) };
+    }
+
+    pub(crate) fn host() -> Option<Rc<dyn Host>> {
+        HOST.with(|host| host.borrow().clone())
+    }
+
+    /// Lets go of the host when the test is over.
+    pub(crate) struct Standing;
+
+    impl Drop for Standing {
+        fn drop(&mut self) {
+            HOST.with(|host| *host.borrow_mut() = None);
+        }
+    }
+
+    pub(crate) fn install(host: Rc<dyn Host>) -> Standing {
+        HOST.with(|slot| *slot.borrow_mut() = Some(host));
+        Standing
+    }
+}
+
 /// What this system can do for a native page, asked before anything is made.
 pub fn caps() -> Caps {
     #[cfg(target_os = "macos")]
