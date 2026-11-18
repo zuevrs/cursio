@@ -145,17 +145,11 @@ impl ChatView {
             Builtin::Model | Builtin::Thinking | Builtin::Mode => self.run_listed(which, words, text, talk, window, cx),
             Builtin::Plan => {
                 let Some(switch) = chat_offer::plan_switch(&talk.footer()) else { return };
-                // `/plan add a retry` goes to plan mode and leaves the words in the field, to be sent as the message that they are.
-                let on = !words.is_empty() || !switch.on;
-                if on != switch.on {
-                    let value = if on { switch.plan.clone() } else { switch.back.clone() };
-                    if !self.tell(&chat::Input::Set { id: switch.id.clone(), value }, cx) {
-                        return;
-                    }
-                }
-                self.quiet(if on { "Plan mode on." } else { "Plan mode off." }, cx);
-                self.spent(text, window, cx);
-                self.add_text(words, window, cx);
+                self.run_switch(&switch, ["Plan mode on.", "Plan mode off."], words, text, window, cx);
+            }
+            Builtin::Ask => {
+                let Some(switch) = chat_offer::ask_switch(&talk.footer()) else { return };
+                self.run_switch(&switch, [tr!("Ask mode on."), tr!("Ask mode off.")], words, text, window, cx);
             }
             Builtin::Fast => {
                 let Some(switch) = chat_offer::fast_switch(&talk.footer()) else { return };
@@ -210,6 +204,21 @@ impl ChatView {
             // The agent is told it in words: nothing is run here.
             Builtin::Compact => {}
         }
+    }
+
+    /// A mode that its word switches on and off (`/plan`, `/ask`), with the notes that say which it is, `[on, off]`. `/plan add a retry` goes to plan mode and leaves the words in
+    /// the field, to be sent as the message that they are. Where the agent could not be told, the field keeps what it had (`tell` has said why).
+    fn run_switch(&mut self, switch: &chat_offer::ModeSwitch, notes: [&str; 2], words: &str, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let on = !words.is_empty() || !switch.on;
+        if on != switch.on {
+            let value = if on { switch.to.clone() } else { switch.back.clone() };
+            if !self.tell(&chat::Input::Set { id: switch.id.clone(), value }, cx) {
+                return;
+            }
+        }
+        self.quiet(notes[usize::from(!on)], cx);
+        self.spent(text, window, cx);
+        self.add_text(words, window, cx);
     }
 
     /// `/model opus`, `/thinking high`, `/mode plan`: the row that the words name is chosen. Where they name none alone, the rows that they

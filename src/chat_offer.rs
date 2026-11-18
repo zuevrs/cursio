@@ -444,15 +444,19 @@ pub enum Builtin {
     Stage,
     /// `/commit`: the same, and the commit, with the words after the name for its message.
     Commit,
+    /// `/ask`: ask mode of an agent that has one (Cursor Agent's: it answers and changes nothing), switched on and off as plan mode is (b2396). It is the window's only where the
+    /// agent has an ask mode (`has_ask_mode`); for any other agent `/ask` is words, as it always was.
+    Ask,
 }
 
 impl Builtin {
     /// All of them, in the order that the menu lists them.
-    pub const ALL: [Builtin; 12] = [
+    pub const ALL: [Builtin; 13] = [
         Builtin::Model,
         Builtin::Thinking,
         Builtin::Mode,
         Builtin::Plan,
+        Builtin::Ask,
         Builtin::Fast,
         Builtin::Compact,
         Builtin::New,
@@ -478,6 +482,7 @@ impl Builtin {
             Builtin::Diff => &["diff", "changes"],
             Builtin::Stage => &["stage"],
             Builtin::Commit => &["commit"],
+            Builtin::Ask => &["ask"],
         }
     }
 
@@ -496,6 +501,7 @@ impl Builtin {
             Builtin::Diff => "Open the changes of the project",
             Builtin::Stage => "Stage the files this Thread changed",
             Builtin::Commit => "Commit the files this Thread changed",
+            Builtin::Ask => tr!("Switch ask mode on or off"),
         }
     }
 
@@ -744,6 +750,7 @@ pub fn builtins(talk: &Talk) -> Vec<Builtin> {
             Builtin::Thinking => footer.model.as_ref().is_some_and(|model| model.levels_id.is_some() && !model.levels.is_empty()),
             Builtin::Mode => footer.mode.as_ref().is_some_and(|mode| !mode.rows.is_empty()),
             Builtin::Plan => plan_switch(&footer).is_some(),
+            Builtin::Ask => ask_switch(&footer).is_some(),
             Builtin::Fast => fast_switch(&footer).is_some() && !talk.takes_words("fast"),
             Builtin::Compact => talk.compacts() && !talk.takes_words("compact"),
             // The pane starts its next thread by its agent's own program: an agent that is not one of the six has none to start.
@@ -906,7 +913,8 @@ pub fn said(talk: &Talk, skills: &[Skill], text: &str) -> Said {
     if name.is_empty() || name.contains('/') {
         return Said::Agent;
     }
-    if let Some(which) = Builtin::named(name) {
+    // `ask` is a word of the window's only where the agent has an ask mode to switch; for every other agent it is words, as it always was.
+    if let Some(which) = Builtin::named(name).filter(|which| *which != Builtin::Ask || has_ask_mode(talk)) {
         if which.is_said() {
             // `/compact` is told to the agent as it was typed, which runs it: unless the agent has no such command and its screen alone has (dsh's Thread ends the turn with no
             // answer for it), which its card says.
@@ -965,6 +973,7 @@ fn cannot(which: Builtin, talk: &Talk) -> String {
         Builtin::New => format!("{who} has no terminal to start a new Thread in."),
         Builtin::Fast => format!("{who} has no fast mode to switch."),
         Builtin::Plan => format!("{who} has no plan mode to switch."),
+        Builtin::Ask => tr_f!("{who} has no ask mode to switch.", who = who),
         Builtin::Model => format!("{who} has no model to switch."),
         // OpenCode's screen has a `/thinking` that shows or hides the thinking: the Thread has no level of it to set, and the words must not say that there is no such command.
         Builtin::Thinking if talk.terminal() == Some(Product::OpenCode) => {
@@ -1062,27 +1071,45 @@ pub fn pick_one<'a>(found: &'a [Pick], typed: &str) -> Option<&'a Pick> {
     }
 }
 
-/// Where plan mode is switched: the setting, its value for plan, the value to go back to, and whether plan is on now.
+/// Where a mode is switched on and off (`/plan`, `/ask`): the setting, its value for the mode, the value to go back to, and whether the mode is on now.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct PlanSwitch {
+pub struct ModeSwitch {
     pub id: String,
-    pub plan: String,
+    pub to: String,
     pub back: String,
     pub on: bool,
 }
 
 /// Plan mode is a value of the agent's mode (`plan` of Claude's, Cursor's, OpenCode's and omp's) or of an option of its own (Codex's
 /// collaboration mode), and it goes back to the value that the agent starts in.
-pub fn plan_switch(footer: &Footer) -> Option<PlanSwitch> {
+pub fn plan_switch(footer: &Footer) -> Option<ModeSwitch> {
+    mode_switch(footer, "plan", true)
+}
+
+/// Ask mode is a value of the agent's mode (`ask` of Cursor Agent's, which answers and changes nothing), and it goes back as plan mode does. Only the mode is looked in: an
+/// option of an agent's own that has a value called `ask` is a question of what to allow, not a mode of the conversation.
+pub fn ask_switch(footer: &Footer) -> Option<ModeSwitch> {
+    mode_switch(footer, "ask", false)
+}
+
+/// Whether the agent has an ask mode to switch to: its footer lists one, or, before it has listed its modes, its card says it has one (`mode_look`). A Thread that has not
+/// said it yet is told that it is not ready, and is not given the word as words for a model.
+fn has_ask_mode(talk: &Talk) -> bool {
+    ask_switch(&talk.footer()).is_some() || talk.terminal().is_some_and(|product| product.spec().mode_look.modes.iter().any(|(value, _)| value.eq_ignore_ascii_case("ask")))
+}
+
+/// The switch of the mode that `word` names, in the agent's mode and, where `among_options` is said, in the options of its own: the value of the mode, and the value that
+/// the agent starts in (or the first other one) to go back to.
+fn mode_switch(footer: &Footer, word: &str, among_options: bool) -> Option<ModeSwitch> {
     type Rows<'a> = Vec<(&'a str, &'a str, bool)>;
     let from_mode = footer.mode.as_ref().map(|mode| (mode.id.as_str(), mode.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
-    let from_others = footer.others.iter().map(|other| (other.id.as_str(), other.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
+    let from_others = footer.others.iter().filter(|_| among_options).map(|other| (other.id.as_str(), other.rows.iter().map(|row| (row.value.as_str(), row.title.as_str(), row.current)).collect::<Rows>()));
     from_mode.into_iter().chain(from_others).find_map(|(id, rows)| {
-        let (plan, _, on) = *rows.iter().find(|(value, title, _)| value.eq_ignore_ascii_case("plan") || title.eq_ignore_ascii_case("plan"))?;
+        let (to, _, on) = *rows.iter().find(|(value, title, _)| value.eq_ignore_ascii_case(word) || title.eq_ignore_ascii_case(word))?;
         let usual = ["default", "agent", "build", "code", "normal"];
-        let others = || rows.iter().filter(|(value, _, _)| *value != plan);
+        let others = || rows.iter().filter(|(value, _, _)| *value != to);
         let back = others().find(|(value, _, _)| usual.iter().any(|name| value.eq_ignore_ascii_case(name))).or_else(|| others().next())?.0;
-        Some(PlanSwitch { id: id.to_string(), plan: plan.to_string(), back: back.to_string(), on })
+        Some(ModeSwitch { id: id.to_string(), to: to.to_string(), back: back.to_string(), on })
     })
 }
 
@@ -1413,6 +1440,8 @@ mod switch_way_tests;
 mod hidden_names_tests;
 #[cfg(test)]
 mod screen_lists_tests;
+#[cfg(test)]
+mod ask_mode_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1849,8 +1878,9 @@ mod tests {
         // Nothing to switch, nothing yet to go back to: what is left is what needs nothing of the thread.
         let fresh = Talk { last_user: None, ..talk("Claude", vec![], vec![]) };
         assert_eq!(builtins(&fresh), [Builtin::Compact, Builtin::New, Builtin::Diff]);
-        // Every one of them, for an agent that has what they need.
-        let every = Talk { git: true, ..talk("Codex", vec![models(), levels(), modes(), setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
+        // Every one of them, for an agent that has what they need: a mode called ask is what `/ask` needs (b2396).
+        let with_ask = setting("mode", "mode", "default", &[("default", "Default"), ("acceptEdits", "Accept Edits"), ("plan", "Plan"), ("ask", "Ask")]);
+        let every = Talk { git: true, ..talk("Codex", vec![models(), levels(), with_ask, setting("fast-mode", "", "false", &[("true", "On"), ("false", "Off")])], vec![]) };
         assert_eq!(builtins(&every), Builtin::ALL.to_vec());
         // The two steps of git are the window's only where git has said how the folder stands: in a folder that is no repository there is nothing to stage.
         let no_git = builtins(&Talk { git: false, ..every });
@@ -2058,14 +2088,14 @@ mod tests {
     #[test]
     fn plan_mode_is_found_in_the_agents_mode_or_in_codexs_collaboration_mode() {
         let plan = plan_switch(&footer_of(&claude())).expect("a mode with a plan");
-        assert_eq!((plan.id.as_str(), plan.plan.as_str(), plan.back.as_str(), plan.on), ("mode", "plan", "default", false));
+        assert_eq!((plan.id.as_str(), plan.to.as_str(), plan.back.as_str(), plan.on), ("mode", "plan", "default", false));
         let on = talk("Claude", vec![setting("mode", "mode", "plan", &[("default", "Default"), ("plan", "Plan")])], vec![]);
         assert!(plan_switch(&footer_of(&on)).expect("on").on);
         let cursor = talk("Cursor Agent", vec![setting("mode", "mode", "agent", &[("agent", "Agent"), ("plan", "Plan"), ("ask", "Ask")])], vec![]);
         assert_eq!(plan_switch(&footer_of(&cursor)).map(|switch| switch.back), Some("agent".to_string()));
         let codex = talk("Codex", vec![setting("collaboration_mode", "", "default", &[("default", "Default"), ("plan", "Plan")])], vec![]);
         let plan = plan_switch(&footer_of(&codex)).expect("codex's own");
-        assert_eq!((plan.id.as_str(), plan.plan.as_str(), plan.back.as_str(), plan.on), ("collaboration_mode", "plan", "default", false));
+        assert_eq!((plan.id.as_str(), plan.to.as_str(), plan.back.as_str(), plan.on), ("collaboration_mode", "plan", "default", false));
         assert_eq!(plan_switch(&footer_of(&talk("dsh", vec![models()], vec![]))), None);
     }
 
