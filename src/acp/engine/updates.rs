@@ -14,6 +14,16 @@ impl Engine {
         self.own_log_heard(&message);
         #[cfg(any(test, feature = "offscreen"))]
         crate::acp::strict::heard_message(&message);
+        // What the agent asks of the window to carry out a tool of its turn waits for the snapshot of the turn's start, if it is still being made:
+        // it is read below when the snapshot is made (`keep_holds_ask`, `start_polled`).
+        let Some(message) = self.keep_holds_ask(message) else {
+            return;
+        };
+        self.agent_said(message, out);
+    }
+
+    /// What the agent said, read: the answers, the updates, and what it asks of the window.
+    pub(super) fn agent_said(&mut self, message: Message, out: &mut Vec<Out>) {
         match message {
             Message::Response { id, result } => self.answered(&id, result, out),
             Message::Notice { method, params } => match method.as_str() {

@@ -641,7 +641,7 @@ fn a_chat_that_is_asked_to_keeps_the_files_when_a_turn_begins_and_when_it_ends_a
     talk.up();
     talk.heard();
     talk.says(chat::Input::Say { text: "change things".into(), files: vec![] });
-    // The start is kept before the agent is told: it is in the project's git by the time the prompt is written.
+    // The start is kept as the turn begins (the agent is told at once, and what it asks for a tool waits for this): it is in the project's git by now.
     let scope = "chat-s1";
     let turns = crate::checkpoint::turns(&project.dir, scope).unwrap();
     assert_eq!((turns.len(), turns[0].n, turns[0].start.is_some(), turns[0].end.is_some()), (1, 1, true, false));
@@ -914,3 +914,5 @@ mod opencode_model_ids;
 mod codex_helper_card;
 // A picture at a path with parentheses in it is taken in with its words (b2468).
 mod paren_picture_tests;
+// The first message of a turn goes to the agent at once, and only its first ask for a tool waits for the snapshot of the turn's start (b2160).
+mod first_prompt_goes;

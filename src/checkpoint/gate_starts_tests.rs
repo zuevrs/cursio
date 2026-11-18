@@ -1,4 +1,4 @@
-//! What a turn's checkpoint asks git (`pack_thread_first_words`, b1603): the prompt of a Thread waits for the start's checkpoint, and each question of git
+//! What a turn's checkpoint asks git (`pack_thread_first_words`, b1603): what the agent asks of the window for its first tool waits for the start's checkpoint (the prompt itself goes at once, b2160), and each question of git
 //! is a program that is started (15 to 45 ms where a Mac has one that watches it). The gate asked for the refs of the scope twice, once for the number of
 //! the turn and once, after the tree was written, for the number of the ref, and it asked for HEAD after the tree, though neither waits for the other.
 //! Now one `for-each-ref` serves both numbers and is asked while the folder is read, and so is HEAD. These tests count what git was asked (`starts`), and set

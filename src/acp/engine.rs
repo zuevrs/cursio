@@ -1207,14 +1207,12 @@ impl Engine {
             Ev::CommandsEnded { found } => self.command_end_ended(found, &mut out),
         }
         self.route_tool_replies(&mut out);
-        // What goes to the agent while the prompt is held for a snapshot goes behind the prompt (`keep.rs`).
-        self.keep_hold(&mut out);
         out
     }
 
     /// Ends: with the line that was being written finished.
     fn leave(&mut self, code: i32, out: &mut Vec<Out>) {
-        // A prompt that is held for a snapshot is not sent to an agent that is no more, and the row of the turn that was just over is waited for
+        // What is held for a snapshot is not answered to an agent that is no more, and the row of the turn that was just over is waited for
         // here, where nobody waits for the program (`keep.rs`).
         self.keep_settle(out);
         if self.spinner {

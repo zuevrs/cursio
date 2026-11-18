@@ -16,6 +16,10 @@ impl Engine {
         let Some(wanted) = params.get("requestId").filter(|id| !id.is_null()) else {
             return;
         };
+        // A request that was held for the snapshot of the turn's start was never read: it is dropped as it is.
+        if self.keep_drops_held(wanted, out) {
+            return;
+        }
         // A question that the agent did not wait for is a capsule that goes, or a card that says that it is too late (`air_later`).
         if self.later_withdrawn(wanted, out) {
             return;

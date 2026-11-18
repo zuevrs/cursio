@@ -433,6 +433,11 @@ pub(super) fn refuse(id: &Value, code: i64, message: &str) -> String {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}}).to_string()
 }
 
+/// The answer to a request of the agent that was given up before it was read (`keep.rs`): ACP's own code for a request that is taken back.
+pub(super) fn refuse_given_up(id: &Value) -> String {
+    refuse(id, REQUEST_CANCELLED, "request cancelled")
+}
+
 /// The commands in an `available_commands_update`: a name without its `/`, what it does, and what it takes after it. A
 /// name that is not a word, and a list that is too long, are not taken.
 pub(super) fn commands_of(update: &Value) -> Vec<chat::Command> {

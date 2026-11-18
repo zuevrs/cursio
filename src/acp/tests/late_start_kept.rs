@@ -78,6 +78,41 @@ fn a_start_that_is_made_after_its_turn_was_over_is_the_start_of_that_turn_and_th
 }
 
 #[test]
+fn a_turn_that_is_over_before_the_time_for_its_start_is_up_keeps_the_start_that_comes_and_has_its_row_as_one_that_came_after_it_would() {
+    let Some((project, held, mut talk)) = slow_chat_that_keeps("over-in-time") else { return println!("SKIPPED: git is not here") };
+    project.write("a.txt", "one\n");
+    say(&mut talk, "change things");
+    held.reached(1);
+    let start = talk.engine.keep_probe().expect("the start is being made");
+    // The agent has the message at once, and a turn that only talks is over while the snapshot is still being made and the time for it is far from up:
+    // the clock has not moved. Nothing of the turn waits for the snapshot, and where the limits keep a late one it is not let go of either.
+    assert_eq!(prompts_sent(&talk), ["change things"]);
+    prompt_ends(&mut talk);
+    let told = talk.heard();
+    assert!(told.iter().any(is_done), "{told:?}");
+    assert!(!told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })), "the row waits for the snapshot: {told:?}");
+    // It is made, with the folder as it stood, and it is the start of the turn; the end is held at the gate so that the agent's edit comes between the two.
+    held.release();
+    start.wait();
+    held.close();
+    assert!(talk.heard_kept(), "the snapshot is heard, and kept: it is the start of the turn");
+    held.reached(2);
+    project.write("a.txt", "two\n");
+    held.release();
+    talk.settle();
+    let told = talk.heard();
+    let root = project.dir.to_string_lossy().into_owned();
+    assert!(told.contains(&chat::Event::Checkpoint { turn: 1, scope: SCOPE.into(), root, files: 1 }), "the turn has its row, which is its Undo All: {told:?}");
+    assert_eq!(undo_off(&told), 0, "undo was never said to be off: {told:?}");
+    let turns = checkpoint::turns(&project.dir, SCOPE).unwrap();
+    assert_eq!(turns.len(), 1);
+    let (start, end) = (turns[0].start.as_ref().expect("a start"), turns[0].end.as_ref().expect("an end"));
+    let undone = checkpoint::undo(&project.dir, start, end, &[]).unwrap();
+    assert_eq!(undone.restored, ["a.txt"], "{undone:?}");
+    assert_eq!(text_of(&project, "a.txt"), "one\n");
+}
+
+#[test]
 fn a_start_of_a_later_turn_that_is_made_while_the_turn_goes_on_is_kept_and_the_turn_ends_with_its_row() {
     let Some((project, held, mut talk)) = slow_chat_that_keeps("later-during") else { return println!("SKIPPED: git is not here") };
     // The first turn of a Thread is waited for longer: this one goes through on time, and the second is the slow one.

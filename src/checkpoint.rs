@@ -48,10 +48,11 @@ pub const MAX_FILE: u64 = 50 << 20;
 /// How long a hook waits for a checkpoint before it lets the agent go on. Codex gives a hook three seconds in all.
 pub const HOOK_WAIT: Duration = Duration::from_millis(2500);
 
-/// How long a Thread's engine holds a prompt for the FIRST snapshot it asks of its folder (fix156 t7, his answer of 2026-10-31). That one makes the
-/// folder's store: a folder with no `.git` has all its files read into a store of Cursio's own, and a big project takes seconds, so with `HOOK_WAIT`
-/// the first turn of a big folder never had a way back and the Thread said nothing of it. What a person typed is on the screen before the first
-/// file is read, so what waits is only the start of the agent, once; the turns after it read what changed and keep `HOOK_WAIT`.
+/// How long a Thread's engine holds what the agent asks for its first tool (the leave to run it, or to run its command) for the FIRST snapshot it asks of
+/// its folder (fix156 t7, his answer of 2026-10-31; the message itself goes at once since b2160). That one makes the folder's store: a folder with no `.git`
+/// has all its files read into a store of Cursio's own, and a big project takes seconds, so with `HOOK_WAIT` the first turn of a big folder never had a way
+/// back and the Thread said nothing of it. What a person typed is on the screen before the first file is read, and the agent has it, so what waits is only
+/// the first tool of the agent, once; the turns after it read what changed and keep `HOOK_WAIT`.
 pub const FIRST_WAIT: Duration = Duration::from_secs(10);
 
 /// How long a refusal for being too big is taken as said: a project that is too big is not walked again for each turn.
@@ -2913,8 +2914,8 @@ fn warm_in(root: &Path, shadows: &Path, limits: &Limits) {
 }
 
 /// The store of a folder that is in no repository is made, and every file is read into it, when the agent of a Thread is up and before anything is said to it:
-/// the first turn did that while the prompt waited (seconds in a folder of thousands of files, up to `FIRST_WAIT`), and the person was reading or typing
-/// meanwhile. No checkpoint is made (no ref, no number). The first turn then finds the index of the store known to git and reads only what changed, and a first
+/// the first turn would do that while the first tool of its agent waited (seconds in a folder of thousands of files, up to `FIRST_WAIT`), and the person was
+/// reading or typing meanwhile. No checkpoint is made (no ref, no number). The first turn then finds the index of the store known to git and reads only what changed, and a first
 /// turn that comes while this goes on waits for it (`wait_for_warm`). It returns at once: the work is on a thread of its own. The home folder and the root of a
 /// disk are refused for what they are, as a turn refuses them, and a repository has nothing to warm.
 pub fn warm(root: &Path, limits: &Limits) {

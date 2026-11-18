@@ -1,6 +1,7 @@
-//! What a person typed is on the screen, and the Stop button is there, before the snapshot of the folder is made (fix156). The prompt is held
-//! until the snapshot of the turn's start is made or has had `HOOK_WAIT`; it goes behind nothing else, and nothing else changes: the order of
-//! the messages, the queue, and what a snapshot that is late or cannot be made comes to are as they were.
+//! What a person typed is on the screen, and the Stop button is there, before the snapshot of the folder is made (fix156), and the agent is told of the message at
+//! once (b2160): what waits for the snapshot of the turn's start, or for `HOOK_WAIT`, is the agent's first ask of the window for a tool (`first_prompt_goes.rs` is
+//! the topic of that; these are the cases of the snapshot that is late, that cannot be made, that a Stop or a window that lets go meets). The order of the messages,
+//! the queue, and what a snapshot that is late or cannot be made comes to are as they were.
 //!
 //! The snapshot is real (git, in a folder of its own), and slow by the gate (`engine::gate`): the folder is held, the engine runs on the
 //! clock the test gives it, and the test lets the snapshot go when its case is ready. No test here sleeps to be slow.
@@ -42,6 +43,22 @@ pub(super) fn is_done(event: &chat::Event) -> bool {
     matches!(event, chat::Event::Done { .. })
 }
 
+/// Whether a window was told that the person's leave is asked for a tool: what the agent asked for its first tool was read.
+pub(super) fn asked(told: &[chat::Event]) -> bool {
+    told.iter().any(|event| matches!(event, chat::Event::Ask { .. }))
+}
+
+/// The agent asks the window's leave to run a tool: the one thing of a turn that waits for the snapshot of its start (b2160). Each request has a call of its own.
+pub(super) fn asks_for_a_tool(talk: &mut Talk, id: u64) {
+    talk.hears(permission_request(id, &format!("t{id}"), &ALLOW_OR_NOT));
+}
+
+/// The person allows what was asked (the last question that a window was told of in `told`).
+pub(super) fn allows(talk: &mut Talk, told: &[chat::Event]) {
+    let (ask, ..) = ask_of(told);
+    talk.says(chat::Input::Answer { ask, choice: Some(0) });
+}
+
 /// A turn that goes through the gate (its start and its end are made at once) and is over, and the gate is closed again for what comes next.
 /// `came` is how many snapshots had come to the gate before it. The first turn of a Thread is the one whose snapshot is waited for longer.
 pub(super) fn turn_through(talk: &mut Talk, held: &gate::Hold, text: &str, came: usize) {
@@ -59,7 +76,7 @@ pub(super) fn turn_through(talk: &mut Talk, held: &gate::Hold, text: &str, came:
 }
 
 #[test]
-fn the_words_and_the_stop_button_are_told_before_the_snapshot_of_the_start_is_made_and_the_prompt_goes_when_it_is() {
+fn the_words_and_the_stop_button_are_told_and_the_prompt_goes_before_the_snapshot_of_the_start_is_made() {
     let Some((project, held, mut talk)) = slow_chat("echo") else { return println!("SKIPPED: git is not here") };
     say(&mut talk, "change things");
     // The thread of the snapshot is up and held at the gate: nothing of the folder has been read.
@@ -72,9 +89,11 @@ fn the_words_and_the_stop_button_are_told_before_the_snapshot_of_the_start_is_ma
         "the pane says it works: {:?}",
         talk.told
     );
-    assert!(prompts_sent(&talk).is_empty(), "the agent has not heard of it: {:?}", talk.sent_methods());
+    // b2160 (the NEW fact; it was that the agent had not heard of the message until the snapshot was made): the agent has it at once, and what waits for the files
+    // is its first ask for a tool (`first_prompt_goes.rs`).
+    assert_eq!(prompts_sent(&talk), ["change things"], "the agent is told at once: {:?}", talk.sent_methods());
     assert!(checkpoint::scopes(&project.dir).unwrap().is_empty(), "and nothing is kept yet");
-    // The snapshot is made: the prompt goes, once, and the start is in the project's git.
+    // The snapshot is made: the start is in the project's git, and the prompt went once.
     held.release();
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["change things"]);
@@ -92,23 +111,29 @@ fn the_words_and_the_stop_button_are_told_before_the_snapshot_of_the_start_is_ma
 }
 
 #[test]
-fn a_snapshot_of_a_later_turn_slower_than_the_hook_wait_lets_the_prompt_go_without_it_and_what_comes_late_is_cleared_away() {
+fn a_snapshot_of_a_later_turn_slower_than_the_hook_wait_lets_the_first_ask_go_on_without_it_and_what_comes_late_is_cleared_away() {
     let Some((project, held, mut talk)) = slow_chat("late") else { return println!("SKIPPED: git is not here") };
     // The first turn of a Thread is waited for longer (`first_snapshot_wait.rs`): this one goes through, and the second is the slow one.
     turn_through(&mut talk, &held, "first", 0);
     say(&mut talk, "go");
     held.reached(3);
     let finished = talk.engine.keep_probe().expect("a snapshot is being made");
-    // Just short of the wait the prompt is held; when it is over, at the next tick of the engine's clock, the prompt goes without a snapshot.
+    // b2160 (the NEW fact; it was the prompt that waited, and went without a snapshot when the time was over): the prompt goes at once, and the agent's first ask
+    // for a tool is what is held, for the time of a hook, and let go on without a snapshot when it is over, at the next tick of the engine's clock.
+    assert_eq!(prompts_sent(&talk), ["first", "go"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 44);
+    talk.heard();
     talk.later(checkpoint::HOOK_WAIT - Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first"], "{:?}", talk.sent_methods());
+    assert!(!asked(&talk.heard()), "there is time left at 2.3 s");
     talk.later(Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first", "go"]);
     // What is said of it is the quiet word of the footer, once (`first_snapshot_wait.rs`), and never a row.
     let told = talk.heard();
+    assert!(asked(&told), "the leave is asked without a snapshot: {told:?}");
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "a slow snapshot is no row: {told:?}");
+    allows(&mut talk, &told);
+    talk.heard();
     // The turn ends: nothing was kept at its start, so it has no end and no row.
     prompt_ends(&mut talk);
     let told = talk.heard();
@@ -121,7 +146,7 @@ fn a_snapshot_of_a_later_turn_slower_than_the_hook_wait_lets_the_prompt_go_witho
 }
 
 #[test]
-fn a_stop_while_the_snapshot_is_made_ends_the_turn_without_the_agent_hearing_of_it_and_what_comes_late_is_cleared_away() {
+fn a_stop_while_the_snapshot_is_made_stops_the_agent_that_has_the_prompt_and_what_comes_late_is_cleared_away() {
     let Some((project, held, mut talk)) = slow_chat("stop") else { return println!("SKIPPED: git is not here") };
     say(&mut talk, "go");
     say(&mut talk, "and then this");
@@ -130,10 +155,14 @@ fn a_stop_while_the_snapshot_is_made_ends_the_turn_without_the_agent_hearing_of_
     talk.heard();
     talk.says(chat::Input::Cancel);
     let told = talk.heard();
-    let methods = talk.sent_methods();
-    assert!(!methods.iter().any(|method| method == "session/prompt" || method == "session/cancel"), "the agent heard of nothing, and a cancel would stop nothing: {methods:?}");
-    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "the turn is over, as one that was stopped: {told:?}");
+    // b2160 (the NEW fact; it was that the agent had heard of nothing and a cancel would have stopped nothing): the agent has the prompt, so a Stop is the cancel of
+    // the protocol, and the turn is over when the agent says that it is.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt", "session/cancel"]);
     assert!(told.iter().any(|event| matches!(event, chat::Event::QueueDropped { texts, .. } if texts == &["and then this"])), "what waited is given back, as a Stop gives it: {told:?}");
+    let prompt = talk.sent.iter().find(|sent| sent["method"] == "session/prompt").expect("a prompt")["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
+    assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "the turn is over, as one that was stopped: {told:?}");
     assert!(talk.engine.is_at_rest(), "nothing is at work");
     // The snapshot is made after all, and is cleared away.
     held.release();
@@ -142,7 +171,7 @@ fn a_stop_while_the_snapshot_is_made_ends_the_turn_without_the_agent_hearing_of_
     // A message after it goes as ever, with a snapshot of its own.
     say(&mut talk, "again");
     talk.settle();
-    assert_eq!(prompts_sent(&talk), ["again"]);
+    assert_eq!(prompts_sent(&talk), ["go", "again"]);
     assert_eq!(checkpoint::turns(&project.dir, SCOPE).unwrap().len(), 1);
 }
 
@@ -154,7 +183,8 @@ fn two_messages_said_while_the_snapshot_is_made_are_shown_at_once_and_go_one_aft
     held.reached(1);
     let told = talk.heard();
     assert_eq!(users(&told), [("first".to_string(), false), ("second".to_string(), true)], "the second is shown waiting: {told:?}");
-    assert!(prompts_sent(&talk).is_empty());
+    // b2160 (the NEW fact; the first was held with the snapshot): the first is with the agent, and the second waits for its end, as it does with no snapshot.
+    assert_eq!(prompts_sent(&talk), ["first"]);
     held.release();
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["first"], "the second waits for the end of the first, as it does with no snapshot");
@@ -179,10 +209,11 @@ fn a_snapshot_that_cannot_be_made_does_not_hold_the_prompt_and_undo_is_said_to_b
     held.reached(1);
     let told = talk.heard();
     assert_eq!(users(&told), [("first".to_string(), false)], "{told:?}");
-    assert!(prompts_sent(&talk).is_empty());
+    // b2160 (the NEW fact; the prompt was held until the snapshot had failed): the prompt has gone at once, and a snapshot that fails changes nothing of it.
+    assert_eq!(prompts_sent(&talk), ["first"]);
     held.release();
     talk.settle();
-    assert_eq!(prompts_sent(&talk), ["first"], "a snapshot that failed is no reason to keep the prompt");
+    assert_eq!(prompts_sent(&talk), ["first"], "a snapshot that failed is no reason to send the prompt again");
     let said_off = |told: &[chat::Event]| told.iter().filter(|event| matches!(event, chat::Event::Quiet { key: chat::QuietKey::Undo, quiet: Some(quiet) } if quiet.word == "Undo off")).count();
     let told = talk.heard();
     assert_eq!(said_off(&told), 1, "{told:?}");
@@ -208,7 +239,8 @@ fn a_folder_that_is_not_there_does_not_hold_the_prompt_and_undo_is_said_to_be_of
     talk.heard();
     say(&mut talk, "go");
     held.reached(1);
-    assert!(prompts_sent(&talk).is_empty());
+    // b2160 (the NEW fact; the prompt was held until the snapshot had failed): the prompt has gone at once.
+    assert_eq!(prompts_sent(&talk), ["go"]);
     held.release();
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["go"]);
@@ -234,7 +266,7 @@ fn a_window_that_lets_go_while_the_snapshot_is_made_leaves_the_turn_to_go_on_to_
     assert_eq!(talk.exit, None, "a turn is at work: it is not left");
     held.release();
     talk.settle();
-    assert_eq!(prompts_sent(&talk), ["go"], "the prompt that was held still goes");
+    assert_eq!(prompts_sent(&talk), ["go"], "the prompt went at the start, and the snapshot that is made after it sends nothing again");
     prompt_ends(&mut talk);
     // The end of the turn is told at once; the program ends when the row of its end is told, which is the next thing the loop hears.
     assert_eq!(talk.exit, None, "the row of the end is waited for");
@@ -243,17 +275,18 @@ fn a_window_that_lets_go_while_the_snapshot_is_made_leaves_the_turn_to_go_on_to_
 }
 
 #[test]
-fn send_now_pressed_while_the_snapshot_is_made_is_looked_at_when_the_prompt_has_gone() {
+fn send_now_pressed_while_the_snapshot_is_made_stops_the_turn_that_has_its_prompt_as_ever() {
     let Some((_project, held, mut talk)) = slow_chat("press") else { return println!("SKIPPED: git is not here") };
     say(&mut talk, "first");
     say(&mut talk, "second");
     held.reached(1);
     talk.heard();
     talk.says(chat::Input::SendNow { at: 0, text: "second".into() });
-    assert_eq!(talk.sent_methods(), ["initialize", "session/new"], "the first has not gone, so there is nothing to stop yet");
+    // b2160 (the NEW fact; the first had not gone, so the press waited for its prompt): the first is with the agent, so the press is looked at at once, as ever.
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt", "session/cancel"], "the prompt first, and then the press as ever");
     held.release();
     talk.settle();
-    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt", "session/cancel"], "the prompt first, and then the press as ever");
+    assert_eq!(talk.sent_methods(), ["initialize", "session/new", "session/prompt", "session/cancel"], "the snapshot that is made after it sends nothing");
     let id = talk.sent.iter().find(|sent| sent["method"] == "session/prompt").expect("a prompt")["id"].clone();
     talk.hears(json!({"jsonrpc": "2.0", "id": id, "result": {"stopReason": "cancelled"}}));
     talk.settle();
@@ -272,7 +305,8 @@ fn a_session_that_was_gone_back_to_keeps_its_snapshot_under_its_own_name() {
     talk.heard();
     say(&mut talk, "go");
     held.reached(1);
-    assert!(prompts_sent(&talk).is_empty());
+    // b2160 (the NEW fact; the prompt was held): it has gone at once.
+    assert_eq!(prompts_sent(&talk), ["go"]);
     held.release();
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["go"]);
@@ -280,14 +314,15 @@ fn a_session_that_was_gone_back_to_keeps_its_snapshot_under_its_own_name() {
 }
 
 #[test]
-fn a_turn_that_compacts_is_told_and_held_like_any_other() {
+fn a_turn_that_compacts_is_told_and_goes_like_any_other() {
     let Some((_project, held, mut talk)) = slow_chat("compact") else { return println!("SKIPPED: git is not here") };
     say(&mut talk, "/compact");
     held.reached(1);
     let told = talk.heard();
     assert_eq!(users(&told), [("/compact".to_string(), false)], "{told:?}");
     assert!(told.contains(&chat::Event::Started), "{told:?}");
-    assert!(prompts_sent(&talk).is_empty());
+    // b2160 (the NEW fact; the prompt was held): it has gone at once, as any other.
+    assert_eq!(prompts_sent(&talk), ["/compact"]);
     held.release();
     talk.settle();
     assert_eq!(prompts_sent(&talk), ["/compact"]);
@@ -503,9 +538,11 @@ fn the_handlers_of_the_engine_never_sleep_or_wait_for_the_disk_but_the_one_of_a_
     let keep = include_str!("../engine/keep.rs");
     let keep = &keep[..keep.find("#[cfg(test)]\nmod tests").or_else(|| keep.find("#[cfg(test)]\n#[allow")).unwrap_or(keep.len())];
     // What a handler does of the snapshots is in these methods: they start a thread, look at what it left, hold things back and let go. None waits.
+    // b2160 (the NEW names; the prompt is no more held, so `keep_hold`, `keep_press` and `keep_unsent` are gone): what is held is the agent's asks for a tool
+    // (`keep_holds_ask`), and it is answered, dropped or let go with the start (`keep_answers_held`, `keep_drops_held`, `keep_start_over`).
     let handlers = [
-        "keep_start", "prompt_goes", "keep_poll", "start_polled", "end_polled", "keep_hold", "keep_holds_back", "keep_press", "keep_unsent", "keep_forgets",
-        "keep_forgets_start", "keep_waits", "keep_end", "keep_ended", "keep_works", "keep_failed", "keep_slow",
+        "keep_start", "prompt_goes", "keep_poll", "start_polled", "end_polled", "keep_holds_ask", "keep_answers_held", "keep_drops_held", "keep_start_over",
+        "keep_holds_back", "keep_forgets", "keep_forgets_start", "keep_waits", "keep_end", "keep_ended", "keep_works", "keep_failed", "keep_slow",
     ];
     for name in handlers {
         let body = method(keep, name);

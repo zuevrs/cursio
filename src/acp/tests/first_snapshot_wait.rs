@@ -1,12 +1,12 @@
 //! The first snapshot of a folder is waited for longer, and a snapshot that is lost is said (fix156 t7, his answer of 2026-10-31 21:2x).
 //!
-//! The first snapshot that a Thread asks of its folder is the one that makes the folder's store, so it is the slow one: the prompt is held for
-//! it up to ten seconds, and the person sees nothing wait, because the words and the Stop button are out before the first file is read (t1).
-//! A later turn keeps `HOOK_WAIT`. A snapshot that is still lost by the clock says so in the footer, quietly, in the words of the other reasons
+//! The first snapshot that a Thread asks of its folder is the one that makes the folder's store, so it is the slow one: what the agent asks of the
+//! window for its first tool is held for it up to ten seconds (since b2160 the prompt itself goes at once, and each case here says so), and the
+//! person sees nothing wait, because the words and the Stop button are out before the first file is read (t1). A later turn keeps `HOOK_WAIT`. A snapshot that is still lost by the clock says so in the footer, quietly, in the words of the other reasons
 //! for undo being off; one that fails or is too big says its own. As in `echo_before_snapshot.rs` the snapshot is real and held at the gate, and
 //! the clock is the one the test gives the engine: no test here sleeps.
 
-use super::echo_before_snapshot::{SCOPE, is_done, over_with_the_end_held, say, slow_chat, turn_through, users};
+use super::echo_before_snapshot::{SCOPE, allows, asked, asks_for_a_tool, is_done, over_with_the_end_held, say, slow_chat, turn_through, users};
 use super::*;
 use crate::acp::engine::{END_WITHIN, gate};
 use crate::checkpoint;
@@ -48,19 +48,25 @@ fn a_first_snapshot_that_is_four_seconds_late_is_waited_for_and_kept_and_the_tur
     let Some((project, held, mut talk)) = slow_chat("first-late") else { return println!("SKIPPED: git is not here") };
     say(&mut talk, "change things");
     held.reached(1);
-    // The engine's clock goes four seconds on while the folder is held: more than `HOOK_WAIT`, and the prompt is still held, for it is the first
+    // b2160 (the NEW fact; it was the prompt that waited for the first snapshot): the prompt has gone at once, and what waits is the agent's first ask for a tool.
+    assert_eq!(prompts_sent(&talk), ["change things"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 45);
+    // The engine's clock goes four seconds on while the folder is held: more than `HOOK_WAIT`, and the ask is still held, for it is the first
     // snapshot of the folder.
     talk.later(Duration::from_secs(4));
     talk.ev(Ev::Tick);
-    assert!(prompts_sent(&talk).is_empty(), "the first snapshot of a folder is waited for: {:?}", talk.sent_methods());
     let told = talk.heard();
+    assert!(!asked(&told), "the first snapshot of a folder is waited for: {told:?}");
     assert_eq!(users(&told), [("change things".to_string(), false)], "the words were told at once: {told:?}");
     assert!(undo_off(&told).is_empty(), "and nothing is lost yet: {told:?}");
-    // It is made, four seconds late: the prompt goes with it, and the start is kept.
+    // It is made, four seconds late: what was asked is put to the person with it, and the start is kept.
     held.release();
     talk.settle();
+    let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
     assert_eq!(prompts_sent(&talk), ["change things"]);
     assert_eq!(checkpoint::turns(&project.dir, SCOPE).unwrap().len(), 1, "the start of the turn is kept");
+    allows(&mut talk, &told);
     // The turn goes on to its end, and has its row: it has its Undo All.
     project.write("a.txt", "two\n");
     prompt_ends(&mut talk);
@@ -76,20 +82,28 @@ fn a_first_snapshot_that_is_slower_than_ten_seconds_is_lost_at_ten_seconds_and_u
     say(&mut talk, "go");
     held.reached(1);
     let finished = talk.engine.keep_probe().expect("a snapshot is being made");
-    // Just short of ten seconds the prompt is held; when they are over, at the next tick, it goes without a snapshot.
+    // b2160 (the NEW fact; it was the prompt that waited, and it went without a snapshot when the ten seconds were over): the prompt has gone at once, and the
+    // agent's first ask for a tool is what is held: just short of ten seconds it is held; when they are over, at the next tick, it is read without a snapshot.
+    assert_eq!(prompts_sent(&talk), ["go"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 46);
+    talk.heard();
     talk.later(FIRST - Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
-    assert!(undo_off(&talk.heard()).is_empty());
+    let told = talk.heard();
+    assert!(!asked(&told), "{told:?}");
+    assert!(undo_off(&told).is_empty());
     talk.later(Duration::from_millis(200));
     talk.ev(Ev::Tick);
     assert_eq!(prompts_sent(&talk), ["go"]);
     let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
     let off = undo_off(&told);
     assert_eq!(off.len(), 1, "it is said once: {told:?}");
     assert_eq!((off[0].word.as_str(), off[0].reason.as_str()), ("Undo off", SLOW_REASON));
     assert!(!told.iter().any(|event| matches!(event, chat::Event::Note { .. })), "quietly, in the footer, and no row: {told:?}");
     // The turn goes on as it did: it ends with no row, for nothing was kept at its start.
+    allows(&mut talk, &told);
+    talk.heard();
     prompt_ends(&mut talk);
     let told = talk.heard();
     assert!(told.last().is_some_and(is_done) && !told.iter().any(|event| matches!(event, chat::Event::Checkpoint { .. })), "{told:?}");
@@ -102,30 +116,40 @@ fn a_first_snapshot_that_is_slower_than_ten_seconds_is_lost_at_ten_seconds_and_u
 fn the_word_that_undo_is_off_is_said_once_for_a_slow_folder_and_is_taken_away_by_the_next_snapshot_that_is_made() {
     let Some((_project, held, mut talk)) = slow_chat("chip") else { return println!("SKIPPED: git is not here") };
     turn_through(&mut talk, &held, "first", 0);
-    // The second turn: the folder is slow now, and it is not the first snapshot: the prompt waits `HOOK_WAIT`, and goes without one.
+    // The second turn: the folder is slow now, and it is not the first snapshot: what the agent asks for a tool waits `HOOK_WAIT`, and goes on without one.
     say(&mut talk, "second");
     held.reached(3);
     let late = talk.engine.keep_probe().expect("a snapshot is being made");
+    // b2160 (the NEW fact; it was the prompt that waited): each prompt has gone at once, and the first ask of each turn is the one that is held.
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 47);
+    talk.heard();
     talk.later(checkpoint::HOOK_WAIT - Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first"], "there is time left at 2.3 s");
+    let told = talk.heard();
+    assert!(!asked(&told), "there is time left at 2.3 s: {told:?}");
     talk.later(Duration::from_millis(200));
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first", "second"]);
     let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
     let off = undo_off(&told);
     assert_eq!(off.len(), 1, "{told:?}");
     assert_eq!((off[0].word.as_str(), off[0].reason.as_str()), ("Undo off", SLOW_REASON));
+    allows(&mut talk, &told);
     prompt_ends(&mut talk);
     talk.heard();
     // The third turn is slow too: the word is there already, and it is not said again.
     say(&mut talk, "third");
     held.reached(4);
     let later = talk.engine.keep_probe().expect("a snapshot is being made");
+    assert_eq!(prompts_sent(&talk), ["first", "second", "third"]);
+    asks_for_a_tool(&mut talk, 48);
     talk.later(checkpoint::HOOK_WAIT);
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first", "second", "third"]);
-    assert!(undo_off(&talk.heard()).is_empty(), "once, and not at each turn");
+    let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
+    assert!(undo_off(&told).is_empty(), "once, and not at each turn");
+    allows(&mut talk, &told);
     prompt_ends(&mut talk);
     talk.heard();
     // The folder is quick again: the next snapshot that is made takes the word away, and what came late is cleared away.
@@ -144,14 +168,20 @@ fn a_stop_while_the_first_snapshot_is_made_is_no_loss_and_the_next_turn_waits_th
     say(&mut talk, "go");
     held.reached(1);
     let finished = talk.engine.keep_probe().expect("a snapshot is being made");
+    // b2160 (the NEW fact; the prompt was held, and the agent had heard of nothing): the prompt has gone at once, and what waits for the first snapshot is the ask.
+    assert_eq!(prompts_sent(&talk), ["go"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 49);
     talk.later(Duration::from_secs(4));
     talk.ev(Ev::Tick);
-    assert!(prompts_sent(&talk).is_empty(), "the first snapshot is waited for: {:?}", talk.sent_methods());
-    talk.heard();
+    assert!(!asked(&talk.heard()), "the first snapshot is waited for: {:?}", talk.sent_methods());
     talk.says(chat::Input::Cancel);
-    let told = talk.heard();
+    // The agent is told to stop, and what it asked is answered after that; the turn is over when the agent says so.
     let methods = talk.sent_methods();
-    assert!(!methods.iter().any(|method| method == "session/prompt" || method == "session/cancel"), "the agent heard of nothing: {methods:?}");
+    assert!(methods.iter().any(|method| method == "session/cancel"), "the agent is told to stop: {methods:?}");
+    assert!(talk.sent.iter().any(|sent| sent["id"] == 49 && sent.get("method").is_none()), "and what it asked is answered: {methods:?}");
+    let prompt = talk.sent.iter().find(|sent| sent["method"] == "session/prompt").expect("a prompt")["id"].clone();
+    talk.hears(json!({"jsonrpc": "2.0", "id": prompt, "result": {"stopReason": "cancelled"}}));
+    let told = talk.heard();
     assert!(told.iter().any(|event| matches!(event, chat::Event::Done { how: chat::How::Stopped, .. })), "{told:?}");
     assert!(undo_off(&told).is_empty(), "a Stop is no loss, and nothing is said: {told:?}");
     held.release();
@@ -161,10 +191,14 @@ fn a_stop_while_the_first_snapshot_is_made_is_no_loss_and_the_next_turn_waits_th
     held.close();
     say(&mut talk, "again");
     held.reached(2);
+    assert_eq!(prompts_sent(&talk), ["go", "again"]);
+    asks_for_a_tool(&mut talk, 50);
+    talk.heard();
     talk.later(checkpoint::HOOK_WAIT);
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["again"], "2.5 s and not ten");
-    assert_eq!(undo_off(&talk.heard()).len(), 1);
+    let told = talk.heard();
+    assert!(asked(&told), "2.5 s and not ten: {told:?}");
+    assert_eq!(undo_off(&told).len(), 1);
     held.release();
 }
 
@@ -174,14 +208,20 @@ fn two_messages_said_at_once_in_a_new_folder_wait_ten_seconds_for_the_first_turn
     say(&mut talk, "first");
     say(&mut talk, "second");
     held.reached(1);
+    // b2160 (the NEW fact; the first prompt was what waited): it has gone at once, and the first ask of the turn is what waits for its snapshot.
+    asks_for_a_tool(&mut talk, 51);
     talk.later(Duration::from_secs(4));
     talk.ev(Ev::Tick);
     let told = talk.heard();
     assert_eq!(users(&told), [("first".to_string(), false), ("second".to_string(), true)], "the second is shown waiting: {told:?}");
-    assert!(prompts_sent(&talk).is_empty(), "the first turn waits for its snapshot: {:?}", talk.sent_methods());
+    assert!(!asked(&told), "the first turn waits for its snapshot: {told:?}");
+    assert_eq!(prompts_sent(&talk), ["first"], "{:?}", talk.sent_methods());
     held.release();
     talk.settle();
+    let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
     assert_eq!(prompts_sent(&talk), ["first"]);
+    allows(&mut talk, &told);
     // The first turn ends, and the second begins in the same folder: its snapshot is held, and is waited for the short time.
     prompt_ends(&mut talk);
     let end = talk.engine.keep_probe().expect("the end is being made");
@@ -190,10 +230,14 @@ fn two_messages_said_at_once_in_a_new_folder_wait_ten_seconds_for_the_first_turn
     held.close();
     assert!(talk.heard_kept(), "the row of the first turn is told, and the second begins");
     held.reached(3);
+    assert_eq!(prompts_sent(&talk), ["first", "second"], "the second goes with its beginning");
+    asks_for_a_tool(&mut talk, 52);
+    talk.heard();
     talk.later(checkpoint::HOOK_WAIT);
     talk.ev(Ev::Tick);
-    assert_eq!(prompts_sent(&talk), ["first", "second"], "2.5 s and not ten");
-    assert_eq!(undo_off(&talk.heard()).len(), 1);
+    let told = talk.heard();
+    assert!(asked(&told), "2.5 s and not ten: {told:?}");
+    assert_eq!(undo_off(&told).len(), 1);
     held.release();
 }
 
@@ -204,14 +248,19 @@ fn a_thread_that_went_back_to_a_session_waits_ten_seconds_for_its_first_snapshot
     let mut talk = resumed_in(&project, "sess-9");
     say(&mut talk, "go");
     held.reached(1);
+    // b2160 (the NEW fact; the prompt was what waited): it has gone at once, and the first ask for a tool waits for the first snapshot.
+    assert_eq!(prompts_sent(&talk), ["go"], "{:?}", talk.sent_methods());
+    asks_for_a_tool(&mut talk, 53);
     talk.later(Duration::from_secs(4));
     talk.ev(Ev::Tick);
-    assert!(prompts_sent(&talk).is_empty(), "{:?}", talk.sent_methods());
+    assert!(!asked(&talk.heard()), "{:?}", talk.sent_methods());
     held.release();
     talk.settle();
+    let told = talk.heard();
+    assert!(asked(&told), "{told:?}");
     assert_eq!(prompts_sent(&talk), ["go"]);
     assert_eq!(checkpoint::scopes(&project.dir).unwrap(), ["chat-sess-9"]);
-    assert!(undo_off(&talk.heard()).is_empty());
+    assert!(undo_off(&told).is_empty());
 }
 
 #[test]
@@ -268,15 +317,22 @@ fn two_threads_that_start_at_once_in_one_folder_each_wait_ten_seconds_for_their_
     say(&mut one, "from one");
     say(&mut two, "from two");
     held.reached(2);
+    // b2160 (the NEW fact; the prompts were what waited): both have gone at once, and the first ask of each waits for its first snapshot.
+    assert_eq!(prompts_sent(&one), ["from one"]);
+    assert_eq!(prompts_sent(&two), ["from two"]);
+    asks_for_a_tool(&mut one, 54);
+    asks_for_a_tool(&mut two, 55);
     for talk in [&mut one, &mut two] {
         talk.later(Duration::from_secs(4));
         talk.ev(Ev::Tick);
-        assert!(prompts_sent(talk).is_empty(), "each waits for its first snapshot: {:?}", talk.sent_methods());
-        assert!(undo_off(&talk.heard()).is_empty());
+        let told = talk.heard();
+        assert!(!asked(&told), "each waits for its first snapshot: {:?}", talk.sent_methods());
+        assert!(undo_off(&told).is_empty());
     }
     held.release();
     one.settle();
     two.settle();
+    assert!(asked(&one.heard()) && asked(&two.heard()), "and each is asked when its snapshot is made");
     assert_eq!(prompts_sent(&one), ["from one"]);
     assert_eq!(prompts_sent(&two), ["from two"]);
     assert_eq!(checkpoint::turns(&project.dir, "chat-sess-a").unwrap().len(), 1);

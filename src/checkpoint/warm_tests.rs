@@ -1,5 +1,5 @@
 //! The store of a folder that is in no repository is made before the first prompt of a Thread (`warm`, `pack_thread_first_words`, b1602): the first turn made
-//! it, and read every file into it, while the prompt waited. These tests set what it makes against what a first turn makes (the same tree, also after a file
+//! it, and read every file into it, while the agent's first request for a tool waited (before b2160 the prompt waited too). These tests set what it makes against what a first turn makes (the same tree, also after a file
 //! was written again with as many bytes in the second of the index), that a turn that comes while it goes on waits for it and does not begin a second read, and
 //! that a folder that is a repository is left alone. They run real git in folders of their own and are skipped where there is none.
 

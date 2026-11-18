@@ -164,8 +164,9 @@ impl Engine {
                 self.line(out, Block::Prompt, attached.trim_start());
             }
         }
-        // The files are kept before the agent is told: what it does with them is what the checkpoint tells apart. They are kept on a thread and the
-        // prompt is held for them, so that the words above and the Stop button are out before the first file is read (`keep_start`, fix156).
+        // The files are kept as they are when the turn begins: what the agent does with them is what the checkpoint tells apart. They are kept on a
+        // thread, so that the words above and the Stop button are out before the first file is read, and the agent is told at once: what waits for them
+        // is what it asks of the window to carry out its first tool (`keep_start`, `keep_holds_ask`; fix156, b2160).
         let task = if prompt.text.trim().is_empty() { file_names(&prompt.files) } else { prompt.text.clone() };
         self.keep_start(id, session, prompt, out);
         self.tell(Told { state: Some(AgentState::Working), task: Some(task), ..Told::default() }, out);
@@ -200,6 +201,9 @@ impl Engine {
         if let Ok(value) = &result {
             self.air_answered(value, out);
         }
+        // The agent that answered the prompt asks nothing more of this turn: what it asked of the window and the files of the turn were being kept for
+        // is answered as given up, whether the turn is over or is sent again (`retry`).
+        self.keep_answers_held(out);
         // A turn that failed in a way that may pass is not over: it waits, and is sent again (`retry`).
         let Some(result) = self.try_again(result, out) else {
             return;
@@ -212,8 +216,9 @@ impl Engine {
         // An agent that ended the turn well after it said only that it failed (Cursor's `Please sign in to continue`), or after its adapter said
         // that its tries were over (pi's `Retry finished, resuming.`), failed it (`failed.rs`).
         let result = self.ended_in_failure(result);
-        // A turn that ends before the agent was told of it (the agent is gone) has no prompt to send any more.
-        self.keep_forgets_start();
+        // A turn that ends before the snapshot of its start was made (the agent had no tool to ask the window for, or was stopped) has no start to
+        // keep any more; what the agent asked meanwhile is answered as given up, and the snapshot is let go of.
+        self.keep_start_over(out);
         // A question that was still asked is asked no more.
         if let Some(pending) = self.asks.front() {
             let erase = pending.choice.erase();
@@ -475,10 +480,6 @@ impl Engine {
             }
             return;
         };
-        // The prompt of the turn is still held for the snapshot of its start: the agent was never told of it, and there is nothing to stop.
-        if self.keep_unsent(drop_waiting, out) {
-            return;
-        }
         // A turn that waits to be sent again has nothing at the agent to stop: the wait ends, with the card that it would have ended with.
         if self.again.waiting.is_some() {
             return self.stop_waiting(drop_waiting, out);
@@ -516,6 +517,8 @@ impl Engine {
             out.push(Out::Agent(reply(&pending.id, pending.given_up())));
             self.window(out, chat::Event::Answered { id: pending.chat_id, label: None, ok: false });
         }
+        // What the agent asked while the files of the turn were being kept was never put to the user, and is answered the same way, after the cancel.
+        self.keep_answers_held(out);
         // What the tool that asks the person kept for a call that has not come back goes with the turn that was stopped, and said nothing of it.
         self.drop_kept_answers(false, out);
         // What the card says of the commands that this Stop leaves running, if it says anything: asked before the calls are ended, for the note
@@ -592,10 +595,6 @@ impl Engine {
         let Some(place) = self.queued_at(at, text) else { return };
         // The person pressed it: a queue that was brought back from the disk and waits for them goes on.
         self.queue_paused = false;
-        // The prompt of the turn that is at work is still held for the snapshot of its start: the press is looked at when the prompt has gone.
-        if self.keep_press(at, text) {
-            return;
-        }
         if matches!(self.phase, Phase::Turn(_)) && self.again.waiting.is_none() && self.steer_in_agent(place, out) {
             return;
         }
