@@ -386,6 +386,8 @@ impl Workspace {
             Command::ToggleListModel if self.config.list_rows.shows_model() => while_on(command, entry).showing(Show::On),
             Command::ToggleFileIcons if self.config.file_icons == crate::config::FileIcons::Colour => while_on(command, entry).showing(Show::On),
             Command::ToggleActivity if self.sidebar.activity => while_on(command, entry).showing(Show::On),
+            // The row that puts the floats away brings them back while none is drawn and a press of it put some away: the title says which a press does (b2272).
+            Command::MinimizeAllFloatingPanes if self.tabs.get(self.active).is_some_and(|tab| self.float.all_can_come_back(tab.id)) => while_on(command, entry),
             // The title says the side a press goes to; there is no `On` for a choice of two places.
             Command::TabsSide if self.config.tabs_side == TabsSide::Right => while_on(command, entry),
             // The title says where a press goes: out of full screen while the window fills the screen, into it otherwise. The last frame noted which.
@@ -566,7 +568,8 @@ impl Workspace {
                     Command::ReturnPaneToSplit => front.is_some_and(|tab| self.float_hand(tab.focused) == float::Hand::Return),
                     // A float that has the keyboard is put away, or every float of the tab that is drawn; a float that is put away has no keyboard.
                     Command::MinimizeFloatingPane => front.is_some_and(|tab| self.float.get(tab.id, tab.focused).is_some_and(|float| !float.minimized)),
-                    Command::MinimizeAllFloatingPanes => front.is_some_and(|tab| self.float.drawn(tab.id).next().is_some()),
+                    // The same row is the way back while no float is drawn and its last press put some away (b2272).
+                    Command::MinimizeAllFloatingPanes => front.is_some_and(|tab| self.float.drawn(tab.id).next().is_some() || self.float.all_can_come_back(tab.id)),
                     // A shell is restarted in a Terminal: a Thread has none, and a window with no tab has no pane.
                     Command::RestartShell => front.is_some_and(|tab| self.panes.get(&tab.focused).is_some_and(|pane| !pane.shows_chat())),
                     // A tab moves where there is a place to move it to.

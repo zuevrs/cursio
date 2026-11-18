@@ -295,7 +295,8 @@ fn the_commands_put_away_the_float_with_the_keyboard_or_every_float_of_the_tab_a
         assert_eq!(ws.float.minimized(tab).count(), 2);
         assert!(ws.float.holds(&ws.tabs[0], 2) && ws.float.holds(&ws.tabs[0], 3));
     });
-    assert_eq!(offered(cx), (false, false), "nothing is left to put away");
+    // Mended to the new fact (b2272): nothing is drawn, but the press put two away, so its row is the way back (`Show all floating panes`); the single one has nothing to put away.
+    assert_eq!(offered(cx), (false, true), "nothing is left to put away, and the press has two floats to bring back");
     // A pane that is no float is told so, in a note; nothing changes.
     run(cx, handle, &view, |ws, window, cx| {
         ws.focus_pane(1, window, cx);

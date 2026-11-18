@@ -941,6 +941,8 @@ mod list_project_chip_tests;
 // A look that the settings point at is worn while they do and put back when they leave (`try_choice`, `untry_choice`).
 #[cfg(all(test, feature = "offscreen"))]
 mod look_try_tests;
+// `Minimize all floating panes` is a toggle and the menus of the chips start with `Show all` (b2272).
+mod float_show_all_tests;
 
 use crate::actions::*;
 use crate::agent_sense::{self, Seen, Sense};
@@ -1722,6 +1724,9 @@ enum PaneDo {
     /// A float that was put away comes back out of the strip, to the box it had (`float/minimize.rs`): the first line of the menu of its chip, and
     /// each line of the menu of the `+N` chip, which is opened for the first pane it lists and names the one a line brings back.
     Show(PaneId),
+    /// Every float of the tab that is put away comes back (`float/minimize.rs`, b2272): the first line of the menu of a chip and of the `+N` chip, while two or
+    /// more are put away.
+    ShowAll,
 }
 
 /// An agent that something can be put on the line of: where it is, and how it looks.
