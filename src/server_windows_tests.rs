@@ -17,8 +17,8 @@ use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 
 /// Set in the child that is to be the server.
-const CHILD: &str = "CURSIO_TEST_SERVER";
-const CHILD_TEST: &str = "server::windows_tests::a_child_is_the_session_server_when_the_test_that_started_it_asks";
+pub(super) const CHILD: &str = "CURSIO_TEST_SERVER";
+pub(super) const CHILD_TEST: &str = "server::windows_tests::a_child_is_the_session_server_when_the_test_that_started_it_asks";
 
 /// What a child that is this test program says and does when `CURSIO_TEST_SERVER` is set: it says what console it has (a console program that
 /// was started detached has none), and is the session server until it ends. A server that finds another there ends at once, and so does this.
@@ -45,7 +45,7 @@ fn a_child_is_the_session_server_when_the_test_that_started_it_asks() {
 }
 
 /// A server that a test started: ended, and waited for, when this is dropped, so that a test that fails leaves no program behind it.
-struct Started(Child);
+pub(super) struct Started(pub(super) Child);
 
 impl Drop for Started {
     fn drop(&mut self) {
@@ -55,20 +55,20 @@ impl Drop for Started {
 }
 
 /// The data folder of the servers that are started in `home`, the key file in it, and the file of the server's number.
-fn places(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
+pub(super) fn places(home: &Path) -> (PathBuf, PathBuf, PathBuf) {
     let data = home.join("data");
     (data.clone(), data.join("server.json"), data.join("server.pid"))
 }
 
 /// Starts the server with the flags that `start_daemon` starts it with (`os_process::detached`: no console, a group of its own, nothing to read from), with what it says
 /// going to `home\NAME`, over the data folder of `places` and a profile that is `home` itself.
-fn start_server(home: &Path, log: &str) -> Started {
+pub(super) fn start_server(home: &Path, log: &str) -> Started {
     start_server_with(home, log, &home.join("no-config.toml"), None)
 }
 
 /// The same over the config file that is given (the schedules that it has are the server's to keep: `run_daemon` starts them), and with the shell
 /// that its panes start where one is given (`SHELL`, which the person's environment may have set to any, and which is not the test's to inherit).
-fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>) -> Started {
+pub(super) fn start_server_with(home: &Path, log: &str, config: &Path, shell: Option<&Path>) -> Started {
     let said = std::fs::File::create(home.join(log)).unwrap();
     let mut command = server_command(home, config, shell);
     command.stdin(Stdio::null()).stdout(Stdio::from(said.try_clone().unwrap())).stderr(Stdio::from(said));
@@ -101,7 +101,7 @@ fn server_command(home: &Path, config: &Path, shell: Option<&Path>) -> Command {
 
 /// What the command line is told by the server whose key file is at `key_file` when it asks `cursio --list`: how many panes there are, or none
 /// when nothing answers.
-fn status(key_file: &Path) -> Option<usize> {
+pub(super) fn status(key_file: &Path) -> Option<usize> {
     match ask_at(key_file, Request::List, Duration::from_secs(2)) {
         Ok(Some(Reply::Panes(panes))) => Some(panes.len()),
         _ => None,
@@ -109,7 +109,7 @@ fn status(key_file: &Path) -> Option<usize> {
 }
 
 /// Polls `look` until it gives something, for `limit` (more on a slow machine), and says what was waited for when it does not.
-fn within<T>(limit: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
+pub(super) fn within<T>(limit: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -> T {
     let until = Instant::now() + crate::testkit::slack_for(limit);
     loop {
         if let Some(found) = look() {
@@ -121,14 +121,14 @@ fn within<T>(limit: Duration, what: &str, mut look: impl FnMut() -> Option<T>) -
 }
 
 /// How `server` ended, waiting for it to.
-fn ended(server: &mut Started) -> ExitStatus {
+pub(super) fn ended(server: &mut Started) -> ExitStatus {
     within(Duration::from_secs(30), "the server to end", || server.0.try_wait().unwrap())
 }
 
 /// A client that stays connected to the server at `key_file` until it is dropped. A server with no pane, no schedule and no client ends itself after
 /// five seconds (`run_daemon`), and a test that a busy PC slows by that much between its steps would find the server gone: a test that wants the server
 /// to be there holds one, and one that wants it to end does not.
-fn held(key_file: &Path) -> UnixStream {
+pub(super) fn held(key_file: &Path) -> UnixStream {
     let mut stream = UnixStream::connect(key_file).expect("the server to be reached");
     stream.write_all(&wire::control(&Request::Hello { version: wire::VERSION, outside: false, native: false, tabs: false })).expect("the greeting to be sent");
     // A client counts from the moment that the server has welcomed it.
@@ -233,7 +233,7 @@ fn lines_of(file: &Path) -> usize {
 }
 
 /// What the server at `key_file` says of its panes, for the message of a test that fails over one: the program in front of each, and how it ended.
-fn panes_told(key_file: &Path) -> String {
+pub(super) fn panes_told(key_file: &Path) -> String {
     let Ok(Some(Reply::Panes(panes))) = ask_at(key_file, Request::List, Duration::from_secs(2)) else {
         return "the server does not answer".to_string();
     };
@@ -243,7 +243,7 @@ fn panes_told(key_file: &Path) -> String {
 
 /// The program that a run starts in these tests: a command file of the test's own (which Windows runs by its name in each shell that it has), that
 /// says it ran, a line at a time, in `NAME.log` beside it, and ends with `code`.
-fn standin(home: &Path, name: &str, code: u8) -> PathBuf {
+pub(super) fn standin(home: &Path, name: &str, code: u8) -> PathBuf {
     let file = home.join(format!("{name}.cmd"));
     std::fs::write(&file, format!("@echo off\r\necho ran>>\"%~dp0{name}.log\"\r\nexit /b {code}\r\n")).unwrap();
     file
@@ -251,7 +251,7 @@ fn standin(home: &Path, name: &str, code: u8) -> PathBuf {
 
 /// A shell of Windows, by the folder that every Windows has it in: which shell the panes of a server start is the test's to say, and neither the
 /// PATH's nor the environment's of the PC that it runs on.
-fn system_shell(name: &str) -> PathBuf {
+pub(super) fn system_shell(name: &str) -> PathBuf {
     let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32");
     match name {
         "cmd" => system.join("cmd.exe"),

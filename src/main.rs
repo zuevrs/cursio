@@ -140,6 +140,7 @@ mod scheduler;
 mod screen;
 mod scrollsave;
 mod server;
+mod server_cmd;
 mod sessions;
 mod session_index;
 mod sha256;
@@ -518,7 +519,14 @@ usage: cursio                 open the window
                               as cursio spawn refuses it
        cursio --safe          open the window or run the server with all plugins off
        cursio --list          list the panes the session server is running
-       cursio --kill-server   end the session server and everything it runs
+       cursio --kill-server   end the session server and everything it runs (`cursio server stop` is the same)
+       cursio server status|start|stop|logs [-n N | --lines N] [--follow]
+                              the session server of this computer, a word each: status says in a line whether it
+                              runs (its program and port on Windows, since when, how many panes) and ends with 1
+                              when it does not; start starts one as a window or cursio spawn would, and says when
+                              one is already running; stop ends it and everything it runs; logs writes the last
+                              40 lines of its log (-n for another number), and with --follow goes on writing what
+                              is added to it until you stop it with Ctrl+C
        cursio --daemon        run the session server in this terminal
        cursio --stdio         join this computer's session server to standard input
                               and output (what a window on another computer runs
@@ -800,13 +808,9 @@ fn main() {
         }
         Some("--list") => list_panes(),
         Some("--voice") => voice_report(),
-        Some("--kill-server") => match server::ask(Request::Shutdown) {
-            Ok(_) => println!("cursio: the session server was told to end"),
-            Err(error) => {
-                eprintln!("cursio: {}", control::server_words(&error));
-                std::process::exit(1);
-            }
-        },
+        // `cursio server stop` says it in the same words: it is the same function.
+        Some("--kill-server") => std::process::exit(server_cmd::stop()),
+        Some("server") => std::process::exit(server_cmd::command(&rest())),
         Some("status") => std::process::exit(hooks::status_command(&rest())),
         // What Claude Code's status line runs once `cursio hooks install claude --usage` has set it: it must be quick, and
         // it must never fail Claude.
@@ -930,7 +934,7 @@ fn usage_of(verb: &str) -> Option<String> {
 /// too: before the audit `cursio --kill-server --help`, typed to read what it does, ended the session server and every pane it ran.
 const HELP_FROM_USAGE: &[&str] = &[
     "ps", "list", "whoami", "spawn", "read", "send", "keys", "answer", "wait", "name", "close", "kill", "restart", "notify", "tab", "agent", "status",
-    "statusline", "hooks", "machine", "actions", "--list", "--kill-server", "--daemon", "--stdio", "--far", "--voice", "run",
+    "statusline", "hooks", "machine", "actions", "--list", "--kill-server", "server", "--daemon", "--stdio", "--far", "--voice", "run",
 ];
 
 fn verb_help(verb: &str) -> Option<String> {

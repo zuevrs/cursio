@@ -60,6 +60,7 @@ pub const VERBS: &[Verb] = &[
     verb("--safe", "open the window or run the server with all plugins off", &[], &[], More::Nothing),
     verb("--list", "list the panes the session server is running", &[], &[], More::Nothing),
     verb("--kill-server", "end the session server and everything it runs", &[], &[], More::Nothing),
+    verb("server", "whether the session server runs, start it, end it, and its log", &["status", "start", "stop", "logs"], &["-n", "--lines", "--follow", "--help"], More::Nothing),
     verb("--daemon", "run the session server in this terminal", &[], &[], More::Nothing),
     verb("--stdio", "join this computer's session server to standard input and output", &[], &[], More::Nothing),
     verb("--far", "answer a window on another computer about this one's disk", &[], &[], More::Nothing),
