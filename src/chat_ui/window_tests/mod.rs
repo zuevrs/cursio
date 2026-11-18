@@ -385,6 +385,7 @@ mod helper_card_facts;
 mod new_room_menu;
 mod scroll_scan;
 mod scroll_proof;
+mod scroll_walks;
 mod scroll_way_back;
 mod scroll_buttons;
 mod latest_pill_press;
