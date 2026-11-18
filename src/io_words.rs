@@ -323,7 +323,8 @@ mod tests {
     }
 
     /// A program that Windows will not run is told in the window's words and not in the sentence of the system, which is in the language of the system and, for a file that is no program, begins
-    /// with `%1` where the system leaves the place of the name. A file of text that is run as a program is the real one of them.
+    /// with `%1` where the system leaves the place of the name. A file of text that is run as a program is the real one of them, and which number the system gives for it depends on the name: a file of
+    /// text that is called `agent.exe` is a program of another kind of machine to this Windows (216), and the same file called `agent.txt` is no program (193).
     #[cfg(windows)]
     #[test]
     fn a_program_that_windows_will_not_run_is_told_in_the_windows_words_and_not_in_the_language_of_the_system() {
@@ -340,10 +341,13 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("cursio-io-words-no-program-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
-        let file = dir.join("agent.exe");
-        std::fs::write(&file, "this is text and no program").unwrap();
-        let error = std::process::Command::new(&file).spawn().expect_err("a file of text was run");
-        assert_eq!(why(&error), "it is not a program that Windows can run", "{error:?}");
+        for name in ["agent.exe", "agent.txt"] {
+            let file = dir.join(name);
+            std::fs::write(&file, "this is text and no program").unwrap();
+            let error = std::process::Command::new(&file).spawn().expect_err("a file of text was run");
+            let words = why(&error);
+            assert!(words == "it is not a program that Windows can run" || words == "it was built for another CPU", "{name} is told as {words:?}: {error:?}");
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 
