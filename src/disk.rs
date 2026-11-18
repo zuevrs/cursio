@@ -667,7 +667,8 @@ pub(crate) fn ask_git(root: &Path, args: &[&str]) -> Result<Vec<u8>, String> {
     let program = git().ok_or(GIT_NOT_INSTALLED)?;
     let mut command = crate::os_exec::command(program);
     command
-        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off"])
+        // `core.longpaths`: a person who never set it has git for Windows leave a folder whose path is longer than 259 letters unopened and say nothing, and the files in it are new files that nobody lists.
+        .args(["--no-optional-locks", "-c", "core.fsmonitor=false", "-c", "core.quotepath=off", "-c", "core.longpaths=true"])
         .args(args)
         .current_dir(root)
         .env("GIT_OPTIONAL_LOCKS", "0")
