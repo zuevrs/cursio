@@ -602,3 +602,5 @@ mod first_screen_notes;
 mod family_one_box;
 // The head of that card has no sign of a git branch before its words: a helper is no branch (his A992, H2 way A).
 mod family_head_sign;
+// The row of a helper in the card has one look: a dot and its word in the ink of the state, Open and Stop as two quiet pictures, `Stop all` quiet (his A992b).
+mod family_row_look;

@@ -17,7 +17,9 @@ use super::*;
 use crate::agent_row;
 use crate::controls::{self, FieldState};
 use crate::design::card as anatomy;
+use crate::design;
 use crate::family::{self, Bar, Event, FeedSource, Kin, Offers};
+use crate::mark::Status;
 use crate::rail::Look;
 
 /// How tall the list is at most before it scrolls inside itself: six rows fit when one of them asks (a head over it of one line makes the
@@ -461,18 +463,40 @@ fn review_button(theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     named(word, || "chat-family-review".to_string()).into_any_element()
 }
 
-/// `Stop all` in the head of the card, and `Confirm` in its place after the first press (Cursor's tray says it so): one word for all the panes that are live,
-/// in the colour of what it does. It is a word of a row's height, as every word of the card is, and the head is no taller for it: the room of the head over and
-/// under its line is what the word's press area is made of. A press on it is not a press on the head, which would shut the list.
+/// `Stop all` in the head of the card, and `Confirm` in its place after the first press (Cursor's tray says it so): one word for all the panes that are live. It is a word
+/// of a row's height, as every word of the card is, and the head is no taller for it: the room of the head over and under its line is what the word's press area is made of.
+/// It is quiet, the ink of the cost beside it (`dim`), and takes the ink of what it does (`danger`) only while the pointer is on it, with the ground of a sunken thing under
+/// it, as the pictures of the rows below do (`agent_row::action_button`). A press on it is not a press on the head, which would shut the list.
 fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEntity<ChatView>) -> AnyElement {
     let press = view.clone();
-    let (label, name) = if confirming { ("Confirm", "chat-family-stop-confirm") } else { ("Stop all", "chat-family-stop-all") };
-    let word = widgets::button(name, label, widgets::Kind::Quiet, theme)
+    let (label, name) = if confirming { (tr!("Confirm"), "chat-family-stop-confirm") } else { (tr!("Stop all"), "chat-family-stop-all") };
+    let (rest, harm) = (dim(theme), legible(theme.danger, theme));
+    agent_row::note_inks(name, rest, Some(harm));
+    let group = SharedString::from(format!("{name}-pointed"));
+    let word = div()
+        .id(name)
+        .group(group.clone())
+        .min_h(px(anatomy::ROW))
         .px(px(anatomy::GAP))
-        .text_size(px(anatomy::SUB))
-        .text_color(legible(theme.danger, theme))
+        .flex()
+        .flex_none()
+        .items_center()
+        .justify_center()
+        .rounded(px(design::R_SMALL))
+        .cursor_pointer()
+        .hover_tone(&theme, design::Tone::Sunken)
+        .pressed_tone(&theme, design::Tone::Sunken)
         .tab_stop(false)
         .my(px(-(anatomy::ROW - anatomy::HEAD_LINE) / 2.0))
+        .child(
+            div()
+                .whitespace_nowrap()
+                .text_size(px(anatomy::SUB))
+                .font_weight(FontWeight::MEDIUM)
+                .text_color(rest)
+                .group_hover(group, move |style| style.text_color(harm))
+                .child(label),
+        )
         .on_click(move |_: &ClickEvent, _, cx| {
             cx.stop_propagation();
             press.update(cx, |this, cx| this.stop_all_press(live.clone(), cx)).ok();
@@ -484,6 +508,7 @@ fn stop_all_button(confirming: bool, live: Vec<u32>, theme: Theme, view: &WeakEn
 /// words (`dim`, the legible grey: the theme's faint text is for marks) that keep their place whole where the words of the head are cut
 /// (`flex_none`), and say whom they are of, in the order they started, when pointed at.
 fn cost_chip(cost: &family::Cost, words: String, ink: gpui_kit::Hsla, theme: Theme) -> AnyElement {
+    agent_row::note_inks("chat-family-cost", ink, None);
     let chip = div().id("chat-family-cost").flex_none().text_size(px(anatomy::SUB)).line_height(px(anatomy::SUB_LINE)).text_color(ink).child(SharedString::from(words));
     let chip = match cost.tip() {
         Some((title, hint)) => chip.tooltip(widgets::tip_with(title, hint, theme)),
@@ -508,10 +533,10 @@ fn refusal_line(refusal: &Event, theme: Theme) -> AnyElement {
         .into_any_element()
 }
 
-/// A word with no box: Open, Stop, Send, in the one recipe that a card has for what is quiet, which is the library's ghost button
+/// A word with no box: Send, in the one recipe that a card has for what is quiet, which is the library's ghost button
 /// (`widgets::Kind::Quiet`: nothing round it until it is pointed at, 28 points high so that it is pressed without aim) in the ink of what it
-/// means. The Board's foot has the same words in the same recipe. Here the room at its sides is `GAP` and not the button's 14, because a row of a
-/// pane that is 230 points wide has Open and Stop to fit in it, and it is no stop of the Tab key, as the boxed words were not.
+/// means. The Board's foot has the same words in the same recipe. Here the room at its sides is `GAP` and not the button's 14, and it is no stop of the Tab key, as the
+/// boxed words were not. (Open and Stop of a row are no words: they are the pictures of `agent_row::action_button`.)
 pub(super) fn word_button(
     what: &'static str,
     pane: u32,
@@ -529,9 +554,6 @@ pub(super) fn word_button(
     named(word, move || format!("{what}-{pane}")).into_any_element()
 }
 
-/// What a button of a row takes of the row's width, as the room of its words is counted: a word and the air at its two sides (`word_button`).
-const WORD_ROOM: f32 = 46.0;
-
 /// The row of a pane, the one row of an agent's panel (`agent_row`): its tile (the dot where the window knows no tile), its name, how it stands
 /// in a word and, from a minute, for how long, what it does under its name, and Open and Stop at the end; under it, quiet, what it runs on, and for
 /// a pane that asks the question and the place to answer it (`answer` is the field, and whether the keyboard is in it). What the pane said when
@@ -543,34 +565,58 @@ fn kin_row(kin: &Kin, event: Event, answer: Option<(Entity<Field>, bool)>, theme
     let live = matches!(kin.look, Look::Working | Look::Waiting);
     let hover = family::row_tip(&event, kin.said.as_deref());
     let (go, stop) = (view.clone(), view.clone());
-    // accent: press — the Open word button of the bar of the panes a thread started
-    let open = word_button("chat-family-open", pane, "Open", legible(theme.accent, theme), theme, move |_, cx| {
-        go.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
-    });
+    // Open and Stop are the one look of a row's buttons (`agent_row::action_button`): two pictures, quiet at rest, with the ground of a sunken thing under the one that
+    // the pointer is on, and Stop takes the ink of what it does (`danger`) only then. A press does what the word says at once, and Stop asks nothing more.
+    let open = named(
+        agent_row::action_button(("chat-family-open", pane as usize), agent_row::open_mark, tr!("Open"), None, theme).on_click(move |_: &ClickEvent, _, cx| {
+            go.update(cx, |_, cx| cx.emit(ChatEvent::FamilyOpen(pane))).ok();
+        }),
+        move || format!("chat-family-open-{pane}"),
+    )
+    .into_any_element();
     let stop = live.then(|| {
-        word_button("chat-family-stop", pane, "Stop", legible(theme.danger, theme), theme, move |_, cx| {
-            stop.update(cx, |_, cx| cx.emit(ChatEvent::FamilyStop(pane))).ok();
-        })
+        named(
+            agent_row::action_button(("chat-family-stop", pane as usize), crate::controls::stop_mark, tr!("Stop"), Some(legible(theme.danger, theme)), theme).on_click(
+                move |_: &ClickEvent, _, cx| {
+                    stop.update(cx, |_, cx| cx.emit(ChatEvent::FamilyStop(pane))).ok();
+                },
+            ),
+            move || format!("chat-family-stop-{pane}"),
+        )
+        .into_any_element()
     });
-    // The words of the row, and the room they have: the row less its mark, the gaps and its buttons. The state word and the age give way
+    // The words of the row, and the room they have: the row less its mark, the gaps, the dot before its word and its buttons. The state word and the age give way
     // to the name where there is none, and then the tile says how the pane stands in its own colour.
     let (word, says) = event.row_words(kin.said.as_deref());
     let mut row = agent_row::Row::standing(kin.name.clone(), event.look(), false);
     row.word = Some(word);
     row.held = kin.held;
     row.says = says;
-    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - WORD_ROOM * (1 + usize::from(stop.is_some())) as f32;
-    let status = agent_row::lines(&row, words_room).word.is_none().then_some(row.status).flatten();
+    // What the mark says where the word gives way is what it always said. What the dot and the word say is how the helper stands in full: one that is done is `done`,
+    // in the ink that reads as text, and not a plain word.
+    let for_the_mark = row.status;
+    row.status = Status::of(event.look(), event.look() == Look::Done);
+    row.dot = true;
+    let words_room = room - agent_row::MARK - 2.0 * anatomy::GAP - agent_row::BUTTON * (1 + usize::from(stop.is_some())) as f32 - agent_row::DOT_ROOM;
+    let word_shown = agent_row::lines(&row, words_room).word.is_some();
+    let status = (!word_shown).then_some(for_the_mark).flatten();
     let mark = match &kin.mark {
         Some((tint, face)) => named(
             crate::mark::tile(agent_row::MARK, *tint, face.clone(), status, theme, ("chat-family-mark", pane as usize)),
             move || format!("chat-family-mark-{pane}"),
         )
         .into_any_element(),
-        None => div().w(px(agent_row::MARK)).flex_none().flex().items_center().justify_center().child(widgets::dot(tone, 6.0)).into_any_element(),
+        // No tile: the dot that stood here tells how it stands where the row has no room for the word, and the dot before the word does where it has.
+        None => div()
+            .w(px(agent_row::MARK))
+            .flex_none()
+            .flex()
+            .items_center()
+            .justify_center()
+            .when(!word_shown, |this| this.child(widgets::dot(tone, 6.0)))
+            .into_any_element(),
     };
-    // The two words stand against each other with no gap of the row's: each has its own air (the press area is wider than the letters), so
-    // the letters are 16 points apart, and in the narrowest pane (230 points, a window of 560) the row still has its room.
+    // The two pictures stand against each other: each is its own 24 points, the picture in the middle of it.
     let buttons = div().flex().flex_none().items_center().child(open).children(stop).into_any_element();
     let line = agent_row::draw(
         &row,
